@@ -2,8 +2,9 @@
 
 A self-hosted YouTube Music player for your phone, in the spirit of
 [ViTune](https://github.com/bartoostveen/ViTune), built the same way as Gizz Tapes Home:
-your server talks to YouTube Music; your devices only talk to your server, over HTTPS
-through your own Tailscale network. Install it from the browser menu ("Add to Home screen"
+your server talks to YouTube Music; your devices only talk to your server, over HTTPS.
+It's published on the internet with **Tailscale Funnel**, so it works from any phone or
+browser without Tailscale installed (or keep it tailnet-only, see below). Install it from the browser menu ("Add to Home screen"
 / "Install") and it behaves like an app.
 
 - **Like YouTube Music**: Home with Quick picks and recommendations, search with suggestions
@@ -31,17 +32,27 @@ through your own Tailscale network. Install it from the browser menu ("Add to Ho
 
 1. **Tailscale admin console** (once, at https://login.tailscale.com/admin):
    - DNS page: make sure **MagicDNS** and **HTTPS Certificates** are enabled.
+   - **Allow Funnel**: Access controls → make sure your policy has a `nodeAttrs` entry
+     granting `funnel`, e.g. `{"target": ["autogroup:member"], "attr": ["funnel"]}`.
+     (The admin console offers to add it the first time; new tailnets usually have it.)
    - Settings → Keys: generate an **auth key** (optional; you can log in via a link instead).
 2. **Install**: `python3 install_encore.py` (writes `./encore`), then `cd encore`.
-3. **Fill in `.env`**: `TS_AUTHKEY` (and optionally `SETUP_CODE`, `YT_LOCATION`).
+3. **Fill in `.env`**: `TS_AUTHKEY` (and optionally `YT_LOCATION`).
 4. **Start it:**
    ```bash
    docker compose up -d --build
    ```
    No auth key? Run `docker compose logs tailscale` and open the login link it prints.
-5. Open **`https://encore.<your-tailnet>.ts.net`**. The first visit can take ~30 seconds
-   while the HTTPS certificate is issued. **Create the admin profile**, then add profiles
-   for everyone else under Account → Manage profiles & server.
+5. Run `docker compose logs encore` and note the **setup code** it prints.
+6. Open **`https://encore.<your-tailnet>.ts.net`** from anywhere. The first visit can take
+   a minute or two while the certificate is issued and the public DNS name appears.
+   Enter the setup code and **create the admin profile**, then add profiles for everyone
+   else under Account → Manage profiles & server. Use long passwords: the page is public.
+
+### Tailnet-only instead of public
+
+Set `PUBLIC=0` and `TS_SERVE_FILE=serve-private.json` in `.env`, then
+`docker compose up -d`. Only devices signed in to your Tailscale can reach it then.
 
 It runs next to Gizz Tapes without conflicts: its own containers (`encore`,
 `encore-tailscale`), its own tailnet name, and LAN port **8081** (`http://<server-ip>:8081`)
@@ -64,9 +75,16 @@ A small native companion app could add full Android Auto browsing later.
 
 ## Security
 
-- Served only on your **tailnet** (Funnel is off). Use **Tailscale ACLs** to choose who can reach `encore`.
+- Public through **Tailscale Funnel** (HTTPS only; your home IP isn't exposed and no router
+  ports are opened). Everything except the sign-in page needs a signed-in profile, so the
+  app can't be used by strangers or as a proxy.
+- On a public server the first (admin) profile can only be created with the one-time
+  setup code from the server log, so nobody can claim it before you.
 - Every API call needs a signed-in profile. Passwords are hashed with scrypt; sessions are
-  random tokens in HttpOnly, SameSite=Strict cookies; 8 wrong passwords lock that IP out for 15 minutes.
+  random tokens in HttpOnly, Secure, SameSite=Strict cookies. 8 wrong passwords lock that
+  address out for 15 minutes, and 20 wrong passwords for one profile (from any addresses)
+  lock that profile for 15 minutes. Visitor addresses come from the entry Tailscale adds,
+  so they can't be faked to dodge this.
 - Admin-only actions are checked on the server. The last admin can't be removed.
 - The server only fetches audio from YouTube's media hosts and images from Google's image
   hosts, so it can't be used as a general proxy. Song/album IDs are strictly validated.
@@ -90,7 +108,9 @@ If playback breaks, that button is the first thing to try.
 |---|---|---|
 | `TS_AUTHKEY` | empty | Tailscale auth key |
 | `TS_HOSTNAME` | `encore` | Name on your tailnet |
-| `SETUP_CODE` | empty | If set, required to create the first (admin) profile |
+| `PUBLIC` | `1` | Public via Funnel (`1`) or tailnet-only (`0`) |
+| `TS_SERVE_FILE` | `serve.json` | `serve.json` = Funnel on, `serve-private.json` = tailnet-only |
+| `SETUP_CODE` | empty | Code to create the first (admin) profile; random and printed in the logs when public |
 | `YT_LOCATION` | empty | Country for charts/recommendations (e.g. `US`) |
 | `DOWNLOAD_WORKERS` | `2` | Songs downloaded in parallel |
 | `MIN_FREE_GB` | `5` | Downloads stop below this much free disk |
@@ -101,7 +121,8 @@ If playback breaks, that button is the first thing to try.
 | `MAX_CONNECTIONS` | `64` | Simultaneous connections |
 | `MAX_PROXY_STREAMS` | `8` | Simultaneous streams from YouTube |
 | `IMG_CACHE_MB` | `500` | Cover-art cache size |
-| `AUTH_MAX_FAILS` / `AUTH_LOCK_MINUTES` | `8` / `15` | Sign-in lockout |
+| `AUTH_MAX_FAILS` / `AUTH_LOCK_MINUTES` | `8` / `15` | Sign-in lockout per address |
+| `ACCOUNT_MAX_FAILS` | `20` | Sign-in lockout per profile |
 
 Streaming format, download format, autoplay, "download as I play" and like-syncing are
 per profile, on the Account page.
@@ -118,7 +139,7 @@ server/app.py        HTTP server: profiles, API, stream relay, downloads, securi
 server/yt.py         YouTube Music (ytmusicapi) + audio (yt-dlp), normalized
 server/store.py      SQLite: profiles, sessions, likes, playlists, history, downloads
 web/                 frontend (plain HTML/CSS/JS, no build step)
-tailscale/           serve config (HTTPS, tailnet only) + state
+tailscale/           serve configs (serve.json = public Funnel, serve-private.json = tailnet only) + state
 entrypoint.sh        fixes data/ ownership, updates yt-dlp, drops root
 tests/               fake YouTube Music + fake media host, end-to-end and unit tests
 tools/               builds the one-file installer

@@ -531,7 +531,7 @@ const Gate = (() => {
     gate.innerHTML = `<form class="gate-box" id="gate-form" autocomplete="on">
       ${logo}<h1>${setup ? "Welcome to Encore" : "Who's listening?"}</h1>
       <p class="muted">${setup ? "Create the first profile. It becomes the admin, and can add profiles for everyone else." : "Sign in to your profile."}</p>
-      ${setup && setupCode ? '<label>Setup code (printed in the server logs)<input class="field" name="code" required autocomplete="one-time-code"></label>' : ""}
+      ${setup && setupCode ? '<label>Setup code (run: docker compose logs encore)<input class="field" name="code" required autocomplete="one-time-code"></label>' : ""}
       <label>Profile name<input class="field" name="username" required maxlength="32" autocomplete="username" autocapitalize="none"></label>
       <label>Password<input class="field" type="password" name="password" required minlength="${setup ? 8 : 1}" autocomplete="${setup ? "new-password" : "current-password"}"></label>
       ${setup ? '<label>Password again<input class="field" type="password" name="password2" required minlength="8" autocomplete="new-password"></label>' : ""}

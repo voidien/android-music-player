@@ -174,6 +174,36 @@ def main():
         st, _, b = Client(port2).call("/api/auth/login", "POST", {"username": "Nobody", "password": "x"})
         check(b"profile name or password" in b or st == 429, "unknown profile and wrong password look the same")
 
+        # --- a visitor can't dodge the lockout by making up X-Forwarded-For (Tailscale appends the real one)
+        port5 = 8595
+        procs.append(start(port5, AUTH_MAX_FAILS=4, AUTH_LOCK_MINUTES=1))
+        Client(port5).call("/api/auth/setup", "POST", {"username": "Admin", "password": "adminpass1"})
+        codes = [Client(port5).call("/api/auth/login", "POST", {"username": "Admin", "password": "wrong"},
+                                    headers={"X-Forwarded-For": f"10.9.8.{i}, 203.0.113.7"})[0] for i in range(5)]
+        check(codes[-1] == 429, f"spoofed X-Forwarded-For entries don't reset the lockout {codes}")
+        ok_other = Client(port5).call("/api/auth/login", "POST", {"username": "Admin", "password": "adminpass1"},
+                                      headers={"X-Forwarded-For": "203.0.113.8"})[0]
+        check(ok_other == 200, "a different real address isn't locked out by someone else's failures")
+
+        # --- guessing one profile's password from many addresses gets that profile locked
+        port6 = 8594
+        procs.append(start(port6, AUTH_MAX_FAILS=100, ACCOUNT_MAX_FAILS=5, AUTH_LOCK_MINUTES=1))
+        Client(port6).call("/api/auth/setup", "POST", {"username": "Admin", "password": "adminpass1"})
+        for i in range(5):
+            Client(port6).call("/api/auth/login", "POST", {"username": "admin", "password": f"guess{i}"},
+                               headers={"X-Forwarded-For": f"198.51.100.{i}"})
+        st6 = Client(port6).call("/api/auth/login", "POST", {"username": "Admin", "password": "adminpass1"},
+                                 headers={"X-Forwarded-For": "198.51.100.99"})[0]
+        check(st6 == 429, "a profile is locked after many wrong passwords from many addresses")
+
+        # --- public (Funnel): creating the first admin needs the code from the server log
+        port7 = 8593
+        procs.append(start(port7, PUBLIC=1))
+        a7 = Client(port7)
+        check(json.loads(a7.call("/api/auth/state")[2])["setup_code"] is True, "public server asks for a setup code")
+        check(a7.call("/api/auth/setup", "POST", {"username": "Mallory", "password": "malpass99"})[0] == 403,
+              "a stranger can't claim the admin profile on a public server")
+
         # --- setup code
         port3 = 8597
         procs.append(start(port3, SETUP_CODE="hunter2-code"))

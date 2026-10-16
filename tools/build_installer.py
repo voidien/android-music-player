@@ -9,7 +9,7 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INCLUDE = ["Dockerfile", "docker-compose.yml", "entrypoint.sh", ".env.example", ".dockerignore", ".gitignore",
-           "README.md", "tailscale/serve.json", "server", "web", "tests"]
+           "README.md", "tailscale/serve.json", "tailscale/serve-private.json", "server", "web", "tests"]
 SKIP_DIRS = {"__pycache__"}
 
 TEMPLATE = '''#!/usr/bin/env python3

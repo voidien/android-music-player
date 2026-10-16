@@ -1,5 +1,6 @@
 services:
-  # Joins your tailnet as its own device and serves the app over HTTPS.
+  # Joins your tailnet as its own device and serves the app over HTTPS. With Tailscale
+  # Funnel (the default here) it's also public at https://encore.<your-tailnet>.ts.net.
   tailscale:
     image: tailscale/tailscale:latest
     container_name: encore-tailscale
@@ -15,7 +16,9 @@ services:
       TS_LOCAL_ADDR_PORT: 127.0.0.1:41235
     volumes:
       - ./tailscale/state:/var/lib/tailscale
-      - ./tailscale/serve.json:/config/serve.json:ro
+      # serve.json = public (Funnel on). For tailnet-only, set TS_SERVE_FILE=serve-private.json
+      # in .env and set PUBLIC=0.
+      - ./tailscale/${TS_SERVE_FILE:-serve.json}:/config/serve.json:ro
     ports:
       # LAN access over plain http://<server-ip>:8081 (8080 is Gizz Tapes). Delete these
       # two lines to make Encore reachable ONLY through Tailscale (most secure).
@@ -41,6 +44,7 @@ services:
       # Profiles, settings, downloaded songs and caches. Point at a big disk if you like.
       - ./data:/data
     environment:
+      PUBLIC: ${PUBLIC:-1}            # on the internet: first-admin setup needs a code from the logs
       SETUP_CODE: ${SETUP_CODE:-}
       DOWNLOAD_WORKERS: "2"
       MIN_FREE_GB: "5"                # downloads stop before the disk fills up

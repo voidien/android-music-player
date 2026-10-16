@@ -14,6 +14,7 @@ import mimetypes
 import os
 import queue
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -28,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.1.2"
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -37,6 +38,8 @@ PORT = int(os.environ.get("PORT", "8080"))
 PROVIDER_MODULE = os.environ.get("PROVIDER_MODULE", "yt")
 DOWNLOAD_WORKERS = int(os.environ.get("DOWNLOAD_WORKERS", "2"))
 SETUP_CODE = os.environ.get("SETUP_CODE", "")
+# PUBLIC=1 when served on the internet through Tailscale Funnel (see docker-compose.yml)
+PUBLIC = os.environ.get("PUBLIC", "0") == "1"
 YTDLP_AUTO_UPDATE = os.environ.get("YTDLP_AUTO_UPDATE", "1") == "1"
 RESTART_ON_UPDATE = os.environ.get("RESTART_ON_UPDATE", "0") == "1"
 PYLIB_DIR = os.environ.get("PYLIB_DIR", os.path.join(DATA_DIR, ".pylib"))
@@ -52,6 +55,7 @@ RATE_PER_SEC = float(os.environ.get("RATE_PER_SEC", "15"))
 RATE_BURST = float(os.environ.get("RATE_BURST", "120"))
 AUTH_MAX_FAILS = int(os.environ.get("AUTH_MAX_FAILS", "8"))
 AUTH_LOCK_MINUTES = float(os.environ.get("AUTH_LOCK_MINUTES", "15"))
+ACCOUNT_MAX_FAILS = int(os.environ.get("ACCOUNT_MAX_FAILS", "20"))  # per profile, from any address
 IMG_CACHE_MB = float(os.environ.get("IMG_CACHE_MB", "500"))
 SOCKET_TIMEOUT = 60
 STREAM_CHUNK = int(os.environ.get("STREAM_CHUNK_KB", "4096")) * 1024  # googlevideo throttles big open-ended ranges; fetch in pieces
@@ -567,9 +571,10 @@ class RateLimiter:
 
 
 class LoginGuard:
-    """Locks an IP out after repeated failed logins."""
+    """Locks a key (an IP address, or a profile name) out after repeated failed logins."""
 
-    def __init__(self):
+    def __init__(self, max_fails, what):
+        self.max_fails, self.what = max_fails, what
         self.fails = collections.defaultdict(list)
         self.locked = {}
         self.lock = threading.Lock()
@@ -587,10 +592,10 @@ class LoginGuard:
             now = time.time()
             recent = [t for t in self.fails[ip] if now - t < 600] + [now]
             self.fails[ip] = recent
-            if len(recent) >= AUTH_MAX_FAILS:
+            if len(recent) >= self.max_fails:
                 self.locked[ip] = now + AUTH_LOCK_MINUTES * 60
                 self.fails[ip] = []
-                log(f"login lockout for {ip} ({AUTH_LOCK_MINUTES:g} min)")
+                log(f"sign-in lockout for {self.what} {ip} ({AUTH_LOCK_MINUTES:g} min)")
 
     def succeeded(self, ip):
         with self.lock:
@@ -598,7 +603,9 @@ class LoginGuard:
 
 
 RATE = RateLimiter(RATE_PER_SEC, RATE_BURST)
-LOGINS = LoginGuard()
+LOGINS = LoginGuard(AUTH_MAX_FAILS, "address")
+# a second guard per profile, so guessing from many addresses can't brute-force one password
+ACCOUNTS = LoginGuard(ACCOUNT_MAX_FAILS, "profile")
 PROXY_SLOTS = threading.BoundedSemaphore(MAX_PROXY_STREAMS)
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -644,8 +651,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def client_ip(self):
         peer = self.client_address[0]
-        if peer in ("127.0.0.1", "::1"):  # Tailscale serve proxies from localhost
-            fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        if peer in ("127.0.0.1", "::1"):  # Tailscale serve/funnel proxies from localhost
+            # Tailscale *appends* the real address, so only the last entry can be trusted;
+            # anything before it was sent by the visitor and may be made up.
+            fwd = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
             if fwd:
                 return fwd[:64]
         return peer
@@ -885,13 +894,19 @@ class Handler(BaseHTTPRequestHandler):
         body = self.read_body()
         name = body.get("username") if isinstance(body.get("username"), str) else ""
         pw = body.get("password") if isinstance(body.get("password"), str) else ""
+        account = name.strip().lower()[:64]
+        if account and ACCOUNTS.is_locked(account):
+            raise HTTPError(429, "too many failed sign-ins, try again later")
         row = store.get_user_by_name(name.strip()[:64]) if name else None
         if not row:
             store.burn_password_time(pw[:200])
         if not row or not store.check_password(pw[:200], row["pw_hash"]):
             LOGINS.failed(ip)
+            if account:
+                ACCOUNTS.failed(account)
             raise HTTPError(401, "wrong profile name or password")
         LOGINS.succeeded(ip)
+        ACCOUNTS.succeeded(account)
         self._start_session(row["id"], {"user": self.me(row)})
 
     def api_auth_logout(self, qs):
@@ -1416,7 +1431,14 @@ def main():
     ver = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else "?"
     log(f"Encore {APP_VERSION} on http://0.0.0.0:{PORT}  (data: {DATA_DIR}, yt-dlp {ver})")
     if store.user_count() == 0:
-        log("No profiles yet: the first person to open the app creates the admin profile.")
+        global SETUP_CODE
+        if PUBLIC and not SETUP_CODE:
+            # on the open internet, a stranger mustn't be able to claim the admin profile first
+            SETUP_CODE = "-".join(secrets.token_hex(2) for _ in range(3))
+        if SETUP_CODE:
+            log(f"No profiles yet. To create the admin profile, open the app and enter this setup code: {SETUP_CODE}")
+        else:
+            log("No profiles yet: the first person to open the app creates the admin profile.")
     srv.serve_forever()
 
 
