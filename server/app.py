@@ -28,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1046,7 +1046,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.serve_file(files[fmt]["path"], cache="private, max-age=604800")
         settings = user_settings(self.user)
         rng = self.headers.get("Range") or ""
-        if settings["cache_on_play"] and self.command == "GET" and rng in ("", "bytes=0-"):
+        prefetch = self.headers.get("X-Prefetch") == "1"  # the app pre-loading the next song isn't "playing" it
+        if settings["cache_on_play"] and self.command == "GET" and rng in ("", "bytes=0-") and not prefetch:
             try:
                 track = CACHE.get(("song", vid)) or call_yt(yt.song, vid, auth=self.auth())
                 DOWNLOADER.enqueue(self.uid, clean_track(track), settings["download_fmt"])

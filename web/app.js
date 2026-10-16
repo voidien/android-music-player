@@ -1162,6 +1162,56 @@ const Player = (() => {
   let radioSeed = null, radioBusy = false, autoplay = true;
   const both = (sel) => $$(sel);
   const srcFor = (t) => Device.url(t.id) || streamUrl(t.id);
+  // when we change the song ourselves, the browser may report a "pause"; that's not the listener pausing
+  let internalAt = 0, loadAt = 0, lastProgressAt = 0, lastCT = -1, lastBlob = null;
+  function setSrc(u) { internalAt = Date.now(); loadAt = Date.now(); audio.src = u; }
+  function onPlayReject(e) {
+    // AbortError just means we switched songs meanwhile; NotAllowed means the browser wants a tap
+    if (e && e.name === "NotAllowedError") { wantPlaying = false; syncPlayState(); toast("Tap ▶ to keep listening"); }
+  }
+  // Wake the shared audio engine if Android put it to sleep (screen off between songs)
+  const wake = () => { if (Viz.routed() && Viz.state() !== "running") Viz.start(); };
+
+  // --- next song, downloaded into memory while the current one plays. With the screen off,
+  // Android can stall network requests between songs; this way the switch needs no network.
+  const Pre = (() => {
+    let cur = null;                     // {id, url, ctrl}
+    const MAX = 60 * 1024 * 1024;
+    function target() {
+      if (repeat === "one" || idx < 0) return null;
+      const p = order.indexOf(idx);
+      let n = order[p + 1];
+      if (n === undefined && repeat === "all") n = order[0];
+      return n === undefined || n === idx ? null : queue[n];
+    }
+    function drop() {
+      if (!cur) return;
+      cur.ctrl?.abort();
+      if (cur.url && cur.url !== lastBlob) URL.revokeObjectURL(cur.url);
+      cur = null;
+    }
+    async function ensure() {
+      const t = target();
+      if (!t || Device.has(t.id) || !isOnline() || (t.duration && t.duration > 20 * 60)) return;
+      if (cur && cur.id === t.id) return;
+      drop();
+      const me = cur = { id: t.id, url: null, ctrl: new AbortController() };
+      try {
+        const r = await fetch(streamUrl(t.id), { signal: me.ctrl.signal, headers: { "X-Prefetch": "1" } });
+        if (!r.ok || +r.headers.get("Content-Length") > MAX) throw new Error("skip");
+        const blob = await r.blob();
+        if (cur === me && blob.size) me.url = URL.createObjectURL(blob);
+      } catch { if (cur === me) me.ctrl = null; }   // keep the entry so we don't retry in a loop
+    }
+    function take(id) {
+      if (!cur || cur.id !== id) return null;
+      const u = cur.url;
+      if (!u) cur.ctrl?.abort();         // still downloading: just stream it instead
+      cur = null;
+      return u;
+    }
+    return { ensure, take, drop, has: (id) => !!cur?.url && cur.id === id };
+  })();
 
   function show() {
     el.hidden = false;
@@ -1189,9 +1239,13 @@ const Player = (() => {
   function play(i, autoplayNow = true) {
     if (i < 0 || i >= queue.length) return;
     idx = i; const t = queue[i];
-    t.src = srcFor(t);
-    audio.src = t.src;
-    if (autoplayNow) audio.play().catch(() => {});
+    const pre = Pre.take(t.id);            // already downloaded while the last song played
+    t.src = pre || srcFor(t);
+    setSrc(t.src);
+    if (lastBlob && lastBlob !== pre) URL.revokeObjectURL(lastBlob);
+    lastBlob = pre;
+    if (autoplayNow) { wake(); audio.play().catch(onPlayReject); }
+    syncPlayState();
     counted = false; playedFor = 0;
     $("#p-title").textContent = t.title;
     $("#p-sub").textContent = artistNames(t);
@@ -1207,9 +1261,10 @@ const Player = (() => {
         artwork: [{ src: img(t.thumb, 544), sizes: "544x544", type: "image/jpeg" }],
       });
     }
-    // warm up the next song's stream on the server, so it starts instantly
-    const n = queue[order[order.indexOf(idx) + 1]];
-    if (n && !Device.has(n.id) && isOnline()) setTimeout(() => api("/api/prefetch", { method: "POST", body: { ids: [n.id], q: streamKind() } }).catch(() => {}), 4000);
+    // have the server look up the next songs on YouTube now, so they start instantly
+    const p = order.indexOf(idx);
+    const nextIds = order.slice(p + 1, p + 3).map((qi) => queue[qi]).filter((x) => !Device.has(x.id)).map((x) => x.id);
+    if (nextIds.length && isOnline()) setTimeout(() => api("/api/prefetch", { method: "POST", body: { ids: nextIds, q: streamKind() } }).catch(() => {}), 1500);
     if (autoplay && radioSeed && order.indexOf(idx) >= order.length - 3) extendRadio();
   }
   // Like YouTube Music: when the queue runs low, add similar songs
@@ -1271,10 +1326,14 @@ const Player = (() => {
     retries++;
     resumeAt = lastPos;
     console.warn("recovering playback:", reason, "at", lastPos, "try", retries);
+    loadAt = Date.now();
     setTimeout(() => {
       if (!wantPlaying) return;
-      audio.src = queue[idx].src;
-      audio.play().catch(() => {});
+      const t = queue[idx];
+      t.src = srcFor(t);
+      setSrc(t.src);
+      wake();
+      audio.play().catch(onPlayReject);
     }, Math.min(1000 * retries, 5000));
   }
   function watchStall() {
@@ -1318,24 +1377,46 @@ const Player = (() => {
     lastT = audio.currentTime;
     const now = sameTicks >= 3;
     if (now !== stuck) { stuck = now; syncPlayState(); }
+    if (wantPlaying && idx >= 0 && !seeking && Date.now() - Math.max(lastProgressAt, loadAt) > 12000) recover("no progress");
   }, 1000);
+  // turning the screen back on: if a song should be playing but isn't, get it going right away
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || idx < 0) return;
+    wake();
+    if (wantPlaying && Date.now() - Math.max(lastProgressAt, loadAt) > 3000) { retries = 0; recover("screen on"); }
+  });
   const userPlay = () => {
     if (idx < 0) return;
     wantPlaying = true; retries = 0;
     if (keepAlive() || Viz.routed()) Viz.start();
-    if (!audio.paused && (stuck || audio.playbackRate === 0)) { audio.playbackRate = 1; audio.pause(); }
+    if (!audio.paused && (stuck || audio.playbackRate === 0)) { audio.playbackRate = 1; internalAt = Date.now(); audio.pause(); }
     stuck = false; sameTicks = 0;
-    if (!audio.src) play(idx);
-    return audio.play().catch(() => {});
+    syncPlayState();
+    // a song that got stuck loading (or that the browser unloaded) needs a fresh start, not just "play"
+    const broken = !audio.src || audio.error || audio.networkState === 3 ||
+      (audio.readyState < 3 && Date.now() - Math.max(loadAt, lastProgressAt) > 4000);
+    if (broken) {
+      const t = queue[idx];
+      resumeAt = lastPos || audio.currentTime || 0;
+      t.src = srcFor(t);
+      setSrc(t.src);
+    }
+    return audio.play().catch(onPlayReject);
   };
-  const userPause = () => { wantPlaying = false; clearTimeout(stallTimer); audio.pause(); };
-  const togglePlay = () => (audio.paused || stuck ? userPlay() : userPause());
+  const userPause = () => { wantPlaying = false; clearTimeout(stallTimer); internalAt = Date.now(); audio.pause(); syncPlayState(); };
+  // While a song is really playing (or just started loading) the button pauses; otherwise it
+  // (re)starts playback, even if the player thinks it's still trying.
+  const togglePlay = () => {
+    const progressing = !audio.paused && Date.now() - lastProgressAt < 3000;
+    if (wantPlaying && !stuck && (progressing || Date.now() - loadAt < 4000)) return userPause();
+    return userPlay();
+  };
   function step(dir, auto = false) {
     if (!queue.length) return;
     if (auto && repeat === "one") { audio.currentTime = 0; audio.play().catch(() => {}); return; }
     let pos = order.indexOf(idx) + dir;
     if (pos >= order.length) {
-      if (repeat === "off" && auto) { wantPlaying = false; if (autoplay && radioSeed) extendRadio().then(() => { if (order.indexOf(idx) < order.length - 1) step(1); }); return; }
+      if (repeat === "off" && auto) { wantPlaying = false; syncPlayState(); if (autoplay && radioSeed) extendRadio().then(() => { if (order.indexOf(idx) < order.length - 1) step(1); }); return; }
       if (repeat === "off") return;
       if (shuffle) buildOrder(false);
       pos = 0;
@@ -1343,7 +1424,7 @@ const Player = (() => {
     if (pos < 0) pos = repeat === "all" ? order.length - 1 : 0;
     if (!isOnline()) {   // can't reach the server: hop over songs that aren't saved on this phone
       while (pos >= 0 && pos < order.length && !Device.has(queue[order[pos]].id)) pos += dir >= 0 ? 1 : -1;
-      if (pos < 0 || pos >= order.length) { wantPlaying = false; if (!auto) toast("No more songs saved on this device in this queue"); return; }
+      if (pos < 0 || pos >= order.length) { wantPlaying = false; syncPlayState(); if (!auto) toast("No more songs saved on this device in this queue"); return; }
     }
     wantPlaying = true; retries = 0; lastPos = 0;
     play(order[pos]);
@@ -1396,14 +1477,18 @@ const Player = (() => {
     wantPlaying = true; retries = 0; lastPos = 0; play(+li.dataset.q);
   };
   function syncPlayState() {
-    const playing = !audio.paused && !stuck;
+    const playing = wantPlaying && !stuck;
     both("#p-play, #np-play").forEach((b) => { setIcon(b, playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? "Pause" : "Play"); });
     np.classList.toggle("is-playing", playing); el.classList.toggle("is-playing", playing);
     Viz.sync();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
   }
-  audio.addEventListener("play", syncPlayState);
-  audio.addEventListener("pause", syncPlayState);
+  audio.addEventListener("play", () => { wake(); syncPlayState(); });
+  audio.addEventListener("pause", () => {
+    // paused by something else (headphones unplugged, a call, another app): respect it
+    if (wantPlaying && !audio.ended && Date.now() - internalAt > 500) { wantPlaying = false; clearTimeout(stallTimer); }
+    syncPlayState();
+  });
   audio.addEventListener("ended", () => { tickHistory(); if (sleepMode === "end") { sleepDone(); return; } step(1, true); });
   const isLocal = () => { const c = queue[idx]; return !!c && !!Device.url(c.id) && c.src === Device.url(c.id); };
   audio.addEventListener("error", async () => {
@@ -1432,6 +1517,8 @@ const Player = (() => {
     $("#np-dur").textContent = ok ? "-" + fmtTime(d - c) : "0:00";
   }
   audio.addEventListener("timeupdate", () => {
+    if (audio.currentTime !== lastCT) { lastCT = audio.currentTime; if (!audio.paused) lastProgressAt = Date.now(); }
+    if (audio.currentTime > 4 && !audio.paused) Pre.ensure();
     if (audio.currentTime > 0 && resumeAt == null) {
       if (audio.currentTime > lastPos + 2) retries = 0;
       lastPos = audio.currentTime;
@@ -1659,7 +1746,7 @@ const Player = (() => {
   function sleepDone() {
     clearInterval(sleepTimer); sleepTimer = null; sleepMode = null;
     $("#np-sleep-left").textContent = ""; $("#np-sleep-btn").classList.remove("on");
-    if (audio.paused || audio.ended) { wantPlaying = false; return; }
+    if (audio.paused || audio.ended) { wantPlaying = false; syncPlayState(); return; }
     const start = audio.volume; let k = 0;
     clearInterval(fading);
     fading = setInterval(() => {
@@ -1689,7 +1776,7 @@ const Player = (() => {
           src.connect(analyser); analyser.connect(ctx.destination);
           freq = new Uint8Array(analyser.frequencyBinCount); wave = new Uint8Array(analyser.fftSize);
           routed = true;
-          ctx.onstatechange = () => { if (ctx.state === "suspended" && !audio.paused) ctx.resume().catch(() => {}); };
+          ctx.onstatechange = () => { if (ctx.state === "suspended" && wantPlaying) ctx.resume().catch(() => {}); };
           document.addEventListener("visibilitychange", () => { if (!document.hidden && ctx.state !== "running") ctx.resume().catch(() => {}); });
         }
       } catch (e) { console.warn("visualizer unavailable", e); }
@@ -1765,12 +1852,12 @@ const Player = (() => {
     resumeAt = saved.pos || 0; lastPos = resumeAt;
     play(idx, false);
     if (saved.playing) {
-      wantPlaying = true;
-      audio.play().catch(() => { wantPlaying = false; toast("Tap ▶ to keep listening where you left off"); });
+      wantPlaying = true; syncPlayState();
+      audio.play().catch(() => { wantPlaying = false; syncPlayState(); toast("Tap ▶ to keep listening where you left off"); });
     }
   }
   function stop() {
-    savePos(true); wantPlaying = false; audio.pause(); audio.removeAttribute("src"); audio.load();
+    savePos(true); wantPlaying = false; Pre.drop(); internalAt = Date.now(); audio.pause(); audio.removeAttribute("src"); audio.load();
     queue = []; idx = -1; order = []; closeNP(); el.hidden = true;
     document.documentElement.style.setProperty("--player-h", "0px");
     document.title = "Encore";

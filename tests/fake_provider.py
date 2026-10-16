@@ -24,7 +24,8 @@ def T(vid, title, artist="Fake Band", album="Fake Album", dur=200):
 
 SONGS = [T("aaaaaaaaaaa", "First Song"), T("bbbbbbbbbbb", "Second Song"), T("ccccccccccc", "Third Song"),
          T("ddddddddddd", "Radio Song", "Other Band", "Other Album"), T("eeeeeeeeeee", "Gone Song")]
-BY_ID = {s["id"]: s for s in SONGS}
+EXTRA = [T(f"x{n:010d}", f"Radio Extra {n}", "Radio Band", None) for n in range(1, 9)]  # radio filler
+BY_ID = {s["id"]: s for s in SONGS + EXTRA}
 UNAVAILABLE = {"eeeeeeeeeee"}
 
 
@@ -99,7 +100,7 @@ def playlist(pid, auth=None):
 
 
 def radio(video_id=None, playlist_id=None, auth=None):
-    return [BY_ID.get(video_id) or SONGS[0], SONGS[3], SONGS[1]]
+    return [BY_ID.get(video_id) or SONGS[0], SONGS[3], SONGS[1]] + EXTRA
 
 
 def song(vid, auth=None):
