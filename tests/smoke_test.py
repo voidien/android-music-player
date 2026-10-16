@@ -115,7 +115,17 @@ def main():
         assert lyr["synced"][1] == [1000, "la la"]
         assert kid.j("/api/lyrics/bbbbbbbbbbb")["lyrics"] is None
         assert kid.req("/api/album/bad%24id")[0] == 400 and kid.req("/api/album/..%2Fetc")[0] == 404
-        print("✓ home, search, suggestions, album, artist, playlist, radio, lyrics")
+        # an artist's full album list lives under the section's own id
+        art = kid.j("/api/artist/UCfakeartist0000000000001")
+        full = kid.j(f"/api/artist/{art['albumsBrowse']}/albums?params=PARAMS&kind=albums&artist=UCfakeartist0000000000001")
+        assert len(full["items"]) == 2 and not full.get("partial")
+        # asked the old (wrong) way, it falls back to the artist page's albums instead of erroring
+        fb = kid.j("/api/artist/UCfakeartist0000000000001/albums?params=PARAMS&kind=albums")
+        assert fb["partial"] and fb["items"][0]["id"] == "MPREb_fakealbum1"
+        # a page YouTube changed: a plain message, not the library's internals
+        st, _, b = kid.req("/api/album/MPREb_brokenpage")
+        assert st == 502 and b"changed how this page looks" in b and b"musicCarousel" not in b and b"twoColumn" not in b, b
+        print("✓ home, search, suggestions, album, artist (+ full album list), playlist, radio, lyrics, changed pages")
 
         # --- streaming through the server, with ranges, chunked from upstream
         want = mock_media.audio("aaaaaaaaaaa")

@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.4"
+APP_VERSION = "0.1.5"
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -108,6 +108,11 @@ def call_yt(fn, *a, **kw):
     """Run a provider call; turn network trouble into one tidy error."""
     try:
         return fn(*a, **kw)
+    except (KeyError, IndexError, TypeError, AttributeError) as e:
+        # ytmusicapi couldn't read the page: YouTube Music changed its layout
+        log(f"youtube page not understood in {getattr(fn, '__name__', fn)}:", repr(e)[:300])
+        raise UpstreamError("YouTube Music changed how this page looks, and Encore can't read it yet. "
+                            "An admin can try Account → Manage profiles & server → Check now.")
     except (LookupError, ValueError, yt.ProviderError):
         raise
     except Exception as e:
@@ -508,6 +513,18 @@ DOWNLOADER = Downloader(DOWNLOAD_WORKERS)
 
 
 # ---------------------------------------------------------- yt-dlp updates
+# YouTube changes break both: yt-dlp (playback) and ytmusicapi (pages); both get updated
+UPDATED_PACKAGES = ["yt-dlp", "yt-dlp-ejs", "ytmusicapi"]
+
+
+def package_version(name):
+    try:
+        import importlib.metadata
+        return importlib.metadata.version(name)
+    except Exception:
+        return None
+
+
 UPDATE = {"running": False, "last": None, "error": None, "restart_pending": False, "version": None}
 
 
@@ -523,19 +540,19 @@ def update_ytdlp():
         env = {**os.environ, "TMPDIR": os.path.join(DATA_DIR, ".tmp"), "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
         os.makedirs(env["TMPDIR"], exist_ok=True)
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--no-cache-dir", "--no-deps",
-                            "--upgrade", "--target", tmp, "yt-dlp", "yt-dlp-ejs"],
+                            "--upgrade", "--target", tmp, *UPDATED_PACKAGES],
                            capture_output=True, text=True, timeout=600, env=env)
         if r.returncode != 0:
             raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1][:300] if (r.stderr or r.stdout) else "pip failed")
-        new_ver = None
+        norm = lambda v: tuple(int(x) for x in re.findall(r"\d+", v or "0"))  # noqa: E731
+        found = {}
         for n in os.listdir(tmp):
-            m = re.match(r"yt_dlp-([\d.]+)\.dist-info$", n)
+            m = re.match(r"(yt_dlp|ytmusicapi)-([\w.]+)\.dist-info$", n)
             if m:
-                new_ver = m.group(1)
-        UPDATE["version"] = new_ver
-        cur = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else None
-        norm = lambda v: tuple(int(x) for x in (v or "0").split(".") if x.isdigit())  # noqa: E731
-        if new_ver and norm(new_ver) > norm(cur):
+                found[m.group(1).replace("_", "-")] = m.group(2)
+        UPDATE["version"] = found.get("yt-dlp")
+        newer = [f"{k} {v}" for k, v in found.items() if norm(v) > norm(package_version(k))]
+        if newer:
             old = PYLIB_DIR + ".old"
             shutil.rmtree(old, ignore_errors=True)
             if os.path.exists(PYLIB_DIR):
@@ -543,7 +560,7 @@ def update_ytdlp():
             os.replace(tmp, PYLIB_DIR)
             shutil.rmtree(old, ignore_errors=True)
             UPDATE["restart_pending"] = True
-            log(f"yt-dlp {new_ver} installed (running {cur}); restarting when idle")
+            log(f"installed {', '.join(newer)}; restarting when idle")
         else:
             shutil.rmtree(tmp, ignore_errors=True)
         UPDATE["last"] = time.time()
@@ -1017,10 +1034,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(cached(("artist", self.akey(), need_browse_id(cid)), 1800, yt.artist, cid, auth=self.auth()))
 
     def api_artist_albums(self, qs, cid):
+        """The full list of an artist's albums or singles. `cid` is the section's own id from the
+        artist page (not always the artist's id); if YouTube won't give the full list, fall back
+        to what the artist page itself shows."""
         params = self.q1(qs, "params")
-        if not params or len(params) > 500:
-            raise ValueError("missing params")
-        self.send_json({"items": cached(("artalb", need_browse_id(cid), params), 3600, yt.artist_albums, cid, params, auth=self.auth())})
+        kind = "singles" if self.q1(qs, "kind") == "singles" else "albums"
+        artist_id = self.q1(qs, "artist") or cid
+        need_browse_id(cid)
+        need_browse_id(artist_id)
+        try:
+            if not params or len(params) > 500:
+                raise UpstreamError("no full list")
+            items = cached(("artalb", cid, params), 3600, yt.artist_albums, cid, params, auth=self.auth())
+            return self.send_json({"items": items})
+        except (UpstreamError, LookupError, yt.ProviderError) as e:
+            log("full album list unavailable, using the artist page's:", str(e)[:120])
+        a = cached(("artist", self.akey(), artist_id), 1800, yt.artist, artist_id, auth=self.auth())
+        self.send_json({"items": a.get(kind) or [], "partial": True})
 
     def api_playlist(self, qs, pid):
         need_browse_id(pid)
@@ -1381,6 +1411,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_admin_status(self, qs):
         usage = shutil.disk_usage(DATA_DIR)
         self.send_json({"version": APP_VERSION, "ytdlp": yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else None,
+                        "ytmusicapi": package_version("ytmusicapi"),
                         "update": UPDATE, "auto_update": YTDLP_AUTO_UPDATE, "restart_on_update": RESTART_ON_UPDATE,
                         "disk": {"total": usage.total, "free": usage.free}, "library_size": store.library_size(),
                         "downloads_active": DOWNLOADER.active(), "streams_active": ACTIVE_STREAMS[0]})

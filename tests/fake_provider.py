@@ -80,6 +80,8 @@ def home(auth=None):
 
 
 def album(bid, auth=None):
+    if bid == "MPREb_brokenpage":  # YouTube changed the page layout
+        raise KeyError("Unable to find 'tracks' using path ['contents', 'twoColumnBrowseResultsRenderer']")
     if bid != "MPREb_fakealbum1":
         raise LookupError("album not found")
     return {"id": bid, "title": "Fake Album", "type": "Album", "year": "2026",
@@ -87,15 +89,22 @@ def album(bid, auth=None):
             "description": "", "playlistId": "OLAK5uy_fake", "duration": 600, "tracks": SONGS[:3], "others": []}
 
 
+ALBUM_CARD = {"type": "album", "id": "MPREb_fakealbum1", "title": "Fake Album", "subtitle": "Album • 2026", "thumb": THUMB}
+ALBUMS_BROWSE = "UCfakealbumsection000001"   # like YouTube: the albums list has its own id
+
+
 def artist(cid, auth=None):
     return {"id": cid, "name": "Fake Band", "thumb": THUMB, "subscribers": "1K", "monthly": None, "description": "",
-            "songs": SONGS[:3], "songsPlaylist": None, "albums": [], "albumsParams": None, "albumsBrowse": None,
+            "songs": SONGS[:3], "songsPlaylist": None, "albums": [ALBUM_CARD], "albumsParams": "PARAMS",
+            "albumsBrowse": ALBUMS_BROWSE,
             "singles": [], "singlesParams": None, "singlesBrowse": None, "videos": [], "related": [],
             "radioId": None, "shuffleId": None}
 
 
 def artist_albums(cid, params, auth=None):
-    return []
+    if cid != ALBUMS_BROWSE:  # what ytmusicapi does when given the artist's id instead
+        raise KeyError("Unable to find 'musicCarouselShelfRenderer' using path ['musicCarouselShelfRenderer', 'contents']")
+    return [ALBUM_CARD, {**ALBUM_CARD, "id": "MPREb_fakealbum2", "title": "Second Album"}]
 
 
 def playlist(pid, auth=None):

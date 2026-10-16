@@ -644,7 +644,7 @@ function route() {
   if (path === "/") return renderHome(tok);
   if (path === "/search") return renderSearch(tok, qs.get("q") || "", qs.get("f") || "");
   if ((r = m(/^\/album\/(.+)$/))) return renderAlbum(tok, decodeURIComponent(r[1]));
-  if ((r = m(/^\/artist\/([^/]+)\/(albums|singles)$/))) return renderArtistAlbums(tok, decodeURIComponent(r[1]), r[2], qs.get("p") || "");
+  if ((r = m(/^\/artist\/([^/]+)\/(albums|singles)$/))) return renderArtistAlbums(tok, decodeURIComponent(r[1]), r[2], qs.get("p") || "", qs.get("b") || "");
   if ((r = m(/^\/artist\/(.+)$/))) return renderArtist(tok, decodeURIComponent(r[1]));
   if ((r = m(/^\/playlist\/(.+)$/))) return renderPlaylist(tok, decodeURIComponent(r[1]));
   if ((r = m(/^\/mine\/(\d+)$/))) return renderMine(tok, +r[1]);
@@ -788,7 +788,8 @@ async function renderArtist(tok, id) {
     const a = await api(`/api/artist/${enc(id)}`);
     if (stale(tok)) return;
     const list = regList(a.songs, {});
-    const more = (kind, params) => params ? `<a class="btn ghost small" href="#/artist/${enc(id)}/${kind}?p=${enc(params)}">More</a>` : "";
+    // the full list lives under the section's own id (not always the artist's)
+    const more = (kind, params, browse) => params ? `<a class="btn ghost small" href="#/artist/${enc(id)}/${kind}?p=${enc(params)}&b=${enc(browse || id)}">More</a>` : "";
     view.innerHTML = `
       <div class="hero artist"><img src="${img(a.thumb, 544)}" alt="">
         <div><h1>${esc(a.name)}</h1>
@@ -800,8 +801,8 @@ async function renderArtist(tok, id) {
           </div></div></div>
       ${a.songs.length ? `<div class="shelf-head"><h2>Songs</h2>${a.songsPlaylist ? `<a class="btn ghost small" href="#/playlist/${enc(a.songsPlaylist)}">Show all</a>` : ""}</div>
         <div class="tracks">${a.songs.map((t, i) => trackRow(t, i, list)).join("")}</div>` : ""}
-      ${shelf("Albums", a.albums, { more: more("albums", a.albumsParams) })}
-      ${shelf("Singles & EPs", a.singles, { more: more("singles", a.singlesParams) })}
+      ${shelf("Albums", a.albums, { more: more("albums", a.albumsParams, a.albumsBrowse) })}
+      ${shelf("Singles & EPs", a.singles, { more: more("singles", a.singlesParams, a.singlesBrowse) })}
       ${shelf("Videos", a.videos, { rows: false })}
       ${shelf("Fans might also like", a.related)}`;
     const radio = async (pid, shuffle) => {
@@ -814,10 +815,10 @@ async function renderArtist(tok, id) {
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
-async function renderArtistAlbums(tok, id, kind, params) {
+async function renderArtistAlbums(tok, id, kind, params, browse) {
   view.innerHTML = loading();
   try {
-    const { items } = await api(`/api/artist/${enc(id)}/albums?params=${enc(params)}`);
+    const { items } = await api(`/api/artist/${enc(browse || id)}/albums?params=${enc(params)}&kind=${kind}&artist=${enc(id)}`);
     if (stale(tok)) return;
     view.innerHTML = `<h1>${kind === "singles" ? "Singles & EPs" : "Albums"}</h1><div class="card-grid">${items.map((c) => card(c, 0, 0)).join("")}</div>`;
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
@@ -1147,10 +1148,11 @@ async function renderAdmin(tok) {
       <div class="stat-row">
         <div class="stat"><span class="muted small">Encore</span><b>${esc(st.version)}</b></div>
         <div class="stat"><span class="muted small">yt-dlp</span><b>${esc(st.ytdlp || "?")}</b></div>
+        <div class="stat"><span class="muted small">ytmusicapi</span><b>${esc(st.ytmusicapi || "?")}</b></div>
         <div class="stat"><span class="muted small">Downloads</span><b>${fmtBytes(st.library_size)}</b></div>
         <div class="stat"><span class="muted small">Free disk</span><b>${fmtBytes(st.disk.free)}</b><div class="meter"><i style="width:${(100 * (st.disk.total - st.disk.free) / st.disk.total).toFixed(1)}%"></i></div></div>
       </div>
-      <div class="setting"><span>Update yt-dlp<br><span class="muted small">YouTube changes often; yt-dlp keeps up. ${st.auto_update ? "Checked automatically every day." : "Automatic updates are off."}
+      <div class="setting"><span>Update yt-dlp and ytmusicapi<br><span class="muted small">YouTube changes often; these two keep up (playback and pages). ${st.auto_update ? "Checked automatically every day." : "Automatic updates are off."}
         ${st.update.running ? " Updating now…" : st.update.restart_pending ? ` Version ${esc(st.update.version)} installed; ${st.restart_on_update ? "the server restarts by itself when nothing is playing." : "restart the server to use it."}` : st.update.error ? " Last try failed: " + esc(st.update.error) : st.update.last ? " Last checked " + new Date(st.update.last * 1000).toLocaleString() + "." : ""}</span></span>
         <button class="btn" id="upd" ${st.update.running ? "disabled" : ""}>Check now</button></div>`;
     $("#new-user").onsubmit = async (e) => {
