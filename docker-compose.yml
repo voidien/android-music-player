@@ -10,15 +10,17 @@ services:
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_HOSTNAME: ${TS_HOSTNAME:-encore}
       TS_STATE_DIR: /var/lib/tailscale
-      TS_SERVE_CONFIG: /config/serve.json
+      TS_AUTH_ONCE: "true"            # log in with the key only the first time; after that the saved login is used
+      # serve.json = public (Funnel on). For tailnet-only, set TS_SERVE_FILE=serve-private.json and
+      # PUBLIC=0 in .env. Tailscale watches this file and applies changes by itself.
+      TS_SERVE_CONFIG: /config/${TS_SERVE_FILE:-serve.json}
       TS_USERSPACE: "true"            # no root network access needed
       TS_ENABLE_HEALTH_CHECK: "true"
       TS_LOCAL_ADDR_PORT: 127.0.0.1:41235
     volumes:
       - ./tailscale/state:/var/lib/tailscale
-      # serve.json = public (Funnel on). For tailnet-only, set TS_SERVE_FILE=serve-private.json
-      # in .env and set PUBLIC=0.
-      - ./tailscale/${TS_SERVE_FILE:-serve.json}:/config/serve.json:ro
+      # the folder, not single files: Tailscale only notices edits reliably that way
+      - ./tailscale:/config:ro
     ports:
       # LAN access over plain http://<server-ip>:8081 (8080 is Gizz Tapes). Delete these
       # two lines to make Encore reachable ONLY through Tailscale (most secure).
@@ -27,10 +29,10 @@ services:
       - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:41235/healthz"]
-      interval: 30s
+      interval: 10s                   # Encore starts as soon as Tailscale is up (checked every 10s)
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 60s
 
   encore:
     build: .

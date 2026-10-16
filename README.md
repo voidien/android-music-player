@@ -37,6 +37,8 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
      (The admin console offers to add it the first time; new tailnets usually have it.)
    - Settings → Keys: generate an **auth key** (optional; you can log in via a link instead).
 2. **Install**: `python3 install_encore.py` (writes `./encore`), then `cd encore`.
+   To **update** later: `python3 install_encore.py . --force` inside that folder, then
+   `docker compose up -d --build`. Only the Encore container restarts; Tailscale keeps running.
 3. **Fill in `.env`**: `TS_AUTHKEY` (and optionally `YT_LOCATION`).
 4. **Start it:**
    ```bash
@@ -51,13 +53,21 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
 
 ### If it isn't reachable from the internet
 
-After changing `serve.json`, `PUBLIC` or `TS_SERVE_FILE`, recreate the Tailscale container:
-it only reads its serve settings when it starts.
+Check what Tailscale thinks first:
 
 ```bash
-docker compose up -d --force-recreate tailscale encore
 docker compose exec tailscale tailscale funnel status   # should say "# Funnel on:"
+docker compose logs --tail 30 tailscale                 # look for "invalid key" or "funnel"
 ```
+
+Tailscale watches `tailscale/serve.json` and applies changes by itself, and `docker compose up -d`
+recreates the container when `TS_SERVE_FILE` changes. If it still looks stuck, recreate it once:
+`docker compose up -d --force-recreate tailscale encore`.
+
+**"invalid key" / never comes up after an update:** auth keys expire (and one-use keys work once).
+Encore logs in with the key only the first time (`TS_AUTH_ONCE`), so this only bites if
+`tailscale/state` was deleted. Make a new key in the admin console, put it in `.env`, and run
+`docker compose up -d`.
 
 If it still says tailnet-only, run `docker compose exec tailscale tailscale funnel --bg http://127.0.0.1:8080`;
 Tailscale prints a link to allow Funnel for this device if your tailnet policy doesn't yet.
@@ -66,7 +76,7 @@ Test with Tailscale turned off on your phone (it uses the private route while it
 ### Tailnet-only instead of public
 
 Set `PUBLIC=0` and `TS_SERVE_FILE=serve-private.json` in `.env`, then
-`docker compose up -d --force-recreate tailscale encore`. Only devices signed in to your Tailscale can reach it then.
+`docker compose up -d`. Only devices signed in to your Tailscale can reach it then.
 
 It runs next to Gizz Tapes without conflicts: its own containers (`encore`,
 `encore-tailscale`), its own tailnet name, and LAN port **8081** (`http://<server-ip>:8081`)
