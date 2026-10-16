@@ -74,7 +74,23 @@ def files():
                 yield os.path.relpath(os.path.join(d, n), ROOT)
 
 
+def check_versions():
+    """The phone only notices an update when sw.js changes, and the app compares its own version
+    with the server's, so all three must be bumped together."""
+    import re
+    read = lambda p: open(os.path.join(ROOT, p)).read()  # noqa: E731
+    found = {
+        "server/app.py": re.search(r'^APP_VERSION = "([^"]+)"', read("server/app.py"), re.M).group(1),
+        "web/app.js": re.search(r'const APP_VERSION = "([^"]+)"', read("web/app.js")).group(1),
+        "web/sw.js": re.search(r'const VERSION = "([^"]+)"', read("web/sw.js")).group(1),
+    }
+    if len(set(found.values())) != 1:
+        raise SystemExit(f"version mismatch, bump them together: {found}")
+    return found["server/app.py"]
+
+
 def main():
+    print(f"Encore {check_versions()}")
     lines = []
     for rel in files():
         with open(os.path.join(ROOT, rel), "rb") as f:

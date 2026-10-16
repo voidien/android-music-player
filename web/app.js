@@ -1,5 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
+const APP_VERSION = "0.1.6";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -588,6 +589,7 @@ const Gate = (() => {
       return;
     }
     state.version = st.version;
+    if (st.version && st.version !== APP_VERSION) Updater.check(true);   // the server is newer than this copy of the app
     if (st.user) start(st.user);
     else form(st.setup_needed ? "setup" : "login", st.setup_code);
   }
@@ -1045,7 +1047,7 @@ async function renderAccount(tok) {
       <input type="checkbox" id="keep-alive" ${keepAlive() ? "checked" : ""}></label>
 
     <h2>Appearance</h2><div id="appearance"></div>
-    <p class="muted small" style="margin-top:24px">Encore ${esc(state.version || "")} • <a href="https://github.com/bartoostveen/ViTune" target="_blank" rel="noopener">inspired by ViTune</a></p>`;
+    <p class="muted small" style="margin-top:24px">Encore app ${esc(APP_VERSION)} · server ${esc(state.version || "?")}${state.version && state.version !== APP_VERSION ? ' · <a href="#" id="force-update">update the app now</a>' : ""} • <a href="https://github.com/bartoostveen/ViTune" target="_blank" rel="noopener">inspired by ViTune</a></p>`;
   $("#s-quality").value = s.stream_quality || "auto";
   $("#s-fmt").value = s.download_fmt || "m4a";
   const saveSetting = async (patch) => {
@@ -1061,6 +1063,7 @@ async function renderAccount(tok) {
   $("#log-copy").onclick = () => { const t = `Encore ${state.version || ""} · ${navigator.userAgent}\n` + Diary.text(); navigator.clipboard?.writeText(t).then(() => toast("Playback log copied"), () => { $("#log-text").hidden = false; $("#log-text").textContent = t; toast("Select the text below and copy it"); }); };
   $("#log-show").onclick = () => { const el = $("#log-text"); el.hidden = !el.hidden; el.textContent = Diary.text() || "Nothing logged yet."; };
   $("#log-clear").onclick = () => { Diary.clear(); $("#log-count").textContent = "0 entries"; $("#log-text").textContent = ""; };
+  $("#force-update")?.addEventListener("click", (e) => { e.preventDefault(); Updater.reloadNow(); });
   $("#acc-out").onclick = signOut;
   $("#acc-pw").onclick = async () => {
     const current = prompt("Current password"); if (!current) return;
@@ -1968,8 +1971,43 @@ const Player = (() => {
 })();
 
 // ------------------------------------------------------------------- boot
+// Keeping the app current. The phone keeps a copy of the app for offline use; when the server
+// has a newer one, fetch it and switch over: right away if nothing is playing, otherwise the
+// next time the music is paused (or when you tap "Update").
+const Updater = (() => {
+  let reg = null, pending = false, reloading = false;
+  const playing = () => !$("#audio").paused;
+  function reloadNow() {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  }
+  function ready() {
+    if (!playing()) { reloadNow(); return; }
+    if (pending) return;
+    pending = true;
+    toast("Encore has an update. It installs next time you pause, or open Account to update now.", 6000);
+    $("#audio").addEventListener("pause", () => { if (!$("#audio").ended) setTimeout(() => { if (!playing()) reloadNow(); }, 800); });
+  }
+  function check(serverIsNewer) {
+    if (reg) reg.update().catch(() => {});
+    if (serverIsNewer && !reg) ready();   // no service worker (plain http): a reload is all it takes
+  }
+  function start() {
+    if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController) ready(); });
+    navigator.serviceWorker.register("/sw.js").then((r) => {
+      reg = r;
+      r.update().catch(() => {});
+      // the app can stay open for days; look for updates whenever it's brought back
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update().catch(() => {}); });
+    }).catch(() => {});
+  }
+  return { start, check, reloadNow };
+})();
+
 (async function boot() {
+  Updater.start();   // Installable app + updates: service workers need HTTPS (or localhost).
   Gate.check();
-  // Installable app: service workers need HTTPS (or localhost).
-  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();
