@@ -37,7 +37,10 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
      (The admin console offers to add it the first time; new tailnets usually have it.)
    - Settings → Keys: generate an **auth key** (optional; you can log in via a link instead).
 2. **Install**: `python3 install_encore.py` (writes `./encore`), then `cd encore`.
-   To **update** later: `python3 install_encore.py . --force` inside that folder, then
+   **Easiest update** if you cloned this repo: `sh encore-src/tools/update.sh`. It pulls the newest
+   code, finds the folder Docker really runs Encore from, installs there, restarts Encore and
+   checks the running version.
+   Or by hand: `python3 install_encore.py . --force` inside that folder, then
    `docker compose up -d --build --force-recreate encore`. Encore uses the Tailscale container's
    network, so it's always re-attached to the current one; Tailscale itself only restarts when
    its own settings change.
