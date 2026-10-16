@@ -347,8 +347,117 @@ def artist(channel_id, auth=None):
     }
 
 
-def artist_albums(channel_id, params, auth=None):
-    return [c for c in (norm_card({**x, "resultType": "album"}) for x in _call(auth, "get_artist_albums", channel_id, params)) if c]
+# --- an artist's full album / singles list, read straight from YouTube's response.
+# ytmusicapi's reader expects one fixed layout; YouTube has changed it, so this walks the
+# response for album items wherever they are and follows "load more".
+def _text(v):
+    if isinstance(v, dict):
+        if "simpleText" in v:
+            return v["simpleText"]
+        return "".join(r.get("text", "") for r in v.get("runs") or [])
+    return ""
+
+
+def _find_all(obj, key, stop_at=()):
+    """Every value stored under `key`, anywhere inside obj (not descending into `stop_at` keys)."""
+    out, stack = [], [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            for k, v in cur.items():
+                if k == key:
+                    out.append(v)
+                elif k not in stop_at:
+                    stack.append(v)
+        elif isinstance(cur, list):
+            stack.extend(reversed(cur))
+    return out
+
+
+def _two_row_card(r):
+    """A musicTwoRowItemRenderer (album/single tile) -> a raw dict norm_card understands."""
+    title = r.get("title") or {}
+    bid = ((r.get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("browseId")
+    if not bid:
+        for run in title.get("runs") or []:
+            bid = ((run.get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("browseId")
+            if bid:
+                break
+    thumbs = next(iter(_find_all(r.get("thumbnailRenderer") or {}, "thumbnails")), [])
+    sub = _text(r.get("subtitle"))
+    return {"title": _text(title), "browseId": bid or "", "thumbnails": thumbs, "subtitle": sub}
+
+
+ALBUM_WORDS = ("album",)
+SINGLE_WORDS = ("single", "ep")
+
+
+def _kind_of(subtitle):
+    first = (subtitle or "").split("•")[0].strip().lower()
+    if first in SINGLE_WORDS:
+        return "singles"
+    if first in ALBUM_WORDS or first.endswith("album"):  # "Album", "Live album", "Compilation album"…
+        return "albums"
+    return None
+
+
+def parse_album_list(resp, kind=None):
+    """Album tiles from a browse response, plus the continuation token for more (if any)."""
+    tiles = [_two_row_card(r) for r in _find_all(resp, "musicTwoRowItemRenderer")]
+    cont = None   # ("new", token) = continuationCommand, ("old", token) = nextContinuationData
+    for c in _find_all(resp, "continuationCommand"):
+        if c.get("token"):
+            cont = ("new", c["token"])
+    if not cont:
+        for c in _find_all(resp, "nextContinuationData"):
+            if c.get("continuation"):
+                cont = ("old", c["continuation"])
+    cards = []
+    seen = set()
+    for t in tiles:
+        bid = t["browseId"]
+        if not bid.startswith("MPRE") or bid in seen:   # only albums/singles
+            continue
+        seen.add(bid)
+        cards.append(t)
+    # when YouTube labels the tiles ("Album • 2024", "Single • 2025", "EP • …"), keep the asked-for kind
+    if kind and any(_kind_of(c["subtitle"]) for c in cards):
+        cards = [c for c in cards if _kind_of(c["subtitle"]) in (kind, None)]
+    out = []
+    for c in cards:
+        card = norm_card({"resultType": "album", "browseId": c["browseId"], "title": c["title"],
+                          "thumbnails": c["thumbnails"]})
+        if card:
+            card["subtitle"] = c["subtitle"]
+            out.append(card)
+    return out, cont
+
+
+def artist_albums(browse_id, params, kind=None, auth=None):
+    yt, lock = _client(auth)
+    body = {"browseId": browse_id}
+    if params:
+        body["params"] = params
+    with lock:
+        resp = yt._send_request("browse", body)
+    items, cont = parse_album_list(resp, kind)
+    pages = 0
+    while cont and pages < 8:          # long discographies come in pages
+        pages += 1
+        style, token = cont
+        with lock:
+            if style == "new":
+                more = yt._send_request("browse", {"continuation": token})
+            else:
+                more = yt._send_request("browse", {}, additionalParams=f"&ctoken={token}&continuation={token}&type=next")
+        new, cont = parse_album_list(more, kind)
+        have = {i["id"] for i in items}
+        items += [i for i in new if i["id"] not in have]
+        if not new:
+            break
+    if not items:
+        raise ProviderError("YouTube didn't return this list.")
+    return items
 
 
 def playlist(playlist_id, auth=None, limit=300):

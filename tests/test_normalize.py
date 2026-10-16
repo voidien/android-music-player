@@ -149,6 +149,55 @@ def test_ytdlp_format_strings():
             assert got and got[0]["format_id"] == want, (kind, got[0]["format_id"])
 
 
+def _tile(title, bid, sub):
+    return {"musicTwoRowItemRenderer": {
+        "title": {"runs": [{"text": title, "navigationEndpoint": {"browseEndpoint": {"browseId": bid}}}]},
+        "subtitle": {"runs": [{"text": sub}]},
+        "navigationEndpoint": {"browseEndpoint": {"browseId": bid}},
+        "thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": TH}}}}}
+
+
+def test_album_list_parsing():
+    # a grid with labelled tiles + "load more", like a full discography page
+    page1 = {"contents": {"singleColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {
+        "contents": [{"gridRenderer": {"items": [
+            _tile("Phantom Island", "MPREb_phantom", "Album • 2025"),
+            _tile("Alien Metal", "MPREb_alien", "Single • 2026"),
+            _tile("Some EP", "MPREb_ep", "EP • 2024"),
+            _tile("Live in Paris", "MPREb_live", "Live album • 2023"),
+            {"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "A playlist"}]},
+                                         "navigationEndpoint": {"browseEndpoint": {"browseId": "VLPLxyz"}}}},
+            {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": "TOKEN2"}}}},
+        ]}}]}}}}]}}}
+    page2 = {"onResponseReceivedActions": [{"appendContinuationItemsAction": {"continuationItems": [
+        _tile("Flight b741", "MPREb_flight", "Album • 2024"), _tile("Phantom Island", "MPREb_phantom", "Album • 2025")]}}]}
+    albums, cont = yt.parse_album_list(page1, "albums")
+    assert [a["id"] for a in albums] == ["MPREb_phantom", "MPREb_live"] and cont == ("new", "TOKEN2"), (albums, cont)
+    singles, _ = yt.parse_album_list(page1, "singles")
+    assert [a["id"] for a in singles] == ["MPREb_alien", "MPREb_ep"]
+    assert albums[0]["subtitle"] == "Album • 2025" and albums[0]["thumb"].endswith("w544-h544-l90-rj")
+    # unlabelled tiles (just a year): nothing to filter by, keep them all
+    plain = {"x": [_tile("A", "MPREb_a", "2026"), _tile("B", "MPREb_b", "2025")]}
+    assert [a["id"] for a in yt.parse_album_list(plain, "singles")[0]] == ["MPREb_a", "MPREb_b"]
+
+    # artist_albums follows "load more" and drops duplicates
+    calls = []
+
+    class FakeYT:
+        def _send_request(self, endpoint, body, additionalParams=""):
+            calls.append(dict(body))
+            return page2 if body.get("continuation") else page1
+    import threading
+    orig = yt._client
+    yt._client = lambda auth: (FakeYT(), threading.Lock())
+    try:
+        got = yt.artist_albums("UCartist", "PARAMS", "albums")
+    finally:
+        yt._client = orig
+    assert [a["id"] for a in got] == ["MPREb_phantom", "MPREb_live", "MPREb_flight"], got
+    assert calls[0] == {"browseId": "UCartist", "params": "PARAMS"} and calls[1] == {"continuation": "TOKEN2"}
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

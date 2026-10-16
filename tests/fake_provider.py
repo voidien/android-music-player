@@ -101,7 +101,7 @@ def artist(cid, auth=None):
             "radioId": None, "shuffleId": None}
 
 
-def artist_albums(cid, params, auth=None):
+def artist_albums(cid, params, kind=None, auth=None):
     if cid != ALBUMS_BROWSE:  # what ytmusicapi does when given the artist's id instead
         raise KeyError("Unable to find 'musicCarouselShelfRenderer' using path ['musicCarouselShelfRenderer', 'contents']")
     return [ALBUM_CARD, {**ALBUM_CARD, "id": "MPREb_fakealbum2", "title": "Second Album"}]

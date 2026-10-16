@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.6"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.1.7"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1045,7 +1045,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not params or len(params) > 500:
                 raise UpstreamError("no full list")
-            items = cached(("artalb", cid, params), 3600, yt.artist_albums, cid, params, auth=self.auth())
+            items = cached(("artalb", cid, params, kind), 3600, yt.artist_albums, cid, params, kind, auth=self.auth())
             return self.send_json({"items": items})
         except (UpstreamError, LookupError, yt.ProviderError) as e:
             log("full album list unavailable, using the artist page's:", str(e)[:120])
