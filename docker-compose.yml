@@ -38,7 +38,9 @@ services:
     build: .
     container_name: encore
     restart: unless-stopped           # also brings it back after a yt-dlp update restart
-    network_mode: service:tailscale   # shares the Tailscale container's network
+    # shares the Tailscale container's network. If Tailscale's container is ever recreated, recreate
+    # this one too (docker compose up -d --force-recreate encore), or it keeps the old network.
+    network_mode: service:tailscale
     depends_on:
       tailscale:
         condition: service_healthy

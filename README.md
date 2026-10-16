@@ -38,7 +38,9 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
    - Settings → Keys: generate an **auth key** (optional; you can log in via a link instead).
 2. **Install**: `python3 install_encore.py` (writes `./encore`), then `cd encore`.
    To **update** later: `python3 install_encore.py . --force` inside that folder, then
-   `docker compose up -d --build`. Only the Encore container restarts; Tailscale keeps running.
+   `docker compose up -d --build --force-recreate encore`. Encore uses the Tailscale container's
+   network, so it's always re-attached to the current one; Tailscale itself only restarts when
+   its own settings change.
 3. **Fill in `.env`**: `TS_AUTHKEY` (and optionally `YT_LOCATION`).
 4. **Start it:**
    ```bash
@@ -73,7 +75,11 @@ If it still says tailnet-only, run `docker compose exec tailscale tailscale funn
 Tailscale prints a link to allow Funnel for this device if your tailnet policy doesn't yet.
 Test with Tailscale turned off on your phone (it uses the private route while it's on).
 
-### Tailnet-only instead of public
+#**Page doesn't load at all, but Tailscale is up:** the Encore container may still be attached to
+an old Tailscale container (it shares Tailscale's network). `docker compose up -d --force-recreate`
+puts both back together.
+
+## Tailnet-only instead of public
 
 Set `PUBLIC=0` and `TS_SERVE_FILE=serve-private.json` in `.env`, then
 `docker compose up -d`. Only devices signed in to your Tailscale can reach it then.
