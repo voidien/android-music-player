@@ -1033,6 +1033,11 @@ async function renderAccount(tok) {
     <label class="setting"><span>Download to server as I play<br><span class="muted small">Everything you stream is kept on your server.</span></span><input type="checkbox" id="s-cache" ${s.cache_on_play ? "checked" : ""}></label>
     ${yt ? `<label class="setting"><span>Sync likes to YouTube<br><span class="muted small">Liking a song here likes it on YouTube Music too.</span></span><input type="checkbox" id="s-sync" ${s.sync_likes !== false ? "checked" : ""}></label>` : ""}
 
+    <h2>Playback log</h2>
+    <div class="panel"><div class="muted small">If music stops or skips oddly (especially with the screen off), copy this and send it to whoever helps you with Encore. It's kept only on this device.</div>
+      <div class="actions"><button class="btn small" id="log-copy">Copy playback log</button><button class="btn ghost small" id="log-show">Show</button><button class="btn ghost small" id="log-clear">Clear</button><span class="muted small" id="log-count"></span></div>
+      <pre id="log-text" class="notes small" hidden style="white-space:pre-wrap;max-height:320px;overflow:auto;margin:8px 0 0"></pre></div>
+
     <h2>This device</h2>
     <div id="device-info" class="panel muted small">…</div>
     <label class="setting"><span>Keep audio running between songs<br><span class="muted small">Stops songs going silent when they change with the screen off. On by default on Android.</span></span>
@@ -1051,6 +1056,10 @@ async function renderAccount(tok) {
   $("#s-cache").onchange = (e) => saveSetting({ cache_on_play: e.target.checked });
   $("#s-sync")?.addEventListener("change", (e) => saveSetting({ sync_likes: e.target.checked }));
   $("#keep-alive").onchange = (e) => { store.set("keepAlive", e.target.checked); toast(e.target.checked ? "On. Takes effect next time you press play." : "Off. Takes effect after the app restarts."); };
+  $("#log-count").textContent = `${Diary.count()} entries`;
+  $("#log-copy").onclick = () => { const t = `Encore ${state.version || ""} · ${navigator.userAgent}\n` + Diary.text(); navigator.clipboard?.writeText(t).then(() => toast("Playback log copied"), () => { $("#log-text").hidden = false; $("#log-text").textContent = t; toast("Select the text below and copy it"); }); };
+  $("#log-show").onclick = () => { const el = $("#log-text"); el.hidden = !el.hidden; el.textContent = Diary.text() || "Nothing logged yet."; };
+  $("#log-clear").onclick = () => { Diary.clear(); $("#log-count").textContent = "0 entries"; $("#log-text").textContent = ""; };
   $("#acc-out").onclick = signOut;
   $("#acc-pw").onclick = async () => {
     const current = prompt("Current password"); if (!current) return;
@@ -1172,6 +1181,26 @@ async function renderAdmin(tok) {
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
+// ------------------------------------------------------------ playback log
+// A small diary of what the player and the phone did, for problems that only happen on a
+// real phone with the screen off. Account → Playback log shows it with a Copy button.
+const Diary = (() => {
+  let rows = store.get("playbackLog", []), dirty = false;
+  const save = () => { if (dirty) { store.set("playbackLog", rows); dirty = false; } };
+  setInterval(save, 3000);
+  window.addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", () => { add(document.hidden ? "screen off / app hidden" : "screen on / app shown"); save(); });
+  function add(event, detail = "") {
+    const a = document.getElementById("audio");
+    rows.push([Date.now(), event, String(detail).slice(0, 80), document.hidden ? 1 : 0, a ? Math.round(a.currentTime * 10) / 10 : 0]);
+    if (rows.length > 300) rows.splice(0, rows.length - 300);
+    dirty = true;
+  }
+  const text = () => rows.map(([t, e, d, h, pos]) =>
+    `${new Date(t).toLocaleTimeString()} ${h ? "[hidden]" : "[shown] "} @${pos}s ${e}${d ? " - " + d : ""}`).join("\n");
+  return { add, text, clear: () => { rows = []; dirty = true; save(); }, count: () => rows.length };
+})();
+
 // ================================================================= player
 // One persistent audio output for the whole listening session. Android won't let a
 // screen-off app open a fresh audio output for each new song (Chrome then plays into a
@@ -1187,13 +1216,18 @@ const Player = (() => {
   const both = (sel) => $$(sel);
   const srcFor = (t) => Device.url(t.id) || streamUrl(t.id);
   // when we change the song ourselves, the browser may report a "pause"; that's not the listener pausing
-  let internalAt = 0, loadAt = 0, lastProgressAt = 0, lastCT = -1, lastBlob = null;
-  function setSrc(u) { internalAt = Date.now(); loadAt = Date.now(); audio.src = u; setLoading(true); }
+  let internalAt = 0, loadAt = 0, lastProgressAt = 0, lastCT = -1, lastBlob = null, bgResumes = 0;
+  function setSrc(u) {
+    internalAt = Date.now(); loadAt = Date.now(); bgResumes = 0;
+    Diary.add("load", `${u.startsWith("blob:") ? "pre-downloaded" : u.includes("/api/stream/") ? "stream" : "device"} · ${queue[idx]?.title || ""}`);
+    audio.src = u; setLoading(true);
+  }
   function setLoading(on) {
     on = on && wantPlaying;
     $("#player").classList.toggle("loading", on); $("#np").classList.toggle("loading", on);
   }
   function onPlayReject(e) {
+    if (e) Diary.add("play() refused", e.name);
     // AbortError just means we switched songs meanwhile; NotAllowed means the browser wants a tap
     if (e && e.name === "NotAllowedError") { wantPlaying = false; syncPlayState(); toast("Tap ▶ to keep listening"); }
   }
@@ -1353,6 +1387,7 @@ const Player = (() => {
   function recover(reason) {
     clearTimeout(stallTimer);
     if (!wantPlaying || idx < 0) return;
+    Diary.add("restarting song", reason);
     if (retries >= 5) { toast("Playback keeps failing. Skipping this song."); retries = 0; step(1, true); return; }
     retries++;
     resumeAt = lastPos;
@@ -1396,6 +1431,8 @@ const Player = (() => {
     resumeAt = null; updateTimes();
   });
   audio.addEventListener("waiting", () => setLoading(true));
+  for (const ev of ["playing", "waiting", "stalled", "ended"]) audio.addEventListener(ev, () => Diary.add(ev));
+  audio.addEventListener("error", () => Diary.add("error", audio.error ? `code ${audio.error.code}` : ""));
   for (const ev of ["playing", "pause", "error"]) audio.addEventListener(ev, () => setLoading(false));
   audio.addEventListener("waiting", watchStall);
   audio.addEventListener("stalled", watchStall);
@@ -1409,7 +1446,10 @@ const Player = (() => {
     sameTicks = frozen || muted ? sameTicks + 1 : 0;
     lastT = audio.currentTime;
     const now = sameTicks >= 3;
-    if (now !== stuck) { stuck = now; syncPlayState(); }
+    if (now !== stuck) { stuck = now; syncPlayState(); if (now) Diary.add("stuck", muted ? `audio engine ${Viz.state()}` : "time frozen"); }
+    // Android can put the shared audio engine to sleep with the screen off; while a song
+    // should be playing, keep asking it to wake up (cheap when it's already awake)
+    if (wantPlaying && Viz.routed() && Viz.state() !== "running") wake();
     const limit = audio.readyState === 0 ? 30000 : 12000;   // nothing yet = the server may still be looking it up
     if (wantPlaying && idx >= 0 && !seeking && Date.now() - Math.max(lastProgressAt, loadAt) > limit) recover("no progress");
   }, 1000);
@@ -1518,10 +1558,28 @@ const Player = (() => {
     Viz.sync();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
   }
-  audio.addEventListener("play", () => { wake(); syncPlayState(); });
+  audio.addEventListener("play", () => {
+    const ours = Date.now() - internalAt < 1500 || wantPlaying;
+    Diary.add("play", ours ? "" : "started by the phone");
+    if (!ours) wantPlaying = true;          // e.g. the phone resuming us when the app is shown again
+    wake(); syncPlayState();
+  });
   audio.addEventListener("pause", () => {
-    // paused by something else (headphones unplugged, a call, another app): respect it
-    if (wantPlaying && !audio.ended && Date.now() - internalAt > 500) { wantPlaying = false; clearTimeout(stallTimer); }
+    const ours = Date.now() - internalAt < 500;
+    Diary.add("pause", ours ? "by Encore" : audio.ended ? "song ended" : document.hidden ? "by the phone, screen off" : "by the phone");
+    if (wantPlaying && !audio.ended && !ours) {
+      // With the screen off, Chrome on Android sometimes pauses a song a moment after it starts
+      // (and resumes it when the app is shown again). That isn't the listener: start it again.
+      if (document.hidden && Date.now() - loadAt < 6000 && bgResumes < 3) {
+        bgResumes++;
+        Diary.add("resuming", `try ${bgResumes}`);
+        setTimeout(() => { if (wantPlaying && audio.paused) { wake(); internalAt = Date.now(); audio.play().catch(onPlayReject); } }, 300 * bgResumes);
+        syncPlayState();
+        return;
+      }
+      // anything else (headphones unplugged, a call, another app): respect it
+      wantPlaying = false; clearTimeout(stallTimer);
+    }
     syncPlayState();
   });
   audio.addEventListener("ended", () => { tickHistory(); if (sleepMode === "end") { sleepDone(); return; } step(1, true); });
@@ -1814,7 +1872,10 @@ const Player = (() => {
           src.connect(analyser); analyser.connect(ctx.destination);
           freq = new Uint8Array(analyser.frequencyBinCount); wave = new Uint8Array(analyser.fftSize);
           routed = true;
-          ctx.onstatechange = () => { if (ctx.state === "suspended" && wantPlaying) ctx.resume().catch(() => {}); };
+          ctx.onstatechange = () => {
+            Diary.add("audio engine", ctx.state);
+            if (ctx.state !== "running" && ctx.state !== "closed" && wantPlaying) ctx.resume().catch(() => {});
+          };
           document.addEventListener("visibilitychange", () => { if (!document.hidden && ctx.state !== "running") ctx.resume().catch(() => {}); });
         }
       } catch (e) { console.warn("visualizer unavailable", e); }
