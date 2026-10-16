@@ -120,9 +120,17 @@ def norm_card(d):
     title = d.get("title") or d.get("artist") or d.get("name") or ""
     artists = ", ".join(a["name"] for a in norm_artists(d))
     if rtype == "album" or bid.startswith("MPRE"):
+        if not bid:
+            return None
         sub = " • ".join(x for x in (d.get("type") or "", artists or d.get("artist") or "", str(d.get("year") or "")) if x)
         return {"type": "album", "id": bid, "title": title, "subtitle": sub, "thumb": thumb, "year": d.get("year")}
     if rtype == "artist" or bid.startswith("UC"):
+        if not bid:  # an artist as the *top* search result comes with its id inside "artists"
+            first_artist = next((a for a in norm_artists(d) if a.get("id")), None)
+            if not first_artist:
+                return None
+            bid = first_artist["id"]
+            title = title or first_artist["name"]
         sub = d.get("subscribers")
         return {"type": "artist", "id": bid, "title": title, "subtitle": f"{sub} subscribers" if sub else "Artist",
                 "thumb": thumb}

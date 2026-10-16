@@ -139,7 +139,19 @@ def main():
         media("/expire/bbbbbbbbbbb", "POST")
         st, _, body = kid.req("/api/stream/bbbbbbbbbbb", headers={"Range": "bytes=0-99"})
         assert st == 206 and body == mock_media.audio("bbbbbbbbbbb")[:100], st
-        print("✓ streaming: full, ranges, suffix ranges, 416, m4a, unavailable songs, expired URLs")
+        # the link expiring partway through a song: the server refreshes it and the song keeps going
+        media("/expire-after/ccccccccccc/3", "POST")
+        st, _, body = kid.req("/api/stream/ccccccccccc")
+        assert st == 200 and body == mock_media.audio("ccccccccccc"), (st, len(body))
+        # several requests for the same new song at once all work (one lookup shared)
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(4) as ex:
+            res = list(ex.map(lambda _: kid.req("/api/stream/ddddddddddd", headers={"Range": "bytes=0-999"}), range(4)))
+        assert all(r[0] == 206 and r[2] == mock_media.audio("ddddddddddd")[:1000] for r in res)
+        # songs from lists without artist/album ids can be looked up
+        full = kid.j("/api/song/x0000000001")
+        assert full["artists"][0]["id"] and full["album"]["id"] == "MPREb_radioalbum"
+        print("✓ streaming: full, ranges, suffix ranges, 416, m4a, unavailable songs, expired URLs (also mid-song), shared lookups")
 
         # --- images are proxied (host allow-list) and cached
         st, h, b = kid.req("/api/img?u=" + urllib.request.quote(f"http://127.0.0.1:{MEDIA}/img/a.jpg") + "&s=226")

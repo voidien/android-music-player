@@ -354,7 +354,8 @@ body.np-open { overflow: hidden; }
 @keyframes mq { to { transform: translateX(calc(-50% - 1.5em)); } }
 .np:not(.is-playing) .mq-in { animation-play-state: paused; }
 .np-show { color: var(--muted); font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-.np-show a { text-decoration: none; } .np-show a:hover { color: var(--text); text-decoration: underline; }
+.np-show a { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 45%, transparent); text-underline-offset: 3px; }
+.np-show a:hover { color: var(--text); text-decoration-color: currentColor; }
 .np-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip-i { font-size: .72rem; font-weight: 700; letter-spacing: .05em; padding: 3px 9px; border-radius: 999px;
   border: 1px solid var(--line); color: var(--muted); background: color-mix(in srgb, var(--card) 70%, transparent); }
@@ -407,3 +408,9 @@ body.np-open { overflow: hidden; }
 @media (max-width: 959px) { .np:not(.queue-open) .np-queue { display: none; } }
 @media (max-height: 700px) and (max-width: 959px) { .np-stage { width: min(100%, 34vh); } .np-main { gap: 10px; } }
 @media (prefers-reduced-motion: reduce) { .mq-in, .eq i, .np-stage, .np-view, .skel { animation: none !important; } }
+
+/* loading: a ring spins around the play button while a song is on its way */
+.player.loading .ctl-play, .np.loading .np-play { position: relative; }
+.player.loading .ctl-play::after, .np.loading .np-play::after { content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  border: 3px solid transparent; border-top-color: var(--accent); animation: spin .8s linear infinite; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .player.loading .ctl-play::after, .np.loading .np-play::after { animation-duration: 3s; } }

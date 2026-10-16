@@ -304,7 +304,6 @@ function trackHead(t) {
 
 function openTrackMenu(t, ctx = {}) {
   const liked = state.likes.has(t.id);
-  const artist = (t.artists || []).find((a) => a.id);
   Menu.show(trackHead(t), [
     { icon: "radio", label: "Start radio", run: () => Player.load([t], 0, { radio: true }) },
     { icon: "queueNext", label: "Play next", run: () => { Player.playNext([t]); toast("Playing next"); } },
@@ -315,8 +314,8 @@ function openTrackMenu(t, ctx = {}) {
     Device.supported() && { icon: "phone", label: Device.has(t.id) ? "Remove from this device" : "Save to this device (offline)",
       run: () => Device.has(t.id) ? Device.remove(t.id).then(() => toast("Removed from this device")) : Device.save([t]) },
     { icon: "download", label: "Download file to this device", run: () => downloadFile(t) },
-    t.album?.id && { icon: "album", label: "Go to album", run: () => { Player.close(true); location.hash = `#/album/${enc(t.album.id)}`; } },
-    artist && { icon: "artist", label: "Go to artist", run: () => { Player.close(true); location.hash = `#/artist/${enc(artist.id)}`; } },
+    (t.artists || []).length && { icon: "artist", label: (t.artists || []).length > 1 ? "Go to artist…" : "Go to artist", run: () => goArtist(t) },
+    { icon: "album", label: "Go to album", run: () => goAlbum(t) },
     ctx.localPlaylist && { icon: "trash", label: "Remove from this playlist", danger: true, run: () => removeFromLocal(ctx.localPlaylist, t.item) },
     ctx.serverLib && state.server[t.id] && { icon: "trash", label: "Delete from server", danger: true, run: () => deleteFromServer(t) },
     { icon: "link", label: "Copy YouTube Music link", run: () => copyText(`https://music.youtube.com/watch?v=${t.id}`) },
@@ -333,6 +332,31 @@ function openListMenu(title, tracks, extra = []) {
     Device.supported() && { icon: "phone", label: "Save all to this device", run: () => Device.save(tracks) },
     ...extra,
   ]);
+}
+
+// Some lists (an artist's top songs, radio…) come without artist/album ids; look the song up then.
+async function trackInfo(t) {
+  if (t.album?.id && (t.artists || []).every((a) => a.id)) return t;
+  try {
+    const full = await api(`/api/song/${enc(t.id)}`);
+    if (!t.album?.id && full.album?.id) t.album = full.album;
+    if (full.artists?.some((a) => a.id)) t.artists = full.artists;
+  } catch { /* use what we have */ }
+  return t;
+}
+function goTo(hash) { Player.close(true); location.hash = hash; }
+async function goArtist(t) {
+  const info = await trackInfo(t);
+  const artists = (info.artists || []).filter((a) => a.id);
+  if (!artists.length) { toast("This artist doesn't have a page on YouTube Music"); return; }
+  if (artists.length === 1) { goTo(`#/artist/${enc(artists[0].id)}`); return; }
+  Menu.show(`<div class="menu-head" style="grid-template-columns:1fr"><div class="t-title">Go to artist</div><div class="t-sub">${esc(t.title)}</div></div>`,
+    artists.map((a) => ({ icon: "artist", label: a.name, run: () => goTo(`#/artist/${enc(a.id)}`) })));
+}
+async function goAlbum(t) {
+  const info = await trackInfo(t);
+  if (info.album?.id) goTo(`#/album/${enc(info.album.id)}`);
+  else toast(t.kind === "video" ? "This is a video, it isn't on an album" : "This song isn't on an album on YouTube Music");
 }
 
 async function copyText(s) {
@@ -631,7 +655,7 @@ function route() {
   if (path === "/device") return renderDevice(tok);
   if (path === "/account") return renderAccount(tok);
   if (path === "/admin") return renderAdmin(tok);
-  view.innerHTML = `<div class="empty">Page not found. <a href="#/">Go home</a></div>`;
+  view.innerHTML = `<div class="empty">${/^\/(artist|album|playlist)\/?$/.test(path) ? "YouTube didn't give us a link for that one. Try searching for it again." : "Page not found."} <a href="#/">Go home</a></div>`;
 }
 window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
 const stale = (tok) => tok !== routeTok;
@@ -1164,7 +1188,11 @@ const Player = (() => {
   const srcFor = (t) => Device.url(t.id) || streamUrl(t.id);
   // when we change the song ourselves, the browser may report a "pause"; that's not the listener pausing
   let internalAt = 0, loadAt = 0, lastProgressAt = 0, lastCT = -1, lastBlob = null;
-  function setSrc(u) { internalAt = Date.now(); loadAt = Date.now(); audio.src = u; }
+  function setSrc(u) { internalAt = Date.now(); loadAt = Date.now(); audio.src = u; setLoading(true); }
+  function setLoading(on) {
+    on = on && wantPlaying;
+    $("#player").classList.toggle("loading", on); $("#np").classList.toggle("loading", on);
+  }
   function onPlayReject(e) {
     // AbortError just means we switched songs meanwhile; NotAllowed means the browser wants a tap
     if (e && e.name === "NotAllowedError") { wantPlaying = false; syncPlayState(); toast("Tap ▶ to keep listening"); }
@@ -1254,6 +1282,9 @@ const Player = (() => {
     document.title = `${t.title} · ${artistNames(t)}`;
     show(); highlight(); renderQueue(); updateTimes(); decorate(t); syncLike();
     Lyrics.load(t);
+    if (!t.album?.id || !(t.artists || []).every((a) => a.id)) {
+      trackInfo(t).then(() => { if (queue[idx] === t) { $("#np-artist").innerHTML = trackSub(t); savePos(true); } });
+    }
     savePos(true);
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -1364,6 +1395,8 @@ const Player = (() => {
     if (resumeAt != null && resumeAt > 1) { try { audio.currentTime = resumeAt; } catch { /* ignore */ } }
     resumeAt = null; updateTimes();
   });
+  audio.addEventListener("waiting", () => setLoading(true));
+  for (const ev of ["playing", "pause", "error"]) audio.addEventListener(ev, () => setLoading(false));
   audio.addEventListener("waiting", watchStall);
   audio.addEventListener("stalled", watchStall);
   audio.addEventListener("playing", () => clearTimeout(stallTimer));
@@ -1377,13 +1410,15 @@ const Player = (() => {
     lastT = audio.currentTime;
     const now = sameTicks >= 3;
     if (now !== stuck) { stuck = now; syncPlayState(); }
-    if (wantPlaying && idx >= 0 && !seeking && Date.now() - Math.max(lastProgressAt, loadAt) > 12000) recover("no progress");
+    const limit = audio.readyState === 0 ? 30000 : 12000;   // nothing yet = the server may still be looking it up
+    if (wantPlaying && idx >= 0 && !seeking && Date.now() - Math.max(lastProgressAt, loadAt) > limit) recover("no progress");
   }, 1000);
   // turning the screen back on: if a song should be playing but isn't, get it going right away
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || idx < 0) return;
     wake();
-    if (wantPlaying && Date.now() - Math.max(lastProgressAt, loadAt) > 3000) { retries = 0; recover("screen on"); }
+    const stale = Date.now() - Math.max(lastProgressAt, loadAt);
+    if (wantPlaying && stale > (audio.readyState === 0 ? 30000 : 3000)) { retries = 0; recover("screen on"); }
   });
   const userPlay = () => {
     if (idx < 0) return;
@@ -1518,7 +1553,10 @@ const Player = (() => {
   }
   audio.addEventListener("timeupdate", () => {
     if (audio.currentTime !== lastCT) { lastCT = audio.currentTime; if (!audio.paused) lastProgressAt = Date.now(); }
-    if (audio.currentTime > 4 && !audio.paused) Pre.ensure();
+    if (audio.currentTime > 4 && !audio.paused) {
+      const d = audio.duration, b = audio.buffered.length ? audio.buffered.end(audio.buffered.length - 1) : 0;
+      if (isFinite(d) && (b >= d - 1 || d - audio.currentTime < 45)) Pre.ensure();
+    }
     if (audio.currentTime > 0 && resumeAt == null) {
       if (audio.currentTime > lastPos + 2) retries = 0;
       lastPos = audio.currentTime;

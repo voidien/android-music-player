@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SIZE = 300_000
 EXPIRED = set()
+EXPIRE_AFTER = {}  # id -> requests to allow before answering 403 once (a link expiring mid-song)
 RANGES = []  # every Range header seen, so tests can check chunking
 
 
@@ -39,6 +40,10 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
+        m = re.match(r"^/expire-after/([^/]+)/(\d+)$", path)
+        if m:
+            EXPIRE_AFTER[m.group(1)] = int(m.group(2))
+            return self.send(200, b"ok")
         m = re.match(r"^/expire/([^/]+)$", path)
         if m:
             EXPIRED.add(m.group(1))
@@ -61,6 +66,11 @@ class H(BaseHTTPRequestHandler):
         if not m:
             return self.send(404, b"")
         vid = m.group(1)
+        if vid in EXPIRE_AFTER:
+            EXPIRE_AFTER[vid] -= 1
+            if EXPIRE_AFTER[vid] < 0:
+                del EXPIRE_AFTER[vid]
+                return self.send(403, b"expired")
         if vid in EXPIRED:  # answers 403 once, like a stale stream URL
             EXPIRED.discard(vid)
             return self.send(403, b"expired")

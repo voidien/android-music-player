@@ -8,6 +8,7 @@ Configure with environment variables (see README).
 import collections
 import hashlib
 import hmac
+import http.client
 import importlib
 import json
 import mimetypes
@@ -29,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.2"
+APP_VERSION = "0.1.3"
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -332,6 +333,10 @@ STREAMS = TTLCache(5000)
 RESOLVE_SLOTS = threading.BoundedSemaphore(4)
 
 
+_resolving = {}                 # key -> lock, so one song is looked up once even if asked for twice
+_resolving_guard = threading.Lock()
+
+
 def resolve_stream(vid, kind, uid, fresh=False):
     signed_in = bool(youtube_auth(uid))
     key = ("stream", vid, kind, uid if signed_in else None)
@@ -339,12 +344,29 @@ def resolve_stream(vid, kind, uid, fresh=False):
         hit = STREAMS.get(key)
         if hit:
             return hit
-    with RESOLVE_SLOTS:
-        info = call_yt(yt.stream_info, vid, kind, cookie_file(uid) if signed_in else None)
-    if not allowed_host(info["url"], STREAM_HOSTS):
-        raise UpstreamError("unexpected stream host")
-    ttl = max(60, min(5 * 3600, info.get("expire", time.time() + 3600) - time.time() - 900))
-    return STREAMS.put(key, info, ttl)
+    with _resolving_guard:
+        lock = _resolving.setdefault(key, threading.Lock())
+    asked = time.time()
+    with lock:
+        # someone else may have just looked it up while we waited
+        hit = STREAMS.get(key)
+        if hit and (not fresh or hit.get("resolved", 0) >= asked):
+            return hit
+        started = time.time()
+        with RESOLVE_SLOTS:
+            info = call_yt(yt.stream_info, vid, kind, cookie_file(uid) if signed_in else None)
+        took = time.time() - started
+        if took > 4:
+            log(f"slow YouTube lookup: {vid} took {took:.1f}s")
+        if not allowed_host(info["url"], STREAM_HOSTS):
+            raise UpstreamError("unexpected stream host")
+        info["resolved"] = time.time()
+        ttl = max(60, min(5 * 3600, info.get("expire", time.time() + 3600) - time.time() - 900))
+        STREAMS.put(key, info, ttl)
+    with _resolving_guard:
+        if len(_resolving) > 2000:
+            _resolving.clear()
+    return info
 
 
 def prefetch(vids, kind, uid):
@@ -1073,18 +1095,19 @@ class Handler(BaseHTTPRequestHandler):
         ACTIVE_STREAMS[0] += 1
         try:
             info = resolve_stream(vid, kind, self.uid)
+            refresh = lambda: resolve_stream(vid, kind, self.uid, fresh=True)  # noqa: E731
             try:
-                self.relay(info)
+                self.relay(info, refresh)
             except urllib.error.HTTPError as e:
                 if e.code not in (403, 410) or getattr(self, "_sent", False):
                     raise
                 # stream URL expired or was revoked: resolve again once
-                self.relay(resolve_stream(vid, kind, self.uid, fresh=True))
+                self.relay(refresh(), refresh)
         finally:
             ACTIVE_STREAMS[0] -= 1
             PROXY_SLOTS.release()
 
-    def relay(self, info):
+    def relay(self, info, refresh=None):
         self._sent = False
         size = stream_size(info)
         rng = self.headers.get("Range")
@@ -1122,19 +1145,41 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "HEAD":
             first.close()
             return
-        r = first
+        r, fails = first, 0
         while pos <= end:
             with r:
                 while True:
-                    chunk = r.read(1 << 16)
+                    try:
+                        chunk = r.read(1 << 16)
+                    except (OSError, http.client.HTTPException):
+                        fails += 1         # YouTube's side dropped mid-piece: carry on from here
+                        if fails > 4:
+                            raise
+                        break
                     if not chunk:
                         break
-                    self.wfile.write(chunk[: end - pos + 1])
+                    self.wfile.write(chunk[: end - pos + 1])  # if the listener left, this raises and we stop
                     pos += len(chunk)
                     if pos > end:
                         break
-            if pos <= end:
-                r = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}")
+            if pos > end:
+                break
+            # next piece; if YouTube stopped accepting the link (403/410) or hiccups,
+            # get a fresh one and keep going in the same response, so the song doesn't cut out
+            for attempt in range(3):
+                try:
+                    r = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}")
+                    break
+                except urllib.error.HTTPError as e:
+                    if e.code in (403, 410) and refresh and attempt < 2:
+                        log("stream link expired mid-song; refreshing")
+                        info = refresh()
+                        continue
+                    raise
+                except (urllib.error.URLError, OSError, http.client.HTTPException):
+                    if attempt == 2:
+                        raise
+                    time.sleep(0.5 * (attempt + 1))
 
     def passthrough(self, info, rng):
         r = upstream(info["url"], info["headers"], rng, "HEAD" if self.command == "HEAD" else "GET")

@@ -35,6 +35,13 @@ def test_search_items():
     assert yt.norm_card(art) == {"type": "artist", "id": "UCmMUZbaYdNH0bEd1PAlAqsA", "title": "Oasis",
                                  "subtitle": "Artist", "thumb": None}
     assert yt.norm_card({"resultType": "profile", "browseId": "XX", "title": "x"}) is None
+    # an artist as the top result: ytmusicapi puts the id inside "artists", with no browseId/title
+    top = {"category": "Top result", "resultType": "artist", "subscribers": "1.2M", "thumbnails": TH,
+           "artists": [{"name": "King Gizzard & The Lizard Wizard", "id": "UCbi-0nsk5Nq4Ck6pOzsv-3w"}]}
+    c = yt.norm_card(top)
+    assert c["type"] == "artist" and c["id"] == "UCbi-0nsk5Nq4Ck6pOzsv-3w" and c["title"].startswith("King Gizzard"), c
+    assert yt.norm_card({"resultType": "artist", "artists": [{"name": "No Id"}]}) is None  # never a card without an id
+    assert yt.norm_card({"resultType": "album", "title": "x"}) is None
 
 
 def test_home_rows():

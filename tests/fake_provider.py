@@ -24,7 +24,11 @@ def T(vid, title, artist="Fake Band", album="Fake Album", dur=200):
 
 SONGS = [T("aaaaaaaaaaa", "First Song"), T("bbbbbbbbbbb", "Second Song"), T("ccccccccccc", "Third Song"),
          T("ddddddddddd", "Radio Song", "Other Band", "Other Album"), T("eeeeeeeeeee", "Gone Song")]
-EXTRA = [T(f"x{n:010d}", f"Radio Extra {n}", "Radio Band", None) for n in range(1, 9)]  # radio filler
+# radio filler: like YouTube's radio lists, these come without artist/album ids
+EXTRA = [{**T(f"x{n:010d}", f"Radio Extra {n}", "Radio Band", None), "artists": [{"name": "Radio Band", "id": None}]}
+         for n in range(1, 9)]
+FULL = {t["id"]: {**t, "artists": [{"name": "Radio Band", "id": "UCradioband000000000001"}],
+                  "album": {"name": "Radio Album", "id": "MPREb_radioalbum"}} for t in EXTRA}
 BY_ID = {s["id"]: s for s in SONGS + EXTRA}
 UNAVAILABLE = {"eeeeeeeeeee"}
 
@@ -106,7 +110,7 @@ def radio(video_id=None, playlist_id=None, auth=None):
 def song(vid, auth=None):
     if vid not in BY_ID:
         raise LookupError("song not found")
-    return BY_ID[vid]
+    return FULL.get(vid) or BY_ID[vid]
 
 
 def lyrics(vid, title="", artist="", duration=0, auth=None):
