@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Packs the project into one self-contained installer script (like Gizz Tapes').
+
+    python3 tools/build_installer.py            -> dist/install_encore.py
+"""
+import base64
+import os
+import zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+INCLUDE = ["Dockerfile", "docker-compose.yml", "entrypoint.sh", ".env.example", ".dockerignore", ".gitignore",
+           "README.md", "tailscale/serve.json", "server", "web", "tests"]
+SKIP_DIRS = {"__pycache__"}
+
+TEMPLATE = '''#!/usr/bin/env python3
+"""Encore installer.
+
+Usage:  python3 install_encore.py [target_folder] [--force]
+Writes the project into target_folder (default: ./encore), then:
+    cd encore && docker compose up -d --build
+"""
+import base64, os, sys, zlib
+
+FILES = {
+%s}
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    target = os.path.abspath(args[0] if args else "encore")
+    existing = [p for p in FILES if os.path.exists(os.path.join(target, p))]
+    if existing and "--force" not in sys.argv:
+        print(f"{target} already has {len(existing)} of these files. Re-run with --force to update them.")
+        print("(Your profiles, settings and downloaded songs in data/ are never touched.)")
+        sys.exit(1)
+    for rel, blob in FILES.items():
+        path = os.path.join(target, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(zlib.decompress(base64.b64decode(blob)))
+        print("  wrote", rel)
+    os.makedirs(os.path.join(target, "data"), exist_ok=True)
+    os.makedirs(os.path.join(target, "tailscale", "state"), exist_ok=True)
+    os.chmod(os.path.join(target, "entrypoint.sh"), 0o755)
+    env = os.path.join(target, ".env")
+    if not os.path.exists(env):  # never overwrite your settings / keys
+        with open(os.path.join(target, ".env.example")) as src, open(env, "w") as dst:
+            dst.write(src.read())
+        os.chmod(env, 0o600)
+        print("  created .env  <- put your Tailscale auth key in here")
+    else:
+        print("  kept your existing .env")
+    print(f"\\nDone. Next:\\n  cd {target}\\n  nano .env            (add TS_AUTHKEY)\\n"
+          f"  docker compose up -d --build\\n"
+          f"Then open https://encore.<your-tailnet>.ts.net and create the admin profile (see README.md)")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def files():
+    for item in INCLUDE:
+        full = os.path.join(ROOT, item)
+        if os.path.isfile(full):
+            yield item
+            continue
+        for d, dirs, names in os.walk(full):
+            dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
+            for n in sorted(names):
+                if n.endswith((".pyc", ".tmp")):
+                    continue
+                yield os.path.relpath(os.path.join(d, n), ROOT)
+
+
+def main():
+    lines = []
+    for rel in files():
+        with open(os.path.join(ROOT, rel), "rb") as f:
+            blob = base64.b64encode(zlib.compress(f.read(), 9)).decode()
+        lines.append(f"    {rel.replace(os.sep, '/')!r}: {blob!r},\n")
+    out = os.path.join(ROOT, "dist", "install_encore.py")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w") as f:
+        f.write(TEMPLATE % "".join(lines))
+    print(f"wrote {os.path.relpath(out, ROOT)} ({len(lines)} files, {os.path.getsize(out) // 1024} KB)")
+
+
+if __name__ == "__main__":
+    main()

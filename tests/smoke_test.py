@@ -1,0 +1,259 @@
+"""End-to-end test: starts the fake media host + the app (with the fake YouTube
+provider) and walks through everything a listener does."""
+import hashlib
+import http.cookiejar
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MEDIA, APP = 9299, 8299
+BASE = f"http://127.0.0.1:{APP}"
+for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+    os.environ.pop(k, None)
+os.environ["NO_PROXY"] = "127.0.0.1,localhost"
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import mock_media  # noqa: E402
+
+
+class Client:
+    """A browser: keeps its own session cookie."""
+
+    def __init__(self):
+        self.jar = http.cookiejar.CookieJar()
+        self.op = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(self.jar))
+
+    def req(self, path, method="GET", body=None, headers=None):
+        data = json.dumps(body).encode() if body is not None else None
+        r = urllib.request.Request(BASE + path, data=data, method=method,
+                                   headers={"Content-Type": "application/json", **(headers or {})})
+        try:
+            with self.op.open(r, timeout=20) as resp:
+                return resp.status, dict(resp.headers), resp.read()
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers), e.read()
+
+    def j(self, path, expect=200, **kw):
+        st, _, b = self.req(path, **kw)
+        assert st == expect, (path, st, b[:300])
+        return json.loads(b) if b else {}
+
+
+def wait(pred, timeout=20):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            if pred():
+                return True
+        except Exception:
+            pass
+        time.sleep(0.2)
+    raise AssertionError("timed out")
+
+
+def media(path, method="GET"):
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with op.open(urllib.request.Request(f"http://127.0.0.1:{MEDIA}{path}", method=method, data=b"" if method == "POST" else None), timeout=5) as r:
+        return r.read()
+
+
+def main():
+    data = tempfile.mkdtemp()
+    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "BIND": "127.0.0.1",
+           "PROVIDER_MODULE": "fake_provider", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
+           "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "googleusercontent.com,127.0.0.1",
+           "STREAM_CHUNK_KB": "64", "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0"}
+    procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
+             subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
+    try:
+        anon, admin, kid = Client(), Client(), Client()
+        wait(lambda: anon.j("/api/auth/state"))
+
+        # --- first run: the first sign-in becomes the admin, no registration otherwise
+        st = anon.j("/api/auth/state")
+        assert st["setup_needed"] and st["user"] is None
+        assert anon.req("/api/home")[0] == 401, "API must need a session"
+        st, h, _ = admin.req("/api/auth/setup", "POST", {"username": "Dad", "password": "correct horse"})
+        assert st == 200 and "HttpOnly" in h["Set-Cookie"] and "SameSite=Strict" in h["Set-Cookie"], h
+        me = admin.j("/api/me")
+        assert me["is_admin"] and me["username"] == "Dad" and me["youtube"] is None
+        assert anon.req("/api/auth/setup", "POST", {"username": "Evil", "password": "12345678"})[0] == 403
+        assert not anon.j("/api/auth/state")["setup_needed"]
+        print("✓ first sign-in created the admin; setup is closed afterwards")
+
+        # --- admin makes a profile; it can sign in but can't administer
+        admin.j("/api/admin/users", method="POST", body={"username": "Kid", "password": "kidpass99"})
+        assert kid.req("/api/auth/login", "POST", {"username": "Kid", "password": "nope-nope"})[0] == 401
+        assert kid.req("/api/auth/login", "POST", {"username": "kid", "password": "kidpass99"})[0] == 200  # case-insensitive
+        assert not kid.j("/api/me")["is_admin"]
+        assert kid.req("/api/admin/users")[0] == 403
+        assert kid.req("/api/admin/users", "POST", {"username": "x", "password": "12345678"})[0] == 403
+        users = admin.j("/api/admin/users")["users"]
+        assert [u["username"] for u in users] == ["Dad", "Kid"]
+        print("✓ admin creates profiles; non-admins can't manage them")
+
+        # --- browsing
+        home = kid.j("/api/home")["sections"]
+        assert home[0]["title"] == "Quick picks" and home[0]["items"][0]["id"] == "aaaaaaaaaaa"
+        res = kid.j("/api/search?q=song&f=songs")["results"]
+        assert {r["id"] for r in res} >= {"aaaaaaaaaaa", "bbbbbbbbbbb"} and all(r["type"] == "track" for r in res)
+        assert kid.j("/api/suggest?q=fa")["suggestions"][0] == "fa"
+        alb = kid.j("/api/album/MPREb_fakealbum1")
+        assert len(alb["tracks"]) == 3 and alb["title"] == "Fake Album"
+        assert kid.req("/api/album/MPREb_nope")[0] == 404
+        assert kid.j("/api/artist/UCfakeartist0000000000001")["name"] == "Fake Band"
+        assert len(kid.j("/api/playlist/PLsomething")["tracks"]) == 2
+        radio = kid.j("/api/radio?id=aaaaaaaaaaa")["tracks"]
+        assert radio[1]["id"] == "ddddddddddd"
+        lyr = kid.j("/api/lyrics/aaaaaaaaaaa?title=First%20Song&artist=Fake%20Band")["lyrics"]
+        assert lyr["synced"][1] == [1000, "la la"]
+        assert kid.j("/api/lyrics/bbbbbbbbbbb")["lyrics"] is None
+        assert kid.req("/api/album/bad%24id")[0] == 400 and kid.req("/api/album/..%2Fetc")[0] == 404
+        print("✓ home, search, suggestions, album, artist, playlist, radio, lyrics")
+
+        # --- streaming through the server, with ranges, chunked from upstream
+        want = mock_media.audio("aaaaaaaaaaa")
+        media("/ranges", "POST")
+        st, h, body = kid.req("/api/stream/aaaaaaaaaaa")
+        assert st == 200 and body == want and h["Content-Type"] == "audio/webm", (st, len(body))
+        ranges = json.loads(media("/ranges", "POST"))
+        assert len(ranges) >= 4 and all(r and r.startswith("bytes=") for r in ranges), ranges  # 64 KB pieces, never open-ended
+        st, h, body = kid.req("/api/stream/aaaaaaaaaaa", headers={"Range": "bytes=1000-1999"})
+        assert st == 206 and body == want[1000:2000] and h["Content-Range"] == f"bytes 1000-1999/{len(want)}"
+        st, h, body = kid.req("/api/stream/aaaaaaaaaaa", headers={"Range": "bytes=-500"})
+        assert st == 206 and body == want[-500:]
+        assert kid.req("/api/stream/aaaaaaaaaaa", headers={"Range": "bytes=999999999-"})[0] == 416
+        st, h, _ = kid.req("/api/stream/aaaaaaaaaaa?q=m4a")
+        assert st == 200 and h["Content-Type"] == "audio/mp4"
+        st, _, b = kid.req("/api/stream/eeeeeeeeeee")
+        assert st == 502 and b"isn't available" in b
+        # an expired upstream URL gets resolved again, transparently
+        media("/expire/bbbbbbbbbbb", "POST")
+        kid.req("/api/stream/bbbbbbbbbbb", headers={"Range": "bytes=0-99"})  # warm the cache
+        media("/expire/bbbbbbbbbbb", "POST")
+        st, _, body = kid.req("/api/stream/bbbbbbbbbbb", headers={"Range": "bytes=0-99"})
+        assert st == 206 and body == mock_media.audio("bbbbbbbbbbb")[:100], st
+        print("✓ streaming: full, ranges, suffix ranges, 416, m4a, unavailable songs, expired URLs")
+
+        # --- images are proxied (host allow-list) and cached
+        st, h, b = kid.req("/api/img?u=" + urllib.request.quote(f"http://127.0.0.1:{MEDIA}/img/a.jpg") + "&s=226")
+        assert st == 200 and b.startswith(b"\xff\xd8") and h["Content-Type"] == "image/jpeg"
+        assert kid.req("/api/img?u=" + urllib.request.quote("https://evil.example.com/x.jpg"))[0] == 404
+        print("✓ image proxy")
+
+        # --- likes, playlists, history are per profile
+        song = home[0]["items"][0]
+        kid.j("/api/likes", method="POST", body={"track": song, "liked": True})
+        assert kid.j("/api/likes/ids")["ids"] == ["aaaaaaaaaaa"]
+        assert admin.j("/api/likes/ids")["ids"] == []
+        kid.j("/api/likes", method="POST", body={"track": {**song, "title": "<img src=x onerror=alert(1)>", "evil": 1}, "liked": True})
+        stored = kid.j("/api/likes")["tracks"][0]
+        assert "evil" not in stored and stored["thumb"] == song["thumb"]
+        pl = kid.j("/api/playlists", method="POST", body={"name": "Road trip", "tracks": [song]})["id"]
+        p = kid.j(f"/api/playlists/{pl}", method="POST", body={"add": [radio[1], radio[2]]})
+        assert [t["id"] for t in p["tracks"]] == ["aaaaaaaaaaa", "ddddddddddd", "bbbbbbbbbbb"]
+        p = kid.j(f"/api/playlists/{pl}", method="POST", body={"move": p["tracks"][2]["item"], "before": p["tracks"][0]["item"]})
+        assert [t["id"] for t in p["tracks"]] == ["bbbbbbbbbbb", "aaaaaaaaaaa", "ddddddddddd"]
+        p = kid.j(f"/api/playlists/{pl}", method="POST", body={"remove": p["tracks"][1]["item"], "name": "Trip"})
+        assert p["name"] == "Trip" and len(p["tracks"]) == 2
+        assert admin.req(f"/api/playlists/{pl}")[0] == 404, "profiles can't see each other's playlists"
+        assert kid.j("/api/playlists")["playlists"][0]["count"] == 2
+        for _ in range(2):
+            kid.j("/api/history", method="POST", body={"track": song})
+        assert len(kid.j("/api/history")["tracks"]) == 1, "the same song twice in a row counts once"
+        assert admin.j("/api/history")["tracks"] == []
+        print("✓ likes, playlists (add/move/remove/rename), history: all per profile")
+
+        # --- YouTube sign-in is optional and per profile
+        assert kid.req("/api/me/youtube", "POST", {"headers": "cookie: foo=bar"})[0] == 400
+        me = kid.j("/api/me/youtube", method="POST", body={"headers": "cookie: SAPISID=abc; __Secure-3PAPISID=abc"})
+        assert me["youtube"]["name"] == "Fake Person" and "cookie" not in json.dumps(me)
+        assert kid.j("/api/home")["sections"][0]["title"] == "Signed-in mix"
+        assert admin.j("/api/home")["sections"][0]["title"] == "Quick picks"
+        assert kid.j("/api/youtube/library")["playlists"][0]["title"] == "My YT Playlist"
+        assert os.path.exists(os.path.join(data, "encore.db"))
+        assert oct(os.stat(os.path.join(data, "encore.db")).st_mode)[-3:] == "600"
+        kid.j("/api/me/youtube", method="DELETE")
+        assert kid.j("/api/me")["youtube"] is None
+        print("✓ YouTube sign-in: optional, per profile, cookies never sent back")
+
+        # --- downloads to the server, then to the phone as a file
+        jobs = kid.j("/api/downloads", method="POST", body={"tracks": [song, radio[1]], "fmt": "m4a"})["jobs"]
+        assert len(jobs) == 2
+        wait(lambda: all(j["state"] == "done" for j in kid.j("/api/downloads")["jobs"]))
+        lib = kid.j("/api/server-library")
+        assert {t["id"] for t in lib["tracks"]} == {"aaaaaaaaaaa", "ddddddddddd"} and lib["size"] == 2 * mock_media.SIZE
+        assert kid.j("/api/server-library/ids")["ids"]["aaaaaaaaaaa"] == "m4a"
+        st, h, body = kid.req("/api/file/aaaaaaaaaaa?fmt=m4a")
+        assert st == 200 and body == want and "attachment" in h["Content-Disposition"] and "First Song" in h["Content-Disposition"]
+        assert kid.req("/api/file/ccccccccccc")[0] == 404
+        # downloaded songs stream from disk (no upstream call)
+        media("/ranges", "POST")
+        st, h, body = kid.req("/api/stream/aaaaaaaaaaa", headers={"Range": "bytes=10-19"})
+        assert st == 206 and body == want[10:20] and json.loads(media("/ranges", "POST")) == []
+        assert kid.j("/api/downloads", method="POST", body={"tracks": [song], "fmt": "m4a"})["jobs"] == [None]  # already there
+        bad = kid.j("/api/downloads", method="POST", body={"tracks": [{**song, "id": "eeeeeeeeeee"}]})["jobs"][0]
+        wait(lambda: next(j for j in kid.j("/api/downloads")["jobs"] if j["job"] == bad)["state"] == "error")
+        assert kid.req("/api/downloads", "POST", {"tracks": [{"id": "../../etc/pa"}]})[0] == 400
+        # only the downloader (or an admin) can delete
+        other = Client()
+        admin.j("/api/admin/users", method="POST", body={"username": "Mum", "password": "mumpass99"})
+        other.j("/api/auth/login", method="POST", body={"username": "Mum", "password": "mumpass99"})
+        assert other.req("/api/server-library/aaaaaaaaaaa", "DELETE")[0] == 403
+        kid.j("/api/server-library/ddddddddddd", method="DELETE")
+        admin.j("/api/server-library/aaaaaaaaaaa", method="DELETE")
+        assert kid.j("/api/server-library")["tracks"] == []
+        assert not any(f.endswith(".m4a") for _, _, fs in os.walk(os.path.join(data, "library")) for f in fs)
+        print("✓ downloads: queue, server library, save-to-phone file, streams from disk, permissions")
+
+        # --- save as I play
+        kid.j("/api/me/settings", method="POST", body={"cache_on_play": True, "download_fmt": "mp3"})
+        kid.req("/api/stream/ccccccccccc")
+        wait(lambda: kid.j("/api/server-library/ids")["ids"].get("ccccccccccc") == "mp3")
+        print("✓ save-as-I-play")
+
+        # --- settings, passwords, sessions
+        me = kid.j("/api/me/settings", method="POST", body={"stream_quality": "m4a", "autoplay": False, "bogus": 1})
+        assert me["settings"]["stream_quality"] == "m4a" and me["settings"]["autoplay"] is False and "bogus" not in me["settings"]
+        assert kid.req("/api/me/password", "POST", {"current": "wrong", "new": "newpass123"})[0] == 403
+        kid2 = Client()
+        kid2.j("/api/auth/login", method="POST", body={"username": "Kid", "password": "kidpass99"})
+        kid.j("/api/me/password", method="POST", body={"current": "kidpass99", "new": "newpass123"})
+        assert kid.req("/api/me")[0] == 200 and kid2.req("/api/me")[0] == 401, "other sessions end on password change"
+        kid.j("/api/auth/logout", method="POST")
+        assert kid.req("/api/me")[0] == 401
+        print("✓ settings, password change ends other sessions, sign out")
+
+        # --- admin guard rails
+        users = {u["username"]: u["id"] for u in admin.j("/api/admin/users")["users"]}
+        assert admin.req(f"/api/admin/users/{users['Dad']}", "POST", {"is_admin": False})[0] == 400
+        assert admin.req(f"/api/admin/users/{users['Dad']}", "DELETE")[0] == 400
+        admin.j(f"/api/admin/users/{users['Mum']}", method="POST", body={"password": "resetpass1"})
+        assert other.req("/api/me")[0] == 401, "a password reset signs the profile out"
+        admin.j(f"/api/admin/users/{users['Kid']}", method="DELETE")
+        assert Client().req("/api/auth/login", "POST", {"username": "Kid", "password": "newpass123"})[0] == 401
+        st = admin.j("/api/admin/status")
+        assert st["ytdlp"] == "2026.01.01" and "disk" in st
+        print("✓ admin: last admin protected, password reset, delete profile, status")
+
+        # --- static frontend
+        st, h, body = anon.req("/")
+        assert st == 200 and b"Encore" in body and "text/html" in h["Content-Type"]
+        assert b"Player" in anon.req("/app.js")[2]
+        assert b"Encore" in anon.req("/album/whatever")[2]  # SPA fallback
+        print("✓ frontend served")
+        print("\nALL SMOKE TESTS PASSED")
+    finally:
+        for p in procs:
+            p.terminate()
+        shutil.rmtree(data, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

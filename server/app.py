@@ -1,0 +1,1423 @@
+#!/usr/bin/env python3
+"""Encore - a self-hosted YouTube Music player for your phone.
+
+Your server talks to YouTube Music (ytmusicapi + yt-dlp); your devices only talk
+to your server, over HTTPS through your own Tailscale network.
+Configure with environment variables (see README).
+"""
+import collections
+import hashlib
+import hmac
+import importlib
+import json
+import mimetypes
+import os
+import queue
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import store  # noqa: E402
+
+APP_VERSION = "0.1.0"
+
+# ---------------------------------------------------------------- config
+DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
+WEB_DIR = os.path.abspath(os.environ.get("WEB_DIR", os.path.join(os.path.dirname(__file__), "..", "web")))
+PORT = int(os.environ.get("PORT", "8080"))
+PROVIDER_MODULE = os.environ.get("PROVIDER_MODULE", "yt")
+DOWNLOAD_WORKERS = int(os.environ.get("DOWNLOAD_WORKERS", "2"))
+SETUP_CODE = os.environ.get("SETUP_CODE", "")
+YTDLP_AUTO_UPDATE = os.environ.get("YTDLP_AUTO_UPDATE", "1") == "1"
+RESTART_ON_UPDATE = os.environ.get("RESTART_ON_UPDATE", "0") == "1"
+PYLIB_DIR = os.environ.get("PYLIB_DIR", os.path.join(DATA_DIR, ".pylib"))
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Safari/537.36"
+TIMEOUT = 30
+
+# --- hardening limits (all overridable)
+MIN_FREE_GB = float(os.environ.get("MIN_FREE_GB", "5"))
+MAX_CONNECTIONS = int(os.environ.get("MAX_CONNECTIONS", "64"))
+MAX_PROXY_STREAMS = int(os.environ.get("MAX_PROXY_STREAMS", "8"))
+MAX_JOBS = int(os.environ.get("MAX_JOBS", "3000"))
+RATE_PER_SEC = float(os.environ.get("RATE_PER_SEC", "15"))
+RATE_BURST = float(os.environ.get("RATE_BURST", "120"))
+AUTH_MAX_FAILS = int(os.environ.get("AUTH_MAX_FAILS", "8"))
+AUTH_LOCK_MINUTES = float(os.environ.get("AUTH_LOCK_MINUTES", "15"))
+IMG_CACHE_MB = float(os.environ.get("IMG_CACHE_MB", "500"))
+SOCKET_TIMEOUT = 60
+STREAM_CHUNK = int(os.environ.get("STREAM_CHUNK_KB", "4096")) * 1024  # googlevideo throttles big open-ended ranges; fetch in pieces
+# Hosts the server will fetch audio from. Only URLs yt-dlp hands back are ever used.
+STREAM_HOSTS = tuple(h.strip().lower() for h in os.environ.get("STREAM_HOSTS", "googlevideo.com").split(",") if h.strip())
+IMG_HOSTS = tuple(h.strip().lower() for h in os.environ.get(
+    "IMG_HOSTS", "googleusercontent.com,ggpht.com,ytimg.com").split(",") if h.strip())
+
+os.umask(0o077)  # everything we write (database, cookies, downloads) is for this app only
+LIB_DIR = os.path.join(DATA_DIR, "library")
+IMG_DIR = os.path.join(DATA_DIR, "img")
+COOKIE_DIR = os.path.join(DATA_DIR, "cookies")
+for d in (LIB_DIR, IMG_DIR, COOKIE_DIR):
+    os.makedirs(d, exist_ok=True)
+try:
+    os.chmod(COOKIE_DIR, 0o700)
+except OSError:
+    pass
+store.init(os.path.join(DATA_DIR, "encore.db"))
+
+VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,100}$")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
+DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
+STREAM_KINDS = ("opus", "m4a")
+DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
+                    "sync_likes": True, "autoplay": True}
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("audio/mp4", ".m4a")
+mimetypes.add_type("audio/ogg", ".opus")
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# --------------------------------------------------------------- provider
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests"))  # test provider
+yt = importlib.import_module(PROVIDER_MODULE)
+
+
+class UpstreamError(Exception):
+    pass
+
+
+def call_yt(fn, *a, **kw):
+    """Run a provider call; turn network trouble into one tidy error."""
+    try:
+        return fn(*a, **kw)
+    except (LookupError, ValueError, yt.ProviderError):
+        raise
+    except Exception as e:
+        log(f"youtube call {getattr(fn, '__name__', fn)} failed:", repr(e)[:300])
+        raise UpstreamError("Can't reach YouTube Music right now")
+
+
+class TTLCache:
+    def __init__(self, max_items=2000):
+        self.d = collections.OrderedDict()
+        self.lock = threading.Lock()
+        self.max = max_items
+
+    def get(self, key):
+        with self.lock:
+            hit = self.d.get(key)
+            if hit and hit[0] > time.time():
+                self.d.move_to_end(key)
+                return hit[1]
+            self.d.pop(key, None)
+            return None
+
+    def put(self, key, value, ttl):
+        with self.lock:
+            self.d[key] = (time.time() + ttl, value)
+            self.d.move_to_end(key)
+            while len(self.d) > self.max:
+                self.d.popitem(last=False)
+        return value
+
+    def drop(self, key):
+        with self.lock:
+            self.d.pop(key, None)
+
+
+CACHE = TTLCache()
+
+
+def cached(key, ttl, fn, *a, **kw):
+    hit = CACHE.get(key)
+    if hit is not None:
+        return hit
+    return CACHE.put(key, call_yt(fn, *a, **kw), ttl)
+
+
+# ------------------------------------------------------------ validation
+def need_video_id(v):
+    if not isinstance(v, str) or not VIDEO_ID_RE.match(v):
+        raise ValueError("bad song id")
+    return v
+
+
+def need_browse_id(v):
+    if not isinstance(v, str) or not BROWSE_ID_RE.match(v):
+        raise ValueError("bad id")
+    return v
+
+
+def allowed_host(url, hosts):
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    if u.scheme not in ("https", "http") or (u.scheme == "http" and host not in ("127.0.0.1", "localhost")):
+        return False
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def _s(v, n=300):
+    return v[:n] if isinstance(v, str) else ""
+
+
+def clean_track(t):
+    """Tracks come back from the browser (likes, playlists, downloads); keep only known,
+    well-typed fields so nothing odd gets stored or echoed to other pages."""
+    if not isinstance(t, dict):
+        raise ValueError("bad track")
+    vid = need_video_id(t.get("id"))
+    artists = []
+    for a in (t.get("artists") or [])[:10]:
+        if isinstance(a, dict) and _s(a.get("name")):
+            aid = a.get("id")
+            artists.append({"name": _s(a["name"], 200), "id": aid if isinstance(aid, str) and BROWSE_ID_RE.match(aid) else None})
+    alb = t.get("album")
+    album = None
+    if isinstance(alb, dict) and _s(alb.get("name")):
+        aid = alb.get("id")
+        album = {"name": _s(alb["name"], 300), "id": aid if isinstance(aid, str) and BROWSE_ID_RE.match(aid) else None}
+    thumb = t.get("thumb")
+    if not (isinstance(thumb, str) and len(thumb) < 2000 and allowed_host(thumb, IMG_HOSTS)):
+        thumb = None
+    dur = t.get("duration")
+    return {"id": vid, "title": _s(t.get("title"), 300) or vid, "artists": artists, "album": album,
+            "duration": int(dur) if isinstance(dur, (int, float)) and 0 <= dur < 86400 else 0,
+            "thumb": thumb, "explicit": bool(t.get("explicit")),
+            "kind": "video" if t.get("kind") == "video" else "song"}
+
+
+def clean_name(v, what="name"):
+    v = (v or "").strip() if isinstance(v, str) else ""
+    if not v or len(v) > 100:
+        raise ValueError(f"{what} must be 1-100 characters")
+    return v
+
+
+def check_new_password(pw):
+    if not isinstance(pw, str) or not 8 <= len(pw) <= 200:
+        raise ValueError("passwords need at least 8 characters")
+    return pw
+
+
+def check_username(name):
+    name = (name or "").strip() if isinstance(name, str) else ""
+    if not USERNAME_RE.match(name):
+        raise ValueError("profile names: 1-32 letters, numbers, spaces, . _ -")
+    return name
+
+
+# ------------------------------------------------------------- per-user bits
+def user_settings(row):
+    s = dict(DEFAULT_SETTINGS)
+    s.update(json.loads(row["settings"] or "{}"))
+    return s
+
+
+def youtube_auth(uid):
+    return store.get_youtube(uid)
+
+
+def cookie_file(uid):
+    """Netscape cookie file for yt-dlp, built from the profile's YouTube sign-in."""
+    auth = youtube_auth(uid)
+    path = os.path.join(COOKIE_DIR, f"{uid}.txt")
+    if not auth:
+        return None
+    if not os.path.exists(path):
+        lines = ["# Netscape HTTP Cookie File"]
+        exp = int(time.time()) + 365 * 86400
+        for part in auth["cookie"].split(";"):
+            if "=" not in part:
+                continue
+            k, v = part.strip().split("=", 1)
+            if k:
+                lines.append("\t".join([".youtube.com", "TRUE", "/", "TRUE", str(exp), k, v]))
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write("\n".join(lines) + "\n")
+    return path
+
+
+def drop_cookie_file(uid):
+    try:
+        os.remove(os.path.join(COOKIE_DIR, f"{uid}.txt"))
+    except OSError:
+        pass
+
+
+# ----------------------------------------------------------------- images
+IMG_LOCK = threading.Lock()
+IMG_SIZES = (60, 120, 226, 544, 1080)
+
+
+def sized_thumb(url, size):
+    """Google image URLs carry their size in the URL (=w120-h120...); ask for what we'll show."""
+    if "googleusercontent.com" in url or "ggpht.com" in url:
+        base = re.sub(r"=(w\d+-h\d+|s\d+)[^/]*$", "", url)
+        return f"{base}=w{size}-h{size}-l90-rj"
+    return url
+
+
+def fetch_image(url, size):
+    if not allowed_host(url, IMG_HOSTS):
+        raise LookupError("image host not allowed")
+    size = min(IMG_SIZES, key=lambda s: abs(s - size))
+    url = sized_thumb(url, size)
+    key = hashlib.sha256(url.encode()).hexdigest()[:40]
+    for ext in (".jpg", ".png", ".webp"):
+        p = os.path.join(IMG_DIR, key + ext)
+        if os.path.exists(p):
+            return p
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        data = r.read(5 * 1024 * 1024 + 1)
+    if len(data) > 5 * 1024 * 1024:
+        raise ValueError("image too large")
+    ext = ".png" if data[:8] == b"\x89PNG\r\n\x1a\n" else ".webp" if data[8:12] == b"WEBP" else ".jpg" if data[:3] == b"\xff\xd8\xff" else None
+    if not ext:
+        raise ValueError("not an image")
+    p = os.path.join(IMG_DIR, key + ext)
+    tmp = f"{p}.{threading.get_ident()}.tmp"  # two requests for the same image can race
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, p)
+    return p
+
+
+def prune_images():
+    """Keep the image cache under IMG_CACHE_MB (oldest-used first)."""
+    with IMG_LOCK:
+        files = []
+        for n in os.listdir(IMG_DIR):
+            p = os.path.join(IMG_DIR, n)
+            try:
+                st = os.stat(p)
+                files.append((st.st_atime, st.st_size, p))
+            except OSError:
+                pass
+        total = sum(f[1] for f in files)
+        limit = IMG_CACHE_MB * 1024 * 1024
+        for _, size, p in sorted(files):
+            if total <= limit * 0.9:
+                break
+            try:
+                os.remove(p)
+                total -= size
+            except OSError:
+                pass
+
+
+# ---------------------------------------------------------------- streams
+STREAMS = TTLCache(5000)
+RESOLVE_SLOTS = threading.BoundedSemaphore(4)
+
+
+def resolve_stream(vid, kind, uid, fresh=False):
+    signed_in = bool(youtube_auth(uid))
+    key = ("stream", vid, kind, uid if signed_in else None)
+    if not fresh:
+        hit = STREAMS.get(key)
+        if hit:
+            return hit
+    with RESOLVE_SLOTS:
+        info = call_yt(yt.stream_info, vid, kind, cookie_file(uid) if signed_in else None)
+    if not allowed_host(info["url"], STREAM_HOSTS):
+        raise UpstreamError("unexpected stream host")
+    ttl = max(60, min(5 * 3600, info.get("expire", time.time() + 3600) - time.time() - 900))
+    return STREAMS.put(key, info, ttl)
+
+
+def prefetch(vids, kind, uid):
+    for v in vids:
+        try:
+            resolve_stream(v, kind, uid)
+        except Exception:
+            pass
+
+
+def upstream(url, headers, rng=None, method="GET"):
+    h = {"User-Agent": USER_AGENT, **{k: v for k, v in headers.items() if k.lower() in ("user-agent", "accept", "accept-language", "origin", "referer")}}
+    if rng:
+        h["Range"] = rng
+    return urllib.request.urlopen(urllib.request.Request(url, headers=h, method=method), timeout=TIMEOUT)
+
+
+def stream_size(info):
+    if info.get("size"):
+        return int(info["size"])
+    try:
+        with upstream(info["url"], info["headers"], "bytes=0-0") as r:
+            cr = r.headers.get("Content-Range", "")
+            m = re.search(r"/(\d+)$", cr)
+            if m:
+                info["size"] = int(m.group(1))
+                return info["size"]
+            if r.headers.get("Content-Length") and r.status == 200:
+                return int(r.headers["Content-Length"])
+    except urllib.error.HTTPError:
+        raise
+    except Exception:
+        pass
+    return 0
+
+
+# --------------------------------------------------------------- downloads
+def safe_part(s, n=80):
+    s = re.sub(r"[\\/:*?\"<>|\x00-\x1f]+", " ", s or "").strip(" .")
+    return re.sub(r"\s+", " ", s)[:n] or "track"
+
+
+class Downloader:
+    def __init__(self, workers):
+        self.q = queue.Queue()
+        self.jobs = {}
+        self.lock = threading.Lock()
+        self.seq = 0
+        for _ in range(max(1, workers)):
+            threading.Thread(target=self._worker, daemon=True).start()
+
+    def enqueue(self, uid, track, fmt):
+        with self.lock:
+            if sum(j["state"] in ("queued", "running") for j in self.jobs.values()) >= MAX_JOBS:
+                raise ValueError("download queue is full")
+            for j in self.jobs.values():
+                if j["id"] == track["id"] and j["fmt"] == fmt and j["state"] in ("queued", "running"):
+                    return j["job"]
+            if any(f["fmt"] == fmt and os.path.exists(f["path"]) for f in store.download_files(track["id"])):
+                return None  # already on the server
+            self.seq += 1
+            self.jobs[self.seq] = {"job": self.seq, "id": track["id"], "fmt": fmt, "track": track, "uid": uid,
+                                   "state": "queued", "done_bytes": 0, "total_bytes": 0, "error": None,
+                                   "created": time.time()}
+        self.q.put(self.seq)
+        return self.seq
+
+    def cancel(self, job_id, uid, is_admin):
+        with self.lock:
+            j = self.jobs.get(job_id)
+            if j and (is_admin or j["uid"] == uid) and j["state"] in ("queued", "running"):
+                j["state"] = "cancelled"
+
+    def status(self, uid=None):
+        with self.lock:
+            now = time.time()
+            for k in [k for k, j in self.jobs.items()
+                      if j["state"] in ("done", "error", "cancelled") and now - j.get("finished", now) > 3600]:
+                del self.jobs[k]
+            return sorted(({k: v for k, v in j.items() if k != "uid"} | {"mine": j["uid"] == uid}
+                           for j in self.jobs.values()), key=lambda j: j["job"])
+
+    def active(self):
+        with self.lock:
+            return sum(j["state"] in ("queued", "running") for j in self.jobs.values())
+
+    def _worker(self):
+        while True:
+            job_id = self.q.get()
+            j = self.jobs.get(job_id)
+            if not j or j["state"] == "cancelled":
+                continue
+            j["state"] = "running"
+            try:
+                self._run(j)
+                if j["state"] == "running":
+                    j["state"] = "done"
+            except Exception as e:
+                if j["state"] != "cancelled":
+                    j["state"] = "error"
+                    j["error"] = str(e)[:300] if isinstance(e, (yt.ProviderError, RuntimeError)) else "download failed"
+                    log("download failed", j["id"], repr(e)[:300])
+            j["finished"] = time.time()
+
+    def _run(self, j):
+        if shutil.disk_usage(LIB_DIR).free < MIN_FREE_GB * 1024 ** 3:
+            raise RuntimeError(f"stopped: less than {MIN_FREE_GB:g} GB free on the server")
+        t = j["track"]
+        artist = ", ".join(a["name"] for a in t["artists"][:2])
+        folder = os.path.join(LIB_DIR, safe_part(artist or "Unknown artist", 60))
+        os.makedirs(folder, exist_ok=True)
+        base = os.path.join(folder, f"{safe_part(t['title'])} [{t['id']}]")
+
+        def progress(done, total):
+            j["done_bytes"], j["total_bytes"] = done, total
+
+        uid = j["uid"]
+        cf = cookie_file(uid) if uid and youtube_auth(uid) else None
+        path = yt.download(t["id"], j["fmt"], base, meta=t, progress=progress, cookiefile=cf,
+                           cancelled=lambda: j["state"] == "cancelled")
+        if j["state"] == "cancelled":
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return
+        real = os.path.realpath(path)
+        if not real.startswith(os.path.realpath(LIB_DIR) + os.sep):
+            raise RuntimeError("download landed outside the library")
+        for leftover in (base + ".webp", base + ".jpg", base + ".png"):  # thumbnails already embedded
+            if os.path.exists(leftover) and leftover != real:
+                os.remove(leftover)
+        size = os.path.getsize(real)
+        j["done_bytes"] = j["total_bytes"] = size
+        store.add_download(t["id"], j["fmt"], real, size, t, uid)
+
+
+DOWNLOADER = Downloader(DOWNLOAD_WORKERS)
+
+
+# ---------------------------------------------------------- yt-dlp updates
+UPDATE = {"running": False, "last": None, "error": None, "restart_pending": False, "version": None}
+
+
+def update_ytdlp():
+    """YouTube changes often and yt-dlp follows within days. Install the newest yt-dlp
+    into DATA_DIR (the container's own files are read-only) and restart to load it."""
+    if UPDATE["running"]:
+        return
+    UPDATE["running"], UPDATE["error"] = True, None
+    try:
+        tmp = PYLIB_DIR + ".new"
+        shutil.rmtree(tmp, ignore_errors=True)
+        env = {**os.environ, "TMPDIR": os.path.join(DATA_DIR, ".tmp"), "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
+        os.makedirs(env["TMPDIR"], exist_ok=True)
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--no-cache-dir", "--no-deps",
+                            "--upgrade", "--target", tmp, "yt-dlp", "yt-dlp-ejs"],
+                           capture_output=True, text=True, timeout=600, env=env)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1][:300] if (r.stderr or r.stdout) else "pip failed")
+        new_ver = None
+        for n in os.listdir(tmp):
+            m = re.match(r"yt_dlp-([\d.]+)\.dist-info$", n)
+            if m:
+                new_ver = m.group(1)
+        UPDATE["version"] = new_ver
+        cur = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else None
+        norm = lambda v: tuple(int(x) for x in (v or "0").split(".") if x.isdigit())  # noqa: E731
+        if new_ver and norm(new_ver) > norm(cur):
+            old = PYLIB_DIR + ".old"
+            shutil.rmtree(old, ignore_errors=True)
+            if os.path.exists(PYLIB_DIR):
+                os.replace(PYLIB_DIR, old)
+            os.replace(tmp, PYLIB_DIR)
+            shutil.rmtree(old, ignore_errors=True)
+            UPDATE["restart_pending"] = True
+            log(f"yt-dlp {new_ver} installed (running {cur}); restarting when idle")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+        UPDATE["last"] = time.time()
+    except Exception as e:
+        UPDATE["error"] = str(e)[:300]
+        log("yt-dlp update failed:", e)
+    finally:
+        UPDATE["running"] = False
+
+
+ACTIVE_STREAMS = [0]
+
+
+def maintenance():
+    last_update = time.time()  # the entrypoint already updated at start
+    while True:
+        time.sleep(600)
+        try:
+            prune_images()
+        except Exception as e:
+            log("image prune failed:", e)
+        if YTDLP_AUTO_UPDATE and time.time() - last_update > 24 * 3600:
+            last_update = time.time()
+            update_ytdlp()
+        if UPDATE["restart_pending"] and RESTART_ON_UPDATE and ACTIVE_STREAMS[0] == 0 and DOWNLOADER.active() == 0:
+            log("restarting to load the new yt-dlp")
+            os._exit(0)  # docker's restart policy starts us again
+
+
+# ------------------------------------------------------------- protection
+class RateLimiter:
+    def __init__(self, rate, burst):
+        self.rate, self.burst = rate, burst
+        self.buckets = {}
+        self.lock = threading.Lock()
+
+    def allow(self, key, cost=1.0):
+        now = time.monotonic()
+        with self.lock:
+            if len(self.buckets) > 10_000:
+                self.buckets = {k: v for k, v in self.buckets.items() if now - v[1] < 600}
+            tokens, last = self.buckets.get(key, (self.burst, now))
+            tokens = min(self.burst, tokens + (now - last) * self.rate)
+            ok = tokens >= cost
+            self.buckets[key] = (tokens - cost if ok else tokens, now)
+            return ok
+
+
+class LoginGuard:
+    """Locks an IP out after repeated failed logins."""
+
+    def __init__(self):
+        self.fails = collections.defaultdict(list)
+        self.locked = {}
+        self.lock = threading.Lock()
+
+    def is_locked(self, ip):
+        with self.lock:
+            until = self.locked.get(ip)
+            if until and until > time.time():
+                return True
+            self.locked.pop(ip, None)
+            return False
+
+    def failed(self, ip):
+        with self.lock:
+            now = time.time()
+            recent = [t for t in self.fails[ip] if now - t < 600] + [now]
+            self.fails[ip] = recent
+            if len(recent) >= AUTH_MAX_FAILS:
+                self.locked[ip] = now + AUTH_LOCK_MINUTES * 60
+                self.fails[ip] = []
+                log(f"login lockout for {ip} ({AUTH_LOCK_MINUTES:g} min)")
+
+    def succeeded(self, ip):
+        with self.lock:
+            self.fails.pop(ip, None)
+
+
+RATE = RateLimiter(RATE_PER_SEC, RATE_BURST)
+LOGINS = LoginGuard()
+PROXY_SLOTS = threading.BoundedSemaphore(MAX_PROXY_STREAMS)
+
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; "
+       "manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+}
+SESSION_COOKIE = "encore_session"
+PUBLIC_API = {"/api/auth/state", "/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
+
+
+class HTTPError(Exception):
+    def __init__(self, status, msg):
+        super().__init__(msg)
+        self.status = status
+
+
+# ------------------------------------------------------------- http layer
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Encore"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+    timeout = SOCKET_TIMEOUT
+
+    def version_string(self):
+        return "Encore"
+
+    def log_message(self, fmt, *args):
+        if os.environ.get("ACCESS_LOG"):
+            log(self.client_ip(), fmt % args)
+
+    def end_headers(self):
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        super().end_headers()
+
+    def client_ip(self):
+        peer = self.client_address[0]
+        if peer in ("127.0.0.1", "::1"):  # Tailscale serve proxies from localhost
+            fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            if fwd:
+                return fwd[:64]
+        return peer
+
+    # -- helpers
+    def send_json(self, obj, status=200, extra=None):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            if isinstance(v, list):
+                for x in v:
+                    self.send_header(k, x)
+            else:
+                self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_error_json(self, status, msg, extra=None):
+        self.send_json({"error": msg}, status, extra)
+
+    def read_body(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise ValueError("bad Content-Length")
+        if n < 0 or n > 512 * 1024:
+            raise HTTPError(413, "request too large")
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            raise ValueError("bad JSON")
+        if not isinstance(body, dict):
+            raise ValueError("expected a JSON object")
+        return body
+
+    def secure_request(self):
+        host = (self.headers.get("Host") or "").split(":")[0].lower()
+        return self.headers.get("X-Forwarded-Proto") == "https" or host.endswith(".ts.net")
+
+    def session_cookie(self, token, max_age):
+        flags = "HttpOnly; SameSite=Strict; Path=/"
+        if self.secure_request():
+            flags += "; Secure"
+        return f"{SESSION_COOKIE}={token}; Max-Age={max_age}; {flags}"
+
+    def token(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == SESSION_COOKIE:
+                return v
+        return None
+
+    def check_same_origin(self, method):
+        if method not in ("POST", "DELETE", "PUT"):
+            return
+        if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            raise HTTPError(403, "cross-site request blocked")
+        origin = self.headers.get("Origin")
+        if origin:
+            host = urllib.parse.urlsplit(origin).netloc.lower()
+            allowed = {self.headers.get("Host", "").lower(), self.headers.get("X-Forwarded-Host", "").lower()}
+            if host not in allowed:
+                raise HTTPError(403, "cross-origin request blocked")
+        if method in ("POST", "PUT") and not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            raise HTTPError(415, "expected application/json")
+
+    def dispatch(self, method):
+        ip = self.client_ip()
+        if self.path == "/healthz" and method in ("GET", "HEAD"):
+            return self.send_json({"ok": True})
+        try:
+            if len(self.path) > 4096:
+                raise HTTPError(414, "URL too long")
+            url = urllib.parse.urlsplit(self.path)
+            path = urllib.parse.unquote(url.path)
+            if "\x00" in path:
+                raise ValueError("bad path")
+            qs = urllib.parse.parse_qs(url.query)
+            cost = 0.1 if path.startswith(("/api/img", "/api/stream/")) else 1.0
+            if path.startswith("/api/") and not RATE.allow(ip, cost):
+                raise HTTPError(429, "slow down")
+            self.check_same_origin(method)
+            self.user = None
+            if path.startswith("/api/") and path not in PUBLIC_API:
+                self.user = store.session_user(self.token())
+                if not self.user:
+                    raise HTTPError(401, "sign in first")
+                self.uid = self.user["id"]
+            for m, pattern, fn, admin in ROUTES:
+                if m == method:
+                    match = pattern.match(path)
+                    if match:
+                        if admin and not self.user["is_admin"]:
+                            raise HTTPError(403, "admins only")
+                        return fn(self, qs, *match.groups())
+            if method in ("GET", "HEAD") and not path.startswith("/api/"):
+                return self.serve_static(path)
+            self.send_error_json(404 if method in ("GET", "HEAD") else 405, "not found")
+        except HTTPError as e:
+            extra = {"Retry-After": "60"} if e.status in (429, 503) else None
+            self._safe_error(e.status, str(e), extra)
+        except PermissionError as e:
+            self._safe_error(403, str(e)[:200])
+        except LookupError as e:
+            self._safe_error(404, str(e)[:200])
+        except ValueError as e:
+            self._safe_error(400, str(e)[:200])
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+        except yt.ProviderError as e:
+            self._safe_error(502, str(e)[:300])
+        except UpstreamError as e:
+            self._safe_error(502, str(e))
+        except urllib.error.HTTPError as e:
+            self._safe_error(502, f"YouTube returned {e.code}")
+        except urllib.error.URLError:
+            self._safe_error(502, "Can't reach YouTube")
+        except Exception:
+            traceback.print_exc()
+            self._safe_error(500, "internal error")
+
+    def _safe_error(self, status, msg, extra=None):
+        try:
+            self.send_error_json(status, msg, extra)
+        except Exception:
+            self.close_connection = True
+
+    def do_GET(self):
+        self.dispatch("GET")
+
+    def do_HEAD(self):
+        self.dispatch("HEAD")
+
+    def do_POST(self):
+        self.dispatch("POST")
+
+    def do_DELETE(self):
+        self.dispatch("DELETE")
+
+    def do_PUT(self):
+        self.dispatch("PUT")
+
+    def _unsupported(self):
+        self._safe_error(405, "method not allowed")
+
+    do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _unsupported
+
+    # -- static
+    def serve_static(self, path):
+        if path in ("", "/"):
+            path = "/index.html"
+        full = os.path.abspath(os.path.join(WEB_DIR, path.lstrip("/")))
+        if not full.startswith(WEB_DIR + os.sep) or not os.path.isfile(full):
+            full = os.path.join(WEB_DIR, "index.html")  # SPA fallback
+        self.serve_file(full, cache="no-cache")
+
+    def serve_file(self, full, cache="public, max-age=86400", ctype=None, extra=None):
+        size = os.path.getsize(full)
+        ctype = ctype or mimetypes.guess_type(full)[0] or "application/octet-stream"
+        start, end, status = 0, size - 1, 200
+        rng = self.headers.get("Range")
+        if rng and size:
+            m = re.match(r"bytes=(\d*)-(\d*)$", rng.strip())
+            if m and (m.group(1) or m.group(2)):
+                if m.group(1):
+                    start = int(m.group(1))
+                    end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+                else:
+                    start = max(0, size - int(m.group(2)))
+                if start >= size or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                status = 206
+        length = end - start + 1 if size else 0
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", cache)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(full, "rb") as f:
+            f.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = f.read(min(1 << 16, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    # ------------------------------------------------------------- auth
+    def me(self, row=None):
+        row = row or store.get_user(self.uid)
+        u = store.public_user(row)
+        u["settings"] = user_settings(row)
+        return u
+
+    def api_auth_state(self, qs):
+        row = store.session_user(self.token())
+        self.send_json({"setup_needed": store.user_count() == 0, "setup_code": bool(SETUP_CODE),
+                        "user": self.me(row) if row else None, "version": APP_VERSION})
+
+    def _start_session(self, uid, status_obj):
+        token = store.new_session(uid, self.headers.get("User-Agent", ""))
+        self.send_json(status_obj, extra={"Set-Cookie": self.session_cookie(token, store.SESSION_DAYS * 86400)})
+
+    def api_auth_setup(self, qs):
+        body = self.read_body()
+        if store.user_count():
+            raise PermissionError("setup is already done")
+        if SETUP_CODE and not hmac.compare_digest(str(body.get("code", "")), SETUP_CODE):
+            LOGINS.failed(self.client_ip())
+            raise PermissionError("wrong setup code")
+        name = check_username(body.get("username"))
+        pw = check_new_password(body.get("password"))
+        uid = store.create_first_admin(name, pw)
+        log(f"first profile '{name}' created (admin)")
+        self._start_session(uid, {"user": self.me(store.get_user(uid))})
+
+    def api_auth_login(self, qs):
+        ip = self.client_ip()
+        if LOGINS.is_locked(ip):
+            raise HTTPError(429, "too many failed sign-ins, try again later")
+        body = self.read_body()
+        name = body.get("username") if isinstance(body.get("username"), str) else ""
+        pw = body.get("password") if isinstance(body.get("password"), str) else ""
+        row = store.get_user_by_name(name.strip()[:64]) if name else None
+        if not row:
+            store.burn_password_time(pw[:200])
+        if not row or not store.check_password(pw[:200], row["pw_hash"]):
+            LOGINS.failed(ip)
+            raise HTTPError(401, "wrong profile name or password")
+        LOGINS.succeeded(ip)
+        self._start_session(row["id"], {"user": self.me(row)})
+
+    def api_auth_logout(self, qs):
+        tok = self.token()
+        if tok:
+            store.end_session(tok)
+        self.send_json({"ok": True}, extra={"Set-Cookie": self.session_cookie("", 0)})
+
+    # -------------------------------------------------------------- me
+    def api_me(self, qs):
+        self.send_json(self.me(self.user))
+
+    def api_me_settings(self, qs):
+        body = self.read_body()
+        patch = {}
+        if body.get("stream_quality") in ("auto", "opus", "m4a"):
+            patch["stream_quality"] = body["stream_quality"]
+        if body.get("download_fmt") in DOWNLOAD_FORMATS:
+            patch["download_fmt"] = body["download_fmt"]
+        for k in ("cache_on_play", "sync_likes", "autoplay"):
+            if k in body:
+                patch[k] = bool(body[k])
+        store.update_settings(self.uid, patch)
+        self.send_json(self.me())
+
+    def api_me_password(self, qs):
+        body = self.read_body()
+        if not store.check_password(str(body.get("current", ""))[:200], self.user["pw_hash"]):
+            LOGINS.failed(self.client_ip())
+            raise PermissionError("current password is wrong")
+        store.set_password(self.uid, check_new_password(body.get("new")))
+        store.end_user_sessions(self.uid, keep_token=self.token())
+        self.send_json({"ok": True})
+
+    def api_youtube_connect(self, qs):
+        body = self.read_body()
+        auth = yt.build_auth(body.get("headers"))
+        account = call_yt(yt.account_info, auth)
+        store.set_youtube(self.uid, auth, account)
+        drop_cookie_file(self.uid)
+        CACHE.drop(("home", self.uid))
+        self.send_json(self.me())
+
+    def api_youtube_disconnect(self, qs):
+        store.set_youtube(self.uid, None, None)
+        drop_cookie_file(self.uid)
+        CACHE.drop(("home", self.uid))
+        self.send_json(self.me())
+
+    # ----------------------------------------------------------- browse
+    def auth(self):
+        return youtube_auth(self.uid)
+
+    def akey(self):
+        return self.uid if self.user["yt_auth"] else 0
+
+    def q1(self, qs, k, default=""):
+        v = (qs.get(k) or [default])[0]
+        return v if isinstance(v, str) else default
+
+    def api_home(self, qs):
+        sections = cached(("home", self.akey()), 1200, yt.home, auth=self.auth())
+        out = list(sections)
+        again = store.top_played(self.uid, days=60, limit=20)
+        if len(again) >= 4:
+            out.insert(0, {"title": "Listen again", "items": [{**t, "type": "track"} for t in again], "local": True})
+        self.send_json({"sections": out})
+
+    def api_search(self, qs):
+        q = self.q1(qs, "q").strip()[:200]
+        f = self.q1(qs, "f") or None
+        if not q:
+            return self.send_json({"results": []})
+        self.send_json({"results": cached(("search", self.akey(), q.lower(), f), 600, yt.search, q, f, auth=self.auth())})
+
+    def api_suggest(self, qs):
+        q = self.q1(qs, "q").strip()[:100]
+        if not q:
+            return self.send_json({"suggestions": []})
+        self.send_json({"suggestions": cached(("sugg", q.lower()), 3600, yt.suggestions, q, auth=self.auth())})
+
+    def api_album(self, qs, bid):
+        self.send_json(cached(("album", self.akey(), need_browse_id(bid)), 1800, yt.album, bid, auth=self.auth()))
+
+    def api_artist(self, qs, cid):
+        self.send_json(cached(("artist", self.akey(), need_browse_id(cid)), 1800, yt.artist, cid, auth=self.auth()))
+
+    def api_artist_albums(self, qs, cid):
+        params = self.q1(qs, "params")
+        if not params or len(params) > 500:
+            raise ValueError("missing params")
+        self.send_json({"items": cached(("artalb", need_browse_id(cid), params), 3600, yt.artist_albums, cid, params, auth=self.auth())})
+
+    def api_playlist(self, qs, pid):
+        need_browse_id(pid)
+        ttl = 120 if pid.startswith(("RD", "LM")) else 900
+        self.send_json(cached(("pl", self.akey(), pid), ttl, yt.playlist, pid, auth=self.auth()))
+
+    def api_radio(self, qs):
+        vid = self.q1(qs, "id") or None
+        pid = self.q1(qs, "list") or None
+        if vid:
+            need_video_id(vid)
+        if pid:
+            need_browse_id(pid)
+        if not vid and not pid:
+            raise ValueError("need id or list")
+        self.send_json({"tracks": call_yt(yt.radio, vid, pid, auth=self.auth())})
+
+    def api_song(self, qs, vid):
+        self.send_json(cached(("song", need_video_id(vid)), 86400, yt.song, vid, auth=self.auth()))
+
+    def api_lyrics(self, qs, vid):
+        need_video_id(vid)
+        title, artist = self.q1(qs, "title")[:200], self.q1(qs, "artist")[:200]
+        dur = self.q1(qs, "d")
+        dur = int(dur) if dur.isdigit() else 0
+        key = ("lyrics", vid)
+        hit = CACHE.get(key)
+        if hit is None:
+            hit = CACHE.put(key, call_yt(yt.lyrics, vid, title, artist, dur, auth=self.auth()) or {}, 86400)
+        self.send_json({"lyrics": hit or None})
+
+    def api_img(self, qs):
+        u = self.q1(qs, "u")
+        s = self.q1(qs, "s", "226")
+        if not u or len(u) > 2000:
+            raise ValueError("missing url")
+        p = fetch_image(u, int(s) if s.isdigit() else 226)
+        try:
+            os.utime(p)  # keeps recently shown images in the cache
+        except OSError:
+            pass
+        self.serve_file(p, cache="private, max-age=2592000, immutable")
+
+    # ----------------------------------------------------------- streams
+    def stream_kind(self, qs):
+        k = self.q1(qs, "q")
+        if k in STREAM_KINDS:
+            return k
+        pref = user_settings(self.user)["stream_quality"]
+        return pref if pref in STREAM_KINDS else "opus"
+
+    def api_stream(self, qs, vid):
+        need_video_id(vid)
+        kind = self.stream_kind(qs)
+        # songs downloaded to the server play from disk
+        files = {f["fmt"]: f for f in store.download_files(vid) if os.path.exists(f["path"])}
+        order = ["m4a", "mp3", "opus"] if kind == "m4a" else ["opus", "m4a", "mp3"]
+        for fmt in order:
+            if fmt in files:
+                return self.serve_file(files[fmt]["path"], cache="private, max-age=604800")
+        settings = user_settings(self.user)
+        rng = self.headers.get("Range") or ""
+        if settings["cache_on_play"] and self.command == "GET" and rng in ("", "bytes=0-"):
+            try:
+                track = CACHE.get(("song", vid)) or call_yt(yt.song, vid, auth=self.auth())
+                DOWNLOADER.enqueue(self.uid, clean_track(track), settings["download_fmt"])
+            except Exception as e:
+                log("save-as-I-play skipped:", repr(e)[:200])
+        if not PROXY_SLOTS.acquire(blocking=False):
+            raise HTTPError(503, "too many streams at once")
+        ACTIVE_STREAMS[0] += 1
+        try:
+            info = resolve_stream(vid, kind, self.uid)
+            try:
+                self.relay(info)
+            except urllib.error.HTTPError as e:
+                if e.code not in (403, 410) or getattr(self, "_sent", False):
+                    raise
+                # stream URL expired or was revoked: resolve again once
+                self.relay(resolve_stream(vid, kind, self.uid, fresh=True))
+        finally:
+            ACTIVE_STREAMS[0] -= 1
+            PROXY_SLOTS.release()
+
+    def relay(self, info):
+        self._sent = False
+        size = stream_size(info)
+        rng = self.headers.get("Range")
+        if not size:  # unknown length: pass the range through as-is
+            return self.passthrough(info, rng)
+        start, end, status = 0, size - 1, 200
+        if rng:
+            m = re.match(r"bytes=(\d*)-(\d*)$", rng.strip())
+            if m and (m.group(1) or m.group(2)):
+                if m.group(1):
+                    start = int(m.group(1))
+                    end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+                else:
+                    start = max(0, size - int(m.group(2)))
+                if start >= size or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                status = 206
+        # open the first piece before answering, so an expired URL can be retried cleanly
+        pos = start
+        first = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}",
+                         "HEAD" if self.command == "HEAD" else "GET")
+        self.send_response(status)
+        self.send_header("Content-Type", info.get("mime") or "audio/webm")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Cache-Control", "private, max-age=3600")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        self._sent = True
+        if self.command == "HEAD":
+            first.close()
+            return
+        r = first
+        while pos <= end:
+            with r:
+                while True:
+                    chunk = r.read(1 << 16)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk[: end - pos + 1])
+                    pos += len(chunk)
+                    if pos > end:
+                        break
+            if pos <= end:
+                r = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}")
+
+    def passthrough(self, info, rng):
+        r = upstream(info["url"], info["headers"], rng, "HEAD" if self.command == "HEAD" else "GET")
+        with r:
+            self.send_response(r.status)
+            self.send_header("Content-Type", info.get("mime") or r.headers.get("Content-Type") or "audio/webm")
+            for h in ("Content-Length", "Content-Range"):
+                if r.headers.get(h):
+                    self.send_header(h, r.headers[h])
+            self.send_header("Accept-Ranges", "bytes")
+            if not r.headers.get("Content-Length"):
+                self.send_header("Connection", "close")
+                self.close_connection = True
+            self.end_headers()
+            self._sent = True
+            if self.command == "HEAD":
+                return
+            while True:
+                chunk = r.read(1 << 16)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
+    def api_prefetch(self, qs):
+        body = self.read_body()
+        ids = [need_video_id(v) for v in (body.get("ids") or [])[:3]]
+        kind = body.get("q") if body.get("q") in STREAM_KINDS else self.stream_kind({})
+        if ids:
+            threading.Thread(target=prefetch, args=(ids, kind, self.uid), daemon=True).start()
+        self.send_json({"ok": True})
+
+    # ---------------------------------------------------------- library
+    def api_likes(self, qs):
+        self.send_json({"tracks": store.likes(self.uid)})
+
+    def api_like_ids(self, qs):
+        self.send_json({"ids": store.like_ids(self.uid)})
+
+    def api_like_set(self, qs):
+        body = self.read_body()
+        track = clean_track(body.get("track"))
+        liked = bool(body.get("liked"))
+        store.set_like(self.uid, track, liked)
+        auth = self.auth()
+        if auth and user_settings(self.user)["sync_likes"]:
+            def sync():
+                try:
+                    yt.rate(auth, track["id"], liked)
+                except Exception as e:
+                    log("like sync to YouTube failed:", repr(e)[:200])
+            threading.Thread(target=sync, daemon=True).start()
+        self.send_json({"ok": True, "liked": liked})
+
+    def api_history(self, qs):
+        self.send_json({"tracks": store.history(self.uid)})
+
+    def api_history_add(self, qs):
+        store.add_history(self.uid, clean_track(self.read_body().get("track")))
+        self.send_json({"ok": True})
+
+    def api_history_clear(self, qs):
+        store.clear_history(self.uid)
+        self.send_json({"ok": True})
+
+    def api_playlists(self, qs):
+        self.send_json({"playlists": store.playlists(self.uid)})
+
+    def api_playlist_create(self, qs):
+        body = self.read_body()
+        pid = store.create_playlist(self.uid, clean_name(body.get("name")))
+        tracks = [clean_track(t) for t in (body.get("tracks") or [])[:5000]]
+        if tracks:
+            store.add_to_playlist(self.uid, pid, tracks)
+        self.send_json({"id": pid})
+
+    def api_local_playlist(self, qs, pid):
+        self.send_json(store.playlist(self.uid, int(pid)))
+
+    def api_local_playlist_update(self, qs, pid):
+        pid = int(pid)
+        body = self.read_body()
+        if "name" in body:
+            store.rename_playlist(self.uid, pid, clean_name(body.get("name")))
+        if body.get("add"):
+            store.add_to_playlist(self.uid, pid, [clean_track(t) for t in body["add"][:5000]])
+        if isinstance(body.get("remove"), int):
+            store.remove_from_playlist(self.uid, pid, body["remove"])
+        if isinstance(body.get("move"), int):
+            before = body.get("before")
+            store.move_in_playlist(self.uid, pid, body["move"], before if isinstance(before, int) else None)
+        self.send_json(store.playlist(self.uid, pid))
+
+    def api_local_playlist_delete(self, qs, pid):
+        store.delete_playlist(self.uid, int(pid))
+        self.send_json({"ok": True})
+
+    def api_youtube_library(self, qs):
+        auth = self.auth()
+        if not auth:
+            return self.send_json({"playlists": [], "signed_in": False})
+        self.send_json({"signed_in": True,
+                        "playlists": cached(("ytlib", self.uid), 300, yt.library_playlists, auth)})
+
+    # -------------------------------------------------------- downloads
+    def api_downloads(self, qs):
+        self.send_json({"jobs": DOWNLOADER.status(self.uid)})
+
+    def api_downloads_add(self, qs):
+        body = self.read_body()
+        fmt = body.get("fmt") or user_settings(self.user)["download_fmt"]
+        if fmt not in DOWNLOAD_FORMATS:
+            raise ValueError("format must be m4a, opus or mp3")
+        tracks = body.get("tracks") or []
+        if not isinstance(tracks, list) or not tracks or len(tracks) > 2000:
+            raise ValueError("tracks must be a non-empty list")
+        tracks = [clean_track(t) for t in tracks]  # validate everything before queueing anything
+        jobs = [DOWNLOADER.enqueue(self.uid, t, fmt) for t in tracks]
+        self.send_json({"jobs": jobs})
+
+    def api_downloads_cancel(self, qs, job_id):
+        DOWNLOADER.cancel(int(job_id), self.uid, self.user["is_admin"])
+        self.send_json({"ok": True})
+
+    def api_server_library(self, qs):
+        usage = shutil.disk_usage(DATA_DIR)
+        self.send_json({"tracks": store.downloads(), "size": store.library_size(),
+                        "disk": {"total": usage.total, "free": usage.free}})
+
+    def api_server_library_ids(self, qs):
+        self.send_json({"ids": store.downloaded_ids()})
+
+    def api_server_library_delete(self, qs, vid):
+        need_video_id(vid)
+        files = store.download_files(vid)
+        if not files:
+            raise LookupError("not on the server")
+        if not self.user["is_admin"] and any(f["added_by"] not in (None, self.uid) for f in files):
+            raise PermissionError("only an admin can remove songs other profiles downloaded")
+        store.remove_download(vid)
+        self.send_json({"ok": True})
+
+    def api_file(self, qs, vid):
+        """Hand a downloaded song to the browser as a file (Save to phone)."""
+        need_video_id(vid)
+        want = self.q1(qs, "fmt")
+        files = [f for f in store.download_files(vid) if os.path.exists(f["path"])]
+        f = next((x for x in files if x["fmt"] == want), None) or (files[0] if files and not want else None)
+        if not f:
+            raise LookupError("not downloaded to the server yet")
+        t = json.loads(f["track"])
+        artist = ", ".join(a["name"] for a in t.get("artists") or [])
+        name = safe_part(f"{artist} - {t.get('title')}" if artist else t.get("title"), 150) + os.path.splitext(f["path"])[1]
+        ascii_name = name.encode("ascii", "replace").decode().replace("?", "_").replace('"', "'")
+        cd = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{urllib.parse.quote(name)}"
+        self.serve_file(f["path"], cache="private, no-store", extra={"Content-Disposition": cd})
+
+    # ------------------------------------------------------------ admin
+    def api_admin_users(self, qs):
+        self.send_json({"users": store.list_users()})
+
+    def api_admin_user_create(self, qs):
+        body = self.read_body()
+        uid = store.create_user(check_username(body.get("username")), check_new_password(body.get("password")),
+                                bool(body.get("is_admin")))
+        log(f"profile '{body.get('username')}' created by {self.user['username']}")
+        self.send_json({"id": uid, "users": store.list_users()})
+
+    def api_admin_user_update(self, qs, uid):
+        uid = int(uid)
+        row = store.get_user(uid)
+        if not row:
+            raise LookupError("no such profile")
+        body = self.read_body()
+        if "username" in body:
+            store.rename_user(uid, check_username(body["username"]))
+        if body.get("password"):
+            store.set_password(uid, check_new_password(body["password"]))
+            store.end_user_sessions(uid, keep_token=self.token() if uid == self.uid else None)
+        if "is_admin" in body:
+            flag = bool(body["is_admin"])
+            if not flag and row["is_admin"] and store.admin_count() <= 1:
+                raise ValueError("there has to be at least one admin")
+            store.set_admin(uid, flag)
+        self.send_json({"users": store.list_users()})
+
+    def api_admin_user_delete(self, qs, uid):
+        uid = int(uid)
+        row = store.get_user(uid)
+        if not row:
+            raise LookupError("no such profile")
+        if uid == self.uid:
+            raise ValueError("you can't delete your own profile")
+        if row["is_admin"] and store.admin_count() <= 1:
+            raise ValueError("there has to be at least one admin")
+        store.delete_user(uid)
+        drop_cookie_file(uid)
+        self.send_json({"users": store.list_users()})
+
+    def api_admin_status(self, qs):
+        usage = shutil.disk_usage(DATA_DIR)
+        self.send_json({"version": APP_VERSION, "ytdlp": yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else None,
+                        "update": UPDATE, "auto_update": YTDLP_AUTO_UPDATE, "restart_on_update": RESTART_ON_UPDATE,
+                        "disk": {"total": usage.total, "free": usage.free}, "library_size": store.library_size(),
+                        "downloads_active": DOWNLOADER.active(), "streams_active": ACTIVE_STREAMS[0]})
+
+    def api_admin_update(self, qs):
+        threading.Thread(target=update_ytdlp, daemon=True).start()
+        self.send_json({"ok": True})
+
+
+A = True  # admin-only route
+ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
+    ("GET", r"^/api/auth/state$", Handler.api_auth_state, False),
+    ("POST", r"^/api/auth/setup$", Handler.api_auth_setup, False),
+    ("POST", r"^/api/auth/login$", Handler.api_auth_login, False),
+    ("POST", r"^/api/auth/logout$", Handler.api_auth_logout, False),
+    ("GET", r"^/api/me$", Handler.api_me, False),
+    ("POST", r"^/api/me/settings$", Handler.api_me_settings, False),
+    ("POST", r"^/api/me/password$", Handler.api_me_password, False),
+    ("POST", r"^/api/me/youtube$", Handler.api_youtube_connect, False),
+    ("DELETE", r"^/api/me/youtube$", Handler.api_youtube_disconnect, False),
+    ("GET", r"^/api/home$", Handler.api_home, False),
+    ("GET", r"^/api/search$", Handler.api_search, False),
+    ("GET", r"^/api/suggest$", Handler.api_suggest, False),
+    ("GET", r"^/api/album/([^/]+)$", Handler.api_album, False),
+    ("GET", r"^/api/artist/([^/]+)$", Handler.api_artist, False),
+    ("GET", r"^/api/artist/([^/]+)/albums$", Handler.api_artist_albums, False),
+    ("GET", r"^/api/playlist/([^/]+)$", Handler.api_playlist, False),
+    ("GET", r"^/api/radio$", Handler.api_radio, False),
+    ("GET", r"^/api/song/([^/]+)$", Handler.api_song, False),
+    ("GET", r"^/api/lyrics/([^/]+)$", Handler.api_lyrics, False),
+    ("GET", r"^/api/img$", Handler.api_img, False),
+    ("GET", r"^/api/stream/([^/]+)$", Handler.api_stream, False),
+    ("HEAD", r"^/api/stream/([^/]+)$", Handler.api_stream, False),
+    ("POST", r"^/api/prefetch$", Handler.api_prefetch, False),
+    ("GET", r"^/api/likes$", Handler.api_likes, False),
+    ("GET", r"^/api/likes/ids$", Handler.api_like_ids, False),
+    ("POST", r"^/api/likes$", Handler.api_like_set, False),
+    ("GET", r"^/api/history$", Handler.api_history, False),
+    ("POST", r"^/api/history$", Handler.api_history_add, False),
+    ("DELETE", r"^/api/history$", Handler.api_history_clear, False),
+    ("GET", r"^/api/playlists$", Handler.api_playlists, False),
+    ("POST", r"^/api/playlists$", Handler.api_playlist_create, False),
+    ("GET", r"^/api/playlists/(\d+)$", Handler.api_local_playlist, False),
+    ("POST", r"^/api/playlists/(\d+)$", Handler.api_local_playlist_update, False),
+    ("DELETE", r"^/api/playlists/(\d+)$", Handler.api_local_playlist_delete, False),
+    ("GET", r"^/api/youtube/library$", Handler.api_youtube_library, False),
+    ("GET", r"^/api/downloads$", Handler.api_downloads, False),
+    ("POST", r"^/api/downloads$", Handler.api_downloads_add, False),
+    ("DELETE", r"^/api/downloads/(\d+)$", Handler.api_downloads_cancel, False),
+    ("GET", r"^/api/server-library$", Handler.api_server_library, False),
+    ("GET", r"^/api/server-library/ids$", Handler.api_server_library_ids, False),
+    ("DELETE", r"^/api/server-library/([^/]+)$", Handler.api_server_library_delete, False),
+    ("GET", r"^/api/file/([^/]+)$", Handler.api_file, False),
+    ("HEAD", r"^/api/file/([^/]+)$", Handler.api_file, False),
+    ("GET", r"^/api/admin/users$", Handler.api_admin_users, A),
+    ("POST", r"^/api/admin/users$", Handler.api_admin_user_create, A),
+    ("POST", r"^/api/admin/users/(\d+)$", Handler.api_admin_user_update, A),
+    ("DELETE", r"^/api/admin/users/(\d+)$", Handler.api_admin_user_delete, A),
+    ("GET", r"^/api/admin/status$", Handler.api_admin_status, A),
+    ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
+]]
+
+
+class BoundedServer(ThreadingHTTPServer):
+    """Caps simultaneous connections so nobody can exhaust threads/memory."""
+    daemon_threads = True
+    request_queue_size = 64
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            try:
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+def main():
+    threading.Thread(target=maintenance, daemon=True).start()
+    srv = BoundedServer((os.environ.get("BIND", "0.0.0.0"), PORT), Handler)
+    ver = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else "?"
+    log(f"Encore {APP_VERSION} on http://0.0.0.0:{PORT}  (data: {DATA_DIR}, yt-dlp {ver})")
+    if store.user_count() == 0:
+        log("No profiles yet: the first person to open the app creates the admin profile.")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

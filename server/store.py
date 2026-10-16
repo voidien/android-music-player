@@ -1,0 +1,424 @@
+"""SQLite storage: profiles, sessions, likes, playlists, history, server downloads.
+
+One small database file in DATA_DIR. Every function opens its own short-lived
+connection-per-thread, so it's safe to call from the threaded HTTP server.
+"""
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+
+_local = threading.local()
+DB_PATH = None
+SESSION_DAYS = 180
+HISTORY_KEEP = 500
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  pw_hash TEXT NOT NULL,
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  created REAL NOT NULL,
+  settings TEXT NOT NULL DEFAULT '{}',
+  yt_auth TEXT,
+  yt_account TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created REAL NOT NULL,
+  last_seen REAL NOT NULL,
+  agent TEXT
+);
+CREATE TABLE IF NOT EXISTS likes (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id TEXT NOT NULL,
+  track TEXT NOT NULL,
+  created REAL NOT NULL,
+  PRIMARY KEY (user_id, video_id)
+);
+CREATE TABLE IF NOT EXISTS playlists (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  created REAL NOT NULL,
+  updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS playlist_items (
+  id INTEGER PRIMARY KEY,
+  playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+  pos REAL NOT NULL,
+  video_id TEXT NOT NULL,
+  track TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pi_pl ON playlist_items(playlist_id, pos);
+CREATE TABLE IF NOT EXISTS history (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id TEXT NOT NULL,
+  track TEXT NOT NULL,
+  played REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hist_user ON history(user_id, played);
+CREATE TABLE IF NOT EXISTS downloads (
+  video_id TEXT NOT NULL,
+  fmt TEXT NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  track TEXT NOT NULL,
+  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  added REAL NOT NULL,
+  PRIMARY KEY (video_id, fmt)
+);
+"""
+
+
+def init(path):
+    global DB_PATH
+    DB_PATH = path
+    c = conn()
+    c.executescript(SCHEMA)
+    c.commit()
+    try:
+        os.chmod(path, 0o600)  # holds password hashes and YouTube cookies
+    except OSError:
+        pass
+
+
+def conn():
+    c = getattr(_local, "c", None)
+    if c is None or getattr(_local, "path", None) != DB_PATH:
+        c = sqlite3.connect(DB_PATH, timeout=15)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA foreign_keys = ON")
+        c.execute("PRAGMA journal_mode = WAL")
+        _local.c, _local.path = c, DB_PATH
+    return c
+
+
+def _tx(sql, args=()):
+    c = conn()
+    with c:
+        return c.execute(sql, args)
+
+
+# --------------------------------------------------------------- passwords
+def hash_password(pw):
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+    return f"scrypt$16384$8$1${salt.hex()}${h.hex()}"
+
+
+def check_password(pw, stored):
+    try:
+        _, n, r, p, salt, h = stored.split("$")
+        got = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), dklen=len(h) // 2)
+        return hmac.compare_digest(got.hex(), h)
+    except (ValueError, TypeError):
+        return False
+
+
+_DUMMY_HASH = None
+
+
+def burn_password_time(pw):
+    """Same work as a real check, so unknown usernames can't be told apart by timing."""
+    global _DUMMY_HASH
+    _DUMMY_HASH = _DUMMY_HASH or hash_password("not-a-real-password")
+    check_password(pw, _DUMMY_HASH)
+
+
+# ------------------------------------------------------------------ users
+def public_user(row):
+    if not row:
+        return None
+    acct = json.loads(row["yt_account"]) if row["yt_account"] else None
+    return {"id": row["id"], "username": row["username"], "is_admin": bool(row["is_admin"]),
+            "created": row["created"], "settings": json.loads(row["settings"] or "{}"),
+            "youtube": acct if row["yt_auth"] else None}
+
+
+def user_count():
+    return conn().execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+
+def create_user(username, password, is_admin=False):
+    try:
+        cur = _tx("INSERT INTO users (username, pw_hash, is_admin, created) VALUES (?,?,?,?)",
+                  (username, hash_password(password), int(is_admin), time.time()))
+    except sqlite3.IntegrityError:
+        raise ValueError("that profile name is taken")
+    return cur.lastrowid
+
+
+def create_first_admin(username, password):
+    """Atomically create the first account; fails if anyone beat us to it."""
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
+            raise PermissionError("setup is already done")
+        cur = c.execute("INSERT INTO users (username, pw_hash, is_admin, created) VALUES (?,?,1,?)",
+                        (username, hash_password(password), time.time()))
+        return cur.lastrowid
+
+
+def get_user(uid):
+    return conn().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+
+
+def get_user_by_name(name):
+    return conn().execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
+
+
+def list_users():
+    return [public_user(r) for r in conn().execute("SELECT * FROM users ORDER BY id")]
+
+
+def admin_count():
+    return conn().execute("SELECT COUNT(*) FROM users WHERE is_admin=1").fetchone()[0]
+
+
+def set_password(uid, pw):
+    _tx("UPDATE users SET pw_hash=? WHERE id=?", (hash_password(pw), uid))
+
+
+def set_admin(uid, flag):
+    _tx("UPDATE users SET is_admin=? WHERE id=?", (int(flag), uid))
+
+
+def rename_user(uid, name):
+    try:
+        _tx("UPDATE users SET username=? WHERE id=?", (name, uid))
+    except sqlite3.IntegrityError:
+        raise ValueError("that profile name is taken")
+
+
+def delete_user(uid):
+    _tx("DELETE FROM users WHERE id=?", (uid,))
+
+
+def update_settings(uid, patch):
+    row = get_user(uid)
+    s = json.loads(row["settings"] or "{}")
+    s.update(patch)
+    _tx("UPDATE users SET settings=? WHERE id=?", (json.dumps(s), uid))
+    return s
+
+
+def set_youtube(uid, auth, account):
+    _tx("UPDATE users SET yt_auth=?, yt_account=? WHERE id=?",
+        (json.dumps(auth) if auth else None, json.dumps(account) if account else None, uid))
+
+
+def get_youtube(uid):
+    row = conn().execute("SELECT yt_auth FROM users WHERE id=?", (uid,)).fetchone()
+    return json.loads(row["yt_auth"]) if row and row["yt_auth"] else None
+
+
+# --------------------------------------------------------------- sessions
+def _th(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_session(uid, agent=""):
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    _tx("INSERT INTO sessions (token_hash, user_id, created, last_seen, agent) VALUES (?,?,?,?,?)",
+        (_th(token), uid, now, now, (agent or "")[:200]))
+    return token
+
+
+def session_user(token):
+    if not token or len(token) > 100:
+        return None
+    th = _th(token)
+    row = conn().execute(
+        "SELECT u.*, s.last_seen AS s_seen, s.created AS s_created FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash=?",
+        (th,)).fetchone()
+    if not row:
+        return None
+    now = time.time()
+    if now - row["s_seen"] > SESSION_DAYS * 86400:
+        end_session(token)
+        return None
+    if now - row["s_seen"] > 3600:  # sliding expiry, written at most hourly
+        _tx("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, th))
+    return row
+
+
+def end_session(token):
+    _tx("DELETE FROM sessions WHERE token_hash=?", (_th(token),))
+
+
+def end_user_sessions(uid, keep_token=None):
+    if keep_token:
+        _tx("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (uid, _th(keep_token)))
+    else:
+        _tx("DELETE FROM sessions WHERE user_id=?", (uid,))
+
+
+# ------------------------------------------------------------------ likes
+def likes(uid):
+    return [json.loads(r["track"]) for r in conn().execute(
+        "SELECT track FROM likes WHERE user_id=? ORDER BY created DESC", (uid,))]
+
+
+def like_ids(uid):
+    return [r[0] for r in conn().execute("SELECT video_id FROM likes WHERE user_id=?", (uid,))]
+
+
+def set_like(uid, track, liked):
+    if liked:
+        _tx("INSERT OR REPLACE INTO likes (user_id, video_id, track, created) VALUES (?,?,?,?)",
+            (uid, track["id"], json.dumps(track), time.time()))
+    else:
+        _tx("DELETE FROM likes WHERE user_id=? AND video_id=?", (uid, track["id"]))
+
+
+# -------------------------------------------------------------- playlists
+def playlists(uid):
+    rows = conn().execute(
+        """SELECT p.*, (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS n,
+                  (SELECT track FROM playlist_items i WHERE i.playlist_id = p.id ORDER BY pos LIMIT 1) AS first
+           FROM playlists p WHERE user_id=? ORDER BY updated DESC""", (uid,))
+    out = []
+    for r in rows:
+        first = json.loads(r["first"]) if r["first"] else {}
+        out.append({"id": r["id"], "name": r["name"], "count": r["n"], "updated": r["updated"],
+                    "thumb": first.get("thumb")})
+    return out
+
+
+def _own_playlist(uid, pid):
+    row = conn().execute("SELECT * FROM playlists WHERE id=? AND user_id=?", (pid, uid)).fetchone()
+    if not row:
+        raise LookupError("playlist not found")
+    return row
+
+
+def playlist(uid, pid):
+    row = _own_playlist(uid, pid)
+    items = [{**json.loads(r["track"]), "item": r["id"]} for r in conn().execute(
+        "SELECT id, track FROM playlist_items WHERE playlist_id=? ORDER BY pos", (pid,))]
+    return {"id": row["id"], "name": row["name"], "tracks": items, "updated": row["updated"]}
+
+
+def create_playlist(uid, name):
+    if conn().execute("SELECT COUNT(*) FROM playlists WHERE user_id=?", (uid,)).fetchone()[0] >= 500:
+        raise ValueError("too many playlists")
+    now = time.time()
+    return _tx("INSERT INTO playlists (user_id, name, created, updated) VALUES (?,?,?,?)", (uid, name, now, now)).lastrowid
+
+
+def rename_playlist(uid, pid, name):
+    _own_playlist(uid, pid)
+    _tx("UPDATE playlists SET name=?, updated=? WHERE id=?", (name, time.time(), pid))
+
+
+def delete_playlist(uid, pid):
+    _own_playlist(uid, pid)
+    _tx("DELETE FROM playlists WHERE id=?", (pid,))
+
+
+def add_to_playlist(uid, pid, tracks):
+    _own_playlist(uid, pid)
+    c = conn()
+    n = c.execute("SELECT COUNT(*) FROM playlist_items WHERE playlist_id=?", (pid,)).fetchone()[0]
+    if n + len(tracks) > 5000:
+        raise ValueError("playlists can hold up to 5000 songs")
+    top = c.execute("SELECT COALESCE(MAX(pos), 0) FROM playlist_items WHERE playlist_id=?", (pid,)).fetchone()[0]
+    with c:
+        for i, t in enumerate(tracks, 1):
+            c.execute("INSERT INTO playlist_items (playlist_id, pos, video_id, track) VALUES (?,?,?,?)",
+                      (pid, top + i, t["id"], json.dumps(t)))
+        c.execute("UPDATE playlists SET updated=? WHERE id=?", (time.time(), pid))
+
+
+def remove_from_playlist(uid, pid, item_id):
+    _own_playlist(uid, pid)
+    _tx("DELETE FROM playlist_items WHERE playlist_id=? AND id=?", (pid, item_id))
+    _tx("UPDATE playlists SET updated=? WHERE id=?", (time.time(), pid))
+
+
+def move_in_playlist(uid, pid, item_id, before_item):
+    """Move an item to just before another one (or to the end when before_item is None)."""
+    _own_playlist(uid, pid)
+    c = conn()
+    rows = [r[0] for r in c.execute("SELECT id FROM playlist_items WHERE playlist_id=? ORDER BY pos", (pid,))]
+    if item_id not in rows:
+        raise LookupError("item not found")
+    rows.remove(item_id)
+    rows.insert(rows.index(before_item) if before_item in rows else len(rows), item_id)
+    with c:
+        for i, rid in enumerate(rows):
+            c.execute("UPDATE playlist_items SET pos=? WHERE id=?", (i + 1, rid))
+
+
+# ---------------------------------------------------------------- history
+def add_history(uid, track):
+    c = conn()
+    with c:
+        last = c.execute("SELECT video_id, played FROM history WHERE user_id=? ORDER BY played DESC LIMIT 1", (uid,)).fetchone()
+        if last and last["video_id"] == track["id"] and time.time() - last["played"] < 60:
+            return  # same song reported twice (reload, retry)
+        c.execute("INSERT INTO history (user_id, video_id, track, played) VALUES (?,?,?,?)",
+                  (uid, track["id"], json.dumps(track), time.time()))
+        c.execute("""DELETE FROM history WHERE user_id=? AND id NOT IN
+                     (SELECT id FROM history WHERE user_id=? ORDER BY played DESC LIMIT ?)""", (uid, uid, HISTORY_KEEP))
+
+
+def history(uid, limit=200):
+    return [{**json.loads(r["track"]), "played": r["played"]} for r in conn().execute(
+        "SELECT track, played FROM history WHERE user_id=? ORDER BY played DESC LIMIT ?", (uid, limit))]
+
+
+def clear_history(uid):
+    _tx("DELETE FROM history WHERE user_id=?", (uid,))
+
+
+def top_played(uid, days=30, limit=20):
+    since = time.time() - days * 86400
+    return [json.loads(r["track"]) for r in conn().execute(
+        """SELECT track, COUNT(*) AS n, MAX(played) AS last FROM history WHERE user_id=? AND played>?
+           GROUP BY video_id ORDER BY n DESC, last DESC LIMIT ?""", (uid, since, limit))]
+
+
+# --------------------------------------------------------- server library
+def add_download(video_id, fmt, path, size, track, uid):
+    _tx("INSERT OR REPLACE INTO downloads (video_id, fmt, path, size, track, added_by, added) VALUES (?,?,?,?,?,?,?)",
+        (video_id, fmt, path, size, json.dumps(track), uid, time.time()))
+
+
+def downloads():
+    return [{**json.loads(r["track"]), "fmt": r["fmt"], "size": r["size"], "added": r["added"],
+             "added_by": r["added_by"]} for r in conn().execute("SELECT * FROM downloads ORDER BY added DESC")]
+
+
+def download_files(video_id):
+    return [dict(r) for r in conn().execute("SELECT * FROM downloads WHERE video_id=?", (video_id,))]
+
+
+def downloaded_ids():
+    return {r[0]: r[1] for r in conn().execute("SELECT video_id, fmt FROM downloads")}
+
+
+def remove_download(video_id, fmt=None):
+    rows = download_files(video_id)
+    for r in rows:
+        if fmt and r["fmt"] != fmt:
+            continue
+        try:
+            os.remove(r["path"])
+        except OSError:
+            pass
+        _tx("DELETE FROM downloads WHERE video_id=? AND fmt=?", (video_id, r["fmt"]))
+
+
+def library_size():
+    return conn().execute("SELECT COALESCE(SUM(size), 0) FROM downloads").fetchone()[0]

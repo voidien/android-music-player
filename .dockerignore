@@ -1,0 +1,8 @@
+data
+tailscale/state
+tests
+tools
+dist
+.env
+.git
+**/__pycache__
