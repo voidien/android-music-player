@@ -49,10 +49,24 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
    Enter the setup code and **create the admin profile**, then add profiles for everyone
    else under Account → Manage profiles & server. Use long passwords: the page is public.
 
+### If it isn't reachable from the internet
+
+After changing `serve.json`, `PUBLIC` or `TS_SERVE_FILE`, recreate the Tailscale container:
+it only reads its serve settings when it starts.
+
+```bash
+docker compose up -d --force-recreate tailscale encore
+docker compose exec tailscale tailscale funnel status   # should say "# Funnel on:"
+```
+
+If it still says tailnet-only, run `docker compose exec tailscale tailscale funnel --bg http://127.0.0.1:8080`;
+Tailscale prints a link to allow Funnel for this device if your tailnet policy doesn't yet.
+Test with Tailscale turned off on your phone (it uses the private route while it's on).
+
 ### Tailnet-only instead of public
 
 Set `PUBLIC=0` and `TS_SERVE_FILE=serve-private.json` in `.env`, then
-`docker compose up -d`. Only devices signed in to your Tailscale can reach it then.
+`docker compose up -d --force-recreate tailscale encore`. Only devices signed in to your Tailscale can reach it then.
 
 It runs next to Gizz Tapes without conflicts: its own containers (`encore`,
 `encore-tailscale`), its own tailnet name, and LAN port **8081** (`http://<server-ip>:8081`)
@@ -68,10 +82,11 @@ afterwards without signing out. Full steps are on the Account page. The cookies 
 
 ## Android Auto
 
-Android Auto only shows native apps that implement Android's media-browser service; web
-apps can't appear there. In the car, Encore works over Bluetooth/USB audio with the
-standard lock-screen controls (title, art, play/pause/next on the car's screen).
-A small native companion app could add full Android Auto browsing later.
+While Encore plays, Android Auto shows it as a regular media player: song title, artist,
+cover art, play/pause and next/previous on the car's screen, plus steering-wheel buttons.
+What a web app can't do is let you **browse or search** your library from the car screen;
+that needs a native app with Android's media-browser service (possible later as a small
+companion app talking to the same server). Pick what to play on the phone before driving.
 
 ## Security
 

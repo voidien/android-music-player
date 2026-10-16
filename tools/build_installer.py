@@ -51,7 +51,7 @@ def main():
     else:
         print("  kept your existing .env")
     print(f"\\nDone. Next:\\n  cd {target}\\n  nano .env            (add TS_AUTHKEY)\\n"
-          f"  docker compose up -d --build\\n"
+          f"  docker compose up -d --build --force-recreate\\n"
           f"Then open https://encore.<your-tailnet>.ts.net and create the admin profile (see README.md)")
 
 
