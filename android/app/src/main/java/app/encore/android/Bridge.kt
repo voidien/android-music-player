@@ -89,6 +89,14 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun isCached(url: String): Boolean = runCatching { OfflineCache.isCached(activity.applicationContext, url) }.getOrDefault(true)
 
+    /** Account page → "check for updates". */
+    @JavascriptInterface
+    fun checkForUpdate() = ui { Updater.check(activity, manual = true) }
+
+    /** The visualizer is showing (true) or not; answers with "vizstate", then "viz" frames. */
+    @JavascriptInterface
+    fun visualizer(on: Boolean) = ui { activity.setVisualizer(on) }
+
     /** Account page → "Change server". */
     @JavascriptInterface
     fun changeServer() = ui { activity.showSetup(null) }

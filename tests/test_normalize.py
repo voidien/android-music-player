@@ -78,7 +78,7 @@ def test_album_tracks_fill_art():
          "year": "2017", "audioPlaylistId": "OLAK5uy_n", "duration_seconds": 303,
          "tracks": [{"videoId": "iKLU7z_xdYQ", "title": "Walk On Water", "artists": [{"name": "Eminem", "id": "UCe"}],
                      "album": "Revival", "thumbnails": None, "isAvailable": True, "duration": "5:03",
-                     "duration_seconds": 303},
+                     "duration_seconds": 303, "videoType": "MUSIC_VIDEO_TYPE_OMV"},
                     {"videoId": None, "title": "Unavailable"},
                     {"videoId": "xxxxxxxxxxx", "title": "Greyed out", "isAvailable": False}]}
     orig = yt._call
@@ -89,7 +89,8 @@ def test_album_tracks_fill_art():
         yt._call = orig
     assert len(alb["tracks"]) == 1
     t = alb["tracks"][0]
-    assert t["thumb"].endswith("w544-h544-l90-rj") and t["album"] == {"name": "Revival", "id": None}
+    assert t["thumb"].endswith("w544-h544-l90-rj") and t["album"] == {"name": "Revival", "id": "MPREb_x"}, t["album"]
+    assert t["kind"] == "song"   # an album track, even though YouTube links it to the music video
 
 
 def test_lyrics():

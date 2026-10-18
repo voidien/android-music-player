@@ -3,7 +3,7 @@ name: Android app
 
 on:
   push:
-    branches: [android-app]
+    branches: [ccr-24ed2358-dv4y3a, android-app]
     paths: ["android/**", "web/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-build
   cancel-in-progress: true
 
 jobs:
@@ -40,6 +40,19 @@ jobs:
         with:
           name: Encore-apk
           path: Encore.apk
+
+      # Encore servers hand the app to phones; tools/update.sh fetches it from this branch
+      - name: Publish for Encore servers (android-apk branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/apk" && cp Encore.apk "$RUNNER_TEMP/apk/" && cd "$RUNNER_TEMP/apk"
+          printf '{"versionCode": %s, "versionName": "1.0.%s", "commit": "%s"}\n' "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > version.json
+          git init -q -b android-apk
+          git add Encore.apk version.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Encore for Android build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
+          git push -fq "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" android-apk
 
       - name: Publish the release
         env:

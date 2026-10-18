@@ -81,6 +81,13 @@ def norm_album_ref(a):
     return None
 
 
+def _best_album(own, given):
+    """Album pages list each track with just the album's name; the page itself knows its id."""
+    if own and own.get("id"):
+        return own
+    return given or own
+
+
 def norm_track(d, album=None, thumb=None):
     """Any song/video-like dict from ytmusicapi -> track, or None if it isn't playable."""
     if not isinstance(d, dict):
@@ -96,7 +103,7 @@ def norm_track(d, album=None, thumb=None):
         "id": vid,
         "title": d.get("title") or "",
         "artists": norm_artists(d),
-        "album": norm_album_ref(d.get("album")) or album,
+        "album": _best_album(norm_album_ref(d.get("album")), album),
         "duration": d.get("duration_seconds") or parse_duration(d.get("duration") or d.get("length")),
         "thumb": best_thumb(d.get("thumbnails") or d.get("thumbnail")) or thumb,
         "explicit": bool(d.get("isExplicit")),
@@ -311,6 +318,7 @@ def album(browse_id, auth=None):
     tracks = [t for t in (norm_track(x, album=ref, thumb=thumb) for x in a.get("tracks") or []) if t]
     for t in tracks:  # album pages list tracks without art
         t["thumb"] = t["thumb"] or thumb
+        t["kind"] = "song"  # a track of an album, even when YouTube links it to its music video
     return {
         "id": browse_id, "title": a.get("title") or "", "type": a.get("type") or "Album",
         "year": a.get("year"), "artists": norm_artists(a), "thumb": thumb,

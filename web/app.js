@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.1.8";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.1.9";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -165,7 +165,9 @@ const settings = () => state.me?.settings || {};
 // Android Auto. NativeAudio stands in for the <audio> element and forwards to that player.
 const NativeAudio = window.EncoreAndroid ? (() => {
   const B = window.EncoreAndroid;
-  const ls = {}, waiting = new Map();
+  const ls = {}, waiting = new Map(), vizWaiting = [];
+  const tap = { freq: new Uint8Array(512), wave: new Uint8Array(1024).fill(128), rate: 44100 };
+  let vizOn = false, vizWant = false;
   let src = "", cur = null, pos = 0, dur = NaN, paused = true, ended = false, buffering = false, playingSent = false;
   let ready = 0, err = null, vol = 1, muted = false, seekAt = 0, seq = 0;
   const fire = (t) => (ls[t] || []).slice().forEach((f) => { try { f({ type: t }); } catch (e) { console.error(e); } });
@@ -201,7 +203,14 @@ const NativeAudio = window.EncoreAndroid ? (() => {
       src = u || src;
       if (!u) { Diary.add("phone moved to a song not in the queue", m.id); }
     } else if (m.type === "command") el.oncommand?.(m.name, m);
-    else if (m.type === "cached") {
+    else if (m.type === "viz") {
+      const bytes = (b64) => Uint8Array.from(atob(b64 || ""), (c) => c.charCodeAt(0));
+      tap.freq = bytes(m.f); tap.wave = bytes(m.w); tap.rate = m.rate || tap.rate;
+    } else if (m.type === "vizstate") {
+      vizOn = !!m.on;
+      vizWaiting.splice(0).forEach((f) => f(vizOn));
+      if (m.denied) toast("The visualizer needs the microphone permission: Android asks for it to let apps read the music that's playing. Nothing is recorded.", 7000);
+    } else if (m.type === "cached") {
       const w = waiting.get(m.seq); waiting.delete(m.seq);
       if (w) m.ok ? w.resolve(m) : w.reject(new Error(m.error || "couldn't save"));
     }
@@ -253,6 +262,16 @@ const NativeAudio = window.EncoreAndroid ? (() => {
     uncache: (url) => { try { B.uncacheTrack(abs(url)); } catch { /* ignore */ } },
     uncacheAll: () => { try { B.uncacheAll(); } catch { /* ignore */ } },
     isCached: (url) => { try { return B.isCached(abs(url)); } catch { return true; } },
+    // the visualizer: Android reads the music and sends what it hears (see Viz)
+    tap,
+    viz(on) {
+      if (on === vizWant && (!on || vizOn)) return Promise.resolve(vizOn);
+      vizWant = on;
+      try { B.visualizer(on); } catch { return Promise.resolve(false); }
+      if (!on) { vizOn = false; return Promise.resolve(false); }
+      return new Promise((resolve) => { vizWaiting.push(resolve); setTimeout(() => resolve(vizOn), 30000); });
+    },
+    checkForUpdate: () => { try { B.checkForUpdate(); } catch { toast("Install the newest app from GitHub once to get automatic updates"); } },
   };
   return el;
 })() : null;
@@ -453,8 +472,17 @@ async function goArtist(t) {
 }
 async function goAlbum(t) {
   const info = await trackInfo(t);
-  if (info.album?.id) goTo(`#/album/${enc(info.album.id)}`);
-  else toast(t.kind === "video" ? "This is a video, it isn't on an album" : "This song isn't on an album on YouTube Music");
+  if (info.album?.id) { goTo(`#/album/${enc(info.album.id)}`); return; }
+  // only the album's name is known (e.g. a music video): look the album up by name
+  if (info.album?.name) {
+    try {
+      const norm = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const { results } = await api(`/api/search?q=${enc(`${info.album.name} ${artistNames(info)}`)}&f=albums`);
+      const hit = results.find((r) => r.type === "album" && norm(r.title) === norm(info.album.name));
+      if (hit) { t.album = { name: info.album.name, id: hit.id }; goTo(`#/album/${enc(hit.id)}`); return; }
+    } catch { /* fall through */ }
+  }
+  toast(t.kind === "video" ? "This is a video, it isn't on an album" : "This song isn't on an album on YouTube Music");
 }
 
 async function copyText(s) {
@@ -1152,7 +1180,7 @@ async function renderAccount(tok) {
       <input type="checkbox" id="keep-alive" ${keepAlive() ? "checked" : ""}></label>
 
     <h2>Appearance</h2><div id="appearance"></div>
-    <p class="muted small" style="margin-top:24px">Encore app ${esc(APP_VERSION)} · server ${esc(state.version || "?")}${NativeAudio ? ` · Android app ${esc(window.EncoreAndroid.appVersion?.() || "?")} · <a href="#" id="change-server">change server</a>` : ""}${state.version && state.version !== APP_VERSION ? ' · <a href="#" id="force-update">update the app now</a>' : ""} • <a href="https://github.com/bartoostveen/ViTune" target="_blank" rel="noopener">inspired by ViTune</a></p>`;
+    <p class="muted small" style="margin-top:24px">Encore app ${esc(APP_VERSION)} · server ${esc(state.version || "?")}${NativeAudio ? ` · Android app ${esc(window.EncoreAndroid.appVersion?.() || "?")} · <a href="#" id="app-update">check for updates</a> · <a href="#" id="change-server">change server</a>` : ""}${state.version && state.version !== APP_VERSION ? ' · <a href="#" id="force-update">update the app now</a>' : ""} • <a href="https://github.com/bartoostveen/ViTune" target="_blank" rel="noopener">inspired by ViTune</a></p>`;
   $("#s-quality").value = s.stream_quality || "auto";
   $("#s-fmt").value = s.download_fmt || "m4a";
   const saveSetting = async (patch) => {
@@ -1169,6 +1197,7 @@ async function renderAccount(tok) {
   $("#log-show").onclick = () => { const el = $("#log-text"); el.hidden = !el.hidden; el.textContent = Diary.text() || "Nothing logged yet."; };
   $("#log-clear").onclick = () => { Diary.clear(); $("#log-count").textContent = "0 entries"; $("#log-text").textContent = ""; };
   $("#force-update")?.addEventListener("click", (e) => { e.preventDefault(); Updater.reloadNow(); });
+  $("#app-update")?.addEventListener("click", (e) => { e.preventDefault(); NativeAudio.checkForUpdate(); });
   $("#change-server")?.addEventListener("click", (e) => { e.preventDefault(); window.EncoreAndroid.changeServer(); });
   $("#acc-out").onclick = signOut;
   $("#acc-pw").onclick = async () => {
@@ -1979,7 +2008,20 @@ const Player = (() => {
     let mode = store.get("vizMode", "bars");
     $("#viz-mode").textContent = mode === "bars" ? "BARS" : "SCOPE";
     async function start() {
-      if (NativeAudio) return false;   // the Android app plays the sound, so there's nothing to draw from
+      if (NativeAudio) {   // the Android app plays the sound; it sends what it hears instead
+        if (!routed) {
+          if (!(await NativeAudio.viz(true))) { sync(); return false; }
+          const tap = NativeAudio.tap;
+          ctx = { state: "running", get sampleRate() { return tap.rate; } };
+          analyser = {
+            getByteFrequencyData: (a) => a.set(tap.freq.subarray(0, a.length)),
+            getByteTimeDomainData: (a) => a.set(tap.wave.subarray(0, a.length)),
+          };
+          freq = new Uint8Array(512); wave = new Uint8Array(1024);
+          routed = true;
+        }
+        sync(); return true;
+      }
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
@@ -2004,6 +2046,7 @@ const Player = (() => {
     function sync() {
       const showing = npOpen && stage.dataset.view === "viz";
       $("#viz-start").hidden = !showing || routed;
+      if (NativeAudio && routed) NativeAudio.viz(showing && !document.hidden);   // only while it's on screen
       if (showing && !raf) loop();
       if (!showing && raf) { cancelAnimationFrame(raf); raf = 0; }
     }

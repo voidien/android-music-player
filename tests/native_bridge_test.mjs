@@ -55,6 +55,16 @@ const FAKE = () => {
     uncacheAll: () => log.push(["uncacheAll"]),
     isCached: () => true,
     changeServer: () => log.push(["changeServer"]),
+    checkForUpdate: () => log.push(["checkForUpdate"]),
+    visualizer: (on) => {
+      log.push(["visualizer", on]);
+      clearInterval(window.__vizTimer);
+      if (!on) return;
+      emit({ type: "vizstate", on: true });
+      const f = btoa(String.fromCharCode(...Array.from({ length: 512 }, (_, i) => (i < 64 ? 200 : 0))));
+      const w = btoa(String.fromCharCode(...Array.from({ length: 1024 }, (_, i) => 128 + Math.round(60 * Math.sin(i / 20)))));
+      window.__vizTimer = setInterval(() => emit({ type: "viz", f, w, rate: 44100 }), 50);
+    },
   };
 };
 
@@ -123,10 +133,9 @@ async function main() {
   ok(log.some((l) => l[0] === "cache" && l[2] === ids[0]) && await page.evaluate((id) => Device.has(id), ids[0]), "save to this device goes into the app's storage");
 
   // a reload picks up what the phone is playing, without restarting it
-  const playingId = await page.evaluate(() => window.__fake.P.items[window.__fake.P.i].id);
   await page.evaluate(() => { window.__fake.P.pwr = true; });
-  await page.evaluate(() => sessionStorage.setItem("keepFake", "1"));
   const fakeState = await page.evaluate(() => window.EncoreAndroid.state());
+  const playingId = JSON.parse(fakeState).id;
   await page.addInitScript((s) => { const real = window.EncoreAndroid; window.EncoreAndroid.state = () => s; void real; }, fakeState);
   await page.reload();
   await page.waitForFunction(() => typeof Player !== "undefined" && document.querySelector("#p-title").textContent);
@@ -141,6 +150,29 @@ async function main() {
   await page.evaluate((t) => window.__fake.emit({ type: "command", name: "queue", tracks: t, index: 1 }), radio.tracks.filter((x) => x.id));
   await sleep(300);
   ok(await page.evaluate((t) => document.querySelector("#p-title").textContent === t, radio.tracks.filter((x) => x.id)[1].title), "a queue started in Android Auto shows in the page");
+
+  // the visualizer draws what the phone's player sends
+  await page.evaluate(() => Player.open());
+  await page.click('.np-tabs [data-view="viz"]');
+  await sleep(300);
+  if (await page.isVisible("#viz-start")) await page.click("#viz-start");
+  await sleep(500);
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.some((l) => l[0] === "visualizer" && l[1] === true) && await page.evaluate(() => document.querySelector("#viz-start").hidden), "the visualizer starts from the phone's audio");
+  const lit = await page.evaluate(() => { const c = document.querySelector("#np-canvas"); const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
+  ok(lit > 100, "and draws bars");
+  await page.click('.np-tabs [data-view="cover"]');
+  await sleep(200);
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.filter((l) => l[0] === "visualizer").pop()[1] === false, "and stops when it's off screen");
+  await page.evaluate(() => Player.close());
+
+  // Account page: check for app updates
+  await page.evaluate(() => { location.hash = "#/account"; });
+  await page.waitForSelector("#app-update");
+  await page.click("#app-update");
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.some((l) => l[0] === "checkForUpdate"), "Account → check for updates asks the app");
 
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");

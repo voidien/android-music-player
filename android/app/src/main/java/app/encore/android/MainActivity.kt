@@ -41,6 +41,10 @@ import kotlin.concurrent.thread
  */
 @UnstableApi
 class MainActivity : Activity() {
+    companion object {
+        private const val VIZ_PERMISSION = 2
+    }
+
     lateinit var player: PlayerLink
     private lateinit var root: FrameLayout
     private var web: WebView? = null
@@ -69,6 +73,40 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         CookieManager.getInstance().flush()
+        VizTap.stop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (vizWanted) setVisualizer(true)
+        if (web != null) Updater.maybeCheck(this)
+    }
+
+    // ---------------------------------------------------------------- visualizer
+    private var vizWanted = false
+
+    fun setVisualizer(on: Boolean) {
+        vizWanted = on
+        if (!on) {
+            VizTap.stop()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), VIZ_PERMISSION)
+            return
+        }
+        val ok = VizTap.start { msg -> runOnUiThread { toPage(msg) } }
+        toPage(JSONObject().put("type", "vizstate").put("on", ok))
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != VIZ_PERMISSION) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) setVisualizer(vizWanted)
+        else {
+            vizWanted = false
+            toPage(JSONObject().put("type", "vizstate").put("on", false).put("denied", true))
+        }
     }
 
     override fun onDestroy() {
@@ -200,6 +238,7 @@ class MainActivity : Activity() {
         root.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         web = w
         w.loadUrl(server)
+        Updater.maybeCheck(this)
         root.requestApplyInsets()
     }
 }

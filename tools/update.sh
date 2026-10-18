@@ -26,6 +26,19 @@ echo "== Encore runs from: $TARGET"
 python3 "$SRC/dist/install_encore.py" "$TARGET" --force > /dev/null
 echo "== files updated"
 
+# 3b. the newest Android app, which phones download from Encore (GitHub Actions keeps it on the android-apk branch)
+if git -C "$SRC" fetch -q origin android-apk 2>/dev/null; then
+  mkdir -p "$TARGET/data/android"
+  git -C "$SRC" show origin/android-apk:Encore.apk > "$TARGET/data/android/Encore.apk.new"
+  git -C "$SRC" show origin/android-apk:version.json > "$TARGET/data/android/version.json.new"
+  mv "$TARGET/data/android/Encore.apk.new" "$TARGET/data/android/Encore.apk"
+  mv "$TARGET/data/android/version.json.new" "$TARGET/data/android/version.json"
+  chmod 644 "$TARGET/data/android/Encore.apk" "$TARGET/data/android/version.json"
+  echo "== Android app: $(sed -n 's/.*"versionName": *"\([^"]*\)".*/\1/p' "$TARGET/data/android/version.json") ready for phones"
+else
+  echo "== (no Android app build on GitHub yet)"
+fi
+
 # 4. rebuild and restart Encore (re-attached to the current Tailscale container)
 cd "$TARGET"
 docker compose up -d --build --force-recreate encore

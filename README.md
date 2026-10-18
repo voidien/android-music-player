@@ -99,13 +99,21 @@ its **request headers**. Paste them on Encore's Account page. Close the private 
 afterwards without signing out. Full steps are on the Account page. The cookies are stored only in
 `data/encore.db` (readable only by the app) and used for that profile only.
 
-## Android Auto
+## Android app (and Android Auto)
 
-While Encore plays, Android Auto shows it as a regular media player: song title, artist,
-cover art, play/pause and next/previous on the car's screen, plus steering-wheel buttons.
-What a web app can't do is let you **browse or search** your library from the car screen;
-that needs a native app with Android's media-browser service (possible later as a small
-companion app talking to the same server). Pick what to play on the phone before driving.
+`android/` is a native app: the same screens, with music played by Android's own player, so
+it keeps going with the screen off, has notification / lock-screen controls, and shows a full
+library (Home, liked songs, playlists, recently played, saved songs, search) in Android Auto.
+
+- GitHub Actions builds it on every push and publishes it as the `android-latest` release
+  (download `Encore.apk` from there on the phone the first time).
+- `tools/update.sh` also copies the newest build onto your server (`data/android/`). The app
+  checks your server every few hours (or Account → "check for updates") and offers to install it.
+- Android Auto only lists apps from the Play Store unless you allow others: Android Auto
+  settings → tap the version 10 times → ⋮ → Developer settings → "Unknown sources".
+
+In Chrome (the web app), Android Auto shows what's playing with play/pause and next/previous,
+but browsing from the car needs the Android app.
 
 ## Security
 

@@ -11,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -49,6 +50,12 @@ class PlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        VizTap.audioSession = exo.audioSessionId
+        exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) {
+                VizTap.audioSession = audioSessionId
+            }
+        })
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = updateSnapshot()
         })
@@ -77,6 +84,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         NativeEvents.snapshot = null
+        VizTap.stop()
+        VizTap.audioSession = 0
         session?.run {
             player.release()
             release()

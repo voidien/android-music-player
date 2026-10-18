@@ -127,6 +127,19 @@ def main():
         assert st == 502 and b"changed how this page looks" in b and b"musicCarousel" not in b and b"twoColumn" not in b, b
         print("✓ home, search, suggestions, album, artist (+ full album list), playlist, radio, lyrics, changed pages")
 
+        # --- the Android app's updates come from the server (tools/update.sh drops them in data/android)
+        assert kid.j("/api/android/latest")["versionCode"] == 0 and kid.req("/api/android/apk")[0] == 404
+        os.makedirs(os.path.join(data, "android"))
+        with open(os.path.join(data, "android", "Encore.apk"), "wb") as f:
+            f.write(b"PK-fake-apk")
+        with open(os.path.join(data, "android", "version.json"), "w") as f:
+            json.dump({"versionCode": 7, "versionName": "1.0.7"}, f)
+        assert kid.j("/api/android/latest") == {"versionCode": 7, "versionName": "1.0.7", "size": 11}
+        st, h, b = kid.req("/api/android/apk")
+        assert st == 200 and b == b"PK-fake-apk" and h["Content-Type"] == "application/vnd.android.package-archive"
+        assert anon.req("/api/android/apk")[0] == 401
+        print("✓ the server hands out the newest Android app to signed-in profiles")
+
         # --- streaming through the server, with ranges, chunked from upstream
         want = mock_media.audio("aaaaaaaaaaa")
         media("/ranges", "POST")

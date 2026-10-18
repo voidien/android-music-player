@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.8"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.1.9"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1351,6 +1351,27 @@ class Handler(BaseHTTPRequestHandler):
         store.remove_download(vid)
         self.send_json({"ok": True})
 
+    # --- the Android app updates itself from here (tools/update.sh puts each new build in data/android)
+    def android_build(self):
+        try:
+            with open(os.path.join(DATA_DIR, "android", "version.json")) as f:
+                info = json.load(f)
+            size = os.path.getsize(os.path.join(DATA_DIR, "android", "Encore.apk"))
+            return {"versionCode": int(info.get("versionCode") or 0), "versionName": str(info.get("versionName") or ""),
+                    "size": size}
+        except (OSError, ValueError, TypeError):
+            return {"versionCode": 0, "versionName": "", "size": 0}
+
+    def api_android_latest(self, qs):
+        self.send_json(self.android_build())
+
+    def api_android_apk(self, qs):
+        full = os.path.join(DATA_DIR, "android", "Encore.apk")
+        if not os.path.isfile(full):
+            raise HTTPError(404, "no Android app on this server yet")
+        self.serve_file(full, cache="private, no-store", ctype="application/vnd.android.package-archive",
+                        extra={"Content-Disposition": 'attachment; filename="Encore.apk"'})
+
     def api_file(self, qs, vid):
         """Hand a downloaded song to the browser as a file (Save to phone)."""
         need_video_id(vid)
@@ -1465,6 +1486,8 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/server-library/ids$", Handler.api_server_library_ids, False),
     ("DELETE", r"^/api/server-library/([^/]+)$", Handler.api_server_library_delete, False),
     ("GET", r"^/api/file/([^/]+)$", Handler.api_file, False),
+    ("GET", r"^/api/android/latest$", Handler.api_android_latest, False),
+    ("GET", r"^/api/android/apk$", Handler.api_android_apk, False),
     ("HEAD", r"^/api/file/([^/]+)$", Handler.api_file, False),
     ("GET", r"^/api/admin/users$", Handler.api_admin_users, A),
     ("POST", r"^/api/admin/users$", Handler.api_admin_user_create, A),
