@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -28,10 +29,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build the APK
+        timeout-minutes: 20
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon --console=plain --stacktrace assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Encore.apk"
 
       - uses: actions/upload-artifact@v4
