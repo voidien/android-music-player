@@ -124,20 +124,20 @@ class PlaybackService : MediaLibraryService() {
 
         override fun isCommandAvailable(command: Int) = command in extra || super.isCommandAvailable(command)
 
-        override fun seekToNext() = next()
-        override fun seekToNextMediaItem() = next()
+        override fun seekToNext() = goNext()
+        override fun seekToNextMediaItem() = goNext()
 
-        private fun next() {
+        private fun goNext() {
             when {
                 hasNextMediaItem() -> super.seekToNextMediaItem()
                 NativeEvents.pageOpen -> NativeEvents.command("next")
             }
         }
 
-        override fun seekToPrevious() = previous()
-        override fun seekToPreviousMediaItem() = previous()
+        override fun seekToPrevious() = goPrevious()
+        override fun seekToPreviousMediaItem() = goPrevious()
 
-        private fun previous() {
+        private fun goPrevious() {
             when {
                 currentPosition > 5_000 -> seekTo(0)
                 NativeEvents.pageOpen -> NativeEvents.command("previous")
