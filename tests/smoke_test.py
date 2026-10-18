@@ -139,6 +139,11 @@ def main():
         assert st == 200 and b == b"PK-fake-apk" and h["Content-Type"] == "application/vnd.android.package-archive"
         assert anon.req("/api/android/apk")[0] == 401
         print("✓ the server hands out the newest Android app to signed-in profiles")
+        # tools/auto-update.sh asks from inside the container whether it's a good moment to update
+        assert anon.j("/healthz")["busy"] == "played in the last 5 minutes" or anon.j("/healthz")["busy"] == ""
+        st, _, b = anon.req("/healthz", headers={"X-Forwarded-For": "1.2.3.4"})
+        assert st == 200 and "busy" not in json.loads(b), b   # not to the outside world
+        print("✓ /healthz tells only the server itself whether Encore is busy")
 
         # --- streaming through the server, with ranges, chunked from upstream
         want = mock_media.audio("aaaaaaaaaaa")

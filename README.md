@@ -137,6 +137,15 @@ but browsing from the car needs the Android app.
 
 `python3 tests/smoke_test.py` runs the end-to-end tests against a fake YouTube Music.
 
+## Automatic updates
+
+    sudo sh /home/void/projects/encore-src/tools/install-auto-update.sh
+
+Every hour the server checks GitHub (using the access your copy already has, so the repository
+can stay private). A new Android app build goes to phones straight away; new server code
+waits until nobody has played anything for 5 minutes, then runs `tools/update.sh`.
+`journalctl -u encore-update` shows what it did; `--remove` turns it off.
+
 ## Keeping it working
 
 YouTube changes things every few weeks; yt-dlp follows within days. Encore installs the

@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.9"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.1.10"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -572,6 +572,18 @@ def update_ytdlp():
 
 
 ACTIVE_STREAMS = [0]
+LAST_STREAM = [0.0]   # when a song was last sent to someone (the Android app buffers far ahead)
+
+
+def busy_reason():
+    """Why now is a bad moment to restart, or "" when nobody would notice."""
+    if ACTIVE_STREAMS[0]:
+        return "playing"
+    if DOWNLOADER.active():
+        return "downloading"
+    if time.time() - LAST_STREAM[0] < 300:
+        return "played in the last 5 minutes"
+    return ""
 
 
 def maintenance():
@@ -585,7 +597,7 @@ def maintenance():
         if YTDLP_AUTO_UPDATE and time.time() - last_update > 24 * 3600:
             last_update = time.time()
             update_ytdlp()
-        if UPDATE["restart_pending"] and RESTART_ON_UPDATE and ACTIVE_STREAMS[0] == 0 and DOWNLOADER.active() == 0:
+        if UPDATE["restart_pending"] and RESTART_ON_UPDATE and not busy_reason():
             log("restarting to load the new yt-dlp")
             os._exit(0)  # docker's restart policy starts us again
 
@@ -767,7 +779,9 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self, method):
         ip = self.client_ip()
         if self.path == "/healthz" and method in ("GET", "HEAD"):
-            return self.send_json({"ok": True})
+            # asked from inside the container (tools/auto-update.sh): also say whether it's a good moment to update
+            local = self.client_address[0] in ("127.0.0.1", "::1") and not self.headers.get("X-Forwarded-For")
+            return self.send_json({"ok": True, **({"busy": busy_reason()} if local else {})})
         try:
             if len(self.path) > 4096:
                 raise HTTPError(414, "URL too long")
@@ -1123,6 +1137,7 @@ class Handler(BaseHTTPRequestHandler):
         if not PROXY_SLOTS.acquire(blocking=False):
             raise HTTPError(503, "too many streams at once")
         ACTIVE_STREAMS[0] += 1
+        LAST_STREAM[0] = time.time()
         try:
             info = resolve_stream(vid, kind, self.uid)
             refresh = lambda: resolve_stream(vid, kind, self.uid, fresh=True)  # noqa: E731
@@ -1135,6 +1150,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.relay(refresh(), refresh)
         finally:
             ACTIVE_STREAMS[0] -= 1
+            LAST_STREAM[0] = time.time()
             PROXY_SLOTS.release()
 
     def relay(self, info, refresh=None):
