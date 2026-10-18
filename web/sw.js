@@ -4,7 +4,7 @@
 //  - Serves songs saved to this device from Cache Storage, including the byte-range
 //    requests audio players make when seeking.
 //  - Remembers album/artist/playlist pages and cover art so browsing works offline.
-const VERSION = "0.1.7";   // must match APP_VERSION in app.js / server/app.py
+const VERSION = "0.1.8";   // must match APP_VERSION in app.js / server/app.py
 const SHELL = `en-shell-${VERSION}`;
 const AUDIO = "en-audio";   // device-saved songs (never expired automatically)
 const DATA = "en-data";     // last-seen pages + cover art (cleared on sign-out)

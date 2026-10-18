@@ -1,0 +1,149 @@
+package app.encore.android
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Encore's music player. It keeps playing with the screen off and the app closed, shows the
+ * notification / lock screen controls, and is what Android Auto and Bluetooth talk to.
+ * The web page decides what plays (see NativeAudio in app.js); this plays it.
+ */
+@UnstableApi
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
+    private lateinit var exo: ExoPlayer
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun onCreate() {
+        super.onCreate()
+        exo = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(this)
+                    .setDataSourceFactory(OfflineCache.playbackFactory(this))
+                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6)),
+            )
+            .setLoadControl(
+                // keep up to ten minutes ahead, so a dropped connection with the screen off doesn't stop the song
+                DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 600_000, 1_500, 3_000).build(),
+            )
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        exo.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) = updateSnapshot()
+        })
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaLibrarySession.Builder(this, EncorePlayer(exo), Library(this))
+            .setSessionActivity(open)
+            .build()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
+        )
+        tick()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
+
+    /** The app was swiped away: keep going if music is playing, otherwise stop. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!exo.playWhenReady || exo.mediaItemCount == 0 || exo.playbackState == Player.STATE_ENDED) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        NativeEvents.snapshot = null
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+
+    private fun tick() {
+        updateSnapshot()
+        main.postDelayed({ tick() }, 2_000)
+    }
+
+    private fun updateSnapshot() {
+        val item = exo.currentMediaItem
+        if (item == null) {
+            NativeEvents.snapshot = null
+            return
+        }
+        val tracks = JSONArray()
+        for (i in 0 until exo.mediaItemCount) tracks.put(Tracks.trackOf(exo.getMediaItemAt(i)) ?: JSONObject.NULL)
+        NativeEvents.snapshot = JSONObject()
+            .put("id", item.mediaId)
+            .put("url", item.localConfiguration?.uri?.toString() ?: "")
+            .put("pos", exo.currentPosition / 1000.0)
+            .put("dur", if (exo.duration > 0) exo.duration / 1000.0 else 0.0)
+            .put("playing", exo.playWhenReady && exo.playbackState != Player.STATE_ENDED)
+            .put("index", exo.currentMediaItemIndex)
+            .put("tracks", tracks)
+        NativeEvents.snapshotAt = System.currentTimeMillis()
+    }
+
+    /**
+     * Previous/next from the notification, headphones or the car. The queue is the web page's:
+     * when the phone doesn't hold the song to go to, ask the page.
+     */
+    private class EncorePlayer(player: Player) : ForwardingPlayer(player) {
+        private val extra = listOf(
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+        )
+
+        override fun getAvailableCommands(): Player.Commands =
+            super.getAvailableCommands().buildUpon().addAll(*extra.toIntArray()).build()
+
+        override fun isCommandAvailable(command: Int) = command in extra || super.isCommandAvailable(command)
+
+        override fun seekToNext() = next()
+        override fun seekToNextMediaItem() = next()
+
+        private fun next() {
+            when {
+                hasNextMediaItem() -> super.seekToNextMediaItem()
+                NativeEvents.pageOpen -> NativeEvents.command("next")
+            }
+        }
+
+        override fun seekToPrevious() = previous()
+        override fun seekToPreviousMediaItem() = previous()
+
+        private fun previous() {
+            when {
+                currentPosition > 5_000 -> seekTo(0)
+                NativeEvents.pageOpen -> NativeEvents.command("previous")
+                hasPreviousMediaItem() -> super.seekToPreviousMediaItem()
+                else -> seekTo(0)
+            }
+        }
+    }
+}

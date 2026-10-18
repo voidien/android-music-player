@@ -1,0 +1,52 @@
+# Builds the Encore Android app and publishes it as the "android-latest" GitHub release.
+name: Android app
+
+on:
+  push:
+    branches: [android-app]
+    paths: ["android/**", "web/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Encore.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Encore-apk
+          path: Encore.apk
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Encore for Android, build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7}). Download Encore.apk on your phone and open it to install or update."
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest Encore.apk --clobber
+            gh release edit android-latest --title "Encore for Android (build ${GITHUB_RUN_NUMBER})" --notes "$NOTES" --target "$GITHUB_SHA"
+          else
+            gh release create android-latest Encore.apk --title "Encore for Android (build ${GITHUB_RUN_NUMBER})" --notes "$NOTES" --target "$GITHUB_SHA" --prerelease
+          fi

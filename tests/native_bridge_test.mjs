@@ -1,0 +1,149 @@
+// The Android app's bridge: runs the real web app in Chromium with a pretend
+// window.EncoreAndroid (the phone's music player) and checks the two stay in step.
+//   node tests/native_bridge_test.mjs        (needs Playwright; starts its own server)
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(path.join(process.env.NODE_PATH || "/opt/node-tools/node_modules", "playwright"))); }
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const MEDIA = 9298, APP = 8298, BASE = `http://127.0.0.1:${APP}`;
+const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), BIND: "127.0.0.1",
+  PROVIDER_MODULE: "fake_provider", MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, STREAM_HOSTS: "127.0.0.1",
+  IMG_HOSTS: "googleusercontent.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0" };
+for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
+const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
+  spawn("python3", [path.join(ROOT, "server/app.py")], { env, stdio: "inherit" })];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ok = (cond, msg) => { if (!cond) throw new Error("FAILED: " + msg); console.log("✓ " + msg); };
+
+// the pretend phone player: plays 3-second "songs", moves on to the next one by itself
+const FAKE = () => {
+  const log = [], P = { items: [], i: 0, pos: 0, pwr: false, repeatOne: false, vol: 1 };
+  const emit = (m) => setTimeout(() => window.__encoreNative && window.__encoreNative(JSON.stringify(m)), 0);
+  const state = () => { const it = P.items[P.i]; if (it) emit({ type: "state", id: it.id, pos: P.pos, dur: 3, pwr: P.pwr, buffering: false, ended: !!P.ended }); };
+  setInterval(() => {
+    if (!P.pwr || P.ended || !P.items[P.i]) return;
+    P.pos = Math.round((P.pos + 0.25) * 100) / 100;
+    if (P.pos >= 3) {
+      if (P.repeatOne) P.pos = 0;
+      else if (P.i + 1 < P.items.length) { P.i++; P.pos = 0; emit({ type: "advanced", id: P.items[P.i].id }); }
+      else { P.ended = true; P.pwr = false; P.pos = 3; }
+    }
+    state();
+  }, 100);
+  window.__fake = { P, log, emit, state };
+  window.EncoreAndroid = {
+    appVersion: () => "1.0.test",
+    setTrack: (j) => { const d = JSON.parse(j); log.push(["setTrack", d.current.id, d.upcoming.map((u) => u.id)]); P.items = [d.current, ...d.upcoming]; P.i = 0; P.pos = 0; P.ended = false; P.pwr = false; state(); },
+    setUpcoming: (j) => { const d = JSON.parse(j); log.push(["setUpcoming", d.current, d.upcoming.map((u) => u.id)]); if (P.items[P.i]?.id === d.current) P.items = [P.items[P.i], ...d.upcoming], P.i = 0; },
+    play: () => { log.push(["play"]); if (P.ended) { P.ended = false; P.pos = 0; } P.pwr = true; state(); },
+    pause: () => { log.push(["pause"]); P.pwr = false; state(); },
+    seek: (ms) => { log.push(["seek", ms]); P.pos = ms / 1000; state(); },
+    setVolume: (v) => { P.vol = v; },
+    setRepeatOne: (on) => { P.repeatOne = on; },
+    stop: () => { log.push(["stop"]); P.items = []; P.pwr = false; },
+    state: () => { const it = P.items[P.i]; return JSON.stringify(it ? { id: it.id, url: it.url, pos: P.pos, dur: 3, playing: P.pwr, index: P.i, tracks: P.items.map((x) => JSON.parse(x.track)) } : null); },
+    cacheTrack: (seq, url, track) => { log.push(["cache", url, JSON.parse(track).id]); emit({ type: "cached", seq, ok: true, size: 1234 }); },
+    uncacheTrack: (url) => log.push(["uncache", url]),
+    uncacheAll: () => log.push(["uncacheAll"]),
+    isCached: () => true,
+    changeServer: () => log.push(["changeServer"]),
+  };
+};
+
+let browser;
+async function main() {
+  for (let k = 0; k < 50; k++) { try { await fetch(`${BASE}/api/auth/state`); break; } catch { await sleep(200); } }
+  const r = await fetch(`${BASE}/api/auth/setup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "Dad", password: "correct horse" }) });
+  const cookie = r.headers.get("set-cookie").split(";")[0].split("=");
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+  const ctx = await browser.newContext();
+  await ctx.addCookies([{ name: cookie[0], value: cookie[1], url: BASE }]);
+  await ctx.addInitScript(FAKE);
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.error("page error:", e.message));
+  await page.goto(BASE);
+  await page.waitForFunction(() => window.state?.me || document.querySelector("#player") && typeof Player !== "undefined" && state.me);
+  const alb = await (await fetch(`${BASE}/api/album/MPREb_fakealbum1`, { headers: { Cookie: cookie.join("=") } })).json();
+  const ids = alb.tracks.map((t) => t.id);
+
+  await page.evaluate((tracks) => Player.load(tracks, 0), alb.tracks);
+  await sleep(400);
+  let log = await page.evaluate(() => window.__fake.log);
+  ok(log[0][0] === "setTrack" && log[0][1] === ids[0] && log[0][2].join() === ids.slice(1).join(), "playing a list hands the phone the song and the ones after it");
+  ok(log.some((l) => l[0] === "play"), "and starts it");
+  const url = await page.evaluate(() => window.__fake.P.items[0].url);
+  ok(url.startsWith(BASE + "/api/stream/") , "songs are full server addresses");
+  ok(await page.evaluate(() => document.querySelector("#p-play").getAttribute("aria-label") === "Pause"), "the page shows it playing");
+
+  await page.waitForFunction((id) => document.querySelector("#p-title").textContent && window.__fake.P.items[window.__fake.P.i].id === id, ids[1], { timeout: 6000 });
+  await sleep(300);
+  ok(await page.evaluate((t) => document.querySelector("#p-title").textContent === t, alb.tracks[1].title), "when the phone moves on by itself, the page follows");
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.filter((l) => l[0] === "setTrack").length === 1, "without reloading the song");
+
+  // adding songs updates what the phone has queued
+  const radio = await (await fetch(`${BASE}/api/radio?id=aaaaaaaaaaa`, { headers: { Cookie: cookie.join("=") } })).json();
+  await page.evaluate((t) => Player.addToQueue([t[1]]), radio.tracks);
+  log = await page.evaluate(() => window.__fake.log);
+  const last = log.filter((l) => l[0] === "setUpcoming").pop();
+  ok(last && last[2].includes(radio.tracks[1].id), "queue changes reach the phone");
+
+  // pausing from the notification
+  await page.evaluate(() => { window.__fake.P.pwr = false; window.__fake.state(); });
+  await sleep(400);
+  ok(await page.evaluate(() => document.querySelector("#p-play").getAttribute("aria-label") === "Play"), "pausing from the notification shows in the page");
+  await page.click("#p-play");
+  await sleep(300);
+  ok(await page.evaluate(() => window.__fake.P.pwr), "the page's play button plays on the phone");
+
+  // previous from the notification at the start of a song asks the page
+  const before = await page.evaluate(() => document.querySelector("#p-title").textContent);
+  await page.evaluate(() => window.__fake.emit({ type: "command", name: "previous" }));
+  await sleep(400);
+  const after = await page.evaluate(() => document.querySelector("#p-title").textContent);
+  ok(after !== before, "previous from the car / notification goes back a song");
+
+  // seeking
+  await page.evaluate(() => { const a = audioEl; a.currentTime = 1.5; });
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.some((l) => l[0] === "seek" && l[1] === 1500), "seeking moves the phone's player");
+
+  // saving to the phone
+  await page.evaluate((t) => Device.save([t]), alb.tracks[0]);
+  await sleep(500);
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.some((l) => l[0] === "cache" && l[2] === ids[0]) && await page.evaluate((id) => Device.has(id), ids[0]), "save to this device goes into the app's storage");
+
+  // a reload picks up what the phone is playing, without restarting it
+  const playingId = await page.evaluate(() => window.__fake.P.items[window.__fake.P.i].id);
+  await page.evaluate(() => { window.__fake.P.pwr = true; });
+  await page.evaluate(() => sessionStorage.setItem("keepFake", "1"));
+  const fakeState = await page.evaluate(() => window.EncoreAndroid.state());
+  await page.addInitScript((s) => { const real = window.EncoreAndroid; window.EncoreAndroid.state = () => s; void real; }, fakeState);
+  await page.reload();
+  await page.waitForFunction(() => typeof Player !== "undefined" && document.querySelector("#p-title").textContent);
+  await sleep(300);
+  log = await page.evaluate(() => window.__fake.log);
+  ok(!log.some((l) => l[0] === "setTrack"), "after a reload the page doesn't restart the song");
+  const title = await page.evaluate(() => document.querySelector("#p-title").textContent);
+  const want = [...alb.tracks, ...radio.tracks].find((t) => t.id === playingId).title;
+  ok(title === want, "and shows the song the phone is playing");
+
+  // the car starting something while the page is open
+  await page.evaluate((t) => window.__fake.emit({ type: "command", name: "queue", tracks: t, index: 1 }), radio.tracks.filter((x) => x.id));
+  await sleep(300);
+  ok(await page.evaluate((t) => document.querySelector("#p-title").textContent === t, radio.tracks.filter((x) => x.id)[1].title), "a queue started in Android Auto shows in the page");
+
+  await browser.close();
+  console.log("\nALL NATIVE BRIDGE TESTS PASSED");
+}
+
+main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(async () => { await browser?.close().catch(() => {}); procs.forEach((p) => p.kill()); });

@@ -1,0 +1,95 @@
+package app.encore.android
+
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
+import androidx.media3.common.util.UnstableApi
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * window.EncoreAndroid in the web page. Calls arrive on a WebView thread; anything touching
+ * the player runs on the main thread.
+ */
+@UnstableApi
+class Bridge(private val activity: MainActivity) {
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newFixedThreadPool(2)
+
+    private fun ui(f: () -> Unit) = main.post { runCatching(f).onFailure { android.util.Log.w("Encore", "bridge", it) } }
+
+    @JavascriptInterface
+    fun appVersion(): String = BuildConfig.VERSION_NAME
+
+    /** Play a new song (paused until play()), with the songs that follow it. */
+    @JavascriptInterface
+    fun setTrack(json: String) = ui { activity.player.setTrack(JSONObject(json)) }
+
+    /** The songs after the current one changed (queue edited, shuffle, next song looked up…). */
+    @JavascriptInterface
+    fun setUpcoming(json: String) = ui { activity.player.setUpcoming(JSONObject(json)) }
+
+    @JavascriptInterface
+    fun play() = ui { activity.player.play() }
+
+    @JavascriptInterface
+    fun pause() = ui { activity.player.pause() }
+
+    @JavascriptInterface
+    fun seek(ms: Long) = ui { activity.player.seek(ms) }
+
+    @JavascriptInterface
+    fun setVolume(v: Float) = ui { activity.player.setVolume(v) }
+
+    @JavascriptInterface
+    fun setRepeatOne(on: Boolean) = ui { activity.player.setRepeatOne(on) }
+
+    @JavascriptInterface
+    fun stop() = ui { activity.player.stop() }
+
+    /** What's playing (after the page reloads, it picks up from here). */
+    @JavascriptInterface
+    fun state(): String = NativeEvents.snapshotNow()
+
+    /** Save a song to this phone; answers with a "cached" message carrying `seq`. */
+    @JavascriptInterface
+    fun cacheTrack(seq: Int, url: String, track: String) {
+        io.execute {
+            val msg = JSONObject().put("type", "cached").put("seq", seq)
+            try {
+                val size = OfflineCache.save(activity.applicationContext, url)
+                runCatching { JSONObject(track) }.getOrNull()?.let { t ->
+                    Prefs.setSaved(activity.applicationContext, t.optString("id"), t)
+                }
+                msg.put("ok", true).put("size", size)
+            } catch (e: Exception) {
+                msg.put("ok", false).put("error", e.message ?: "download failed")
+            }
+            main.post { activity.toPage(msg) }
+        }
+    }
+
+    @JavascriptInterface
+    fun uncacheTrack(url: String) {
+        io.execute {
+            runCatching { OfflineCache.remove(activity.applicationContext, url) }
+            val id = android.net.Uri.parse(url).lastPathSegment
+            if (id != null) Prefs.setSaved(activity.applicationContext, id, null)
+        }
+    }
+
+    @JavascriptInterface
+    fun uncacheAll() {
+        io.execute {
+            runCatching { OfflineCache.removeAll(activity.applicationContext) }
+            Prefs.clearSaved(activity.applicationContext)
+        }
+    }
+
+    @JavascriptInterface
+    fun isCached(url: String): Boolean = runCatching { OfflineCache.isCached(activity.applicationContext, url) }.getOrDefault(true)
+
+    /** Account page → "Change server". */
+    @JavascriptInterface
+    fun changeServer() = ui { activity.showSetup(null) }
+}

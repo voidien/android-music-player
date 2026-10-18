@@ -1,0 +1,28 @@
+package app.encore.android
+
+import android.content.Context
+import org.json.JSONObject
+
+/** The server address, and the songs saved on this phone (so Android Auto can list them). */
+object Prefs {
+    private fun sp(c: Context) = c.getSharedPreferences("encore", Context.MODE_PRIVATE)
+
+    fun server(c: Context): String? = sp(c).getString("server", null)
+
+    fun setServer(c: Context, url: String?) = sp(c).edit().putString("server", url).apply()
+
+    fun saved(c: Context): List<JSONObject> {
+        val all = JSONObject(sp(c).getString("saved", "{}") ?: "{}")
+        return all.keys().asSequence().mapNotNull { all.optJSONObject(it) }
+            .sortedByDescending { it.optLong("_savedAt") }.toList()
+    }
+
+    @Synchronized
+    fun setSaved(c: Context, id: String, track: JSONObject?) {
+        val all = JSONObject(sp(c).getString("saved", "{}") ?: "{}")
+        if (track == null) all.remove(id) else all.put(id, track.put("_savedAt", System.currentTimeMillis()))
+        sp(c).edit().putString("saved", all.toString()).apply()
+    }
+
+    fun clearSaved(c: Context) = sp(c).edit().remove("saved").apply()
+}

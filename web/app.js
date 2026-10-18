@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.1.7";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.1.8";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -159,7 +159,104 @@ const state = {
   youtube: null,    // signed-in YouTube library (playlists)
 };
 const settings = () => state.me?.settings || {};
-const audioEl = $("#audio");
+// ------------------------------------------------------------- Android app
+// Inside the Encore Android app, songs play in the app's own music player, so they keep
+// going with the screen off and show in the notification, on the lock screen and in
+// Android Auto. NativeAudio stands in for the <audio> element and forwards to that player.
+const NativeAudio = window.EncoreAndroid ? (() => {
+  const B = window.EncoreAndroid;
+  const ls = {}, waiting = new Map();
+  let src = "", cur = null, pos = 0, dur = NaN, paused = true, ended = false, buffering = false, playingSent = false;
+  let ready = 0, err = null, vol = 1, muted = false, seekAt = 0, seq = 0;
+  const fire = (t) => (ls[t] || []).slice().forEach((f) => { try { f({ type: t }); } catch (e) { console.error(e); } });
+  const abs = (u) => new URL(u, location.href).href;
+  const item = (t) => t && ({
+    id: t.id, url: abs(Device.url(t.id) || streamUrl(t.id)), title: t.title || "", artist: artistNames(t),
+    album: t.album?.name || "", art: t.thumb ? abs(img(t.thumb, 544)) : "", duration: t.duration || 0,
+    track: JSON.stringify((({ src, ...rest }) => rest)(t)),
+  });
+  const send = (fn, data) => { try { B[fn](JSON.stringify(data)); } catch (e) { console.warn("native", fn, e); } };
+  const reset = () => { pos = 0; dur = NaN; ended = false; buffering = false; playingSent = false; ready = 0; err = null; };
+  function onState(s) {
+    if (s.id !== cur) return;                       // about a song we've already moved on from
+    if (s.dur > 0 && !(dur > 0)) { dur = s.dur; ready = 4; fire("loadedmetadata"); fire("durationchange"); }
+    if (s.error) {
+      if (!err) { err = { code: s.code || 2, message: s.error }; ready = 0; paused = true; fire("error"); }
+      return;
+    }
+    if (s.pwr && paused && !s.ended) { paused = false; playingSent = false; fire("play"); }
+    if (!s.pwr && !paused) { paused = true; playingSent = false; fire("pause"); }
+    if (s.buffering && !buffering && !paused) { buffering = true; playingSent = false; fire("waiting"); }
+    if (!s.buffering) buffering = false;
+    if (!paused && !buffering && ready && !playingSent) { playingSent = true; fire("playing"); }
+    if (Date.now() - seekAt > 800 && Math.abs(s.pos - pos) > 0.05) { pos = s.pos; fire("timeupdate"); }
+    if (s.ended && !ended) { ended = true; if (!paused) { paused = true; fire("pause"); } fire("ended"); }
+  }
+  window.__encoreNative = (json) => {
+    let m; try { m = JSON.parse(json); } catch { return; }
+    if (m.type === "state") onState(m);
+    else if (m.type === "advanced") {             // the phone moved on to the next song by itself
+      reset(); cur = m.id; paused = false;
+      const u = el.onadvance?.(m.id);
+      src = u || src;
+      if (!u) { Diary.add("phone moved to a song not in the queue", m.id); }
+    } else if (m.type === "command") el.oncommand?.(m.name, m);
+    else if (m.type === "cached") {
+      const w = waiting.get(m.seq); waiting.delete(m.seq);
+      if (w) m.ok ? w.resolve(m) : w.reject(new Error(m.error || "couldn't save"));
+    }
+  };
+  const el = {
+    describe: null, onadvance: null, oncommand: null,
+    addEventListener: (t, f) => (ls[t] ||= []).push(f),
+    removeEventListener: (t, f) => { ls[t] = (ls[t] || []).filter((x) => x !== f); },
+    canPlayType: (t) => (/opus|webm|mp4|m4a|aac|mpeg/.test(t) ? "probably" : ""),
+    get src() { return src; },
+    set src(u) {
+      src = u; reset(); paused = true;
+      const d = el.describe?.() || {};
+      cur = d.current?.id || null;
+      send("setTrack", { current: item(d.current), upcoming: (d.upcoming || []).map(item) });
+    },
+    removeAttribute(n) { if (n === "src") { src = ""; cur = null; reset(); paused = true; try { B.stop(); } catch { /* ignore */ } } },
+    load() {},
+    play() {
+      if (!src) return Promise.reject(new DOMException("no song", "AbortError"));
+      if (err) { const u = src; el.src = u; }        // the player gave up on it: load it again
+      try { B.play(); } catch { /* ignore */ }
+      if (paused) { paused = false; playingSent = false; fire("play"); }
+      return Promise.resolve();
+    },
+    pause() { try { B.pause(); } catch { /* ignore */ } if (!paused) { paused = true; playingSent = false; fire("pause"); } },
+    get currentTime() { return pos; },
+    set currentTime(v) { pos = Math.max(0, +v || 0); seekAt = Date.now(); try { B.seek(Math.round(pos * 1000)); } catch { /* ignore */ } fire("timeupdate"); setTimeout(() => fire("seeked"), 0); },
+    get duration() { return dur; },
+    get paused() { return paused; },
+    get ended() { return ended; },
+    get readyState() { return ready; },
+    get networkState() { return err ? 3 : 1; },
+    get error() { return err; },
+    get buffered() { return { length: 0, end: () => 0 }; },
+    get playbackRate() { return 1; }, set playbackRate(v) { /* the phone's player keeps its own speed */ },
+    get volume() { return vol; },
+    set volume(v) { vol = Math.max(0, Math.min(1, +v)); try { B.setVolume(muted ? 0 : vol); } catch { /* ignore */ } },
+    get muted() { return muted; },
+    set muted(v) { muted = !!v; try { B.setVolume(muted ? 0 : vol); } catch { /* ignore */ } },
+    // the songs after this one, so the phone can move on with no help from the page
+    setUpcoming: (tracks) => send("setUpcoming", { current: cur, upcoming: tracks.map(item) }),
+    setRepeatOne: (on) => { try { B.setRepeatOne(!!on); } catch { /* ignore */ } },
+    // what the phone is playing right now (the page may have been reloaded meanwhile)
+    snapshot() { try { return JSON.parse(B.state() || "null"); } catch { return null; } },
+    attach(s) { src = s.url || ""; cur = s.id; reset(); pos = s.pos || 0; paused = !s.playing; if (s.dur > 0) { dur = s.dur; ready = 4; } },
+    // songs saved on this phone live in the app's own storage
+    cache(url, t) { return new Promise((resolve, reject) => { const n = ++seq; waiting.set(n, { resolve, reject }); try { B.cacheTrack(n, abs(url), JSON.stringify((({ src, ...rest }) => rest)(t))); } catch (e) { waiting.delete(n); reject(e); } }); },
+    uncache: (url) => { try { B.uncacheTrack(abs(url)); } catch { /* ignore */ } },
+    uncacheAll: () => { try { B.uncacheAll(); } catch { /* ignore */ } },
+    isCached: (url) => { try { return B.isCached(abs(url)); } catch { return true; } },
+  };
+  return el;
+})() : null;
+const audioEl = NativeAudio || $("#audio");
 const canOpus = !!audioEl.canPlayType('audio/webm; codecs="opus"');
 const streamKind = () => { const q = settings().stream_quality; return q === "opus" || q === "m4a" ? q : canOpus ? "opus" : "m4a"; };
 const streamUrl = (id) => `/api/stream/${enc(id)}?q=${streamKind()}`;
@@ -456,7 +553,7 @@ const Device = (() => {
   const listeners = new Set();
   const emit = () => listeners.forEach((f) => { try { f(); } catch { /* ignore */ } });
   const persist = () => store.set(ukey("device"), index);
-  const supported = () => "caches" in window && "serviceWorker" in navigator && window.isSecureContext;
+  const supported = () => !!NativeAudio || ("caches" in window && "serviceWorker" in navigator && window.isSecureContext);
 
   function load() { index = store.get(ukey("device"), {}); }
   function save(tracks) {
@@ -474,19 +571,23 @@ const Device = (() => {
   async function run() {
     if (running) return;
     running = true;
-    const audio = await caches.open(AUDIO), data = await caches.open(DATA);
+    const audio = NativeAudio ? null : await caches.open(AUDIO), data = "caches" in window ? await caches.open(DATA).catch(() => null) : null;
     const worker = async () => {
       while (queue.length) {
         const t = queue.shift(); busy.add(t.id); emit();
         try {
           const url = `/api/stream/${enc(t.id)}?q=${streamKind()}`;
-          const est = await navigator.storage?.estimate?.().catch(() => null);
-          if (est?.quota && est.quota - est.usage < 30e6) throw new Error("This device is out of space for songs");
-          const res = await fetch(url, { cache: "no-store" });
-          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
-          const size = +res.headers.get("Content-Length") || 0;
-          await audio.put(url, res);
-          for (const s of [120, 544]) { try { const u = img(t.thumb, s); const r = await fetch(u); if (r.ok) await data.put(u, r); } catch { /* optional */ } }
+          let size = 0;
+          if (NativeAudio) size = (await NativeAudio.cache(url, t)).size || 0;   // into the Android app's storage
+          else {
+            const est = await navigator.storage?.estimate?.().catch(() => null);
+            if (est?.quota && est.quota - est.usage < 30e6) throw new Error("This device is out of space for songs");
+            const res = await fetch(url, { cache: "no-store" });
+            if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+            size = +res.headers.get("Content-Length") || 0;
+            await audio.put(url, res);
+          }
+          if (data) for (const s of [120, 544]) { try { const u = img(t.thumb, s); const r = await fetch(u); if (r.ok) await data.put(u, r); } catch { /* optional */ } }
           index[t.id] = { track: t, url, size, savedAt: Date.now() }; persist();
         } catch (e) {
           toast(`Couldn't save "${t.title}": ${e.message}`);
@@ -498,15 +599,19 @@ const Device = (() => {
   }
   async function remove(id) {
     const e = index[id]; if (!e) return;
-    const c = await caches.open(AUDIO); await c.delete(e.url, { ignoreSearch: true });
+    if (NativeAudio) NativeAudio.uncache(e.url);
+    else { const c = await caches.open(AUDIO); await c.delete(e.url, { ignoreSearch: true }); }
     delete index[id]; persist(); emit();
   }
-  async function removeAll() { await caches.delete(AUDIO); index = {}; persist(); emit(); }
+  async function removeAll() { if (NativeAudio) NativeAudio.uncacheAll(); else await caches.delete(AUDIO); index = {}; persist(); emit(); }
   async function verify() {   // forget songs the browser has evicted
     if (!supported()) return;
-    const c = await caches.open(AUDIO);
+    const c = NativeAudio ? null : await caches.open(AUDIO);
     let changed = false;
-    for (const [id, e] of Object.entries(index)) if (!(await c.match(e.url, { ignoreSearch: true }))) { delete index[id]; changed = true; }
+    for (const [id, e] of Object.entries(index)) {
+      const there = NativeAudio ? NativeAudio.isCached(e.url) : await c.match(e.url, { ignoreSearch: true });
+      if (!there) { delete index[id]; changed = true; }
+    }
     if (changed) { persist(); emit(); }
   }
   return {
@@ -1047,7 +1152,7 @@ async function renderAccount(tok) {
       <input type="checkbox" id="keep-alive" ${keepAlive() ? "checked" : ""}></label>
 
     <h2>Appearance</h2><div id="appearance"></div>
-    <p class="muted small" style="margin-top:24px">Encore app ${esc(APP_VERSION)} · server ${esc(state.version || "?")}${state.version && state.version !== APP_VERSION ? ' · <a href="#" id="force-update">update the app now</a>' : ""} • <a href="https://github.com/bartoostveen/ViTune" target="_blank" rel="noopener">inspired by ViTune</a></p>`;
+    <p class="muted small" style="margin-top:24px">Encore app ${esc(APP_VERSION)} · server ${esc(state.version || "?")}${NativeAudio ? ` · Android app ${esc(window.EncoreAndroid.appVersion?.() || "?")} · <a href="#" id="change-server">change server</a>` : ""}${state.version && state.version !== APP_VERSION ? ' · <a href="#" id="force-update">update the app now</a>' : ""} • <a href="https://github.com/bartoostveen/ViTune" target="_blank" rel="noopener">inspired by ViTune</a></p>`;
   $("#s-quality").value = s.stream_quality || "auto";
   $("#s-fmt").value = s.download_fmt || "m4a";
   const saveSetting = async (patch) => {
@@ -1064,6 +1169,7 @@ async function renderAccount(tok) {
   $("#log-show").onclick = () => { const el = $("#log-text"); el.hidden = !el.hidden; el.textContent = Diary.text() || "Nothing logged yet."; };
   $("#log-clear").onclick = () => { Diary.clear(); $("#log-count").textContent = "0 entries"; $("#log-text").textContent = ""; };
   $("#force-update")?.addEventListener("click", (e) => { e.preventDefault(); Updater.reloadNow(); });
+  $("#change-server")?.addEventListener("click", (e) => { e.preventDefault(); window.EncoreAndroid.changeServer(); });
   $("#acc-out").onclick = signOut;
   $("#acc-pw").onclick = async () => {
     const current = prompt("Current password"); if (!current) return;
@@ -1196,7 +1302,7 @@ const Diary = (() => {
   window.addEventListener("pagehide", save);
   document.addEventListener("visibilitychange", () => { add(document.hidden ? "screen off / app hidden" : "screen on / app shown"); save(); });
   function add(event, detail = "") {
-    const a = document.getElementById("audio");
+    const a = audioEl;
     rows.push([Date.now(), event, String(detail).slice(0, 80), document.hidden ? 1 : 0, a ? Math.round(a.currentTime * 10) / 10 : 0]);
     if (rows.length > 300) rows.splice(0, rows.length - 300);
     dirty = true;
@@ -1210,7 +1316,7 @@ const Diary = (() => {
 // One persistent audio output for the whole listening session. Android won't let a
 // screen-off app open a fresh audio output for each new song (Chrome then plays into a
 // silent fallback while the clock keeps running), so on Android we keep one open.
-const keepAlive = () => store.get("keepAlive", /Android/i.test(navigator.userAgent));
+const keepAlive = () => !NativeAudio && store.get("keepAlive", /Android/i.test(navigator.userAgent));
 
 const Player = (() => {
   const audio = audioEl, el = $("#player"), np = $("#np");
@@ -1259,7 +1365,7 @@ const Player = (() => {
     }
     async function ensure() {
       const t = target();
-      if (!t || Device.has(t.id) || !isOnline() || (t.duration && t.duration > 20 * 60)) return;
+      if (NativeAudio || !t || Device.has(t.id) || !isOnline() || (t.duration && t.duration > 20 * 60)) return;
       if (cur && cur.id === t.id) return;
       drop();
       const me = cur = { id: t.id, url: null, ctrl: new AbortController() };
@@ -1303,15 +1409,22 @@ const Player = (() => {
     play(idx);
     if (opt.radio && queue.length === 1) extendRadio();
   }
-  function play(i, autoplayNow = true) {
+  // `already`: the Android app's player is already playing it (it moved on by itself)
+  function play(i, autoplayNow = true, already = false) {
     if (i < 0 || i >= queue.length) return;
     idx = i; const t = queue[i];
-    const pre = Pre.take(t.id);            // already downloaded while the last song played
-    t.src = pre || srcFor(t);
-    setSrc(t.src);
-    if (lastBlob && lastBlob !== pre) URL.revokeObjectURL(lastBlob);
-    lastBlob = pre;
-    if (autoplayNow) { wake(); audio.play().catch(onPlayReject); }
+    if (already) {
+      t.src = srcFor(t); loadAt = Date.now(); bgResumes = 0;
+      Diary.add("phone moved on", t.title);
+      NativeAudio.setUpcoming(upcoming());
+    } else {
+      const pre = Pre.take(t.id);            // already downloaded while the last song played
+      t.src = pre || srcFor(t);
+      setSrc(t.src);
+      if (lastBlob && lastBlob !== pre) URL.revokeObjectURL(lastBlob);
+      lastBlob = pre;
+      if (autoplayNow) { wake(); audio.play().catch(onPlayReject); }
+    }
     syncPlayState();
     counted = false; playedFor = 0;
     $("#p-title").textContent = t.title;
@@ -1325,7 +1438,7 @@ const Player = (() => {
       trackInfo(t).then(() => { if (queue[idx] === t) { $("#np-artist").innerHTML = trackSub(t); savePos(true); } });
     }
     savePos(true);
-    if ("mediaSession" in navigator) {
+    if ("mediaSession" in navigator && !NativeAudio) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: t.title, artist: artistNames(t), album: t.album?.name || "",
         artwork: [{ src: img(t.thumb, 544), sizes: "544x544", type: "image/jpeg" }],
@@ -1352,7 +1465,7 @@ const Player = (() => {
   function addToQueue(tracks, quiet = false) {
     if (!queue.length) { load(tracks, 0); return; }
     for (const t of tracks) { queue.push({ ...t }); order.push(queue.length - 1); }
-    renderQueue(); savePos(true);
+    renderQueue(); savePos(true); nativeUpcoming();
     if (!quiet) updateUpNext();
   }
   function playNext(tracks) {
@@ -1360,12 +1473,12 @@ const Player = (() => {
     const pos = order.indexOf(idx);
     const added = tracks.map((t) => { queue.push({ ...t }); return queue.length - 1; });
     order.splice(pos + 1, 0, ...added);
-    renderQueue(); savePos(true);
+    renderQueue(); savePos(true); nativeUpcoming();
   }
   function removeAt(qi) {
     if (qi === idx) return;
     const p = order.indexOf(qi); if (p >= 0) order.splice(p, 1);
-    renderQueue(); savePos(true);
+    renderQueue(); savePos(true); nativeUpcoming();
   }
   function highlight() {
     const cur = queue[idx];
@@ -1446,6 +1559,7 @@ const Player = (() => {
   // An alarm or call can silence the browser's audio without pausing it or telling the page.
   let stuck = false, lastT = -1, sameTicks = 0;
   setInterval(() => {
+    if (NativeAudio) return;   // the Android app's player looks after itself
     const frozen = !audio.paused && !audio.ended && !seeking && audio.readyState >= 3 && audio.currentTime === lastT;
     const muted = !audio.paused && Viz.routed() && Viz.state() !== "running";
     sameTicks = frozen || muted ? sameTicks + 1 : 0;
@@ -1460,7 +1574,7 @@ const Player = (() => {
   }, 1000);
   // turning the screen back on: if a song should be playing but isn't, get it going right away
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden || idx < 0) return;
+    if (document.hidden || idx < 0 || NativeAudio) return;
     wake();
     const stale = Date.now() - Math.max(lastProgressAt, loadAt);
     if (wantPlaying && stale > (audio.readyState === 0 ? 30000 : 3000)) { retries = 0; recover("screen on"); }
@@ -1511,9 +1625,9 @@ const Player = (() => {
   }
   const next = () => step(1);
   const prev = () => { wantPlaying = true; retries = 0; if (audio.currentTime > 5) audio.currentTime = 0; else step(-1); };
-  function setShuffle(v) { shuffle = v; store.set("shuffle", v); buildOrder(); syncModes(); renderQueue(); }
+  function setShuffle(v) { shuffle = v; store.set("shuffle", v); buildOrder(); syncModes(); renderQueue(); nativeUpcoming(); }
   function cycleRepeat() {
-    repeat = { off: "all", all: "one", one: "off" }[repeat]; store.set("repeat", repeat); syncModes();
+    repeat = { off: "all", all: "one", one: "off" }[repeat]; store.set("repeat", repeat); syncModes(); nativeUpcoming();
     toast({ off: "Repeat off", all: "Repeat all", one: "Repeat this song" }[repeat]);
   }
   function syncModes() {
@@ -1575,7 +1689,7 @@ const Player = (() => {
     if (wantPlaying && !audio.ended && !ours) {
       // With the screen off, Chrome on Android sometimes pauses a song a moment after it starts
       // (and resumes it when the app is shown again). That isn't the listener: start it again.
-      if (document.hidden && Date.now() - loadAt < 6000 && bgResumes < 3) {
+      if (!NativeAudio && document.hidden && Date.now() - loadAt < 6000 && bgResumes < 3) {
         bgResumes++;
         Diary.add("resuming", `try ${bgResumes}`);
         setTimeout(() => { if (wantPlaying && audio.paused) { wake(); internalAt = Date.now(); audio.play().catch(onPlayReject); } }, 300 * bgResumes);
@@ -1687,7 +1801,7 @@ const Player = (() => {
   $("#np-grab").addEventListener("touchstart", (e) => { touchY = e.touches[0].clientY; }, { passive: true });
   $("#np-grab").addEventListener("touchend", (e) => { if (touchY != null && e.changedTouches[0].clientY - touchY > 80) closeNP(); touchY = null; });
 
-  if ("mediaSession" in navigator) {
+  if ("mediaSession" in navigator && !NativeAudio) {
     navigator.mediaSession.setActionHandler("play", userPlay);
     navigator.mediaSession.setActionHandler("pause", userPause);
     navigator.mediaSession.setActionHandler("nexttrack", next);
@@ -1865,6 +1979,7 @@ const Player = (() => {
     let mode = store.get("vizMode", "bars");
     $("#viz-mode").textContent = mode === "bars" ? "BARS" : "SCOPE";
     async function start() {
+      if (NativeAudio) return false;   // the Android app plays the sound, so there's nothing to draw from
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
@@ -1949,6 +2064,7 @@ const Player = (() => {
 
   function restore() {
     const saved = store.get(ukey("queue"), null);
+    if (NativeAudio && !queue.length && adoptNative(saved)) return;
     if (!saved?.queue?.length || queue.length) return;
     queue = saved.queue; idx = Math.max(0, Math.min(saved.idx || 0, queue.length - 1)); buildOrder();
     radioSeed = saved.radio ? queue[queue.length - 1].id : null;
@@ -1959,6 +2075,62 @@ const Player = (() => {
       wantPlaying = true; syncPlayState();
       audio.play().catch(() => { wantPlaying = false; syncPlayState(); toast("Tap ▶ to keep listening where you left off"); });
     }
+  }
+  // --- the Android app: keep its player in step with this queue
+  function upcoming() {
+    if (idx < 0 || repeat === "one") return [];
+    const p = order.indexOf(idx), out = [];
+    for (let k = 1; k < order.length && out.length < 5; k++) {
+      let n = p + k;
+      if (n >= order.length) { if (repeat !== "all" || shuffle) break; n -= order.length; }
+      const t = queue[order[n]];
+      if (t && (isOnline() || Device.has(t.id))) out.push(t);
+    }
+    return out;
+  }
+  function nativeUpcoming() {
+    if (!NativeAudio) return;
+    NativeAudio.setRepeatOne(repeat === "one");
+    if (idx >= 0) NativeAudio.setUpcoming(upcoming());
+  }
+  // after a reload (or when Android Auto started something), pick up what the phone is playing
+  function adoptNative(saved) {
+    const s = NativeAudio.snapshot();
+    if (!s?.id) return false;
+    let q = saved?.queue || [], i = q.findIndex((t, k) => t.id === s.id && k >= (saved.idx || 0));
+    if (i < 0) i = q.findIndex((t) => t.id === s.id);
+    if (i < 0) { q = (s.tracks || []).filter(Boolean); i = Math.max(0, q.findIndex((t) => t.id === s.id)); }
+    if (!q.length) return false;
+    adopt(q, i, s, saved ? !!saved.radio : true);
+    return true;
+  }
+  function adopt(tracks, i, s, radio = true) {
+    queue = tracks.map((t) => ({ ...t })); idx = i; buildOrder();
+    radioSeed = radio ? queue[queue.length - 1].id : null;
+    autoplay = settings().autoplay !== false; $("#np-autoplay").checked = autoplay;
+    NativeAudio.attach({ ...s, url: srcFor(queue[i]) });
+    wantPlaying = !!s.playing; retries = 0; lastPos = s.pos || 0;
+    play(i, false, true);
+    syncPlayState(); updateTimes();
+  }
+  if (NativeAudio) {
+    NativeAudio.describe = () => ({ current: queue[idx], upcoming: upcoming() });
+    NativeAudio.onadvance = (id) => {
+      tickHistory();
+      const p = order.indexOf(idx);
+      let n = order.slice(p + 1).find((qi) => queue[qi].id === id);
+      if (n === undefined && repeat === "all") n = order.find((qi) => queue[qi].id === id);
+      if (n === undefined) return null;
+      wantPlaying = true; retries = 0; lastPos = 0;
+      play(n, false, true);
+      return queue[n].src;
+    };
+    NativeAudio.oncommand = (name, m) => {
+      if (name === "previous") step(-1);
+      else if (name === "next") step(1);
+      else if (name === "queue" && m.tracks?.length) adopt(m.tracks, Math.max(0, Math.min(m.index || 0, m.tracks.length - 1)), { id: m.tracks[m.index || 0].id, playing: true, pos: 0 }, false);
+    };
+    nativeUpcoming();
   }
   function stop() {
     savePos(true); wantPlaying = false; Pre.drop(); internalAt = Date.now(); audio.pause(); audio.removeAttribute("src"); audio.load();
@@ -1976,7 +2148,7 @@ const Player = (() => {
 // next time the music is paused (or when you tap "Update").
 const Updater = (() => {
   let reg = null, pending = false, reloading = false;
-  const playing = () => !$("#audio").paused;
+  const playing = () => !audioEl.paused;
   function reloadNow() {
     if (reloading) return;
     reloading = true;
@@ -1987,7 +2159,7 @@ const Updater = (() => {
     if (pending) return;
     pending = true;
     toast("Encore has an update. It installs next time you pause, or open Account to update now.", 6000);
-    $("#audio").addEventListener("pause", () => { if (!$("#audio").ended) setTimeout(() => { if (!playing()) reloadNow(); }, 800); });
+    audioEl.addEventListener("pause", () => { if (!audioEl.ended) setTimeout(() => { if (!playing()) reloadNow(); }, 800); });
   }
   function check(serverIsNewer) {
     if (reg) reg.update().catch(() => {});
