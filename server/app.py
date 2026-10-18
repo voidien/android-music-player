@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.10"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.1.11"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -573,6 +573,16 @@ def update_ytdlp():
 
 ACTIVE_STREAMS = [0]
 LAST_STREAM = [0.0]   # when a song was last sent to someone (the Android app buffers far ahead)
+
+
+def encore_update_state():
+    """What the server's update service last said (missing: it isn't set up yet)."""
+    try:
+        with open(os.path.join(DATA_DIR, "update-status.json")) as f:
+            status = json.load(f)
+    except (OSError, ValueError):
+        status = None
+    return {"status": status, "requested": os.path.exists(os.path.join(DATA_DIR, "update-request"))}
 
 
 def busy_reason():
@@ -1451,7 +1461,16 @@ class Handler(BaseHTTPRequestHandler):
                         "ytmusicapi": package_version("ytmusicapi"),
                         "update": UPDATE, "auto_update": YTDLP_AUTO_UPDATE, "restart_on_update": RESTART_ON_UPDATE,
                         "disk": {"total": usage.total, "free": usage.free}, "library_size": store.library_size(),
-                        "downloads_active": DOWNLOADER.active(), "streams_active": ACTIVE_STREAMS[0]})
+                        "downloads_active": DOWNLOADER.active(), "streams_active": ACTIVE_STREAMS[0],
+                        "encore_update": encore_update_state()})
+
+    # Updating Encore itself happens outside this container (tools/auto-update.sh on the server,
+    # which writes update-status.json); asking for one is a file it watches for.
+    def api_admin_update_encore(self, qs):
+        with open(os.path.join(DATA_DIR, "update-request"), "w") as f:
+            json.dump({"by": self.user["username"], "at": time.time()}, f)
+        log(f"{self.user['username']} asked for an Encore update from GitHub")
+        self.send_json(encore_update_state())
 
     def api_admin_update(self, qs):
         threading.Thread(target=update_ytdlp, daemon=True).start()
@@ -1511,6 +1530,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("DELETE", r"^/api/admin/users/(\d+)$", Handler.api_admin_user_delete, A),
     ("GET", r"^/api/admin/status$", Handler.api_admin_status, A),
     ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
+    ("POST", r"^/api/admin/update-encore$", Handler.api_admin_update_encore, A),
 ]]
 
 

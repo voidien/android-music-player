@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.1.10";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.1.11";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -277,7 +277,7 @@ const NativeAudio = window.EncoreAndroid ? (() => {
 })() : null;
 const audioEl = NativeAudio || $("#audio");
 const canOpus = !!audioEl.canPlayType('audio/webm; codecs="opus"');
-const streamKind = () => { const q = settings().stream_quality; return q === "opus" || q === "m4a" ? q : canOpus ? "opus" : "m4a"; };
+const streamKind = () => { const q = settings().stream_quality; return q === "opus" || q === "m4a" ? q : canOpus && !NativeAudio ? "opus" : "m4a"; };   // the Android app: AAC, which phones can play on their low-power audio chip
 const streamUrl = (id) => `/api/stream/${enc(id)}?q=${streamKind()}`;
 
 async function refreshMine() {
@@ -1161,7 +1161,7 @@ async function renderAccount(tok) {
         <div class="actions"><button class="btn accent" id="yt-save">Save YouTube sign-in</button><span class="muted small">Stored only on your server, for this profile.</span></div></div>`}
 
     <h2>Playback & downloads</h2>
-    <label class="setting"><span>Streaming format<br><span class="muted small">Auto picks Opus (best quality) when this browser can play it, otherwise AAC.</span></span>
+    <label class="setting"><span>Streaming format<br><span class="muted small">Auto picks Opus (best quality) when this browser can play it, otherwise AAC. In the Android app, Auto picks AAC: easier on the battery.</span></span>
       <select id="s-quality"><option value="auto">Auto</option><option value="opus">Opus</option><option value="m4a">AAC (m4a)</option></select></label>
     <label class="setting"><span>Autoplay<br><span class="muted small">Keep playing similar songs when your queue ends.</span></span><input type="checkbox" id="s-autoplay" ${s.autoplay !== false ? "checked" : ""}></label>
     <label class="setting"><span>Download format<br><span class="muted small">For “Download to server” and “Download file”. M4A plays everywhere; MP3 for old car stereos.</span></span>
@@ -1292,7 +1292,9 @@ async function renderAdmin(tok) {
       </div>
       <div class="setting"><span>Update yt-dlp and ytmusicapi<br><span class="muted small">YouTube changes often; these two keep up (playback and pages). ${st.auto_update ? "Checked automatically every day." : "Automatic updates are off."}
         ${st.update.running ? " Updating now…" : st.update.restart_pending ? ` Version ${esc(st.update.version)} installed; ${st.restart_on_update ? "the server restarts by itself when nothing is playing." : "restart the server to use it."}` : st.update.error ? " Last try failed: " + esc(st.update.error) : st.update.last ? " Last checked " + new Date(st.update.last * 1000).toLocaleString() + "." : ""}</span></span>
-        <button class="btn" id="upd" ${st.update.running ? "disabled" : ""}>Check now</button></div>`;
+        <button class="btn" id="upd" ${st.update.running ? "disabled" : ""}>Check now</button></div>
+      <div class="setting"><span>Update Encore from GitHub<br><span class="muted small" id="enc-upd-status">${encoreUpdateText(st.encore_update)}</span></span>
+        <button class="btn" id="enc-upd" ${st.encore_update.requested || st.encore_update.status?.state === "updating" ? "disabled" : ""}>Update now</button></div>`;
     $("#new-user").onsubmit = async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(e.target));
@@ -1317,8 +1319,33 @@ async function renderAdmin(tok) {
         route();
       } catch (er) { toast(er.message); }
     };
+    $("#enc-upd").onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        const u = await api("/api/admin/update-encore", { method: "POST" });
+        $("#enc-upd-status").textContent = encoreUpdateText(u);
+        toast(u.status ? "Asked the server to update. Encore restarts if there's something new." : "Saved the request, but the server's update service isn't set up yet (see the note next to the button).", 6000);
+        // follow along; the page reloads by itself if a new version comes up
+        let n = 0;
+        const poll = async () => {
+          if (location.hash !== "#/admin" || ++n > 60) return;
+          try { const s = await api("/api/admin/status"); $("#enc-upd-status").textContent = encoreUpdateText(s.encore_update); if (s.version !== APP_VERSION) Updater.check(true); } catch { /* restarting */ }
+          setTimeout(poll, 5000);
+        };
+        setTimeout(poll, 3000);
+      } catch (er) { toast(er.message); e.target.disabled = false; }
+    };
     $("#upd").onclick = async () => { await api("/api/admin/update-ytdlp", { method: "POST" }); toast("Checking for a new yt-dlp…"); setTimeout(route, 4000); };
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
+// What the server's update service (tools/auto-update.sh) last said, for the admin page.
+function encoreUpdateText(u) {
+  const s = u?.status;
+  if (!s) return `Checks GitHub every hour once it's set up. Run this once on the server: sudo sh tools/install-auto-update.sh${u?.requested ? " (your request will run then)" : ""}`;
+  const when = s.at ? new Date(s.at * 1000).toLocaleString() : "";
+  if (u.requested) return "Update requested; starting in a few seconds…";
+  return `${s.message || s.state} (${when}). Checked every hour.`;
 }
 
 // ------------------------------------------------------------ playback log
@@ -1674,7 +1701,8 @@ const Player = (() => {
   let counted = false, playedFor = 0, lastTick = 0;
   function tickHistory() {
     const now = audio.currentTime;
-    if (!audio.paused && now > lastTick && now - lastTick < 2) playedFor += now - lastTick;
+    // the Android app reports only every 20s while the screen is off, to save battery
+    if (!audio.paused && now > lastTick && now - lastTick < (NativeAudio ? 60 : 2)) playedFor += now - lastTick;
     lastTick = now;
     const t = queue[idx];
     if (!counted && t && (playedFor >= 30 || (audio.duration && playedFor >= audio.duration / 2))) {

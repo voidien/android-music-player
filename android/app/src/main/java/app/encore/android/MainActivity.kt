@@ -70,6 +70,16 @@ class MainActivity : Activity() {
         if (server == null) showSetup(null) else showWeb(server)
     }
 
+    override fun onStart() {
+        super.onStart()
+        player.visible = true
+    }
+
+    override fun onStop() {
+        player.visible = false
+        super.onStop()
+    }
+
     override fun onPause() {
         super.onPause()
         CookieManager.getInstance().flush()

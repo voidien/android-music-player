@@ -21,6 +21,7 @@ object VizTap {
         if (viz != null && session == audioSession) return true
         stop()
         if (audioSession == 0) return false
+        PlaybackService.instance?.setOffload(false)   // the low-power audio chip's sound can't be read
         return try {
             val v = Visualizer(audioSession)
             v.captureSize = minOf(1024, Visualizer.getCaptureSizeRange()[1])
@@ -54,15 +55,18 @@ object VizTap {
         } catch (e: Exception) {
             android.util.Log.w("Encore", "visualizer", e)
             stop()
+            PlaybackService.instance?.setOffload(true)
             false
         }
     }
 
     fun stop() {
+        val had = viz != null
         viz?.runCatching {
             enabled = false
             release()
         }
         viz = null
+        if (had) PlaybackService.instance?.setOffload(true)
     }
 }

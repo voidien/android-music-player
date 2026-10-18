@@ -8,6 +8,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -50,6 +51,8 @@ class PlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        instance = this
+        setOffload(true)
         VizTap.audioSession = exo.audioSessionId
         exo.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) {
@@ -86,6 +89,7 @@ class PlaybackService : MediaLibraryService() {
         NativeEvents.snapshot = null
         VizTap.stop()
         VizTap.audioSession = 0
+        instance = null
         session?.run {
             player.release()
             release()
@@ -116,6 +120,29 @@ class PlaybackService : MediaLibraryService() {
             .put("index", exo.currentMediaItemIndex)
             .put("tracks", tracks)
         NativeEvents.snapshotAt = System.currentTimeMillis()
+    }
+
+    /**
+     * Let the phone's low-power audio chip decode the music where it can (AAC on most phones),
+     * so the main processor sleeps between buffers. Off while the visualizer needs to hear it.
+     */
+    fun setOffload(on: Boolean) {
+        val mode = if (on) TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+        else TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setAudioOffloadPreferences(
+                TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(mode)
+                    .setIsGaplessSupportRequired(false)
+                    .setIsSpeedChangeSupportRequired(false)
+                    .build(),
+            )
+            .build()
+    }
+
+    companion object {
+        @Volatile
+        var instance: PlaybackService? = null
     }
 
     /**

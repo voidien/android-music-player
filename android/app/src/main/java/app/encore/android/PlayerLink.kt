@@ -23,6 +23,13 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
     private val main = Handler(Looper.getMainLooper())
     private var released = false
 
+    /** While the app is out of sight, the page only needs news (song changes, pause), not a ticking clock. */
+    var visible = true
+        set(v) {
+            field = v
+            if (v) report()
+        }
+
     fun connect() {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -109,7 +116,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
 
     private val ticker = Runnable { report() }
 
-    /** The player's state for the page; every half second while a song plays. */
+    /** The player's state for the page: every half second while a song plays on screen, every 20s when hidden. */
     private fun report() {
         main.removeCallbacks(ticker)
         val c = controller ?: return
@@ -128,6 +135,6 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
             msg.put("code", if (err.errorCode in 2000..2999) 2 else 4)
         }
         send(msg)
-        if (c.isPlaying || c.playbackState == Player.STATE_BUFFERING) main.postDelayed(ticker, 500)
+        if (c.isPlaying || c.playbackState == Player.STATE_BUFFERING) main.postDelayed(ticker, if (visible) 500 else 20_000)
     }
 }
