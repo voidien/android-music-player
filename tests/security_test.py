@@ -114,7 +114,12 @@ def main():
         # --- input handling
         check(kid.call("/api/likes", "POST", raw=b"{not json")[0] == 400, "bad JSON gives 400")
         check(kid.call("/api/likes", "POST", raw=b"[1,2]")[0] == 400, "non-object JSON gives 400")
-        check(kid.call("/api/playlists", "POST", raw=b'{"name":"' + b"x" * 600_000 + b'"}')[0] == 413, "huge body gives 413")
+        # headers only: the server answers 413 without reading the body, so sending 600 KB would race it
+        s = socket.create_connection(("127.0.0.1", port), timeout=10)
+        s.sendall(b"POST /api/auth/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                  b"Content-Length: 600000\r\n\r\n")
+        check(b" 413 " in s.recv(200).split(b"\r\n", 1)[0], "huge body gives 413")
+        s.close()
         check(kid.call("/api/stream/..%2F..%2Fetc%2Fpasswd")[0] in (400, 404), "stream path traversal refused")
         check(kid.call("/api/file/aaaaaaaaaa%2F")[0] in (400, 404), "file path traversal refused")
         check(kid.call("/api/song/bad")[0] == 400, "malformed video id refused")
