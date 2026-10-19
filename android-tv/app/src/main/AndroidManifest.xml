@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- installing Encore TV's own updates -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- saving videos to Downloads on Android 8/9 (newer versions don't need it) -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!-- one app for phones, tablets and TV boxes: no touchscreen needed, TV launcher optional -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

@@ -85,7 +85,8 @@ try {
   await page.fill("[name=password2]", "long enough pw");
   await page.click("#gate-form button[type=submit]");
   await page.waitForSelector("#topbar:not([hidden])");
-  ok(await page.isVisible("text=Hi, viewer"), "signed in, home page");
+  await page.waitForSelector("text=Hi, viewer");
+  ok(true, "signed in, home page");
 
   // --- search with suggestions
   await page.fill("#top-q", "cats");
@@ -169,10 +170,21 @@ try {
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
 
+  // --- download to the server, then it plays from there
+  await page.goto(BASE + "/tv/#/watch/vvvvvvvvvv2");
+  await page.waitForSelector("#w-dl");
+  await page.click("#w-dl");
+  await page.click("#menu .menu-item >> text=360p");
+  await page.waitForSelector("#toast:not([hidden]) >> text=Downloading to the server");
+  await page.goto(BASE + "/tv/#/downloads");
+  await page.waitForFunction(() => document.querySelector("#d-lib")?.textContent.includes("Second Video"), null, { timeout: 20000 });
+  ok(true, "downloads page shows the video on the server");
+  ok(await page.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv2").then((r) => r.json()).then((p) => p.local === true)), "and it now plays from the server's copy");
+
   // --- unavailable and live videos explain themselves
   await page.goto(BASE + "/tv/#/watch/gggggggggg1");
-  await page.waitForSelector("#w-info .empty");
-  ok((await page.textContent("#w-info")).includes("isn't available"), "unavailable video explained");
+  await page.waitForFunction(() => document.querySelector("#w-info")?.textContent.includes("isn't available"), null, { timeout: 15000 });
+  ok(true, "unavailable video explained");
   await page.goto(BASE + "/tv/#/watch/lllllllll01");
   await page.waitForSelector("#stage-msg:not([hidden])");
   ok((await page.textContent("#stage-msg")).includes("Live"), "live stream: clear message on the player");

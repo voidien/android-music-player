@@ -5,9 +5,12 @@ only the YouTube side (ytv.py, or tests/fake_tv.py) and these routes are TV's ow
 setup(app) is called by app.py before it starts.
 """
 import importlib
+import json
 import os
 import re
+import shutil
 import threading
+import urllib.parse
 
 import dash
 
@@ -17,12 +20,55 @@ WEB_TV_DIR = os.path.abspath(os.environ.get("WEB_TV_DIR", os.path.join(os.path.d
 ITAG_RE = re.compile(r"^[0-9A-Za-z-]{1,16}$")
 CHANNEL_RE = re.compile(r"^(UC[A-Za-z0-9_-]{22}|@[A-Za-z0-9._-]{3,100})$")
 HEAD_BYTES = 16 * 1024   # enough to see an MP4's box headers up to its index
+DOWNLOAD_HEIGHTS = ("360", "480", "720", "1080")
+TV_LIB_DIR = None        # data/videos, set by setup()
 
 
 def setup(app_module):
-    global app, tvp
+    global app, tvp, TV_LIB_DIR
     app = app_module
     tvp = importlib.import_module(os.environ.get("TV_PROVIDER_MODULE", "ytv"))
+    TV_LIB_DIR = os.path.join(app.DATA_DIR, "videos")
+    os.makedirs(TV_LIB_DIR, exist_ok=True)
+
+
+# -------------------------------------------------------------- downloads
+def run_download(j):
+    """One video for the server's library: called by app.Downloader's workers (shared queue,
+    limits and progress with the music app's downloads)."""
+    v = j["track"]
+    folder = os.path.join(TV_LIB_DIR, app.safe_part(v["channel"]["name"] or "Unknown channel", 60))
+    os.makedirs(folder, exist_ok=True)
+    base = os.path.join(folder, f"{app.safe_part(v['title'])} [{v['id']}] {j['fmt']}p")
+
+    def progress(done, total):
+        j["done_bytes"], j["total_bytes"] = done, total
+
+    uid = j["uid"]
+    cf = app.cookie_file(uid) if uid and app.youtube_auth(uid) else None
+    path = tvp.download(v["id"], int(j["fmt"]), base, meta=v, progress=progress, cookiefile=cf,
+                        cancelled=lambda: j["state"] == "cancelled")
+    if j["state"] == "cancelled":
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return
+    real = os.path.realpath(path)
+    if not real.startswith(os.path.realpath(TV_LIB_DIR) + os.sep):
+        raise RuntimeError("download landed outside the library")
+    for leftover in (base + ".webp", base + ".jpg", base + ".png"):  # thumbnails already embedded
+        if os.path.exists(leftover) and leftover != real:
+            os.remove(leftover)
+    size = os.path.getsize(real)
+    j["done_bytes"] = j["total_bytes"] = size
+    app.store.add_download(v["id"], j["fmt"], real, size, v, uid, app="tv")
+
+
+def local_file(vid):
+    """The best copy of a video downloaded to the server, if there is one."""
+    files = [f for f in app.store.download_files(vid, app="tv") if os.path.exists(f["path"])]
+    return max(files, key=lambda f: int(f["fmt"]) if f["fmt"].isdigit() else 0) if files else None
 
 
 def tv_call(fn, *a, **kw):
@@ -230,7 +276,13 @@ class TVRoutes:
 
     def api_tv_watch(self, qs, vid):
         app.need_video_id(vid)
-        self.send_json(streams(self.uid, vid)["details"])
+        try:
+            self.send_json(streams(self.uid, vid)["details"])
+        except app.UpstreamError:
+            f = local_file(vid)   # YouTube is unreachable, but there's a copy on the server
+            if not f:
+                raise
+            self.send_json({**json.loads(f["track"]), "description": "", "chapters": [], "offline": True})
 
     def api_tv_related(self, qs, vid):
         app.need_video_id(vid)
@@ -242,6 +294,8 @@ class TVRoutes:
 
     def api_tv_play(self, qs, vid):
         app.need_video_id(vid)
+        if local_file(vid):   # downloaded to the server: plays from disk, no YouTube lookup
+            return self.send_json({"type": "progressive", "url": f"/api/tv/file/{vid}", "audio": None, "heights": [], "local": True})
         s = streams(self.uid, vid)
         if s["details"].get("live") or s["details"].get("upcoming"):
             raise ValueError("Live streams can't be played in Encore TV yet.")
@@ -372,6 +426,56 @@ class TVRoutes:
     def api_tv_feed(self, qs):
         self.send_json({"items": subscription_feed(app.store.subscriptions(self.uid))})
 
+    # -- downloads to the server (the music app's queue, app="tv")
+    def api_tv_downloads(self, qs):
+        self.send_json({"jobs": app.DOWNLOADER.status(self.uid, self.user["is_admin"], app="tv")})
+
+    def api_tv_downloads_add(self, qs):
+        body = self.read_body()
+        q = str(body.get("quality") or "720")
+        if q not in DOWNLOAD_HEIGHTS:
+            raise ValueError("quality must be 360, 480, 720 or 1080")
+        videos = videos_list(body, "videos", most=500)
+        if not videos:
+            raise ValueError("videos must be a non-empty list")
+        self.send_json({"jobs": [app.DOWNLOADER.enqueue(self.uid, v, q, app="tv") for v in videos]})
+
+    def api_tv_downloads_cancel(self, qs, job_id):
+        app.DOWNLOADER.cancel(int(job_id), self.uid, self.user["is_admin"])
+        self.send_json({"ok": True})
+
+    def api_tv_server_library(self, qs):
+        usage = shutil.disk_usage(app.DATA_DIR)
+        self.send_json({"items": app.store.downloads(app="tv"), "size": app.store.library_size(app="tv"),
+                        "disk": {"total": usage.total, "free": usage.free}})
+
+    def api_tv_server_library_ids(self, qs):
+        self.send_json({"ids": app.store.downloaded_ids(app="tv")})
+
+    def api_tv_server_library_delete(self, qs, vid):
+        app.need_video_id(vid)
+        files = app.store.download_files(vid, app="tv")
+        if not files:
+            raise LookupError("not on the server")
+        if not self.user["is_admin"] and any(f["added_by"] != self.uid for f in files):
+            raise PermissionError("only an admin can remove videos other profiles downloaded")
+        app.store.remove_download(vid, app="tv")
+        self.send_json({"ok": True})
+
+    def api_tv_file(self, qs, vid):
+        """A downloaded video: played from the server (ranges), or handed over as a file (?dl=1)."""
+        app.need_video_id(vid)
+        f = local_file(vid)
+        if not f:
+            raise LookupError("not downloaded to the server yet")
+        extra = None
+        if self.q1(qs, "dl") == "1":
+            t = json.loads(f["track"])
+            name = app.safe_part(t.get("title"), 150) + ".mp4"
+            ascii_name = name.encode("ascii", "replace").decode().replace("?", "_").replace('"', "'")
+            extra = {"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{urllib.parse.quote(name)}"}
+        self.serve_file(f["path"], cache="private, max-age=604800", ctype="video/mp4", extra=extra)
+
     # -- the Android app updates itself from here (tools/update.sh puts each build in data/android-tv)
     def api_tv_android_latest(self, qs):
         self.send_json(self.android_build("android-tv", "EncoreTV.apk"))
@@ -421,6 +525,14 @@ ROUTES = [
     ("POST", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscribe, False),
     ("POST", r"^/api/tv/subscriptions/import$", TVRoutes.api_tv_subscriptions_import, False),
     ("GET", r"^/api/tv/feed$", TVRoutes.api_tv_feed, False),
+    ("GET", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads, False),
+    ("POST", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads_add, False),
+    ("DELETE", r"^/api/tv/downloads/(\d{1,9})$", TVRoutes.api_tv_downloads_cancel, False),
+    ("GET", r"^/api/tv/server-library$", TVRoutes.api_tv_server_library, False),
+    ("GET", r"^/api/tv/server-library/ids$", TVRoutes.api_tv_server_library_ids, False),
+    ("DELETE", r"^/api/tv/server-library/([^/]+)$", TVRoutes.api_tv_server_library_delete, False),
+    ("GET", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
+    ("HEAD", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
     ("GET", r"^/api/tv/android/latest$", TVRoutes.api_tv_android_latest, False),
     ("GET", r"^/api/tv/android/apk$", TVRoutes.api_tv_android_apk, False),
 ]

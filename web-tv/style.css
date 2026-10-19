@@ -253,3 +253,6 @@ body.tvmode .bottom-nav { display: none !important; }
 .grid.list.mine .vcard { display: grid; grid-template-columns: 168px minmax(0, 1fr); column-gap: 10px; }
 .sub-btn { margin-left: 4px; }
 .ch-head .sub-btn { margin: 6px 0; }
+.job { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.job .v-title { flex: 1; min-width: 0; }
+.note { background: var(--card); border-left: 3px solid var(--accent2); padding: 8px 12px; border-radius: 8px; margin: 10px 0; }

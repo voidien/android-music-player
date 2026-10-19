@@ -119,5 +119,18 @@ def subscriptions(cookiefile):
     return [CHANNEL, {"type": "channel", "id": OTHER, "title": "Other", "subtitle": "Channel", "thumb": THUMB}]
 
 
+def download(vid, height, out_base, meta=None, progress=None, cookiefile=None, cancelled=None):
+    if vid not in BY_ID or vid == "gggggggggg1":
+        raise ProviderError("This video isn't available.")
+    import urllib.request
+    with urllib.request.urlopen(f"{MEDIA}/videoplayback/{vid}.18.mp4", timeout=10) as r:
+        data = r.read()
+    if progress:
+        progress(len(data), len(data))
+    with open(out_base + ".mp4", "wb") as f:
+        f.write(data)
+    return out_base + ".mp4"
+
+
 def ytdlp_version():
     return "fake"

@@ -106,6 +106,16 @@ CREATE TABLE IF NOT EXISTS tv_history (
   played REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS tv_hist_user ON tv_history(user_id, played);
+CREATE TABLE IF NOT EXISTS tv_downloads (
+  video_id TEXT NOT NULL,
+  fmt TEXT NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  track TEXT NOT NULL,
+  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  added REAL NOT NULL,
+  PRIMARY KEY (video_id, fmt)
+);
 CREATE TABLE IF NOT EXISTS tv_subscriptions (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   channel_id TEXT NOT NULL,
@@ -444,26 +454,26 @@ def top_played(uid, days=30, limit=20, app=""):
 
 
 # --------------------------------------------------------- server library
-def add_download(video_id, fmt, path, size, track, uid):
-    _tx("INSERT OR REPLACE INTO downloads (video_id, fmt, path, size, track, added_by, added) VALUES (?,?,?,?,?,?,?)",
+def add_download(video_id, fmt, path, size, track, uid, app=""):
+    _tx(f"INSERT OR REPLACE INTO {_t('downloads', app)} (video_id, fmt, path, size, track, added_by, added) VALUES (?,?,?,?,?,?,?)",
         (video_id, fmt, path, size, json.dumps(track), uid, time.time()))
 
 
-def downloads():
+def downloads(app=""):
     return [{**json.loads(r["track"]), "fmt": r["fmt"], "size": r["size"], "added": r["added"],
-             "added_by": r["added_by"]} for r in conn().execute("SELECT * FROM downloads ORDER BY added DESC")]
+             "added_by": r["added_by"]} for r in conn().execute(f"SELECT * FROM {_t('downloads', app)} ORDER BY added DESC")]
 
 
-def download_files(video_id):
-    return [dict(r) for r in conn().execute("SELECT * FROM downloads WHERE video_id=?", (video_id,))]
+def download_files(video_id, app=""):
+    return [dict(r) for r in conn().execute(f"SELECT * FROM {_t('downloads', app)} WHERE video_id=?", (video_id,))]
 
 
-def downloaded_ids():
-    return {r[0]: r[1] for r in conn().execute("SELECT video_id, fmt FROM downloads")}
+def downloaded_ids(app=""):
+    return {r[0]: r[1] for r in conn().execute(f"SELECT video_id, fmt FROM {_t('downloads', app)}")}
 
 
-def remove_download(video_id, fmt=None):
-    rows = download_files(video_id)
+def remove_download(video_id, fmt=None, app=""):
+    rows = download_files(video_id, app)
     for r in rows:
         if fmt and r["fmt"] != fmt:
             continue
@@ -471,11 +481,11 @@ def remove_download(video_id, fmt=None):
             os.remove(r["path"])
         except OSError:
             pass
-        _tx("DELETE FROM downloads WHERE video_id=? AND fmt=?", (video_id, r["fmt"]))
+        _tx(f"DELETE FROM {_t('downloads', app)} WHERE video_id=? AND fmt=?", (video_id, r["fmt"]))
 
 
-def library_size():
-    return conn().execute("SELECT COALESCE(SUM(size), 0) FROM downloads").fetchone()[0]
+def library_size(app=""):
+    return conn().execute(f"SELECT COALESCE(SUM(size), 0) FROM {_t('downloads', app)}").fetchone()[0]
 
 
 # ------------------------------------------------- Encore TV subscriptions

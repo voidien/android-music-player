@@ -3,6 +3,7 @@ package app.encore.tv
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.text.InputType
 import android.util.Rational
 import android.util.TypedValue
@@ -22,6 +24,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -32,6 +35,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -331,6 +335,23 @@ class MainActivity : Activity() {
                 if (request.isForMainFrame && view.copyBackForwardList().size <= 1) {
                     showSetup("Couldn't open $server (${error.description}). Is the server running and reachable from here?")
                 }
+            }
+        }
+        // "Save the file to this device": a video downloaded to the server, into Downloads (from the music app)
+        w.setDownloadListener { url, ua, disposition, mime, _ ->
+            try {
+                val name = URLUtil.guessFileName(url, disposition, mime)
+                val req = DownloadManager.Request(Uri.parse(url))
+                    .addRequestHeader("User-Agent", ua)
+                    .setMimeType(mime)
+                    .setTitle(name)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Encore TV/$name")
+                Http.cookie(url)?.let { req.addRequestHeader("Cookie", it) }
+                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                Toast.makeText(this, "Downloading $name to Downloads/Encore TV", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Couldn't download: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
         column.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

@@ -41,6 +41,9 @@ const ICONS = {
   history: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 1 0 2.4-5.7M4 4.5v3.8h3.8M12 8v4.5l3 2"/>',
   trash: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   bell: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>',
+  download: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+  server: '<rect x="4" y="4" width="16" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="7.2" r="1.1"/><circle cx="8" cy="16.7" r="1.1"/>',
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 18.5h3"/>',
   audio: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="1.5"/><rect x="16" y="14" width="5" height="7" rx="1.5"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -98,10 +101,10 @@ function ago(ts) {
 const meta = (v) => [views(v.views), ago(v.published)].filter(Boolean).join(" • ");
 
 // ------------------------------------------------------------------ state
-const state = { me: null, likes: new Set(), subs: new Map(), playlists: [] };
+const state = { me: null, likes: new Set(), subs: new Map(), playlists: [], server: {} };
 async function refreshMine() {
-  const [l, s, p] = await Promise.all([api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists")]);
-  state.likes = new Set(l.ids); state.subs = new Map(s.channels.map((c) => [c.id, c])); state.playlists = p.playlists;
+  const [l, s, p, d] = await Promise.all([api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists"), api("/api/tv/server-library/ids")]);
+  state.likes = new Set(l.ids); state.subs = new Map(s.channels.map((c) => [c.id, c])); state.playlists = p.playlists; state.server = d.ids;
 }
 const savedPositions = () => store.get(ukey("pos"), {});
 
@@ -218,6 +221,28 @@ function pickPlaylist(videos) {
     } })),
   ]);
 }
+// downloads: to your server (any quality), then from there to this device as a file
+function downloadMenu(v) {
+  const on = state.server[v.id];
+  Menu.show(`<div class="menu-title">${esc(v.title)}</div>`, [
+    ...(on ? [
+      { label: "Save the file to this device", icon: "phone", run: () => { location.href = `/api/tv/file/${enc(v.id)}?dl=1`; } },
+      { label: `Remove from the server (${on}p)`, icon: "trash", danger: true, run: async () => {
+        try { await api(`/api/tv/server-library/${enc(v.id)}`, { method: "DELETE" }); delete state.server[v.id]; toast("Removed from the server"); }
+        catch (e) { toast(e.message); }
+      } },
+    ] : []),
+    { title: on ? "Download again, in" : "Download to the server, in" },
+    ...["1080", "720", "480", "360"].map((q) => ({ label: `${q}p`, icon: "server", run: () => downloadToServer([v], q) })),
+  ]);
+}
+async function downloadToServer(videos, quality) {
+  try {
+    const { jobs } = await api("/api/tv/downloads", { method: "POST", body: { videos, quality } });
+    toast(jobs.some(Boolean) ? "Downloading to the server… (Library → Downloads)" : "Already on the server");
+  } catch (e) { toast(e.message); }
+}
+
 async function reloadPlaylists() { state.playlists = (await api("/api/tv/playlists")).playlists; }
 
 // ------------------------------------------------------------- sign in (from web/app.js)
@@ -494,7 +519,10 @@ const Player = (() => {
   }
   // before a page is redrawn: take the video out of it first, in the same step, or the browser
   // sees it leave the page and pauses it
-  function park() { if (stage.parentNode !== dock) dock.prepend(stage); }
+  function park(watching) {
+    if (stage.parentNode !== dock) dock.prepend(stage);
+    if (!watching) E.showVideo?.(false);   // leaving the watch page: the app's video view goes at once
+  }
   function next() {
     savePos();
     if (qi >= 0 && qi < queue.length - 1) return go(queue[qi + 1].id);
@@ -577,8 +605,8 @@ function route() {
   const [path, query] = h.split("?");
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
-  Player.park();
-  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(library|liked|history|subscriptions|mine)/.test(path) ? "library" : "";
+  Player.park(path.startsWith("/watch/"));
+  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(library|liked|history|subscriptions|mine|downloads)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", path.startsWith("/watch/"));
   let r;
@@ -592,6 +620,7 @@ function route() {
   if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
   if (path === "/history") return done(renderSimple(tok, "History", "/api/tv/history", "Videos you watch show here.", true));
   if (path === "/subscriptions") return done(renderSubscriptions(tok));
+  if (path === "/downloads") return done(renderDownloads(tok));
   if ((r = path.match(/^\/mine\/(\d+)$/))) return done(renderMine(tok, +r[1]));
   if (path === "/account") return done(renderAccount(tok));
   view.innerHTML = `<div class="empty">Page not found. <a href="#/">Go home</a></div>`;
@@ -658,6 +687,7 @@ async function renderWatch(tok, id, qs) {
   if (stale(tok)) return;
   const ch = d.channel || {};
   $("#w-info").innerHTML = `
+    ${d.offline ? '<div class="note">YouTube can\'t be reached right now: playing the copy on your server.</div>' : ""}
     <h1 class="w-title">${esc(d.title)}</h1>
     <div class="w-row">
       ${ch.id ? `<a class="w-channel" href="#/channel/${enc(ch.id)}">${esc(ch.name)}</a>` : `<span class="w-channel">${esc(ch.name || "")}</span>`}
@@ -666,6 +696,7 @@ async function renderWatch(tok, id, qs) {
       <span class="w-actions">
         <button class="btn" id="w-like" aria-pressed="${state.likes.has(d.id)}">${svg(state.likes.has(d.id) ? "heartOn" : "heart")} Like</button>
         <button class="btn" id="w-save">${svg("plList")} Save</button>
+        <button class="btn" id="w-dl" aria-label="Download">${svg("download")}${state.server[d.id] ? " On server" : ""}</button>
         <select id="quality" class="field select" aria-label="Quality" hidden></select>
         <label class="toggle small"><input type="checkbox" id="w-autoplay" ${Player.autoplay() ? "checked" : ""}> Autoplay</label>
       </span>
@@ -681,6 +712,7 @@ async function renderWatch(tok, id, qs) {
     b.setAttribute("aria-pressed", state.likes.has(d.id)); b.innerHTML = `${svg(state.likes.has(d.id) ? "heartOn" : "heart")} Like`;
   };
   $("#w-save").onclick = () => pickPlaylist([d]);
+  $("#w-dl").onclick = () => downloadMenu(d);
   $("#w-autoplay").onchange = (e) => store.set(ukey("autoplay"), e.target.checked);
   $("#w-info").addEventListener("click", (e) => {
     const b = e.target.closest("[data-seek]");
@@ -744,6 +776,7 @@ async function renderLibrary(tok) {
       <a class="btn" href="#/subscriptions">${svg("bell")} Subscriptions <span class="muted">${state.subs.size}</span></a>
       <a class="btn" href="#/liked">${svg("heart")} Liked videos</a>
       <a class="btn" href="#/history">${svg("history")} History</a>
+      <a class="btn" href="#/downloads">${svg("download")} Downloads</a>
     </div>
     <div class="shelf-head"><h2>Your playlists</h2><button class="btn small" id="lib-new">New playlist</button></div>
     <div id="lib-pl">${loading()}</div>`;
@@ -794,6 +827,35 @@ async function renderSubscriptions(tok) {
     if (stale(tok)) return;
     $("#s-list").innerHTML = grid([...state.subs.values()], { cls: "channels", empty: "Not following any channels yet. Use Subscribe on a channel or video." });
   } catch (e) { if (!stale(tok)) $("#s-list").innerHTML = failed(e); }
+}
+
+const fmtBytes = (n) => {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${u[i]}`;
+};
+async function renderDownloads(tok) {
+  view.innerHTML = `<h1>Downloads</h1><div id="d-jobs"></div><div id="d-lib">${loading()}</div>`;
+  async function draw() {
+    const [{ jobs }, lib] = await Promise.all([api("/api/tv/downloads"), api("/api/tv/server-library")]);
+    if (stale(tok)) return false;
+    const busy = jobs.filter((j) => j.state === "queued" || j.state === "running" || j.state === "error");
+    $("#d-jobs").innerHTML = busy.length ? `<h2>In progress</h2>${busy.map((j) => `<div class="job"><span class="v-title">${esc(j.track.title)}</span>
+        <span class="muted small">${j.state === "error" ? esc(j.error || "failed") : j.state === "queued" ? "waiting" : `${fmtBytes(j.done_bytes)}${j.total_bytes ? " of " + fmtBytes(j.total_bytes) : ""}`}</span>
+        ${j.state === "error" ? "" : `<button class="btn small" data-cancel="${j.job}">Cancel</button>`}</div>`).join("")}` : "";
+    $("#d-lib").innerHTML = `<h2>On your server</h2><p class="muted small">${lib.items.length} video${lib.items.length === 1 ? "" : "s"}, ${fmtBytes(lib.size)} (${fmtBytes(lib.disk.free)} free). They play from the server, even when YouTube can't be reached.</p>
+      ${grid(lib.items, { cls: "list", empty: "Nothing downloaded yet. Use the download button on a video." })}`;
+    state.server = Object.fromEntries(lib.items.map((v) => [v.id, v.fmt]));
+    return jobs.some((j) => j.state === "queued" || j.state === "running");
+  }
+  view.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-cancel]"); if (!b) return;
+    try { await api(`/api/tv/downloads/${b.dataset.cancel}`, { method: "DELETE" }); draw(); } catch (er) { toast(er.message); }
+  });
+  try {
+    while (await draw()) { await new Promise((r) => setTimeout(r, 2000)); if (stale(tok)) return; }
+  } catch (e) { if (!stale(tok)) $("#d-lib").innerHTML = failed(e); }
 }
 
 async function renderMine(tok, id) {

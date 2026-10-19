@@ -377,6 +377,60 @@ def subscriptions(cookiefile):
     return [c for c in norm_entries(info.get("entries")) if c["type"] == "channel"]
 
 
+DOWNLOAD_HEIGHTS = (360, 480, 720, 1080)
+
+
+def download(vid, height, out_base, meta=None, progress=None, cookiefile=None, cancelled=None):
+    """Download one video as MP4 (H.264 + AAC, plays everywhere) up to `height`, with its title,
+    channel and thumbnail in the file. Adapted from yt.download. Returns the file path."""
+    import yt_dlp
+    from yt_dlp.postprocessor.common import PostProcessor
+    if not VIDEO_ID_RE.match(vid) or height not in DOWNLOAD_HEIGHTS:
+        raise ValueError("bad video or quality")
+
+    class Tags(PostProcessor):  # the title and channel as shown in the app
+        def run(self, info):
+            if meta:
+                info["meta_title"] = meta.get("title") or info.get("title")
+                if (meta.get("channel") or {}).get("name"):
+                    info["meta_artist"] = meta["channel"]["name"]
+            return [], info
+
+    opts = _opts(cookiefile)
+    opts.pop("skip_download", None)
+    opts.update({
+        "format": f"bv*[vcodec^=avc1][height<={height}]+ba[ext=m4a]/b[ext=mp4][height<={height}]/bv*[height<={height}]+ba/b",
+        "merge_output_format": "mp4",
+        "outtmpl": out_base.replace("%", "%%") + ".%(ext)s",  # titles may contain "%(": keep them literal
+        "writethumbnail": True,
+        "postprocessors": [
+            {"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"},
+            {"key": "FFmpegMetadata", "add_metadata": True},
+            {"key": "EmbedThumbnail"},
+        ],
+    })
+
+    def hook(d):
+        if cancelled and cancelled():
+            raise yt_dlp.utils.DownloadCancelled("cancelled")
+        if progress and d.get("status") == "downloading":
+            progress(d.get("downloaded_bytes") or 0, d.get("total_bytes") or d.get("total_bytes_estimate") or 0)
+
+    opts["progress_hooks"] = [hook]
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.add_post_processor(Tags(), when="pre_process")
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+    except yt_dlp.utils.DownloadCancelled:
+        raise
+    except Exception as e:
+        raise _friendly(e) from e
+    path = ((info.get("requested_downloads") or [{}])[0]).get("filepath") or f"{out_base}.mp4"
+    if not os.path.exists(path):
+        raise ProviderError("Download finished but the file is missing.")
+    return path
+
+
 def ytdlp_version():
     try:
         from yt_dlp.version import __version__

@@ -150,6 +150,31 @@ def main():
         check("library needs a session", anon.req("/api/tv/feed")[0] == 401)
         check("CSRF: JSON only", me.req("/api/tv/likes", method="POST", body={"video": v1, "liked": True}, headers={"Content-Type": "text/plain"})[0] == 415)
 
+        # --- downloads to the server: the music app's queue, kept apart
+        jobs = me.j("/api/tv/downloads", method="POST", body={"videos": [v1], "quality": "720"})["jobs"]
+        check("download queued", len(jobs) == 1 and jobs[0])
+        check("same video again: same job", me.j("/api/tv/downloads", method="POST", body={"videos": [v1], "quality": "720"})["jobs"] in (jobs, [None]))
+        st.wait(lambda: me.j("/api/tv/server-library/ids")["ids"].get("vvvvvvvvvv1") == "720")
+        check("downloaded", me.j("/api/tv/downloads")["jobs"][0]["state"] == "done")
+        check("music downloads don't see it", me.j("/api/downloads")["jobs"] == [] and me.j("/api/server-library")["tracks"] == [])
+        lib = me.j("/api/tv/server-library")
+        check("server library lists it", [x["id"] for x in lib["items"]] == ["vvvvvvvvvv1"] and lib["size"] > 100_000)
+        check("already there: nothing queued", me.j("/api/tv/downloads", method="POST", body={"videos": [v1], "quality": "720"})["jobs"] == [None])
+        p = me.j("/api/tv/play/vvvvvvvvvv1")
+        check("downloaded video plays from the server's disk", p == {"type": "progressive", "url": "/api/tv/file/vvvvvvvvvv1", "audio": None, "heights": [], "local": True})
+        s, h, b = me.req("/api/tv/file/vvvvvvvvvv1", headers={"Range": "bytes=0-99"})
+        check("file with byte ranges", s == 206 and len(b) == 100 and h["Content-Type"] == "video/mp4")
+        s, h, b = me.req("/api/tv/file/vvvvvvvvvv1?dl=1", method="HEAD")
+        check("file to keep", s == 200 and 'filename="First Video.mp4"' in h["Content-Disposition"])
+        check("bad quality refused", me.req("/api/tv/downloads", method="POST", body={"videos": [v1], "quality": "4k"})[0] == 400)
+        bad = me.j("/api/tv/downloads", method="POST", body={"videos": [{"id": "gggggggggg1", "title": "Gone"}], "quality": "360"})["jobs"][0]
+        st.wait(lambda: any(j["job"] == bad and j["state"] == "error" for j in me.j("/api/tv/downloads")["jobs"]))
+        check("failed download explained", any(j["job"] == bad and "isn't available" in j["error"] for j in me.j("/api/tv/downloads")["jobs"]))
+        check("kid can't remove the admin's download", other.req("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")[0] == 403)
+        me.j("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")
+        check("removed from the server", me.j("/api/tv/server-library/ids")["ids"] == {} and me.req("/api/tv/file/vvvvvvvvvv1")[0] == 404)
+        check("plays from YouTube again", me.j("/api/tv/play/vvvvvvvvvv1")["type"] == "dash")
+
         # --- Encore TV's Android app updates from the server (none uploaded yet here)
         check("no TV app yet", me.j("/api/tv/android/latest")["versionCode"] == 0 and me.req("/api/tv/android/apk")[0] == 404)
         os.makedirs(os.path.join(data, "android-tv"))

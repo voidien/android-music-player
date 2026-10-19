@@ -428,27 +428,28 @@ class Downloader:
     def __init__(self, workers):
         self.q = queue.Queue()
         self.jobs = {}
-        self.active_keys = {}  # (video id, fmt) -> job id, for jobs still queued or running
+        self.active_keys = {}  # (app, video id, fmt) -> job id, for jobs still queued or running
         self.lock = threading.Lock()
         self.seq = 0
         for _ in range(max(1, workers)):
             threading.Thread(target=self._worker, daemon=True).start()
 
-    def enqueue(self, uid, track, fmt):
+    def enqueue(self, uid, track, fmt, app=""):
+        """app="" is a song for the music app; app="tv" a video for Encore TV (see tv.run_download)."""
         with self.lock:
-            same = self.active_keys.get((track["id"], fmt))
+            same = self.active_keys.get((app, track["id"], fmt))
             if same in self.jobs and self.jobs[same]["state"] in ("queued", "running"):
                 self.jobs[same]["watchers"].add(uid)  # someone else asked first: follow their job
                 return same
             if len(self.active_keys) >= MAX_JOBS:
                 raise ValueError("download queue is full")
-            if any(f["fmt"] == fmt and os.path.exists(f["path"]) for f in store.download_files(track["id"])):
+            if any(f["fmt"] == fmt and os.path.exists(f["path"]) for f in store.download_files(track["id"], app)):
                 return None  # already on the server
             self.seq += 1
-            self.jobs[self.seq] = {"job": self.seq, "id": track["id"], "fmt": fmt, "track": track, "uid": uid,
+            self.jobs[self.seq] = {"job": self.seq, "app": app, "id": track["id"], "fmt": fmt, "track": track, "uid": uid,
                                    "watchers": {uid}, "state": "queued", "done_bytes": 0, "total_bytes": 0,
                                    "error": None, "created": time.time()}
-            self.active_keys[(track["id"], fmt)] = self.seq
+            self.active_keys[(app, track["id"], fmt)] = self.seq
         self.q.put(self.seq)
         return self.seq
 
@@ -458,17 +459,18 @@ class Downloader:
             if j and (is_admin or j["uid"] == uid) and j["state"] in ("queued", "running"):
                 j["state"] = "cancelled"
                 j["finished"] = time.time()
-                self.active_keys.pop((j["id"], j["fmt"]), None)
+                self.active_keys.pop((j["app"], j["id"], j["fmt"]), None)
 
-    def status(self, uid=None, is_admin=False):
-        """A profile sees the songs it asked for (an admin sees everything)."""
+    def status(self, uid=None, is_admin=False, app=""):
+        """A profile sees the songs (or, for app="tv", videos) it asked for (an admin sees everything)."""
         with self.lock:
             now = time.time()
             for k in [k for k, j in self.jobs.items()
                       if j["state"] in ("done", "error", "cancelled") and now - j.get("finished", now) > 3600]:
                 del self.jobs[k]
             return sorted(({k: v for k, v in j.items() if k not in ("uid", "watchers")} | {"mine": j["uid"] == uid}
-                           for j in self.jobs.values() if is_admin or uid in j["watchers"]), key=lambda j: j["job"])
+                           for j in self.jobs.values() if j["app"] == app and (is_admin or uid in j["watchers"])),
+                          key=lambda j: j["job"])
 
     def active(self):
         with self.lock:
@@ -483,8 +485,9 @@ class Downloader:
                 j["error"] = error
             if state not in ("queued", "running"):
                 j["finished"] = time.time()
-                if self.active_keys.get((j["id"], j["fmt"])) == j["job"]:
-                    del self.active_keys[(j["id"], j["fmt"])]
+                key = (j["app"], j["id"], j["fmt"])
+                if self.active_keys.get(key) == j["job"]:
+                    del self.active_keys[key]
 
     def _worker(self):
         while True:
@@ -499,12 +502,15 @@ class Downloader:
                 self._set(j, "done")
             except Exception as e:
                 if j["state"] != "cancelled":
-                    self._set(j, "error", str(e)[:300] if isinstance(e, (yt.ProviderError, RuntimeError)) else "download failed")
+                    known = (yt.ProviderError, tv.tvp.ProviderError, RuntimeError)
+                    self._set(j, "error", str(e)[:300] if isinstance(e, known) else "download failed")
                     log("download failed", j["id"], repr(e)[:300])
 
     def _run(self, j):
         if shutil.disk_usage(LIB_DIR).free < MIN_FREE_GB * 1024 ** 3:
             raise RuntimeError(f"stopped: less than {MIN_FREE_GB:g} GB free on the server")
+        if j["app"] == "tv":
+            return tv.run_download(j)
         t = j["track"]
         artist = ", ".join(a["name"] for a in t["artists"][:2])
         folder = os.path.join(LIB_DIR, safe_part(artist or "Unknown artist", 60))
@@ -831,7 +837,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             if "\x00" in path:
                 raise ValueError("bad path")
             qs = urllib.parse.parse_qs(url.query)
-            cost = 0.1 if path.startswith(("/api/img", "/api/stream/", "/api/tv/media/")) else 1.0
+            cost = 0.1 if path.startswith(("/api/img", "/api/stream/", "/api/tv/media/", "/api/tv/file/")) else 1.0
             if path.startswith("/api/") and not RATE.allow(ip, cost):
                 raise HTTPError(429, "slow down")
             self.check_same_origin(method)
