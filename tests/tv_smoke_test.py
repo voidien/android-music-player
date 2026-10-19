@@ -28,7 +28,9 @@ def main():
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com,127.0.0.1", "STREAM_CHUNK_KB": "64",
-           "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0"}
+           "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0",
+           # it asks quickly and often; the rate limit itself is covered by security_test.py
+           "RATE_PER_SEC": "1000", "RATE_BURST": "100000"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
     try:

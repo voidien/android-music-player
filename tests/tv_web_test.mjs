@@ -34,7 +34,8 @@ ff(["-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:a", "libopus", "-b
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, STREAM_HOSTS: "127.0.0.1",
-  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0" };
+  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0",
+  RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit has its own test
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
   spawn("python3", [path.join(ROOT, "server/app.py")], { env, stdio: "inherit" })];
