@@ -205,3 +205,20 @@ if __name__ == "__main__":
             fn()
             print("✓", name)
     print("\nALL NORMALIZER TESTS PASSED")
+
+
+def test_song_takes_album_from_audio_counterpart():
+    """A music video has no album; its linked audio version does (Go to album)."""
+    video = {"videoId": "VVVVVVVVVVV", "title": "Kill For The Steel", "videoType": "MUSIC_VIDEO_TYPE_OMV",
+             "artists": [{"name": "KGLW", "id": "UCkglw"}], "length": "3:52",
+             "counterpart": {"videoId": "AAAAAAAAAAA", "title": "Kill For The Steel", "videoType": "MUSIC_VIDEO_TYPE_ATV",
+                             "artists": [{"name": "KGLW", "id": "UCkglw"}], "length": "3:52",
+                             "album": {"name": "The Album", "id": "MPREb_album1"}}}
+    orig = yt._call
+    yt._call = lambda auth, name, *x, **k: {"tracks": [video]}
+    try:
+        t = yt.song("VVVVVVVVVVV")
+    finally:
+        yt._call = orig
+    assert t["id"] == "VVVVVVVVVVV" and t["kind"] == "video"
+    assert t["album"] == {"name": "The Album", "id": "MPREb_album1"}

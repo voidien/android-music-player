@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.1.11";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.1.12";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -478,7 +478,10 @@ async function goAlbum(t) {
     try {
       const norm = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
       const { results } = await api(`/api/search?q=${enc(`${info.album.name} ${artistNames(info)}`)}&f=albums`);
-      const hit = results.find((r) => r.type === "album" && norm(r.title) === norm(info.album.name));
+      const want = norm(info.album.name), albums = results.filter((r) => r.type === "album");
+      // exact name first; else a close one ("Name (Deluxe)", or a name cut short when saved)
+      const hit = albums.find((r) => norm(r.title) === want)
+        || albums.find((r) => { const n = norm(r.title); return n && want && (n.startsWith(want) || want.startsWith(n)); });
       if (hit) { t.album = { name: info.album.name, id: hit.id }; goTo(`#/album/${enc(hit.id)}`); return; }
     } catch { /* fall through */ }
   }

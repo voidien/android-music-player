@@ -509,6 +509,10 @@ def song(video_id, auth=None):
         if x.get("videoId") == video_id:
             t = norm_track(x)
             if t:
+                # a music video has no album, but YouTube links it to the album version of the song
+                cp = norm_track(x.get("counterpart"))
+                if cp and (cp["album"] or {}).get("id") and not (t["album"] or {}).get("id"):
+                    t["album"] = cp["album"]
                 return t
     raise LookupError("song not found")
 
