@@ -252,6 +252,10 @@ def session_user(token):
     return row
 
 
+def prune_sessions():
+    _tx("DELETE FROM sessions WHERE last_seen < ?", (time.time() - SESSION_DAYS * 86400,))
+
+
 def end_session(token):
     _tx("DELETE FROM sessions WHERE token_hash=?", (_th(token),))
 
@@ -329,11 +333,12 @@ def delete_playlist(uid, pid):
 def add_to_playlist(uid, pid, tracks):
     _own_playlist(uid, pid)
     c = conn()
-    n = c.execute("SELECT COUNT(*) FROM playlist_items WHERE playlist_id=?", (pid,)).fetchone()[0]
-    if n + len(tracks) > 5000:
-        raise ValueError("playlists can hold up to 5000 songs")
-    top = c.execute("SELECT COALESCE(MAX(pos), 0) FROM playlist_items WHERE playlist_id=?", (pid,)).fetchone()[0]
     with c:
+        c.execute("BEGIN IMMEDIATE")  # count and add as one step, so parallel adds can't pass the cap
+        n = c.execute("SELECT COUNT(*) FROM playlist_items WHERE playlist_id=?", (pid,)).fetchone()[0]
+        if n + len(tracks) > 5000:
+            raise ValueError("playlists can hold up to 5000 songs")
+        top = c.execute("SELECT COALESCE(MAX(pos), 0) FROM playlist_items WHERE playlist_id=?", (pid,)).fetchone()[0]
         for i, t in enumerate(tracks, 1):
             c.execute("INSERT INTO playlist_items (playlist_id, pos, video_id, track) VALUES (?,?,?,?)",
                       (pid, top + i, t["id"], json.dumps(t)))
@@ -364,6 +369,7 @@ def move_in_playlist(uid, pid, item_id, before_item):
 def add_history(uid, track):
     c = conn()
     with c:
+        c.execute("BEGIN IMMEDIATE")  # check and add as one step, so a double submit adds once
         last = c.execute("SELECT video_id, played FROM history WHERE user_id=? ORDER BY played DESC LIMIT 1", (uid,)).fetchone()
         if last and last["video_id"] == track["id"] and time.time() - last["played"] < 60:
             return  # same song reported twice (reload, retry)

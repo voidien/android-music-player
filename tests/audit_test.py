@@ -94,21 +94,28 @@ def main():
         wait(lambda: "aaaaaaaaaaa" in kid.j("/api/server-library/ids")["ids"])
         jobs = mum.j("/api/downloads")["jobs"]
         check(not any(j["track"]["id"] == "aaaaaaaaaaa" for j in jobs),
-              "download queue doesn't show other profiles' songs", known=True)
+              "download queue doesn't show other profiles' songs")
         check(mum.req("/api/server-library/aaaaaaaaaaa", "DELETE")[0] == 403, "can't delete a song another profile downloaded")
+        j1 = kid.j("/api/downloads", method="POST", body={"tracks": [T("eeeeeeeeeee"), T("bbbbbbbbbbb")], "fmt": "opus"})["jobs"]
+        j2 = mum.j("/api/downloads", method="POST", body={"tracks": [T("bbbbbbbbbbb")], "fmt": "opus"})["jobs"]
+        seen = {j["job"] for j in mum.j("/api/downloads")["jobs"]}
+        check(j2[0] is None or (j2[0] == j1[1] and j2[0] in seen),
+              "asking for a song another profile is downloading follows that job (and can see it)")
+        check(not any(j["job"] == j1[0] for j in mum.j("/api/downloads")["jobs"]), "but not the other profile's other songs")
+        check(len(admin.j("/api/downloads")["jobs"]) >= 2, "admin sees every job")
         admin.j("/api/admin/users/2", method="DELETE")  # Kid deleted -> added_by becomes NULL
         check(mum.req("/api/server-library/aaaaaaaaaaa", "DELETE")[0] == 403,
-              "songs of a deleted profile stay admin-only to delete", known=True)
+              "songs of a deleted profile stay admin-only to delete")
 
         # ---------------------------------------------------------------- input validation
         check(mum.req("/api/playlists", "POST", {"name": "x" * 101})[0] == 400, "playlist name > 100 chars: 400")
         check(mum.req("/api/playlists", "POST", {"name": "   "})[0] == 400, "blank playlist name: 400")
         st = mum.req("/api/playlists/99999999999999999999999")[0]
-        check(st in (400, 404), f"huge playlist id: 4xx, not 500 (got {st})", known=True)
+        check(st in (400, 404), f"huge playlist id: 4xx, not 500 (got {st})")
         st = admin.req("/api/admin/users/99999999999999999999999", "DELETE")[0]
-        check(st in (400, 404), f"huge user id: 4xx, not 500 (got {st})", known=True)
+        check(st in (400, 404, 405), f"huge user id: 4xx, not 500 (got {st})")
         st = mum.req(f"/api/playlists/{mpid}", "POST", {"add": "notalist"})[0]
-        check(st == 400, f"playlist 'add' not a list: 400 (got {st})", known=True)
+        check(st == 400, f"playlist 'add' not a list: 400 (got {st})")
         st = mum.req(f"/api/playlists/{mpid}", "POST", {"move": 2 ** 70})[0]
         check(st in (400, 404), f"huge 'move' item id: 4xx (got {st})")
         check(mum.req("/api/likes", "POST", {"track": {"id": "../../etc/pas", "title": "x"}, "liked": True})[0] == 400,
@@ -127,7 +134,7 @@ def main():
         st = mum.req("/api/playlists", "POST", {"name": "big", "tracks": big})[0]
         check(st == 200, f"5000-song playlist accepted in {time.time() - t0:.1f}s")
         st = mum.req("/api/playlists", "POST", {"name": "big", "tracks": big + [T("aaaaaaaaaaa")]})[0]
-        check(st == 400, f"5001 songs refused, not silently cut to 5000 (got {st})", known=st != 400)
+        check(st == 400, f"5001 songs refused, not silently cut to 5000 (got {st})")
         st = mum.req("/api/downloads", "POST", {"tracks": [], "fmt": "m4a"})[0]
         check(st == 400, "empty download list: 400")
         st = mum.req("/api/downloads", "POST", {"tracks": [T("ccccccccccc")], "fmt": "flac"})[0]
@@ -163,7 +170,7 @@ def main():
         c = Client()
         wait(lambda: c.j("/api/auth/state"))
         codes = [c.req("/api/auth/setup", "POST", {"code": f"x{i}", "username": "E", "password": "12345678"})[0] for i in range(20)]
-        check(429 in codes, f"setup-code guessing is locked out like logins (got {sorted(set(codes))})", known=True)
+        check(429 in codes, f"setup-code guessing is locked out like logins (got {sorted(set(codes))})")
         smoke_test.BASE = f"http://127.0.0.1:{APP}"
 
         # rate limit (default settings server)
@@ -179,11 +186,11 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(8) as ex:
             list(ex.map(lambda _: mum.req(f"/api/playlists/{pl}", "POST", {"add": [T("bbbbbbbbbbb")] * 5}), range(8)))
         n = len(mum.j(f"/api/playlists/{pl}")["tracks"])
-        check(n <= 5000, f"concurrent adds respect the 5000-song cap (got {n})", known=n > 5000)
+        check(n <= 5000, f"concurrent adds respect the 5000-song cap (got {n})")
         with concurrent.futures.ThreadPoolExecutor(8) as ex:
             list(ex.map(lambda _: mum.req("/api/history", "POST", {"track": T("ccccccccccc")}), range(8)))
         h = [x for x in mum.j("/api/history")["tracks"] if x["id"] == "ccccccccccc"]
-        check(len(h) == 1, f"duplicate history submits collapse to one (got {len(h)})", known=len(h) > 1)
+        check(len(h) == 1, f"duplicate history submits collapse to one (got {len(h)})")
         with concurrent.futures.ThreadPoolExecutor(8) as ex:
             ids = list(ex.map(lambda _: mum.j("/api/downloads", method="POST",
                                                 body={"tracks": [T("ddddddddddd")], "fmt": "mp3"})["jobs"][0], range(8)))

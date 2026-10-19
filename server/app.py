@@ -395,7 +395,7 @@ def stream_size(info):
     try:
         with upstream(info["url"], info["headers"], "bytes=0-0") as r:
             cr = r.headers.get("Content-Range", "")
-            m = re.search(r"/(\d+)$", cr)
+            m = re.search(r"/(\d{1,9})$", cr)
             if m:
                 info["size"] = int(m.group(1))
                 return info["size"]
@@ -418,6 +418,7 @@ class Downloader:
     def __init__(self, workers):
         self.q = queue.Queue()
         self.jobs = {}
+        self.active_keys = {}  # (video id, fmt) -> job id, for jobs still queued or running
         self.lock = threading.Lock()
         self.seq = 0
         for _ in range(max(1, workers)):
@@ -425,17 +426,19 @@ class Downloader:
 
     def enqueue(self, uid, track, fmt):
         with self.lock:
-            if sum(j["state"] in ("queued", "running") for j in self.jobs.values()) >= MAX_JOBS:
+            same = self.active_keys.get((track["id"], fmt))
+            if same in self.jobs and self.jobs[same]["state"] in ("queued", "running"):
+                self.jobs[same]["watchers"].add(uid)  # someone else asked first: follow their job
+                return same
+            if len(self.active_keys) >= MAX_JOBS:
                 raise ValueError("download queue is full")
-            for j in self.jobs.values():
-                if j["id"] == track["id"] and j["fmt"] == fmt and j["state"] in ("queued", "running"):
-                    return j["job"]
             if any(f["fmt"] == fmt and os.path.exists(f["path"]) for f in store.download_files(track["id"])):
                 return None  # already on the server
             self.seq += 1
             self.jobs[self.seq] = {"job": self.seq, "id": track["id"], "fmt": fmt, "track": track, "uid": uid,
-                                   "state": "queued", "done_bytes": 0, "total_bytes": 0, "error": None,
-                                   "created": time.time()}
+                                   "watchers": {uid}, "state": "queued", "done_bytes": 0, "total_bytes": 0,
+                                   "error": None, "created": time.time()}
+            self.active_keys[(track["id"], fmt)] = self.seq
         self.q.put(self.seq)
         return self.seq
 
@@ -444,37 +447,50 @@ class Downloader:
             j = self.jobs.get(job_id)
             if j and (is_admin or j["uid"] == uid) and j["state"] in ("queued", "running"):
                 j["state"] = "cancelled"
+                j["finished"] = time.time()
+                self.active_keys.pop((j["id"], j["fmt"]), None)
 
-    def status(self, uid=None):
+    def status(self, uid=None, is_admin=False):
+        """A profile sees the songs it asked for (an admin sees everything)."""
         with self.lock:
             now = time.time()
             for k in [k for k, j in self.jobs.items()
                       if j["state"] in ("done", "error", "cancelled") and now - j.get("finished", now) > 3600]:
                 del self.jobs[k]
-            return sorted(({k: v for k, v in j.items() if k != "uid"} | {"mine": j["uid"] == uid}
-                           for j in self.jobs.values()), key=lambda j: j["job"])
+            return sorted(({k: v for k, v in j.items() if k not in ("uid", "watchers")} | {"mine": j["uid"] == uid}
+                           for j in self.jobs.values() if is_admin or uid in j["watchers"]), key=lambda j: j["job"])
 
     def active(self):
         with self.lock:
-            return sum(j["state"] in ("queued", "running") for j in self.jobs.values())
+            return len(self.active_keys)
+
+    def _set(self, j, state, error=None):
+        with self.lock:
+            if j["state"] == "cancelled" and state != "cancelled":
+                return
+            j["state"] = state
+            if error:
+                j["error"] = error
+            if state not in ("queued", "running"):
+                j["finished"] = time.time()
+                if self.active_keys.get((j["id"], j["fmt"])) == j["job"]:
+                    del self.active_keys[(j["id"], j["fmt"])]
 
     def _worker(self):
         while True:
             job_id = self.q.get()
-            j = self.jobs.get(job_id)
+            with self.lock:
+                j = self.jobs.get(job_id)
             if not j or j["state"] == "cancelled":
                 continue
-            j["state"] = "running"
+            self._set(j, "running")
             try:
                 self._run(j)
-                if j["state"] == "running":
-                    j["state"] = "done"
+                self._set(j, "done")
             except Exception as e:
                 if j["state"] != "cancelled":
-                    j["state"] = "error"
-                    j["error"] = str(e)[:300] if isinstance(e, (yt.ProviderError, RuntimeError)) else "download failed"
+                    self._set(j, "error", str(e)[:300] if isinstance(e, (yt.ProviderError, RuntimeError)) else "download failed")
                     log("download failed", j["id"], repr(e)[:300])
-            j["finished"] = time.time()
 
     def _run(self, j):
         if shutil.disk_usage(LIB_DIR).free < MIN_FREE_GB * 1024 ** 3:
@@ -572,6 +588,7 @@ def update_ytdlp():
 
 
 ACTIVE_STREAMS = [0]
+STREAMS_LOCK = threading.Lock()
 LAST_STREAM = [0.0]   # when a song was last sent to someone (the Android app buffers far ahead)
 
 
@@ -604,6 +621,10 @@ def maintenance():
             prune_images()
         except Exception as e:
             log("image prune failed:", e)
+        try:
+            store.prune_sessions()
+        except Exception as e:
+            log("session prune failed:", e)
         if YTDLP_AUTO_UPDATE and time.time() - last_update > 24 * 3600:
             last_update = time.time()
             update_ytdlp()
@@ -938,6 +959,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(status_obj, extra={"Set-Cookie": self.session_cookie(token, store.SESSION_DAYS * 86400)})
 
     def api_auth_setup(self, qs):
+        if LOGINS.is_locked(self.client_ip()):
+            raise HTTPError(429, "too many failed attempts, try again later")
         body = self.read_body()
         if store.user_count():
             raise PermissionError("setup is already done")
@@ -1139,15 +1162,20 @@ class Handler(BaseHTTPRequestHandler):
         rng = self.headers.get("Range") or ""
         prefetch = self.headers.get("X-Prefetch") == "1"  # the app pre-loading the next song isn't "playing" it
         if settings["cache_on_play"] and self.command == "GET" and rng in ("", "bytes=0-") and not prefetch:
-            try:
-                track = CACHE.get(("song", vid)) or call_yt(yt.song, vid, auth=self.auth())
-                DOWNLOADER.enqueue(self.uid, clean_track(track), settings["download_fmt"])
-            except Exception as e:
-                log("save-as-I-play skipped:", repr(e)[:200])
+            uid, auth, fmt = self.uid, self.auth(), settings["download_fmt"]
+
+            def save():  # looked up in the background, so the song starts without waiting for it
+                try:
+                    track = CACHE.get(("song", vid)) or call_yt(yt.song, vid, auth=auth)
+                    DOWNLOADER.enqueue(uid, clean_track(track), fmt)
+                except Exception as e:
+                    log("save-as-I-play skipped:", repr(e)[:200])
+            threading.Thread(target=save, daemon=True).start()
         if not PROXY_SLOTS.acquire(blocking=False):
             raise HTTPError(503, "too many streams at once")
-        ACTIVE_STREAMS[0] += 1
-        LAST_STREAM[0] = time.time()
+        with STREAMS_LOCK:
+            ACTIVE_STREAMS[0] += 1
+            LAST_STREAM[0] = time.time()
         try:
             info = resolve_stream(vid, kind, self.uid)
             refresh = lambda: resolve_stream(vid, kind, self.uid, fresh=True)  # noqa: E731
@@ -1159,8 +1187,9 @@ class Handler(BaseHTTPRequestHandler):
                 # stream URL expired or was revoked: resolve again once
                 self.relay(refresh(), refresh)
         finally:
-            ACTIVE_STREAMS[0] -= 1
-            LAST_STREAM[0] = time.time()
+            with STREAMS_LOCK:
+                ACTIVE_STREAMS[0] -= 1
+                LAST_STREAM[0] = time.time()
             PROXY_SLOTS.release()
 
     def relay(self, info, refresh=None):
@@ -1305,8 +1334,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_playlist_create(self, qs):
         body = self.read_body()
-        pid = store.create_playlist(self.uid, clean_name(body.get("name")))
-        tracks = [clean_track(t) for t in (body.get("tracks") or [])[:5000]]
+        name = clean_name(body.get("name"))
+        tracks = body.get("tracks") or []
+        if not isinstance(tracks, list) or len(tracks) > 5000:
+            raise ValueError("playlists can hold up to 5000 songs")
+        tracks = [clean_track(t) for t in tracks]
+        pid = store.create_playlist(self.uid, name)
         if tracks:
             store.add_to_playlist(self.uid, pid, tracks)
         self.send_json({"id": pid})
@@ -1320,7 +1353,9 @@ class Handler(BaseHTTPRequestHandler):
         if "name" in body:
             store.rename_playlist(self.uid, pid, clean_name(body.get("name")))
         if body.get("add"):
-            store.add_to_playlist(self.uid, pid, [clean_track(t) for t in body["add"][:5000]])
+            if not isinstance(body["add"], list) or len(body["add"]) > 5000:
+                raise ValueError("playlists can hold up to 5000 songs")
+            store.add_to_playlist(self.uid, pid, [clean_track(t) for t in body["add"]])
         if isinstance(body.get("remove"), int):
             store.remove_from_playlist(self.uid, pid, body["remove"])
         if isinstance(body.get("move"), int):
@@ -1341,7 +1376,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # -------------------------------------------------------- downloads
     def api_downloads(self, qs):
-        self.send_json({"jobs": DOWNLOADER.status(self.uid)})
+        self.send_json({"jobs": DOWNLOADER.status(self.uid, self.user["is_admin"])})
 
     def api_downloads_add(self, qs):
         body = self.read_body()
@@ -1372,7 +1407,7 @@ class Handler(BaseHTTPRequestHandler):
         files = store.download_files(vid)
         if not files:
             raise LookupError("not on the server")
-        if not self.user["is_admin"] and any(f["added_by"] not in (None, self.uid) for f in files):
+        if not self.user["is_admin"] and any(f["added_by"] != self.uid for f in files):
             raise PermissionError("only an admin can remove songs other profiles downloaded")
         store.remove_download(vid)
         self.send_json({"ok": True})
@@ -1510,13 +1545,13 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("DELETE", r"^/api/history$", Handler.api_history_clear, False),
     ("GET", r"^/api/playlists$", Handler.api_playlists, False),
     ("POST", r"^/api/playlists$", Handler.api_playlist_create, False),
-    ("GET", r"^/api/playlists/(\d+)$", Handler.api_local_playlist, False),
-    ("POST", r"^/api/playlists/(\d+)$", Handler.api_local_playlist_update, False),
-    ("DELETE", r"^/api/playlists/(\d+)$", Handler.api_local_playlist_delete, False),
+    ("GET", r"^/api/playlists/(\d{1,9})$", Handler.api_local_playlist, False),
+    ("POST", r"^/api/playlists/(\d{1,9})$", Handler.api_local_playlist_update, False),
+    ("DELETE", r"^/api/playlists/(\d{1,9})$", Handler.api_local_playlist_delete, False),
     ("GET", r"^/api/youtube/library$", Handler.api_youtube_library, False),
     ("GET", r"^/api/downloads$", Handler.api_downloads, False),
     ("POST", r"^/api/downloads$", Handler.api_downloads_add, False),
-    ("DELETE", r"^/api/downloads/(\d+)$", Handler.api_downloads_cancel, False),
+    ("DELETE", r"^/api/downloads/(\d{1,9})$", Handler.api_downloads_cancel, False),
     ("GET", r"^/api/server-library$", Handler.api_server_library, False),
     ("GET", r"^/api/server-library/ids$", Handler.api_server_library_ids, False),
     ("DELETE", r"^/api/server-library/([^/]+)$", Handler.api_server_library_delete, False),
@@ -1526,8 +1561,8 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("HEAD", r"^/api/file/([^/]+)$", Handler.api_file, False),
     ("GET", r"^/api/admin/users$", Handler.api_admin_users, A),
     ("POST", r"^/api/admin/users$", Handler.api_admin_user_create, A),
-    ("POST", r"^/api/admin/users/(\d+)$", Handler.api_admin_user_update, A),
-    ("DELETE", r"^/api/admin/users/(\d+)$", Handler.api_admin_user_delete, A),
+    ("POST", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_update, A),
+    ("DELETE", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_delete, A),
     ("GET", r"^/api/admin/status$", Handler.api_admin_status, A),
     ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
     ("POST", r"^/api/admin/update-encore$", Handler.api_admin_update_encore, A),
