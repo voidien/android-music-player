@@ -235,7 +235,9 @@ try {
   ok(await a.isVisible("#dock .dock-bar") && await a.isHidden("#dock #stage"), "app: corner bar without a web video");
   await a.click("#dock-play");
   ok(await a.evaluate(() => window.__fake.log.at(-1)[0] === "pause"), "pause from the corner bar");
+  await a.waitForFunction(() => document.querySelector("#dock-play").dataset.cur === "play");   // the app said it's paused
   await a.click("#dock-play");
+  await a.waitForFunction(() => window.__fake.log.at(-1)[0] === "resume");
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv2"), null, { timeout: 15000 });
   ok(true, "app: autoplay plays the next video when one ends");
   await a.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
