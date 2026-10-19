@@ -28,7 +28,7 @@ jobs:
       - name: Install
         run: |
           pip install "ytmusicapi==1.12.3" "yt-dlp==2026.8.19" pytest pyflakes
-          mkdir -p "$RUNNER_TEMP/node" && cd "$RUNNER_TEMP/node" && npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null
+          mkdir -p "$RUNNER_TEMP/node" && cd "$RUNNER_TEMP/node" && npm init -y >/dev/null && npm i playwright@1.56.1 >/dev/null
           npx playwright install --with-deps chromium
       - name: Lint (pyflakes)
         run: python -m pyflakes server/ tests/
