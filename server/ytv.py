@@ -249,18 +249,20 @@ def parse_related(ie, resp):
 
 
 # ------------------------------------------------------------- yt-dlp side
-def _opts(cookiefile=None, flat=False, end=None):
+def _opts(cookiefile=None, flat=False, end=None, start=1):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _QuietLogger(),
             "socket_timeout": 30, "retries": 3, "skip_download": True,
-            "cachedir": os.environ.get("YTDLP_CACHE", False) or False}
+            "cachedir": os.environ.get("YTDLP_CACHE", False) or False,
+            # lists only say "3 days ago": keep that as an (approximate) upload date
+            "extractor_args": {"youtubetab": {"approximate_date": [""]}}}
     if flat:
-        opts.update({"extract_flat": "in_playlist", "playlistend": end or PAGE})
+        opts.update({"extract_flat": "in_playlist", "playliststart": start, "playlistend": end or PAGE})
     else:
         opts.update({"noplaylist": True, "ignore_no_formats_error": True})
     if cookiefile:
         opts["cookiefile"] = cookiefile
     if PLAYER_CLIENT:
-        opts["extractor_args"] = {"youtube": {"player_client": PLAYER_CLIENT.split(",")}}
+        opts["extractor_args"]["youtube"] = {"player_client": PLAYER_CLIENT.split(",")}
     return opts
 
 
@@ -306,12 +308,67 @@ def suggestions(q):
         return parse_suggestions(r.read(200_000).decode("utf-8", "replace"))
 
 
-def channel(cid, tab="videos", cookiefile=None):
+CHANNEL_SORTS = ("newest", "popular")   # "oldest" is uploads() reversed (tv.py keeps the whole list)
+MAX_UPLOADS = 5000
+
+
+def newest_first(items):
+    """Newest first by upload date; items without one keep their place (sorted() is stable)."""
+    if not any(v.get("published") for v in items):
+        return items
+    last = [0]
+
+    def key(v):  # undated items sort with the item before them
+        last[0] = v.get("published") or last[0]
+        return -last[0]
+    return sorted(items, key=key)
+
+
+def _page(page):
+    page = max(1, min(int(page or 1), 50))
+    return (page - 1) * PAGE + 1, page * PAGE
+
+
+def _channel_base(cid):
     if not (CHANNEL_ID_RE.match(cid) or HANDLE_RE.match(cid)):
         raise ValueError("bad channel id")
+    return "https://www.youtube.com/" + (f"channel/{cid}" if cid.startswith("UC") else cid)
+
+
+def channel(cid, tab="videos", cookiefile=None, sort="newest", query="", page=1):
+    """A channel's header and one page (60) of a tab: videos (newest or most popular first),
+    shorts, live, playlists, or videos matching `query`."""
+    base = _channel_base(cid)
     tab = tab if tab in CHANNEL_TABS else "videos"
-    path = f"channel/{cid}" if cid.startswith("UC") else cid
-    info = _extract(f"https://www.youtube.com/{path}/{tab}", _opts(cookiefile, flat=True))
+    sort = sort if sort in CHANNEL_SORTS else "newest"
+    query = (query or "").strip()[:100]
+    start, end = _page(page)
+    if query:
+        info = _extract(f"{base}/search?" + urllib.parse.urlencode({"query": query}), _opts(cookiefile, flat=True, end=end, start=start))
+    else:
+        info = _extract(f"{base}/{tab}", _opts(cookiefile, flat=True, end=end if sort == "newest" or tab != "videos" else 1,
+                                               start=start if sort == "newest" or tab != "videos" else 1))
+    items = norm_entries(info.get("entries"))
+    partial = False
+    real_id = _channel_id(info.get("channel_id")) or (cid if cid.startswith("UC") else None)
+    if not query and tab == "videos" and sort == "popular":
+        # YouTube's own "popular uploads" list for the channel (UULP + the id without "UC")
+        try:
+            if not real_id:
+                raise LookupError("no channel id")
+            pl = _extract(f"https://www.youtube.com/playlist?list=UULP{real_id[2:]}", _opts(cookiefile, flat=True, end=end, start=start))
+            items = [c for c in norm_entries(pl.get("entries")) if c["type"] == "video"]
+        except (ProviderError, LookupError):
+            more = _extract(f"{base}/videos", _opts(cookiefile, flat=True, end=end, start=start))
+            items = sorted(norm_entries(more.get("entries")), key=lambda v: -(v.get("views") or 0))
+            partial = True   # sorted by views within this page only
+    elif not query and tab in ("videos", "streams"):
+        items = newest_first(items)
+    return {**channel_header(info, cid), "tab": tab, "sort": sort, "query": query, "items": items,
+            "page": int(page or 1), "more": len(items) >= PAGE, "partial": partial}
+
+
+def channel_header(info, cid):
     thumbs = info.get("thumbnails") or []
     avatar = [t for t in thumbs if "avatar" in str(t.get("id") or "")]
     banner = [t for t in thumbs if "banner" in str(t.get("id") or "")]
@@ -320,9 +377,18 @@ def channel(cid, tab="videos", cookiefile=None):
         "handle": info.get("uploader_id") if isinstance(info.get("uploader_id"), str) else None,
         "subscribers": _int(info.get("channel_follower_count")),
         "description": (info.get("description") or "")[:3000],
-        "thumb": best_thumb(avatar), "banner": best_thumb(banner), "tab": tab,
-        "items": norm_entries(info.get("entries")),
+        "thumb": best_thumb(avatar), "banner": best_thumb(banner),
     }
+
+
+def uploads(cid, cookiefile=None):
+    """Every upload of a channel, newest first (up to MAX_UPLOADS), for "oldest first"."""
+    base = _channel_base(cid)
+    real = cid if cid.startswith("UC") else _channel_id(_extract(f"{base}/videos", _opts(cookiefile, flat=True, end=1)).get("channel_id"))
+    if not real:
+        raise LookupError("channel not found")
+    info = _extract(f"https://www.youtube.com/playlist?list=UU{real[2:]}", _opts(cookiefile, flat=True, end=MAX_UPLOADS))
+    return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
 
 
 def playlist(pid, cookiefile=None):
@@ -370,11 +436,19 @@ def channel_feed(cid):
 
 
 def subscriptions(cookiefile):
-    """The channels a signed-in YouTube account follows (to copy into Encore TV)."""
+    """The channels a signed-in YouTube account follows."""
     if not cookiefile:
         raise ProviderError("Sign in to YouTube first (Account page in the music app).")
     info = _extract("https://www.youtube.com/feed/channels", _opts(cookiefile, flat=True, end=2000))
     return [c for c in norm_entries(info.get("entries")) if c["type"] == "channel"]
+
+
+def subscription_feed(cookiefile):
+    """A signed-in YouTube account's subscriptions feed: the newest videos from every channel it follows."""
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    info = _extract("https://www.youtube.com/feed/subscriptions", _opts(cookiefile, flat=True, end=120))
+    return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
 
 
 DOWNLOAD_HEIGHTS = (360, 480, 720, 1080)

@@ -256,3 +256,9 @@ body.tvmode .bottom-nav { display: none !important; }
 .job { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .job .v-title { flex: 1; min-width: 0; }
 .note { background: var(--card); border-left: 3px solid var(--accent2); padding: 8px 12px; border-radius: 8px; margin: 10px 0; }
+
+/* channel tools: sort chips and search */
+.ch-tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.ch-tools .chips { margin: 0; }
+.ch-search { flex: 0 1 320px; margin: 0; }
+.more-row { display: flex; justify-content: center; margin: 8px 0 24px; }

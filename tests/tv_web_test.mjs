@@ -134,6 +134,25 @@ try {
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 20000 });
   ok(true, "and it plays");
 
+  // --- a channel: dates on every card, sort, search inside it, load more
+  await page.goto(BASE + "/#/channel/@fake");
+  await page.waitForSelector("#ch-items .vcard");
+  ok(await page.$$eval("#ch-items .vcard", (v) => v.length) === 60, "channel: first 60 videos");
+  ok(await page.$$eval("#ch-items .vcard", (v) => v.every((x) => /ago/.test(x.textContent))), "channel: every card says when it was uploaded");
+  await page.click("#ch-more");
+  await page.waitForFunction(() => document.querySelectorAll("#ch-items .vcard").length === 120);
+  ok(true, "channel: load more adds the next 60");
+  await page.click(".ch-tools .chip >> text=Oldest");
+  await page.waitForFunction(() => document.querySelector("#ch-items .vcard .v-title")?.textContent === "Upload 129");
+  ok(true, "channel: oldest first");
+  await page.fill("#ch-q", "upload 12");
+  await page.press("#ch-q", "Enter");
+  await page.waitForFunction(() => location.hash.includes("q=upload"));
+  await page.waitForSelector("#ch-items .vcard");
+  ok(await page.$$eval("#ch-items .v-title", (t) => t.length > 0 && t.every((x) => /upload 12/i.test(x.textContent))), "channel: search inside it");
+  await page.goto(BASE + "/#/watch/vvvvvvvvvv2");
+  await page.waitForSelector("#w-like");
+
   // --- library: like, save, subscribe, then see it all on Home and in Library
   page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "Watch later" : undefined));
   await page.click("#w-like");
@@ -170,6 +189,16 @@ try {
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
+  // signed in to YouTube (on the music site): its subscriptions show up by themselves, no button to press
+  await page.evaluate(() => fetch("/api/me/youtube", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ headers: "cookie: SAPISID=abc; other=1" }) }));
+  await page.reload();
+  await page.waitForFunction(() => [...document.querySelectorAll("#s-list h2")].some((h) => h.textContent.startsWith("On YouTube")));
+  ok((await page.textContent("#s-list")).includes("Other"), "signed in to YouTube: its subscriptions show up by themselves");
+  await page.goto(BASE + "/#/");
+  await page.waitForFunction(() => document.querySelector("#home-more")?.textContent.includes("From a YouTube subscription"));
+  ok(true, "home: new videos from YouTube subscriptions too");
+  await page.evaluate(() => fetch("/api/me/youtube", { method: "DELETE" }));
 
   // --- download to the server, then it plays from there
   await page.goto(BASE + "/#/watch/vvvvvvvvvv2");

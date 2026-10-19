@@ -58,11 +58,35 @@ def suggestions(q):
     return [f"{q} one", f"{q} two"]
 
 
-def channel(cid, tab="videos", cookiefile=None):
+PAGE = 60
+# a long channel for sort / search / "load more": 130 uploads, newest first, views going up and down
+MANY = [V(f"n{i:010d}", f"Upload {i}", 100, published=1700000000 - i * 86400, views=(i * 37) % 1000) for i in range(130)]
+
+
+def channel(cid, tab="videos", cookiefile=None, sort="newest", query="", page=1):
     if cid not in (CH, "@fake"):
         raise LookupError("channel not found")
-    return {"id": CH, "name": "Fake Channel", "handle": "@fake", "subscribers": 1000, "description": "A fake channel",
-            "thumb": THUMB, "banner": None, "tab": tab, "items": [PLAYLIST] if tab == "playlists" else VIDEOS[:3]}
+    head = {"id": CH, "name": "Fake Channel", "handle": "@fake", "subscribers": 1000, "description": "A fake channel",
+            "thumb": THUMB, "banner": None}
+    if query:
+        items = [v for v in VIDEOS[:3] + MANY if query.lower() in v["title"].lower()]
+    elif tab == "playlists":
+        items = [PLAYLIST]
+    elif tab == "videos":
+        items = VIDEOS[:3] + MANY
+        if sort == "popular":
+            items = sorted(items, key=lambda v: -(v["views"] or 0))
+    else:
+        items = VIDEOS[:3]
+    start = (page - 1) * PAGE
+    chunk = items[start:start + PAGE]
+    return {**head, "tab": tab, "sort": sort, "query": query, "items": chunk, "page": page,
+            "more": len(items) > start + PAGE, "partial": False}
+
+
+def uploads(cid, cookiefile=None):
+    CALLS["uploads"] = CALLS.get("uploads", 0) + 1
+    return VIDEOS[:3] + MANY
 
 
 def playlist(pid, cookiefile=None):
@@ -130,6 +154,13 @@ def download(vid, height, out_base, meta=None, progress=None, cookiefile=None, c
     with open(out_base + ".mp4", "wb") as f:
         f.write(data)
     return out_base + ".mp4"
+
+
+def subscription_feed(cookiefile):
+    _auth_check(cookiefile)
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    return [{**V("yyyyyyyyyy1", "From a YouTube subscription", 0, published=1700000250), "channel": {"name": "Other", "id": OTHER}}]
 
 
 def ytdlp_version():

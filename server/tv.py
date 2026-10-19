@@ -285,10 +285,27 @@ class TVRoutes:
         self.send_json({"suggestions": cached(("tvsugg", q.lower()), 3600, tvp.suggestions, q)})
 
     def api_tv_channel(self, qs, cid):
+        """?tab=videos|shorts|streams|playlists &sort=newest|popular|oldest &q=search &page=1.."""
+        need_channel(cid)
         tab = self.q1(qs, "tab", "videos")
         tab = tab if tab in ("videos", "shorts", "streams", "playlists") else "videos"
-        self.send_json(cached(("tvchan", self.tv_akey(), need_channel(cid), tab), 1800,
-                              tvp.channel, cid, tab, cookiefile=self.tv_cookie()))
+        sort = self.q1(qs, "sort", "newest")
+        sort = sort if sort in ("newest", "popular", "oldest") else "newest"
+        q = self.q1(qs, "q").strip()[:100]
+        page = self.q1(qs, "page", "1")
+        page = min(int(page), 50) if page.isdigit() and int(page) > 0 else 1
+        ck, cf = self.tv_akey(), self.tv_cookie()
+        if sort == "oldest" and tab == "videos" and not q:
+            # YouTube has no "oldest first" list to ask for: the channel's whole uploads list, reversed
+            head = cached(("tvchan", ck, cid, "videos", "newest", "", 1), 1800, tvp.channel, cid, "videos", cookiefile=cf)
+            every = cached(("tvuploads", ck, cid), 6 * 3600, tvp.uploads, cid, cookiefile=cf)
+            oldest = every[::-1]
+            n = tvp.PAGE
+            items = oldest[(page - 1) * n:page * n]
+            return self.send_json({**head, "sort": "oldest", "items": items, "page": page,
+                                   "more": len(oldest) > page * n, "partial": False})
+        self.send_json(cached(("tvchan", ck, cid, tab, sort, q.lower(), page), 1800,
+                              tvp.channel, cid, tab, cookiefile=cf, sort=sort, query=q, page=page))
 
     def api_tv_playlist(self, qs, pid):
         app.need_browse_id(pid)
@@ -418,33 +435,46 @@ class TVRoutes:
         self.send_json({"ok": True})
 
     # -- subscriptions: kept on your server; new videos come from each channel's public feed
+    def youtube_subs(self):
+        """The channels this profile's YouTube account follows ([] when not signed in, or on trouble)."""
+        if not app.youtube_auth(self.uid):
+            return [], None
+        try:
+            return cached(("tvytsubs", self.uid), 3600, tvp.subscriptions, self.tv_cookie()), None
+        except (app.UpstreamError, LookupError, ValueError) as e:
+            return [], str(e)
+
     def api_tv_subscriptions(self, qs):
-        self.send_json({"channels": app.store.subscriptions(self.uid)})
+        """Encore's own list plus, when signed in, YouTube's (marked youtube: true)."""
+        mine = app.store.subscriptions(self.uid)
+        yt, err = self.youtube_subs()
+        have = {c["id"] for c in mine}
+        ytids = {c["id"] for c in yt}
+        channels = [{**c, "youtube": c["id"] in ytids, "encore": True} for c in mine]
+        channels += [{**c, "youtube": True, "encore": False} for c in yt if c["id"] not in have]
+        self.send_json({"channels": channels, "signed_in": bool(app.youtube_auth(self.uid)),
+                        **({"youtube_error": err} if err else {})})
 
     def api_tv_subscribe(self, qs):
         body = self.read_body()
         app.store.set_subscription(self.uid, clean_channel(body.get("channel")), bool(body.get("on")))
         self.send_json({"ok": True, "on": bool(body.get("on"))})
 
-    def api_tv_subscriptions_import(self, qs):
-        """Copy the channels a signed-in YouTube account follows."""
-        if not app.youtube_auth(self.uid):
-            raise ValueError("Sign in to YouTube first (Account page in the music app).")
-        found = tv_call(tvp.subscriptions, self.tv_cookie())
-        have = {c["id"] for c in app.store.subscriptions(self.uid)}
-        added = 0
-        for c in found:
-            try:
-                c = clean_channel(c)
-            except ValueError:
-                continue
-            if c["id"] not in have:
-                app.store.set_subscription(self.uid, c, True)
-                added += 1
-        self.send_json({"added": added, "found": len(found)})
-
     def api_tv_feed(self, qs):
-        self.send_json({"items": subscription_feed(app.store.subscriptions(self.uid))})
+        """New videos: from Encore's own subscriptions (public feeds) and, when signed in, YouTube's feed."""
+        mine = app.store.subscriptions(self.uid)
+        items = subscription_feed(mine) if mine else []
+        if app.youtube_auth(self.uid):
+            try:
+                items += cached(("tvytfeed", self.uid), 600, tvp.subscription_feed, self.tv_cookie())
+            except (app.UpstreamError, LookupError, ValueError) as e:
+                app.log("YouTube subscriptions feed skipped:", str(e)[:120])
+        seen, out = set(), []
+        for v in sorted(items, key=lambda v: -(v.get("published") or 0)):
+            if v["id"] not in seen:
+                seen.add(v["id"])
+                out.append(v)
+        self.send_json({"items": out[:150]})
 
     # -- downloads to the server (the music app's queue, app="tv")
     def api_tv_downloads(self, qs):
@@ -537,7 +567,6 @@ ROUTES = [
     ("DELETE", r"^/api/tv/playlists/(\d{1,9})$", TVRoutes.api_tv_local_playlist_delete, False),
     ("GET", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscriptions, False),
     ("POST", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscribe, False),
-    ("POST", r"^/api/tv/subscriptions/import$", TVRoutes.api_tv_subscriptions_import, False),
     ("GET", r"^/api/tv/feed$", TVRoutes.api_tv_feed, False),
     ("GET", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads, False),
     ("POST", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads_add, False),

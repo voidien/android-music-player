@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.0";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.1";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -103,8 +103,11 @@ const meta = (v) => [views(v.views), ago(v.published)].filter(Boolean).join(" �
 // ------------------------------------------------------------------ state
 const state = { me: null, likes: new Set(), subs: new Map(), playlists: [], server: {} };
 async function refreshMine() {
-  const [l, s, p, d] = await Promise.all([api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists"), api("/api/tv/server-library/ids")]);
+  // the profile too: a YouTube sign-in made on the music site meanwhile shows up here
+  const [me, l, s, p, d] = await Promise.all([api("/api/me"), api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists"), api("/api/tv/server-library/ids")]);
+  state.me = me; drawAvatar();
   state.likes = new Set(l.ids); state.subs = new Map(s.channels.map((c) => [c.id, c])); state.playlists = p.playlists; state.server = d.ids;
+  state.subsError = s.youtube_error || null;
 }
 const savedPositions = () => store.get(ukey("pos"), {});
 
@@ -189,20 +192,28 @@ async function setLike(v, liked) {
     toast(liked ? "Added to liked videos" : "Removed from liked videos");
   } catch (e) { toast(e.message); }
 }
+// subscriptions: Encore's own list (encore: true) and, when signed in, YouTube's (youtube: true)
 async function setSub(c, on) {
   try {
     await api("/api/tv/subscriptions", { method: "POST", body: { channel: c, on } });
-    on ? state.subs.set(c.id, c) : state.subs.delete(c.id);
+    const prev = state.subs.get(c.id);
+    if (on) state.subs.set(c.id, { ...c, ...prev, encore: true, youtube: !!prev?.youtube });
+    else if (prev?.youtube) state.subs.set(c.id, { ...prev, encore: false });
+    else state.subs.delete(c.id);
     toast(on ? `Subscribed to ${c.title}` : `Unsubscribed from ${c.title}`);
   } catch (e) { toast(e.message); }
 }
+const ytOnly = (id) => { const s = state.subs.get(id); return !!s && s.youtube && !s.encore; };
 function subButton(c) {
-  const on = state.subs.has(c.id);
-  return `<button class="btn ${on ? "" : "accent"} sub-btn" data-sub="${esc(c.id)}" aria-pressed="${on}">${on ? "Subscribed" : "Subscribe"}</button>`;
+  const s = state.subs.get(c.id), on = !!s && (s.encore || s.youtube);
+  const label = ytOnly(c.id) ? "Subscribed on YouTube" : on ? "Subscribed" : "Subscribe";
+  return `<button class="btn ${on ? "" : "accent"} sub-btn" data-sub="${esc(c.id)}" aria-pressed="${on}">${label}</button>`;
 }
 function wireSub(root, c) {
   root.querySelector(`[data-sub="${CSS.escape(c.id)}"]`)?.addEventListener("click", async (e) => {
-    const b = e.currentTarget; await setSub(c, !state.subs.has(c.id));
+    const b = e.currentTarget;
+    if (ytOnly(c.id)) { toast("You follow this channel on YouTube. Unsubscribe on YouTube to remove it.", 4500); return; }
+    await setSub(c, !state.subs.get(c.id)?.encore);
     b.outerHTML = subButton(c); wireSub(root, c);
   });
 }
@@ -615,7 +626,7 @@ function route() {
   if (path === "/") return done(renderHome(tok));
   if (path === "/search") return done(renderSearch(tok, qs.get("q") || "", qs.get("f") || ""));
   if ((r = path.match(/^\/watch\/([^/]+)$/))) return renderWatch(tok, decodeURIComponent(r[1]), qs);
-  if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos"));
+  if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos", qs.get("sort") || "newest", qs.get("q") || ""));
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
@@ -642,7 +653,7 @@ async function renderHome(tok) {
     <div id="home-more">${loading()}</div>`;
   Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
   try {
-    const [h, f] = await Promise.all([api("/api/tv/history"), state.subs.size ? api("/api/tv/feed", { timeout: 45000 }) : { items: [] }]);
+    const [h, f] = await Promise.all([api("/api/tv/history"), state.subs.size || state.me.youtube ? api("/api/tv/feed", { timeout: 45000 }) : { items: [] }]);
     if (stale(tok)) return;
     const pos = savedPositions(), seen = new Set();
     const cont = h.items.filter((v) => pos[v.id] && !seen.has(v.id) && seen.add(v.id)).slice(0, 8);
@@ -738,20 +749,49 @@ function linkify(text, seek = true) {
   return seek ? out.replace(/(^|\s)((?:\d{1,2}:)?\d{1,2}:\d{2})(?=\s|<br>|$)/gm, (m, sp, t) => `${sp}<button class="ts" data-seek="${t.split(":").reduce((a, b) => a * 60 + +b, 0)}">${t}</button>`) : out;
 }
 
-async function renderChannel(tok, id, tab) {
+async function renderChannel(tok, id, tab, sort = "newest", q = "") {
   view.innerHTML = loading();
+  const url = (page) => `/api/tv/channel/${enc(id)}?tab=${enc(tab)}&sort=${enc(sort)}${q ? "&q=" + enc(q) : ""}&page=${page}`;
+  const link = (o) => `#/channel/${enc(id)}?` + new URLSearchParams({ tab, sort, ...(q ? { q } : {}), ...o }).toString();
   try {
-    const c = await api(`/api/tv/channel/${enc(id)}?tab=${enc(tab)}`);
+    const c = await api(url(1), { timeout: 60000 });
     if (stale(tok)) return;
     const tabs = [["videos", "Videos"], ["shorts", "Shorts"], ["streams", "Live"], ["playlists", "Playlists"]];
+    const sorts = [["newest", "Newest"], ["popular", "Popular"], ["oldest", "Oldest"]];
     view.innerHTML = `
       ${c.banner ? `<div class="banner"><img src="${img(c.banner, 1080)}" alt=""></div>` : ""}
       <div class="ch-head"><img class="ch-avatar" src="${img(c.thumb, 226)}" alt="">
         <div><h1>${esc(c.name)}</h1>${subButton({ id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" })}<div class="muted small">${[c.handle, c.subscribers != null ? n0(c.subscribers) + " subscribers" : ""].filter(Boolean).map(esc).join(" • ")}</div>
         ${c.description ? `<details class="w-desc small"><summary>About</summary><p>${linkify(c.description, false)}</p></details>` : ""}</div></div>
-      <div class="chips">${tabs.map(([v, l]) => `<a class="chip ${tab === v ? "active" : ""}" href="#/channel/${enc(id)}?tab=${v}">${l}</a>`).join("")}</div>
-      ${grid(c.items, { empty: "Nothing here." })}`;
+      <div class="chips">${tabs.map(([v, l]) => `<a class="chip ${tab === v && !q ? "active" : ""}" href="#/channel/${enc(id)}?tab=${v}">${l}</a>`).join("")}</div>
+      <div class="ch-tools">
+        ${tab === "videos" && !q ? `<div class="chips">${sorts.map(([v, l]) => `<a class="chip ${sort === v ? "active" : ""}" href="${link({ sort: v })}">${l}</a>`).join("")}</div>` : ""}
+        <form class="search-box ch-search" id="ch-search" role="search" autocomplete="off">
+          <span class="ts-icon">${svg("search")}</span>
+          <input id="ch-q" type="search" placeholder="Search this channel" value="${esc(q)}" aria-label="Search this channel" enterkeyhint="search">
+        </form>
+      </div>
+      ${q ? `<p class="muted small">Videos on this channel matching “${esc(q)}” · <a href="#/channel/${enc(id)}?tab=${enc(tab)}">clear</a></p>` : ""}
+      ${c.partial ? '<p class="muted small">YouTube didn\'t give the full popular list: these are this page\'s videos, most viewed first.</p>' : ""}
+      <div id="ch-items">${grid(c.items, { empty: q ? "No videos match." : "Nothing here." })}</div>
+      ${c.more ? '<div class="more-row"><button class="btn" id="ch-more">Load more</button></div>' : ""}`;
     wireSub(view, { id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" });
+    $("#ch-search").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const v = $("#ch-q").value.trim();
+      location.hash = v ? link({ q: v }) : `#/channel/${enc(id)}?tab=${enc(tab)}`;
+    });
+    let page = 1;
+    $("#ch-more")?.addEventListener("click", async (e) => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = "Loading…";
+      try {
+        const next = await api(url(page + 1), { timeout: 60000 });
+        if (stale(tok)) return;
+        page += 1;
+        $("#ch-items").insertAdjacentHTML("beforeend", grid(next.items));
+        if (next.more) { b.disabled = false; b.textContent = "Load more"; } else b.parentNode.remove();
+      } catch (er) { toast(er.message); b.disabled = false; b.textContent = "Load more"; }
+    });
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
@@ -811,22 +851,18 @@ async function renderSimple(tok, title, url, empty, isHistory = false) {
 }
 
 async function renderSubscriptions(tok) {
-  const yt = !!state.me.youtube;
-  view.innerHTML = `<div class="shelf-head"><h1>Subscriptions</h1>${yt ? '<button class="btn small" id="s-import">Copy from my YouTube account</button>' : ""}</div>
-    ${yt ? "" : '<p class="muted small">Signed in to YouTube in the music app? You can copy the channels you follow there.</p>'}
-    <div id="s-list">${loading()}</div>`;
-  $("#s-import")?.addEventListener("click", async (e) => {
-    e.currentTarget.disabled = true;
-    try {
-      const r = await api("/api/tv/subscriptions/import", { method: "POST", body: {}, timeout: 90000 });
-      toast(r.added ? `Added ${r.added} channel${r.added === 1 ? "" : "s"}` : "You already follow all of them here");
-      await refreshMine(); route();
-    } catch (er) { toast(er.message); e.currentTarget.disabled = false; }
-  });
+  view.innerHTML = `<h1>Subscriptions</h1><div id="s-list">${loading()}</div>`;
   try {
     await refreshMine();
     if (stale(tok)) return;
-    $("#s-list").innerHTML = grid([...state.subs.values()], { cls: "channels", empty: "Not following any channels yet. Use Subscribe on a channel or video." });
+    const all = [...state.subs.values()];
+    const yt = all.filter((c) => c.youtube), mine = all.filter((c) => c.encore && !c.youtube);
+    const note = state.me.youtube
+      ? (state.subsError ? `<p class="note">Couldn't get your YouTube subscriptions: ${esc(state.subsError)}</p>` : "")
+      : '<p class="muted small">Sign in to YouTube on the music site (Account page) to see your YouTube subscriptions here too.</p>';
+    $("#s-list").innerHTML = note +
+      (yt.length ? `<h2>On YouTube <span class="muted small">${yt.length}</span></h2>${grid(yt, { cls: "channels" })}` : "") +
+      (mine.length || !yt.length ? `<h2>Only in Encore TV <span class="muted small">${mine.length}</span></h2>${grid(mine, { cls: "channels", empty: "Use Subscribe on a channel or video to follow it here." })}` : "");
   } catch (e) { if (!stale(tok)) $("#s-list").innerHTML = failed(e); }
 }
 

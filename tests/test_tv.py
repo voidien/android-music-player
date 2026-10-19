@@ -81,6 +81,48 @@ def test_channel_and_playlist_shapes(monkeypatch):
     assert p["channel"] == {"name": "Rick Astley", "id": RICK}
 
 
+def test_channel_asks_youtube_for_the_right_list(monkeypatch):
+    calls = []
+
+    def fake(url, opts):
+        calls.append((url, opts.get("playliststart"), opts.get("playlistend")))
+        return fixture("playlist_flat") if "list=" in url else fixture("channel_flat")
+    monkeypatch.setattr(ytv, "_extract", fake)
+    ytv.channel(RICK, page=2)
+    assert calls[-1] == (f"https://www.youtube.com/channel/{RICK}/videos", 61, 120), "page 2 = items 61-120"
+    calls.clear()
+    c = ytv.channel("@RickAstleyYT", sort="popular")
+    assert calls[0][0] == "https://www.youtube.com/@RickAstleyYT/videos" and calls[0][2] == 1, "just the header"
+    assert calls[1][0] == "https://www.youtube.com/playlist?list=UULPuAXFkgsw1L7xaCfnd5JJOw", "YouTube's popular-uploads list"
+    assert c["sort"] == "popular" and not c["partial"]
+    calls.clear()
+    ytv.channel(RICK, query="never gonna")
+    assert calls[0][0] == f"https://www.youtube.com/channel/{RICK}/search?query=never+gonna"
+    calls.clear()
+    ytv.uploads("@RickAstleyYT")
+    assert calls[-1][0] == "https://www.youtube.com/playlist?list=UUuAXFkgsw1L7xaCfnd5JJOw" and calls[-1][2] == ytv.MAX_UPLOADS
+
+
+def test_popular_falls_back_to_sorting_by_views(monkeypatch):
+    def fake(url, opts):
+        if "UULP" in url:
+            raise ytv.ProviderError("This video isn't available.")
+        return fixture("channel_flat")
+    monkeypatch.setattr(ytv, "_extract", fake)
+    c = ytv.channel(RICK, sort="popular")
+    assert c["partial"] and [v["id"] for v in c["items"]] == ["dQw4w9WgXcQ", "yPYZpwSpKmA"]
+
+
+def test_newest_first_keeps_undated_in_place():
+    vs = [{"id": "a", "published": 100}, {"id": "b", "published": None}, {"id": "c", "published": 300}, {"id": "d", "published": 200}]
+    assert [v["id"] for v in ytv.newest_first(vs)] == ["c", "d", "a", "b"]
+    assert ytv.newest_first([{"id": "x", "published": None}]) == [{"id": "x", "published": None}]
+
+
+def test_lists_keep_upload_dates():
+    assert ytv._opts(flat=True)["extractor_args"]["youtubetab"] == {"approximate_date": [""]}
+
+
 def test_bad_ids_rejected():
     for fn, arg in ((ytv.channel, "UCshort"), (ytv.channel, "../x"), (ytv.playlist, "a b"), (ytv.watch, "short")):
         try:

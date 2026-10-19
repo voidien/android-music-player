@@ -41,8 +41,14 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
 - **yt-dlp only**, not copied and not NewPipe (GPL-3.0, JVM-only). Related videos are read from
   YouTube's `next` response with yt-dlp's own item readers (`_extract_lockup_view_model`,
   `_extract_video`): private methods, but maintained upstream; failures only empty the "Up next" list.
-- **Subscriptions** live on your server and use each channel's public RSS feed (no sign-in, ~15 newest
-  videos per channel, 30-minute cache). A signed-in account can copy its channels in.
+- **Subscriptions: both lists.** Encore's own (on your server, new videos from each channel's public RSS
+  feed, no sign-in needed) plus, when the profile is signed in to YouTube, YouTube's own channel list
+  (`feed/channels`) and subscriptions feed, shown together. Subscribe/unsubscribe in Encore TV only changes
+  Encore's list; channels followed on YouTube are managed on YouTube.
+- **Channels:** newest (YouTube's order, by upload date), popular (YouTube's "popular uploads" list,
+  `UULP…`; if YouTube won't give it, that page sorted by views), oldest (the whole uploads list `UU…`,
+  reversed, cached 6 h; up to 5000 videos), search inside the channel, 60 at a time with "Load more".
+  Lists only carry "3 days ago": yt-dlp's `approximate_date` keeps that as the upload date.
 - **H.264 + AAC only** for streaming and downloads: plays on every browser and TV box with hardware
   decoding. YouTube's H.264 tops out at 1080p.
 - **Own address, one server.** A Tailscale device has one name, so Encore TV's name comes from a second
@@ -65,5 +71,6 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 - Saving videos inside the app for offline (Media3 download of the DASH streams); today a video is
   saved to the server, and from there as a file.
 - Comments, SponsorBlock, captions.
-- Long channel/playlist lists stop at 60 / 200 items (no "load more" yet).
+- Playlists stop at 200 items (channels load more 60 at a time, up to 3000).
+- Unsubscribing from a YouTube-followed channel from inside Encore TV.
 - Signed-in YouTube home feed / watch later (yt-dlp `:ytrec`, `:ytwatchlater`).

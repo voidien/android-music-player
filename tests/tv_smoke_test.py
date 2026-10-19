@@ -63,9 +63,21 @@ def main():
 
         # --- channel and playlist pages
         c = me.j("/api/tv/channel/UCfakechannel00000000001")
-        check("channel page", c["name"] == "Fake Channel" and len(c["items"]) == 3)
+        check("channel page", c["name"] == "Fake Channel" and c["items"])
         check("channel by handle", me.j("/api/tv/channel/@fake")["id"] == "UCfakechannel00000000001")
         check("channel playlists tab", me.j("/api/tv/channel/@fake?tab=playlists")["items"][0]["type"] == "playlist")
+        c = me.j("/api/tv/channel/@fake")
+        check("channel: first 60, and more to load", len(c["items"]) == 60 and c["more"] and c["items"][0]["id"] == "vvvvvvvvvv1")
+        c3 = me.j("/api/tv/channel/@fake?page=3")
+        check("channel: load more", c3["page"] == 3 and len(c3["items"]) == 13 and not c3["more"])
+        pop = me.j("/api/tv/channel/@fake?sort=popular")["items"]
+        check("channel: most popular first", [v["views"] for v in pop[:5]] == sorted([v["views"] for v in pop[:5]], reverse=True) and pop[0]["views"] >= 999 - 37)
+        old = me.j("/api/tv/channel/@fake?sort=oldest")
+        check("channel: oldest first", old["items"][0]["id"] == "n0000000129" and old["more"] and old["name"] == "Fake Channel")
+        old3 = me.j("/api/tv/channel/@fake?sort=oldest&page=3")
+        check("channel: oldest, last page ends with the newest", old3["items"][-1]["id"] == "vvvvvvvvvv1" and not old3["more"])
+        found = me.j("/api/tv/channel/@fake?q=upload+12")["items"]
+        check("channel: search inside it", found and all("upload 12" in v["title"].lower() for v in found))
         check("bad channel id", me.req("/api/tv/channel/..%2Fetc")[0] in (400, 404) and me.req("/api/tv/channel/UCshort")[0] == 400)
         check("playlist page", len(me.j("/api/tv/playlist/PLfakeplaylist01")["items"]) == 2)
         check("unknown playlist", me.req("/api/tv/playlist/PLnope")[0] == 404)
@@ -153,17 +165,20 @@ def main():
         check("bad channel refused", me.req("/api/tv/subscriptions", method="POST", body={"channel": {"id": "@handle"}, "on": True})[0] == 400)
         f = me.j("/api/tv/feed")["items"]
         check("feed from subscriptions, newest first", [v["id"] for v in f] == ["vvvvvvvvvv1", "vvvvvvvvvv2"])
-        s, _, b = me.req("/api/tv/subscriptions/import", method="POST", body={})
-        check("import needs YouTube sign-in", s == 400 and b"Sign in" in b)
+        check("signed out: only Encore's own list", me.j("/api/tv/subscriptions")["signed_in"] is False)
         me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": "UCotherchannel0000000001", "title": "Other"}, "on": True})
         check("feed merges channels by date", [v["id"] for v in me.j("/api/tv/feed")["items"]] == ["vvvvvvvvvv1", "oooooooooo1", "vvvvvvvvvv2"])
         me.j("/api/tv/subscriptions", method="POST", body={"channel": chan, "on": False})
         check("unsubscribed", [c["id"] for c in me.j("/api/tv/subscriptions")["channels"]] == ["UCotherchannel0000000001"])
         me.j("/api/me/youtube", method="POST", body={"headers": "cookie: SAPISID=abc; other=1"})
-        r = me.j("/api/tv/subscriptions/import", method="POST", body={})
-        check("import from YouTube adds only new channels", r == {"added": 1, "found": 2} and len(me.j("/api/tv/subscriptions")["channels"]) == 2)
-        check("import again adds nothing", me.j("/api/tv/subscriptions/import", method="POST", body={})["added"] == 0)
+        subs = me.j("/api/tv/subscriptions")
+        got = {c["id"]: (c["encore"], c["youtube"]) for c in subs["channels"]}
+        check("signed in: YouTube's subscriptions and Encore's, together",
+              subs["signed_in"] and got == {"UCotherchannel0000000001": (True, True), chan["id"]: (False, True)})
+        check("feed: YouTube's subscription feed merged in, newest first",
+              [v["id"] for v in me.j("/api/tv/feed")["items"]] == ["yyyyyyyyyy1", "oooooooooo1"])
         me.j("/api/me/youtube", method="DELETE")
+        check("signed out again: back to Encore's list", [c["id"] for c in me.j("/api/tv/subscriptions")["channels"]] == ["UCotherchannel0000000001"])
         check("someone else's subscriptions are theirs", other.j("/api/tv/subscriptions")["channels"] == [])
         check("library needs a session", anon.req("/api/tv/feed")[0] == 401)
         check("CSRF: JSON only", me.req("/api/tv/likes", method="POST", body={"video": v1, "liked": True}, headers={"Content-Type": "text/plain"})[0] == 415)
