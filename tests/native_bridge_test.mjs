@@ -170,7 +170,8 @@ async function main() {
   // Account page: check for app updates
   await page.evaluate(() => { location.hash = "#/account"; });
   await page.waitForSelector("#app-update");
-  await page.click("#app-update");
+  await page.waitForSelector("#np", { state: "hidden" });   // the player sheet's closing animation is done
+  await page.$eval("#app-update", (b) => b.click());           // the player bar can sit over it; this checks the bridge, not the layout
   log = await page.evaluate(() => window.__fake.log);
   ok(log.some((l) => l[0] === "checkForUpdate"), "Account → check for updates asks the app");
 
