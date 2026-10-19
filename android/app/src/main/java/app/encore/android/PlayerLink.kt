@@ -22,6 +22,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
     private val pending = mutableListOf<(MediaController) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
     private var released = false
+    private var attempts = 0
 
     /** While the app is out of sight, the page only needs news (song changes, pause), not a ticking clock. */
     var visible = true
@@ -34,7 +35,14 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         future.addListener({
-            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
+            val c = runCatching { future.get() }.getOrNull()
+            if (c == null) {
+                // the player service didn't start (rare): try again rather than silently never playing
+                android.util.Log.w("Encore", "couldn't connect to the player (attempt ${attempts + 1})")
+                if (!released && ++attempts < 5) main.postDelayed({ connect() }, 1_000L * attempts)
+                return@addListener
+            }
+            attempts = 0
             if (released) {
                 c.release()
                 return@addListener

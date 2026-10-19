@@ -140,6 +140,16 @@ def main():
         st = mum.req("/api/downloads", "POST", {"tracks": [T("ccccccccccc")], "fmt": "flac"})[0]
         check(st == 400, "unknown download format: 400")
 
+        # ---------------------------------------------------------------- stream quality (a song not on the server)
+        st, h, _ = mum.req("/api/stream/ccccccccccc", headers={"User-Agent": "EncoreAndroid/1.0.9", "Range": "bytes=0-9"})
+        check(st == 206 and h.get("Content-Type") == "audio/mp4", f"the Android app gets AAC by default ({h.get('Content-Type')})")
+        st, h, _ = mum.req("/api/stream/ccccccccccc", headers={"Range": "bytes=0-9"})
+        check(h.get("Content-Type") == "audio/webm", "browsers still get Opus by default")
+        mum.j("/api/me/settings", method="POST", body={"stream_quality": "opus"})
+        st, h, _ = mum.req("/api/stream/ccccccccccc", headers={"User-Agent": "EncoreAndroid/1.0.9", "Range": "bytes=0-9"})
+        check(h.get("Content-Type") == "audio/webm", "a profile's own quality choice wins in the app")
+        mum.j("/api/me/settings", method="POST", body={"stream_quality": "auto"})
+
         # ---------------------------------------------------------------- HTTP layer
         check(mum.req("/api/me/settings", "POST", headers={"Content-Type": "text/plain"}, body={})[0] == 415,
               "form-style (text/plain) POST refused: CSRF")

@@ -5,11 +5,13 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommands
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -34,6 +36,50 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
     private val searches = ConcurrentHashMap<String, List<JSONObject>>()
 
     private fun base() = Prefs.server(context) ?: ""
+
+    /** Only songs from your own Encore server (another app can't make the player fetch anything else). */
+    private fun fromServer(uri: Uri?): Boolean {
+        val b = Uri.parse(base())
+        return uri != null && b.authority != null && uri.scheme.equals(b.scheme, true) &&
+            uri.authority.equals(b.authority, true) && (uri.path ?: "").startsWith("/api/stream/")
+    }
+
+    /** Encore's own page hands over songs with their addresses already set. */
+    private fun ownSongs(controller: MediaSession.ControllerInfo, items: List<MediaItem>) =
+        items.all { it.requestMetadata.mediaUri != null } &&
+            (controller.packageName == context.packageName || items.all { fromServer(it.requestMetadata.mediaUri) })
+
+    /**
+     * Encore itself, the system (notification, lock screen, Bluetooth), Android Auto and the Assistant
+     * get everything. Any other app may only pause / skip, like with any music app: it can't list
+     * your library or history, or queue up songs.
+     */
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        if (controller.packageName == context.packageName || controller.isTrusted || controller.packageName in TRUSTED) {
+            return super.onConnect(session, controller)
+        }
+        val player = Player.Commands.Builder().addAll(
+            Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP,
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA,
+        ).build()
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(SessionCommands.EMPTY)
+            .setAvailablePlayerCommands(player)
+            .build()
+    }
+
+    companion object {
+        private val TRUSTED = setOf(
+            "com.google.android.projection.gearhead",       // Android Auto
+            "com.google.android.carassistant",
+            "com.google.android.googlequicksearchbox",      // Assistant
+            "com.google.android.wearable.app",              // Wear OS
+            "com.android.car.media",                        // cars with Android built in
+            "com.android.systemui",
+        )
+    }
 
     private fun folder(id: String, title: String, sub: String? = null, art: String? = null, playable: Boolean = false) =
         MediaItem.Builder()
@@ -184,7 +230,7 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
     override fun onAddMediaItems(
         mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
     ): ListenableFuture<MutableList<MediaItem>> {
-        if (mediaItems.all { it.requestMetadata.mediaUri != null }) {
+        if (ownSongs(controller, mediaItems)) {
             return Futures.immediateFuture(mediaItems.map { restore(it) }.toMutableList())
         }
         return pool.submit<MutableList<MediaItem>> { mediaItems.flatMap { resolve(it).first }.toMutableList() }
@@ -195,7 +241,7 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
         mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
         startIndex: Int, startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-        if (mediaItems.all { it.requestMetadata.mediaUri != null }) {
+        if (ownSongs(controller, mediaItems)) {
             return Futures.immediateFuture(
                 MediaSession.MediaItemsWithStartPosition(mediaItems.map { restore(it) }, startIndex, startPositionMs),
             )

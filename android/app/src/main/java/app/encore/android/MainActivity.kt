@@ -46,6 +46,10 @@ class MainActivity : Activity() {
     }
 
     lateinit var player: PlayerLink
+
+    /** The page's origin is the Encore server's (set on the UI thread, read by Bridge on WebView threads). */
+    @Volatile
+    var pageTrusted = false
     private lateinit var root: FrameLayout
     private var web: WebView? = null
 
@@ -141,6 +145,7 @@ class MainActivity : Activity() {
     fun showSetup(error: String?) {
         web?.let { root.removeView(it); it.destroy() }
         web = null
+        pageTrusted = false
         root.removeAllViews()
         val dp = { n: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, n.toFloat(), resources.displayMetrics).toInt() }
         val box = LinearLayout(this).apply {
@@ -221,6 +226,16 @@ class MainActivity : Activity() {
                 if (u.scheme == origin.scheme && u.authority == origin.authority) return false
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, u)) }   // other sites open in the browser
                 return true
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                val u = Uri.parse(url ?: "")
+                pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                val u = Uri.parse(url ?: "")
+                pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

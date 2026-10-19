@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
 
-APP_VERSION = "0.1.12"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.1.13"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1147,7 +1147,10 @@ class Handler(BaseHTTPRequestHandler):
         if k in STREAM_KINDS:
             return k
         pref = user_settings(self.user)["stream_quality"]
-        return pref if pref in STREAM_KINDS else "opus"
+        if pref in STREAM_KINDS:
+            return pref
+        # the Android app (incl. Android Auto): AAC, which phones decode on their low-power audio chip
+        return "m4a" if "EncoreAndroid" in (self.headers.get("User-Agent") or "") else "opus"
 
     def api_stream(self, qs, vid):
         need_video_id(vid)

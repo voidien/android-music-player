@@ -1,6 +1,5 @@
 """End-to-end test: starts the fake media host + the app (with the fake YouTube
 provider) and walks through everything a listener does."""
-import hashlib
 import http.cookiejar
 import json
 import os

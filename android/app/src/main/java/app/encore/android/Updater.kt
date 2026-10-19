@@ -3,6 +3,8 @@ package app.encore.android
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -43,6 +45,7 @@ object Updater {
             val result = runCatching { Http.getJson(activity, "/api/android/latest") }
             activity.runOnUiThread {
                 busy = false
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 sp(activity).edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply()
                 val info = result.getOrNull()
                 if (info == null) {
@@ -91,9 +94,12 @@ object Updater {
                     conn.disconnect()
                 }
                 if (size > 0 && file.length() != size) throw java.io.IOException("download was cut short")
+                checkApk(activity, file)
             }
+            if (result.isFailure) file.delete()
             activity.runOnUiThread {
                 busy = false
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 if (result.isFailure) {
                     toast(activity, "Couldn't download the update: ${result.exceptionOrNull()?.message}")
                     return@runOnUiThread
@@ -102,6 +108,50 @@ object Updater {
                 else askPermission(activity, file)
             }
         }
+    }
+
+    /**
+     * Only install an Encore built with the same signing key as this one, and newer. Anyone who can
+     * get between the phone and the server (plain http:// at home) can't swap in another app.
+     */
+    private fun checkApk(c: Context, file: File) {
+        val pm = c.packageManager
+        val apk = archiveInfo(pm, file.path) ?: throw java.io.IOException("that isn't an Android app")
+        if (apk.packageName != c.packageName) throw java.io.IOException("that isn't Encore")
+        val mine = installedInfo(pm, c.packageName)
+        @Suppress("DEPRECATION")
+        if (apk.versionCode <= mine.versionCode) throw java.io.IOException("that build isn't newer")
+        val theirs = signers(apk)
+        // equal keys, or (after a key rotation) the new build's history includes this app's key
+        if (theirs.isEmpty() || !theirs.containsAll(signers(mine, current = true))) {
+            throw java.io.IOException("it isn't signed like this app, so it wasn't installed")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun archiveInfo(pm: PackageManager, path: String): PackageInfo? {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val p = pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES)
+            if (p?.signingInfo != null) return p
+        }
+        return pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedInfo(pm: PackageManager, name: String): PackageInfo =
+        if (Build.VERSION.SDK_INT >= 28) pm.getPackageInfo(name, PackageManager.GET_SIGNING_CERTIFICATES)
+        else pm.getPackageInfo(name, PackageManager.GET_SIGNATURES)
+
+    @Suppress("DEPRECATION")
+    /** The keys a package is signed with; with [current] false also the older keys it rotated from. */
+    private fun signers(p: PackageInfo, current: Boolean = false): Set<String> {
+        val si = if (Build.VERSION.SDK_INT >= 28) p.signingInfo else null
+        val sigs = when {
+            si == null -> p.signatures
+            current || si.hasMultipleSigners() -> si.apkContentsSigners
+            else -> si.signingCertificateHistory
+        }
+        return (sigs ?: emptyArray()).map { it.toCharsString() }.toSet()
     }
 
     private fun canInstall(c: Context) = Build.VERSION.SDK_INT < 26 || c.packageManager.canRequestPackageInstalls()

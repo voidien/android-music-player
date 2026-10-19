@@ -23,7 +23,7 @@ object Tracks {
             .joinToString(", ")
     }
 
-    fun streamUrl(base: String, id: String) = "$base/api/stream/${Http.enc(id)}?q=opus"
+    fun streamUrl(base: String, id: String) = "$base/api/stream/${Http.enc(id)}"
 
     fun build(
         id: String, url: String, title: String, artist: String, album: String,

@@ -1,0 +1,71 @@
+# Tests on every push: the server's test suites, and (off the publishing branches) an
+# Android build + lint that is NOT published to phones.
+name: Checks
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          pip install "ytmusicapi==1.12.3" "yt-dlp==2026.8.19" pytest pyflakes
+          mkdir -p "$RUNNER_TEMP/node" && cd "$RUNNER_TEMP/node" && npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null
+          npx playwright install --with-deps chromium
+      - name: Lint (pyflakes)
+        run: python -m pyflakes server/ tests/
+      - name: Unit tests
+        run: python -m pytest -q tests/test_normalize.py
+      - name: Smoke test
+        run: python tests/smoke_test.py
+      - name: Security test
+        run: python tests/security_test.py
+      - name: Audit test
+        run: python tests/audit_test.py
+      - name: Android bridge test (web app in Chromium)
+        run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/native_bridge_test.mjs
+
+  android:
+    # the publishing branches build in android.yml already
+    if: github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleRelease
+      - name: Lint
+        working-directory: android
+        continue-on-error: true
+        run: ./gradlew --no-daemon --console=plain lintRelease
+      - name: Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint
+          path: android/app/build/reports/lint-results-release.*
+          if-no-files-found: ignore

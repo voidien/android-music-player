@@ -60,7 +60,11 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         exo.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) = updateSnapshot()
+            override fun onEvents(player: Player, events: Player.Events) {
+                updateSnapshot()
+                main.removeCallbacks(ticker)
+                if (player.isPlaying) main.postDelayed(ticker, 2_000)
+            }
         })
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -72,7 +76,7 @@ class PlaybackService : MediaLibraryService() {
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
         )
-        tick()
+        updateSnapshot()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -98,9 +102,12 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private fun tick() {
-        updateSnapshot()
-        main.postDelayed({ tick() }, 2_000)
+    /** While a song plays, keep the snapshot fresh; when paused there's nothing to update. */
+    private val ticker: Runnable = object : Runnable {
+        override fun run() {
+            updateSnapshot()
+            if (exo.isPlaying) main.postDelayed(this, 2_000)
+        }
     }
 
     private fun updateSnapshot() {

@@ -16,7 +16,13 @@ class Bridge(private val activity: MainActivity) {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newFixedThreadPool(2)
 
-    private fun ui(f: () -> Unit) = main.post { runCatching(f).onFailure { android.util.Log.w("Encore", "bridge", it) } }
+    /** Only Encore's own page may drive the player (not some other site that ends up in the WebView). */
+    private fun trusted() = activity.pageTrusted
+
+    private fun ui(f: () -> Unit) {
+        if (!trusted()) return
+        main.post { runCatching(f).onFailure { android.util.Log.w("Encore", "bridge", it) } }
+    }
 
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
@@ -49,11 +55,12 @@ class Bridge(private val activity: MainActivity) {
 
     /** What's playing (after the page reloads, it picks up from here). */
     @JavascriptInterface
-    fun state(): String = NativeEvents.snapshotNow()
+    fun state(): String = if (trusted()) NativeEvents.snapshotNow() else "null"
 
     /** Save a song to this phone; answers with a "cached" message carrying `seq`. */
     @JavascriptInterface
     fun cacheTrack(seq: Int, url: String, track: String) {
+        if (!trusted()) return
         io.execute {
             val msg = JSONObject().put("type", "cached").put("seq", seq)
             try {
@@ -71,6 +78,7 @@ class Bridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun uncacheTrack(url: String) {
+        if (!trusted()) return
         io.execute {
             runCatching { OfflineCache.remove(activity.applicationContext, url) }
             val id = android.net.Uri.parse(url).lastPathSegment
@@ -80,6 +88,7 @@ class Bridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun uncacheAll() {
+        if (!trusted()) return
         io.execute {
             runCatching { OfflineCache.removeAll(activity.applicationContext) }
             Prefs.clearSaved(activity.applicationContext)
@@ -87,7 +96,7 @@ class Bridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun isCached(url: String): Boolean = runCatching { OfflineCache.isCached(activity.applicationContext, url) }.getOrDefault(true)
+    fun isCached(url: String): Boolean = trusted() && runCatching { OfflineCache.isCached(activity.applicationContext, url) }.getOrDefault(true)
 
     /** Account page → "check for updates". */
     @JavascriptInterface

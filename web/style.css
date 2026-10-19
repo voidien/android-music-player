@@ -82,7 +82,7 @@ h2 { font-size: 1.2rem; margin: 26px 0 10px; }
 .btn.danger { color: var(--danger); }
 .btn.small { padding: 5px 12px; font-size: .85rem; }
 .btn:disabled { opacity: .5; cursor: default; }
-.icon-btn { background: none; border: 0; color: var(--muted); cursor: pointer; width: 40px; height: 40px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; padding: 0; }
+.icon-btn { background: none; border: 0; color: var(--muted); cursor: pointer; width: 44px; height: 44px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; padding: 0; }
 .icon-btn:hover { background: var(--card); color: var(--text); }
 .icon-btn svg { width: 22px; height: 22px; }
 input.field, select.field, textarea.field { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
@@ -139,7 +139,7 @@ input.field:focus, textarea.field:focus, select.field:focus { outline: none; bor
 .flag { font-size: .62rem; font-weight: 800; border-radius: 3px; padding: 1px 4px; background: var(--muted); color: var(--bg); line-height: 1.3; }
 .flag.dev { background: var(--accent2); }
 .flag.srv { background: transparent; color: var(--muted); border: 1px solid var(--muted); }
-.trow .icon-btn { width: 36px; height: 36px; }
+.trow .icon-btn { width: 44px; height: 44px; }
 
 /* -------------------------------------------------------------- heroes */
 .hero { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: end; margin: 8px 0 18px; }
