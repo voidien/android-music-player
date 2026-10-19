@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.1";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.2";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -715,7 +715,11 @@ async function renderWatch(tok, id, qs) {
     </div>
     <details class="w-desc"><summary>${esc(meta(d))}${d.likes != null ? ` • ${n0(d.likes)} likes` : ""}</summary>
       ${d.chapters?.length > 1 ? `<div class="chapters">${d.chapters.map((c) => `<button class="chip" data-seek="${c.start}">${fmtTime(c.start)} ${esc(c.title)}</button>`).join("")}</div>` : ""}
-      <p>${linkify(d.description || "")}</p></details>`;
+      <p>${linkify(d.description || "")}</p></details>
+    <details class="w-comments" id="w-comments"><summary>Comments${d.comments != null ? ` · ${n0(d.comments)}` : ""}</summary>
+      <div class="chips" id="cm-sort"><button class="chip active" data-sort="top">Top</button><button class="chip" data-sort="new">Newest</button></div>
+      <div id="cm-list"></div><div class="more-row" id="cm-more" hidden><button class="btn">Load more</button></div></details>`;
+  Comments.attach(d.id);
   Quality.draw();
   if (ch.id) wireSub($("#w-info"), { id: ch.id, title: ch.name });
   $("#w-like").onclick = async (e) => {
@@ -740,6 +744,49 @@ async function renderWatch(tok, id, qs) {
     $("#w-related").innerHTML = grid(items, { cls: "list", empty: "No related videos.", meta: {} });
   } catch (e) { if (!stale(tok)) $("#w-related").innerHTML = upQueue.length ? grid(upQueue, { cls: "list" }) : ""; }
 }
+
+// read-only comments: fetched only when you open them, so videos start just as fast
+const Comments = (() => {
+  let vid = null, sort = "top", page = 0, busy = false;
+  const one = (c) => `<div class="comment">
+      ${c.thumb ? `<img class="cm-avatar" loading="lazy" src="${img(c.thumb, 60)}" alt="">` : `<span class="cm-avatar">${esc((c.author || "?").replace("@", "").slice(0, 1).toUpperCase())}</span>`}
+      <div class="cm-body"><div class="cm-head">
+        ${c.author_id ? `<a href="#/channel/${enc(c.author_id)}" class="${c.uploader ? "cm-up" : ""}">${esc(c.author)}</a>` : `<span class="${c.uploader ? "cm-up" : ""}">${esc(c.author)}</span>`}
+        <span class="muted small">${esc(c.when || ago(c.published))}</span>
+        ${c.pinned ? '<span class="cm-tag">Pinned</span>' : ""}${c.hearted ? '<span class="cm-tag heart">♥ by the creator</span>' : ""}</div>
+        <div class="cm-text">${linkify(c.text || "")}</div>
+        ${c.likes ? `<div class="muted small">${svg("heart")} ${n0(c.likes)}</div>` : ""}</div></div>`;
+  async function load(more) {
+    if (busy || !vid) return;
+    busy = true;
+    const my = vid, list = $("#cm-list"), btn = $("#cm-more");
+    if (!more) { page = 0; list.innerHTML = loading("Getting comments from YouTube…"); }
+    btn.hidden = true;
+    try {
+      const r = await api(`/api/tv/comments/${enc(vid)}?sort=${sort}&page=${page + 1}`, { timeout: 60000 });
+      if (my !== vid || !list.isConnected) return;
+      page = r.page;
+      const html = r.items.map(one).join("");
+      if (more) list.insertAdjacentHTML("beforeend", html);
+      else list.innerHTML = html || `<div class="empty small">${esc(r.error || "No comments (or they're turned off for this video).")}</div>`;
+      btn.hidden = !r.more;
+    } catch (e) { if (list.isConnected) list.innerHTML = failed(e); }
+    finally { busy = false; }
+  }
+  function attach(id) {
+    vid = id; sort = "top"; page = 0;
+    const box = $("#w-comments"); if (!box) return;
+    box.addEventListener("toggle", () => { if (box.open && !page) load(false); });
+    $("#cm-sort").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-sort]"); if (!b || b.dataset.sort === sort) return;
+      sort = b.dataset.sort;
+      $$("#cm-sort .chip").forEach((x) => x.classList.toggle("active", x === b));
+      load(false);
+    });
+    $("#cm-more button").addEventListener("click", () => load(true));
+  }
+  return { attach };
+})();
 
 // links and timestamps in descriptions (text is escaped first; only http(s) links)
 function linkify(text, seek = true) {

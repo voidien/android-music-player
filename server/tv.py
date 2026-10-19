@@ -329,6 +329,17 @@ class TVRoutes:
             return self.send_json({"items": [], "error": str(e)})
         self.send_json({"items": items})
 
+    def api_tv_comments(self, qs, vid):
+        """?sort=top|new &page=1..10 (read-only; loaded when you open them, not with the video)."""
+        app.need_video_id(vid)
+        sort = "new" if self.q1(qs, "sort") == "new" else "top"
+        page = self.q1(qs, "page", "1")
+        page = min(int(page), 10) if page.isdigit() and int(page) > 0 else 1
+        try:
+            self.send_json(cached(("tvcomments", vid, sort, page), 600, tvp.comments, vid, sort, page, cookiefile=self.tv_cookie()))
+        except app.UpstreamError as e:   # like related videos: nice to have, the video plays without them
+            self.send_json({"items": [], "error": str(e), "sort": sort, "page": page, "more": False})
+
     def api_tv_play(self, qs, vid):
         app.need_video_id(vid)
         if local_file(vid):   # downloaded to the server: plays from disk, no YouTube lookup
@@ -550,6 +561,7 @@ ROUTES = [
     ("GET", r"^/api/tv/watch/([^/]+)$", TVRoutes.api_tv_watch, False),
     ("GET", r"^/api/tv/related/([^/]+)$", TVRoutes.api_tv_related, False),
     ("GET", r"^/api/tv/play/([^/]+)$", TVRoutes.api_tv_play, False),
+    ("GET", r"^/api/tv/comments/([^/]+)$", TVRoutes.api_tv_comments, False),
     ("GET", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
     ("HEAD", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
     ("GET", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),

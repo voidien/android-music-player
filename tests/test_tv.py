@@ -123,6 +123,26 @@ def test_lists_keep_upload_dates():
     assert ytv._opts(flat=True)["extractor_args"]["youtubetab"] == {"approximate_date": [""]}
 
 
+def test_comments(monkeypatch):
+    seen = {}
+
+    def fake(url, opts):
+        seen.update(opts)
+        return fixture("watch_full")
+    monkeypatch.setattr(ytv, "_extract", fake)
+    c = ytv.comments("dQw4w9WgXcQ", sort="new")
+    assert seen["getcomments"] and seen["extractor_args"]["youtube"] == {"max_comments": ["40", "40", "0"], "comment_sort": ["new"]}
+    assert [x["id"] for x in c["items"]] == ["UgzPinned", "UgxTop1", "UgxNoLikes"], "top level only, replies left out"
+    pin, top, quiet = c["items"]
+    assert pin["pinned"] and pin["uploader"] and pin["likes"] == 52000 and pin["thumb"].startswith("https://yt3.ggpht.com/")
+    assert top["hearted"] and top["author_id"] == "UCaaaaaaaaaaaaaaaaaaaaaa" and top["when"] == "3 weeks ago" and top["thumb"] is None
+    assert len(quiet["text"]) == 5000 and quiet["likes"] is None
+    assert c["count"] == 2400000 and not c["more"] and c["sort"] == "new"
+    ytv.comments("dQw4w9WgXcQ", page=3)
+    assert seen["extractor_args"]["youtube"]["max_comments"][0] == "120" and seen["extractor_args"]["youtube"]["comment_sort"] == ["top"]
+    assert ytv.comments("dQw4w9WgXcQ", page=99)["page"] == 10, "at most 400 comments"
+
+
 def test_bad_ids_rejected():
     for fn, arg in ((ytv.channel, "UCshort"), (ytv.channel, "../x"), (ytv.playlist, "a b"), (ytv.watch, "short")):
         try:

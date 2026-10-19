@@ -113,6 +113,17 @@ try {
   await shot(page, "watch");
   ok(await page.$$eval("#w-related .vcard", (a) => a.length) >= 2, "up next list");
   ok(await page.isHidden("#dock"), "no corner player on the watch page");
+  ok(await page.$$eval("#cm-list .comment", (c) => c.length) === 0, "comments wait until you open them");
+  await page.click("#w-comments summary");
+  await page.waitForFunction(() => document.querySelectorAll("#cm-list .comment").length === 40);
+  ok(await page.isVisible("#cm-list .cm-tag >> text=Pinned"), "comments: 40 shown, pinned one marked");
+  await page.click("#cm-more button");
+  await page.waitForFunction(() => document.querySelectorAll("#cm-list .comment").length === 55);
+  ok(await page.isHidden("#cm-more"), "comments: load more, then no more");
+  await shot(page, "comments");
+  await page.click("#cm-sort >> text=Newest");
+  await page.waitForFunction(() => document.querySelectorAll("#cm-list .comment").length === 40);
+  ok(true, "comments: newest first");
 
   // --- keep watching while browsing: the corner player
   const t1 = await page.evaluate(() => document.querySelector("#video").currentTime);
@@ -147,9 +158,9 @@ try {
   ok(true, "channel: oldest first");
   await page.fill("#ch-q", "upload 12");
   await page.press("#ch-q", "Enter");
-  await page.waitForFunction(() => location.hash.includes("q=upload"));
-  await page.waitForSelector("#ch-items .vcard");
-  ok(await page.$$eval("#ch-items .v-title", (t) => t.length > 0 && t.every((x) => /upload 12/i.test(x.textContent))), "channel: search inside it");
+  await page.waitForFunction(() => { const t = [...document.querySelectorAll("#ch-items .v-title")];
+    return location.hash.includes("q=upload") && t.length > 0 && t.every((x) => /upload 12/i.test(x.textContent)); }, null, { timeout: 15000 });
+  ok(true, "channel: search inside it");
   await page.goto(BASE + "/#/watch/vvvvvvvvvv2");
   await page.waitForSelector("#w-like");
 

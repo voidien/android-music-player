@@ -213,6 +213,7 @@ def norm_watch(info):
     details = {
         **v, "description": (info.get("description") or "")[:5000],
         "likes": _int(info.get("like_count")), "subscribers": _int(info.get("channel_follower_count")),
+        "comments": _int(info.get("comment_count")),
         "chapters": [{"start": int(c.get("start_time") or 0), "title": c.get("title") or ""}
                      for c in info.get("chapters") or [] if isinstance(c, dict)][:200],
         "upcoming": info.get("live_status") == "is_upcoming",
@@ -449,6 +450,38 @@ def subscription_feed(cookiefile):
         raise ProviderError("Sign in to YouTube first (Account page in the music app).")
     info = _extract("https://www.youtube.com/feed/subscriptions", _opts(cookiefile, flat=True, end=120))
     return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
+
+
+COMMENTS_PAGE = 40
+MAX_COMMENTS = 400
+
+
+def norm_comment(c):
+    """One of yt-dlp's comments (top level only) -> {id, text, author, ...}, or None."""
+    if not isinstance(c, dict) or c.get("parent") not in (None, "root") or not isinstance(c.get("id"), str):
+        return None
+    return {"id": c["id"][:100], "text": (c.get("text") or "")[:5000], "author": (c.get("author") or "")[:200],
+            "author_id": _channel_id(c.get("author_id")), "thumb": best_thumb([{"url": c["author_thumbnail"]}]) if c.get("author_thumbnail") else None,
+            "likes": _int(c.get("like_count")), "published": _int(c.get("timestamp")), "when": (c.get("_time_text") or "")[:40],
+            "pinned": bool(c.get("is_pinned")), "hearted": bool(c.get("is_favorited")), "uploader": bool(c.get("author_is_uploader"))}
+
+
+def comments(vid, sort="top", page=1, cookiefile=None):
+    """One page (40) of a video's comments, top or newest first. yt-dlp can't resume where it
+    stopped, so page n asks for the first 40*n and returns the last 40."""
+    if not VIDEO_ID_RE.match(vid):
+        raise ValueError("bad video id")
+    sort = "new" if sort == "new" else "top"
+    page = max(1, min(int(page or 1), MAX_COMMENTS // COMMENTS_PAGE))
+    n = page * COMMENTS_PAGE
+    opts = _opts(cookiefile)
+    opts["getcomments"] = True
+    opts["extractor_args"]["youtube"] = {**opts["extractor_args"].get("youtube", {}),
+                                         "max_comments": [str(n), str(n), "0"], "comment_sort": [sort]}
+    info = _extract(f"https://www.youtube.com/watch?v={vid}", opts)
+    every = [c for c in (norm_comment(x) for x in info.get("comments") or []) if c]
+    return {"items": every[n - COMMENTS_PAGE:n], "count": _int(info.get("comment_count")), "sort": sort,
+            "page": page, "more": len(every) >= n and n < MAX_COMMENTS}
 
 
 DOWNLOAD_HEIGHTS = (360, 480, 720, 1080)

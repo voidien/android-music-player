@@ -262,3 +262,19 @@ body.tvmode .bottom-nav { display: none !important; }
 .ch-tools .chips { margin: 0; }
 .ch-search { flex: 0 1 320px; margin: 0; }
 .more-row { display: flex; justify-content: center; margin: 8px 0 24px; }
+
+/* comments */
+.w-comments { background: var(--card); border-radius: var(--radius); padding: 10px 14px; margin: 12px 0; }
+.w-comments summary { cursor: pointer; font-weight: 600; }
+.comment { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.comment:first-child { border-top: 0; }
+.cm-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: var(--accent2); color: var(--bg);
+  display: grid; place-items: center; font-weight: 800; }
+.cm-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.cm-head a, .cm-head span:first-child { font-weight: 650; text-decoration: none; }
+.cm-up { background: var(--bg2); border-radius: 999px; padding: 0 8px; }
+.cm-tag { font-size: .75rem; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; color: var(--muted); }
+.cm-tag.heart { color: var(--accent); border-color: var(--accent); }
+.cm-text { overflow-wrap: anywhere; line-height: 1.45; margin: 4px 0; }
+.cm-text a { color: var(--accent2); }
+.comment .muted svg { width: 14px; height: 14px; display: inline; vertical-align: -2px; }

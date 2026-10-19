@@ -70,7 +70,7 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 - VP9/AV1 streams (higher than 1080p, and for browsers without H.264): WebM needs a Cues reader.
 - Saving videos inside the app for offline (Media3 download of the DASH streams); today a video is
   saved to the server, and from there as a file.
-- Comments, SponsorBlock, captions.
+- Writing, replying to or liking comments (comments are read-only: top or newest, 40 at a time, up to 400). SponsorBlock, captions.
 - Playlists stop at 200 items (channels load more 60 at a time, up to 3000).
 - Unsubscribing from a YouTube-followed channel from inside Encore TV.
 - Signed-in YouTube home feed / watch later (yt-dlp `:ytrec`, `:ytwatchlater`).

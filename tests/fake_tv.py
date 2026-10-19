@@ -163,5 +163,20 @@ def subscription_feed(cookiefile):
     return [{**V("yyyyyyyyyy1", "From a YouTube subscription", 0, published=1700000250), "channel": {"name": "Other", "id": OTHER}}]
 
 
+COMMENTS = [{"id": f"c{i}", "text": f"Comment number {i}", "author": f"@viewer{i}", "author_id": None, "thumb": None,
+             "likes": 1000 - i, "published": 1700000000 - i * 3600, "when": f"{i} hours ago",
+             "pinned": i == 0, "hearted": i == 1, "uploader": i == 0} for i in range(55)]
+
+
+def comments(vid, sort="top", page=1, cookiefile=None):
+    if vid == "mmmmmmmmmm1":
+        return {"items": [], "count": 0, "sort": sort, "page": 1, "more": False}
+    if vid == "vvvvvvvvvv2":
+        raise ProviderError("couldn't read the comments")
+    items = COMMENTS if sort == "top" else sorted(COMMENTS, key=lambda c: -c["published"])
+    n = page * 40
+    return {"items": items[n - 40:n], "count": len(COMMENTS), "sort": sort, "page": page, "more": len(items) > n}
+
+
 def ytdlp_version():
     return "fake"
