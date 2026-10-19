@@ -1,0 +1,64 @@
+# Encore TV: design notes
+
+A YouTube (video) client built on Encore: **one server and one deploy, separate apps and pages**.
+Encore TV is at `/tv/` on the same server; the Android app `app.encore.tv` runs on phones,
+tablets and TV boxes. Profiles, sign-in, YouTube cookies, caches, limits, the stream relay
+and the download queue are shared with the music app; lists (history, likes, playlists,
+subscriptions, downloads) are kept apart in `tv_*` tables.
+
+## Layout
+
+| Part | Files | Notes |
+|---|---|---|
+| YouTube (video) provider | `server/ytv.py` | The only code that knows YouTube video. yt-dlp for everything; reuses `yt.py` helpers. Swapped for `tests/fake_tv.py` with `TV_PROVIDER_MODULE` |
+| DASH | `server/dash.py` | Finds each MP4 stream's header/index (`sidx`) and writes the manifest. yt-dlp doesn't expose these ranges |
+| TV routes | `server/tv.py` | `/api/tv/*` + the `/tv/` page. A mixin on `app.Handler`, so it gets sessions, CSRF, rate limits, `relay()` |
+| Shared bits changed in `app.py` | `resolve_cached`, `proxy_stream`, `Downloader(app=…)`, `android_build(folder, apk)`, `send_apk` | Music behaviour unchanged (all music tests pass) |
+| Storage | `server/store.py` | Library functions take `app=""` (music) or `app="tv"`; `tv_subscriptions` is new |
+| Web page | `web-tv/` | Own service worker (scope `/tv/`), manifest, theme (copied from `web/`). `vendor/shaka-player.compiled.js` 5.3.0 (Apache-2.0) |
+| Android app | `android-tv/` | Forked from `android/`: WebView + bridge (`window.EncoreTVAndroid`) + Media3 service. Adds DASH, a native `PlayerView`, PiP, TV launcher |
+| CI / publishing | `checks.yml` (job `android-tv`), `android-tv.yml` | Publishes to the `android-tv-apk` branch and `android-tv-latest` release; signing key from secrets |
+
+## How playback works
+
+1. `/api/tv/play/<id>`: the server asks yt-dlp once (cached until the links expire), picks H.264
+   video (every height) + one AAC audio, reads each stream's first 16 KB to find its index, and
+   answers with a plan: `dash` (manifest URL) or `progressive` (YouTube's muxed copy, or a
+   video downloaded to the server, which plays from disk with no YouTube lookup).
+2. The manifest lists only server addresses (`/api/tv/media/<id>/<itag>`), relayed by the music
+   app's `relay()`: byte ranges, chunking, and a fresh lookup if YouTube's link expires mid-video.
+3. Browsers play it with shaka-player; the Android app with ExoPlayer (same manifest).
+4. Background: on a phone browser with the screen off, the page switches to the audio stream. In the
+   app, the video track is switched off when the app is out of sight (nothing downloaded for it);
+   picture-in-picture when leaving the app on a phone.
+
+## Decisions
+
+- **Not Kotlin Multiplatform.** The server has to exist anyway (CORS, IP-bound stream links), and the
+  reference is Python + plain JS; KMP would have meant rewriting most of it.
+- **yt-dlp only**, not copied and not NewPipe (GPL-3.0, JVM-only). Related videos are read from
+  YouTube's `next` response with yt-dlp's own item readers (`_extract_lockup_view_model`,
+  `_extract_video`): private methods, but maintained upstream; failures only empty the "Up next" list.
+- **Subscriptions** live on your server and use each channel's public RSS feed (no sign-in, ~15 newest
+  videos per channel, 30-minute cache). A signed-in account can copy its channels in.
+- **H.264 + AAC only** for streaming and downloads: plays on every browser and TV box with hardware
+  decoding. YouTube's H.264 tops out at 1080p.
+- **One session for both apps** (same origin, `Path=/` cookie). The music service worker ignores `/tv/`.
+- **Signing:** Encore TV's key is a GitHub secret (`tools/make_tv_key.sh`), not committed.
+
+## Tests
+
+`tests/test_tv.py` (fixtures in `tests/fixtures/tv/`, hand-built in yt-dlp's shapes; replace with
+`python3 tools/record_tv_fixtures.py` on a machine that can reach YouTube),
+`tests/tv_smoke_test.py` (server end to end), `tests/tv_web_test.mjs` (the page in Chromium with real
+AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
+
+## Not done yet (TODO)
+
+- Live streams (YouTube gives HLS for those): the page says they can't be played yet.
+- VP9/AV1 streams (higher than 1080p, and for browsers without H.264): WebM needs a Cues reader.
+- Saving videos inside the app for offline (Media3 download of the DASH streams); today a video is
+  saved to the server, and from there as a file.
+- Comments, SponsorBlock, captions.
+- Long channel/playlist lists stop at 60 / 200 items (no "load more" yet).
+- Signed-in YouTube home feed / watch later (yt-dlp `:ytrec`, `:ytwatchlater`).

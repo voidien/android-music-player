@@ -9,7 +9,7 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INCLUDE = ["Dockerfile", "docker-compose.yml", "entrypoint.sh", ".env.example", ".dockerignore", ".gitignore",
-           "README.md", "tailscale/serve.json", "tailscale/serve-private.json", "server", "web", "tests"]
+           "README.md", "tailscale/serve.json", "tailscale/serve-private.json", "server", "web", "web-tv", "tests"]
 SKIP_DIRS = {"__pycache__"}
 
 TEMPLATE = '''#!/usr/bin/env python3
@@ -83,6 +83,8 @@ def check_versions():
         "server/app.py": re.search(r'^APP_VERSION = "([^"]+)"', read("server/app.py"), re.M).group(1),
         "web/app.js": re.search(r'const APP_VERSION = "([^"]+)"', read("web/app.js")).group(1),
         "web/sw.js": re.search(r'const VERSION = "([^"]+)"', read("web/sw.js")).group(1),
+        "web-tv/app.js": re.search(r'const APP_VERSION = "([^"]+)"', read("web-tv/app.js")).group(1),
+        "web-tv/sw.js": re.search(r'const VERSION = "([^"]+)"', read("web-tv/sw.js")).group(1),
     }
     if len(set(found.values())) != 1:
         raise SystemExit(f"version mismatch, bump them together: {found}")

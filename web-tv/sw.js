@@ -3,7 +3,7 @@
 //  - keeps the page itself available (cached copy first, refreshed in the background)
 //  - keeps thumbnails it has shown
 // Videos are never cached here: they stream through the server.
-const VERSION = "0.1.13";   // must match APP_VERSION in app.js / server/app.py
+const VERSION = "0.2.0";   // must match APP_VERSION in app.js / server/app.py
 const SHELL = `tv-shell-${VERSION}`;
 const DATA = "tv-data";
 const SHELL_FILES = ["/tv/", "/tv/app.js", "/tv/style.css", "/tv/theme.js", "/tv/logo.svg", "/tv/manifest.webmanifest",

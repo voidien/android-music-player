@@ -39,6 +39,19 @@ else
   echo "== (no Android app build on GitHub yet)"
 fi
 
+# 3c. the same for the Encore TV app (GitHub Actions keeps it on the android-tv-apk branch)
+if git -C "$SRC" fetch -q origin android-tv-apk 2>/dev/null; then
+  mkdir -p "$TARGET/data/android-tv"
+  git -C "$SRC" show origin/android-tv-apk:EncoreTV.apk > "$TARGET/data/android-tv/EncoreTV.apk.new"
+  git -C "$SRC" show origin/android-tv-apk:version.json > "$TARGET/data/android-tv/version.json.new"
+  mv "$TARGET/data/android-tv/EncoreTV.apk.new" "$TARGET/data/android-tv/EncoreTV.apk"
+  mv "$TARGET/data/android-tv/version.json.new" "$TARGET/data/android-tv/version.json"
+  chmod 644 "$TARGET/data/android-tv/EncoreTV.apk" "$TARGET/data/android-tv/version.json"
+  echo "== Encore TV app: $(sed -n 's/.*"versionName": *"\([^"]*\)".*/\1/p' "$TARGET/data/android-tv/version.json") ready"
+else
+  echo "== (no Encore TV app build on GitHub yet)"
+fi
+
 # 4. rebuild and restart Encore (re-attached to the current Tailscale container)
 cd "$TARGET"
 docker compose up -d --build --force-recreate encore

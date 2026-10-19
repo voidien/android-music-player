@@ -1,0 +1,83 @@
+# Builds the Encore TV Android app (phones, tablets, TV boxes) and publishes it as the
+# "android-tv-latest" release and on the android-tv-apk branch (servers hand it to devices).
+# Signing key: repository secrets ENCORE_TV_KEYSTORE_B64 and ENCORE_TV_KEYSTORE_PASSWORD
+# (made with tools/make_tv_key.sh). Without them nothing is published.
+name: Encore TV Android app
+
+on:
+  push:
+    branches: [ccr-24ed2358-dv4y3a, android-app]
+    paths: ["android-tv/**", "web-tv/**", ".github/workflows/android-tv.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-tv-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Signing key
+        env:
+          KEY_B64: ${{ secrets.ENCORE_TV_KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.ENCORE_TV_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY_B64" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Add the ENCORE_TV_KEYSTORE_B64 and ENCORE_TV_KEYSTORE_PASSWORD secrets (see tools/make_tv_key.sh)"
+            exit 1
+          fi
+          echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/encoretv.jks"
+          echo "ENCORE_TV_KEYSTORE=$RUNNER_TEMP/encoretv.jks" >> "$GITHUB_ENV"
+          echo "ENCORE_TV_KEYSTORE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the APK
+        timeout-minutes: 20
+        working-directory: android-tv
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain --stacktrace assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/EncoreTV.apk"
+          rm -f "$RUNNER_TEMP/encoretv.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EncoreTV-apk
+          path: EncoreTV.apk
+
+      - name: Publish for Encore servers (android-tv-apk branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/apk" && cp EncoreTV.apk "$RUNNER_TEMP/apk/" && cd "$RUNNER_TEMP/apk"
+          printf '{"versionCode": %s, "versionName": "1.0.%s", "commit": "%s"}\n' "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > version.json
+          git init -q -b android-tv-apk
+          git add EncoreTV.apk version.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Encore TV for Android build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
+          git push -fq "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" android-tv-apk
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Encore TV for Android (phones, tablets and TV boxes), build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7}). Download EncoreTV.apk on the device and open it to install or update."
+          if gh release view android-tv-latest >/dev/null 2>&1; then
+            gh release upload android-tv-latest EncoreTV.apk --clobber
+            gh release edit android-tv-latest --title "Encore TV for Android (build ${GITHUB_RUN_NUMBER})" --notes "$NOTES" --target "$GITHUB_SHA"
+          else
+            gh release create android-tv-latest EncoreTV.apk --title "Encore TV for Android (build ${GITHUB_RUN_NUMBER})" --notes "$NOTES" --target "$GITHUB_SHA" --prerelease
+          fi

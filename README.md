@@ -28,6 +28,27 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
   keyboard shortcuts on computers (Space, ←/→, ↑/↓, M, N/P, S, R, L).
 - **Themes**: 8 presets plus a custom color picker (Account → Appearance).
 
+## Encore TV (videos)
+
+The same server also runs **Encore TV**, a YouTube video app, at `https://<your server>/tv/`
+(install it to the home screen like Encore). Same profiles and sign-in; its own history,
+likes, playlists and downloads.
+
+- Search with suggestions, channels, playlists, a watch page with related videos, chapters,
+  quality choice and autoplay. The video keeps playing in a corner while you browse, and as
+  sound with the screen off.
+- **Subscriptions** kept on your server; new videos come from each channel's public feed, so
+  no YouTube sign-in is needed (signed in, you can copy the channels you follow).
+- **Downloads** to the server (360p to 1080p MP4). They play from the server even when YouTube
+  can't be reached, and can be saved to a device as a file.
+- **Android app** for phones, tablets and **TV boxes** (Google TV, Fire TV, Shield): the
+  `android-tv-latest` release (`EncoreTV.apk`). On a TV it shows in the launcher, works with the
+  remote, and plays full screen; on a phone it does picture-in-picture.
+- Live streams can't be played yet. Design notes: `docs/encore-tv.md`.
+
+To publish the TV app, make its signing key once with `sh tools/make_tv_key.sh` and add the two
+secrets it names to the GitHub repository.
+
 ## Setup
 
 1. **Tailscale admin console** (once, at https://login.tailscale.com/admin):
@@ -190,6 +211,9 @@ server/app.py        HTTP server: profiles, API, stream relay, downloads, securi
 server/yt.py         YouTube Music (ytmusicapi) + audio (yt-dlp), normalized
 server/store.py      SQLite: profiles, sessions, likes, playlists, history, downloads
 web/                 frontend (plain HTML/CSS/JS, no build step)
+web-tv/              Encore TV's page (/tv/), same style; shaka-player in vendor/
+server/tv.py         Encore TV's API; server/ytv.py YouTube video (yt-dlp); server/dash.py manifests
+android/, android-tv/  the Android apps (music; Encore TV for phones and TV boxes)
 tailscale/           serve configs (serve.json = public Funnel, serve-private.json = tailnet only) + state
 entrypoint.sh        fixes data/ ownership, updates yt-dlp, drops root
 tests/               fake YouTube Music + fake media host, end-to-end and unit tests
@@ -200,5 +224,6 @@ data/                database, downloaded songs, caches
 ## Credits
 
 Inspired by [ViTune](https://github.com/bartoostveen/ViTune) (GPL-3.0); no ViTune code is used.
-Built on [ytmusicapi](https://github.com/sigma67/ytmusicapi) (MIT), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense)
+Built on [ytmusicapi](https://github.com/sigma67/ytmusicapi) (MIT), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense),
+[shaka-player](https://github.com/shaka-project/shaka-player) (Apache-2.0, in `web-tv/vendor/`), [Media3](https://github.com/androidx/media) (Apache-2.0)
 and lyrics from [LRCLIB](https://lrclib.net). Not affiliated with YouTube or Google.

@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 WORKDIR /app
 COPY --chown=root:root server ./server
 COPY --chown=root:root web ./web
+COPY --chown=root:root web-tv ./web-tv
 COPY --chown=root:root entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh
 # a newer yt-dlp downloaded at runtime goes in /data/.pylib and wins over the built-in one

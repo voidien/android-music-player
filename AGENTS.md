@@ -1,6 +1,6 @@
 # Encore: toolchain and working notes for AI agents
 
-Read this before changing anything. Facts below were checked on 2026-10-19 (Encore 0.1.13).
+Read this before changing anything. Facts below were checked on 2026-10-19 (Encore 0.2.0).
 
 ## Working with the owner
 
@@ -11,13 +11,20 @@ Read this before changing anything. Facts below were checked on 2026-10-19 (Enco
 
 ## What the project is
 
-A self-hosted YouTube Music player in three parts:
+A self-hosted YouTube Music player, and **Encore TV**, a YouTube video client, on one server:
 
 | Part | Where | Stack |
 |---|---|---|
-| Server | `server/` | Python 3.12, stdlib HTTP server (`app.py`), SQLite (`store.py`), YouTube via `yt.py` |
+| Server (both apps) | `server/` | Python 3.12, stdlib HTTP server (`app.py`), SQLite (`store.py`), YouTube Music via `yt.py` |
+| Encore TV server parts | `server/tv.py`, `ytv.py`, `dash.py` | `/api/tv/*` and `/tv/`; YouTube video via `ytv.py` (yt-dlp); DASH manifests |
 | Web app (also the Android UI) | `web/` | Plain JS, no build step, no framework. `sw.js` is a service worker |
+| Encore TV web page | `web-tv/` (served at `/tv/`) | Plain JS like `web/`; shaka-player vendored in `web-tv/vendor/` |
 | Android app | `android/` | Kotlin. A WebView showing the server's page, plus a native Media3 player service |
+| Encore TV Android app | `android-tv/` (`app.encore.tv`) | Forked from `android/`: phones, tablets and TV boxes; native video view |
+
+Encore TV shares profiles, sessions, caches, limits, the stream relay and the download queue with
+the music app, and keeps its own lists (`tv_*` tables, `store.py` functions with `app="tv"`).
+Design notes, decisions and TODOs: `docs/encore-tv.md`.
 
 The Android app is a shell: the screens are the server's web page, loaded from the server.
 `Bridge.kt` exposes `window.EncoreAndroid` to the page; the page decides what plays and
@@ -54,16 +61,16 @@ The Android app is a shell: the screens are the server's web page, loaded from t
 
 ## Version numbers (must stay in sync)
 
-`APP_VERSION` appears in three places: `server/app.py`, `web/app.js`, `web/sw.js`. Bump all three
-whenever `server/` or `web/` change (the service worker serves the old page until the
-version changes), then regenerate the installer:
+`APP_VERSION` appears in five places: `server/app.py`, `web/app.js`, `web/sw.js`, `web-tv/app.js`,
+`web-tv/sw.js`. Bump all of them whenever `server/`, `web/` or `web-tv/` change (the service workers
+serve the old pages until the version changes), then regenerate the installer:
 
 ```sh
-sed -i 's/"0\.1\.13"/"0.1.14"/' server/app.py web/app.js web/sw.js
+sed -i 's/"0\.2\.0"/"0.2.1"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
 python3 tools/build_installer.py        # rewrites dist/install_encore.py; commit it too
 ```
 
-`dist/install_encore.py` embeds server/, web/ and tests/. If it's stale, servers install old code.
+`dist/install_encore.py` embeds server/, web/, web-tv/ and tests/. If it's stale, servers install old code.
 
 ## Tests
 
@@ -78,12 +85,20 @@ python3 tests/smoke_test.py                        # end-to-end: everything a li
 python3 tests/security_test.py                     # lockouts, setup code, connection cap
 python3 tests/audit_test.py                        # authz/IDOR, input limits, races, CSRF, traversal
 node tests/native_bridge_test.mjs                  # web app in Chromium with a fake Android bridge
+python3 -m pytest -q tests/test_tv.py              # Encore TV: ytv.py + dash.py on fixtures (unit)
+python3 tests/tv_smoke_test.py                     # Encore TV end to end (fake_tv.py provider)
+node tests/tv_web_test.mjs                         # Encore TV page in Chromium (needs ffmpeg for test clips)
 ```
 
 - The bridge test needs Playwright **1.56.1** (CI installs it; the cloud sandbox has it at
   `/opt/node-tools/node_modules`, found automatically). Older Playwright (1.49) fails because its
   `waitForFunction` uses eval, which the page's CSP blocks.
-- Fixed ports: smoke 8299/9299, bridge 8298/9298, audit 8399/8400/9399, security 8593-8599/9599.
+- Fixed ports: smoke 8299/9299, bridge 8298/9298, audit 8399/8400/9399, security 8593-8599/9599,
+  TV smoke 8297/9297, TV web 8296/9296.
+- Playwright's Chromium has no H.264/AAC, so `tv_web_test.mjs` makes AV1 + Opus clips with ffmpeg
+  (`FAKE_TV_CODECS=av1`); real browsers get H.264 + AAC from the server.
+- `tests/fixtures/tv/` are hand-built in yt-dlp's shapes; `python3 tools/record_tv_fixtures.py` (on a
+  machine that can reach YouTube) replaces them with real answers.
   Don't run two copies of the same test at once.
 - `audit_test.py` can mark a check `known=True` (printed `KNOWN ✗`, doesn't fail the run) for
   issues found but not yet fixed. Flip it to a normal check when you fix one.
@@ -95,6 +110,7 @@ node tests/native_bridge_test.mjs                  # web app in Chromium with a 
 |---|---|---|
 | `.github/workflows/checks.yml` | every push | pyflakes + all tests above; on non-publishing branches also `assembleRelease` + `lintRelease` (lint report uploaded as an artifact, **not** published) |
 | `.github/workflows/android.yml` | push to `ccr-24ed2358-dv4y3a` (default/main) or `android-app`, when `android/**`, `web/**` or the workflow change | builds the release APK and **publishes it to phones**: force-pushes it to the `android-apk` branch and the `android-latest` release |
+| `.github/workflows/android-tv.yml` | same branches, when `android-tv/**`, `web-tv/**` or the workflow change | the Encore TV APK, signed with the `ENCORE_TV_KEYSTORE_B64` / `ENCORE_TV_KEYSTORE_PASSWORD` secrets (`tools/make_tv_key.sh`); publishes to `android-tv-apk` and `android-tv-latest`. Fails without the secrets |
 
 Pushing to main is a deploy. Servers with auto-update (`tools/auto-update.sh`, hourly via
 systemd) pull main and restart, and phones get offered the new APK. So:
@@ -125,6 +141,7 @@ systemd) pull main and restart, and phones get offered the new APK. So:
   Status goes to `data/update-status.json`.
 - **Android app:** the scripts copy `Encore.apk` + `version.json` from the `android-apk` branch
   into `data/android/`. The server serves them at `/api/android/latest` and `/api/android/apk`.
+  Encore TV's the same way: `android-tv-apk` → `data/android-tv/` → `/api/tv/android/*`.
   The app checks on open (at most every 6 h) or via Account → "check for updates".
 - **yt-dlp/ytmusicapi:** updated inside the container by the server itself (see above).
 
@@ -139,5 +156,10 @@ systemd) pull main and restart, and phones get offered the new APK. So:
 - `PlaybackService` is exported (Android Auto needs it). `Library.onConnect` limits untrusted apps
   to play/pause/skip. Don't widen it.
 - The JS bridge only answers when `MainActivity.pageTrusted` (the page is the server's origin).
+- Encore TV: everything that touches YouTube video goes in `ytv.py` and comes out in its small shapes
+  (video/channel/playlist). Stream links never reach devices: the manifest only has `/api/tv/media/…`.
+- Encore TV's page must move the `<video>` out of a page *before* redrawing it (`Player.park()`), or
+  the browser pauses it.
+- `web/sw.js` must keep skipping `/tv/` and `/api/tv/`, or it serves the music page for Encore TV.
 - Writing style in this repo: user-facing text, comments and commit messages are plain,
   friendly English. Don't put AI model names in commits or code.

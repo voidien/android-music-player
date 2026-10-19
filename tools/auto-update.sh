@@ -60,6 +60,22 @@ if git -C "$SRC" fetch -q origin android-apk 2>/dev/null; then
     echo "Android app build $WANT_APK is ready for phones."
   fi
 fi
+# the same for the Encore TV app
+if git -C "$SRC" fetch -q origin android-tv-apk 2>/dev/null; then
+  WANT_TV=$(git -C "$SRC" show origin/android-tv-apk:version.json | version_of)
+  HAVE_TV=""
+  [ -f "$TARGET/data/android-tv/version.json" ] && HAVE_TV=$(version_of < "$TARGET/data/android-tv/version.json")
+  if [ "$NEW_CODE" = 0 ] && [ -n "$WANT_TV" ] && [ "$WANT_TV" != "$HAVE_TV" ]; then
+    mkdir -p "$TARGET/data/android-tv"
+    git -C "$SRC" show origin/android-tv-apk:EncoreTV.apk > "$TARGET/data/android-tv/EncoreTV.apk.new"
+    git -C "$SRC" show origin/android-tv-apk:version.json > "$TARGET/data/android-tv/version.json.new"
+    mv "$TARGET/data/android-tv/EncoreTV.apk.new" "$TARGET/data/android-tv/EncoreTV.apk"
+    mv "$TARGET/data/android-tv/version.json.new" "$TARGET/data/android-tv/version.json"
+    chmod 644 "$TARGET/data/android-tv/EncoreTV.apk" "$TARGET/data/android-tv/version.json"
+    APP_NOTE="$APP_NOTE Encore TV app build $WANT_TV is ready."
+    echo "Encore TV app build $WANT_TV is ready."
+  fi
+fi
 
 if [ "$NEW_CODE" = 0 ]; then
   status ok "Up to date (Encore $VERSION).$APP_NOTE"
