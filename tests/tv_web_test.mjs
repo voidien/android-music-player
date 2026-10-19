@@ -46,7 +46,7 @@ const FAKE = () => {
   const state = () => P.id && emit({ type: "state", id: P.id, pos: P.pos, dur: 6, playing: P.playing, heights: [360, 720] });
   setInterval(() => {
     if (!P.playing || !P.id) return;
-    P.pos = Math.round((P.pos + 0.5) * 10) / 10;
+    P.pos = Math.round((P.pos + 0.1) * 10) / 10;   // real time: a 6-second video lasts 6 seconds
     if (P.pos >= 6) { P.playing = false; state(); emit({ type: "ended", id: P.id }); return; }
     state();
   }, 100);
@@ -254,6 +254,8 @@ try {
   // --- inside the Android app: the page drives the phone's player
   const actx = await browser.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
   await actx.addInitScript(FAKE);
+  // start videos from the beginning (the browser part above left a saved position behind)
+  await actx.addInitScript(() => { try { localStorage.removeItem("tv.u1:pos"); } catch { /* fine */ } });
   const a = await actx.newPage();
   const aproblems = [];
   a.on("pageerror", (e) => aproblems.push(e.message));
