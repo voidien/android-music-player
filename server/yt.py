@@ -642,7 +642,7 @@ def download(video_id, fmt, out_base, meta=None, progress=None, cookiefile=None,
     opts = _ydl_opts(cookiefile)
     opts.update({
         "format": FORMATS["m4a"] if fmt == "m4a" else FORMATS["opus"],
-        "outtmpl": out_base + ".%(ext)s",
+        "outtmpl": out_base.replace("%", "%%") + ".%(ext)s",  # titles may contain "%(": keep them literal
         "writethumbnail": True,
         "postprocessors": [
             {"key": "FFmpegThumbnailsConvertor", "format": "png", "when": "before_dl"},
