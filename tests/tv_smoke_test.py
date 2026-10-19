@@ -90,6 +90,18 @@ def main():
         check("live streams: clear message", s == 400 and b"Live" in b)
         check("media needs a session", anon.req("/api/tv/media/vvvvvvvvvv1/134")[0] == 401)
 
+        # --- Encore TV's Android app updates from the server (none uploaded yet here)
+        check("no TV app yet", me.j("/api/tv/android/latest")["versionCode"] == 0 and me.req("/api/tv/android/apk")[0] == 404)
+        os.makedirs(os.path.join(data, "android-tv"))
+        with open(os.path.join(data, "android-tv", "version.json"), "w") as f:
+            f.write('{"versionCode": 7, "versionName": "1.0.7"}')
+        with open(os.path.join(data, "android-tv", "EncoreTV.apk"), "wb") as f:
+            f.write(b"PK fake apk")
+        check("TV app offered", me.j("/api/tv/android/latest") == {"versionCode": 7, "versionName": "1.0.7", "size": 11})
+        s, h, b = me.req("/api/tv/android/apk")
+        check("TV app download", s == 200 and b == b"PK fake apk" and "EncoreTV.apk" in h["Content-Disposition"])
+        check("music app untouched", me.j("/api/android/latest")["versionCode"] == 0)
+
         # --- the music side is untouched
         check("music API still there", me.j("/api/search?q=song")["results"])
         print("\nALL TV SMOKE TESTS PASSED")

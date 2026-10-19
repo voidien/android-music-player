@@ -1,0 +1,344 @@
+package app.encore.tv
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.app.UiModeManager
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.util.Rational
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/**
+ * Encore TV's screens are the server's own page (/tv/, in a WebView), like the Encore music
+ * app; the video plays in PlaybackService and shows in a native view above the page.
+ * On TV boxes, and on phones turned sideways, the video fills the screen.
+ */
+@UnstableApi
+class MainActivity : Activity() {
+    lateinit var player: PlayerLink
+
+    /** The page's origin is the Encore server's (set on the UI thread, read by Bridge on WebView threads). */
+    @Volatile
+    var pageTrusted = false
+
+    /** The last state sent to the page, for Bridge.state() after a reload. */
+    @Volatile
+    var lastSnapshot = "null"
+
+    private lateinit var root: FrameLayout
+    private lateinit var column: LinearLayout
+    private lateinit var video: PlayerView
+    private var web: WebView? = null
+    private var videoShown = false
+    private val isTV by lazy { (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0F0F10")) }
+        setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            if (fullscreen()) v.setPadding(0, 0, 0, 0) else v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        video = PlayerView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            isFocusable = true
+            setShowNextButton(true)
+            setShowPreviousButton(true)
+            setFullscreenButtonClickListener { full ->
+                requestedOrientation = if (full) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+        column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(video, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
+        player = PlayerLink(this) { toPage(it) }
+        player.onReady = { c ->
+            video.player = c
+            c.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) = keepAwake()
+            })
+        }
+        player.connect()
+        NativeEvents.listener = { toPage(it) }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        val server = Prefs.server(this)
+        if (server == null) showSetup(null) else showWeb(server)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        player.hidden = false
+        player.controller?.let { video.player = it }
+    }
+
+    /** Out of sight (and not in picture-in-picture): sound only, so no video is downloaded for nothing. */
+    override fun onStop() {
+        if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode) {
+            player.hidden = true
+            video.player = null
+        }
+        super.onStop()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (web != null) Updater.maybeCheck(this)
+    }
+
+    override fun onDestroy() {
+        if (NativeEvents.listener != null) NativeEvents.listener = null
+        video.player = null
+        player.release()
+        web?.destroy()
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- the video view
+    private fun fullscreen() = videoShown && (isTV || inPip() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+
+    private fun inPip() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
+
+    fun showVideo(on: Boolean) {
+        if (videoShown == on) return
+        videoShown = on
+        layoutViews()
+        if (on && isTV) {
+            video.requestFocus()
+            video.showController()
+        }
+    }
+
+    /** Video above the page (16:9), or filling the screen, or not there at all. */
+    private fun layoutViews() {
+        val full = fullscreen()
+        val lp = video.layoutParams as LinearLayout.LayoutParams
+        if (!videoShown) {
+            video.visibility = View.GONE
+        } else {
+            video.visibility = View.VISIBLE
+            if (full) {
+                lp.height = 0
+                lp.weight = 1f
+            } else {
+                lp.weight = 0f
+                lp.height = resources.displayMetrics.widthPixels * 9 / 16
+            }
+        }
+        video.layoutParams = lp
+        video.useController = !inPip()
+        web?.visibility = if (full) View.GONE else View.VISIBLE
+        val bars = WindowInsetsControllerCompat(window, root)
+        if (full) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
+        root.requestApplyInsets()
+        keepAwake()
+    }
+
+    private fun keepAwake() {
+        val on = videoShown && player.controller?.isPlaying == true
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        layoutViews()
+    }
+
+    /** Leaving the app (home button) while a video plays on a phone: keep it in a small window. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= 26 && !isTV && videoShown && player.controller?.isPlaying == true &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        layoutViews()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val w = web
+        when {
+            // TV: the video fills the screen, so Back first leaves it (the page goes back too)
+            videoShown && isTV -> toPage(JSONObject().put("type", "command").put("name", "back"))
+            videoShown && fullscreen() -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            w != null && w.canGoBack() -> w.goBack()
+            else -> moveTaskToBack(true)
+        }
+    }
+
+    /** A message for the web page (see window.__encoreTVNative in web-tv/app.js). */
+    fun toPage(msg: JSONObject) {
+        if (msg.optString("type") == "state") {
+            lastSnapshot = JSONObject().put("id", msg.optString("id")).put("pos", msg.optDouble("pos"))
+                .put("dur", msg.optDouble("dur")).put("playing", msg.optBoolean("playing")).toString()
+        }
+        web?.evaluateJavascript("window.__encoreTVNative&&window.__encoreTVNative(${JSONObject.quote(msg.toString())})", null)
+    }
+
+    // ---------------------------------------------------------------- server address (from the music app)
+    fun showSetup(error: String?) {
+        web?.let { column.removeView(it); it.destroy() }
+        web = null
+        pageTrusted = false
+        showVideo(false)
+        root.removeAllViews()
+        val dp = { n: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, n.toFloat(), resources.displayMetrics).toInt() }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+        }
+        fun text(s: String, size: Float, color: String) = TextView(this).apply {
+            text = s
+            textSize = size
+            setTextColor(Color.parseColor(color))
+            setPadding(0, 0, 0, dp(12))
+        }
+        box.addView(text("Encore TV", 32f, "#F1F1F3"))
+        box.addView(text("Enter your Encore server's address, the one you open in Chrome (for example https://encore.your-tailnet.ts.net).", 15f, "#A8A8B0"))
+        val field = EditText(this).apply {
+            setText(Prefs.server(this@MainActivity) ?: "https://")
+            setTextColor(Color.parseColor("#F1F1F3"))
+            setHintTextColor(Color.parseColor("#6B6B73"))
+            hint = "https://encore.your-tailnet.ts.net"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_GO
+            isSingleLine = true
+        }
+        box.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val status = text(error ?: "", 14f, "#FF6B76")
+        val go = Button(this).apply { text = "Connect" }
+        box.addView(go, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        box.addView(status)
+        val connect = {
+            var url = field.text.toString().trim().trimEnd('/')
+            if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
+            go.isEnabled = false
+            status.setTextColor(Color.parseColor("#A8A8B0"))
+            status.text = "Checking…"
+            thread {
+                val ok = Http.isEncore(url)
+                runOnUiThread {
+                    go.isEnabled = true
+                    if (ok) {
+                        Prefs.setServer(this, url)
+                        showWeb(url)
+                    } else {
+                        status.setTextColor(Color.parseColor("#FF6B76"))
+                        status.text = "Couldn't find Encore at $url. Check the address, and that this device can reach it (Tailscale on, or the same Wi-Fi)."
+                    }
+                }
+            }
+        }
+        go.setOnClickListener { connect() }
+        field.setOnEditorActionListener { _, _, _ -> connect(); true }
+        root.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        field.requestFocus()
+    }
+
+    // ---------------------------------------------------------------- the app itself
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun showWeb(server: String) {
+        root.removeAllViews()
+        (column.parent as? ViewGroup)?.removeView(column)
+        val origin = Uri.parse(server)
+        CookieManager.getInstance().setAcceptCookie(true)
+        val w = WebView(this)
+        w.setBackgroundColor(Color.parseColor("#0F0F10"))
+        w.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            userAgentString = "$userAgentString EncoreTVAndroid/${BuildConfig.VERSION_NAME}"
+        }
+        w.addJavascriptInterface(Bridge(this), "EncoreTVAndroid")
+        w.webChromeClient = WebChromeClient()
+        w.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val u = request.url
+                if (u.scheme == origin.scheme && u.authority == origin.authority) return false
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, u)) }   // other sites open in the browser
+                return true
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                val u = Uri.parse(url ?: "")
+                pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                val u = Uri.parse(url ?: "")
+                pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame && view.copyBackForwardList().size <= 1) {
+                    showSetup("Couldn't open $server (${error.description}). Is the server running and reachable from here?")
+                }
+            }
+        }
+        column.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        web = w
+        w.loadUrl("$server/tv/")
+        if (isTV) w.requestFocus()
+        Updater.maybeCheck(this)
+        root.requestApplyInsets()
+    }
+}

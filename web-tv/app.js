@@ -442,7 +442,11 @@ const Player = (() => {
   E.on("ended", () => { savePos(); if (cur) { const all = store.get(ukey("pos"), {}); delete all[cur.id]; store.set(ukey("pos"), all); } if (autoplay() || qi < queue.length - 1) next(); });
   E.on("state", drawDock);
   E.on("error", (m) => message(m));
-  E.on("command", (name) => { if (name === "next") next(); });
+  E.on("command", (name) => {
+    if (name === "next") next();
+    else if (name === "previous") { if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }
+    else if (name === "back") history.back();   // TV remote's Back while the video fills the screen
+  });
   let lastSave = 0;
   E.on("time", () => { if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(); } });
   $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());

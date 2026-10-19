@@ -202,6 +202,13 @@ class TVRoutes:
         resolve()  # unknown itag: a clean 404 before anything is relayed
         self.proxy_stream(resolve)
 
+    # -- the Android app updates itself from here (tools/update.sh puts each build in data/android-tv)
+    def api_tv_android_latest(self, qs):
+        self.send_json(self.android_build("android-tv", "EncoreTV.apk"))
+
+    def api_tv_android_apk(self, qs):
+        self.send_apk("android-tv", "EncoreTV.apk")
+
     # -- the TV web page, at /tv/ (its own files, its own service worker scope)
     def serve_tv_static(self, path):
         if path == "/tv":
@@ -229,5 +236,7 @@ ROUTES = [
     ("HEAD", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
     ("GET", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
     ("HEAD", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
+    ("GET", r"^/api/tv/android/latest$", TVRoutes.api_tv_android_latest, False),
+    ("GET", r"^/api/tv/android/apk$", TVRoutes.api_tv_android_apk, False),
 ]
 

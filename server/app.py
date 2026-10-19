@@ -1432,11 +1432,11 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
     # --- the Android app updates itself from here (tools/update.sh puts each new build in data/android)
-    def android_build(self):
+    def android_build(self, folder="android", apk="Encore.apk"):
         try:
-            with open(os.path.join(DATA_DIR, "android", "version.json")) as f:
+            with open(os.path.join(DATA_DIR, folder, "version.json")) as f:
                 info = json.load(f)
-            size = os.path.getsize(os.path.join(DATA_DIR, "android", "Encore.apk"))
+            size = os.path.getsize(os.path.join(DATA_DIR, folder, apk))
             return {"versionCode": int(info.get("versionCode") or 0), "versionName": str(info.get("versionName") or ""),
                     "size": size}
         except (OSError, ValueError, TypeError):
@@ -1446,11 +1446,14 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         self.send_json(self.android_build())
 
     def api_android_apk(self, qs):
-        full = os.path.join(DATA_DIR, "android", "Encore.apk")
+        self.send_apk("android", "Encore.apk")
+
+    def send_apk(self, folder, apk):
+        full = os.path.join(DATA_DIR, folder, apk)
         if not os.path.isfile(full):
             raise HTTPError(404, "no Android app on this server yet")
         self.serve_file(full, cache="private, no-store", ctype="application/vnd.android.package-archive",
-                        extra={"Content-Disposition": 'attachment; filename="Encore.apk"'})
+                        extra={"Content-Disposition": f'attachment; filename="{apk}"'})
 
     def api_file(self, qs, vid):
         """Hand a downloaded song to the browser as a file (Save to phone)."""
