@@ -1,0 +1,187 @@
+{
+ "_type": "playlist",
+ "id": "rick astley",
+ "title": "rick astley",
+ "webpage_url": "https://www.youtube.com/results?search_query=rick+astley",
+ "extractor": "youtube:search_url",
+ "entries": [
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "UCuAXFkgsw1L7xaCfnd5JJOw",
+   "url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+   "title": "Rick Astley",
+   "channel_id": "UCuAXFkgsw1L7xaCfnd5JJOw",
+   "channel": "Rick Astley",
+   "channel_follower_count": 4410000,
+   "thumbnails": [
+    {
+     "url": "//yt3.ggpht.com/abc=s88-c-k-c0x00ffffff-no-rj-mo",
+     "height": 88,
+     "width": 88
+    },
+    {
+     "url": "//yt3.ggpht.com/abc=s176-c-k-c0x00ffffff-no-rj-mo",
+     "height": 176,
+     "width": 176
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "dQw4w9WgXcQ",
+   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+   "title": "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)",
+   "description": null,
+   "duration": 213.0,
+   "channel_id": "UCuAXFkgsw1L7xaCfnd5JJOw",
+   "channel": "Rick Astley",
+   "channel_url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+   "uploader": "Rick Astley",
+   "uploader_id": "@RickAstleyYT",
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oay",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-big",
+     "height": 386,
+     "width": 686
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "view_count": 1700000000,
+   "live_status": null,
+   "channel_is_verified": true
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "yPYZpwSpKmA",
+   "url": "https://www.youtube.com/watch?v=yPYZpwSpKmA",
+   "title": "Rick Astley - Together Forever (Official Video)",
+   "description": null,
+   "duration": 205.0,
+   "channel_id": "UCuAXFkgsw1L7xaCfnd5JJOw",
+   "channel": "Rick Astley",
+   "channel_url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+   "uploader": "Rick Astley",
+   "uploader_id": "@RickAstleyYT",
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oay",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-big",
+     "height": 386,
+     "width": 686
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "view_count": null,
+   "live_status": null,
+   "channel_is_verified": true
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "aBcDeFgHiJk",
+   "url": "https://www.youtube.com/shorts/aBcDeFgHiJk",
+   "title": "Never gonna give you up but it's a short",
+   "description": null,
+   "duration": null,
+   "channel_id": "UCuAXFkgsw1L7xaCfnd5JJOw",
+   "channel": "Rick Astley",
+   "channel_url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+   "uploader": "Rick Astley",
+   "uploader_id": "@RickAstleyYT",
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oay",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-big",
+     "height": 386,
+     "width": 686
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "view_count": 1700000000,
+   "live_status": null,
+   "channel_is_verified": true
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "LiVeStReAm1",
+   "url": "https://www.youtube.com/watch?v=LiVeStReAm1",
+   "title": "Rick Astley live 24/7",
+   "description": null,
+   "duration": null,
+   "channel_id": "UCuAXFkgsw1L7xaCfnd5JJOw",
+   "channel": "Rick Astley",
+   "channel_url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+   "uploader": "Rick Astley",
+   "uploader_id": "@RickAstleyYT",
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oay",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-big",
+     "height": 386,
+     "width": 686
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "view_count": 1700000000,
+   "live_status": "is_live",
+   "channel_is_verified": true
+  },
+  {
+   "_type": "url",
+   "ie_key": "YoutubeTab",
+   "id": "PLlaN88a7y2_plecYoJxvRFTLHVbIVAOoc",
+   "url": "https://www.youtube.com/playlist?list=PLlaN88a7y2_plecYoJxvRFTLHVbIVAOoc",
+   "title": "Rick Astley - Greatest Hits",
+   "channel": "Rick Astley",
+   "playlist_count": 21,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oay",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-big",
+     "height": 386,
+     "width": 686
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "short",
+   "url": "https://www.youtube.com/watch?v=short",
+   "title": "bad id"
+  }
+ ]
+}

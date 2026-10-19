@@ -1,0 +1,98 @@
+"""A fake YouTube for Encore TV tests: same functions as server/ytv.py, canned data.
+
+Video bytes come from tests/mock_media.py (MOCK_MEDIA), standing in for googlevideo.com.
+  vvvvvvvvvv1, vvvvvvvvvv2  normal videos (DASH: H.264 ladder + AAC + a muxed copy)
+  mmmmmmmmmm1               only streams without an index: played as the muxed stream
+  lllllllll01               a live stream
+  gggggggggg1               unavailable
+"""
+import os
+import time
+
+MEDIA = os.environ.get("MOCK_MEDIA", "http://127.0.0.1:9299")
+THUMB = os.environ.get("FAKE_TV_THUMB", "https://i.ytimg.com/vi/fake/hqdefault.jpg")
+CH = "UCfakechannel00000000001"
+CALLS = {"watch": 0, "related": 0}
+
+
+class ProviderError(Exception):
+    pass
+
+
+def V(vid, title, dur=300, **kw):
+    return {"type": "video", "id": vid, "title": title, "channel": {"name": "Fake Channel", "id": CH},
+            "duration": dur, "views": 1234, "published": 1700000000, "thumb": THUMB, "live": False, "short": False, **kw}
+
+
+VIDEOS = [V("vvvvvvvvvv1", "First Video"), V("vvvvvvvvvv2", "Second Video", 120), V("mmmmmmmmmm1", "Old Muxed Video"),
+          V("lllllllll01", "Live Now", 0, live=True), V("gggggggggg1", "Gone Video")]
+BY_ID = {v["id"]: v for v in VIDEOS}
+CHANNEL = {"type": "channel", "id": CH, "title": "Fake Channel", "subtitle": "1,000 subscribers", "thumb": THUMB}
+PLAYLIST = {"type": "playlist", "id": "PLfakeplaylist01", "title": "Fake Playlist", "subtitle": "Fake Channel • 2 videos",
+            "thumb": THUMB, "count": 2}
+
+
+def _auth_check(cookiefile):
+    if cookiefile and not os.path.exists(cookiefile):
+        raise ProviderError("bad cookie file")
+
+
+def search(q, filter=None, cookiefile=None):
+    _auth_check(cookiefile)
+    if q == "boom":
+        raise ProviderError("YouTube wants to confirm you're not a bot.")
+    if q == "nothing":
+        return []
+    out = [CHANNEL] + VIDEOS[:4] + [PLAYLIST]
+    want = {"videos": "video", "channels": "channel", "playlists": "playlist"}.get(filter)
+    return [c for c in out if not want or c["type"] == want]
+
+
+def suggestions(q):
+    return [f"{q} one", f"{q} two"]
+
+
+def channel(cid, tab="videos", cookiefile=None):
+    if cid not in (CH, "@fake"):
+        raise LookupError("channel not found")
+    return {"id": CH, "name": "Fake Channel", "handle": "@fake", "subscribers": 1000, "description": "A fake channel",
+            "thumb": THUMB, "banner": None, "tab": tab, "items": [PLAYLIST] if tab == "playlists" else VIDEOS[:3]}
+
+
+def playlist(pid, cookiefile=None):
+    if pid != "PLfakeplaylist01":
+        raise LookupError("playlist not found")
+    return {"id": pid, "title": "Fake Playlist", "channel": {"name": "Fake Channel", "id": CH}, "count": 2,
+            "description": "", "thumb": THUMB, "items": VIDEOS[:2]}
+
+
+def _f(vid, itag, kind, codecs, h=None, bitrate=100_000):
+    return {"itag": itag, "url": f"{MEDIA}/videoplayback/{vid}.{itag}.mp4?expire={int(time.time()) + 6 * 3600}",
+            "headers": {"User-Agent": "test"}, "mime": f"{kind}/mp4", "codecs": codecs,
+            "width": h * 16 // 9 if h else None, "height": h, "fps": 30 if h else None,
+            "bitrate": bitrate, "size": 0, "lang": None if h else "en"}
+
+
+def watch(vid, cookiefile=None):
+    _auth_check(cookiefile)
+    CALLS["watch"] += 1
+    v = BY_ID.get(vid)
+    if not v or vid == "gggggggggg1":
+        raise ProviderError("This video isn't available.")
+    details = {**v, "description": f"About {v['title']}", "likes": 10, "subscribers": 1000,
+               "chapters": [{"start": 0, "title": "Start"}], "upcoming": False}
+    streams = {"video": [_f(vid, "134", "video", "avc1.4d401e", 360, 250_000), _f(vid, "136", "video", "avc1.4d401f", 720, 1_100_000)],
+               "audio": [_f(vid, "140", "audio", "mp4a.40.2")], "muxed": [_f(vid, "18", "video", "avc1.42001E, mp4a.40.2", 360)],
+               "expire": int(time.time()) + 6 * 3600, "duration": v["duration"]}
+    return details, streams
+
+
+def related(vid, cookiefile=None):
+    CALLS["related"] += 1
+    if vid == "vvvvvvvvvv2":
+        raise ProviderError("couldn't read related videos")
+    return [x for x in VIDEOS[:3] if x["id"] != vid] + [PLAYLIST]
+
+
+def ytdlp_version():
+    return "fake"

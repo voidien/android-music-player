@@ -1,0 +1,105 @@
+{
+ "_type": "playlist",
+ "id": "UCuAXFkgsw1L7xaCfnd5JJOw",
+ "title": "Rick Astley - Videos",
+ "channel": "Rick Astley",
+ "channel_id": "UCuAXFkgsw1L7xaCfnd5JJOw",
+ "uploader": "Rick Astley",
+ "uploader_id": "@RickAstleyYT",
+ "channel_follower_count": 4410000,
+ "description": "Rick Astley's official channel.",
+ "tags": [],
+ "thumbnails": [
+  {
+   "url": "https://yt3.googleusercontent.com/banner=w1060-fcrop64",
+   "height": 175,
+   "width": 1060,
+   "id": "0",
+   "preference": -10
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/banner=s0",
+   "id": "banner_uncropped",
+   "preference": -5
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/avatar=s900",
+   "height": 900,
+   "width": 900,
+   "id": "7"
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/avatar=s0",
+   "id": "avatar_uncropped",
+   "preference": 1
+  }
+ ],
+ "entries": [
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "dQw4w9WgXcQ",
+   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+   "title": "Never Gonna Give You Up",
+   "description": null,
+   "duration": 213.0,
+   "channel_id": null,
+   "channel": null,
+   "channel_url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+   "uploader": "Rick Astley",
+   "uploader_id": "@RickAstleyYT",
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oay",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-big",
+     "height": 386,
+     "width": 686
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "view_count": 1700000000,
+   "live_status": null,
+   "channel_is_verified": true
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "yPYZpwSpKmA",
+   "url": "https://www.youtube.com/watch?v=yPYZpwSpKmA",
+   "title": "Together Forever",
+   "description": null,
+   "duration": 205.0,
+   "channel_id": null,
+   "channel": null,
+   "channel_url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw",
+   "uploader": "Rick Astley",
+   "uploader_id": "@RickAstleyYT",
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oay",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-big",
+     "height": 386,
+     "width": 686
+    }
+   ],
+   "timestamp": null,
+   "release_timestamp": null,
+   "availability": null,
+   "view_count": 1700000000,
+   "live_status": null,
+   "channel_is_verified": true
+  }
+ ],
+ "extractor": "youtube:tab",
+ "webpage_url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw/videos"
+}

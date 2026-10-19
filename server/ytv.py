@@ -1,0 +1,324 @@
+"""Encore TV's YouTube provider: everything the video app knows about YouTube is here.
+
+Built on yt-dlp (kept up to date at runtime, like the music side), reusing Encore's
+helpers from yt.py. The rest of the server only sees these shapes:
+
+  video    {type:"video", id, title, channel:{name,id}, duration, views, published, thumb, live, short}
+  channel  {type:"channel", id, title, subtitle, thumb}
+  playlist {type:"playlist", id, title, subtitle, thumb, count}
+
+A provider module exposes the functions below (search, channel, playlist, watch, related,
+suggestions). Tests swap in tests/fake_tv.py (TV_PROVIDER_MODULE).
+"""
+import calendar
+import json
+import os
+import re
+import time
+import urllib.parse
+import urllib.request
+
+from yt import VIDEO_ID_RE, BROWSE_ID_RE, _find_all, _QuietLogger, best_thumb as _best_thumb, parse_duration
+
+CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
+HANDLE_RE = re.compile(r"^@[A-Za-z0-9._-]{3,100}$")
+ITAG_RE = re.compile(r"^[0-9A-Za-z-]{1,16}$")
+PLAYER_CLIENT = os.environ.get("YTDLP_PLAYER_CLIENT", "")
+PAGE = 60
+SEARCH_FILTERS = {"videos": "EgIQAQ%3D%3D", "channels": "EgIQAg%3D%3D", "playlists": "EgIQAw%3D%3D"}
+CHANNEL_TABS = ("videos", "shorts", "streams", "playlists")
+SUGGEST_URL = os.environ.get("TV_SUGGEST_URL", "https://suggestqueries.google.com/complete/search")
+
+
+class ProviderError(Exception):
+    """A problem talking to YouTube that's worth showing to the user."""
+
+
+# ------------------------------------------------------------ normalizers
+def best_thumb(thumbs):
+    url = _best_thumb(thumbs)
+    return "https:" + url if url and url.startswith("//") else url
+
+
+def _channel_id(v):
+    return v if isinstance(v, str) and CHANNEL_ID_RE.match(v) else None
+
+
+def _int(v):
+    return int(v) if isinstance(v, (int, float)) and v >= 0 else None
+
+
+def _published(d):
+    if _int(d.get("timestamp")):
+        return int(d["timestamp"])
+    up = d.get("upload_date")
+    if isinstance(up, str) and re.match(r"^\d{8}$", up):
+        return calendar.timegm(time.strptime(up, "%Y%m%d"))
+    return None
+
+
+def norm_video(d):
+    """A yt-dlp entry (flat or full) for a video -> video, or None."""
+    vid = d.get("id")
+    if not isinstance(vid, str) or not VIDEO_ID_RE.match(vid):
+        return None
+    url = d.get("url") or d.get("webpage_url") or ""
+    name = d.get("channel") or d.get("uploader") or ""
+    dur = d.get("duration")
+    return {
+        "type": "video", "id": vid, "title": d.get("title") or "",
+        "channel": {"name": name if isinstance(name, str) else "", "id": _channel_id(d.get("channel_id"))},
+        "duration": int(dur) if isinstance(dur, (int, float)) else parse_duration(dur),
+        "views": _int(d.get("view_count")), "published": _published(d),
+        "thumb": best_thumb(d.get("thumbnails")) or d.get("thumbnail") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+        "live": d.get("live_status") == "is_live" or d.get("is_live") is True,
+        "short": "/shorts/" in url,
+    }
+
+
+def _count(n, word):
+    return f"{n:,} {word}{'' if n == 1 else 's'}" if isinstance(n, int) else ""
+
+
+def norm_entry(d):
+    """Any search / channel / playlist entry -> video, channel or playlist card (or None)."""
+    if not isinstance(d, dict):
+        return None
+    url = d.get("url") or ""
+    ie = d.get("ie_key") or ""
+    if ie == "Youtube" or "/watch?" in url or "/shorts/" in url:
+        return norm_video(d)
+    if "list=" in url or ie == "YoutubePlaylist":
+        m = re.search(r"[?&]list=([^&#]+)", url)
+        pid = m.group(1) if m else d.get("id")
+        if not isinstance(pid, str) or not BROWSE_ID_RE.match(pid):
+            return None
+        n = _int(d.get("playlist_count"))
+        sub = " • ".join(x for x in (d.get("channel") or d.get("uploader") or "", _count(n, "video")) if x)
+        return {"type": "playlist", "id": pid, "title": d.get("title") or "", "subtitle": sub or "Playlist",
+                "thumb": best_thumb(d.get("thumbnails")), "count": n}
+    cid = _channel_id(d.get("channel_id")) or _channel_id(d.get("id"))
+    if cid and (ie == "YoutubeTab" or "/channel/" in url or "/@" in url):
+        subs = _int(d.get("channel_follower_count"))
+        return {"type": "channel", "id": cid, "title": d.get("channel") or d.get("title") or "",
+                "subtitle": _count(subs, "subscriber") or "Channel", "thumb": best_thumb(d.get("thumbnails"))}
+    return None
+
+
+def norm_entries(entries):
+    return [c for c in (norm_entry(e) for e in entries or []) if c]
+
+
+def parse_suggestions(text):
+    """Google's suggest answer (client=firefox): ["query", ["one", "two", ...]]."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    if isinstance(data, list) and len(data) > 1 and isinstance(data[1], list):
+        return [s for s in data[1] if isinstance(s, str)][:10]
+    return []
+
+
+VIDEO_EXT = ("mp4",)
+
+
+def _fmt(f, kind):
+    return {
+        "itag": f.get("format_id"), "url": f["url"], "headers": dict(f.get("http_headers") or {}),
+        "mime": f"{kind}/mp4", "codecs": f.get("vcodec") if kind == "video" else f.get("acodec"),
+        "width": _int(f.get("width")), "height": _int(f.get("height")), "fps": _int(f.get("fps")),
+        "bitrate": int((f.get("tbr") or f.get("vbr") or f.get("abr") or 0) * 1000),
+        "size": _int(f.get("filesize")) or _int(f.get("filesize_approx")) or 0,
+        "lang": f.get("language") if isinstance(f.get("language"), str) else None,
+    }
+
+
+def pick_formats(formats):
+    """The streams Encore TV plays, from yt-dlp's format list: H.264 video in MP4 (every
+    browser and TV box decodes it), one AAC audio (original language, no "DRC" copy), and
+    a muxed fallback if YouTube still has one."""
+    video, audio, muxed = {}, [], []
+    for f in formats or []:
+        url = f.get("url") or ""
+        if not url.startswith("https://") or f.get("protocol") not in (None, "https", "http"):
+            continue
+        if not isinstance(f.get("format_id"), str) or not ITAG_RE.match(f["format_id"]):
+            continue
+        vc, ac = f.get("vcodec") or "none", f.get("acodec") or "none"
+        if vc.startswith("avc1") and ac == "none" and f.get("ext") in VIDEO_EXT and f.get("height"):
+            cur = video.get(f["height"])
+            if not cur or (f.get("tbr") or 0) > (cur.get("tbr") or 0):
+                video[f["height"]] = f
+        elif ac.startswith("mp4a") and vc == "none" and f.get("ext") == "m4a":
+            if "drc" in (f.get("format_id") + " " + (f.get("format_note") or "")).lower():
+                continue
+            audio.append(f)
+        elif vc.startswith("avc1") and ac.startswith("mp4a") and f.get("ext") == "mp4":
+            muxed.append(f)
+    audio.sort(key=lambda f: (f.get("language_preference") or -1, f.get("abr") or 0), reverse=True)
+    return {
+        "video": [_fmt(video[h], "video") for h in sorted(video)],
+        "audio": [_fmt(audio[0], "audio")] if audio else [],
+        "muxed": [_fmt(f, "video") for f in sorted(muxed, key=lambda f: f.get("height") or 0)][-1:],
+    }
+
+
+def norm_watch(info):
+    """yt-dlp's full info for one video -> (details for the page, streams for the server only)."""
+    v = norm_video(info)
+    if not v:
+        raise LookupError("video not found")
+    v["thumb"] = info.get("thumbnail") or v["thumb"]
+    details = {
+        **v, "description": (info.get("description") or "")[:5000],
+        "likes": _int(info.get("like_count")), "subscribers": _int(info.get("channel_follower_count")),
+        "chapters": [{"start": int(c.get("start_time") or 0), "title": c.get("title") or ""}
+                     for c in info.get("chapters") or [] if isinstance(c, dict)][:200],
+        "upcoming": info.get("live_status") == "is_upcoming",
+    }
+    streams = pick_formats(info.get("formats"))
+    expire = None
+    for f in streams["video"] + streams["audio"] + streams["muxed"]:
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(f["url"]).query)
+        e = int((q.get("expire") or [0])[0] or 0)
+        if e:
+            expire = min(expire or e, e)
+    streams["expire"] = expire or int(time.time() + 5 * 3600)
+    streams["duration"] = v["duration"]
+    return details, streams
+
+
+def parse_related(ie, resp):
+    """Related videos from YouTube's "next" response, read with yt-dlp's own item readers
+    (ie = yt-dlp's YoutubeTab extractor), so layout changes get fixed upstream."""
+    root = next(iter(_find_all(resp, "secondaryResults")), resp)
+    out, seen = [], set()
+    items = [("lvm", x) for x in _find_all(root, "lockupViewModel")]
+    items += [("cvr", x) for x in _find_all(root, "compactVideoRenderer")]
+    for kind, x in items:
+        try:
+            e = ie._extract_lockup_view_model(x) if kind == "lvm" else ie._extract_video(x)
+        except Exception:
+            continue
+        c = norm_entry(e) if e else None
+        if c and c["id"] not in seen:
+            seen.add(c["id"])
+            out.append(c)
+    return out
+
+
+# ------------------------------------------------------------- yt-dlp side
+def _opts(cookiefile=None, flat=False, end=None):
+    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _QuietLogger(),
+            "socket_timeout": 30, "retries": 3, "skip_download": True,
+            "cachedir": os.environ.get("YTDLP_CACHE", False) or False}
+    if flat:
+        opts.update({"extract_flat": "in_playlist", "playlistend": end or PAGE})
+    else:
+        opts.update({"noplaylist": True, "ignore_no_formats_error": True})
+    if cookiefile:
+        opts["cookiefile"] = cookiefile
+    if PLAYER_CLIENT:
+        opts["extractor_args"] = {"youtube": {"player_client": PLAYER_CLIENT.split(",")}}
+    return opts
+
+
+def _friendly(e):
+    msg = str(e)
+    if re.search(r"Unable to (download API page|connect)|timed out|Name or service not known|"
+                 r"Temporary failure in name resolution|Network is unreachable", msg):
+        return ProviderError("Can't reach YouTube right now. Check the server's internet connection.")
+    if "confirm you" in msg and "bot" in msg:
+        return ProviderError("YouTube wants to confirm you're not a bot. Signing in to YouTube (Account page) usually fixes it.")
+    if "Sign in to confirm your age" in msg or "age-restricted" in msg:
+        return ProviderError("This video is age-restricted. Sign in to YouTube on the Account page to watch it.")
+    if "members-only" in msg or "Join this channel" in msg:
+        return ProviderError("This video is for channel members only.")
+    if "Private video" in msg:
+        return ProviderError("This video is private.")
+    if "Video unavailable" in msg or "not available" in msg or "does not exist" in msg:
+        return ProviderError("This video isn't available.")
+    return ProviderError("Couldn't get this from YouTube. If this keeps happening, update yt-dlp (Account → Server).")
+
+
+def _extract(url, opts):
+    import yt_dlp
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return ydl.extract_info(url, download=False) or {}
+    except Exception as e:
+        raise _friendly(e) from e
+
+
+def search(q, filter=None, cookiefile=None):
+    sp = SEARCH_FILTERS.get(filter)
+    url = "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": q})
+    if sp:
+        url += "&sp=" + sp
+    return norm_entries(_extract(url, _opts(cookiefile, flat=True, end=40)).get("entries"))
+
+
+def suggestions(q):
+    url = SUGGEST_URL + "?" + urllib.parse.urlencode({"client": "firefox", "ds": "yt", "q": q})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return parse_suggestions(r.read(200_000).decode("utf-8", "replace"))
+
+
+def channel(cid, tab="videos", cookiefile=None):
+    if not (CHANNEL_ID_RE.match(cid) or HANDLE_RE.match(cid)):
+        raise ValueError("bad channel id")
+    tab = tab if tab in CHANNEL_TABS else "videos"
+    path = f"channel/{cid}" if cid.startswith("UC") else cid
+    info = _extract(f"https://www.youtube.com/{path}/{tab}", _opts(cookiefile, flat=True))
+    thumbs = info.get("thumbnails") or []
+    avatar = [t for t in thumbs if "avatar" in str(t.get("id") or "")]
+    banner = [t for t in thumbs if "banner" in str(t.get("id") or "")]
+    return {
+        "id": _channel_id(info.get("channel_id")) or cid, "name": info.get("channel") or info.get("uploader") or "",
+        "handle": info.get("uploader_id") if isinstance(info.get("uploader_id"), str) else None,
+        "subscribers": _int(info.get("channel_follower_count")),
+        "description": (info.get("description") or "")[:3000],
+        "thumb": best_thumb(avatar), "banner": best_thumb(banner), "tab": tab,
+        "items": norm_entries(info.get("entries")),
+    }
+
+
+def playlist(pid, cookiefile=None):
+    if not BROWSE_ID_RE.match(pid):
+        raise ValueError("bad playlist id")
+    info = _extract(f"https://www.youtube.com/playlist?list={pid}", _opts(cookiefile, flat=True, end=200))
+    items = [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
+    return {
+        "id": pid, "title": info.get("title") or "", "channel": {"name": info.get("channel") or info.get("uploader") or "",
+                                                               "id": _channel_id(info.get("channel_id"))},
+        "count": _int(info.get("playlist_count")) or len(items), "description": (info.get("description") or "")[:3000],
+        "thumb": best_thumb(info.get("thumbnails")) or (items[0]["thumb"] if items else None), "items": items,
+    }
+
+
+def watch(vid, cookiefile=None):
+    if not VIDEO_ID_RE.match(vid):
+        raise ValueError("bad video id")
+    return norm_watch(_extract(f"https://www.youtube.com/watch?v={vid}", _opts(cookiefile)))
+
+
+def related(vid, cookiefile=None):
+    import yt_dlp
+    try:
+        with yt_dlp.YoutubeDL(_opts(cookiefile)) as ydl:
+            ie = ydl.get_info_extractor("YoutubeTab")
+            resp = ie._extract_response(item_id=vid, query={"videoId": vid}, ep="next",
+                                        note="Downloading related videos")
+    except Exception as e:
+        raise _friendly(e) from e
+    return [c for c in parse_related(ie, resp) if c["id"] != vid]
+
+
+def ytdlp_version():
+    try:
+        from yt_dlp.version import __version__
+        return __version__
+    except Exception:
+        return None

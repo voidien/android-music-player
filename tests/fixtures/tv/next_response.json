@@ -1,0 +1,467 @@
+{
+ "responseContext": {},
+ "contents": {
+  "twoColumnWatchNextResults": {
+   "results": {
+    "results": {
+     "contents": [
+      {
+       "videoPrimaryInfoRenderer": {
+        "title": {
+         "runs": [
+          {
+           "text": "Never Gonna Give You Up"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "lockupViewModel": {
+        "contentId": "NoTrElAtEd0",
+        "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+        "contentImage": {
+         "thumbnailViewModel": {
+          "image": {
+           "sources": [
+            {
+             "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?sqp=a",
+             "width": 168,
+             "height": 94
+            },
+            {
+             "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?sqp=b",
+             "width": 336,
+             "height": 188
+            }
+           ]
+          },
+          "overlays": [
+           {
+            "thumbnailOverlayBadgeViewModel": {
+             "thumbnailBadges": [
+              {
+               "thumbnailBadgeViewModel": {
+                "text": "3:25",
+                "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+               }
+              }
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Rick Astley - Together Forever (Official Video)"
+          },
+          "metadata": {
+           "contentMetadataViewModel": {
+            "metadataRows": [
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Rick Astley",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 11,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "browseEndpoint": {
+                      "browseId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+                      "canonicalBaseUrl": "/@RickAstleyYT"
+                     }
+                    }
+                   }
+                  }
+                 ]
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "182M views"
+                }
+               },
+               {
+                "text": {
+                 "content": "15 years ago"
+                },
+                "accessibilityLabel": "15 years ago"
+               }
+              ]
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "secondaryResults": {
+    "secondaryResults": {
+     "results": [
+      {
+       "lockupViewModel": {
+        "contentId": "yPYZpwSpKmA",
+        "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+        "contentImage": {
+         "thumbnailViewModel": {
+          "image": {
+           "sources": [
+            {
+             "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?sqp=a",
+             "width": 168,
+             "height": 94
+            },
+            {
+             "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?sqp=b",
+             "width": 336,
+             "height": 188
+            }
+           ]
+          },
+          "overlays": [
+           {
+            "thumbnailOverlayBadgeViewModel": {
+             "thumbnailBadges": [
+              {
+               "thumbnailBadgeViewModel": {
+                "text": "3:25",
+                "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+               }
+              }
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Rick Astley - Together Forever (Official Video)"
+          },
+          "metadata": {
+           "contentMetadataViewModel": {
+            "metadataRows": [
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Rick Astley",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 11,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "browseEndpoint": {
+                      "browseId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+                      "canonicalBaseUrl": "/@RickAstleyYT"
+                     }
+                    }
+                   }
+                  }
+                 ]
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "182M views"
+                }
+               },
+               {
+                "text": {
+                 "content": "15 years ago"
+                },
+                "accessibilityLabel": "15 years ago"
+               }
+              ]
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "lockupViewModel": {
+        "contentId": "RDdQw4w9WgXcQ",
+        "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+        "contentImage": {
+         "collectionThumbnailViewModel": {
+          "primaryThumbnail": {
+           "thumbnailViewModel": {
+            "image": {
+             "sources": [
+              {
+               "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+               "width": 480,
+               "height": 270
+              }
+             ]
+            }
+           }
+          }
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Mix - Rick Astley"
+          }
+         }
+        }
+       }
+      },
+      {
+       "compactVideoRenderer": {
+        "videoId": "9bZkp7q19f0",
+        "title": {
+         "simpleText": "PSY - GANGNAM STYLE(강남스타일) M/V"
+        },
+        "lengthText": {
+         "simpleText": "4:13"
+        },
+        "shortBylineText": {
+         "runs": [
+          {
+           "text": "officialpsy",
+           "navigationEndpoint": {
+            "browseEndpoint": {
+             "browseId": "UCrDkAvwZum-UTjHmzDI2iIw"
+            }
+           }
+          }
+         ]
+        },
+        "viewCountText": {
+         "simpleText": "5,300,000,000 views"
+        },
+        "thumbnail": {
+         "thumbnails": [
+          {
+           "url": "https://i.ytimg.com/vi/9bZkp7q19f0/hqdefault.jpg",
+           "width": 168,
+           "height": 94
+          }
+         ]
+        },
+        "navigationEndpoint": {
+         "commandMetadata": {
+          "webCommandMetadata": {
+           "url": "/watch?v=9bZkp7q19f0"
+          }
+         }
+        }
+       }
+      },
+      {
+       "lockupViewModel": {
+        "contentId": "dQw4w9WgXcQ",
+        "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+        "contentImage": {
+         "thumbnailViewModel": {
+          "image": {
+           "sources": [
+            {
+             "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?sqp=a",
+             "width": 168,
+             "height": 94
+            },
+            {
+             "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?sqp=b",
+             "width": 336,
+             "height": 188
+            }
+           ]
+          },
+          "overlays": [
+           {
+            "thumbnailOverlayBadgeViewModel": {
+             "thumbnailBadges": [
+              {
+               "thumbnailBadgeViewModel": {
+                "text": "3:25",
+                "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+               }
+              }
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Rick Astley - Together Forever (Official Video)"
+          },
+          "metadata": {
+           "contentMetadataViewModel": {
+            "metadataRows": [
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Rick Astley",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 11,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "browseEndpoint": {
+                      "browseId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+                      "canonicalBaseUrl": "/@RickAstleyYT"
+                     }
+                    }
+                   }
+                  }
+                 ]
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "182M views"
+                }
+               },
+               {
+                "text": {
+                 "content": "15 years ago"
+                },
+                "accessibilityLabel": "15 years ago"
+               }
+              ]
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "lockupViewModel": {
+        "contentId": "yPYZpwSpKmA",
+        "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+        "contentImage": {
+         "thumbnailViewModel": {
+          "image": {
+           "sources": [
+            {
+             "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?sqp=a",
+             "width": 168,
+             "height": 94
+            },
+            {
+             "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?sqp=b",
+             "width": 336,
+             "height": 188
+            }
+           ]
+          },
+          "overlays": [
+           {
+            "thumbnailOverlayBadgeViewModel": {
+             "thumbnailBadges": [
+              {
+               "thumbnailBadgeViewModel": {
+                "text": "3:25",
+                "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+               }
+              }
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Rick Astley - Together Forever (Official Video)"
+          },
+          "metadata": {
+           "contentMetadataViewModel": {
+            "metadataRows": [
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Rick Astley",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 11,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "browseEndpoint": {
+                      "browseId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+                      "canonicalBaseUrl": "/@RickAstleyYT"
+                     }
+                    }
+                   }
+                  }
+                 ]
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "182M views"
+                }
+               },
+               {
+                "text": {
+                 "content": "15 years ago"
+                },
+                "accessibilityLabel": "15 years ago"
+               }
+              ]
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "continuationItemRenderer": {
+        "continuationEndpoint": {
+         "continuationCommand": {
+          "token": "abc"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

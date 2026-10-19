@@ -29,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import store  # noqa: E402
+import tv  # noqa: E402
 
 APP_VERSION = "0.1.13"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
@@ -342,9 +343,9 @@ _resolving = {}                 # key -> lock, so one song is looked up once eve
 _resolving_guard = threading.Lock()
 
 
-def resolve_stream(vid, kind, uid, fresh=False):
-    signed_in = bool(youtube_auth(uid))
-    key = ("stream", vid, kind, uid if signed_in else None)
+def resolve_cached(key, lookup, fresh=False):
+    """Look a stream up once (even when asked for twice at the same time) and keep it until
+    shortly before YouTube's link expires. lookup() returns a dict with an "expire" time."""
     if not fresh:
         hit = STREAMS.get(key)
         if hit:
@@ -359,12 +360,10 @@ def resolve_stream(vid, kind, uid, fresh=False):
             return hit
         started = time.time()
         with RESOLVE_SLOTS:
-            info = call_yt(yt.stream_info, vid, kind, cookie_file(uid) if signed_in else None)
+            info = lookup()
         took = time.time() - started
         if took > 4:
-            log(f"slow YouTube lookup: {vid} took {took:.1f}s")
-        if not allowed_host(info["url"], STREAM_HOSTS):
-            raise UpstreamError("unexpected stream host")
+            log(f"slow YouTube lookup: {key[1]} took {took:.1f}s")
         info["resolved"] = time.time()
         ttl = max(60, min(5 * 3600, info.get("expire", time.time() + 3600) - time.time() - 900))
         STREAMS.put(key, info, ttl)
@@ -372,6 +371,17 @@ def resolve_stream(vid, kind, uid, fresh=False):
         if len(_resolving) > 2000:
             _resolving.clear()
     return info
+
+
+def resolve_stream(vid, kind, uid, fresh=False):
+    signed_in = bool(youtube_auth(uid))
+
+    def lookup():
+        info = call_yt(yt.stream_info, vid, kind, cookie_file(uid) if signed_in else None)
+        if not allowed_host(info["url"], STREAM_HOSTS):
+            raise UpstreamError("unexpected stream host")
+        return info
+    return resolve_cached(("stream", vid, kind, uid if signed_in else None), lookup, fresh)
 
 
 def prefetch(vids, kind, uid):
@@ -713,7 +723,7 @@ class HTTPError(Exception):
 
 
 # ------------------------------------------------------------- http layer
-class Handler(BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     server_version = "Encore"
     sys_version = ""
     protocol_version = "HTTP/1.1"
@@ -821,7 +831,7 @@ class Handler(BaseHTTPRequestHandler):
             if "\x00" in path:
                 raise ValueError("bad path")
             qs = urllib.parse.parse_qs(url.query)
-            cost = 0.1 if path.startswith(("/api/img", "/api/stream/")) else 1.0
+            cost = 0.1 if path.startswith(("/api/img", "/api/stream/", "/api/tv/media/")) else 1.0
             if path.startswith("/api/") and not RATE.allow(ip, cost):
                 raise HTTPError(429, "slow down")
             self.check_same_origin(method)
@@ -892,6 +902,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- static
     def serve_static(self, path):
+        if path == "/tv" or path.startswith("/tv/"):
+            return self.serve_tv_static(path)
         if path in ("", "/"):
             path = "/index.html"
         full = os.path.abspath(os.path.join(WEB_DIR, path.lstrip("/")))
@@ -1174,14 +1186,18 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     log("save-as-I-play skipped:", repr(e)[:200])
             threading.Thread(target=save, daemon=True).start()
+        self.proxy_stream(lambda fresh=False: resolve_stream(vid, kind, self.uid, fresh=fresh))
+
+    def proxy_stream(self, resolve):
+        """Relay a YouTube stream to the device. resolve(fresh=True) looks the link up again."""
         if not PROXY_SLOTS.acquire(blocking=False):
             raise HTTPError(503, "too many streams at once")
         with STREAMS_LOCK:
             ACTIVE_STREAMS[0] += 1
             LAST_STREAM[0] = time.time()
         try:
-            info = resolve_stream(vid, kind, self.uid)
-            refresh = lambda: resolve_stream(vid, kind, self.uid, fresh=True)  # noqa: E731
+            info = resolve()
+            refresh = lambda: resolve(fresh=True)  # noqa: E731
             try:
                 self.relay(info, refresh)
             except urllib.error.HTTPError as e:
@@ -1515,6 +1531,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
 
+tv.setup(sys.modules[__name__])
 A = True  # admin-only route
 ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/auth/state$", Handler.api_auth_state, False),
@@ -1569,7 +1586,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/status$", Handler.api_admin_status, A),
     ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
     ("POST", r"^/api/admin/update-encore$", Handler.api_admin_update_encore, A),
-]]
+] + tv.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):
@@ -1602,7 +1619,7 @@ def main():
     threading.Thread(target=maintenance, daemon=True).start()
     srv = BoundedServer((os.environ.get("BIND", "0.0.0.0"), PORT), Handler)
     ver = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else "?"
-    log(f"Encore {APP_VERSION} on http://0.0.0.0:{PORT}  (data: {DATA_DIR}, yt-dlp {ver})")
+    log(f"Encore {APP_VERSION} on http://0.0.0.0:{PORT}  (data: {DATA_DIR}, yt-dlp {ver}); Encore TV at /tv/")
     if store.user_count() == 0:
         global SETUP_CODE
         if PUBLIC and not SETUP_CODE:

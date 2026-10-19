@@ -13,6 +13,25 @@ EXPIRE_AFTER = {}  # id -> requests to allow before answering 403 once (a link e
 RANGES = []  # every Range header seen, so tests can check chunking
 
 
+def box(kind, payload):
+    return (8 + len(payload)).to_bytes(4, "big") + kind + payload
+
+
+def video(vid, itag):
+    """An MP4 for Encore TV tests. Real files from MOCK_VIDEO_DIR (<itag>.mp4) for browser tests;
+    otherwise a fake one shaped like YouTube's DASH files (ftyp, moov, sidx, then media), or
+    without an index when the id starts with "m" (a muxed-only video)."""
+    d = os.environ.get("MOCK_VIDEO_DIR")
+    if d and os.path.exists(os.path.join(d, f"{itag}.mp4")):
+        with open(os.path.join(d, f"{itag}.mp4"), "rb") as f:
+            return f.read()
+    filler = (hashlib.sha256(f"{vid}{itag}".encode()).digest() * 4000)[:120_000]
+    head = box(b"ftyp", b"dash" + b"\0" * 20) + box(b"moov", b"\0" * 700)
+    if not vid.startswith("m"):
+        head += box(b"sidx", b"\0" * 100)
+    return head + box(b"mdat", filler)
+
+
 def audio(vid):
     if os.environ.get("MOCK_AUDIO_FILE"):  # real, decodable audio for browser tests
         with open(os.environ["MOCK_AUDIO_FILE"], "rb") as f:
@@ -63,9 +82,10 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, f.read(), "image/png")
             return self.send(200, b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg")
         m = re.match(r"^/videoplayback/([A-Za-z0-9_-]{11})\.(webm|m4a)$", u.path)
-        if not m:
+        mv = re.match(r"^/videoplayback/([A-Za-z0-9_-]{11})\.([0-9A-Za-z-]{1,16})\.mp4$", u.path)
+        if not m and not mv:
             return self.send(404, b"")
-        vid = m.group(1)
+        vid = (m or mv).group(1)
         if vid in EXPIRE_AFTER:
             EXPIRE_AFTER[vid] -= 1
             if EXPIRE_AFTER[vid] < 0:
@@ -74,8 +94,11 @@ class H(BaseHTTPRequestHandler):
         if vid in EXPIRED:  # answers 403 once, like a stale stream URL
             EXPIRED.discard(vid)
             return self.send(403, b"expired")
-        data = audio(vid)
-        ctype = "audio/webm" if m.group(2) == "webm" else "audio/mp4"
+        if mv:
+            data, ctype = video(vid, mv.group(2)), "video/mp4"
+        else:
+            data = audio(vid)
+            ctype = "audio/webm" if m.group(2) == "webm" else "audio/mp4"
         rng = self.headers.get("Range")
         RANGES.append(rng)
         if rng:
