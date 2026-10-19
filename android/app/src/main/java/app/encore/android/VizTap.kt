@@ -17,11 +17,17 @@ object VizTap {
     private var viz: Visualizer? = null
     private var session = 0
 
+    /** True when starting the visualizer just took the music off the low-power audio chip. */
+    var leftLowPower = false
+        private set
+
     fun start(send: (JSONObject) -> Unit): Boolean {
+        leftLowPower = false
         if (viz != null && session == audioSession) return true
         stop()
         if (audioSession == 0) return false
-        PlaybackService.instance?.setOffload(false)   // the low-power audio chip's sound can't be read
+        // the low-power audio chip's sound can't be read
+        leftLowPower = PlaybackService.instance?.setOffload(false) == true
         return try {
             val v = Visualizer(audioSession)
             v.captureSize = minOf(1024, Visualizer.getCaptureSizeRange()[1])

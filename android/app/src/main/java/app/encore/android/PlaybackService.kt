@@ -129,11 +129,25 @@ class PlaybackService : MediaLibraryService() {
         NativeEvents.snapshotAt = System.currentTimeMillis()
     }
 
+    /** Whether the low-power audio chip mode is on (it's off while the visualizer listens). */
+    var offloadOn: Boolean? = null
+        private set
+
     /**
      * Let the phone's low-power audio chip decode the music where it can (AAC on most phones),
      * so the main processor sleeps between buffers. Off while the visualizer needs to hear it.
+     *
+     * Switching rebuilds the player's audio output, and on its own the player then carries on
+     * from wherever its decoder had got to, which is seconds away from what you were hearing
+     * (the chip holds a lot of audio). So note the spot you're hearing first and go back to it
+     * exactly. Returns true if the mode actually changed.
      */
-    fun setOffload(on: Boolean) {
+    fun setOffload(on: Boolean): Boolean {
+        if (offloadOn == on) return false
+        val first = offloadOn == null
+        offloadOn = on
+        val heard = exo.currentPosition
+        val index = exo.currentMediaItemIndex
         val mode = if (on) TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
         else TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -145,6 +159,8 @@ class PlaybackService : MediaLibraryService() {
                     .build(),
             )
             .build()
+        if (!first && exo.mediaItemCount > 0 && exo.playbackState != Player.STATE_IDLE) exo.seekTo(index, heard)
+        return true
     }
 
     companion object {

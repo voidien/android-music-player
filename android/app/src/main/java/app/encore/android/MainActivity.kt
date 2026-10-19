@@ -110,6 +110,13 @@ class MainActivity : Activity() {
             return
         }
         val ok = VizTap.start { msg -> runOnUiThread { toPage(msg) } }
+        if (ok && VizTap.leftLowPower) {
+            Toast.makeText(
+                this,
+                "Visualizer on: battery saving is paused while it shows (it needs to hear the music). It comes back when you leave it.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
         toPage(JSONObject().put("type", "vizstate").put("on", ok))
     }
 
