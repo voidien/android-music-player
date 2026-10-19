@@ -77,10 +77,14 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         player.visible = true
+        PlaybackService.appVisible = true
+        PlaybackService.instance?.refreshOffload()
     }
 
     override fun onStop() {
         player.visible = false
+        PlaybackService.appVisible = false
+        PlaybackService.instance?.refreshOffload()
         super.onStop()
     }
 
