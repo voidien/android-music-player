@@ -93,7 +93,10 @@ Pushing to main is a deploy. Servers with auto-update (`tools/auto-update.sh`, h
 systemd) pull main and restart, and phones get offered the new APK. So:
 1. Work on a feature branch.
 2. Push it and wait for `checks.yml` to go green, including the Android build.
-3. Only then merge into main (fast-forward).
+3. Only then merge into main (fast-forward) **and fast-forward `android-app` to the same commit**.
+   Servers update from whichever branch their checkout is on, and at least one server tracks
+   `android-app`. If you only update main, that server stays on the old version while phones
+   still get the new APK (it comes from the `android-apk` branch).
 
 ## Cloud sandbox limits (Claude Code on the web)
 
