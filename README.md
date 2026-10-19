@@ -30,9 +30,11 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
 
 ## Encore TV (videos)
 
-The same server also runs **Encore TV**, a YouTube video app, at `https://<your server>/tv/`
-(install it to the home screen like Encore). Same profiles and sign-in; its own history,
-likes, playlists and downloads.
+The same server also runs **Encore TV**, a YouTube video app, on its own Tailscale name:
+**`https://encore-tv.<your-tailnet>.ts.net`** (at home also `http://<server-ip>:8082`). Install it to
+the home screen like Encore. Same profiles (sign in once on each site); its own history, likes,
+playlists and downloads. A second small Tailscale container (`tailscale-tv`) gives it that name;
+`TV_PUBLIC` / `TS_TV_SERVE_FILE` in `.env` make it public or tailnet-only, separately from music.
 
 - Search with suggestions, channels, playlists, a watch page with related videos, chapters,
   quality choice and autoplay. The video keeps playing in a corner while you browse, and as
@@ -88,7 +90,7 @@ docker compose logs --tail 30 tailscale                 # look for "invalid key"
 
 Tailscale watches `tailscale/serve.json` and applies changes by itself, and `docker compose up -d`
 recreates the container when `TS_SERVE_FILE` changes. If it still looks stuck, recreate it once:
-`docker compose up -d --force-recreate tailscale encore`.
+`docker compose up -d --force-recreate tailscale tailscale-tv encore`.
 
 **"invalid key" / never comes up after an update:** auth keys expire (and one-use keys work once).
 Encore logs in with the key only the first time (`TS_AUTH_ONCE`), so this only bites if
@@ -182,6 +184,10 @@ If playback breaks, that button is the first thing to try.
 | `TS_HOSTNAME` | `encore` | Name on your tailnet |
 | `PUBLIC` | `1` | Public via Funnel (`1`) or tailnet-only (`0`) |
 | `TS_SERVE_FILE` | `serve.json` | `serve.json` = Funnel on, `serve-private.json` = tailnet-only |
+| `TS_TV_HOSTNAME` | `encore-tv` | Encore TV's name on your tailnet |
+| `TS_TV_AUTHKEY` | empty | Auth key for Encore TV's device (empty = use `TS_AUTHKEY`, which must then be reusable) |
+| `TV_PUBLIC` | `1` | Encore TV public via Funnel (`1`) or tailnet-only (`0`) |
+| `TS_TV_SERVE_FILE` | `serve-tv.json` | `serve-tv.json` = Funnel on, `serve-tv-private.json` = tailnet-only |
 | `SETUP_CODE` | empty | Code to create the first (admin) profile; random and printed in the logs when public |
 | `YT_LOCATION` | empty | Country for charts/recommendations (e.g. `US`) |
 | `DOWNLOAD_WORKERS` | `2` | Songs downloaded in parallel |
@@ -211,7 +217,7 @@ server/app.py        HTTP server: profiles, API, stream relay, downloads, securi
 server/yt.py         YouTube Music (ytmusicapi) + audio (yt-dlp), normalized
 server/store.py      SQLite: profiles, sessions, likes, playlists, history, downloads
 web/                 frontend (plain HTML/CSS/JS, no build step)
-web-tv/              Encore TV's page (/tv/), same style; shaka-player in vendor/
+web-tv/              Encore TV's page (its own address), same style; shaka-player in vendor/
 server/tv.py         Encore TV's API; server/ytv.py YouTube video (yt-dlp); server/dash.py manifests
 android/, android-tv/  the Android apps (music; Encore TV for phones and TV boxes)
 tailscale/           serve configs (serve.json = public Funnel, serve-private.json = tailnet only) + state

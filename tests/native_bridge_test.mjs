@@ -15,7 +15,7 @@ try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const MEDIA = 9298, APP = 8298, BASE = `http://127.0.0.1:${APP}`;
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), BIND: "127.0.0.1",
-  PROVIDER_MODULE: "fake_provider", MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, STREAM_HOSTS: "127.0.0.1",
+  PROVIDER_MODULE: "fake_provider", TV_PORT: "0", MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "googleusercontent.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0" };
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),

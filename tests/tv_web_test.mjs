@@ -1,7 +1,8 @@
 // Encore TV's web page in Chromium: sign in, search, watch (real DASH through the server's relay,
 // played by shaka-player), the corner player while browsing, autoplay, sound-only in the
 // background, and the Android app's bridge (a pretend window.EncoreTVAndroid).
-//   node tests/tv_web_test.mjs        (needs Playwright and ffmpeg; starts its own server, ports 8296/9296)
+//   node tests/tv_web_test.mjs        (needs Playwright and ffmpeg; starts its own server: music site 8296,
+//                                      Encore TV's site 8294, media 9296)
 // Test clips are AV1 + Opus: Playwright's Chromium has no H.264/AAC (real Chrome has both).
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -15,7 +16,7 @@ let chromium;
 try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(path.join(process.env.NODE_PATH || "/opt/node-tools/node_modules", "playwright"))); }
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const MEDIA = 9296, APP = 8296, BASE = `http://127.0.0.1:${APP}`;
+const MEDIA = 9296, APP = 8296, TV = 8294, MUSIC = `http://127.0.0.1:${APP}`, BASE = `http://127.0.0.1:${TV}`;   // BASE: Encore TV's own address
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // TV_SHOTS=<folder>: also save screenshots, to look at the layout
 const shot = async (pg, name) => { if (process.env.TV_SHOTS) await pg.screenshot({ path: path.join(process.env.TV_SHOTS, name + ".png") }); };
@@ -30,7 +31,7 @@ ff(["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-t", "6", "-c:v", av1
 ff(["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25", "-t", "6", "-c:v", av1, ...speed, "-g", "25", "-an"], "136.mp4");
 ff(["-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:a", "libopus", "-b:a", "64k"], "140.mp4");
 
-const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), BIND: "127.0.0.1",
+const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0" };
@@ -77,7 +78,7 @@ try {
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push("console: " + m.text()); });
 
   // --- first visit: create the admin profile from the TV page
-  await page.goto(BASE + "/tv/");
+  await page.goto(BASE + "/");
   await page.waitForSelector("#gate-form");
   ok(await page.textContent("#gate h1") === "Welcome to Encore TV", "setup screen on first visit");
   await page.fill("[name=username]", "viewer");
@@ -145,7 +146,7 @@ try {
   await page.click(".w-row .sub-btn");
   await page.waitForFunction(() => document.querySelector(".w-row .sub-btn")?.textContent === "Subscribed");
   ok(true, "subscribe to its channel");
-  await page.goto(BASE + "/tv/#/");
+  await page.goto(BASE + "/#/");
   await page.waitForSelector("#home-more h2");
   const heads = await page.$$eval("#home-more h2", (h) => h.map((x) => x.textContent));
   ok(heads.includes("New from your subscriptions"), "home: new videos from subscriptions");
@@ -154,53 +155,53 @@ try {
   await page.reload();
   await page.waitForFunction(() => [...document.querySelectorAll("#home-more h2")].some((h) => h.textContent === "Continue watching"));
   ok(await page.$eval("#home-more .grid .watched", (b) => b.style.width) === "50%", "home: continue watching, with how far you got");
-  await page.goto(BASE + "/tv/#/library");
+  await page.goto(BASE + "/#/library");
   await page.waitForSelector("#lib-pl .vcard");
   ok((await page.textContent("#lib-pl")).includes("Watch later"), "library: your playlist");
   await page.click("#lib-pl .vcard");
   await page.waitForSelector(".mine-row");
   ok(await page.$$eval(".mine-row", (r) => r.length) === 1, "playlist page lists the saved video");
-  await page.goto(BASE + "/tv/#/liked");
+  await page.goto(BASE + "/#/liked");
   await page.waitForSelector(".grid .vcard");
   ok((await page.textContent(".grid")).includes("Second Video"), "liked videos page");
-  await page.goto(BASE + "/tv/#/history");
+  await page.goto(BASE + "/#/history");
   await page.waitForSelector(".grid .vcard");
   ok(await page.$$eval(".grid .vcard", (v) => v.length) >= 2, "history page");
-  await page.goto(BASE + "/tv/#/subscriptions");
+  await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
 
   // --- download to the server, then it plays from there
-  await page.goto(BASE + "/tv/#/watch/vvvvvvvvvv2");
+  await page.goto(BASE + "/#/watch/vvvvvvvvvv2");
   await page.waitForSelector("#w-dl");
   await page.click("#w-dl");
   await page.click("#menu .menu-item >> text=360p");
   await page.waitForSelector("#toast:not([hidden]) >> text=Downloading to the server");
-  await page.goto(BASE + "/tv/#/downloads");
+  await page.goto(BASE + "/#/downloads");
   await page.waitForFunction(() => document.querySelector("#d-lib")?.textContent.includes("Second Video"), null, { timeout: 20000 });
   ok(true, "downloads page shows the video on the server");
   ok(await page.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv2").then((r) => r.json()).then((p) => p.local === true)), "and it now plays from the server's copy");
 
   // --- unavailable and live videos explain themselves
-  await page.goto(BASE + "/tv/#/watch/gggggggggg1");
+  await page.goto(BASE + "/#/watch/gggggggggg1");
   await page.waitForFunction(() => document.querySelector("#w-info")?.textContent.includes("isn't available"), null, { timeout: 15000 });
   ok(true, "unavailable video explained");
-  await page.goto(BASE + "/tv/#/watch/lllllllll01");
+  await page.goto(BASE + "/#/watch/lllllllll01");
   await page.waitForSelector("#stage-msg:not([hidden])");
   ok((await page.textContent("#stage-msg")).includes("Live"), "live stream: clear message on the player");
 
-  // --- the music page leaves /tv/ alone, and both share the sign-in
+  // --- the music site is a separate site, with the same profiles
   const music = await ctx.newPage();
-  await music.goto(BASE + "/");
-  await music.waitForSelector("#topbar:not([hidden])");
-  ok(true, "same profile is signed in on the music page");
-  ok((await music.evaluate(() => fetch("/sw.js").then((r) => r.text()))).includes('p.startsWith("/tv/")'), "music service worker skips /tv/");
+  await music.goto(MUSIC + "/");
+  await music.waitForSelector("#topbar:not([hidden]), #gate-form");
+  ok(await music.title() === "Encore", "the music site is its own site");
+  ok(await page.evaluate(() => fetch("/api/auth/state").then((r) => r.json()).then((s) => s.music_url === "http://127.0.0.1:8081")), "Encore TV knows the music site's address");
   ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));
 
   // --- phone in a browser: screen off = sound only, then back to video
   const mctx = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
   const m = await mctx.newPage();
-  await m.goto(BASE + "/tv/#/watch/vvvvvvvvvv1");
+  await m.goto(BASE + "/#/watch/vvvvvvvvvv1");
   await m.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
   await m.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
   await m.waitForFunction(() => !document.querySelector("#audio").paused && document.querySelector("#audio").src.includes("/api/tv/media/vvvvvvvvvv1/140"), null, { timeout: 10000 });
@@ -216,7 +217,7 @@ try {
   const a = await actx.newPage();
   const aproblems = [];
   a.on("pageerror", (e) => aproblems.push(e.message));
-  await a.goto(BASE + "/tv/#/search?q=cats");
+  await a.goto(BASE + "/#/search?q=cats");
   await a.waitForSelector("#results .vcard");
   await a.click('#results a[href^="#/watch/vvvvvvvvvv1"]');
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"));
@@ -248,7 +249,7 @@ try {
   await tctx.addInitScript(() => { window.__isTV = true; });
   await tctx.addInitScript(() => { const b = window.EncoreTVAndroid; b.isTV = () => !!window.__isTV; });
   const tv = await tctx.newPage();
-  await tv.goto(BASE + "/tv/#/search?q=cats");
+  await tv.goto(BASE + "/#/search?q=cats");
   await tv.waitForSelector("#results .vcard");
   ok(await tv.evaluate(() => document.body.classList.contains("tvmode")), "TV box: remote mode on");
   await tv.waitForFunction(() => document.activeElement && document.activeElement !== document.body);

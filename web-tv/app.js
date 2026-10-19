@@ -83,10 +83,10 @@ function toast(msg, ms = 2600) {
 }
 
 // thumbnails go through the server (no requests to Google from your devices)
-const img = (url, size = 544) => (url ? `/api/img?u=${enc(url)}&s=${size}` : "/tv/logo.svg");
+const img = (url, size = 544) => (url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
 document.addEventListener("error", (e) => {
-  const el = e.target; if (el.tagName !== "IMG" || el.src.endsWith("/tv/logo.svg")) return;
-  el.classList.add("fallback"); el.src = "/tv/logo.svg";
+  const el = e.target; if (el.tagName !== "IMG" || el.src.endsWith("/logo.svg")) return;
+  el.classList.add("fallback"); el.src = "/logo.svg";
 }, true);
 
 const n0 = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : String(n));
@@ -289,7 +289,8 @@ const Gate = (() => {
       $("#gate-retry").onclick = () => location.reload();
       return;
     }
-    if (st.version && st.version !== APP_VERSION) navigator.serviceWorker?.getRegistration("/tv/").then((r) => r?.update()).catch(() => {});
+    state.musicUrl = st.music_url || null;
+    if (st.version && st.version !== APP_VERSION) navigator.serviceWorker?.getRegistration("/").then((r) => r?.update()).catch(() => {});
     if (st.user) start(st.user);
     else form(st.setup_needed ? "setup" : "login", st.setup_code);
   }
@@ -888,7 +889,7 @@ async function renderAccount(tok) {
   view.innerHTML = `<h1>Account</h1>
     <div class="panel"><div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="muted small">(admin)</span>' : ""}</div>
       <div class="muted small">${me.youtube ? `Signed in to YouTube as ${esc(me.youtube.name || "")}` : "Not signed in to YouTube (optional: fewer \"are you a bot\" checks, age-restricted videos)."}</div>
-      <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app: <a href="/#/account">open them there</a>.</p>
+      <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
       ${NativeEngine ? '<button class="btn" id="acc-update">Check for app updates</button> <button class="btn" id="acc-server">Change server</button>' : ""}
       <button class="btn" id="acc-out">Sign out</button></div>
     <p class="muted small">Encore TV ${APP_VERSION}${window.EncoreTVAndroid ? ` · app ${esc(window.EncoreTVAndroid.appVersion?.() || "")}` : ""}</p>`;
@@ -954,5 +955,5 @@ const SpatialNav = (() => {
 
 // ------------------------------------------------------------------- boot
 document.body.classList.toggle("native", !!NativeEngine);
-if ("serviceWorker" in navigator && !window.EncoreTVAndroid) navigator.serviceWorker.register("/tv/sw.js", { scope: "/tv/" }).catch(() => {});
+if ("serviceWorker" in navigator && !window.EncoreTVAndroid) navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
 Gate.check();

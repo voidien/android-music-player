@@ -47,7 +47,7 @@ import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
- * Encore TV's screens are the server's own page (/tv/, in a WebView), like the Encore music
+ * Encore TV's screens are the server's own page (Encore TV's address, in a WebView), like the Encore music
  * app; the video plays in PlaybackService and shows in a native view above the page.
  * On TV boxes, and on phones turned sideways, the video fills the screen.
  */
@@ -255,12 +255,12 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(12))
         }
         box.addView(text("Encore TV", 32f, "#F1F1F3"))
-        box.addView(text("Enter your Encore server's address, the one you open in Chrome (for example https://encore.your-tailnet.ts.net).", 15f, "#A8A8B0"))
+        box.addView(text("Enter Encore TV's address, the one you open in Chrome (for example https://encore-tv.your-tailnet.ts.net).", 15f, "#A8A8B0"))
         val field = EditText(this).apply {
             setText(Prefs.server(this@MainActivity) ?: "https://")
             setTextColor(Color.parseColor("#F1F1F3"))
             setHintTextColor(Color.parseColor("#6B6B73"))
-            hint = "https://encore.your-tailnet.ts.net"
+            hint = "https://encore-tv.your-tailnet.ts.net"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
             isSingleLine = true
@@ -277,15 +277,19 @@ class MainActivity : Activity() {
             status.setTextColor(Color.parseColor("#A8A8B0"))
             status.text = "Checking…"
             thread {
-                val ok = Http.isEncore(url)
+                val site = Http.site(url)
                 runOnUiThread {
                     go.isEnabled = true
-                    if (ok) {
+                    if (site == "tv") {
                         Prefs.setServer(this, url)
                         showWeb(url)
                     } else {
                         status.setTextColor(Color.parseColor("#FF6B76"))
-                        status.text = "Couldn't find Encore at $url. Check the address, and that this device can reach it (Tailscale on, or the same Wi-Fi)."
+                        status.text = if (site == "music") {
+                            "That's Encore's music address. Encore TV has its own: usually the same with encore-tv instead of encore (or port 8082 at home)."
+                        } else {
+                            "Couldn't find Encore TV at $url. Check the address, and that this device can reach it (Tailscale on, or the same Wi-Fi)."
+                        }
                     }
                 }
             }
@@ -357,7 +361,7 @@ class MainActivity : Activity() {
         column.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         web = w
-        w.loadUrl("$server/tv/")
+        w.loadUrl("$server/")
         if (isTV) w.requestFocus()
         Updater.maybeCheck(this)
         root.requestApplyInsets()

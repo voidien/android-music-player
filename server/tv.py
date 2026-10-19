@@ -1,4 +1,5 @@
-"""Encore TV's part of the server: the video app's API (/api/tv/...) and its web page (/tv/).
+"""Encore TV's part of the server: the video app's API (/api/tv/...) and its web page, served at /
+on Encore TV's own address (app.TVSiteHandler, port TV_PORT, the encore-tv Tailscale name).
 
 Same server, profiles, security, image cache and stream relay as the music app (app.py);
 only the YouTube side (ytv.py, or tests/fake_tv.py) and these routes are TV's own.
@@ -22,6 +23,25 @@ CHANNEL_RE = re.compile(r"^(UC[A-Za-z0-9_-]{22}|@[A-Za-z0-9._-]{3,100})$")
 HEAD_BYTES = 16 * 1024   # enough to see an MP4's box headers up to its index
 DOWNLOAD_HEIGHTS = ("360", "480", "720", "1080")
 TV_LIB_DIR = None        # data/videos, set by setup()
+
+
+MUSIC_HOSTNAME = os.environ.get("TS_HOSTNAME", "encore")
+TV_HOSTNAME = os.environ.get("TS_TV_HOSTNAME", "encore-tv")
+MUSIC_LAN_PORT = os.environ.get("MUSIC_LAN_PORT", "8081")
+
+
+def music_url(host):
+    """The music site's address, seen from Encore TV's (for account settings that live there):
+    encore-tv.<tailnet>.ts.net -> encore.<tailnet>.ts.net; on the home network, its port."""
+    host = (host or "").lower()
+    if not re.match(r"^[a-z0-9.-]{1,253}(:\d{1,5})?$", host):
+        return None
+    name, _, rest = host.partition(".")
+    if name == TV_HOSTNAME and rest:
+        return f"https://{MUSIC_HOSTNAME}.{rest}"
+    if ":" in host:
+        return f"http://{host.rsplit(':', 1)[0]}:{MUSIC_LAN_PORT}"
+    return None
 
 
 def setup(app_module):
@@ -483,15 +503,9 @@ class TVRoutes:
     def api_tv_android_apk(self, qs):
         self.send_apk("android-tv", "EncoreTV.apk")
 
-    # -- the TV web page, at /tv/ (its own files, its own service worker scope)
+    # -- the TV web page, at / on Encore TV's own address
     def serve_tv_static(self, path):
-        if path == "/tv":
-            self.send_response(301)
-            self.send_header("Location", "/tv/")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        rel = path[len("/tv/"):] or "index.html"
+        rel = path.lstrip("/") or "index.html"
         full = os.path.abspath(os.path.join(WEB_TV_DIR, rel))
         if not full.startswith(WEB_TV_DIR + os.sep) or not os.path.isfile(full):
             full = os.path.join(WEB_TV_DIR, "index.html")  # SPA fallback

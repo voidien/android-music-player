@@ -1,5 +1,6 @@
 data
 tailscale/state
+tailscale/state-tv
 tests
 tools
 dist

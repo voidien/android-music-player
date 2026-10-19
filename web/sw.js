@@ -28,7 +28,6 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const p = url.pathname;
-  if (p === "/tv" || p.startsWith("/tv/") || p.startsWith("/api/tv/")) return; // Encore TV has its own worker
   if (p.startsWith("/api/stream/")) return e.respondWith(audio(req));
   if (p === "/api/img") return e.respondWith(cacheFirst(req, DATA));
   if (/^\/api\/(album|artist|playlist)\//.test(p)) return e.respondWith(networkFirst(req, DATA, 4000));

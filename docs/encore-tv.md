@@ -1,7 +1,9 @@
 # Encore TV: design notes
 
 A YouTube (video) client built on Encore: **one server and one deploy, separate apps and pages**.
-Encore TV is at `/tv/` on the same server; the Android app `app.encore.tv` runs on phones,
+Encore TV has its own address on the same server (`https://encore-tv.<tailnet>.ts.net`, or port 8082
+at home: a second Tailscale container, `tailscale-tv`, in the same network as the first, proxies to
+Encore's second listener). The Android app `app.encore.tv` connects to that address and runs on phones,
 tablets and TV boxes. Profiles, sign-in, YouTube cookies, caches, limits, the stream relay
 and the download queue are shared with the music app; lists (history, likes, playlists,
 subscriptions, downloads) are kept apart in `tv_*` tables.
@@ -15,7 +17,7 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
 | TV routes | `server/tv.py` | `/api/tv/*` + the `/tv/` page. A mixin on `app.Handler`, so it gets sessions, CSRF, rate limits, `relay()` |
 | Shared bits changed in `app.py` | `resolve_cached`, `proxy_stream`, `Downloader(app=…)`, `android_build(folder, apk)`, `send_apk` | Music behaviour unchanged (all music tests pass) |
 | Storage | `server/store.py` | Library functions take `app=""` (music) or `app="tv"`; `tv_subscriptions` is new |
-| Web page | `web-tv/` | Own service worker (scope `/tv/`), manifest, theme (copied from `web/`). `vendor/shaka-player.compiled.js` 5.3.0 (Apache-2.0) |
+| Web page | `web-tv/` | Served at `/` of its own address; own service worker, manifest, theme (copied from `web/`). `vendor/shaka-player.compiled.js` 5.3.0 (Apache-2.0) |
 | Android app | `android-tv/` | Forked from `android/`: WebView + bridge (`window.EncoreTVAndroid`) + Media3 service. Adds DASH, a native `PlayerView`, PiP, TV launcher |
 | CI / publishing | `checks.yml` (job `android-tv`), `android-tv.yml` | Publishes to the `android-tv-apk` branch and `android-tv-latest` release; signing key from secrets |
 
@@ -43,7 +45,10 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos per channel, 30-minute cache). A signed-in account can copy its channels in.
 - **H.264 + AAC only** for streaming and downloads: plays on every browser and TV box with hardware
   decoding. YouTube's H.264 tops out at 1080p.
-- **One session for both apps** (same origin, `Path=/` cookie). The music service worker ignores `/tv/`.
+- **Own address, one server.** A Tailscale device has one name, so Encore TV's name comes from a second
+  Tailscale container sharing the first one's network: Encore sees both as local proxies (real visitor
+  addresses for lockouts), it's still one Encore process and one `docker compose up`. Separate origins mean
+  separate sign-ins (same profiles); `TV_PUBLIC` is Encore TV's own public/tailnet-only switch.
 - **Signing:** Encore TV's key is a GitHub secret (`tools/make_tv_key.sh`), not committed.
 
 ## Tests

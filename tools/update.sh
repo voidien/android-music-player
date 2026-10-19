@@ -54,7 +54,7 @@ fi
 
 # 4. rebuild and restart Encore (re-attached to the current Tailscale container)
 cd "$TARGET"
-docker compose up -d --build --force-recreate encore
+docker compose up -d --build --force-recreate encore tailscale-tv
 
 # 5. check
 WANT=$(sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' "$SRC/server/app.py")

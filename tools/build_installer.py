@@ -9,7 +9,8 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INCLUDE = ["Dockerfile", "docker-compose.yml", "entrypoint.sh", ".env.example", ".dockerignore", ".gitignore",
-           "README.md", "tailscale/serve.json", "tailscale/serve-private.json", "server", "web", "web-tv", "tests"]
+           "README.md", "tailscale/serve.json", "tailscale/serve-private.json",
+           "tailscale/serve-tv.json", "tailscale/serve-tv-private.json", "server", "web", "web-tv", "tests"]
 SKIP_DIRS = {"__pycache__"}
 
 TEMPLATE = '''#!/usr/bin/env python3
@@ -41,6 +42,7 @@ def main():
         print("  wrote", rel)
     os.makedirs(os.path.join(target, "data"), exist_ok=True)
     os.makedirs(os.path.join(target, "tailscale", "state"), exist_ok=True)
+    os.makedirs(os.path.join(target, "tailscale", "state-tv"), exist_ok=True)
     os.chmod(os.path.join(target, "entrypoint.sh"), 0o755)
     env = os.path.join(target, ".env")
     if not os.path.exists(env):  # never overwrite your settings / keys
@@ -52,7 +54,8 @@ def main():
         print("  kept your existing .env")
     print(f"\\nDone. Next:\\n  cd {target}\\n  nano .env            (add TS_AUTHKEY)\\n"
           f"  docker compose up -d --build --force-recreate encore\\n"
-          f"Then open https://encore.<your-tailnet>.ts.net and create the admin profile (see README.md)")
+          f"Then open https://encore.<your-tailnet>.ts.net and create the admin profile (see README.md).\\n"
+          f"Encore TV (videos) is at https://encore-tv.<your-tailnet>.ts.net")
 
 
 if __name__ == "__main__":

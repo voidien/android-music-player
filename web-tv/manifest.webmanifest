@@ -2,21 +2,21 @@
   "name": "Encore TV",
   "short_name": "Encore TV",
   "description": "YouTube videos through your own server",
-  "id": "/tv/",
-  "start_url": "/tv/",
-  "scope": "/tv/",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0f0f10",
   "theme_color": "#0f0f10",
   "categories": ["entertainment", "video"],
   "icons": [
-    { "src": "/tv/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/tv/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/tv/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Search", "url": "/tv/#/search" },
-    { "name": "Library", "url": "/tv/#/library" }
+    { "name": "Search", "url": "/#/search" },
+    { "name": "Library", "url": "/#/library" }
   ]
 }

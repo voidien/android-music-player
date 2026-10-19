@@ -65,7 +65,7 @@ def media(path, method="GET"):
 def main():
     data = tempfile.mkdtemp()
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "BIND": "127.0.0.1",
-           "PROVIDER_MODULE": "fake_provider", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
+           "PROVIDER_MODULE": "fake_provider", "TV_PORT": "0", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "googleusercontent.com,127.0.0.1",
            "STREAM_CHUNK_KB": "64", "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),

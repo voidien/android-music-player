@@ -1,5 +1,7 @@
 """End-to-end test for Encore TV: the real server with the fake TV provider (tests/fake_tv.py)
-and the fake media host, walking through what a viewer does. Ports 8297/9297."""
+and the fake media host, walking through what a viewer does. Ports 8297 (music site),
+8295 (Encore TV's site) and 9297 (media)."""
+import json
 import os
 import subprocess
 import sys
@@ -10,8 +12,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import smoke_test as st  # noqa: E402  (its Client/wait/media helpers)
 
-MEDIA, APP = 9297, 8297
-st.MEDIA, st.BASE = MEDIA, f"http://127.0.0.1:{APP}"
+MEDIA, APP, TV = 9297, 8297, 8295
+st.MEDIA, st.BASE = MEDIA, f"http://127.0.0.1:{TV}"   # a viewer uses Encore TV's own address
+MUSIC = f"http://127.0.0.1:{APP}"
 NS = {"d": "urn:mpeg:dash:schema:mpd:2011"}
 
 
@@ -22,7 +25,7 @@ def check(name, cond):
 
 def main():
     data = tempfile.mkdtemp()
-    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "BIND": "127.0.0.1",
+    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com,127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0"}
@@ -32,6 +35,21 @@ def main():
         anon, me = st.Client(), st.Client()
         st.wait(lambda: anon.j("/api/auth/state"))
         check("TV API needs a session", anon.req("/api/tv/search?q=x")[0] == 401)
+
+        # --- two sites: Encore TV at / on its own address; the music site doesn't serve it
+        import urllib.request
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        page = lambda base, p: op.open(base + p, timeout=10).read().decode()  # noqa: E731
+        check("Encore TV's page at / on its own address", "<title>Encore TV</title>" in page(st.BASE, "/"))
+        check("its files at / too", "Encore TV service worker" in page(st.BASE, "/sw.js") and '"start_url": "/"' in page(st.BASE, "/manifest.webmanifest"))
+        check("deep links fall back to the page", "<title>Encore TV</title>" in page(st.BASE, "/watch/anything"))
+        check("music site at / on its address", "<title>Encore</title>" in page(MUSIC, "/"))
+        check("no /tv/ on the music site", "<title>Encore TV</title>" not in page(MUSIC, "/tv/"))
+        check("health says which site", json.loads(page(st.BASE, "/healthz"))["site"] == "tv" and json.loads(page(MUSIC, "/healthz"))["site"] == "music")
+        r = urllib.request.Request(st.BASE + "/api/auth/state", headers={"Host": "encore-tv.tail1234.ts.net"})
+        check("link to the music site (Tailscale)", json.loads(op.open(r, timeout=10).read())["music_url"] == "https://encore.tail1234.ts.net")
+        check("link to the music site (home network)", anon.j("/api/auth/state")["music_url"] == "http://127.0.0.1:8081")
+        check("music site's state has no link", "music_url" not in json.loads(page(MUSIC, "/api/auth/state")))
         me.j("/api/auth/setup", method="POST", body={"username": "viewer", "password": "long enough pw"})
 
         # --- search

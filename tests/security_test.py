@@ -44,7 +44,7 @@ class Client:
 
 def start(port, **env):
     data = tempfile.mkdtemp()
-    e = {**os.environ, "DATA_DIR": data, "PORT": str(port), "BIND": "127.0.0.1", "PROVIDER_MODULE": "fake_provider",
+    e = {**os.environ, "DATA_DIR": data, "PORT": str(port), "BIND": "127.0.0.1", "PROVIDER_MODULE": "fake_provider", "TV_PORT": "0",
          "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}", "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "googleusercontent.com,127.0.0.1",
          "YTDLP_AUTO_UPDATE": "0", "MIN_FREE_GB": "0", **{k: str(v) for k, v in env.items()}}
     p = subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=e,

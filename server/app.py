@@ -37,11 +37,13 @@ APP_VERSION = "0.2.0"  # must match web/app.js and web/sw.js (tools/build_instal
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
 WEB_DIR = os.path.abspath(os.environ.get("WEB_DIR", os.path.join(os.path.dirname(__file__), "..", "web")))
 PORT = int(os.environ.get("PORT", "8080"))
+# Encore TV's own site (its own Tailscale name, encore-tv, proxies here). 0 turns it off.
+TV_PORT = int(os.environ.get("TV_PORT", "8082"))
 PROVIDER_MODULE = os.environ.get("PROVIDER_MODULE", "yt")
 DOWNLOAD_WORKERS = int(os.environ.get("DOWNLOAD_WORKERS", "2"))
 SETUP_CODE = os.environ.get("SETUP_CODE", "")
 # PUBLIC=1 when served on the internet through Tailscale Funnel (see docker-compose.yml)
-PUBLIC = os.environ.get("PUBLIC", "0") == "1"
+PUBLIC = os.environ.get("PUBLIC", "0") == "1" or os.environ.get("TV_PUBLIC", "0") == "1"
 YTDLP_AUTO_UPDATE = os.environ.get("YTDLP_AUTO_UPDATE", "1") == "1"
 RESTART_ON_UPDATE = os.environ.get("RESTART_ON_UPDATE", "0") == "1"
 PYLIB_DIR = os.environ.get("PYLIB_DIR", os.path.join(DATA_DIR, ".pylib"))
@@ -730,6 +732,7 @@ class HTTPError(Exception):
 
 # ------------------------------------------------------------- http layer
 class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
+    site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
     protocol_version = "HTTP/1.1"
@@ -828,7 +831,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         if self.path == "/healthz" and method in ("GET", "HEAD"):
             # asked from inside the container (tools/auto-update.sh): also say whether it's a good moment to update
             local = self.client_address[0] in ("127.0.0.1", "::1") and not self.headers.get("X-Forwarded-For")
-            return self.send_json({"ok": True, **({"busy": busy_reason()} if local else {})})
+            return self.send_json({"ok": True, "site": self.site, **({"busy": busy_reason()} if local else {})})
         try:
             if len(self.path) > 4096:
                 raise HTTPError(414, "URL too long")
@@ -908,7 +911,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
 
     # -- static
     def serve_static(self, path):
-        if path == "/tv" or path.startswith("/tv/"):
+        if self.site == "tv":
             return self.serve_tv_static(path)
         if path in ("", "/"):
             path = "/index.html"
@@ -970,7 +973,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def api_auth_state(self, qs):
         row = store.session_user(self.token())
         self.send_json({"setup_needed": store.user_count() == 0, "setup_code": bool(SETUP_CODE),
-                        "user": self.me(row) if row else None, "version": APP_VERSION})
+                        "user": self.me(row) if row else None, "version": APP_VERSION,
+                        **({"music_url": tv.music_url(self.headers.get("Host", ""))} if self.site == "tv" else {})})
 
     def _start_session(self, uid, status_obj):
         token = store.new_session(uid, self.headers.get("User-Agent", ""))
@@ -1624,11 +1628,24 @@ class BoundedServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+class TVSiteHandler(Handler):
+    """Encore TV's own address: its page at /, the same API, sessions and limits."""
+    site = "tv"
+
+
 def main():
     threading.Thread(target=maintenance, daemon=True).start()
-    srv = BoundedServer((os.environ.get("BIND", "0.0.0.0"), PORT), Handler)
+    bind = os.environ.get("BIND", "0.0.0.0")
+    srv = BoundedServer((bind, PORT), Handler)
     ver = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else "?"
-    log(f"Encore {APP_VERSION} on http://0.0.0.0:{PORT}  (data: {DATA_DIR}, yt-dlp {ver}); Encore TV at /tv/")
+    log(f"Encore {APP_VERSION} on http://0.0.0.0:{PORT}  (data: {DATA_DIR}, yt-dlp {ver})")
+    if TV_PORT:
+        try:
+            tv_srv = BoundedServer((bind, TV_PORT), TVSiteHandler)
+            threading.Thread(target=tv_srv.serve_forever, daemon=True).start()
+            log(f"Encore TV on http://0.0.0.0:{TV_PORT}")
+        except OSError as e:   # music keeps working; say clearly why videos don't
+            log(f"Encore TV couldn't open port {TV_PORT} ({e}); set TV_PORT to a free port")
     if store.user_count() == 0:
         global SETUP_CODE
         if PUBLIC and not SETUP_CODE:

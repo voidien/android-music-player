@@ -16,9 +16,9 @@ A self-hosted YouTube Music player, and **Encore TV**, a YouTube video client, o
 | Part | Where | Stack |
 |---|---|---|
 | Server (both apps) | `server/` | Python 3.12, stdlib HTTP server (`app.py`), SQLite (`store.py`), YouTube Music via `yt.py` |
-| Encore TV server parts | `server/tv.py`, `ytv.py`, `dash.py` | `/api/tv/*` and `/tv/`; YouTube video via `ytv.py` (yt-dlp); DASH manifests |
+| Encore TV server parts | `server/tv.py`, `ytv.py`, `dash.py` | `/api/tv/*` and Encore TV's page; YouTube video via `ytv.py` (yt-dlp); DASH manifests |
 | Web app (also the Android UI) | `web/` | Plain JS, no build step, no framework. `sw.js` is a service worker |
-| Encore TV web page | `web-tv/` (served at `/tv/`) | Plain JS like `web/`; shaka-player vendored in `web-tv/vendor/` |
+| Encore TV web page | `web-tv/` (served at `/` on Encore TV's own address: port 8082, Tailscale name `encore-tv`) | Plain JS like `web/`; shaka-player vendored in `web-tv/vendor/` |
 | Android app | `android/` | Kotlin. A WebView showing the server's page, plus a native Media3 player service |
 | Encore TV Android app | `android-tv/` (`app.encore.tv`) | Forked from `android/`: phones, tablets and TV boxes; native video view |
 
@@ -40,7 +40,9 @@ The Android app is a shell: the screens are the server's web page, loaded from t
   `/data/.pylib` (`entrypoint.sh`, `update_ytdlp()` in `app.py`). That's deliberate: YouTube
   changes often.
 - Deployment: `docker-compose.yml` runs `tailscale/tailscale` (userspace, serve/Funnel config in
-  `tailscale/`) plus `encore`, which shares its network. The container is read-only, cap-dropped
+  `tailscale/`) plus `encore`, which shares its network, plus `tailscale-tv`: a second Tailscale device
+  (name `encore-tv`, `serve-tv*.json`, state in `tailscale/state-tv/`) in the same network, proxying to
+  Encore's second listener on 127.0.0.1:8082 (`TV_PORT`, `app.TVSiteHandler`). Same process, same data. The container is read-only, cap-dropped
   and runs as uid 10001.
 
 ### Web
@@ -94,7 +96,7 @@ node tests/tv_web_test.mjs                         # Encore TV page in Chromium 
   `/opt/node-tools/node_modules`, found automatically). Older Playwright (1.49) fails because its
   `waitForFunction` uses eval, which the page's CSP blocks.
 - Fixed ports: smoke 8299/9299, bridge 8298/9298, audit 8399/8400/9399, security 8593-8599/9599,
-  TV smoke 8297/9297, TV web 8296/9296.
+  TV smoke 8297/8295/9297, TV web 8296/8294/9296 (music site / Encore TV site / media).
 - Playwright's Chromium has no H.264/AAC, so `tv_web_test.mjs` makes AV1 + Opus clips with ffmpeg
   (`FAKE_TV_CODECS=av1`); real browsers get H.264 + AAC from the server.
 - `tests/fixtures/tv/` are hand-built in yt-dlp's shapes; `python3 tools/record_tv_fixtures.py` (on a
@@ -160,6 +162,8 @@ systemd) pull main and restart, and phones get offered the new APK. So:
   (video/channel/playlist). Stream links never reach devices: the manifest only has `/api/tv/media/…`.
 - Encore TV's page must move the `<video>` out of a page *before* redrawing it (`Player.park()`), or
   the browser pauses it.
-- `web/sw.js` must keep skipping `/tv/` and `/api/tv/`, or it serves the music page for Encore TV.
+- The two sites are different origins (on Tailscale), so each signs in separately; same profiles.
+  `/api/auth/state` on Encore TV's site gives `music_url` for links to the music Account page.
+- Tests that start a music-only server set `TV_PORT=0`, so they don't fight over port 8082.
 - Writing style in this repo: user-facing text, comments and commit messages are plain,
   friendly English. Don't put AI model names in commits or code.

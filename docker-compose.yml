@@ -22,14 +22,50 @@ services:
       # the folder, not single files: Tailscale only notices edits reliably that way
       - ./tailscale:/config:ro
     ports:
-      # LAN access over plain http://<server-ip>:8081 (8080 is Gizz Tapes). Delete these
-      # two lines to make Encore reachable ONLY through Tailscale (most secure).
+      # LAN access over plain http://<server-ip>:8081 (8080 is Gizz Tapes), and Encore TV on
+      # :8082. Delete these lines to make Encore reachable ONLY through Tailscale (most secure).
       - "8081:8080"
+      - "8082:8082"
     security_opt:
       - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:41235/healthz"]
       interval: 10s                   # Encore starts as soon as Tailscale is up (checked every 10s)
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  # Encore TV's own name on your tailnet: https://encore-tv.<your-tailnet>.ts.net. A second
+  # Tailscale device sharing the first one's network, so it reaches Encore TV on 127.0.0.1:8082
+  # (and Encore sees it as a local proxy, like the first one). Same Encore container.
+  tailscale-tv:
+    image: tailscale/tailscale:latest
+    container_name: encore-tailscale-tv
+    restart: unless-stopped
+    network_mode: service:tailscale
+    depends_on:
+      tailscale:
+        condition: service_healthy
+    environment:
+      TS_AUTHKEY: ${TS_TV_AUTHKEY:-${TS_AUTHKEY:-}}   # a reusable key works for both devices
+      TS_HOSTNAME: ${TS_TV_HOSTNAME:-encore-tv}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_AUTH_ONCE: "true"
+      # serve-tv.json = public (Funnel on), serve-tv-private.json = tailnet-only (TV_PUBLIC in .env)
+      TS_SERVE_CONFIG: /config/${TS_TV_SERVE_FILE:-serve-tv.json}
+      TS_USERSPACE: "true"
+      TS_SOCKET: /tmp/tailscaled-tv.sock
+      TS_TAILSCALED_EXTRA_ARGS: "--port=41642"   # the first device uses 41641 in this shared network
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:41236
+    volumes:
+      - ./tailscale/state-tv:/var/lib/tailscale
+      - ./tailscale:/config:ro
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:41236/healthz"]
+      interval: 10s
       timeout: 5s
       retries: 5
       start_period: 60s
@@ -49,6 +85,9 @@ services:
       - ./data:/data
     environment:
       PUBLIC: ${PUBLIC:-1}            # on the internet: first-admin setup needs a code from the logs
+      TV_PUBLIC: ${TV_PUBLIC:-1}      # Encore TV's own switch (match TS_TV_SERVE_FILE)
+      TS_HOSTNAME: ${TS_HOSTNAME:-encore}           # so each site can link to the other
+      TS_TV_HOSTNAME: ${TS_TV_HOSTNAME:-encore-tv}
       SETUP_CODE: ${SETUP_CODE:-}
       DOWNLOAD_WORKERS: "2"
       MIN_FREE_GB: "5"                # downloads stop before the disk fills up
