@@ -52,7 +52,7 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         instance = this
-        refreshOffload(now = true)
+        setOffload(true)
         VizTap.audioSession = exo.audioSessionId
         exo.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) {
@@ -62,10 +62,6 @@ class PlaybackService : MediaLibraryService() {
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 updateSnapshot()
-                // a new song, or paused: a good moment to switch the audio chip mode unheard
-                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) || !player.playWhenReady ||
-                    player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE
-                ) refreshOffload(now = true)
                 main.removeCallbacks(ticker)
                 if (player.isPlaying) main.postDelayed(ticker, 2_000)
             }
@@ -135,25 +131,9 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Let the phone's low-power audio chip decode the music where it can (AAC on most phones),
-     * so the main processor sleeps between buffers. That only matters with the screen off, and
-     * the visualizer can't hear audio played that way, so it's off while the app is showing.
-     *
-     * Switching mid-song makes the player rebuild its audio output, which is heard as a short
-     * rewind or skip. So the switch waits for a new song or a pause. The one exception is the
-     * visualizer starting during a song that's on the chip: it can't work otherwise.
+     * so the main processor sleeps between buffers. Off while the visualizer needs to hear it.
      */
-    fun refreshOffload(now: Boolean = false) {
-        val want = !(appVisible || vizOn)
-        if (want == offloadOn) return
-        if (now || !exo.playWhenReady || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) {
-            setOffload(want)
-        }
-    }
-
-    private var offloadOn: Boolean? = null
-
-    private fun setOffload(on: Boolean) {
-        offloadOn = on
+    fun setOffload(on: Boolean) {
         val mode = if (on) TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
         else TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -170,14 +150,6 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         @Volatile
         var instance: PlaybackService? = null
-
-        /** The app is on screen (MainActivity between onStart and onStop). */
-        @Volatile
-        var appVisible = false
-
-        /** The visualizer is listening. */
-        @Volatile
-        var vizOn = false
     }
 
     /**
