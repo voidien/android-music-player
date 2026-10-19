@@ -2,6 +2,13 @@
 
 Read this before changing anything. Facts below were checked on 2026-10-19 (Encore 0.1.13).
 
+## Working with the owner
+
+- **Ask clarifying questions before building.** Before writing code for a request, check the
+  details that change the result (when a message shows, how often, what gets released and
+  when), and offer a recommended answer for each. Don't guess and rebuild.
+- Merging into main (+ `android-app`) once CI passes is fine unless the owner says to wait.
+
 ## What the project is
 
 A self-hosted YouTube Music player in three parts:

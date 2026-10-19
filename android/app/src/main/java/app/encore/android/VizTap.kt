@@ -66,13 +66,14 @@ object VizTap {
         }
     }
 
-    fun stop() {
+    /** Stops listening. Returns true when that put the music back on the low-power audio chip. */
+    fun stop(): Boolean {
         val had = viz != null
         viz?.runCatching {
             enabled = false
             release()
         }
         viz = null
-        if (had) PlaybackService.instance?.setOffload(true)
+        return had && PlaybackService.instance?.setOffload(true) == true
     }
 }

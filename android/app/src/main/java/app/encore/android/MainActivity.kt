@@ -43,6 +43,10 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     companion object {
         private const val VIZ_PERMISSION = 2
+
+        // battery-saving messages: once each per app session, so flipping views stays quiet
+        private var toldVizOn = false
+        private var toldVizOff = false
     }
 
     lateinit var player: PlayerLink
@@ -102,7 +106,10 @@ class MainActivity : Activity() {
     fun setVisualizer(on: Boolean) {
         vizWanted = on
         if (!on) {
-            VizTap.stop()
+            if (VizTap.stop() && !toldVizOff) {
+                toldVizOff = true
+                Toast.makeText(this, "Battery saving back on", Toast.LENGTH_SHORT).show()
+            }
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -110,7 +117,8 @@ class MainActivity : Activity() {
             return
         }
         val ok = VizTap.start { msg -> runOnUiThread { toPage(msg) } }
-        if (ok && VizTap.leftLowPower) {
+        if (ok && VizTap.leftLowPower && !toldVizOn) {
+            toldVizOn = true
             Toast.makeText(
                 this,
                 "Visualizer on: battery saving is paused while it shows (it needs to hear the music). It comes back when you leave it.",
