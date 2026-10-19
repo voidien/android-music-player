@@ -27,7 +27,7 @@ android {
                 storeFile = keystore
                 storePassword = System.getenv("ENCORE_TV_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("ENCORE_TV_KEY_ALIAS") ?: "encoretv"
-                keyPassword = System.getenv("ENCORE_TV_KEYSTORE_PASSWORD")
+                keyPassword = System.getenv("ENCORE_TV_KEY_PASSWORD") ?: System.getenv("ENCORE_TV_KEYSTORE_PASSWORD")
             }
         }
     }

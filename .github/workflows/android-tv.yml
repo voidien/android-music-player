@@ -1,7 +1,9 @@
 # Builds the Encore TV Android app (phones, tablets, TV boxes) and publishes it as the
 # "android-tv-latest" release and on the android-tv-apk branch (servers hand it to devices).
-# Signing key: repository secrets ENCORE_TV_KEYSTORE_B64 and ENCORE_TV_KEYSTORE_PASSWORD
-# (made with tools/make_tv_key.sh). Without them nothing is published.
+# Signing key: repository secrets (Settings → Secrets and variables → Actions) ENCORE_TV_KEYSTORE_B64
+# and ENCORE_TV_KEYSTORE_PASSWORD, made with tools/make_tv_key.sh. Optional: ENCORE_TV_KEY_PASSWORD
+# when the key's own password differs (keys made in Android Studio), ENCORE_TV_KEY_ALIAS when its
+# alias isn't "encoretv". Without them nothing is published.
 name: Encore TV Android app
 
 on:
@@ -28,19 +30,43 @@ jobs:
         env:
           KEY_B64: ${{ secrets.ENCORE_TV_KEYSTORE_B64 }}
           KEY_PASSWORD: ${{ secrets.ENCORE_TV_KEYSTORE_PASSWORD }}
+          KEY_OWN_PASSWORD: ${{ secrets.ENCORE_TV_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ENCORE_TV_KEY_ALIAS }}
         run: |
+          # a pasted secret often carries a line break at the end: passwords never contain one
+          KEY_PASSWORD=$(printf %s "$KEY_PASSWORD" | tr -d '\r\n')
+          KEY_OWN_PASSWORD=$(printf %s "${KEY_OWN_PASSWORD:-$KEY_PASSWORD}" | tr -d '\r\n')
+          # trimmed values no longer match the secrets exactly: keep them out of the logs too
+          [ -n "$KEY_PASSWORD" ] && echo "::add-mask::$KEY_PASSWORD"
+          [ -n "$KEY_OWN_PASSWORD" ] && echo "::add-mask::$KEY_OWN_PASSWORD"
           if [ -z "$KEY_B64" ] || [ -z "$KEY_PASSWORD" ]; then
             echo "::error::Add the ENCORE_TV_KEYSTORE_B64 and ENCORE_TV_KEYSTORE_PASSWORD secrets (see tools/make_tv_key.sh)"
             exit 1
           fi
-          echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/encoretv.jks"
-          echo "ENCORE_TV_KEYSTORE=$RUNNER_TEMP/encoretv.jks" >> "$GITHUB_ENV"
-          echo "ENCORE_TV_KEYSTORE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          printf %s "$KEY_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/encoretv.jks"
+          {
+            echo "ENCORE_TV_KEYSTORE=$RUNNER_TEMP/encoretv.jks"
+            echo "ENCORE_TV_KEYSTORE_PASSWORD=$KEY_PASSWORD"
+            echo "ENCORE_TV_KEY_PASSWORD=$KEY_OWN_PASSWORD"
+            echo "ENCORE_TV_KEY_ALIAS=${KEY_ALIAS:-encoretv}"
+          } >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Check the signing key opens
+        run: |
+          if ! keytool -list -keystore "$ENCORE_TV_KEYSTORE" -storepass "$ENCORE_TV_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::ENCORE_TV_KEYSTORE_PASSWORD doesn't open the key in ENCORE_TV_KEYSTORE_B64 (wrong password, or the two secrets come from different keys)"
+            exit 1
+          fi
+          if ! keytool -list -keystore "$ENCORE_TV_KEYSTORE" -storepass "$ENCORE_TV_KEYSTORE_PASSWORD" -alias "$ENCORE_TV_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::The key file opens, but has no key named '$ENCORE_TV_KEY_ALIAS'. Its keys: $(keytool -list -keystore "$ENCORE_TV_KEYSTORE" -storepass "$ENCORE_TV_KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | tr '\n' ' '). Set ENCORE_TV_KEY_ALIAS to one of them"
+            exit 1
+          fi
+          echo "signing key OK"
 
       - uses: gradle/actions/setup-gradle@v4
 
