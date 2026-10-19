@@ -75,6 +75,44 @@ CREATE TABLE IF NOT EXISTS downloads (
   added REAL NOT NULL,
   PRIMARY KEY (video_id, fmt)
 );
+-- Encore TV: the same lists as the music app's, kept apart (a video isn't a song)
+CREATE TABLE IF NOT EXISTS tv_likes (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id TEXT NOT NULL,
+  track TEXT NOT NULL,
+  created REAL NOT NULL,
+  PRIMARY KEY (user_id, video_id)
+);
+CREATE TABLE IF NOT EXISTS tv_playlists (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  created REAL NOT NULL,
+  updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tv_playlist_items (
+  id INTEGER PRIMARY KEY,
+  playlist_id INTEGER NOT NULL REFERENCES tv_playlists(id) ON DELETE CASCADE,
+  pos REAL NOT NULL,
+  video_id TEXT NOT NULL,
+  track TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_pi_pl ON tv_playlist_items(playlist_id, pos);
+CREATE TABLE IF NOT EXISTS tv_history (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id TEXT NOT NULL,
+  track TEXT NOT NULL,
+  played REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_hist_user ON tv_history(user_id, played);
+CREATE TABLE IF NOT EXISTS tv_subscriptions (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  channel_id TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  created REAL NOT NULL,
+  PRIMARY KEY (user_id, channel_id)
+);
 """
 
 
@@ -267,30 +305,40 @@ def end_user_sessions(uid, keep_token=None):
         _tx("DELETE FROM sessions WHERE user_id=?", (uid,))
 
 
+# Encore TV keeps the same lists in its own tables: app="" is the music app, app="tv" the video app
+APPS = ("", "tv")
+
+
+def _t(table, app):
+    if app not in APPS:
+        raise ValueError("unknown app")
+    return f"tv_{table}" if app else table
+
+
 # ------------------------------------------------------------------ likes
-def likes(uid):
+def likes(uid, app=""):
     return [json.loads(r["track"]) for r in conn().execute(
-        "SELECT track FROM likes WHERE user_id=? ORDER BY created DESC", (uid,))]
+        f"SELECT track FROM {_t('likes', app)} WHERE user_id=? ORDER BY created DESC", (uid,))]
 
 
-def like_ids(uid):
-    return [r[0] for r in conn().execute("SELECT video_id FROM likes WHERE user_id=?", (uid,))]
+def like_ids(uid, app=""):
+    return [r[0] for r in conn().execute(f"SELECT video_id FROM {_t('likes', app)} WHERE user_id=?", (uid,))]
 
 
-def set_like(uid, track, liked):
+def set_like(uid, track, liked, app=""):
     if liked:
-        _tx("INSERT OR REPLACE INTO likes (user_id, video_id, track, created) VALUES (?,?,?,?)",
+        _tx(f"INSERT OR REPLACE INTO {_t('likes', app)} (user_id, video_id, track, created) VALUES (?,?,?,?)",
             (uid, track["id"], json.dumps(track), time.time()))
     else:
-        _tx("DELETE FROM likes WHERE user_id=? AND video_id=?", (uid, track["id"]))
+        _tx(f"DELETE FROM {_t('likes', app)} WHERE user_id=? AND video_id=?", (uid, track["id"]))
 
 
 # -------------------------------------------------------------- playlists
-def playlists(uid):
+def playlists(uid, app=""):
     rows = conn().execute(
-        """SELECT p.*, (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS n,
-                  (SELECT track FROM playlist_items i WHERE i.playlist_id = p.id ORDER BY pos LIMIT 1) AS first
-           FROM playlists p WHERE user_id=? ORDER BY updated DESC""", (uid,))
+        f"""SELECT p.*, (SELECT COUNT(*) FROM {_t('playlist_items', app)} i WHERE i.playlist_id = p.id) AS n,
+                  (SELECT track FROM {_t('playlist_items', app)} i WHERE i.playlist_id = p.id ORDER BY pos LIMIT 1) AS first
+           FROM {_t('playlists', app)} p WHERE user_id=? ORDER BY updated DESC""", (uid,))
     out = []
     for r in rows:
         first = json.loads(r["first"]) if r["first"] else {}
@@ -299,99 +347,99 @@ def playlists(uid):
     return out
 
 
-def _own_playlist(uid, pid):
-    row = conn().execute("SELECT * FROM playlists WHERE id=? AND user_id=?", (pid, uid)).fetchone()
+def _own_playlist(uid, pid, app=""):
+    row = conn().execute(f"SELECT * FROM {_t('playlists', app)} WHERE id=? AND user_id=?", (pid, uid)).fetchone()
     if not row:
         raise LookupError("playlist not found")
     return row
 
 
-def playlist(uid, pid):
-    row = _own_playlist(uid, pid)
+def playlist(uid, pid, app=""):
+    row = _own_playlist(uid, pid, app)
     items = [{**json.loads(r["track"]), "item": r["id"]} for r in conn().execute(
-        "SELECT id, track FROM playlist_items WHERE playlist_id=? ORDER BY pos", (pid,))]
+        f"SELECT id, track FROM {_t('playlist_items', app)} WHERE playlist_id=? ORDER BY pos", (pid,))]
     return {"id": row["id"], "name": row["name"], "tracks": items, "updated": row["updated"]}
 
 
-def create_playlist(uid, name):
-    if conn().execute("SELECT COUNT(*) FROM playlists WHERE user_id=?", (uid,)).fetchone()[0] >= 500:
+def create_playlist(uid, name, app=""):
+    if conn().execute(f"SELECT COUNT(*) FROM {_t('playlists', app)} WHERE user_id=?", (uid,)).fetchone()[0] >= 500:
         raise ValueError("too many playlists")
     now = time.time()
-    return _tx("INSERT INTO playlists (user_id, name, created, updated) VALUES (?,?,?,?)", (uid, name, now, now)).lastrowid
+    return _tx(f"INSERT INTO {_t('playlists', app)} (user_id, name, created, updated) VALUES (?,?,?,?)", (uid, name, now, now)).lastrowid
 
 
-def rename_playlist(uid, pid, name):
-    _own_playlist(uid, pid)
-    _tx("UPDATE playlists SET name=?, updated=? WHERE id=?", (name, time.time(), pid))
+def rename_playlist(uid, pid, name, app=""):
+    _own_playlist(uid, pid, app)
+    _tx(f"UPDATE {_t('playlists', app)} SET name=?, updated=? WHERE id=?", (name, time.time(), pid))
 
 
-def delete_playlist(uid, pid):
-    _own_playlist(uid, pid)
-    _tx("DELETE FROM playlists WHERE id=?", (pid,))
+def delete_playlist(uid, pid, app=""):
+    _own_playlist(uid, pid, app)
+    _tx(f"DELETE FROM {_t('playlists', app)} WHERE id=?", (pid,))
 
 
-def add_to_playlist(uid, pid, tracks):
-    _own_playlist(uid, pid)
+def add_to_playlist(uid, pid, tracks, app=""):
+    _own_playlist(uid, pid, app)
     c = conn()
     with c:
         c.execute("BEGIN IMMEDIATE")  # count and add as one step, so parallel adds can't pass the cap
-        n = c.execute("SELECT COUNT(*) FROM playlist_items WHERE playlist_id=?", (pid,)).fetchone()[0]
+        n = c.execute(f"SELECT COUNT(*) FROM {_t('playlist_items', app)} WHERE playlist_id=?", (pid,)).fetchone()[0]
         if n + len(tracks) > 5000:
             raise ValueError("playlists can hold up to 5000 songs")
-        top = c.execute("SELECT COALESCE(MAX(pos), 0) FROM playlist_items WHERE playlist_id=?", (pid,)).fetchone()[0]
+        top = c.execute(f"SELECT COALESCE(MAX(pos), 0) FROM {_t('playlist_items', app)} WHERE playlist_id=?", (pid,)).fetchone()[0]
         for i, t in enumerate(tracks, 1):
-            c.execute("INSERT INTO playlist_items (playlist_id, pos, video_id, track) VALUES (?,?,?,?)",
+            c.execute(f"INSERT INTO {_t('playlist_items', app)} (playlist_id, pos, video_id, track) VALUES (?,?,?,?)",
                       (pid, top + i, t["id"], json.dumps(t)))
-        c.execute("UPDATE playlists SET updated=? WHERE id=?", (time.time(), pid))
+        c.execute(f"UPDATE {_t('playlists', app)} SET updated=? WHERE id=?", (time.time(), pid))
 
 
-def remove_from_playlist(uid, pid, item_id):
-    _own_playlist(uid, pid)
-    _tx("DELETE FROM playlist_items WHERE playlist_id=? AND id=?", (pid, item_id))
-    _tx("UPDATE playlists SET updated=? WHERE id=?", (time.time(), pid))
+def remove_from_playlist(uid, pid, item_id, app=""):
+    _own_playlist(uid, pid, app)
+    _tx(f"DELETE FROM {_t('playlist_items', app)} WHERE playlist_id=? AND id=?", (pid, item_id))
+    _tx(f"UPDATE {_t('playlists', app)} SET updated=? WHERE id=?", (time.time(), pid))
 
 
-def move_in_playlist(uid, pid, item_id, before_item):
+def move_in_playlist(uid, pid, item_id, before_item, app=""):
     """Move an item to just before another one (or to the end when before_item is None)."""
-    _own_playlist(uid, pid)
+    _own_playlist(uid, pid, app)
     c = conn()
-    rows = [r[0] for r in c.execute("SELECT id FROM playlist_items WHERE playlist_id=? ORDER BY pos", (pid,))]
+    rows = [r[0] for r in c.execute(f"SELECT id FROM {_t('playlist_items', app)} WHERE playlist_id=? ORDER BY pos", (pid,))]
     if item_id not in rows:
         raise LookupError("item not found")
     rows.remove(item_id)
     rows.insert(rows.index(before_item) if before_item in rows else len(rows), item_id)
     with c:
         for i, rid in enumerate(rows):
-            c.execute("UPDATE playlist_items SET pos=? WHERE id=?", (i + 1, rid))
+            c.execute(f"UPDATE {_t('playlist_items', app)} SET pos=? WHERE id=?", (i + 1, rid))
 
 
 # ---------------------------------------------------------------- history
-def add_history(uid, track):
+def add_history(uid, track, app=""):
     c = conn()
     with c:
         c.execute("BEGIN IMMEDIATE")  # check and add as one step, so a double submit adds once
-        last = c.execute("SELECT video_id, played FROM history WHERE user_id=? ORDER BY played DESC LIMIT 1", (uid,)).fetchone()
+        last = c.execute(f"SELECT video_id, played FROM {_t('history', app)} WHERE user_id=? ORDER BY played DESC LIMIT 1", (uid,)).fetchone()
         if last and last["video_id"] == track["id"] and time.time() - last["played"] < 60:
             return  # same song reported twice (reload, retry)
-        c.execute("INSERT INTO history (user_id, video_id, track, played) VALUES (?,?,?,?)",
+        c.execute(f"INSERT INTO {_t('history', app)} (user_id, video_id, track, played) VALUES (?,?,?,?)",
                   (uid, track["id"], json.dumps(track), time.time()))
-        c.execute("""DELETE FROM history WHERE user_id=? AND id NOT IN
-                     (SELECT id FROM history WHERE user_id=? ORDER BY played DESC LIMIT ?)""", (uid, uid, HISTORY_KEEP))
+        c.execute(f"""DELETE FROM {_t('history', app)} WHERE user_id=? AND id NOT IN
+                     (SELECT id FROM {_t('history', app)} WHERE user_id=? ORDER BY played DESC LIMIT ?)""", (uid, uid, HISTORY_KEEP))
 
 
-def history(uid, limit=200):
+def history(uid, limit=200, app=""):
     return [{**json.loads(r["track"]), "played": r["played"]} for r in conn().execute(
-        "SELECT track, played FROM history WHERE user_id=? ORDER BY played DESC LIMIT ?", (uid, limit))]
+        f"SELECT track, played FROM {_t('history', app)} WHERE user_id=? ORDER BY played DESC LIMIT ?", (uid, limit))]
 
 
-def clear_history(uid):
-    _tx("DELETE FROM history WHERE user_id=?", (uid,))
+def clear_history(uid, app=""):
+    _tx(f"DELETE FROM {_t('history', app)} WHERE user_id=?", (uid,))
 
 
-def top_played(uid, days=30, limit=20):
+def top_played(uid, days=30, limit=20, app=""):
     since = time.time() - days * 86400
     return [json.loads(r["track"]) for r in conn().execute(
-        """SELECT track, COUNT(*) AS n, MAX(played) AS last FROM history WHERE user_id=? AND played>?
+        f"""SELECT track, COUNT(*) AS n, MAX(played) AS last FROM {_t('history', app)} WHERE user_id=? AND played>?
            GROUP BY video_id ORDER BY n DESC, last DESC LIMIT ?""", (uid, since, limit))]
 
 
@@ -428,3 +476,26 @@ def remove_download(video_id, fmt=None):
 
 def library_size():
     return conn().execute("SELECT COALESCE(SUM(size), 0) FROM downloads").fetchone()[0]
+
+
+# ------------------------------------------------- Encore TV subscriptions
+MAX_SUBSCRIPTIONS = 2000
+
+
+def subscriptions(uid):
+    return [json.loads(r["channel"]) for r in conn().execute(
+        "SELECT channel FROM tv_subscriptions WHERE user_id=? ORDER BY created DESC", (uid,))]
+
+
+def set_subscription(uid, channel, on):
+    if not on:
+        _tx("DELETE FROM tv_subscriptions WHERE user_id=? AND channel_id=?", (uid, channel["id"]))
+        return
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")  # count and add as one step
+        have = c.execute("SELECT COUNT(*) FROM tv_subscriptions WHERE user_id=?", (uid,)).fetchone()[0]
+        if have >= MAX_SUBSCRIPTIONS:
+            raise ValueError(f"you can follow up to {MAX_SUBSCRIPTIONS} channels")
+        c.execute("INSERT OR REPLACE INTO tv_subscriptions (user_id, channel_id, channel, created) VALUES (?,?,?,?)",
+                  (uid, channel["id"], json.dumps(channel), time.time()))

@@ -35,6 +35,12 @@ const ICONS = {
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
   right: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/>',
+  heart: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
+  heartOn: '<path d="M12 20s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
+  plList: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h11M4 11h11M4 16h7"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 13v7M14.5 16.5h7"/>',
+  history: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 1 0 2.4-5.7M4 4.5v3.8h3.8M12 8v4.5l3 2"/>',
+  trash: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+  bell: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>',
   audio: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="1.5"/><rect x="16" y="14" width="5" height="7" rx="1.5"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -92,7 +98,12 @@ function ago(ts) {
 const meta = (v) => [views(v.views), ago(v.published)].filter(Boolean).join(" • ");
 
 // ------------------------------------------------------------------ state
-const state = { me: null };
+const state = { me: null, likes: new Set(), subs: new Map(), playlists: [] };
+async function refreshMine() {
+  const [l, s, p] = await Promise.all([api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists")]);
+  state.likes = new Set(l.ids); state.subs = new Map(s.channels.map((c) => [c.id, c])); state.playlists = p.playlists;
+}
+const savedPositions = () => store.get(ukey("pos"), {});
 
 // ------------------------------------------------------------ components
 // lists of videos shown on screen, so the watch page knows what comes next
@@ -108,8 +119,10 @@ function regList(items, meta = {}) {
 function vcard(v, list) {
   const badge = v.live ? '<span class="badge live">LIVE</span>' : v.short ? '<span class="badge">Short</span>' : v.duration ? `<span class="badge">${fmtTime(v.duration)}</span>` : "";
   const q = list ? `?l=${list}` : "";
+  const at = savedPositions()[v.id], dur = v.duration;
+  const bar = at && dur ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * at / dur))}%"></span>` : "";
   return `<a class="vcard" href="#/watch/${enc(v.id)}${q}">
-    <div class="thumb"><img loading="lazy" src="${img(v.thumb, 544)}" alt="">${badge}</div>
+    <div class="thumb"><img loading="lazy" src="${img(v.thumb, 544)}" alt="">${badge}${bar}</div>
     <div class="v-title">${esc(v.title)}</div>
     <div class="v-sub">${esc(v.channel?.name || "")}</div>
     <div class="v-sub">${esc(meta(v))}</div></a>`;
@@ -131,6 +144,81 @@ function grid(items, opt = {}) {
 const loading = (msg = "") => `<div class="empty"><span class="spinner"></span> ${esc(msg)}</div>`;
 const failed = (e) => `<div class="empty">Couldn't load this: ${esc(e.message)}<br><br><button class="btn" data-retry>Try again</button></div>`;
 view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) route(); });
+
+// ------------------------------------------------------------- menu sheet (from web/app.js)
+const Menu = (() => {
+  const el = $("#menu"), bd = $("#sheet-backdrop");
+  let actions = [], open = false, pending = null;
+  function show(head, items) {
+    actions = items.filter(Boolean);
+    el.innerHTML = head + actions.map((a, i) => a.title
+      ? `<div class="menu-title">${esc(a.title)}</div>`
+      : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}</span></button>`).join("");
+    el.hidden = false; bd.hidden = false; open = true;
+    history.pushState({ menu: true }, "");
+    el.querySelector(".menu-item")?.focus({ preventScroll: true });
+  }
+  function close(fromPop = false) {
+    if (!open) return;
+    open = false; el.hidden = true; bd.hidden = true;
+    if (!fromPop && history.state?.menu) history.back();
+    else if (pending) { const a = pending; pending = null; setTimeout(a, 0); }
+  }
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    pending = actions[+b.dataset.act].run;   // actions may navigate: run them once the menu's history entry is gone
+    close();
+  });
+  bd.addEventListener("click", () => close());
+  window.addEventListener("popstate", () => {
+    if (open && !history.state?.menu) close(true);
+    else if (!open && pending) { const a = pending; pending = null; a(); }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) close(); });
+  return { show, close, isOpen: () => open };
+})();
+
+// ------------------------------------------------------------ library actions
+async function setLike(v, liked) {
+  try {
+    await api("/api/tv/likes", { method: "POST", body: { video: v, liked } });
+    liked ? state.likes.add(v.id) : state.likes.delete(v.id);
+    toast(liked ? "Added to liked videos" : "Removed from liked videos");
+  } catch (e) { toast(e.message); }
+}
+async function setSub(c, on) {
+  try {
+    await api("/api/tv/subscriptions", { method: "POST", body: { channel: c, on } });
+    on ? state.subs.set(c.id, c) : state.subs.delete(c.id);
+    toast(on ? `Subscribed to ${c.title}` : `Unsubscribed from ${c.title}`);
+  } catch (e) { toast(e.message); }
+}
+function subButton(c) {
+  const on = state.subs.has(c.id);
+  return `<button class="btn ${on ? "" : "accent"} sub-btn" data-sub="${esc(c.id)}" aria-pressed="${on}">${on ? "Subscribed" : "Subscribe"}</button>`;
+}
+function wireSub(root, c) {
+  root.querySelector(`[data-sub="${CSS.escape(c.id)}"]`)?.addEventListener("click", async (e) => {
+    const b = e.currentTarget; await setSub(c, !state.subs.has(c.id));
+    b.outerHTML = subButton(c); wireSub(root, c);
+  });
+}
+function pickPlaylist(videos) {
+  const head = `<div class="menu-title">Save to playlist</div>`;
+  Menu.show(head, [
+    { label: "New playlist…", icon: "plList", run: async () => {
+      const name = prompt("Name for the new playlist");
+      if (!name?.trim()) return;
+      try { await api("/api/tv/playlists", { method: "POST", body: { name: name.trim(), videos } }); toast(`Saved to ${name.trim()}`); await reloadPlaylists(); }
+      catch (e) { toast(e.message); }
+    } },
+    ...state.playlists.map((p) => ({ label: p.name, icon: "plList", run: async () => {
+      try { await api(`/api/tv/playlists/${p.id}`, { method: "POST", body: { add: videos } }); toast(`Saved to ${p.name}`); await reloadPlaylists(); }
+      catch (e) { toast(e.message); }
+    } })),
+  ]);
+}
+async function reloadPlaylists() { state.playlists = (await api("/api/tv/playlists")).playlists; }
 
 // ------------------------------------------------------------- sign in (from web/app.js)
 const Gate = (() => {
@@ -187,10 +275,11 @@ const Gate = (() => {
   return { check, app, signedOut, form };
 })();
 
-function start(user) {
+async function start(user) {
   state.me = user;
   Gate.app(true);
   drawAvatar();
+  try { await refreshMine(); } catch { /* the pages say what's wrong */ }
   route();
 }
 async function signOut() {
@@ -385,6 +474,7 @@ const Player = (() => {
       if (my !== loadSeq) return d;
       await E.load(plan, opts.start ?? savedPos(id), d);
       Quality.draw();
+      api("/api/tv/history", { method: "POST", body: { video: d } }).catch(() => {});
     } catch (e) { if (my === loadSeq) message(e.message); }
     return d;
   }
@@ -488,7 +578,7 @@ function route() {
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
   Player.park();
-  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : path.startsWith("/library") ? "library" : "";
+  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(library|liked|history|subscriptions|mine)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", path.startsWith("/watch/"));
   let r;
@@ -499,6 +589,10 @@ function route() {
   if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos"));
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
+  if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
+  if (path === "/history") return done(renderSimple(tok, "History", "/api/tv/history", "Videos you watch show here.", true));
+  if (path === "/subscriptions") return done(renderSubscriptions(tok));
+  if ((r = path.match(/^\/mine\/(\d+)$/))) return done(renderMine(tok, +r[1]));
   if (path === "/account") return done(renderAccount(tok));
   view.innerHTML = `<div class="empty">Page not found. <a href="#/">Go home</a></div>`;
   Player.place();
@@ -514,9 +608,19 @@ async function renderHome(tok) {
       <span class="ts-icon">${svg("search")}</span>
       <input id="home-q" type="search" placeholder="Search YouTube" aria-label="Search" enterkeyhint="search">
     </form><ul id="home-sugg" class="sugg static" hidden></ul>
-    ${recent.length ? `<h2>Recent searches</h2><div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?q=${enc(r)}">${esc(r)}</a>`).join("")}</div>` : ""}`;
+    ${recent.length ? `<h2>Recent searches</h2><div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?q=${enc(r)}">${esc(r)}</a>`).join("")}</div>` : ""}
+    <div id="home-more">${loading()}</div>`;
   Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
-  if (stale(tok)) return;
+  try {
+    const [h, f] = await Promise.all([api("/api/tv/history"), state.subs.size ? api("/api/tv/feed", { timeout: 45000 }) : { items: [] }]);
+    if (stale(tok)) return;
+    const pos = savedPositions(), seen = new Set();
+    const cont = h.items.filter((v) => pos[v.id] && !seen.has(v.id) && seen.add(v.id)).slice(0, 8);
+    $("#home-more").innerHTML =
+      (cont.length ? `<h2>Continue watching</h2>${grid(cont)}` : "") +
+      (f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48))}`
+        : state.subs.size ? "" : '<div class="empty">Subscribe to channels to see their new videos here.</div>');
+  } catch (e) { if (!stale(tok)) $("#home-more").innerHTML = failed(e); }
 }
 
 const FILTERS = [["", "All"], ["videos", "Videos"], ["channels", "Channels"], ["playlists", "Playlists"]];
@@ -558,7 +662,10 @@ async function renderWatch(tok, id, qs) {
     <div class="w-row">
       ${ch.id ? `<a class="w-channel" href="#/channel/${enc(ch.id)}">${esc(ch.name)}</a>` : `<span class="w-channel">${esc(ch.name || "")}</span>`}
       ${d.subscribers != null ? `<span class="muted small">${n0(d.subscribers)} subscribers</span>` : ""}
+      ${ch.id ? subButton({ id: ch.id, title: ch.name }) : ""}
       <span class="w-actions">
+        <button class="btn" id="w-like" aria-pressed="${state.likes.has(d.id)}">${svg(state.likes.has(d.id) ? "heartOn" : "heart")} Like</button>
+        <button class="btn" id="w-save">${svg("plList")} Save</button>
         <select id="quality" class="field select" aria-label="Quality" hidden></select>
         <label class="toggle small"><input type="checkbox" id="w-autoplay" ${Player.autoplay() ? "checked" : ""}> Autoplay</label>
       </span>
@@ -567,6 +674,13 @@ async function renderWatch(tok, id, qs) {
       ${d.chapters?.length > 1 ? `<div class="chapters">${d.chapters.map((c) => `<button class="chip" data-seek="${c.start}">${fmtTime(c.start)} ${esc(c.title)}</button>`).join("")}</div>` : ""}
       <p>${linkify(d.description || "")}</p></details>`;
   Quality.draw();
+  if (ch.id) wireSub($("#w-info"), { id: ch.id, title: ch.name });
+  $("#w-like").onclick = async (e) => {
+    const b = e.currentTarget, on = !state.likes.has(d.id);
+    await setLike(d, on);
+    b.setAttribute("aria-pressed", state.likes.has(d.id)); b.innerHTML = `${svg(state.likes.has(d.id) ? "heartOn" : "heart")} Like`;
+  };
+  $("#w-save").onclick = () => pickPlaylist([d]);
   $("#w-autoplay").onchange = (e) => store.set(ukey("autoplay"), e.target.checked);
   $("#w-info").addEventListener("click", (e) => {
     const b = e.target.closest("[data-seek]");
@@ -600,10 +714,11 @@ async function renderChannel(tok, id, tab) {
     view.innerHTML = `
       ${c.banner ? `<div class="banner"><img src="${img(c.banner, 1080)}" alt=""></div>` : ""}
       <div class="ch-head"><img class="ch-avatar" src="${img(c.thumb, 226)}" alt="">
-        <div><h1>${esc(c.name)}</h1><div class="muted small">${[c.handle, c.subscribers != null ? n0(c.subscribers) + " subscribers" : ""].filter(Boolean).map(esc).join(" • ")}</div>
+        <div><h1>${esc(c.name)}</h1>${subButton({ id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" })}<div class="muted small">${[c.handle, c.subscribers != null ? n0(c.subscribers) + " subscribers" : ""].filter(Boolean).map(esc).join(" • ")}</div>
         ${c.description ? `<details class="w-desc small"><summary>About</summary><p>${linkify(c.description, false)}</p></details>` : ""}</div></div>
       <div class="chips">${tabs.map(([v, l]) => `<a class="chip ${tab === v ? "active" : ""}" href="#/channel/${enc(id)}?tab=${v}">${l}</a>`).join("")}</div>
       ${grid(c.items, { empty: "Nothing here." })}`;
+    wireSub(view, { id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" });
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
@@ -624,8 +739,86 @@ async function renderPlaylist(tok, id) {
 }
 
 async function renderLibrary(tok) {
-  view.innerHTML = `<h1>Library</h1><div class="empty">Your history, playlists and subscriptions will show here.</div>`;
-  if (stale(tok)) return;
+  view.innerHTML = `<h1>Library</h1>
+    <div class="lib-links">
+      <a class="btn" href="#/subscriptions">${svg("bell")} Subscriptions <span class="muted">${state.subs.size}</span></a>
+      <a class="btn" href="#/liked">${svg("heart")} Liked videos</a>
+      <a class="btn" href="#/history">${svg("history")} History</a>
+    </div>
+    <div class="shelf-head"><h2>Your playlists</h2><button class="btn small" id="lib-new">New playlist</button></div>
+    <div id="lib-pl">${loading()}</div>`;
+  $("#lib-new").onclick = async () => {
+    const name = prompt("Name for the new playlist");
+    if (!name?.trim()) return;
+    try { await api("/api/tv/playlists", { method: "POST", body: { name: name.trim() } }); route(); } catch (e) { toast(e.message); }
+  };
+  try {
+    await reloadPlaylists();
+    if (stale(tok)) return;
+    $("#lib-pl").innerHTML = state.playlists.length
+      ? `<div class="grid">${state.playlists.map((p) => `<a class="vcard" href="#/mine/${p.id}">
+          <div class="thumb"><img loading="lazy" src="${img(p.thumb, 544)}" alt=""><span class="badge">${p.count} video${p.count === 1 ? "" : "s"}</span></div>
+          <div class="v-title">${esc(p.name)}</div></a>`).join("")}</div>`
+      : '<div class="empty">No playlists yet. Use Save on a video, or New playlist.</div>';
+  } catch (e) { if (!stale(tok)) $("#lib-pl").innerHTML = failed(e); }
+}
+
+async function renderSimple(tok, title, url, empty, isHistory = false) {
+  view.innerHTML = `<div class="shelf-head"><h1>${esc(title)}</h1>${isHistory ? '<button class="btn small" id="h-clear">Clear history</button>' : ""}</div>${loading()}`;
+  $("#h-clear")?.addEventListener("click", async () => {
+    if (!confirm("Clear your Encore TV history?")) return;
+    try { await api("/api/tv/history", { method: "DELETE" }); store.del(ukey("pos")); route(); } catch (e) { toast(e.message); }
+  });
+  try {
+    const { items } = await api(url);
+    if (stale(tok)) return;
+    view.lastElementChild.outerHTML = grid(items, { cls: "list", empty });
+  } catch (e) { if (!stale(tok)) view.lastElementChild.outerHTML = failed(e); }
+}
+
+async function renderSubscriptions(tok) {
+  const yt = !!state.me.youtube;
+  view.innerHTML = `<div class="shelf-head"><h1>Subscriptions</h1>${yt ? '<button class="btn small" id="s-import">Copy from my YouTube account</button>' : ""}</div>
+    ${yt ? "" : '<p class="muted small">Signed in to YouTube in the music app? You can copy the channels you follow there.</p>'}
+    <div id="s-list">${loading()}</div>`;
+  $("#s-import")?.addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      const r = await api("/api/tv/subscriptions/import", { method: "POST", body: {}, timeout: 90000 });
+      toast(r.added ? `Added ${r.added} channel${r.added === 1 ? "" : "s"}` : "You already follow all of them here");
+      await refreshMine(); route();
+    } catch (er) { toast(er.message); e.currentTarget.disabled = false; }
+  });
+  try {
+    await refreshMine();
+    if (stale(tok)) return;
+    $("#s-list").innerHTML = grid([...state.subs.values()], { cls: "channels", empty: "Not following any channels yet. Use Subscribe on a channel or video." });
+  } catch (e) { if (!stale(tok)) $("#s-list").innerHTML = failed(e); }
+}
+
+async function renderMine(tok, id) {
+  view.innerHTML = loading();
+  try {
+    const p = await api(`/api/tv/playlists/${id}`);
+    if (stale(tok)) return;
+    const list = regList(p.items);
+    view.innerHTML = `<div class="shelf-head"><h1>${esc(p.name)}</h1>
+        <span>${p.items.length ? `<a class="btn accent" href="#/watch/${enc(p.items[0].id)}?l=${list}">${svg("play")} Play all</a>` : ""}
+        <button class="btn" id="m-rename">Rename</button> <button class="btn danger" id="m-del">${svg("trash")} Delete</button></span></div>
+      <div class="grid list mine">${p.items.map((v) => `<div class="mine-row">${vcard(v, list)}<button class="icon-btn" data-rm="${v.item}" aria-label="Remove ${esc(v.title)}">${svg("close")}</button></div>`).join("") || '<div class="empty">Nothing saved here yet.</div>'}</div>`;
+    view.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => {
+      try { await api(`/api/tv/playlists/${id}`, { method: "POST", body: { remove: +b.dataset.rm } }); route(); } catch (e) { toast(e.message); }
+    }));
+    $("#m-rename").onclick = async () => {
+      const name = prompt("New name", p.name);
+      if (!name?.trim()) return;
+      try { await api(`/api/tv/playlists/${id}`, { method: "POST", body: { name: name.trim() } }); route(); } catch (e) { toast(e.message); }
+    };
+    $("#m-del").onclick = async () => {
+      if (!confirm(`Delete "${p.name}"?`)) return;
+      try { await api(`/api/tv/playlists/${id}`, { method: "DELETE" }); location.hash = "#/library"; } catch (e) { toast(e.message); }
+    };
+  } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
 async function renderAccount(tok) {

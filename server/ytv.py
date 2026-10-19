@@ -11,10 +11,12 @@ A provider module exposes the functions below (search, channel, playlist, watch,
 suggestions). Tests swap in tests/fake_tv.py (TV_PROVIDER_MODULE).
 """
 import calendar
+import datetime
 import json
 import os
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -28,6 +30,7 @@ PAGE = 60
 SEARCH_FILTERS = {"videos": "EgIQAQ%3D%3D", "channels": "EgIQAg%3D%3D", "playlists": "EgIQAw%3D%3D"}
 CHANNEL_TABS = ("videos", "shorts", "streams", "playlists")
 SUGGEST_URL = os.environ.get("TV_SUGGEST_URL", "https://suggestqueries.google.com/complete/search")
+FEED_URL = os.environ.get("TV_FEED_URL", "https://www.youtube.com/feeds/videos.xml")
 
 
 class ProviderError(Exception):
@@ -118,6 +121,43 @@ def parse_suggestions(text):
     if isinstance(data, list) and len(data) > 1 and isinstance(data[1], list):
         return [s for s in data[1] if isinstance(s, str)][:10]
     return []
+
+
+FEED_NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
+           "media": "http://search.yahoo.com/mrss/"}
+
+
+def _iso(ts):
+    try:
+        return int(datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
+    except (ValueError, AttributeError):
+        return None
+
+
+def parse_feed(xml):
+    """A channel's public RSS feed (its newest ~15 videos, no sign-in needed) -> videos."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xml)   # expat: no external entities, and it limits entity expansion
+    channel = root.findtext("a:author/a:name", "", FEED_NS)
+    out = []
+    for e in root.findall("a:entry", FEED_NS):
+        vid = e.findtext("yt:videoId", "", FEED_NS)
+        if not VIDEO_ID_RE.match(vid):
+            continue
+        link = (e.find("a:link", FEED_NS).get("href") if e.find("a:link", FEED_NS) is not None else "") or ""
+        thumb = e.find("media:group/media:thumbnail", FEED_NS)
+        stats = e.find("media:group/media:community/media:statistics", FEED_NS)
+        views = stats.get("views") if stats is not None else None
+        cid = e.findtext("yt:channelId", "", FEED_NS)
+        out.append({
+            "type": "video", "id": vid, "title": e.findtext("a:title", "", FEED_NS),
+            "channel": {"name": e.findtext("a:author/a:name", "", FEED_NS) or channel, "id": _channel_id(cid)},
+            "duration": 0, "views": int(views) if views and views.isdigit() and views != "0" else None,
+            "published": _iso(e.findtext("a:published", "", FEED_NS)),
+            "thumb": (thumb.get("url") if thumb is not None else None) or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+            "live": False, "short": "/shorts/" in link,
+        })
+    return out
 
 
 VIDEO_EXT = ("mp4",)
@@ -314,6 +354,27 @@ def related(vid, cookiefile=None):
     except Exception as e:
         raise _friendly(e) from e
     return [c for c in parse_related(ie, resp) if c["id"] != vid]
+
+
+def channel_feed(cid):
+    if not CHANNEL_ID_RE.match(cid):
+        raise ValueError("bad channel id")
+    req = urllib.request.Request(f"{FEED_URL}?channel_id={cid}", headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return parse_feed(r.read(2_000_000))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise LookupError("channel not found")
+        raise ProviderError(f"YouTube's feed for this channel answered {e.code}")
+
+
+def subscriptions(cookiefile):
+    """The channels a signed-in YouTube account follows (to copy into Encore TV)."""
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    info = _extract("https://www.youtube.com/feed/channels", _opts(cookiefile, flat=True, end=2000))
+    return [c for c in norm_entries(info.get("entries")) if c["type"] == "channel"]
 
 
 def ytdlp_version():

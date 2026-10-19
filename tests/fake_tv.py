@@ -100,5 +100,24 @@ def related(vid, cookiefile=None):
     return [x for x in VIDEOS[:3] if x["id"] != vid] + [PLAYLIST]
 
 
+OTHER = "UCotherchannel0000000001"
+
+
+def channel_feed(cid):
+    CALLS["feed"] = CALLS.get("feed", 0) + 1
+    if cid == CH:
+        return [V("vvvvvvvvvv1", "First Video", 0, published=1700000300), V("vvvvvvvvvv2", "Second Video", 0, published=1700000100)]
+    if cid == OTHER:
+        return [{**V("oooooooooo1", "Other Channel Video", 0, published=1700000200), "channel": {"name": "Other", "id": OTHER}}]
+    raise ProviderError("feed unavailable")
+
+
+def subscriptions(cookiefile):
+    _auth_check(cookiefile)
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    return [CHANNEL, {"type": "channel", "id": OTHER, "title": "Other", "subtitle": "Channel", "thumb": THUMB}]
+
+
 def ytdlp_version():
     return "fake"

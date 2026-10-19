@@ -244,3 +244,12 @@ body.tvmode .vcard:focus .thumb { transform: scale(1.04); transition: transform 
 body.tvmode main { max-width: none; padding: 20px 48px; }
 body.tvmode .grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 body.tvmode .bottom-nav { display: none !important; }
+
+/* library */
+.watched { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); }
+.lib-links { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 6px; }
+.shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mine-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.grid.list.mine .vcard { display: grid; grid-template-columns: 168px minmax(0, 1fr); column-gap: 10px; }
+.sub-btn { margin-left: 4px; }
+.ch-head .sub-btn { margin: 6px 0; }

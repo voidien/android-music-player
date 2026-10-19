@@ -132,6 +132,43 @@ try {
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 20000 });
   ok(true, "and it plays");
 
+  // --- library: like, save, subscribe, then see it all on Home and in Library
+  page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "Watch later" : undefined));
+  await page.click("#w-like");
+  await page.waitForFunction(() => document.querySelector("#w-like")?.getAttribute("aria-pressed") === "true");
+  ok(true, "like a video");
+  await page.click("#w-save");
+  await page.click("#menu .menu-item >> text=New playlist…");
+  await page.waitForSelector("#toast:not([hidden]) >> text=Saved to Watch later");
+  ok(true, "save it to a new playlist");
+  await page.click(".w-row .sub-btn");
+  await page.waitForFunction(() => document.querySelector(".w-row .sub-btn")?.textContent === "Subscribed");
+  ok(true, "subscribe to its channel");
+  await page.goto(BASE + "/tv/#/");
+  await page.waitForSelector("#home-more h2");
+  const heads = await page.$$eval("#home-more h2", (h) => h.map((x) => x.textContent));
+  ok(heads.includes("New from your subscriptions"), "home: new videos from subscriptions");
+  ok(!heads.includes("Continue watching"), "home: nothing to continue yet (test clips are too short to leave part-way)");
+  await page.evaluate(() => localStorage.setItem("tv.u1:pos", JSON.stringify({ vvvvvvvvvv1: 3 })));
+  await page.reload();
+  await page.waitForFunction(() => [...document.querySelectorAll("#home-more h2")].some((h) => h.textContent === "Continue watching"));
+  ok(await page.$eval("#home-more .grid .watched", (b) => b.style.width) === "50%", "home: continue watching, with how far you got");
+  await page.goto(BASE + "/tv/#/library");
+  await page.waitForSelector("#lib-pl .vcard");
+  ok((await page.textContent("#lib-pl")).includes("Watch later"), "library: your playlist");
+  await page.click("#lib-pl .vcard");
+  await page.waitForSelector(".mine-row");
+  ok(await page.$$eval(".mine-row", (r) => r.length) === 1, "playlist page lists the saved video");
+  await page.goto(BASE + "/tv/#/liked");
+  await page.waitForSelector(".grid .vcard");
+  ok((await page.textContent(".grid")).includes("Second Video"), "liked videos page");
+  await page.goto(BASE + "/tv/#/history");
+  await page.waitForSelector(".grid .vcard");
+  ok(await page.$$eval(".grid .vcard", (v) => v.length) >= 2, "history page");
+  await page.goto(BASE + "/tv/#/subscriptions");
+  await page.waitForSelector("#s-list .ccard");
+  ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
+
   // --- unavailable and live videos explain themselves
   await page.goto(BASE + "/tv/#/watch/gggggggggg1");
   await page.waitForSelector("#w-info .empty");

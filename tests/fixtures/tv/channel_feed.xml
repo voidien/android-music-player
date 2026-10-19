@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UCuAXFkgsw1L7xaCfnd5JJOw"/>
+ <id>yt:channel:uAXFkgsw1L7xaCfnd5JJOw</id>
+ <yt:channelId>uAXFkgsw1L7xaCfnd5JJOw</yt:channelId>
+ <title>Rick Astley</title>
+ <link rel="alternate" href="https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw"/>
+ <author>
+  <name>Rick Astley</name>
+  <uri>https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw</uri>
+ </author>
+ <published>2015-03-23T18:01:48+00:00</published>
+ <entry>
+  <id>yt:video:yPYZpwSpKmA</id>
+  <yt:videoId>yPYZpwSpKmA</yt:videoId>
+  <yt:channelId>UCuAXFkgsw1L7xaCfnd5JJOw</yt:channelId>
+  <title>Rick Astley - Together Forever (Official Video)</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=yPYZpwSpKmA"/>
+  <author>
+   <name>Rick Astley</name>
+   <uri>https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw</uri>
+  </author>
+  <published>2025-06-02T15:00:06+00:00</published>
+  <updated>2025-06-03T01:12:44+00:00</updated>
+  <media:group>
+   <media:title>Rick Astley - Together Forever (Official Video)</media:title>
+   <media:content url="https://www.youtube.com/v/yPYZpwSpKmA?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Remastered in 4K.</media:description>
+   <media:community>
+    <media:starRating count="12345" average="5.00" min="1" max="5"/>
+    <media:statistics views="182345678"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:aBcDeFgHiJk</id>
+  <yt:videoId>aBcDeFgHiJk</yt:videoId>
+  <yt:channelId>UCuAXFkgsw1L7xaCfnd5JJOw</yt:channelId>
+  <title>Backstage #shorts</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/aBcDeFgHiJk"/>
+  <author>
+   <name>Rick Astley</name>
+   <uri>https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw</uri>
+  </author>
+  <published>2025-05-30T09:30:00+00:00</published>
+  <updated>2025-05-30T10:00:00+00:00</updated>
+  <media:group>
+   <media:title>Backstage #shorts</media:title>
+   <media:thumbnail url="https://i1.ytimg.com/vi/aBcDeFgHiJk/hqdefault.jpg" width="480" height="360"/>
+   <media:community>
+    <media:statistics views="0"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:bad</id>
+  <yt:videoId>bad</yt:videoId>
+  <title>broken entry</title>
+ </entry>
+</feed>

@@ -110,6 +110,26 @@ def test_suggestions():
     assert ytv.parse_suggestions("window.google.ac.h(") == [] and ytv.parse_suggestions("{}") == []
 
 
+def test_channel_feed():
+    with open(os.path.join(FIX, "channel_feed.xml"), "rb") as f:
+        out = ytv.parse_feed(f.read())
+    assert [v["id"] for v in out] == ["yPYZpwSpKmA", "aBcDeFgHiJk"], "broken entries skipped"
+    v, short = out
+    assert v["title"] == "Rick Astley - Together Forever (Official Video)" and v["channel"] == {"name": "Rick Astley", "id": RICK}
+    assert v["views"] == 182345678 and v["published"] == 1748876406 and v["thumb"].startswith("https://i2.ytimg.com/")
+    assert short["short"] and short["views"] is None and not v["short"]
+
+
+def test_feed_rejects_entity_tricks():
+    bomb = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]><feed xmlns="http://www.w3.org/2005/Atom"><title>&b;</title></feed>'
+    assert ytv.parse_feed(bomb) == []
+    ext = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><feed xmlns="http://www.w3.org/2005/Atom"><title>&e;</title></feed>'
+    try:
+        assert ytv.parse_feed(ext) == []
+    except Exception as e:  # expat refuses undefined/external entities: also fine
+        assert "passwd" not in str(e)
+
+
 # ----------------------------------------------------------------- dash
 def box(kind, payload=b"", size=None):
     return (size or 8 + len(payload)).to_bytes(4, "big") + kind + payload

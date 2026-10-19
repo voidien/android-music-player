@@ -49,6 +49,81 @@ def cached(key, ttl, fn, *a, **kw):
     return app.CACHE.put(key, tv_call(fn, *a, **kw), ttl)
 
 
+def _s(v, n=300):
+    return v[:n] if isinstance(v, str) else ""
+
+
+def _n(v, top=10 ** 13):
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < top else None
+
+
+def clean_video(v):
+    """Videos come back from the browser (history, likes, playlists): keep only known,
+    well-typed fields (like app.clean_track for songs)."""
+    if not isinstance(v, dict):
+        raise ValueError("bad video")
+    vid = app.need_video_id(v.get("id"))
+    ch = v.get("channel") if isinstance(v.get("channel"), dict) else {}
+    cid = ch.get("id")
+    thumb = v.get("thumb")
+    if not (isinstance(thumb, str) and len(thumb) < 2000 and app.allowed_host(thumb, app.IMG_HOSTS)):
+        thumb = None
+    return {"type": "video", "id": vid, "title": _s(v.get("title")) or vid,
+            "channel": {"name": _s(ch.get("name"), 200), "id": cid if isinstance(cid, str) and CHANNEL_RE.match(cid) and cid.startswith("UC") else None},
+            "duration": _n(v.get("duration"), 864000) or 0, "views": _n(v.get("views")), "published": _n(v.get("published")),
+            "thumb": thumb, "live": bool(v.get("live")), "short": bool(v.get("short"))}
+
+
+def clean_channel(c):
+    if not isinstance(c, dict):
+        raise ValueError("bad channel")
+    cid = c.get("id")
+    if not isinstance(cid, str) or not CHANNEL_RE.match(cid) or not cid.startswith("UC"):
+        raise ValueError("bad channel id")
+    thumb = c.get("thumb")
+    if not (isinstance(thumb, str) and len(thumb) < 2000 and app.allowed_host(thumb, app.IMG_HOSTS)):
+        thumb = None
+    return {"type": "channel", "id": cid, "title": _s(c.get("title") or c.get("name"), 200) or cid,
+            "subtitle": _s(c.get("subtitle"), 100), "thumb": thumb}
+
+
+def videos_list(body, key, most=5000):
+    items = body.get(key) or []
+    if not isinstance(items, list) or len(items) > most:
+        raise ValueError(f"up to {most} videos at a time")
+    return [clean_video(v) for v in items]
+
+
+FEED_THREADS = threading.BoundedSemaphore(8)
+
+
+def feed_of(cid):
+    """One channel's newest videos (public RSS), kept 30 minutes; a channel that fails is skipped."""
+    key = ("tvfeed", cid)
+    hit = app.CACHE.get(key)
+    if hit is not None:
+        return hit
+    with FEED_THREADS:
+        try:
+            items = tv_call(tvp.channel_feed, cid)
+        except (app.UpstreamError, LookupError, ValueError) as e:
+            app.log(f"feed for {cid} skipped:", str(e)[:120])
+            return app.CACHE.put(key, [], 300)
+    return app.CACHE.put(key, items, 1800)
+
+
+def subscription_feed(channels, limit=120):
+    out = {}
+    threads = [threading.Thread(target=lambda c=c: out.__setitem__(c["id"], feed_of(c["id"])), daemon=True) for c in channels[:300]]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    videos = [v for c in channels for v in out.get(c["id"], [])]
+    videos.sort(key=lambda v: v.get("published") or 0, reverse=True)
+    return videos[:limit]
+
+
 def need_channel(v):
     if not isinstance(v, str) or not CHANNEL_RE.match(v):
         raise ValueError("bad channel id")
@@ -202,6 +277,101 @@ class TVRoutes:
         resolve()  # unknown itag: a clean 404 before anything is relayed
         self.proxy_stream(resolve)
 
+    # -- library: the same lists as the music app's (store.py, app="tv")
+    def api_tv_history(self, qs):
+        self.send_json({"items": app.store.history(self.uid, app="tv")})
+
+    def api_tv_history_add(self, qs):
+        app.store.add_history(self.uid, clean_video(self.read_body().get("video")), app="tv")
+        self.send_json({"ok": True})
+
+    def api_tv_history_clear(self, qs):
+        app.store.clear_history(self.uid, app="tv")
+        self.send_json({"ok": True})
+
+    def api_tv_likes(self, qs):
+        self.send_json({"items": app.store.likes(self.uid, app="tv")})
+
+    def api_tv_like_ids(self, qs):
+        self.send_json({"ids": app.store.like_ids(self.uid, app="tv")})
+
+    def api_tv_like_set(self, qs):
+        body = self.read_body()
+        video, liked = clean_video(body.get("video")), bool(body.get("liked"))
+        app.store.set_like(self.uid, video, liked, app="tv")
+        auth = self.auth()
+        if auth and app.user_settings(self.user)["sync_likes"] and hasattr(app.yt, "rate"):
+            def sync():  # YouTube likes are one list for videos and songs: the music app's call does it
+                try:
+                    app.yt.rate(auth, video["id"], liked)
+                except Exception as e:
+                    app.log("like sync to YouTube failed:", repr(e)[:200])
+            threading.Thread(target=sync, daemon=True).start()
+        self.send_json({"ok": True, "liked": liked})
+
+    def api_tv_playlists(self, qs):
+        self.send_json({"playlists": app.store.playlists(self.uid, app="tv")})
+
+    def api_tv_playlist_create(self, qs):
+        body = self.read_body()
+        name = app.clean_name(body.get("name"))
+        videos = videos_list(body, "videos")
+        pid = app.store.create_playlist(self.uid, name, app="tv")
+        if videos:
+            app.store.add_to_playlist(self.uid, pid, videos, app="tv")
+        self.send_json({"id": pid})
+
+    def api_tv_local_playlist(self, qs, pid):
+        p = app.store.playlist(self.uid, int(pid), app="tv")
+        self.send_json({"id": p["id"], "name": p["name"], "items": p["tracks"], "updated": p["updated"]})
+
+    def api_tv_local_playlist_update(self, qs, pid):
+        pid = int(pid)
+        body = self.read_body()
+        if "name" in body:
+            app.store.rename_playlist(self.uid, pid, app.clean_name(body.get("name")), app="tv")
+        if body.get("add"):
+            app.store.add_to_playlist(self.uid, pid, videos_list(body, "add"), app="tv")
+        if isinstance(body.get("remove"), int):
+            app.store.remove_from_playlist(self.uid, pid, body["remove"], app="tv")
+        if isinstance(body.get("move"), int):
+            before = body.get("before")
+            app.store.move_in_playlist(self.uid, pid, body["move"], before if isinstance(before, int) else None, app="tv")
+        self.api_tv_local_playlist(qs, pid)
+
+    def api_tv_local_playlist_delete(self, qs, pid):
+        app.store.delete_playlist(self.uid, int(pid), app="tv")
+        self.send_json({"ok": True})
+
+    # -- subscriptions: kept on your server; new videos come from each channel's public feed
+    def api_tv_subscriptions(self, qs):
+        self.send_json({"channels": app.store.subscriptions(self.uid)})
+
+    def api_tv_subscribe(self, qs):
+        body = self.read_body()
+        app.store.set_subscription(self.uid, clean_channel(body.get("channel")), bool(body.get("on")))
+        self.send_json({"ok": True, "on": bool(body.get("on"))})
+
+    def api_tv_subscriptions_import(self, qs):
+        """Copy the channels a signed-in YouTube account follows."""
+        if not app.youtube_auth(self.uid):
+            raise ValueError("Sign in to YouTube first (Account page in the music app).")
+        found = tv_call(tvp.subscriptions, self.tv_cookie())
+        have = {c["id"] for c in app.store.subscriptions(self.uid)}
+        added = 0
+        for c in found:
+            try:
+                c = clean_channel(c)
+            except ValueError:
+                continue
+            if c["id"] not in have:
+                app.store.set_subscription(self.uid, c, True)
+                added += 1
+        self.send_json({"added": added, "found": len(found)})
+
+    def api_tv_feed(self, qs):
+        self.send_json({"items": subscription_feed(app.store.subscriptions(self.uid))})
+
     # -- the Android app updates itself from here (tools/update.sh puts each build in data/android-tv)
     def api_tv_android_latest(self, qs):
         self.send_json(self.android_build("android-tv", "EncoreTV.apk"))
@@ -236,6 +406,21 @@ ROUTES = [
     ("HEAD", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
     ("GET", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
     ("HEAD", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
+    ("GET", r"^/api/tv/history$", TVRoutes.api_tv_history, False),
+    ("POST", r"^/api/tv/history$", TVRoutes.api_tv_history_add, False),
+    ("DELETE", r"^/api/tv/history$", TVRoutes.api_tv_history_clear, False),
+    ("GET", r"^/api/tv/likes$", TVRoutes.api_tv_likes, False),
+    ("GET", r"^/api/tv/likes/ids$", TVRoutes.api_tv_like_ids, False),
+    ("POST", r"^/api/tv/likes$", TVRoutes.api_tv_like_set, False),
+    ("GET", r"^/api/tv/playlists$", TVRoutes.api_tv_playlists, False),
+    ("POST", r"^/api/tv/playlists$", TVRoutes.api_tv_playlist_create, False),
+    ("GET", r"^/api/tv/playlists/(\d{1,9})$", TVRoutes.api_tv_local_playlist, False),
+    ("POST", r"^/api/tv/playlists/(\d{1,9})$", TVRoutes.api_tv_local_playlist_update, False),
+    ("DELETE", r"^/api/tv/playlists/(\d{1,9})$", TVRoutes.api_tv_local_playlist_delete, False),
+    ("GET", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscriptions, False),
+    ("POST", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscribe, False),
+    ("POST", r"^/api/tv/subscriptions/import$", TVRoutes.api_tv_subscriptions_import, False),
+    ("GET", r"^/api/tv/feed$", TVRoutes.api_tv_feed, False),
     ("GET", r"^/api/tv/android/latest$", TVRoutes.api_tv_android_latest, False),
     ("GET", r"^/api/tv/android/apk$", TVRoutes.api_tv_android_apk, False),
 ]

@@ -43,6 +43,11 @@ def main():
     with yt_dlp.YoutubeDL(ytv._opts()) as ydl:
         ie = ydl.get_info_extractor("YoutubeTab")
         save("next_response", ie._extract_response(item_id=VIDEO, query={"videoId": VIDEO}, ep="next"))
+    import urllib.request
+    with urllib.request.urlopen(f"{ytv.FEED_URL}?channel_id={CHANNEL}", timeout=20) as r, \
+            open(os.path.join(OUT, "channel_feed.xml"), "wb") as f:
+        f.write(r.read())
+    print("wrote channel_feed")
     print("Now run: python3 -m pytest -q tests/test_tv.py  (real data may need test values updated)")
 
 
