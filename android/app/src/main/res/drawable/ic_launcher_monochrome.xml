@@ -1,0 +1,9 @@
+<!-- Themed icons (Android 13+) paint this in one color, so the play shape is cut out, not drawn on top -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="17.2" android:translateY="17.2" android:scaleX="1.15" android:scaleY="1.15">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M3,32a29,29 0 1,0 58,0a29,29 0 1,0 -58,0zM11,32a21,21 0 1,1 42,0a21,21 0 1,1 -42,0z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M27,22.5v19a1.5,1.5 0,0 0,2.3 1.27l15,-9.5a1.5,1.5 0,0 0,0 -2.54l-15,-9.5A1.5,1.5 0,0 0,27 22.5z" />
+    </group>
+</vector>
