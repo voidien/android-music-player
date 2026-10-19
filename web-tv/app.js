@@ -1,0 +1,645 @@
+"use strict";
+// Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
+// and inside the Android app the phone's own player plays (NativeEngine below).
+// Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
+const APP_VERSION = "0.1.13";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+
+// ---------------------------------------------------------------- helpers (from web/app.js)
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const view = $("#view");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const enc = encodeURIComponent;
+const fmtTime = (s) => {
+  if (!isFinite(s) || s < 0) s = 0;
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(sec).padStart(2, "0")}`;
+};
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+// per-profile keys ("tv." so they never mix with the music page's on the same origin)
+const ukey = (k) => `tv.u${state.me ? state.me.id : 0}:${k}`;
+
+const ICONS = {
+  play: '<path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/>',
+  pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/>',
+  next: '<rect x="16.4" y="5" width="2.6" height="14" rx="1"/><path d="M5 6.2v11.6a1 1 0 0 0 1.55.83l8.15-5.6a1.2 1.2 0 0 0 0-2.06L6.55 5.37A1 1 0 0 0 5 6.2z"/>',
+  home: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 11l8-6.5 8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M15.5 15.5L20 20"/>',
+  library: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 4v16M9.5 4v16"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M13.5 4.8l3.6-1 3.4 15.8-3.6.9z"/>',
+  close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
+  more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
+  left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
+  right: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/>',
+  audio: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="1.5"/><rect x="16" y="14" width="5" height="7" rx="1.5"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+function setIcon(el, name) {
+  if (!el || el.dataset.cur === name) return;
+  el.dataset.cur = name; el.innerHTML = svg(name);
+}
+const drawIcons = (root = document) => $$("[data-icon]", root).forEach((b) => setIcon(b, b.dataset.icon));
+drawIcons();
+
+// Server reachability (from web/app.js). With a VPN, airplane mode leaves the phone "online".
+const Net = (() => {
+  let ok = true;
+  return { ok: () => ok, up: () => { ok = true; }, down: () => { ok = false; } };
+})();
+
+async function api(path, opts = {}) {
+  const { timeout = 20000, body, ...rest } = opts;
+  const c = new AbortController(), t = setTimeout(() => c.abort(), timeout);
+  let r;
+  try {
+    r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...rest, body: body === undefined ? undefined : JSON.stringify(body), signal: c.signal });
+  } catch {
+    Net.down();
+    throw new Error("Can't reach your server");
+  } finally { clearTimeout(t); }
+  Net.up();
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && !path.startsWith("/api/auth/")) { Gate.signedOut(); throw new Error("Please sign in again"); }
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+
+function toast(msg, ms = 2600) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
+}
+
+// thumbnails go through the server (no requests to Google from your devices)
+const img = (url, size = 544) => (url ? `/api/img?u=${enc(url)}&s=${size}` : "/tv/logo.svg");
+document.addEventListener("error", (e) => {
+  const el = e.target; if (el.tagName !== "IMG" || el.src.endsWith("/tv/logo.svg")) return;
+  el.classList.add("fallback"); el.src = "/tv/logo.svg";
+}, true);
+
+const n0 = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : String(n));
+const views = (n) => (n == null ? "" : `${n0(n)} view${n === 1 ? "" : "s"}`);
+function ago(ts) {
+  if (!ts) return "";
+  const s = Date.now() / 1000 - ts;
+  const u = [[31536000, "year"], [2592000, "month"], [604800, "week"], [86400, "day"], [3600, "hour"], [60, "minute"]];
+  for (const [n, w] of u) if (s >= n) { const k = Math.floor(s / n); return `${k} ${w}${k === 1 ? "" : "s"} ago`; }
+  return "just now";
+}
+const meta = (v) => [views(v.views), ago(v.published)].filter(Boolean).join(" • ");
+
+// ------------------------------------------------------------------ state
+const state = { me: null };
+
+// ------------------------------------------------------------ components
+// lists of videos shown on screen, so the watch page knows what comes next
+const Lists = new Map();
+let listSeq = 0;
+function regList(items, meta = {}) {
+  const id = ++listSeq;
+  Lists.set(id, { items: items.filter((x) => x.type === "video"), ...meta });
+  if (Lists.size > 80) Lists.delete(Lists.keys().next().value);
+  return id;
+}
+
+function vcard(v, list) {
+  const badge = v.live ? '<span class="badge live">LIVE</span>' : v.short ? '<span class="badge">Short</span>' : v.duration ? `<span class="badge">${fmtTime(v.duration)}</span>` : "";
+  const q = list ? `?l=${list}` : "";
+  return `<a class="vcard" href="#/watch/${enc(v.id)}${q}">
+    <div class="thumb"><img loading="lazy" src="${img(v.thumb, 544)}" alt="">${badge}</div>
+    <div class="v-title">${esc(v.title)}</div>
+    <div class="v-sub">${esc(v.channel?.name || "")}</div>
+    <div class="v-sub">${esc(meta(v))}</div></a>`;
+}
+function ccard(c) {
+  return `<a class="ccard" href="#/channel/${enc(c.id)}"><img loading="lazy" src="${img(c.thumb, 226)}" alt="">
+    <div class="v-title">${esc(c.title)}</div><div class="v-sub">${esc(c.subtitle || "")}</div></a>`;
+}
+function pcard(p) {
+  return `<a class="vcard" href="#/playlist/${enc(p.id)}">
+    <div class="thumb"><img loading="lazy" src="${img(p.thumb, 544)}" alt=""><span class="badge">${p.count != null ? esc(p.count) + " videos" : "Playlist"}</span></div>
+    <div class="v-title">${esc(p.title)}</div><div class="v-sub">${esc(p.subtitle || "")}</div></a>`;
+}
+function grid(items, opt = {}) {
+  if (!items.length) return opt.empty ? `<div class="empty">${esc(opt.empty)}</div>` : "";
+  const list = regList(items, opt.meta);
+  return `<div class="grid ${opt.cls || ""}">${items.map((c) => c.type === "video" ? vcard(c, list) : c.type === "channel" ? ccard(c) : pcard(c)).join("")}</div>`;
+}
+const loading = (msg = "") => `<div class="empty"><span class="spinner"></span> ${esc(msg)}</div>`;
+const failed = (e) => `<div class="empty">Couldn't load this: ${esc(e.message)}<br><br><button class="btn" data-retry>Try again</button></div>`;
+view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) route(); });
+
+// ------------------------------------------------------------- sign in (from web/app.js)
+const Gate = (() => {
+  const gate = $("#gate");
+  const logo = $(".brand .logo").outerHTML;
+  function app(on) {
+    gate.hidden = on;
+    for (const id of ["#topbar", "#view", "#bottom-nav"]) $(id).hidden = !on;
+    document.body.classList.toggle("has-nav", on);
+  }
+  function form(kind, setupCode) {
+    app(false);
+    const setup = kind === "setup";
+    gate.innerHTML = `<form class="gate-box" id="gate-form" autocomplete="on">
+      ${logo}<h1>${setup ? "Welcome to Encore TV" : "Who's watching?"}</h1>
+      <p class="muted">${setup ? "Create the first profile. It becomes the admin, and can add profiles for everyone else." : "Sign in with your Encore profile (the same one as for music)."}</p>
+      ${setup && setupCode ? '<label>Setup code (run: docker compose logs encore)<input class="field" name="code" required autocomplete="one-time-code"></label>' : ""}
+      <label>Profile name<input class="field" name="username" required maxlength="32" autocomplete="username" autocapitalize="none"></label>
+      <label>Password<input class="field" type="password" name="password" required minlength="${setup ? 8 : 1}" autocomplete="${setup ? "new-password" : "current-password"}"></label>
+      ${setup ? '<label>Password again<input class="field" type="password" name="password2" required minlength="8" autocomplete="new-password"></label>' : ""}
+      <button class="btn accent" type="submit">${setup ? "Create admin profile" : "Sign in"}</button>
+      <div class="err" id="gate-err" role="alert"></div>
+      ${setup ? "" : '<p class="muted small">No profile yet? Ask whoever runs this server to make you one.</p>'}
+    </form>`;
+    const f = $("#gate-form");
+    f.querySelector("input").focus();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(f));
+      if (setup && d.password !== d.password2) { $("#gate-err").textContent = "The passwords don't match"; return; }
+      f.querySelector("button").disabled = true;
+      try {
+        const r = await api(setup ? "/api/auth/setup" : "/api/auth/login", { method: "POST", body: d });
+        start(r.user);
+      } catch (er) { $("#gate-err").textContent = er.message; f.querySelector("button").disabled = false; }
+    };
+  }
+  async function check() {
+    let st;
+    try { st = await api("/api/auth/state", { timeout: 8000 }); }
+    catch {
+      app(false); gate.innerHTML = `<div class="gate-box">${logo}<h1>Can't reach your server</h1><p class="muted">Check your connection, then try again.</p><button class="btn" id="gate-retry">Try again</button></div>`;
+      $("#gate-retry").onclick = () => location.reload();
+      return;
+    }
+    if (st.version && st.version !== APP_VERSION) navigator.serviceWorker?.getRegistration("/tv/").then((r) => r?.update()).catch(() => {});
+    if (st.user) start(st.user);
+    else form(st.setup_needed ? "setup" : "login", st.setup_code);
+  }
+  function signedOut() {
+    if (!state.me) return;
+    state.me = null; Player.stop(); form("login");
+  }
+  return { check, app, signedOut, form };
+})();
+
+function start(user) {
+  state.me = user;
+  Gate.app(true);
+  drawAvatar();
+  route();
+}
+async function signOut() {
+  try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
+  Player.stop();
+  state.me = null;
+  Gate.form("login");
+}
+function drawAvatar() {
+  const a = $("#avatar"), yt = state.me?.youtube;
+  a.innerHTML = yt?.thumb ? `<img src="${img(yt.thumb, 60)}" alt="">` : esc((state.me?.username || "?").slice(0, 1).toUpperCase());
+  a.title = state.me ? state.me.username : "";
+}
+
+// --------------------------------------------------------- search box (from web/app.js)
+const Search = (() => {
+  function attach(input, list, formEl) {
+    let t = null, seq = 0;
+    const hide = () => { list.hidden = true; };
+    input.addEventListener("input", () => {
+      clearTimeout(t);
+      const q = input.value.trim();
+      if (!q) { hide(); return; }
+      t = setTimeout(async () => {
+        const my = ++seq;
+        try {
+          const { suggestions } = await api(`/api/tv/suggest?q=${enc(q)}`);
+          if (my !== seq || input.value.trim() !== q) return;
+          list.innerHTML = suggestions.map((s) => `<li><button type="button" data-s="${esc(s)}">${svg("search")}<span>${esc(s)}</span></button></li>`).join("");
+          list.hidden = !suggestions.length || document.activeElement !== input;
+        } catch { hide(); }
+      }, 180);
+    });
+    list.addEventListener("mousedown", (e) => e.preventDefault());
+    list.addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) go(b.dataset.s); });
+    input.addEventListener("blur", () => setTimeout(hide, 150));
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+    formEl.addEventListener("submit", (e) => { e.preventDefault(); go(input.value); });
+    function go(q) {
+      q = q.trim(); if (!q) return;
+      hide(); input.blur();
+      location.hash = `#/search?q=${enc(q)}`;
+    }
+  }
+  return { attach };
+})();
+Search.attach($("#top-q"), $("#top-sugg"), $("#top-search"));
+
+// ---------------------------------------------------------------- playback
+// Two engines with the same few methods: the browser (shaka-player + <video>, and an
+// <audio> for listening with the screen off), and the Android app's own player.
+const WebEngine = (() => {
+  const video = $("#video"), audio = $("#audio");
+  let sp = null, plan = null, audioOnly = false;
+  const cb = {};
+  const media = () => (audioOnly ? audio : video);
+  for (const el of [video, audio]) {
+    el.addEventListener("ended", () => { if (el === media()) cb.ended?.(); });
+    el.addEventListener("timeupdate", () => { if (el === media()) cb.time?.(); });
+    for (const t of ["play", "pause", "playing", "waiting"]) el.addEventListener(t, () => { if (el === media()) cb.state?.(); });
+  }
+  async function shakaPlayer() {
+    if (sp) return sp;
+    if (!window.shaka) throw new Error("The video player didn't load");
+    shaka.polyfill.installAll();
+    if (!shaka.Player.isBrowserSupported()) return null;
+    sp = new shaka.Player();
+    await sp.attach(video);
+    sp.configure({ streaming: { bufferingGoal: 40, rebufferingGoal: 2, retryParameters: { maxAttempts: 4, timeout: 30000 } } });
+    sp.addEventListener("error", (e) => cb.error?.(e.detail?.message || `video error ${e.detail?.code || ""}`));
+    return sp;
+  }
+  return {
+    on: (name, f) => { cb[name] = f; },
+    async load(p, startAt) {
+      plan = p; audioOnly = false;
+      audio.pause(); audio.removeAttribute("src");
+      const player = p.type === "dash" ? await shakaPlayer() : null;
+      if (player) await player.load(p.url, startAt || 0);
+      else {
+        if (sp) await sp.unload();
+        video.src = p.type === "dash" ? p.audio : p.url;   // old browser without MSE: at least the sound
+        video.currentTime = startAt || 0;
+      }
+      return video.play().catch(() => {});
+    },
+    play: () => media().play().catch(() => {}),
+    pause: () => media().pause(),
+    get paused() { return media().paused; },
+    get time() { return media().currentTime || 0; },
+    set time(v) { media().currentTime = v; },
+    get duration() { return media().duration || 0; },
+    qualities: () => (sp && plan?.type === "dash" ? plan.heights.slice().reverse() : []),
+    setQuality(h) {
+      if (!sp) return;
+      if (!h) { sp.configure({ abr: { enabled: true } }); return; }
+      const t = sp.getVariantTracks().filter((x) => x.height === h).sort((a, b) => b.bandwidth - a.bandwidth)[0];
+      if (t) { sp.configure({ abr: { enabled: false } }); sp.selectVariantTrack(t, true); }
+    },
+    // phone screen off / app in the background: carry on with just the sound
+    setAudioOnly(on) {
+      if (on === audioOnly || !plan?.audio) return;
+      const t = media().currentTime, playing = !media().paused;
+      if (on) { audio.src = plan.audio; audio.currentTime = t; video.pause(); if (playing) audio.play().catch(() => {}); }
+      else { video.currentTime = audio.currentTime || t; audio.pause(); if (playing) video.play().catch(() => {}); }
+      audioOnly = on;
+    },
+    get audioOnly() { return audioOnly; },
+    async stop() { video.pause(); audio.pause(); audio.removeAttribute("src"); if (sp) await sp.unload().catch(() => {}); else video.removeAttribute("src"); plan = null; },
+    showVideo() { /* the <video> is part of the page */ },
+  };
+})();
+
+// Inside the Encore TV Android app the phone's player plays (screen off, notification, TV boxes).
+const NativeEngine = window.EncoreTVAndroid ? (() => {
+  const B = window.EncoreTVAndroid;
+  const cb = {};
+  let s = { pos: 0, dur: 0, playing: false, heights: [] }, cur = null, seekAt = 0;
+  const abs = (u) => new URL(u, location.href).href;
+  window.__encoreTVNative = (json) => {
+    let m; try { m = JSON.parse(json); } catch { return; }
+    if (m.type === "state" && m.id === cur) {
+      const keepPos = Date.now() - seekAt < 800;
+      s = { ...s, ...m, pos: keepPos ? s.pos : m.pos };
+      cb.state?.(); cb.time?.();
+    } else if (m.type === "ended" && m.id === cur) cb.ended?.();
+    else if (m.type === "error" && m.id === cur) cb.error?.(m.message || "couldn't play this video");
+    else if (m.type === "command") cb.command?.(m.name);
+  };
+  const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
+  return {
+    native: true,
+    on: (name, f) => { cb[name] = f; },
+    async load(p, startAt, d) {
+      cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [] };
+      call("play", JSON.stringify({ id: d.id, kind: p.type, url: abs(p.url), audio: p.audio ? abs(p.audio) : "",
+        title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
+        duration: d.duration || 0, startMs: Math.round((startAt || 0) * 1000) }));
+    },
+    play: () => call("resume"),
+    pause: () => call("pause"),
+    get paused() { return !s.playing; },
+    get time() { return s.pos || 0; },
+    set time(v) { s.pos = Math.max(0, v); seekAt = Date.now(); call("seek", Math.round(s.pos * 1000)); },
+    get duration() { return s.dur || 0; },
+    qualities: () => (s.heights || []).slice().reverse(),
+    setQuality: (h) => call("setQuality", h || 0),
+    setAudioOnly: (on) => call("setAudioOnly", !!on),
+    get audioOnly() { return !!s.audioOnly; },
+    stop: () => { cur = null; call("stop"); },
+    showVideo: (on) => call("showVideo", !!on),
+    snapshot() { try { return JSON.parse(call("state") || "null"); } catch { return null; } },
+  };
+})() : null;
+
+const Player = (() => {
+  const E = NativeEngine || WebEngine;
+  const dock = $("#dock"), stage = $("#stage"), msg = $("#stage-msg");
+  let cur = null, queue = [], qi = -1, related = [], played = new Set(), loadSeq = 0;
+  const autoplay = () => store.get(ukey("autoplay"), true);
+
+  function savePos() {
+    if (!cur) return;
+    const t = E.time, d = E.duration || cur.duration;
+    const k = ukey("pos");
+    const all = store.get(k, {});
+    if (t > 30 && d && t < d - 20) all[cur.id] = Math.floor(t); else delete all[cur.id];
+    const ids = Object.keys(all);
+    if (ids.length > 300) delete all[ids[0]];
+    store.set(k, all);
+  }
+  const savedPos = (id) => store.get(ukey("pos"), {})[id] || 0;
+
+  async function open(id, opts = {}) {
+    if (cur?.id === id && !opts.force) { place(); return cur; }
+    savePos();
+    const my = ++loadSeq;
+    if (opts.queue) { queue = opts.queue; qi = Math.max(0, queue.findIndex((v) => v.id === id)); }
+    else if (!queue.some((v) => v.id === id)) { queue = []; qi = -1; }
+    else qi = queue.findIndex((v) => v.id === id);
+    played.add(id);
+    message(null);
+    place();
+    const d = await api(`/api/tv/watch/${enc(id)}`);
+    if (my !== loadSeq) return d;
+    cur = d; related = [];
+    place();
+    drawDock();
+    mediaSession();
+    try {
+      const plan = await api(`/api/tv/play/${enc(id)}`, { timeout: 45000 });
+      if (my !== loadSeq) return d;
+      await E.load(plan, opts.start ?? savedPos(id), d);
+      Quality.draw();
+    } catch (e) { if (my === loadSeq) message(e.message); }
+    return d;
+  }
+  function message(text) {
+    msg.hidden = !text;
+    if (text) msg.innerHTML = `<div>${esc(text)}</div><button class="btn" id="stage-retry">Try again</button>`;
+    $("#stage-retry")?.addEventListener("click", () => cur && open(cur.id, { force: true, start: E.time }));
+  }
+  // the video sits in the watch page's slot, or in the corner while you browse elsewhere
+  function place() {
+    const slot = $("#stage-slot");
+    if (slot) { if (stage.parentNode !== slot) slot.appendChild(stage); }
+    else if (stage.parentNode !== dock) dock.prepend(stage);
+    dock.hidden = !!slot || !cur;
+    E.showVideo?.(!!slot);
+    document.body.classList.toggle("has-dock", !dock.hidden);
+  }
+  // before a page is redrawn: take the video out of it first, in the same step, or the browser
+  // sees it leave the page and pauses it
+  function park() { if (stage.parentNode !== dock) dock.prepend(stage); }
+  function next() {
+    savePos();
+    if (qi >= 0 && qi < queue.length - 1) return go(queue[qi + 1].id);
+    const r = related.find((v) => v.type === "video" && !played.has(v.id) && !v.live);
+    if (r) return go(r.id);
+    toast("That's the end of the list");
+  }
+  // follow the video: if the watch page is open, show the next one there too
+  function go(id) {
+    if ($("#stage-slot")) location.hash = `#/watch/${enc(id)}`;
+    else open(id);
+  }
+  function setRelated(items) { related = items; }
+  function drawDock() {
+    $("#dock-title").textContent = cur?.title || "";
+    $("#dock-sub").textContent = cur?.channel?.name || "";
+    setIcon($("#dock-play"), E.paused ? "play" : "pause");
+  }
+  function mediaSession() {
+    if (!("mediaSession" in navigator) || !cur) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: cur.title, artist: cur.channel?.name || "", album: "Encore TV",
+      artwork: cur.thumb ? [{ src: img(cur.thumb, 544), sizes: "544x544" }] : [],
+    });
+    const h = { play: () => E.play(), pause: () => E.pause(), nexttrack: next, seekto: (d) => { E.time = d.seekTime; } };
+    for (const [k, f] of Object.entries(h)) { try { navigator.mediaSession.setActionHandler(k, f); } catch { /* not supported */ } }
+  }
+  async function stop() {
+    savePos();
+    loadSeq++;
+    await E.stop();
+    cur = null; queue = []; qi = -1;
+    dock.hidden = true; document.body.classList.remove("has-dock");
+  }
+  E.on("ended", () => { savePos(); if (cur) { const all = store.get(ukey("pos"), {}); delete all[cur.id]; store.set(ukey("pos"), all); } if (autoplay() || qi < queue.length - 1) next(); });
+  E.on("state", drawDock);
+  E.on("error", (m) => message(m));
+  E.on("command", (name) => { if (name === "next") next(); });
+  let lastSave = 0;
+  E.on("time", () => { if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(); } });
+  $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());
+  $("#dock-next").onclick = next;
+  $("#dock-close").onclick = stop;
+  $("#dock-open").onclick = () => { if (cur) location.hash = `#/watch/${enc(cur.id)}`; };
+  window.addEventListener("pagehide", savePos);
+  // phones and tablets pause videos in the background: switch to sound only, and back
+  document.addEventListener("visibilitychange", () => {
+    if (E.native || !cur || document.pictureInPictureElement) return;
+    if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
+    else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
+  });
+  return { open, next, stop, place, park, setRelated, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
+})();
+
+const Quality = (() => {
+  function draw() {
+    const el = $("#quality"); if (!el) return;
+    const qs = Player.engine.qualities();
+    el.hidden = !qs.length;
+    const want = store.get(ukey("quality"), 0);
+    el.innerHTML = `<option value="0">Auto</option>` + qs.map((h) => `<option value="${h}" ${h === want ? "selected" : ""}>${h}p</option>`).join("");
+    if (want && qs.includes(want)) Player.engine.setQuality(want);
+  }
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "quality") return;
+    const h = +e.target.value; store.set(ukey("quality"), h); Player.engine.setQuality(h);
+  });
+  return { draw };
+})();
+
+// ----------------------------------------------------------------- router
+let routeTok = 0;
+function route() {
+  if (!state.me) return;
+  const h = location.hash.replace(/^#/, "") || "/";
+  const [path, query] = h.split("?");
+  const qs = new URLSearchParams(query || "");
+  const tok = ++routeTok;
+  Player.park();
+  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : path.startsWith("/library") ? "library" : "";
+  $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
+  document.body.classList.toggle("watching", path.startsWith("/watch/"));
+  let r;
+  const done = (p) => Promise.resolve(p).finally(() => { if (!stale(tok)) Player.place(); });
+  if (path === "/") return done(renderHome(tok));
+  if (path === "/search") return done(renderSearch(tok, qs.get("q") || "", qs.get("f") || ""));
+  if ((r = path.match(/^\/watch\/([^/]+)$/))) return renderWatch(tok, decodeURIComponent(r[1]), qs);
+  if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos"));
+  if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
+  if (path === "/library") return done(renderLibrary(tok));
+  if (path === "/account") return done(renderAccount(tok));
+  view.innerHTML = `<div class="empty">Page not found. <a href="#/">Go home</a></div>`;
+  Player.place();
+}
+window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+const stale = (tok) => tok !== routeTok;
+
+// ------------------------------------------------------------------ pages
+async function renderHome(tok) {
+  const recent = store.get(ukey("recentSearches"), []);
+  view.innerHTML = `<h1>Hi, ${esc(state.me.username)}</h1>
+    <form class="search-box big" id="home-search" role="search" autocomplete="off">
+      <span class="ts-icon">${svg("search")}</span>
+      <input id="home-q" type="search" placeholder="Search YouTube" aria-label="Search" enterkeyhint="search">
+    </form><ul id="home-sugg" class="sugg static" hidden></ul>
+    ${recent.length ? `<h2>Recent searches</h2><div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?q=${enc(r)}">${esc(r)}</a>`).join("")}</div>` : ""}`;
+  Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
+  if (stale(tok)) return;
+}
+
+const FILTERS = [["", "All"], ["videos", "Videos"], ["channels", "Channels"], ["playlists", "Playlists"]];
+async function renderSearch(tok, q, f) {
+  const recent = store.get(ukey("recentSearches"), []);
+  view.innerHTML = `
+    <form class="search-box" id="page-search" autocomplete="off" role="search">
+      <span class="ts-icon">${svg("search")}</span>
+      <input id="page-q" type="search" placeholder="Search YouTube" value="${esc(q)}" aria-label="Search" enterkeyhint="search">
+    </form><ul id="page-sugg" class="sugg static" hidden></ul>
+    ${q ? `<div class="chips">${FILTERS.map(([v, l]) => `<a class="chip ${f === v ? "active" : ""}" href="#/search?q=${enc(q)}${v ? "&f=" + v : ""}">${l}</a>`).join("")}</div>` : ""}
+    <div id="results">${q ? loading() : '<div class="empty">Find any video, channel or playlist on YouTube.</div>'}</div>`;
+  Search.attach($("#page-q"), $("#page-sugg"), $("#page-search"));
+  $("#top-q").value = q;
+  if (!q) { if (window.innerWidth < 900) $("#page-q").focus(); return; }
+  store.set(ukey("recentSearches"), [q, ...recent.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 12));
+  try {
+    const { results } = await api(`/api/tv/search?q=${enc(q)}${f ? "&f=" + enc(f) : ""}`);
+    if (stale(tok)) return;
+    const chans = results.filter((c) => c.type === "channel");
+    const rest = results.filter((c) => c.type !== "channel");
+    $("#results").innerHTML = (chans.length ? grid(chans, { cls: "channels" }) : "") + grid(rest, { empty: "Nothing found." });
+  } catch (e) { if (!stale(tok)) $("#results").innerHTML = failed(e); }
+}
+
+async function renderWatch(tok, id, qs) {
+  const fromList = Lists.get(+qs.get("l"));
+  view.innerHTML = `<div class="watch">
+    <div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div>
+    <aside class="w-side"><h2 class="w-side-h">Up next</h2><div id="w-related">${loading()}</div></aside></div>`;
+  Player.place();
+  let d;
+  try { d = await Player.open(id, fromList ? { queue: fromList.items } : {}); }
+  catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  const ch = d.channel || {};
+  $("#w-info").innerHTML = `
+    <h1 class="w-title">${esc(d.title)}</h1>
+    <div class="w-row">
+      ${ch.id ? `<a class="w-channel" href="#/channel/${enc(ch.id)}">${esc(ch.name)}</a>` : `<span class="w-channel">${esc(ch.name || "")}</span>`}
+      ${d.subscribers != null ? `<span class="muted small">${n0(d.subscribers)} subscribers</span>` : ""}
+      <span class="w-actions">
+        <select id="quality" class="field select" aria-label="Quality" hidden></select>
+        <label class="toggle small"><input type="checkbox" id="w-autoplay" ${Player.autoplay() ? "checked" : ""}> Autoplay</label>
+      </span>
+    </div>
+    <details class="w-desc"><summary>${esc(meta(d))}${d.likes != null ? ` • ${n0(d.likes)} likes` : ""}</summary>
+      ${d.chapters?.length > 1 ? `<div class="chapters">${d.chapters.map((c) => `<button class="chip" data-seek="${c.start}">${fmtTime(c.start)} ${esc(c.title)}</button>`).join("")}</div>` : ""}
+      <p>${linkify(d.description || "")}</p></details>`;
+  Quality.draw();
+  $("#w-autoplay").onchange = (e) => store.set(ukey("autoplay"), e.target.checked);
+  $("#w-info").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-seek]");
+    if (b) { Player.engine.time = +b.dataset.seek; Player.engine.play(); }
+  });
+  const { queue, qi } = Player.queueInfo();
+  const upQueue = queue.slice(qi + 1);
+  try {
+    const r = await api(`/api/tv/related/${enc(id)}`);
+    if (stale(tok)) return;
+    Player.setRelated(r.items);
+    const items = upQueue.length ? [...upQueue, ...r.items.filter((x) => !upQueue.some((q) => q.id === x.id))] : r.items;
+    $("#w-related").innerHTML = grid(items, { cls: "list", empty: "No related videos.", meta: {} });
+  } catch (e) { if (!stale(tok)) $("#w-related").innerHTML = upQueue.length ? grid(upQueue, { cls: "list" }) : ""; }
+}
+
+// links and timestamps in descriptions (text is escaped first; only http(s) links)
+function linkify(text, seek = true) {
+  const out = esc(text)
+    .replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
+    .replace(/\n/g, "<br>\n");
+  return seek ? out.replace(/(^|\s)((?:\d{1,2}:)?\d{1,2}:\d{2})(?=\s|<br>|$)/gm, (m, sp, t) => `${sp}<button class="ts" data-seek="${t.split(":").reduce((a, b) => a * 60 + +b, 0)}">${t}</button>`) : out;
+}
+
+async function renderChannel(tok, id, tab) {
+  view.innerHTML = loading();
+  try {
+    const c = await api(`/api/tv/channel/${enc(id)}?tab=${enc(tab)}`);
+    if (stale(tok)) return;
+    const tabs = [["videos", "Videos"], ["shorts", "Shorts"], ["streams", "Live"], ["playlists", "Playlists"]];
+    view.innerHTML = `
+      ${c.banner ? `<div class="banner"><img src="${img(c.banner, 1080)}" alt=""></div>` : ""}
+      <div class="ch-head"><img class="ch-avatar" src="${img(c.thumb, 226)}" alt="">
+        <div><h1>${esc(c.name)}</h1><div class="muted small">${[c.handle, c.subscribers != null ? n0(c.subscribers) + " subscribers" : ""].filter(Boolean).map(esc).join(" • ")}</div>
+        ${c.description ? `<details class="w-desc small"><summary>About</summary><p>${linkify(c.description, false)}</p></details>` : ""}</div></div>
+      <div class="chips">${tabs.map(([v, l]) => `<a class="chip ${tab === v ? "active" : ""}" href="#/channel/${enc(id)}?tab=${v}">${l}</a>`).join("")}</div>
+      ${grid(c.items, { empty: "Nothing here." })}`;
+  } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
+async function renderPlaylist(tok, id) {
+  view.innerHTML = loading();
+  try {
+    const p = await api(`/api/tv/playlist/${enc(id)}`);
+    if (stale(tok)) return;
+    const playable = p.items.filter((v) => v.duration || v.live);
+    view.innerHTML = `
+      <div class="pl-head"><img src="${img(p.thumb, 544)}" alt="">
+        <div><h1>${esc(p.title)}</h1>
+          <div class="muted small">${[p.channel?.name, `${p.count} videos`].filter(Boolean).map(esc).join(" • ")}</div>
+          ${p.description ? `<p class="small">${linkify(p.description, false)}</p>` : ""}
+          ${playable.length ? `<a class="btn accent" href="#/watch/${enc(playable[0].id)}?l=${regList(playable)}">${svg("play")} Play all</a>` : ""}</div></div>
+      ${grid(p.items, { cls: "list", empty: "This playlist is empty." })}`;
+  } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
+async function renderLibrary(tok) {
+  view.innerHTML = `<h1>Library</h1><div class="empty">Your history, playlists and subscriptions will show here.</div>`;
+  if (stale(tok)) return;
+}
+
+async function renderAccount(tok) {
+  const me = state.me;
+  view.innerHTML = `<h1>Account</h1>
+    <div class="panel"><div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="muted small">(admin)</span>' : ""}</div>
+      <div class="muted small">${me.youtube ? `Signed in to YouTube as ${esc(me.youtube.name || "")}` : "Not signed in to YouTube (optional: fewer \"are you a bot\" checks, age-restricted videos)."}</div>
+      <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app: <a href="/#/account">open them there</a>.</p>
+      ${NativeEngine ? '<button class="btn" id="acc-update">Check for app updates</button> <button class="btn" id="acc-server">Change server</button>' : ""}
+      <button class="btn" id="acc-out">Sign out</button></div>
+    <p class="muted small">Encore TV ${APP_VERSION}${window.EncoreTVAndroid ? ` · app ${esc(window.EncoreTVAndroid.appVersion?.() || "")}` : ""}</p>`;
+  $("#acc-out").onclick = signOut;
+  $("#acc-update")?.addEventListener("click", () => window.EncoreTVAndroid.checkForUpdate());
+  $("#acc-server")?.addEventListener("click", () => window.EncoreTVAndroid.changeServer());
+  if (stale(tok)) return;
+}
+
+// ------------------------------------------------------------------- boot
+document.body.classList.toggle("native", !!NativeEngine);
+if ("serviceWorker" in navigator && !window.EncoreTVAndroid) navigator.serviceWorker.register("/tv/sw.js", { scope: "/tv/" }).catch(() => {});
+Gate.check();

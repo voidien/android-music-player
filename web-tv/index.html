@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0f10">
+<title>Encore TV</title>
+<link rel="manifest" href="/tv/manifest.webmanifest">
+<link rel="icon" href="/tv/logo.svg" type="image/svg+xml">
+<link rel="icon" href="/tv/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/tv/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/tv/style.css">
+<script src="/tv/theme.js"></script>
+</head>
+<body>
+<div id="gate" class="gate" hidden></div>
+
+<header class="topbar" id="topbar" hidden>
+  <a href="#/" class="brand" aria-label="Encore TV home">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect class="lg-ring" x="4" y="9" width="56" height="40" rx="9"/><rect class="lg-ring" x="22" y="53" width="20" height="4" rx="2"/><path class="lg-play" d="M27 20.5v17a1.5 1.5 0 0 0 2.3 1.27l13.5-8.5a1.5 1.5 0 0 0 0-2.54l-13.5-8.5A1.5 1.5 0 0 0 27 20.5z"/></svg>
+    <span>Encore <b class="tv">TV</b></span>
+  </a>
+  <nav class="side-nav" aria-label="Main">
+    <a href="#/" data-nav="home"><span class="ni" data-icon="home"></span><span>Home</span></a>
+    <a href="#/search" data-nav="search"><span class="ni" data-icon="search"></span><span>Search</span></a>
+    <a href="#/library" data-nav="library"><span class="ni" data-icon="library"></span><span>Library</span></a>
+  </nav>
+  <form id="top-search" class="top-search" role="search" autocomplete="off">
+    <span class="ts-icon" data-icon="search"></span>
+    <input id="top-q" type="search" placeholder="Search YouTube" aria-label="Search" enterkeyhint="search">
+    <ul id="top-sugg" class="sugg" hidden></ul>
+  </form>
+  <a href="#/account" class="avatar" id="avatar" aria-label="Account and settings"></a>
+</header>
+
+<main id="view" tabindex="-1" hidden></main>
+
+<nav class="bottom-nav" id="bottom-nav" aria-label="Main" hidden>
+  <a href="#/" data-nav="home"><span class="ni" data-icon="home"></span><span>Home</span></a>
+  <a href="#/search" data-nav="search"><span class="ni" data-icon="search"></span><span>Search</span></a>
+  <a href="#/library" data-nav="library"><span class="ni" data-icon="library"></span><span>Library</span></a>
+</nav>
+
+<!-- the video lives here; it moves into the watch page, or shrinks into the corner while you browse -->
+<div id="dock" class="dock" hidden>
+  <div id="stage" class="stage">
+    <video id="video" playsinline controls preload="auto"></video>
+    <div id="stage-msg" class="stage-msg" hidden></div>
+  </div>
+  <div class="dock-bar">
+    <button id="dock-open" class="dock-open" aria-label="Back to the video"><span id="dock-title" class="dock-title"></span><span id="dock-sub" class="dock-sub"></span></button>
+    <button id="dock-play" class="ctl" aria-label="Play" data-icon="play"></button>
+    <button id="dock-next" class="ctl" aria-label="Next video" data-icon="next"></button>
+    <button id="dock-close" class="ctl" aria-label="Stop" data-icon="close"></button>
+  </div>
+</div>
+<audio id="audio" preload="auto"></audio>
+
+<div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+<div id="menu" class="menu-sheet" hidden role="dialog" aria-modal="true"></div>
+<div id="toast" class="toast" hidden role="status"></div>
+<script src="/tv/vendor/shaka-player.compiled.js"></script>
+<script src="/tv/app.js"></script>
+</body>
+</html>

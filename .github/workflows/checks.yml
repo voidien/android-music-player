@@ -44,6 +44,10 @@ jobs:
         run: python tests/audit_test.py
       - name: Android bridge test (web app in Chromium)
         run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/native_bridge_test.mjs
+      - name: Encore TV web test (video page in Chromium)
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
+          NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/tv_web_test.mjs
 
   android:
     # the publishing branches build in android.yml already

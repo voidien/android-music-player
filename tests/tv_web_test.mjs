@@ -1,0 +1,203 @@
+// Encore TV's web page in Chromium: sign in, search, watch (real DASH through the server's relay,
+// played by shaka-player), the corner player while browsing, autoplay, sound-only in the
+// background, and the Android app's bridge (a pretend window.EncoreTVAndroid).
+//   node tests/tv_web_test.mjs        (needs Playwright and ffmpeg; starts its own server, ports 8296/9296)
+// Test clips are AV1 + Opus: Playwright's Chromium has no H.264/AAC (real Chrome has both).
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(path.join(process.env.NODE_PATH || "/opt/node-tools/node_modules", "playwright"))); }
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const MEDIA = 9296, APP = 8296, BASE = `http://127.0.0.1:${APP}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// TV_SHOTS=<folder>: also save screenshots, to look at the layout
+const shot = async (pg, name) => { if (process.env.TV_SHOTS) await pg.screenshot({ path: path.join(process.env.TV_SHOTS, name + ".png") }); };
+const ok = (cond, msg) => { if (!cond) throw new Error("FAILED: " + msg); console.log("✓ " + msg); };
+
+// 6-second clips laid out like YouTube's DASH files (header, index, then media)
+const clips = mkdtempSync(path.join(tmpdir(), "encore-tv-clips-"));
+const av1 = (() => { try { return execFileSync("ffmpeg", ["-hide_banner", "-encoders"]).toString().includes("libsvtav1") ? "libsvtav1" : "libaom-av1"; } catch { return "libaom-av1"; } })();
+const ff = (args, out) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args, "-movflags", "dash+global_sidx", "-f", "mp4", path.join(clips, out)]);
+const speed = av1 === "libsvtav1" ? ["-preset", "12"] : ["-cpu-used", "8", "-row-mt", "1"];
+ff(["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-t", "6", "-c:v", av1, ...speed, "-g", "25", "-an"], "134.mp4");
+ff(["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25", "-t", "6", "-c:v", av1, ...speed, "-g", "25", "-an"], "136.mp4");
+ff(["-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:a", "libopus", "-b:a", "64k"], "140.mp4");
+
+const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), BIND: "127.0.0.1",
+  PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
+  MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, STREAM_HOSTS: "127.0.0.1",
+  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0" };
+for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
+const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
+  spawn("python3", [path.join(ROOT, "server/app.py")], { env, stdio: "inherit" })];
+
+// the pretend Android player: 6-second videos, reports state like the real one
+const FAKE = () => {
+  const log = [], P = { id: null, pos: 0, playing: false, shown: null };
+  const emit = (m) => setTimeout(() => window.__encoreTVNative && window.__encoreTVNative(JSON.stringify(m)), 0);
+  const state = () => P.id && emit({ type: "state", id: P.id, pos: P.pos, dur: 6, playing: P.playing, heights: [360, 720] });
+  setInterval(() => {
+    if (!P.playing || !P.id) return;
+    P.pos = Math.round((P.pos + 0.5) * 10) / 10;
+    if (P.pos >= 6) { P.playing = false; state(); emit({ type: "ended", id: P.id }); return; }
+    state();
+  }, 100);
+  window.__fake = { P, log };
+  window.EncoreTVAndroid = {
+    appVersion: () => "1.0.test",
+    play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; state(); },
+    resume: () => { log.push(["resume"]); P.playing = true; state(); },
+    pause: () => { log.push(["pause"]); P.playing = false; state(); },
+    seek: (ms) => { log.push(["seek", ms]); P.pos = ms / 1000; state(); },
+    stop: () => { log.push(["stop"]); P.id = null; P.playing = false; },
+    showVideo: (on) => { log.push(["showVideo", on]); P.shown = on; },
+    setQuality: (h) => log.push(["setQuality", h]),
+    setAudioOnly: (on) => log.push(["setAudioOnly", on]),
+    state: () => JSON.stringify(P.id ? { id: P.id, pos: P.pos, dur: 6, playing: P.playing } : null),
+    checkForUpdate: () => log.push(["checkForUpdate"]),
+    changeServer: () => log.push(["changeServer"]),
+  };
+};
+
+let browser;
+try {
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + "/api/auth/state")).ok) break; } catch { /* starting */ } await sleep(200); }
+  browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on("pageerror", (e) => problems.push("page error: " + e.message));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push("console: " + m.text()); });
+
+  // --- first visit: create the admin profile from the TV page
+  await page.goto(BASE + "/tv/");
+  await page.waitForSelector("#gate-form");
+  ok(await page.textContent("#gate h1") === "Welcome to Encore TV", "setup screen on first visit");
+  await page.fill("[name=username]", "viewer");
+  await page.fill("[name=password]", "long enough pw");
+  await page.fill("[name=password2]", "long enough pw");
+  await page.click("#gate-form button[type=submit]");
+  await page.waitForSelector("#topbar:not([hidden])");
+  ok(await page.isVisible("text=Hi, viewer"), "signed in, home page");
+
+  // --- search with suggestions
+  await page.fill("#top-q", "cats");
+  await page.waitForSelector("#top-sugg:not([hidden]) [data-s]");
+  ok((await page.$$eval("#top-sugg [data-s]", (b) => b.map((x) => x.dataset.s))).join() === "cats one,cats two", "search suggestions");
+  await page.press("#top-q", "Enter");
+  await page.waitForSelector("#results .vcard");
+  ok(await page.$$eval("#results .ccard", (a) => a.length) === 1 && await page.$$eval("#results .vcard", (a) => a.length) === 5, "results: a channel, videos and a playlist");
+  ok(await page.isVisible("#results .badge.live"), "live videos are marked");
+  await shot(page, "search");
+
+  // --- watch: real DASH through the relay, played by shaka
+  await page.click('#results a[href^="#/watch/vvvvvvvvvv1"]');
+  await page.waitForSelector("#stage-slot #stage video");
+  ok(await page.textContent(".w-title") === "First Video", "watch page");
+  await page.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
+  ok(true, "the video plays (manifest, byte ranges, decode)");
+  ok(await page.$$eval("#quality option", (o) => o.map((x) => x.textContent).join()) === "Auto,720p,360p", "quality choices from the manifest");
+  await page.selectOption("#quality", "360");
+  await page.waitForFunction(() => document.querySelector("#video").videoHeight === 360, null, { timeout: 15000 });
+  ok(true, "picking 360p switches the stream");
+  await page.waitForSelector("#w-related .vcard");
+  await shot(page, "watch");
+  ok(await page.$$eval("#w-related .vcard", (a) => a.length) >= 2, "up next list");
+  ok(await page.isHidden("#dock"), "no corner player on the watch page");
+
+  // --- keep watching while browsing: the corner player
+  const t1 = await page.evaluate(() => document.querySelector("#video").currentTime);
+  await page.click(".w-channel");
+  await page.waitForSelector(".ch-head");
+  ok(await page.isVisible("#dock #stage video"), "corner player while browsing the channel");
+  await sleep(700);
+  ok(await page.evaluate((t) => !document.querySelector("#video").paused && document.querySelector("#video").currentTime > t, t1), "the video kept playing when it moved");
+  ok(await page.textContent("#dock-title") === "First Video", "corner player shows the title");
+  await shot(page, "channel-dock");
+  await page.click("#dock-open");
+  await page.waitForSelector("#stage-slot #stage");
+  ok(await page.isHidden("#dock"), "back to the watch page");
+
+  // --- autoplay: at the end, the next related video
+  await page.waitForFunction(() => location.hash.startsWith("#/watch/vvvvvvvvvv2"), null, { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector(".w-title")?.textContent === "Second Video", null, { timeout: 10000 });
+  ok(true, "autoplay moved on to the next video");
+  await page.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 20000 });
+  ok(true, "and it plays");
+
+  // --- unavailable and live videos explain themselves
+  await page.goto(BASE + "/tv/#/watch/gggggggggg1");
+  await page.waitForSelector("#w-info .empty");
+  ok((await page.textContent("#w-info")).includes("isn't available"), "unavailable video explained");
+  await page.goto(BASE + "/tv/#/watch/lllllllll01");
+  await page.waitForSelector("#stage-msg:not([hidden])");
+  ok((await page.textContent("#stage-msg")).includes("Live"), "live stream: clear message on the player");
+
+  // --- the music page leaves /tv/ alone, and both share the sign-in
+  const music = await ctx.newPage();
+  await music.goto(BASE + "/");
+  await music.waitForSelector("#topbar:not([hidden])");
+  ok(true, "same profile is signed in on the music page");
+  ok((await music.evaluate(() => fetch("/sw.js").then((r) => r.text()))).includes('p.startsWith("/tv/")'), "music service worker skips /tv/");
+  ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));
+
+  // --- phone in a browser: screen off = sound only, then back to video
+  const mctx = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
+  const m = await mctx.newPage();
+  await m.goto(BASE + "/tv/#/watch/vvvvvvvvvv1");
+  await m.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
+  await m.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await m.waitForFunction(() => !document.querySelector("#audio").paused && document.querySelector("#audio").src.includes("/api/tv/media/vvvvvvvvvv1/140"), null, { timeout: 10000 });
+  await shot(m, "phone-watch");
+  ok(await m.evaluate(() => document.querySelector("#video").paused), "screen off: sound only (video paused, audio playing)");
+  await m.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => false }); document.dispatchEvent(new Event("visibilitychange")); });
+  await m.waitForFunction(() => !document.querySelector("#video").paused && document.querySelector("#audio").paused, null, { timeout: 10000 });
+  ok(true, "screen on: back to the video");
+
+  // --- inside the Android app: the page drives the phone's player
+  const actx = await browser.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
+  await actx.addInitScript(FAKE);
+  const a = await actx.newPage();
+  const aproblems = [];
+  a.on("pageerror", (e) => aproblems.push(e.message));
+  await a.goto(BASE + "/tv/#/search?q=cats");
+  await a.waitForSelector("#results .vcard");
+  await a.click('#results a[href^="#/watch/vvvvvvvvvv1"]');
+  await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"));
+  const play = await a.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1]);
+  ok(play.id === "vvvvvvvvvv1" && play.kind === "dash" && play.url === `${BASE}/api/tv/manifest/vvvvvvvvvv1.mpd`, "app gets the manifest address");
+  ok(play.title === "First Video" && play.channel === "Fake Channel" && play.art.includes("/api/img?u="), "app gets title, channel and art");
+  ok(await a.evaluate(() => window.__fake.P.shown === true), "watch page: the app shows its video view");
+  ok(await a.evaluate(() => getComputedStyle(document.querySelector("#stage-slot")).display === "none"), "no web video in the app");
+  await a.waitForSelector("#quality:not([hidden])");
+  await a.selectOption("#quality", "720");
+  ok(await a.evaluate(() => window.__fake.log.some((l) => l[0] === "setQuality" && l[1] === 720)), "quality goes to the app");
+  await a.click(".w-channel");
+  await a.waitForSelector(".ch-head");
+  ok(await a.evaluate(() => window.__fake.P.shown === false), "browsing: video view hidden, sound keeps going");
+  ok(await a.isVisible("#dock .dock-bar") && await a.isHidden("#dock #stage"), "app: corner bar without a web video");
+  await a.click("#dock-play");
+  ok(await a.evaluate(() => window.__fake.log.at(-1)[0] === "pause"), "pause from the corner bar");
+  await a.click("#dock-play");
+  await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv2"), null, { timeout: 15000 });
+  ok(true, "app: autoplay plays the next video when one ends");
+  await a.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
+  await a.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play").length >= 3, null, { timeout: 10000 });
+  ok(true, "next from the notification / remote");
+  ok(aproblems.length === 0, "no page errors in the app" + (aproblems.length ? ": " + aproblems.join(" | ") : ""));
+
+  console.log("\nALL TV WEB TESTS PASSED");
+} catch (e) {
+  console.error(e);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  for (const p of procs) p.kill();
+}

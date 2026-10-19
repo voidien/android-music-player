@@ -13,6 +13,11 @@ MEDIA = os.environ.get("MOCK_MEDIA", "http://127.0.0.1:9299")
 THUMB = os.environ.get("FAKE_TV_THUMB", "https://i.ytimg.com/vi/fake/hqdefault.jpg")
 CH = "UCfakechannel00000000001"
 CALLS = {"watch": 0, "related": 0}
+# browser tests play real clips (tests/tv_web_test.mjs): the codecs and length they were made with
+AV1 = os.environ.get("FAKE_TV_CODECS") == "av1"
+VCODEC = ("av01.0.05M.08", "av01.0.05M.08") if AV1 else ("avc1.4d401e", "avc1.4d401f")
+ACODEC = "opus" if AV1 else "mp4a.40.2"
+DURATION = int(os.environ.get("FAKE_TV_DURATION") or 0)
 
 
 class ProviderError(Exception):
@@ -20,6 +25,7 @@ class ProviderError(Exception):
 
 
 def V(vid, title, dur=300, **kw):
+    dur = DURATION or dur
     return {"type": "video", "id": vid, "title": title, "channel": {"name": "Fake Channel", "id": CH},
             "duration": dur, "views": 1234, "published": 1700000000, "thumb": THUMB, "live": False, "short": False, **kw}
 
@@ -81,8 +87,8 @@ def watch(vid, cookiefile=None):
         raise ProviderError("This video isn't available.")
     details = {**v, "description": f"About {v['title']}", "likes": 10, "subscribers": 1000,
                "chapters": [{"start": 0, "title": "Start"}], "upcoming": False}
-    streams = {"video": [_f(vid, "134", "video", "avc1.4d401e", 360, 250_000), _f(vid, "136", "video", "avc1.4d401f", 720, 1_100_000)],
-               "audio": [_f(vid, "140", "audio", "mp4a.40.2")], "muxed": [_f(vid, "18", "video", "avc1.42001E, mp4a.40.2", 360)],
+    streams = {"video": [_f(vid, "134", "video", VCODEC[0], 360, 250_000), _f(vid, "136", "video", VCODEC[1], 720, 1_100_000)],
+               "audio": [_f(vid, "140", "audio", ACODEC)], "muxed": [_f(vid, "18", "video", "avc1.42001E, mp4a.40.2", 360)],
                "expire": int(time.time()) + 6 * 3600, "duration": v["duration"]}
     return details, streams
 
