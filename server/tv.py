@@ -190,6 +190,68 @@ def subscription_feed(channels, limit=120):
     return videos[:limit]
 
 
+# --------------------------------------------------------- recommendations
+def rank(seeds, related_of, subscribed=(), now=None):
+    """Picks from what you watched and liked: every video that shows up in the "Up next" lists of
+    your seeds gets points (more for liked and recent seeds, more again for channels you follow).
+    seeds: [{"video", "weight"}]; related_of: {video id: [related videos]}. Returns videos with a
+    "why" line, best first."""
+    score, best, why = {}, {}, {}
+    subscribed = set(subscribed)
+    for s in seeds:
+        seed = s["video"]
+        for pos, v in enumerate(related_of.get(seed["id"]) or []):
+            if v.get("type") != "video" or v["id"] == seed["id"]:
+                continue
+            pts = s["weight"] * (1.0 - min(pos, 19) * 0.03)   # higher in the list counts more
+            if (v.get("channel") or {}).get("id") in subscribed:
+                pts *= 1.5
+            score[v["id"]] = score.get(v["id"], 0) + pts
+            best.setdefault(v["id"], v)
+            if pts > why.get(v["id"], (0, ""))[0]:
+                why[v["id"]] = (pts, seed.get("title") or "")
+    order = sorted(score, key=lambda i: -score[i])
+    return [{**best[i], "why": f"Because you watched {why[i][1]}" if why[i][1] else "From what you watch",
+             "source": "encore", "score": round(score[i], 3)} for i in order]
+
+
+def seeds_of(history, likes, most=15):
+    """Recent and liked videos to build picks from: likes count double, older ones fade."""
+    seen, out = set(), []
+    for v in likes[:10]:
+        if v["id"] not in seen:
+            seen.add(v["id"])
+            out.append({"video": v, "weight": 2.0})
+    for i, v in enumerate(history):
+        if len(out) >= most:
+            break
+        if v["id"] not in seen and not v.get("short"):
+            seen.add(v["id"])
+            out.append({"video": v, "weight": max(0.4, 1.0 - i * 0.04)})
+    return out
+
+
+def mix(youtube, encore):
+    """YouTube's picks and Encore's, taking turns (two of YouTube's, one of Encore's), no repeats."""
+    out, seen = [], set()
+    yt, en = list(youtube), list(encore)
+    while yt or en:
+        for src, n in ((yt, 2), (en, 1)):
+            for _ in range(n):
+                while src:
+                    v = src.pop(0)
+                    if v["id"] not in seen:
+                        seen.add(v["id"])
+                        out.append(v)
+                        break
+    return out
+
+
+def keep(v, watched, hidden_videos, hidden_channels):
+    return (v.get("type") == "video" and not v.get("short") and v["id"] not in watched
+            and v["id"] not in hidden_videos and (v.get("channel") or {}).get("id") not in hidden_channels)
+
+
 def need_channel(v):
     if not isinstance(v, str) or not CHANNEL_RE.match(v):
         raise ValueError("bad channel id")
@@ -538,6 +600,71 @@ class TVRoutes:
         self.serve_file(f["path"], cache="private, max-age=604800", ctype="video/mp4", extra=extra)
 
     # -- the Android app updates itself from here (tools/update.sh puts each build in data/android-tv)
+    # -- "For you": YouTube's recommendations (signed in) mixed with picks from your Encore TV history
+    def api_tv_recommended(self, qs):
+        uid = self.uid
+        if self.q1(qs, "fresh") == "1":
+            app.CACHE.drop(("tvrecs", uid))
+        raw = app.CACHE.get(("tvrecs", uid))
+        if raw is None:
+            raw = app.CACHE.put(("tvrecs", uid), self.build_recommendations(), 900)
+        history = app.store.history(uid, limit=1000, app="tv")
+        hid = app.store.hidden(uid)
+        watched = {v["id"] for v in history}
+        hv, hc = {h["id"] for h in hid["video"]}, {h["id"] for h in hid["channel"]}
+        items = [v for v in raw["items"] if keep(v, watched, hv, hc)]
+        self.send_json({"items": items[:150], "youtube": raw["youtube"], "seeds": raw["seeds"],
+                        **({"youtube_error": raw["youtube_error"]} if raw.get("youtube_error") else {})})
+
+    def build_recommendations(self):
+        uid = self.uid
+        seeds = seeds_of(app.store.history(uid, limit=200, app="tv"), app.store.likes(uid, app="tv"))
+        related_of, lock = {}, threading.Lock()
+        slots = threading.BoundedSemaphore(6)
+        cf = self.tv_cookie()
+
+        def fetch(vid):
+            with slots:
+                try:
+                    items = cached(("tvrel", vid), 3600, tvp.related, vid, cookiefile=cf)
+                except (app.UpstreamError, LookupError, ValueError):
+                    items = []
+            with lock:
+                related_of[vid] = items
+        threads = [threading.Thread(target=fetch, args=(s["video"]["id"],), daemon=True) for s in seeds]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(40)
+        subs = [c["id"] for c in app.store.subscriptions(uid)]
+        yt_subs, _ = self.youtube_subs()
+        encore = rank(seeds, related_of, subs + [c["id"] for c in yt_subs])
+        youtube, err = [], None
+        if app.youtube_auth(uid):
+            try:
+                youtube = [{**v, "why": "Recommended by YouTube", "source": "youtube"}
+                           for v in cached(("tvytrec", uid), 900, tvp.recommended, cf)]
+            except (app.UpstreamError, LookupError, ValueError) as e:
+                err = str(e)
+        return {"items": mix(youtube, encore), "youtube": bool(youtube), "seeds": len(seeds), "youtube_error": err}
+
+    def api_tv_hidden(self, qs):
+        self.send_json(app.store.hidden(self.uid))
+
+    def api_tv_hide(self, qs):
+        """{"video": {...}} or {"channel": {"id", "title"}}, with "on": false to undo."""
+        body = self.read_body()
+        on = body.get("on", True) is not False
+        if body.get("video"):
+            v = clean_video(body["video"])
+            app.store.set_hidden(self.uid, "video", v["id"], v["title"], on)
+        elif body.get("channel"):
+            c = clean_channel(body["channel"])
+            app.store.set_hidden(self.uid, "channel", c["id"], c["title"], on)
+        else:
+            raise ValueError("say which video or channel")
+        self.send_json(app.store.hidden(self.uid))
+
     def api_tv_android_latest(self, qs):
         self.send_json(self.android_build("android-tv", "EncoreTV.apk"))
 
@@ -588,6 +715,9 @@ ROUTES = [
     ("DELETE", r"^/api/tv/server-library/([^/]+)$", TVRoutes.api_tv_server_library_delete, False),
     ("GET", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
     ("HEAD", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
+    ("GET", r"^/api/tv/recommended$", TVRoutes.api_tv_recommended, False),
+    ("GET", r"^/api/tv/hidden$", TVRoutes.api_tv_hidden, False),
+    ("POST", r"^/api/tv/hidden$", TVRoutes.api_tv_hide, False),
     ("GET", r"^/api/tv/android/latest$", TVRoutes.api_tv_android_latest, False),
     ("GET", r"^/api/tv/android/apk$", TVRoutes.api_tv_android_apk, False),
 ]

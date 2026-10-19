@@ -222,6 +222,30 @@ try {
   ok(true, "downloads page shows the video on the server");
   ok(await page.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv2").then((r) => r.json()).then((p) => p.local === true)), "and it now plays from the server's copy");
 
+  // --- For you: picks from what you watched, with "not interested" and undo
+  await page.goto(BASE + "/#/foryou?fresh=1");
+  await page.waitForSelector("#fy-grid .rec");
+  ok((await page.textContent("#fy-grid")).includes("Old Muxed Video") && (await page.textContent("#fy-grid")).includes("Because you watched"), "For you: a pick, saying why");
+  ok(!(await page.textContent("#fy-grid")).includes("Second Video"), "For you: leaves out what you've watched");
+  await shot(page, "foryou");
+  await page.click('#fy-grid [data-recmenu="mmmmmmmmmm1"]');
+  await page.click("#menu .menu-item >> text=Not interested");
+  await page.waitForSelector('#fy-grid [data-rec="mmmmmmmmmm1"][hidden]', { state: "attached" });
+  ok(true, "Not interested hides it");
+  await page.click("#toast .toast-act");
+  await page.waitForSelector('#fy-grid [data-rec="mmmmmmmmmm1"]:not([hidden])');
+  ok(true, "Undo brings it back");
+  await page.click('#fy-grid [data-recmenu="mmmmmmmmmm1"]');
+  await page.click("#menu .menu-item >> text=Don't recommend");
+  await page.waitForSelector('#fy-grid [data-rec="mmmmmmmmmm1"][hidden]', { state: "attached" });
+  await page.goto(BASE + "/#/hidden");
+  await page.waitForSelector(".hid-row");
+  ok((await page.textContent("#hid-list")).includes("Fake Channel"), "Hidden page lists the channel");
+  await page.click(".hid-row button");
+  await page.waitForFunction(() => !document.querySelector(".hid-row"));
+  ok(true, "and Show again unhides it");
+  await shot(page, "hidden");
+
   // --- unavailable and live videos explain themselves
   await page.goto(BASE + "/#/watch/gggggggggg1");
   await page.waitForFunction(() => document.querySelector("#w-info")?.textContent.includes("isn't available"), null, { timeout: 15000 });

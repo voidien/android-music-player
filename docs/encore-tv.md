@@ -49,6 +49,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   `UULP…`; if YouTube won't give it, that page sorted by views), oldest (the whole uploads list `UU…`,
   reversed, cached 6 h; up to 5000 videos), search inside the channel, 60 at a time with "Load more".
   Lists only carry "3 days ago": yt-dlp's `approximate_date` keeps that as the upload date.
+- **For you (recommendations):** YouTube's own picks for a signed-in profile (`:ytrec`, its home feed) mixed
+  two-to-one with picks built here (`tv.rank`): the "Up next" lists of your 15 most recent and liked videos
+  (likes count double, older ones fade), scored by how often and how high a video appears, with a boost for
+  channels you follow. Shorts, anything in your history and anything marked "Not interested" (a video or a
+  whole channel, `tv_hidden`, undoable, managed on the Hidden page) are left out when the page is served.
+  The mix is cached 15 minutes per profile (Refresh rebuilds it).
 - **H.264 + AAC only** for streaming and downloads: plays on every browser and TV box with hardware
   decoding. YouTube's H.264 tops out at 1080p.
 - **Own address, one server.** A Tailscale device has one name, so Encore TV's name comes from a second

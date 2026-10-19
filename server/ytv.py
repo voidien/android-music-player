@@ -452,6 +452,14 @@ def subscription_feed(cookiefile):
     return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
 
 
+def recommended(cookiefile):
+    """A signed-in YouTube account's own recommendations (its YouTube home feed)."""
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    info = _extract(":ytrec", _opts(cookiefile, flat=True, end=100))
+    return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
+
+
 COMMENTS_PAGE = 40
 MAX_COMMENTS = 400
 

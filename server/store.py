@@ -116,6 +116,15 @@ CREATE TABLE IF NOT EXISTS tv_downloads (
   added REAL NOT NULL,
   PRIMARY KEY (video_id, fmt)
 );
+-- "Not interested": videos and channels kept out of Encore TV's recommendations
+CREATE TABLE IF NOT EXISTS tv_hidden (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  created REAL NOT NULL,
+  PRIMARY KEY (user_id, kind, item_id)
+);
 CREATE TABLE IF NOT EXISTS tv_subscriptions (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   channel_id TEXT NOT NULL,
@@ -509,3 +518,31 @@ def set_subscription(uid, channel, on):
             raise ValueError(f"you can follow up to {MAX_SUBSCRIPTIONS} channels")
         c.execute("INSERT OR REPLACE INTO tv_subscriptions (user_id, channel_id, channel, created) VALUES (?,?,?,?)",
                   (uid, channel["id"], json.dumps(channel), time.time()))
+
+
+# -------------------------------------------- Encore TV "not interested"
+MAX_HIDDEN = 5000
+
+
+def hidden(uid):
+    """{"video": [{id, label, created}], "channel": [...]} for this profile, newest first."""
+    out = {"video": [], "channel": []}
+    for r in conn().execute("SELECT kind, item_id, label, created FROM tv_hidden WHERE user_id=? ORDER BY created DESC", (uid,)):
+        if r["kind"] in out:
+            out[r["kind"]].append({"id": r["item_id"], "label": r["label"], "created": r["created"]})
+    return out
+
+
+def set_hidden(uid, kind, item_id, label, on):
+    if kind not in ("video", "channel"):
+        raise ValueError("kind must be video or channel")
+    if not on:
+        _tx("DELETE FROM tv_hidden WHERE user_id=? AND kind=? AND item_id=?", (uid, kind, item_id))
+        return
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT COUNT(*) FROM tv_hidden WHERE user_id=?", (uid,)).fetchone()[0] >= MAX_HIDDEN:
+            raise ValueError("too many hidden videos and channels; unhide some first")
+        c.execute("INSERT OR REPLACE INTO tv_hidden (user_id, kind, item_id, label, created) VALUES (?,?,?,?,?)",
+                  (uid, kind, item_id, label, time.time()))

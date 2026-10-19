@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import dash  # noqa: E402
+import tv  # noqa: E402
 import ytv  # noqa: E402
 
 FIX = os.path.join(ROOT, "tests", "fixtures", "tv")
@@ -229,3 +230,41 @@ def test_build_mpd():
     assert rep.find("d:BaseURL", ns).text == "/api/tv/media/dQw4w9WgXcQ/137"
     sb = rep.find("d:SegmentBase", ns)
     assert sb.get("indexRange") == "741-1500" and sb.find("d:Initialization", ns).get("range") == "0-740"
+
+
+# ------------------------------------------------------- recommendations
+def vid(i, ch="UCaaaaaaaaaaaaaaaaaaaaaa", **kw):
+    return {"type": "video", "id": i, "title": f"Video {i}", "channel": {"name": "A", "id": ch}, **kw}
+
+
+def test_seeds_likes_first_then_recent():
+    hist = [vid(f"h{n:010d}") for n in range(30)]
+    likes = [vid("l0000000001"), vid("h0000000000")]
+    seeds = tv.seeds_of(hist, likes, most=5)
+    assert [s["video"]["id"] for s in seeds] == ["l0000000001", "h0000000000", "h0000000001", "h0000000002", "h0000000003"]
+    assert seeds[0]["weight"] == 2.0 and seeds[2]["weight"] < 1.0
+    assert all(s["video"]["id"] != "sh" for s in tv.seeds_of([vid("sh", short=True)], []))
+
+
+def test_rank_favours_what_keeps_coming_up():
+    a, b = vid("seedaaaaaaa"), vid("seedbbbbbbb")
+    seeds = [{"video": a, "weight": 1.0}, {"video": b, "weight": 1.0}]
+    common, once, sub = vid("commonvideo"), vid("onlyonceonc"), vid("fromasubbbb", ch="UCbbbbbbbbbbbbbbbbbbbbbb")
+    related = {"seedaaaaaaa": [once, common, {"type": "playlist", "id": "PLx"}, a],
+               "seedbbbbbbb": [sub, common]}
+    out = tv.rank(seeds, related, subscribed=["UCbbbbbbbbbbbbbbbbbbbbbb"])
+    assert [v["id"] for v in out] == ["commonvideo", "fromasubbbb", "onlyonceonc"], "in two lists > a followed channel > once"
+    assert out[0]["why"].startswith("Because you watched Video seed") and out[0]["source"] == "encore"
+
+
+def test_mix_takes_turns_without_repeats():
+    yt = [vid("y1"), vid("y2"), vid("same"), vid("y4")]
+    en = [vid("e1"), vid("same"), vid("e3")]
+    assert [v["id"] for v in tv.mix(yt, en)] == ["y1", "y2", "e1", "same", "y4", "e3"]
+    assert [v["id"] for v in tv.mix([], en)] == ["e1", "same", "e3"]
+
+
+def test_keep_leaves_out_shorts_watched_and_hidden():
+    vs = [vid("ok"), vid("short", short=True), vid("seen"), vid("hidv"), vid("hidc", ch="UCcccccccccccccccccccccc"), {"type": "playlist", "id": "p"}]
+    kept = [v["id"] for v in vs if tv.keep(v, {"seen"}, {"hidv"}, {"UCcccccccccccccccccccccc"})]
+    assert kept == ["ok"]

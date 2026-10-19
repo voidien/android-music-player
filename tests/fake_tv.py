@@ -178,5 +178,13 @@ def comments(vid, sort="top", page=1, cookiefile=None):
     return {"items": items[n - 40:n], "count": len(COMMENTS), "sort": sort, "page": page, "more": len(items) > n}
 
 
+def recommended(cookiefile):
+    _auth_check(cookiefile)
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    return [{**V("rrrrrrrrrr1", "Picked by YouTube", 200), "channel": {"name": "Other", "id": OTHER}},
+            V("ssssssssss1", "A short", 30, short=True), V("vvvvvvvvvv1", "First Video")]
+
+
 def ytdlp_version():
     return "fake"

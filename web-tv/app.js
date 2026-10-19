@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.2";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.3";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -41,6 +41,9 @@ const ICONS = {
   history: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 1 0 2.4-5.7M4 4.5v3.8h3.8M12 8v4.5l3 2"/>',
   trash: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   bell: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>',
+  spark: '<path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9z"/><path d="M18.5 15l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/>',
+  hide: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 18L18 6"/>',
+  refresh: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/>',
   download: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
   server: '<rect x="4" y="4" width="16" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="7.2" r="1.1"/><circle cx="8" cy="16.7" r="1.1"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 18.5h3"/>',
@@ -77,8 +80,14 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function toast(msg, ms = 2600) {
+function toast(msg, ms = 2600, action = null) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  if (action) {
+    const b = document.createElement("button");
+    b.className = "toast-act"; b.textContent = action.label;
+    b.onclick = () => { t.hidden = true; action.run(); };
+    t.append(" ", b);
+  }
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
 }
 
@@ -618,7 +627,7 @@ function route() {
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
   Player.park(path.startsWith("/watch/"));
-  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(library|liked|history|subscriptions|mine|downloads)/.test(path) ? "library" : "";
+  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", path.startsWith("/watch/"));
   let r;
@@ -629,6 +638,8 @@ function route() {
   if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos", qs.get("sort") || "newest", qs.get("q") || ""));
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
+  if (path === "/foryou") return done(renderForYou(tok, qs.get("fresh") === "1"));
+  if (path === "/hidden") return done(renderHidden(tok));
   if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
   if (path === "/history") return done(renderSimple(tok, "History", "/api/tv/history", "Videos you watch show here.", true));
   if (path === "/subscriptions") return done(renderSubscriptions(tok));
@@ -940,6 +951,82 @@ async function renderDownloads(tok) {
   try {
     while (await draw()) { await new Promise((r) => setTimeout(r, 2000)); if (stale(tok)) return; }
   } catch (e) { if (!stale(tok)) $("#d-lib").innerHTML = failed(e); }
+}
+
+// --- For you: YouTube's picks (signed in) mixed with picks from what you watch here
+function recCard(v, list) {
+  return `<div class="rec" data-rec="${esc(v.id)}">${vcard(v, list)}
+    <div class="rec-why muted small">${esc(v.why || "")}</div>
+    <button class="icon-btn rec-x" data-recmenu="${esc(v.id)}" aria-label="Not interested in ${esc(v.title)}">${svg("more")}</button></div>`;
+}
+async function renderForYou(tok, fresh = false) {
+  view.innerHTML = `<div class="shelf-head"><h1>For you</h1>
+      <span><a class="btn small" href="#/hidden">${svg("hide")} Hidden</a> <button class="btn small" id="fy-refresh">${svg("refresh")} Refresh</button></span></div>
+    <div id="fy-list">${loading("Finding things you might like…")}</div>`;
+  $("#fy-refresh").onclick = () => { location.hash = "#/foryou?fresh=1"; if (fresh) route(); };
+  let r;
+  try { r = await api(`/api/tv/recommended${fresh ? "?fresh=1" : ""}`, { timeout: 90000 }); }
+  catch (e) { if (!stale(tok)) $("#fy-list").innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  if (fresh) history.replaceState(null, "", "#/foryou");
+  const note = !state.me.youtube ? '<p class="muted small">Sign in to YouTube on the music site (Account page) to mix in YouTube\'s own picks for you.</p>'
+    : r.youtube_error ? `<p class="note">YouTube's picks didn't load this time: ${esc(r.youtube_error)}</p>` : "";
+  if (!r.items.length) {
+    $("#fy-list").innerHTML = note + `<div class="empty">${r.seeds ? "Nothing new to suggest right now. Try Refresh later." : "Watch or like a few videos and suggestions show up here."}</div>`;
+    return;
+  }
+  const items = r.items, list = regList(items);
+  let shown = 0;
+  const more = () => {
+    const next = items.slice(shown, shown + 48); shown += next.length;
+    $("#fy-grid").insertAdjacentHTML("beforeend", next.map((v) => recCard(v, list)).join(""));
+    $("#fy-more").hidden = shown >= items.length;
+  };
+  $("#fy-list").innerHTML = note + `<div class="grid" id="fy-grid"></div><div class="more-row" id="fy-more"><button class="btn">Show more</button></div>`;
+  $("#fy-more button").onclick = more;
+  more();
+  $("#fy-grid").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-recmenu]"); if (!b) return;
+    e.preventDefault();
+    const v = items.find((x) => x.id === b.dataset.recmenu); if (!v) return;
+    const ch = v.channel || {};
+    Menu.show(`<div class="menu-title">${esc(v.title)}</div>`, [
+      { label: "Not interested", icon: "hide", run: () => hide({ video: v }, [v.id], "We won't suggest that video again") },
+      ch.id ? { label: `Don't recommend ${ch.name || "this channel"}`, icon: "hide",
+        run: () => hide({ channel: { id: ch.id, title: ch.name || ch.id } }, items.filter((x) => x.channel?.id === ch.id).map((x) => x.id), `No more from ${ch.name || "that channel"}`) } : null,
+    ]);
+  });
+  async function hide(body, ids, msg) {
+    try { await api("/api/tv/hidden", { method: "POST", body }); }
+    catch (e) { toast(e.message); return; }
+    const gone = ids.map((id) => $(`#fy-grid [data-rec="${CSS.escape(id)}"]`)).filter(Boolean);
+    gone.forEach((el) => { el.hidden = true; });
+    toast(msg, 6000, { label: "Undo", run: async () => {
+      try { await api("/api/tv/hidden", { method: "POST", body: { ...body, on: false } }); gone.forEach((el) => { el.hidden = false; }); }
+      catch (e) { toast(e.message); }
+    } });
+  }
+}
+
+async function renderHidden(tok) {
+  view.innerHTML = `<h1>Hidden from For you</h1><div id="hid-list">${loading()}</div>`;
+  try {
+    const h = await api("/api/tv/hidden");
+    if (stale(tok)) return;
+    const row = (kind, x) => `<div class="hid-row"><span>${esc(x.label || x.id)}</span>
+      <button class="btn small" data-unhide="${kind}:${esc(x.id)}">Show again</button></div>`;
+    $("#hid-list").innerHTML =
+      `<h2>Channels <span class="muted small">${h.channel.length}</span></h2>${h.channel.map((x) => row("channel", x)).join("") || '<p class="muted small">None.</p>'}
+       <h2>Videos <span class="muted small">${h.video.length}</span></h2>${h.video.map((x) => row("video", x)).join("") || '<p class="muted small">None.</p>'}`;
+    $("#hid-list").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-unhide]"); if (!b) return;
+      const [kind, id] = b.dataset.unhide.split(/:(.*)/);
+      try {
+        await api("/api/tv/hidden", { method: "POST", body: { [kind]: kind === "video" ? { id } : { id, title: id }, on: false } });
+        b.closest(".hid-row").remove();
+      } catch (er) { toast(er.message); }
+    });
+  } catch (e) { if (!stale(tok)) $("#hid-list").innerHTML = failed(e); }
 }
 
 async function renderMine(tok, id) {

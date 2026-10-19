@@ -278,3 +278,12 @@ body.tvmode .bottom-nav { display: none !important; }
 .cm-text { overflow-wrap: anywhere; line-height: 1.45; margin: 4px 0; }
 .cm-text a { color: var(--accent2); }
 .comment .muted svg { width: 14px; height: 14px; display: inline; vertical-align: -2px; }
+
+/* For you */
+.rec { position: relative; min-width: 0; }
+.rec-why { margin-top: 2px; }
+.rec-x { position: absolute; right: 2px; top: 4px; background: rgba(0, 0, 0, .55); color: #fff; width: 36px; height: 36px; }
+.rec-x:hover { background: rgba(0, 0, 0, .8); color: #fff; }
+.toast-act { background: none; border: 0; color: var(--accent); font-weight: 800; cursor: pointer; margin-left: 8px; padding: 0; }
+.hid-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.bottom-nav a { min-width: 0; }

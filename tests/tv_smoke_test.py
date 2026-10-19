@@ -216,6 +216,31 @@ def main():
         check("removed from the server", me.j("/api/tv/server-library/ids")["ids"] == {} and me.req("/api/tv/file/vvvvvvvvvv1")[0] == 404)
         check("plays from YouTube again", me.j("/api/tv/play/vvvvvvvvvv1")["type"] == "dash")
 
+        # --- "For you": picks from what you watch, plus YouTube's when signed in; "not interested"
+        me.j("/api/tv/history", method="DELETE")
+        check("nothing watched yet: no picks", me.j("/api/tv/recommended?fresh=1")["items"] == [])
+        me.j("/api/tv/history", method="POST", body={"video": v1})
+        r = me.j("/api/tv/recommended?fresh=1")
+        check("picks from Up next of what you watched, not the video itself",
+              [v["id"] for v in r["items"]] == ["vvvvvvvvvv2", "mmmmmmmmmm1"] and r["seeds"] == 1 and not r["youtube"])
+        check("each pick says why", r["items"][0]["why"] == "Because you watched First Video")
+        me.j("/api/tv/hidden", method="POST", body={"video": r["items"][0]})
+        check("not interested: video gone", [v["id"] for v in me.j("/api/tv/recommended")["items"]] == ["mmmmmmmmmm1"])
+        h = me.j("/api/tv/hidden", method="POST", body={"channel": {"id": "UCfakechannel00000000001", "title": "Fake Channel"}})
+        check("don't recommend this channel", me.j("/api/tv/recommended")["items"] == [] and h["channel"][0]["label"] == "Fake Channel")
+        me.j("/api/tv/hidden", method="POST", body={"channel": {"id": "UCfakechannel00000000001"}, "on": False})
+        me.j("/api/tv/hidden", method="POST", body={"video": {"id": "vvvvvvvvvv2"}, "on": False})
+        check("undo brings them back", len(me.j("/api/tv/recommended")["items"]) == 2 and me.j("/api/tv/hidden") == {"video": [], "channel": []})
+        check("hide needs a video or channel", me.req("/api/tv/hidden", method="POST", body={})[0] == 400)
+        check("someone else's hidden list is theirs", other.j("/api/tv/hidden") == {"video": [], "channel": []})
+        me.j("/api/me/youtube", method="POST", body={"headers": "cookie: SAPISID=abc; other=1"})
+        r = me.j("/api/tv/recommended?fresh=1")
+        check("signed in: YouTube's picks mixed in, without shorts or what you've seen",
+              [v["id"] for v in r["items"]] == ["rrrrrrrrrr1", "vvvvvvvvvv2", "mmmmmmmmmm1"] and r["youtube"]
+              and r["items"][0]["why"] == "Recommended by YouTube")
+        me.j("/api/me/youtube", method="DELETE")
+        check("recommendations need a session", anon.req("/api/tv/recommended")[0] == 401)
+
         # --- Encore TV's Android app updates from the server (none uploaded yet here)
         check("no TV app yet", me.j("/api/tv/android/latest")["versionCode"] == 0 and me.req("/api/tv/android/apk")[0] == 404)
         os.makedirs(os.path.join(data, "android-tv"))
