@@ -237,3 +237,10 @@ body.native.has-dock main { padding-bottom: 80px; }
 }
 /* placeholder art in round avatars: fixed padding (a percentage would follow the page width) */
 .ch-avatar.fallback, .ccard img.fallback, .avatar img.fallback { padding: 22px; }
+
+/* TV boxes (remote control): a clear focus ring, and bigger tiles for across the room */
+body.tvmode :focus { outline: 3px solid var(--accent); outline-offset: 3px; }
+body.tvmode .vcard:focus .thumb { transform: scale(1.04); transition: transform .12s ease; }
+body.tvmode main { max-width: none; padding: 20px 48px; }
+body.tvmode .grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+body.tvmode .bottom-nav { display: none !important; }

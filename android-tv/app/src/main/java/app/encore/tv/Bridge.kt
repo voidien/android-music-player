@@ -25,6 +25,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
 
+    /** A TV box (no touch screen): the page turns on remote-control navigation. */
+    @JavascriptInterface
+    fun isTV(): Boolean = activity.isTV
+
     /** Play a video: {id, kind, url, audio, title, channel, art, duration, startMs}. */
     @JavascriptInterface
     fun play(json: String) = ui { activity.player.play(JSONObject(json)) }

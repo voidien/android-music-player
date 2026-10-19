@@ -492,7 +492,7 @@ function route() {
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", path.startsWith("/watch/"));
   let r;
-  const done = (p) => Promise.resolve(p).finally(() => { if (!stale(tok)) Player.place(); });
+  const done = (p) => Promise.resolve(p).finally(() => { if (!stale(tok)) { Player.place(); if (SpatialNav.on) SpatialNav.settle(); } });
   if (path === "/") return done(renderHome(tok));
   if (path === "/search") return done(renderSearch(tok, qs.get("q") || "", qs.get("f") || ""));
   if ((r = path.match(/^\/watch\/([^/]+)$/))) return renderWatch(tok, decodeURIComponent(r[1]), qs);
@@ -642,6 +642,60 @@ async function renderAccount(tok) {
   $("#acc-server")?.addEventListener("click", () => window.EncoreTVAndroid.changeServer());
   if (stale(tok)) return;
 }
+
+// ------------------------------------------------------- TV remote (D-pad)
+// On TV boxes there's no pointer: the arrow keys move between things on screen, picking the
+// nearest one in that direction, and OK (Enter) opens it.
+const tvMode = (() => { try { return !!window.EncoreTVAndroid?.isTV?.(); } catch { return false; } })() ||
+  matchMedia("(hover: none) and (pointer: none)").matches;
+const SpatialNav = (() => {
+  const SEL = "a[href], button:not([disabled]), input:not([type=hidden]), select, summary, [tabindex='0']";
+  const DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+  const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
+  // the best target: in the right direction, close along it, and lined up across it
+  function pick(from, [dx, dy]) {
+    const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    let best = null, bestScore = Infinity;
+    for (const el of $$(SEL)) {
+      if (el === from || !visible(el) || el.closest("[hidden]")) continue;
+      const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      const along = dx ? (bx - ax) * dx : (by - ay) * dy;
+      const edge = dx ? (dx > 0 ? b.left - a.right : a.left - b.right) : (dy > 0 ? b.top - a.bottom : a.top - b.bottom);
+      if (along <= 0 || edge < -Math.min(a.width, a.height) / 2) continue;
+      const across = dx ? Math.abs(by - ay) : Math.abs(bx - ax);
+      const score = Math.max(edge, 0) + across * 2;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    return best;
+  }
+  function move(key) {
+    const cur = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    const next = cur ? pick(cur, DIRS[key]) : $$(SEL).find(visible);
+    if (!next) return false;
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+    return true;
+  }
+  function onKey(e) {
+    if (!DIRS[e.key] || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target;
+    // in a text box, left/right move the cursor; up/down leave it
+    if (t.matches?.("input, textarea") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
+    if (t.matches?.("select")) return;
+    if (move(e.key)) e.preventDefault();
+  }
+  // after a new page draws, put the focus somewhere useful
+  function settle() {
+    if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected && visible(document.activeElement)) return;
+    const first = $(".grid a, #view a[href], #view button, #view input") || $("#top-q");
+    first?.focus({ preventScroll: true });
+  }
+  if (tvMode) {
+    document.body.classList.add("tvmode");
+    document.addEventListener("keydown", onKey);
+  }
+  return { on: tvMode, settle, move };
+})();
 
 // ------------------------------------------------------------------- boot
 document.body.classList.toggle("native", !!NativeEngine);

@@ -193,6 +193,33 @@ try {
   ok(true, "next from the notification / remote");
   ok(aproblems.length === 0, "no page errors in the app" + (aproblems.length ? ": " + aproblems.join(" | ") : ""));
 
+  // --- a TV box: remote-control navigation
+  const tctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+  await tctx.addInitScript(FAKE);
+  await tctx.addInitScript(() => { window.__isTV = true; });
+  await tctx.addInitScript(() => { const b = window.EncoreTVAndroid; b.isTV = () => !!window.__isTV; });
+  const tv = await tctx.newPage();
+  await tv.goto(BASE + "/tv/#/search?q=cats");
+  await tv.waitForSelector("#results .vcard");
+  ok(await tv.evaluate(() => document.body.classList.contains("tvmode")), "TV box: remote mode on");
+  await tv.waitForFunction(() => document.activeElement && document.activeElement !== document.body);
+  const focused = () => tv.evaluate(() => { const a = document.activeElement; return a.getAttribute("href") || a.id || a.textContent.trim().slice(0, 20); });
+  ok((await focused()).length > 0, "something has the focus after the page draws");
+  for (let i = 0; i < 8 && !(await focused()).startsWith("#/watch/"); i++) await tv.keyboard.press("ArrowDown");
+  const firstVideo = await focused();
+  ok(firstVideo.startsWith("#/watch/"), "arrow down reaches the videos");
+  await tv.keyboard.press("ArrowRight");
+  const second = await focused();
+  ok(second.startsWith("#/watch/") && second !== firstVideo, "arrow right moves to the next video");
+  await tv.keyboard.press("ArrowLeft");
+  ok(await focused() === firstVideo, "arrow left comes back");
+  await tv.keyboard.press("Enter");
+  await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
+  ok(true, "OK on the remote plays the video");
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+  await tv.waitForFunction(() => location.hash.startsWith("#/search"));
+  ok(await tv.evaluate(() => window.__fake.P.shown === false), "Back leaves the video, back to the results");
+
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {
   console.error(e);
