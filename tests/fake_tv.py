@@ -33,6 +33,9 @@ def V(vid, title, dur=300, **kw):
 VIDEOS = [V("vvvvvvvvvv1", "First Video"), V("vvvvvvvvvv2", "Second Video", 120), V("mmmmmmmmmm1", "Old Muxed Video"),
           V("lllllllll01", "Live Now", 0, live=True), V("gggggggggg1", "Gone Video")]
 BY_ID = {v["id"]: v for v in VIDEOS}
+# "Flaky": YouTube's first answer has no streams at all (it happens), then it's fine
+BY_ID["ffffffffff1"] = V("ffffffffff1", "Flaky Video", 6)
+FLAKY = {"empty": 1}
 CHANNEL = {"type": "channel", "id": CH, "title": "Fake Channel", "subtitle": "1,000 subscribers", "thumb": THUMB}
 PLAYLIST = {"type": "playlist", "id": "PLfakeplaylist01", "title": "Fake Playlist", "subtitle": "Fake Channel • 2 videos",
             "thumb": THUMB, "count": 2}
@@ -124,6 +127,9 @@ def watch(vid, cookiefile=None):
                "storyboards": {"sb1": {"width": 160, "height": 90, "cols": 5, "rows": 5, "interval": 2.0,
                                        "urls": [f"{MEDIA}/img/sb/{vid}/{n}.webp" for n in range(3)]}},
                "expire": int(time.time()) + 6 * 3600, "duration": v["duration"]}
+    if vid == "ffffffffff1" and FLAKY["empty"] > 0:
+        FLAKY["empty"] -= 1
+        streams = {**{k: [] for k in ("video", "vp9", "av1", "audio", "opus", "muxed")}, "hls": None, "storyboards": {}, "duration": v["duration"]}
     return details, streams
 
 

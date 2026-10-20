@@ -309,6 +309,17 @@ try {
   ok(true, "and Show again unhides it");
   await shot(page, "hidden");
 
+  // --- a stream YouTube stopped sending: the page asks for a new plan once and carries on
+  let broken = true, replans = 0;
+  await ctx.route("**/api/tv/media/ffffffffff1/**", (r) => (broken ? r.fulfill({ status: 404, body: "no such stream" }) : r.continue()));
+  ctx.on("request", (r) => { if (/\/api\/tv\/play\/ffffffffff1/.test(r.url()) && ++replans === 2) broken = false; });
+  await page.goto(BASE + "/#/watch/ffffffffff1");
+  for (let t = 0; replans < 2 && t < 150; t++) await page.waitForTimeout(100);
+  await page.waitForTimeout(300);
+  await page.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 30000 });
+  ok(replans === 2 && await page.isHidden("#stage-msg"), "a failing stream: looked up again by itself, and it plays");
+  await ctx.unroute("**/api/tv/media/ffffffffff1/**");
+
   // --- unavailable and live videos explain themselves
   await page.goto(BASE + "/#/watch/gggggggggg1");
   await page.waitForFunction(() => document.querySelector("#w-info")?.textContent.includes("isn't available"), null, { timeout: 15000 });

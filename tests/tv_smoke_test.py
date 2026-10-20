@@ -115,6 +115,9 @@ def main():
         check("unavailable video explained", s == 502 and b"isn't available" in b)
         check("bad video id", me.req("/api/tv/watch/short")[0] == 400)
 
+        # YouTube sometimes answers without streams: asked again, not kept for hours
+        check("an answer without streams is asked again", me.j("/api/tv/play/ffffffffff1")["type"] == "dash")
+
         # --- playback: DASH manifest of server addresses, bytes relayed
         p = me.j("/api/tv/play/vvvvvvvvvv1")
         check("DASH plan (no device details: H.264, as before)", p["type"] == "dash" and p["codec"] == "h264" and

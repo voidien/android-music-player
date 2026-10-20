@@ -277,13 +277,28 @@ def streams(uid, vid, fresh=False):
     """Details + stream links for one video, looked up once and kept until the links expire."""
     signed_in = bool(app.youtube_auth(uid))
 
-    def lookup():
+    def once():
         details, s = tv_call(tvp.watch, vid, app.cookie_file(uid) if signed_in else None)
         for k in STREAM_KINDS:
             s[k] = [f for f in s.get(k) or [] if app.allowed_host(f["url"], app.STREAM_HOSTS)]
         s["details"] = details
         return s
+
+    def lookup():
+        s = once()
+        if not playable(s):
+            # YouTube sometimes answers without any streams (it varies by request): ask again,
+            # and if it's still empty keep that only a minute, not until links would expire
+            s = once()
+            if not playable(s):
+                s["expire"] = time.time()
+        return s
     return app.resolve_cached(("tvstream", vid, uid if signed_in else None), lookup, fresh)
+
+
+def playable(s):
+    d = s.get("details") or {}
+    return d.get("live") or d.get("upcoming") or any(s.get(k) for k in ("video", "vp9", "av1", "muxed"))
 
 
 def find_format(s, itag):
@@ -793,7 +808,16 @@ class TVRoutes:
             if not s.get("hls"):
                 raise app.UpstreamError("YouTube didn't give a live stream Encore TV can play.")
             return self.send_json({"type": "hls", "url": f"/api/tv/live/{vid}.m3u8", "live": True, "audio": None, "heights": []})
-        self.send_json(play_plan(s, vid, *parse_caps(self.q1(qs, "caps"))))
+        caps = parse_caps(self.q1(qs, "caps"))
+        try:
+            plan = play_plan(s, vid, *caps)
+        except app.UpstreamError:
+            if time.time() - s.get("resolved", 0) < 20:
+                raise
+            # looked up a while ago and nothing playable now: once more, afresh
+            s = streams(self.uid, vid, fresh=True)
+            plan = play_plan(s, vid, *caps)
+        self.send_json(plan)
 
     def api_tv_manifest(self, qs, vid):
         app.need_video_id(vid)

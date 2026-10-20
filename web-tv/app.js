@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.14";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.15";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -704,6 +704,15 @@ const Player = (() => {
   }
   const savedPos = (id) => Positions.get(id);
 
+  // a playback error (links YouTube replaced, a stream it stopped sending): look it up again once
+  // and carry on from the same spot; only a second failure is shown
+  let retried = { id: null, at: 0 }, loading = false;
+  function failed(m) {
+    if (cur && !(retried.id === cur.id && Date.now() - retried.at < 60000)) {
+      retried = { id: cur.id, at: Date.now() };
+      open(cur.id, { force: true, start: E.time || savedPos(cur.id) });
+    } else message(m);
+  }
   async function open(id, opts = {}) {
     if (cur?.id === id && !opts.force) { place(); return cur; }
     savePos();
@@ -728,12 +737,13 @@ const Player = (() => {
       if (my !== loadSeq) return d;
       Sponsor.clear();
       Controls.reset();
-      await E.load(plan, opts.start ?? savedPos(id), d);
+      loading = true;
+      try { await E.load(plan, opts.start ?? savedPos(id), d); } finally { if (my === loadSeq) loading = false; }
       place();
       Quality.draw();
       Sponsor.load(d);
       api("/api/tv/history", { method: "POST", body: { video: d } }).catch(() => {});
-    } catch (e) { if (my === loadSeq) message(e.message); }
+    } catch (e) { if (my === loadSeq) failed(e.message); }
     return d;
   }
   function message(text) {
@@ -804,7 +814,9 @@ const Player = (() => {
     if (wasPlaying && E.paused) savePos(true);   // paused: tell the server where
     wasPlaying = !E.paused;
   });
-  E.on("error", (m) => message(m));
+  // a playback error (links YouTube replaced, a stream it stopped sending): look it up again once
+  // and carry on from the same spot; only a second failure is shown
+  E.on("error", (m) => { if (!loading) failed(m); });   // while loading, open() hears it
   E.on("command", (name, cmd) => {
     if (name === "next") next();
     else if (name === "previous") { if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }
