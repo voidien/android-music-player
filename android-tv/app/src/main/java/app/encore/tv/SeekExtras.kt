@@ -74,19 +74,37 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
     }
 
     // ------------------------------------------------------------ on the bar
-    /** Where Media3's bar line is, in the controller's coordinates (DefaultTimeBar's own geometry). */
+    /** DefaultTimeBar's own rectangle for the bar line (a private field; the app isn't minified).
+     *  If it can't be read, its geometry is worked out the way DefaultTimeBar 1.8.0 does. */
+    private val progressField = runCatching {
+        androidx.media3.ui.DefaultTimeBar::class.java.getDeclaredField("progressBar").apply { isAccessible = true }
+    }.getOrNull()
+
+    private fun lineInTimeBar(tb: View): RectF {
+        (progressField?.get(tb) as? Rect)?.takeIf { it.width() > 0 }?.let { return RectF(it) }
+        val pad = (dp(14) + 1) / 2                 // scrubber room (exo_styled_progress_dragged_thumb_size / 2)
+        val barH = dp(2)                           // exo_styled_progress_bar_height, bar at the bottom
+        val top = (tb.height - tb.paddingBottom - barH - max(pad - barH / 2, 0)).toFloat()
+        return RectF((tb.paddingLeft + pad).toFloat(), top, (tb.width - tb.paddingRight - pad).toFloat(), top + barH)
+    }
+
+    /** Where the bar line is now, in the controller's coordinates: the time bar's position including
+     *  any slide-in/out animation (translation), so the marks always sit on the line. */
     private fun barRect(): RectF? {
         val tb = timeBar ?: return null
         val c = controller ?: return null
-        if (tb.width == 0) return null
-        val a = IntArray(2).also { tb.getLocationInWindow(it) }
-        val b = IntArray(2).also { c.getLocationInWindow(it) }
-        val x = (a[0] - b[0]).toFloat()
-        val y = (a[1] - b[1]).toFloat()
-        val pad = (dp(14) + 1) / 2                 // scrubber room (exo_styled_progress_dragged_thumb_size / 2)
-        val barH = dp(2)                           // exo_styled_progress_bar_height, bar at the bottom
-        val top = y + tb.height - tb.paddingBottom - barH - max(pad - barH / 2, 0)
-        return RectF(x + tb.paddingLeft + pad, top, x + tb.width - tb.paddingRight - pad, top + barH)
+        if (tb.width == 0 || !tb.isShown) return null
+        var x = 0f
+        var y = 0f
+        var v: View = tb
+        while (v !== c) {                          // up to the controller, adding each one's position
+            x += v.x
+            y += v.y
+            v = v.parent as? View ?: return null
+        }
+        val line = lineInTimeBar(tb)
+        line.offset(x, y)
+        return line
     }
 
     private val bars = object : View(activity) {
@@ -98,19 +116,43 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
             if (p.currentMediaItem?.mediaId != videoId) return
             val r = barRect() ?: return
             val w = r.width()
+            val h = max(r.height(), dp(2).toFloat())
             if (Sponsor.markers && Sponsor.mediaId == videoId) {
                 for (s in Sponsor.segments) {
                     seg.color = (s.color and 0x00FFFFFF) or (0xD9 shl 24)
                     val x0 = r.left + w * s.start / dur
                     val x1 = if (s.point) x0 + dp(3) else r.left + w * s.end / dur
-                    canvas.drawRect(x0, r.top, max(x1, x0 + dp(2)), r.bottom, seg)
+                    canvas.drawRect(x0, r.top, max(x1, x0 + dp(2)), r.top + h, seg)
                 }
             }
             for ((start, _) in chapters.drop(1)) {
                 val x = r.left + w * start / dur
-                canvas.drawRect(x - dp(1), r.top - dp(1), x + dp(1), r.bottom + dp(1), gap)
+                canvas.drawRect(x - dp(1), r.top - dp(1), x + dp(1), r.top + h + dp(1), gap)
             }
         }
+    }
+
+    /** Follow the time bar every frame it moves, fades or changes (cheap: a few numbers compared). */
+    private var last = ""
+    private val follow = android.view.ViewTreeObserver.OnPreDrawListener {
+        val tb = timeBar
+        if (tb != null) {
+            var y = 0f
+            var a = tb.alpha
+            var v: View? = tb
+            while (v != null && v !== controller) {
+                y += v.y
+                a *= v.alpha
+                v = v.parent as? View
+            }
+            val now = "${tb.x},$y,${tb.width},$a,${tb.isShown}"
+            if (now != last) {
+                last = now
+                bars.alpha = a
+                bars.invalidate()
+            }
+        }
+        true
     }
 
     // ------------------------------------------------------------ the preview bubble
@@ -140,6 +182,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
 
     init {
         controller?.addView(bars, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        controller?.viewTreeObserver?.addOnPreDrawListener(follow)
         view.addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         timeBar?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> bars.invalidate() }
         (timeBar as? TimeBar)?.addListener(object : TimeBar.OnScrubListener {
@@ -281,6 +324,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
     }
 
     fun release() {
+        controller?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(follow)
         io.shutdownNow()
     }
 }
