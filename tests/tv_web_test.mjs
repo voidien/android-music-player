@@ -454,6 +454,7 @@ try {
   await a.waitForSelector(".ch-head");
   ok(await a.evaluate(() => window.__fake.P.shown === false), "browsing: video view hidden, sound keeps going");
   ok(await a.isVisible("#dock .dock-bar") && await a.isHidden("#dock #stage"), "app: corner bar without a web video");
+  await a.evaluate(() => { window.__fake.P.pos = 0; });   // the 6-second fake clip mustn't end first on a slow machine
   await a.click("#dock-play");
   ok(await a.evaluate(() => window.__fake.log.at(-1)[0] === "pause"), "pause from the corner bar");
   await a.waitForFunction(() => document.querySelector("#dock-play").dataset.cur === "play");   // the app said it's paused
