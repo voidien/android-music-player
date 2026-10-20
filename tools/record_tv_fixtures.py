@@ -8,6 +8,11 @@ Run it where YouTube can be reached, with yt-dlp installed (Encore's container h
 On an Encore server (the best place: YouTube gives it the real streams), from Encore's source folder,
 inside the running container; the result lands in Encore's data folder as tv-fixtures.tar.gz:
     git pull && docker exec -i -w /app encore python3 - --new-only --out /data/tv-fixtures < tools/record_tv_fixtures.py
+On a phone with Termux (YouTube gives phones the streams too; Deno doesn't run there, Node does):
+    pkg install python git nodejs && pip install "yt-dlp[default]==2026.8.19"
+    git clone https://github.com/voidien/android-music-player && cd android-music-player
+    python tools/record_tv_fixtures.py --new-only --js-runtime node --out ~/storage/downloads/tv-fixtures
+    (run termux-setup-storage once first, so the result lands in the phone's Downloads)
 GitHub's machines (workflow "Record Encore TV fixtures") get storyboards and lists, but YouTube
 holds back the video streams from them.
 
@@ -280,8 +285,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(ROOT, "tests", "fixtures", "tv"))
     ap.add_argument("--new-only", action="store_true", help="skip the old set (keeps the hand-built fixtures)")
+    ap.add_argument("--js-runtime", help="JavaScript runtime for yt-dlp other than Deno (e.g. node in Termux)")
     a = ap.parse_args()
     OUT = a.out
+    if a.js_runtime:   # yt-dlp needs one to read YouTube's player; it only looks for Deno by itself
+        plain = ytv._opts
+        ytv._opts = lambda *x, **k: {**plain(*x, **k), "js_runtimes": {a.js_runtime: {}}}
     os.makedirs(OUT, exist_ok=True)
     import yt_dlp
     REPORT["yt_dlp"] = {"ok": True, "version": yt_dlp.version.__version__}
