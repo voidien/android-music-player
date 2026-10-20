@@ -32,6 +32,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Lint (pyflakes)
         run: python -m pyflakes server/ tests/
+      - name: The installer holds this code (servers install from it)
+        run: python tools/build_installer.py && git diff --exit-code --stat dist/ || { echo "dist/install_encore.py is stale: run python3 tools/build_installer.py and commit it"; exit 1; }
       - name: Unit tests
         run: python -m pytest -q tests/test_normalize.py tests/test_tv.py
       - name: Smoke test
