@@ -5,8 +5,11 @@ Run it where YouTube can be reached, with yt-dlp installed (Encore's container h
     python3 tools/record_tv_fixtures.py                 # everything, into tests/fixtures/tv/
     python3 tools/record_tv_fixtures.py --new-only      # only the captures for the planned features
     python3 tools/record_tv_fixtures.py --out DIR       # somewhere else
-On an Encore server, inside the running container (writes to Encore's data folder):
-    docker exec -i -w /app encore python3 - --new-only --out /data/tv-fixtures < tools/record_tv_fixtures.py
+On an Encore server (the best place: YouTube gives it the real streams), from Encore's source folder,
+inside the running container; the result lands in Encore's data folder as tv-fixtures.tar.gz:
+    git pull && docker exec -i -w /app encore python3 - --new-only --out /data/tv-fixtures < tools/record_tv_fixtures.py
+GitHub's machines (workflow "Record Encore TV fixtures") get storyboards and lists, but YouTube
+holds back the video streams from them.
 
 It asks yt-dlp what server/ytv.py asks, strips your IP address and other per-request values
 from stream links, and saves:
@@ -120,6 +123,21 @@ def old_set():
 
 
 # ------------------------------------------------------------ 4K / 60 fps, codecs, file headers
+TRIED = []
+
+
+def streams_note(vid, info):
+    """Why a video gave us nothing to play (YouTube withholds streams from some machines)."""
+    fs = info.get("formats") or []
+    real = [f for f in fs if not str(f.get("format_id", "")).startswith("sb")]
+    TRIED.append({"id": vid, "formats": len(fs), "stream_formats": len(real),
+                  "max_height": max([f.get("height") or 0 for f in real] or [0]),
+                  "live_status": info.get("live_status"), "availability": info.get("availability")})
+    if fs and not real:
+        print(f".. {vid}: only storyboards, no streams (YouTube held them back: bot check or sign-in)")
+    return real
+
+
 def find_4k():
     for vid in VIDEO_4K:
         try:
@@ -127,15 +145,15 @@ def find_4k():
         except Exception as e:
             print("..", vid, "not usable:", e)
             continue
-        if any((f.get("height") or 0) >= 2160 for f in info.get("formats") or []):
+        if any((f.get("height") or 0) >= 2160 for f in streams_note(vid, info)):
             return info
     res = ytv._extract("https://www.youtube.com/results?search_query=4k+60fps", ytv._opts(flat=True, end=10))
     for e in res.get("entries") or []:
         if e.get("id") and e.get("ie_key", "Youtube") == "Youtube":
             info = info_of(e["id"])
-            if any((f.get("height") or 0) >= 2160 for f in info.get("formats") or []):
+            if any((f.get("height") or 0) >= 2160 for f in streams_note(e["id"], info)):
                 return info
-    raise LookupError("no 4K video found")
+    raise LookupError(f"no 4K video found; tried: {TRIED}")
 
 
 def pick(formats, test):
@@ -220,11 +238,12 @@ def live():
         except Exception as e:
             print("..", vid, e)
             continue
-        if i.get("is_live") or i.get("live_status") == "is_live":
+        if (i.get("is_live") or i.get("live_status") == "is_live") and streams_note(vid, i):
             info = i
             break
+        streams_note(vid, i)
     if not info:
-        raise LookupError("nothing live found")
+        raise LookupError(f"nothing live with streams found; tried: {TRIED[-5:]}")
     save("live_watch", strip_info(info))
     hls = [f for f in info.get("formats") or [] if "m3u8" in (f.get("protocol") or "")]
     out = {"id": info["id"], "protocols": sorted({f.get("protocol") for f in info.get("formats") or []} - {None}),
@@ -276,7 +295,12 @@ def main():
     with open(path("report.json"), "w") as f:
         json.dump(scrub(REPORT), f, indent=1, default=str)
     bad = [k for k, v in REPORT.items() if not v.get("ok")]
-    print("\nDone." + (f" Failed: {', '.join(bad)} (see report.json)" if bad else " Everything captured."), "Folder:", OUT)
+    import tarfile
+    bundle = OUT.rstrip("/") + ".tar.gz"
+    with tarfile.open(bundle, "w:gz") as t:
+        t.add(OUT, arcname=os.path.basename(OUT.rstrip("/")))
+    print("\nDone." + (f" Failed: {', '.join(bad)} (see report.json)" if bad else " Everything captured."))
+    print("Folder:", OUT, "\nOne file with all of it:", bundle, f"({os.path.getsize(bundle) // 1024} KB)")
 
 
 if __name__ == "__main__":
