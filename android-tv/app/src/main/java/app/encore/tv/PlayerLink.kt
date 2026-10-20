@@ -102,6 +102,11 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
             .setMediaMetadata(meta)
             .build()
         endedSent = null
+        // the picture on (unless sound only is wanted): an older copy of this screen may have left it off
+        val off = audioOnlyAsked || hidden
+        if (c.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) != off) {
+            c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, off).build()
+        }
         if (live) c.setMediaItem(item) else c.setMediaItem(item, o.optLong("startMs").coerceAtLeast(0))   // live: from the live edge
         c.prepare()
         c.play()

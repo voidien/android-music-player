@@ -31,7 +31,10 @@ class Bridge(private val activity: MainActivity) {
 
     /** Play a video: {id, kind, url, audio, title, channel, art, duration, startMs}. */
     @JavascriptInterface
-    fun play(json: String) = ui { activity.player.play(JSONObject(json)) }
+    fun play(json: String) = ui {
+        activity.player.play(JSONObject(json))
+        activity.reattachVideo()   // a new video always gets the picture (see reattachVideo)
+    }
 
     @JavascriptInterface
     fun resume() = ui { activity.player.resume() }

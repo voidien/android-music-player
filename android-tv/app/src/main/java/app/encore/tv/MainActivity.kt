@@ -127,7 +127,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         player.hidden = false
-        player.controller?.let { video.player = it }
+        reattachVideo()   // (setting the same player again would do nothing: the surface wouldn't be set again)
     }
 
     /** Out of sight (and not in picture-in-picture): sound only, so no video is downloaded for nothing. */
@@ -154,7 +154,8 @@ class MainActivity : Activity() {
         Sponsor.ui = null
         Sponsor.onSegments = null
         seek.release()
-        video.player = null
+        // not video.player = null: that tells the player to clear "the" video surface, which by now
+        // can be a newer copy of this screen's (the picture went black until the app was closed)
         player.release()
         web?.destroy()
         super.onDestroy()
@@ -242,7 +243,20 @@ class MainActivity : Activity() {
         if (!fromPage) toPage(JSONObject().put("type", "command").put("name", "overlay").put("on", false))
     }
 
+    /**
+     * Hand the video view to the player again. The picture goes to a surface the player is told
+     * about; something else can take it away (an older copy of this screen clearing "its"
+     * surface as it closes, after a new one already set its own), and then the video stays black
+     * with the sound playing, whatever is played next. Asking again costs nothing.
+     */
+    fun reattachVideo() {
+        val c = player.controller ?: return
+        video.player = null
+        video.player = c
+    }
+
     fun showVideo(on: Boolean) {
+        if (on && !videoShown) video.post { reattachVideo() }
         if (videoShown == on) return
         videoShown = on
         if (!on && overlayShown) {
