@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.13";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.14";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -449,11 +449,13 @@ async function start(user) {
   try { await refreshMine(); } catch { /* the pages say what's wrong */ }
   route();
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
+  Cast.resume();    // this phone was playing on a TV
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
   Player.stop();
   Screen.stop();
+  Cast.end();
   state.me = null;
   Gate.form("login");
 }
@@ -715,6 +717,8 @@ const Player = (() => {
     const d = await api(`/api/tv/watch/${enc(id)}`);
     if (my !== loadSeq) return d;
     cur = d; related = [];
+    // lists that didn't name the channel (a channel's own page): now it's known
+    if (d.channel?.name) for (const l of Lists.values()) for (const x of l.items) if (x.id === id && !x.channel?.name) x.channel = d.channel;
     place();
     drawDock();
     mediaSession();
@@ -1119,7 +1123,7 @@ function route() {
   const [path, query] = h.split("?");
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
-  if (!path.startsWith("/remote/") && remoteES) { remoteES.close(); remoteES = null; }   // the remote listens only while open
+  if (!path.startsWith("/remote/") && remoteOff) { remoteOff(); remoteOff = null; }   // the cast bar keeps listening while casting
   Player.park(path.startsWith("/watch/"));
   const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
@@ -1812,6 +1816,7 @@ async function castMenu(v) {
     try {
       await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "play", video: v, at: Player.current?.id === v.id ? Math.floor(E.time || 0) : Positions.get(v.id), queue: Queue.items } });
       if (Player.current) await Player.stop();   // playing on the TV now ("Continue here" brings it back)
+      Cast.start(sc);
       location.hash = `#/remote/${enc(sc.id)}`;
     } catch (e) { toast(e.message); }
   };
@@ -1819,14 +1824,68 @@ async function castMenu(v) {
   Menu.show('<div class="menu-title">Play on</div>', screens.map((sc) => ({ label: sc.name, icon: "cast", run: () => go(sc) })));
 }
 
-let remoteES = null;
+// ------------------------------------------------------------ casting
+// While you're playing on a TV, a bar on every page (like the corner player) says what's on and
+// takes you back to the remote. Remembered on this device, so it's back after the app reopens.
+const Cast = (() => {
+  const KEY = "tv.cast";
+  let sc = null, st = {}, es = null;
+  const subs = new Set();
+  function draw() {
+    const on = !!sc && !location.hash.startsWith("#/remote/");
+    $("#castbar").hidden = !on;
+    document.body.classList.toggle("has-cast", on);
+    if (!sc) return;
+    $("#cast-title").textContent = st.video?.title || "Casting";
+    $("#cast-sub").textContent = `Playing on ${sc.name}`;
+    setIcon($("#cast-play"), st.playing ? "pause" : "play");
+  }
+  function listen() {
+    es?.close();
+    es = new EventSource(`/api/tv/screens/${enc(sc.id)}/watch`);
+    es.onmessage = (e) => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.type === "state") { st = m; draw(); subs.forEach((f) => f(st)); }
+      else if (m.type === "gone") { toast("The screen went away"); end(); }
+    };
+  }
+  function start(screen, state) {
+    if (sc?.id === screen.id && es) return;
+    sc = { id: screen.id, name: screen.name }; st = state || {};
+    store.set(KEY, sc);
+    listen(); draw();
+  }
+  function end() {
+    es?.close(); es = null; sc = null; st = {};
+    store.del(KEY);
+    draw(); subs.forEach((f) => f(null));
+  }
+  // after a reload or the app reopening: still casting there?
+  async function resume() {
+    const saved = store.get(KEY, null);
+    if (!saved?.id || sc) return;
+    try {
+      const found = (await api("/api/tv/screens")).screens.find((x) => x.id === saved.id);
+      if (found?.state?.video) start(found, found.state); else store.del(KEY);
+    } catch { /* offline: try again next time */ }
+  }
+  const cmd = (body) => sc && api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body }).catch((e) => toast(e.message));
+  $("#cast-open").onclick = () => { if (sc) location.hash = `#/remote/${enc(sc.id)}`; };
+  $("#cast-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
+  $("#cast-stop").onclick = async () => { await cmd({ cmd: "stop" }); end(); };
+  window.addEventListener("hashchange", draw);
+  return { start, end, resume, cmd, draw, get screen() { return sc; }, get state() { return st; }, on: (f) => { subs.add(f); return () => subs.delete(f); } };
+})();
+
+let remoteOff = null;
 async function renderRemote(tok, sid) {
   let sc;
   try { sc = (await api("/api/tv/screens")).screens.find((x) => x.id === sid); } catch (e) { view.innerHTML = failed(e); return; }
   if (stale(tok)) return;
   if (!sc) { view.innerHTML = '<div class="empty">That screen isn\'t open any more. Open Encore TV on it, then cast again.</div>'; return; }
-  let st = sc.state || {};
-  const cmd = (body) => api(`/api/tv/screens/${enc(sid)}/command`, { method: "POST", body }).catch((e) => toast(e.message));
+  Cast.start(sc, sc.state);
+  let st = Cast.state;
+  const cmd = Cast.cmd;
   view.innerHTML = `<div class="remote">
     <p class="muted small">${svg("cast")} Playing on <b>${esc(sc.name)}</b></p>
     <div class="remote-art"><img id="r-art" alt=""></div>
@@ -1858,13 +1917,8 @@ async function renderRemote(tok, sid) {
     $("#r-vol").textContent = st.volume != null ? `Volume ${Math.round(st.volume)}` : "";
   };
   draw();
-  remoteES?.close();
-  remoteES = new EventSource(`/api/tv/screens/${enc(sid)}/watch`);
-  remoteES.onmessage = (e) => {
-    let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.type === "state") { st = m; if ($("#r-title")) draw(); }
-    else if (m.type === "gone") toast("The screen went away");
-  };
+  remoteOff?.();
+  remoteOff = Cast.on((s) => { if (!$("#r-title")) return remoteOff?.(); if (s) { st = s; draw(); } });
   $("#r-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
   $("#r-back").onclick = () => cmd({ cmd: "seek", by: -10 });
   $("#r-fwd").onclick = () => cmd({ cmd: "seek", by: 10 });
@@ -1874,10 +1928,11 @@ async function renderRemote(tok, sid) {
   const seek = $("#r-seek");
   seek.oninput = () => { dragging = true; $("#r-pos").textContent = fmtTime(+seek.value); };
   seek.onchange = () => { dragging = false; cmd({ cmd: "seek", at: +seek.value }); };
-  $("#r-stop").onclick = async () => { await cmd({ cmd: "stop" }); history.back(); };
+  $("#r-stop").onclick = async () => { await cmd({ cmd: "stop" }); Cast.end(); history.back(); };
   $("#r-here").onclick = async () => {
     const v = st.video, at = Math.floor(st.pos || 0);
     await cmd({ cmd: "stop" });
+    Cast.end();
     if (v) { await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}`; }
   };
 }

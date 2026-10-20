@@ -728,7 +728,9 @@ class TVRoutes:
     def api_tv_watch(self, qs, vid):
         app.need_video_id(vid)
         try:
-            self.send_json(streams(self.uid, vid)["details"])
+            d = streams(self.uid, vid)["details"]
+            app.store.fill_channel(vid, d.get("channel"))
+            self.send_json(d)
         except app.UpstreamError:
             f = local_file(vid, self.user["is_admin"])   # YouTube is unreachable, but there's a copy on the server
             if not f:

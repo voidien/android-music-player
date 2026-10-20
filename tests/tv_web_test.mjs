@@ -552,9 +552,22 @@ try {
   await phone.click("#r-volup");
   await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "volume" && l[1] === 40), null, { timeout: 10000 });
   ok(true, "remote: the TV's volume");
+  // leaving the remote: a bar on every page brings it back (also after the page reloads)
+  await phone.click('#bottom-nav a[href="#/"]');
+  await phone.waitForSelector("#castbar:not([hidden])");
+  ok(/First Video/.test(await phone.textContent("#cast-title")) && /Living room TV/.test(await phone.textContent("#cast-sub")), "cast bar: on Home, what's playing and where");
+  await phone.reload();
+  await phone.waitForSelector("#castbar:not([hidden])", { timeout: 10000 });
+  ok(true, "cast bar: back after the page reopens");
+  await phone.click("#cast-open");
+  await phone.waitForFunction(() => location.hash.startsWith("#/remote/") && document.querySelector("#castbar").hidden);
+  await phone.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Video", null, { timeout: 10000 });
+  ok(true, "cast bar: opens the remote again");
   await phone.click("#r-stop");
   await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "stop", null, { timeout: 10000 });
   ok(true, "remote: stop casting");
+  await phone.waitForFunction(() => !location.hash.startsWith("#/remote/"));
+  ok(await phone.isHidden("#castbar"), "cast bar: gone after stopping");
   await cctx.close(); await pctx.close();
 
   // --- layouts picked by hand (per device): 10-foot on a big screen scales up; App on a wide one

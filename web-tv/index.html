@@ -83,6 +83,13 @@
 
 <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
 <div id="menu" class="menu-sheet" hidden role="dialog" aria-modal="true"></div>
+<div id="castbar" class="dock castbar" hidden>
+  <div class="dock-bar">
+    <button id="cast-open" class="dock-open" aria-label="Casting controls"><span id="cast-title" class="dock-title"></span><span id="cast-sub" class="dock-sub"></span></button>
+    <button id="cast-play" class="ctl" aria-label="Play or pause on the TV" data-icon="pause"></button>
+    <button id="cast-stop" class="ctl" aria-label="Stop casting" data-icon="close"></button>
+  </div>
+</div>
 <div id="toast" class="toast" hidden role="status"></div>
 <script src="/vendor/shaka-player.compiled.js"></script>
 <script src="/app.js"></script>

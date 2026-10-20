@@ -207,6 +207,11 @@ def main():
         check("music likes separate", me.j("/api/likes/ids")["ids"] == [])
         me.j("/api/tv/likes", method="POST", body={"video": v1, "liked": False})
         check("unlike", me.j("/api/tv/likes/ids")["ids"] == [])
+        # saved from a list that didn't name the channel (a channel's own page): filled in once the video is opened
+        me.j("/api/tv/likes", method="POST", body={"video": {**v1, "channel": {"name": "", "id": None}}, "liked": True})
+        me.j("/api/tv/watch/vvvvvvvvvv1")
+        check("saved videos get their channel's name", me.j("/api/tv/likes")["items"][0]["channel"]["name"] == "Fake Channel")
+        me.j("/api/tv/likes", method="POST", body={"video": v1, "liked": False})
         pid = me.j("/api/tv/playlists", method="POST", body={"name": "Watch later", "videos": [v1]})["id"]
         p = me.j(f"/api/tv/playlists/{pid}", method="POST", body={"add": [v2]})
         check("playlist with two videos", [x["id"] for x in p["items"]] == ["vvvvvvvvvv1", "vvvvvvvvvv2"])

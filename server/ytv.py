@@ -306,6 +306,18 @@ def norm_watch(info):
     return details, streams
 
 
+def _lockup_channel(x):
+    """The channel's name on a watch page's Up next item. yt-dlp only reads it when it's a link,
+    and there it's plain text: the first row's first part, when a row (views • when) follows."""
+    rows = (((x.get("metadata") or {}).get("lockupMetadataViewModel") or {}).get("metadata") or {}) \
+        .get("contentMetadataViewModel", {}).get("metadataRows") or []
+    if len(rows) < 2 or not isinstance(rows[0], dict):
+        return ""
+    part = (rows[0].get("metadataParts") or [{}])[0]
+    name = ((part or {}).get("text") or {}).get("content") if isinstance(part, dict) else None
+    return name.strip()[:200] if isinstance(name, str) and not re.search(r"\bviews?\b|\bwatching\b", name) else ""
+
+
 def parse_related(ie, resp):
     """Related videos from YouTube's "next" response, read with yt-dlp's own item readers
     (ie = yt-dlp's YoutubeTab extractor), so layout changes get fixed upstream."""
@@ -319,6 +331,8 @@ def parse_related(ie, resp):
         except Exception:
             continue
         c = norm_entry(e) if e else None
+        if c and kind == "lvm" and c["type"] == "video" and not c["channel"]["name"]:
+            c["channel"]["name"] = _lockup_channel(x)
         if c and c["id"] not in seen:
             seen.add(c["id"])
             out.append(c)
@@ -441,8 +455,18 @@ def channel(cid, tab="videos", cookiefile=None, sort="newest", query="", page=1)
             partial = True   # sorted by views within this page only
     elif not query and tab in ("videos", "streams"):
         items = newest_first(items)
-    return {**channel_header(info, cid), "tab": tab, "sort": sort, "query": query, "items": items,
+    head = channel_header(info, cid)
+    _own(items, head["name"], head["id"])
+    return {**head, "tab": tab, "sort": sort, "query": query, "items": items,
             "page": int(page or 1), "more": len(items) >= PAGE, "partial": partial}
+
+
+def _own(items, name, cid):
+    """A channel's own pages don't name the channel on each video: fill it in."""
+    for c in items:
+        if c.get("type") == "video" and not c["channel"].get("name"):
+            c["channel"] = {"name": name or "", "id": c["channel"].get("id") or cid}
+    return items
 
 
 def channel_header(info, cid):
@@ -465,7 +489,7 @@ def uploads(cid, cookiefile=None):
     if not real:
         raise LookupError("channel not found")
     info = _extract(f"https://www.youtube.com/playlist?list=UU{real[2:]}", _opts(cookiefile, flat=True, end=MAX_UPLOADS))
-    return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
+    return _own([c for c in norm_entries(info.get("entries")) if c["type"] == "video"], info.get("channel") or info.get("uploader"), real)
 
 
 def playlist(pid, cookiefile=None):

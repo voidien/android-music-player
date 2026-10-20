@@ -169,6 +169,28 @@ def test_related_uses_ytdlp_readers():
     assert psy["duration"] == 253 and psy["channel"]["id"] == "UCrDkAvwZum-UTjHmzDI2iIw"
 
 
+def test_related_channel_name_as_plain_text():
+    # on the watch page the channel's name on Up next items isn't a link: yt-dlp leaves it empty
+    import copy
+    import yt_dlp
+    ie = yt_dlp.YoutubeDL({"quiet": True}).get_info_extractor("YoutubeTab")
+    resp = copy.deepcopy(fixture("next_response"))
+
+    def strip(o):
+        if isinstance(o, dict):
+            o.pop("commandRuns", None)
+            for v in o.values():
+                strip(v)
+        elif isinstance(o, list):
+            for v in o:
+                strip(v)
+    strip(resp)
+    out = ytv.parse_related(ie, resp)
+    assert out[0]["channel"]["name"] == "Rick Astley" and out[-1]["channel"]["name"]
+    assert ytv._lockup_channel({"metadata": {"lockupMetadataViewModel": {"metadata": {"contentMetadataViewModel": {
+        "metadataRows": [{"metadataParts": [{"text": {"content": "182M views"}}]}, {"metadataParts": []}]}}}}}) == ""
+
+
 def test_suggestions():
     assert ytv.parse_suggestions('["rick", ["rick astley", "rick roll", 5]]') == ["rick astley", "rick roll"]
     assert ytv.parse_suggestions("window.google.ac.h(") == [] and ytv.parse_suggestions("{}") == []

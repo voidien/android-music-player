@@ -96,7 +96,9 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   a ping every 20 s): TV boxes by default, other devices if switched on (Account → Play from your phone). Only the
   same profile's devices see and drive it (the user's choice; no codes). The phone sends "play this video, from here,
   with this queue", stops its own player, and opens a remote (`#/remote/<screen>`: play/pause, ±10 s, seek, next,
-  the TV box's media volume, Stop casting, Continue here) that listens to the screen's state only while open; the
+  the TV box's media volume, Stop casting, Continue here). While casting, a bar on every page (`#castbar`, the `Cast`
+  module: title, play/pause, stop) leads back to the remote, and is remembered on the phone (`tv.cast`) so it returns
+  after a reload or the app reopening (if the screen still plays something). It listens to the screen's state while casting; the
   screen reports its state only while it's being driven (every 5 s, for 10 minutes after the last command). The app
   has to be open on the TV (the user's choice: no background connection). A screen that vanished stays listed until
   the server's next ping notices (≤ 20 s).

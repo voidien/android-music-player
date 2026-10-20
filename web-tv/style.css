@@ -243,6 +243,10 @@ body.native .dock .stage { display: none; }
 .dock-title { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dock-sub { color: var(--muted); font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.has-dock main { padding-bottom: 260px; }
+.castbar { right: auto; left: 16px; width: 320px; }   /* the corner player keeps the right */
+body.has-dock .castbar { bottom: calc(16px + var(--nav-h) + env(safe-area-inset-bottom) + 84px); }
+.castbar .dock-sub::before { content: "● "; color: var(--accent); }
+body.has-cast main { padding-bottom: 90px; }
 body.native.has-dock main { padding-bottom: 80px; }
 
 /* channel / playlist headers */
@@ -274,6 +278,7 @@ body[data-layout="app"] .watch, body[data-layout="tv"] .watch { grid-template-co
   body:not([data-layout="desktop"]):not([data-layout="tv"]).watching .stage-slot { margin: 0 -14px; border-radius: 0; position: sticky; top: 0; z-index: 15; }
   body:not([data-layout="desktop"]):not([data-layout="tv"]).watching .topbar { display: none; }
   body:not([data-layout="desktop"]):not([data-layout="tv"]) .dock { left: 8px; right: 8px; width: auto; display: grid; grid-template-columns: 128px 1fr; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .castbar { grid-template-columns: 1fr; left: 8px; }
   body:not([data-layout="desktop"]):not([data-layout="tv"]) .dock .stage { height: 72px; aspect-ratio: auto; }
   body:not([data-layout="desktop"]):not([data-layout="tv"]).native .dock { grid-template-columns: 1fr; }
   body:not([data-layout="desktop"]):not([data-layout="tv"]) .pl-head { flex-direction: column; }
@@ -292,6 +297,7 @@ body[data-layout="app"].watching main { padding-top: 0; }
 body[data-layout="app"].watching .stage-slot { margin: 0 -14px; border-radius: 0; position: sticky; top: 0; z-index: 15; }
 body[data-layout="app"].watching .topbar { display: none; }
 body[data-layout="app"] .dock { left: 8px; right: 8px; width: auto; display: grid; grid-template-columns: 128px 1fr; }
+body[data-layout="app"] .castbar { grid-template-columns: 1fr; left: 8px; }
 body[data-layout="app"] .dock .stage { height: 72px; aspect-ratio: auto; }
 body[data-layout="app"].native .dock { grid-template-columns: 1fr; }
 body[data-layout="app"] .pl-head { flex-direction: column; }

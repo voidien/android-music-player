@@ -482,6 +482,23 @@ def add_history(uid, track, app=""):
                      (SELECT id FROM {_t('history', app)} WHERE user_id=? ORDER BY played DESC LIMIT ?)""", (uid, uid, HISTORY_KEEP))
 
 
+TV_SAVED = ("tv_likes", "tv_playlist_items", "tv_history", "tv_positions", "tv_queue", "tv_later", "tv_downloads")
+
+
+def fill_channel(video_id, channel):
+    """Saved copies of a video that were kept without its channel's name (lists that don't name
+    it, like a channel's own page) get it once the video's own page is known."""
+    if not (isinstance(channel, dict) and channel.get("name")):
+        return
+    ch = json.dumps({"name": str(channel["name"])[:200], "id": channel.get("id") if isinstance(channel.get("id"), str) else None})
+    c = conn()
+    with c:
+        for t in TV_SAVED:
+            c.execute(f"""UPDATE {t} SET track=json_set(track, '$.channel', json(?))
+                         WHERE video_id=? AND json_valid(track) AND coalesce(json_extract(track, '$.channel.name'), '')=''""",
+                      (ch, video_id))
+
+
 def history(uid, limit=200, app=""):
     return [{**json.loads(r["track"]), "played": r["played"]} for r in conn().execute(
         f"SELECT track, played FROM {_t('history', app)} WHERE user_id=? ORDER BY played DESC LIMIT ?", (uid, limit))]
