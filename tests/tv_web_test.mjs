@@ -160,6 +160,17 @@ try {
   ok(await page.isHidden("#ctl-menu"), "picking one closes the menu");
   await page.waitForFunction(() => document.querySelector("#video").videoHeight === 360, null, { timeout: 15000 });
   ok(true, "picking 360p switches the stream");
+  // browsing with the corner player, then back: the quality stays and nothing buffered is thrown away
+  await page.evaluate(() => { document.querySelector("#video").pause(); const P = shaka.Player.prototype, orig = P.selectVariantTrack;
+    window.__clears = 0; P.selectVariantTrack = function (t, clear) { if (clear) window.__clears++; return orig.apply(this, arguments); }; });
+  await page.evaluate(() => { location.hash = "#/library"; });
+  await page.waitForSelector("#dock:not([hidden])");
+  await page.click("#dock-open");
+  await page.waitForSelector("#stage-slot #stage video");
+  await page.waitForTimeout(600);
+  ok(await page.evaluate(() => window.__clears === 0 && document.querySelector("#video").videoHeight === 360),
+    "back from the corner player: the picked quality kept, the buffer kept (no freeze and reload)");
+  await page.evaluate(() => document.querySelector("#video").play());
   await page.waitForSelector("#w-related .vcard");
   await shot(page, "watch");
   ok(await page.$$eval("#w-related .vcard", (a) => a.length) >= 2, "up next list");

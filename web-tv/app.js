@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.23";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.24";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -634,11 +634,15 @@ const WebEngine = (() => {
     fps: (h) => (plan?.qualities || []).filter((q) => q.height === h).reduce((m, q) => Math.max(m, q.fps), 30),
     get codec() { return plan?.codec || ""; },
     playingHeight: () => { try { return sp?.getVariantTracks().find((t) => t.active)?.height || 0; } catch { return 0; } },
-    setQuality(h) {
+    // fresh: the person just picked it (show it now, dropping what's buffered); otherwise (a page
+    // drawn again, the video back from the corner) only if it isn't what's playing already
+    setQuality(h, fresh = false) {
       if (!sp) return;
-      if (!h) { sp.configure({ abr: { enabled: true } }); return; }
-      const t = sp.getVariantTracks().filter((x) => x.height === h).sort((a, b) => b.bandwidth - a.bandwidth)[0];
-      if (t) { sp.configure({ abr: { enabled: false } }); sp.selectVariantTrack(t, true); }
+      if (!h) { if (!sp.getConfiguration().abr.enabled) sp.configure({ abr: { enabled: true } }); return; }
+      const tracks = sp.getVariantTracks(), active = tracks.find((x) => x.active);
+      if (!fresh && active?.height === h && !sp.getConfiguration().abr.enabled) return;
+      const t = tracks.filter((x) => x.height === h).sort((a, b) => b.bandwidth - a.bandwidth)[0];
+      if (t) { sp.configure({ abr: { enabled: false } }); sp.selectVariantTrack(t, fresh); }
     },
     // phone screen off / app in the background: carry on with just the sound
     setAudioOnly(on) {
@@ -872,7 +876,7 @@ const Player = (() => {
 const Quality = (() => {
   const label = (h) => { const E = Player.engine; return `${h >= 2160 ? "4K" : h >= 1440 ? "1440p" : `${h}p`}${E.fps?.(h) > 30 ? E.fps(h) : ""}${h >= 1440 && h < 2160 ? " (2K)" : ""}`; };
   const want = () => store.get(ukey("quality"), 0);
-  function set(h) { store.set(ukey("quality"), h); Player.engine.setQuality(h); draw(); }
+  function set(h) { store.set(ukey("quality"), h); Player.engine.setQuality(h, true); draw(); }
   function draw() {
     const E = Player.engine, qs = E.qualities(), w = want();
     if (w && qs.includes(w)) E.setQuality(w);
