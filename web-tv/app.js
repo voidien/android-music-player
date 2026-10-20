@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.22";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.23";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -1710,7 +1710,9 @@ const Updates = (() => {
   const APP = "tv", B = () => window.EncoreTVAndroid;
   let info = null, at = 0, watching = null;
   const appCode = () => { try { const m = String(B()?.appVersion?.() || "").match(/(\d+)\s*$/); return m ? +m[1] : 0; } catch { return 0; } };
-  const appReady = () => !!B() && appCode() > 0 && (info?.app?.versionCode || 0) > appCode();
+  // a newer build, with something of this app's own in it (builds that only rebuilt the same app aren't offered)
+  const appReady = () => !!B() && appCode() > 0 && (info?.app?.versionCode || 0) > appCode() &&
+    (!Array.isArray(info.app.changes) || info.app.changes.some((b) => b.code > appCode() && b.changes?.length));
   const serverReady = () => info?.server?.status?.state === "waiting";
   const pageReady = () => !!info?.version && info.version !== APP_VERSION;
   const any = () => appReady() || serverReady() || pageReady();

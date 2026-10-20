@@ -60,6 +60,8 @@ object Updater {
                     return@runOnUiThread
                 }
                 if (direct) return@runOnUiThread download(activity, code, info.optLong("size"))
+                // newer builds with nothing of this app's own (it was only rebuilt): not worth asking about
+                if (!manual && info.has("changes") && whatsNew(info).isEmpty()) return@runOnUiThread
                 val skipped = sp(activity).getInt("updateSkipped", 0)
                 val skippedAt = sp(activity).getLong("updateSkippedAt", 0)
                 if (!manual && skipped == code && System.currentTimeMillis() - skippedAt < 24 * 60 * 60 * 1000L) return@runOnUiThread

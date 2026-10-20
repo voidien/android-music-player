@@ -1,6 +1,6 @@
 # Encore: toolchain and working notes for AI agents
 
-Read this before changing anything. Facts below were checked on 2026-10-20 (Encore 0.2.22).
+Read this before changing anything. Facts below were checked on 2026-10-20 (Encore 0.2.23).
 
 ## Working with the owner
 
@@ -68,7 +68,7 @@ The Android app is a shell: the screens are the server's web page, loaded from t
 serve the old pages until the version changes), then regenerate the installer:
 
 ```sh
-sed -i 's/"0\.2\.22"/"0.2.23"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
+sed -i 's/"0\.2\.23"/"0.2.24"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
 python3 tools/build_installer.py        # rewrites dist/install_encore.py; commit it too
 ```
 
@@ -111,12 +111,13 @@ node tests/tv_web_test.mjs                         # Encore TV page in Chromium 
 | Workflow | Runs on | Does |
 |---|---|---|
 | `.github/workflows/checks.yml` | every push | pyflakes + all tests above; on non-publishing branches also `assembleRelease` + `lintRelease` (lint report uploaded as an artifact, **not** published) |
-| `.github/workflows/android.yml` | push to `ccr-24ed2358-dv4y3a` (default/main) or `android-app`, when `android/**`, `web/**` or the workflow change | builds the release APK and **publishes it to phones**: force-pushes it to the `android-apk` branch and the `android-latest` release |
-| `.github/workflows/android-tv.yml` | same branches, when `android-tv/**`, `web-tv/**` or the workflow change | the Encore TV APK, signed with the `ENCORE_TV_KEYSTORE_B64` / `ENCORE_TV_KEYSTORE_PASSWORD` secrets (`tools/make_tv_key.sh`); publishes to `android-tv-apk` and `android-tv-latest`. Fails without the secrets |
+| `.github/workflows/android.yml` | push to `ccr-24ed2358-dv4y3a` (default/main) or `android-app`, when `android/**` or the workflow change (not `web/**`: the app loads its pages from the server) | builds the release APK and **publishes it to phones**: force-pushes it to the `android-apk` branch and the `android-latest` release |
+| `.github/workflows/android-tv.yml` | same branches, when `android-tv/**` or the workflow change | the Encore TV APK, signed with the `ENCORE_TV_KEYSTORE_B64` / `ENCORE_TV_KEYSTORE_PASSWORD` secrets (`tools/make_tv_key.sh`); publishes to `android-tv-apk` and `android-tv-latest`. Fails without the secrets |
 
-Both app workflows write `version.json` with `tools/apk_changes.py`: the first lines of the commits since the
-last published build that touch the app's paths (`android/` + `web/`, or `android-tv/` + `web-tv/`), kept for
-30 builds. The app shows them under "What's new" before updating, and so does Account → "App & updates" in both web
+Both app workflows write `version.json` with `tools/apk_changes.py`: the first lines of the commits between
+published builds that touch the app's own code (`android/`, or `android-tv/`; page changes reach the apps
+from the server, no app update needed), kept for 30 builds. A build with nothing of the app's own isn't
+published (exit 3), and the pages and apps don't offer newer builds that list nothing new. The app shows them under "What's new" before updating, and so does Account → "App & updates" in both web
 pages (`Updates` in web/app.js and web-tv/app.js, fed by `GET /api/updates?app=music|tv`, which adds the
 server's update service for admins; a dot on the avatar when something is ready). **So write those commit subjects for the
 person installing the update** (what changed for them, not how), and keep test-only or internal changes in

@@ -203,6 +203,16 @@ async function main() {
   await page.waitForFunction(() => /Update requested/.test(document.querySelector("#upd-srv-text")?.textContent || ""), null, { timeout: 8000 });
   ok(true, "and says so");
 
+  // newer builds that only rebuilt the same app (nothing of its own listed): not offered
+  writeFileSync(path.join(data, "android", "version.json"), JSON.stringify({ versionCode: 9, versionName: "1.0.9", changes: [
+    { code: 5, name: "1.0.5", changes: ["Already installed"] }] }));
+  writeFileSync(path.join(data, "update-status.json"), JSON.stringify({ at: Date.now() / 1000, state: "ok", message: "Up to date (Encore x)." }));
+  await page.reload();
+  await page.evaluate(() => { location.hash = "#/"; location.hash = "#/account"; });
+  await page.waitForSelector("#upd-check");
+  ok(!(await page.evaluate(() => document.querySelector("#avatar").classList.contains("has-update"))) && /Up to date/.test(await page.textContent(".upd-panel")),
+    "a newer build with nothing of this app's own: up to date, no dot");
+
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");
 }

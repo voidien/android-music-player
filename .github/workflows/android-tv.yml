@@ -9,7 +9,7 @@ name: Encore TV Android app
 on:
   push:
     branches: [ccr-24ed2358-dv4y3a, android-app]
-    paths: ["android-tv/**", "web-tv/**", ".github/workflows/android-tv.yml"]
+    paths: ["android-tv/**", ".github/workflows/android-tv.yml"]   # the app loads its pages from the server: page changes need no app update
   workflow_dispatch:
 
 permissions:
@@ -92,8 +92,15 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/apk" && cp EncoreTV.apk "$RUNNER_TEMP/apk/"
           # with what changed since the last published build (the app shows it before updating)
-          python3 tools/apk_changes.py --branch android-tv-apk --paths android-tv web-tv --code "$GITHUB_RUN_NUMBER" --commit "${GITHUB_SHA::7}" > "$RUNNER_TEMP/apk/version.json"
+          # earlier builds' commits (lists from before builds kept them get corrected)
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-tv.yml/runs?per_page=100&status=success" \
+            --jq '[.workflow_runs[] | {code: .run_number, sha: .head_sha}]' > "$RUNNER_TEMP/runs.json" || echo "[]" > "$RUNNER_TEMP/runs.json"
+          rc=0
+          python3 tools/apk_changes.py --branch android-tv-apk --paths android-tv --code "$GITHUB_RUN_NUMBER" --commit "${GITHUB_SHA::7}" \
+            --runs "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/apk/version.json" || rc=$?
           cat "$RUNNER_TEMP/apk/version.json"
+          if [ "$rc" = 3 ]; then echo "Nothing of the app's own changed: not published."; echo "SKIP_PUBLISH=true" >> "$GITHUB_ENV"; exit 0; fi
+          [ "$rc" = 0 ] || exit "$rc"
           cd "$RUNNER_TEMP/apk"
           git init -q -b android-tv-apk
           git add EncoreTV.apk version.json
@@ -102,6 +109,7 @@ jobs:
           git push -fq "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" android-tv-apk
 
       - name: Publish the release
+        if: env.SKIP_PUBLISH != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

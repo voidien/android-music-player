@@ -4,7 +4,7 @@ name: Android app
 on:
   push:
     branches: [ccr-24ed2358-dv4y3a, android-app]
-    paths: ["android/**", "web/**", ".github/workflows/android.yml"]
+    paths: ["android/**", ".github/workflows/android.yml"]   # the app loads its pages from the server: page changes need no app update
   workflow_dispatch:
 
 permissions:
@@ -50,8 +50,15 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/apk" && cp Encore.apk "$RUNNER_TEMP/apk/"
           # with what changed since the last published build (the app shows it before updating)
-          python3 tools/apk_changes.py --branch android-apk --paths android web --code "$GITHUB_RUN_NUMBER" --commit "${GITHUB_SHA::7}" > "$RUNNER_TEMP/apk/version.json"
+          # earlier builds' commits (lists from before builds kept them get corrected)
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?per_page=100&status=success" \
+            --jq '[.workflow_runs[] | {code: .run_number, sha: .head_sha}]' > "$RUNNER_TEMP/runs.json" || echo "[]" > "$RUNNER_TEMP/runs.json"
+          rc=0
+          python3 tools/apk_changes.py --branch android-apk --paths android --code "$GITHUB_RUN_NUMBER" --commit "${GITHUB_SHA::7}" \
+            --runs "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/apk/version.json" || rc=$?
           cat "$RUNNER_TEMP/apk/version.json"
+          if [ "$rc" = 3 ]; then echo "Nothing of the app's own changed: not published."; echo "SKIP_PUBLISH=true" >> "$GITHUB_ENV"; exit 0; fi
+          [ "$rc" = 0 ] || exit "$rc"
           cd "$RUNNER_TEMP/apk"
           git init -q -b android-apk
           git add Encore.apk version.json
@@ -60,6 +67,7 @@ jobs:
           git push -fq "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" android-apk
 
       - name: Publish the release
+        if: env.SKIP_PUBLISH != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

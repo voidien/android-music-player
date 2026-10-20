@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.22";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.23";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -1147,7 +1147,9 @@ const Updates = (() => {
   const APP = "music", B = () => window.EncoreAndroid;
   let info = null, at = 0, watching = null;
   const appCode = () => { try { const m = String(B()?.appVersion?.() || "").match(/(\d+)\s*$/); return m ? +m[1] : 0; } catch { return 0; } };
-  const appReady = () => !!B() && appCode() > 0 && (info?.app?.versionCode || 0) > appCode();
+  // a newer build, with something of this app's own in it (builds that only rebuilt the same app aren't offered)
+  const appReady = () => !!B() && appCode() > 0 && (info?.app?.versionCode || 0) > appCode() &&
+    (!Array.isArray(info.app.changes) || info.app.changes.some((b) => b.code > appCode() && b.changes?.length));
   const serverReady = () => info?.server?.status?.state === "waiting";
   const pageReady = () => !!info?.version && info.version !== APP_VERSION;
   const any = () => appReady() || serverReady() || pageReady();
