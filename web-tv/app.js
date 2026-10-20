@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.20";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.21";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -526,7 +526,9 @@ const Caps = (() => {
   function screenCap() {
     const w = Math.max(screen.width, screen.height) * (devicePixelRatio || 1), h = Math.min(screen.width, screen.height) * (devicePixelRatio || 1);
     const need = Math.min(h, (w * 9) / 16);
-    return TIERS.find((t) => t >= need - 8) || 2160;
+    const t = TIERS.find((x) => x >= need - 8) || 2160;
+    // phones: 1440p too, to pick in Quality (Auto still plays the player's size)
+    return matchMedia("(pointer: coarse)").matches && !tvMode ? Math.max(t, 1440) : t;
   }
   async function info(type, codecs, h, fps) {
     try {
@@ -556,18 +558,23 @@ const Caps = (() => {
     return { caps: list.concat(opus && list.length ? ["opus"] : []).join(","), hardware: hw.length > 0, screen: cap };
   }
   let ready = null;
+  // HDR (the app says when the screen and decoder take HDR10): on unless turned off on this device
+  const HDR_KEY = "tv.hdr";
+  const native = () => { try { return typeof window.EncoreTVAndroid?.decoders === "function" ? window.EncoreTVAndroid.decoders() || "" : ""; } catch { return ""; } };
+  const hdrCapable = () => /hdr:/.test(native());
+  const hdrOn = () => store.get(HDR_KEY, true) !== false;
   function get() {
     const B = window.EncoreTVAndroid;
     if (B) {   // the app knows its decoders; older apps don't say (H.264, as before)
-      try { return Promise.resolve({ caps: typeof B.decoders === "function" ? B.decoders() || "" : "", hardware: true }); }
-      catch { return Promise.resolve({ caps: "" }); }
+      const caps = native().split(",").filter((c) => c && (hdrOn() || !/hdr:/.test(c))).join(",");
+      return Promise.resolve({ caps, hardware: true });
     }
     if (!navigator.mediaCapabilities) return Promise.resolve({ caps: "" });
     const saved = store.get(KEY, null);
     if (saved && saved.ua === navigator.userAgent && saved.screen === screenCap()) return Promise.resolve(saved);
     return (ready ||= probe().then((r) => { store.set(KEY, { ...r, ua: navigator.userAgent }); return r; }).catch(() => ({ caps: "" })));
   }
-  return { get, forget: () => { store.del(KEY); ready = null; } };
+  return { get, forget: () => { store.del(KEY); ready = null; }, hdrCapable, hdrOn, setHdr: (on) => store.set(HDR_KEY, !!on) };
 })();
 
 // ---------------------------------------------------------------- playback
@@ -856,7 +863,7 @@ const Player = (() => {
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
 // still get the drop-down on the watch page.
 const Quality = (() => {
-  const label = (h) => { const E = Player.engine; return `${h >= 2160 ? "4K" : h >= 1440 ? "1440p" : `${h}p`}${E.fps?.(h) > 30 ? E.fps(h) : ""}`; };
+  const label = (h) => { const E = Player.engine; return `${h >= 2160 ? "4K" : h >= 1440 ? "1440p" : `${h}p`}${E.fps?.(h) > 30 ? E.fps(h) : ""}${h >= 1440 && h < 2160 ? " (2K)" : ""}`; };
   const want = () => store.get(ukey("quality"), 0);
   function set(h) { store.set(ukey("quality"), h); Player.engine.setQuality(h); draw(); }
   function draw() {
@@ -1777,6 +1784,9 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
+    ${Caps.hdrCapable() ? `<div class="panel"><h2 class="panel-h">Picture</h2>
+      <label class="sb-row"><span>HDR<br><span class="muted small">HDR10 versions of videos that have one: this screen and the app's decoder take them. Turn off if HDR looks dim or washed out. From the next video.</span></span>
+      <input type="checkbox" id="acc-hdr" ${Caps.hdrOn() ? "checked" : ""}></label></div>` : ""}
     ${window.EncoreTVAndroid?.pauseWhenTvOff && tvMode ? `<div class="panel"><label class="sb-row"><span>Pause when the TV is switched off</span>
       <input type="checkbox" id="acc-tvoff" ${window.EncoreTVAndroid.pauseWhenTvOff() ? "checked" : ""}></label></div>` : ""}
     <div class="panel"><h2 class="panel-h">Play from your phone</h2>
@@ -1791,6 +1801,7 @@ async function renderAccount(tok) {
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
   $("#acc-tvoff")?.addEventListener("change", (e) => window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked));
+  $("#acc-hdr")?.addEventListener("change", (e) => { Caps.setHdr(e.target.checked); toast(e.target.checked ? "HDR on (from the next video)" : "HDR off (from the next video)"); });
   view.querySelectorAll("[data-sb]").forEach((el) => el.addEventListener("change", async () => {
     const sb = { ...SB_DEFAULTS, ...(state.me.settings?.sponsorblock || {}) };
     sb[el.dataset.sb] = el.type === "checkbox" ? el.checked : el.value;

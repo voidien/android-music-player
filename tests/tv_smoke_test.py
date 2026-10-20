@@ -149,6 +149,13 @@ def main():
         check("no such sheet", me.req("/api/tv/storyboard/vvvvvvvvvv1/sb1/9")[0] == 404 and me.req("/api/tv/storyboard/vvvvvvvvvv1/sb7/0")[0] == 404)
 
         # --- higher quality: the device says what its hardware decodes (capped at its screen)
+        p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("av1hdr:2160p60,av1:720p30,h264:1080p60,opus"))
+        check("HDR10 screen and decoder: the HDR copy (AV1, 4K60)", p["hdr"] is True and p["codec"] == "av1" and p["heights"] == [2160])
+        mpd = me.req(p["url"])[2].decode()
+        check("HDR manifest: full codecs string and the colour signalling", 'codecs="av01.0.13M.10.0.110.09.16.09.0"' in mpd
+              and 'cicp:TransferCharacteristics" value="16"' in mpd)
+        check("and its bytes come through the relay", me.req("/api/tv/media/vvvvvvvvvv1/701", headers={"Range": "bytes=0-99"})[0] == 206)
+        check("without HDR in the device's list: never HDR", me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("av1:720p30,h264:1080p60"))["hdr"] is False)
         p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("vp9:2160p60,h264:1080p60,opus"))
         check("VP9 box: VP9 up to 1080p60, Opus", p["codec"] == "vp9" and p["qualities"] == [
             {"height": 360, "fps": 30}, {"height": 720, "fps": 30}, {"height": 1080, "fps": 60}])

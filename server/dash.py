@@ -122,6 +122,9 @@ def build_mpd(duration, video, audio, url):
     if video:
         mime = video[0].get("mime") or "video/mp4"
         out.append(f'    <AdaptationSet contentType="video" mimeType={quoteattr(mime)} subsegmentAlignment="true" startWithSAP="1">\n')
+        if video[0].get("hdr"):   # HDR10: BT.2020 colours, PQ (players that know these set up HDR before the first frame)
+            out += [f'      <SupplementalProperty schemeIdUri="urn:mpeg:mpegB:cicp:{k}" value="{v}"/>\n'
+                    for k, v in (("ColourPrimaries", 9), ("TransferCharacteristics", 16), ("MatrixCoefficients", 9))]
         out += [_rep(r, url) for r in video]
         out.append('    </AdaptationSet>\n')
     if audio:

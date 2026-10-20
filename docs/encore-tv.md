@@ -68,6 +68,13 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   the TV is switched off (screen off / HDMI audio gone / display off broadcasts, TV boxes only, Account toggle);
   boxes that don't notice the TV's power can't know. Voice search: the remote's search key or the mic button →
   Android's speech prompt (no microphone permission) → the search page.
+- **HDR10 and phone sizes:** YouTube's HDR10 copies (VP9 profile 2, AV1 10-bit) are families of their own
+  (`vp9hdr`, `av1hdr`, with full codecs strings: yt-dlp's aren't usable, and CICP colour properties in the MPD),
+  offered only when the app says so: `Decoders.kt` lists them when the screen takes HDR10 (`Display` HDR types; on a
+  box, the TV over HDMI) and a hardware decoder has the HDR10 profile. Same picture: HDR wins. Account → Picture → HDR
+  turns it off per device (the page leaves those caps out). HLG and Dolby Vision copies are still left out. Phones
+  (app and browsers) list up to 1440p even on a 1080p screen: Auto keeps to the screen (ExoPlayer's viewport,
+  shaka's restrictToElementSize), 1440p ("2K") is there to pick in Quality.
 - **While watching on a TV (YouTube / SmartTube style):** the app lays the page over the video on TV boxes. ↓ while
   watching (controls hidden, or from their bottom row) makes the page see-through and the page's `Overlay` shows a
   panel: title, channel, Like / Subscribe / Watch later / Channel / More, and Up next (queue first, then related).

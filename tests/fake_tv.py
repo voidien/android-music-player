@@ -121,6 +121,9 @@ def watch(vid, cookiefile=None):
                "vp9": [_f(vid, "243", "video", "vp9", 360, 200_000, "webm"), _f(vid, "247", "video", "vp9", 720, 900_000, "webm"),
                        _f(vid, "303", "video", "vp9", 1080, 2_500_000, "webm", 60)],
                "av1": [_f(vid, "394", "video", "av01.0.05M.08", 360, 150_000), _f(vid, "398", "video", "av01.0.05M.08", 720, 700_000)],
+               # HDR10 copies (only for devices that say their screen and decoder handle HDR10)
+               "vp9hdr": [{**_f(vid, "337", "video", "vp09.02.51.10.01.09.16.09.00", 2160, 20_000_000, "webm", 60), "hdr": True}],
+               "av1hdr": [{**_f(vid, "701", "video", "av01.0.13M.10.0.110.09.16.09.0", 2160, 16_000_000, "mp4", 60), "hdr": True}],
                "audio": [_f(vid, "140", "audio", ACODEC)], "opus": [_f(vid, "251", "audio", "opus", ext="webm")],
                "muxed": [_f(vid, "18", "video", "avc1.42001E, mp4a.40.2", 360)],
                "hls": f"{MEDIA}/hls/{vid}/master.m3u8" if v.get("live") else None,
@@ -129,7 +132,7 @@ def watch(vid, cookiefile=None):
                "expire": int(time.time()) + 6 * 3600, "duration": v["duration"]}
     if vid == "ffffffffff1" and FLAKY["empty"] > 0:
         FLAKY["empty"] -= 1
-        streams = {**{k: [] for k in ("video", "vp9", "av1", "audio", "opus", "muxed")}, "hls": None, "storyboards": {}, "duration": v["duration"]}
+        streams = {**{k: [] for k in ("video", "vp9", "av1", "vp9hdr", "av1hdr", "audio", "opus", "muxed")}, "hls": None, "storyboards": {}, "duration": v["duration"]}
     return details, streams
 
 

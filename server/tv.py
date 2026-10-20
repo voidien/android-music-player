@@ -343,10 +343,12 @@ def add_ranges(f):
 
 # What a device can play, sent as ?caps=av1:2160p60,vp9:2160p60,h264:1080p60,opus (its hardware
 # decoders, already capped at its screen). No caps (older apps): H.264 at any size, as before.
-CAPS_RE = re.compile(r"^(h264|vp9|av1):(\d{3,4})p(30|60)$")
-PREFER = ("av1", "vp9", "h264")   # same picture: the more efficient codec (less data)
-LADDER = {"h264": "video", "vp9": "vp9", "av1": "av1"}
-STREAM_KINDS = ("video", "vp9", "av1", "audio", "opus", "muxed")   # what a provider's watch() may return
+# vp9hdr / av1hdr: the device's screen and decoder handle HDR10 (the app checks both); then the
+# HDR10 copy wins over the same picture in SDR.
+CAPS_RE = re.compile(r"^(h264|vp9|av1|vp9hdr|av1hdr):(\d{3,4})p(30|60)$")
+PREFER = ("av1hdr", "vp9hdr", "av1", "vp9", "h264")   # same picture: HDR first, then the more efficient codec (less data)
+LADDER = {"h264": "video", "vp9": "vp9", "av1": "av1", "vp9hdr": "vp9hdr", "av1hdr": "av1hdr"}
+STREAM_KINDS = ("video", "vp9", "av1", "vp9hdr", "av1hdr", "audio", "opus", "muxed")   # what a provider's watch() may return
 
 
 def parse_caps(text):
@@ -409,11 +411,14 @@ def play_plan(s, vid, caps=None, opus=False):
         audio = [f for f in audio if f.get("index")]
         if video and not audio and use_opus:   # the Opus copy wouldn't open: AAC then
             return play_plan(s, vid, caps, False)
+        if not video and fam.endswith("hdr"):   # the HDR copy wouldn't open: the same video in SDR
+            return play_plan(s, vid, {k: v for k, v in caps.items() if not k.endswith("hdr")}, opus)
         if not video and fam != "h264" and "h264" in (caps or {"h264": 1}):
             return play_plan(s, vid, {"h264": caps.get("h264", (4320, 60))} if caps else {}, opus)
         if video and audio:
             s.setdefault("mpds", {})[key] = dash.build_mpd(s["duration"], video, audio, lambda itag: f"/api/tv/media/{vid}/{itag}")
-            plan = {"type": "dash", "url": f"/api/tv/manifest/{vid}.mpd?k={urllib.parse.quote(key)}", "codec": fam,
+            plan = {"type": "dash", "url": f"/api/tv/manifest/{vid}.mpd?k={urllib.parse.quote(key)}",
+                    "codec": fam.removesuffix("hdr"), "hdr": fam.endswith("hdr"),
                     "audio": f"/api/tv/media/{vid}/{s['audio'][0]['itag']}" if s["audio"] else None,
                     "heights": sorted({f["height"] for f in video}),
                     "qualities": [{"height": f["height"], "fps": f.get("fps") or 30} for f in video]}

@@ -347,6 +347,19 @@ def test_pick_formats_4k_ladders():
     assert all("vp9.2" not in (f["codecs"] or "") for f in s["vp9"]), "no HDR"
 
 
+def test_pick_formats_hdr10_ladders():
+    # the HDR10 copies are families of their own, with full codecs strings (yt-dlp's aren't usable)
+    s = ytv.pick_formats(fixture("watch_4k")["formats"])
+    rungs = lambda k: [(f["itag"], f["height"], f["fps"]) for f in s[k]]  # noqa: E731
+    assert rungs("vp9hdr")[-2:] == [("336", 1440, 60), ("337", 2160, 60)] and s["vp9hdr"][-1]["mime"] == "video/webm"
+    assert rungs("av1hdr")[-2:] == [("700", 1440, 60), ("701", 2160, 60)] and s["av1hdr"][-1]["mime"] == "video/mp4"
+    assert s["vp9hdr"][-1]["codecs"] == "vp09.02.51.10.01.09.16.09.00" and s["vp9hdr"][-1]["hdr"] is True
+    assert s["av1hdr"][-1]["codecs"] == "av01.0.13M.10.0.110.09.16.09.0"
+    assert all(f["itag"] not in ("336", "337") for f in s["vp9"]), "and not in the SDR ladders"
+    mpd = dash.build_mpd(60, [{**s["av1hdr"][-1], "init": (0, 9), "index": (10, 99)}], [{**s["audio"][0], "init": (0, 9), "index": (10, 99)}], lambda i: i)
+    assert 'urn:mpeg:mpegB:cicp:TransferCharacteristics" value="16"' in mpd and 'codecs="av01.0.13M.10.0.110.09.16.09.0"' in mpd
+
+
 def test_caps_and_codec_choice():
     assert tv.parse_caps("av1:2160p60,vp9:1440p30,h264:1080p60,opus,junk,x264:9p1") == (
         {"av1": (2160, 60), "vp9": (1440, 30), "h264": (1080, 60)}, True)
@@ -360,6 +373,14 @@ def test_caps_and_codec_choice():
     fam, _, rungs, audio, _ = tv.choose(s, {}, True)
     assert fam == "h264" and rungs[-1]["height"] == 1080 and audio[0]["itag"] == "140", "no caps: H.264 as before"
     assert tv.choose(s, *tv.parse_caps("av1:2160p60")) is None, "nothing it can play"
+    # an HDR10 screen and decoder: the HDR copy, AV1 first; without saying so: SDR as before
+    assert tv.parse_caps("av1hdr:2160p60,vp9hdr:2160p60,vp9:2160p60")[0] == {"av1hdr": (2160, 60), "vp9hdr": (2160, 60), "vp9": (2160, 60)}
+    fam, _, rungs, _, _ = tv.choose(s, *tv.parse_caps("av1hdr:2160p60,vp9hdr:2160p60,vp9:2160p60,opus"))
+    assert fam == "av1hdr" and rungs[-1]["itag"] == "701"
+    fam, _, rungs, _, _ = tv.choose(s, *tv.parse_caps("vp9hdr:2160p60,vp9:2160p60"))
+    assert fam == "vp9hdr" and rungs[-1]["itag"] == "337", "same picture: HDR wins"
+    fam, _, rungs, _, _ = tv.choose(s, *tv.parse_caps("vp9hdr:1080p60,vp9:2160p60"))
+    assert fam == "vp9" and rungs[-1]["itag"] == "315", "HDR only to 1080p but SDR to 4K here: the bigger picture"
 
 
 def test_storyboards_from_real_formats():

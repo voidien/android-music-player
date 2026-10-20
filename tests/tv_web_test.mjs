@@ -618,6 +618,32 @@ try {
   ok(true, "voice search: the mic button, then the words are searched");
   await tctx.close();
 
+  // --- HDR: an app whose screen and decoder take HDR10 asks for it; Account can turn it off
+  const hctx2 = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+  await hctx2.addInitScript(FAKE);
+  await hctx2.addInitScript(() => { const b = window.EncoreTVAndroid; b.isTV = () => true; b.decoders = () => "vp9hdr:2160p60,vp9:2160p60,h264:1080p60,opus"; });
+  const hd = await hctx2.newPage();
+  await hd.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
+  ok(await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].url.includes("k=vp9hdr%3A2160p60")), "HDR: an HDR10 screen and decoder get the HDR copy (VP9 profile 2, 4K60)");
+  await hd.goto(BASE + "/#/account");
+  await hd.waitForSelector("#acc-hdr");
+  ok(await hd.isChecked("#acc-hdr"), "HDR: on by default, with a switch in Account (only where HDR works)");
+  await hd.focus("#acc-hdr"); await hd.keyboard.press("Enter");
+  ok(!(await hd.isChecked("#acc-hdr")), "HDR: switched off with the remote");
+  await hd.evaluate(() => { window.__fake.log.length = 0; });
+  await hd.goto(BASE + "/#/watch/mmmmmmmmmm1");
+  await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
+  const sdr = await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].url);
+  ok(sdr.includes("k=vp9%3A2160p60"), "HDR off: the next video in SDR (" + sdr.split("?")[1] + ")");
+  await hctx2.close();
+  const nctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+  await nctx.addInitScript(FAKE);
+  const nh = await nctx.newPage();
+  await nh.goto(BASE + "/#/account"); await nh.waitForSelector("#acc-layout");
+  ok(!(await nh.$("#acc-hdr")), "HDR: no switch where the app doesn't say HDR works");
+  await nctx.close();
+
   // --- cast: a phone sends the video to the TV (same profile), then drives it from a remote
   const cctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
   await cctx.addInitScript(FAKE);

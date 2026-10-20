@@ -15,9 +15,13 @@ import kotlin.math.min
 
 /**
  * What this phone or TV box decodes in hardware, for the server ("caps", see server/tv.py
- * parse_caps): e.g. "vp9:2160p60,h264:1080p60,opus". Each codec at the biggest size and frame
- * rate its hardware decoder handles, never bigger than the screen (the TV's real panel, even when
- * the box draws its menus at 1080p). Software decoders don't count: they run hot and drop frames.
+ * parse_caps): e.g. "vp9hdr:2160p60,vp9:2160p60,h264:1080p60,opus". Each codec at the biggest size
+ * and frame rate its hardware decoder handles, never bigger than the screen (the TV's real panel,
+ * even when the box draws its menus at 1080p); phones up to 1440p even on a 1080p screen (Auto
+ * still plays the screen's size: ExoPlayer keeps to it; 1440p is there to pick in Quality).
+ * "...hdr" when the screen takes HDR10 and the decoder has the HDR10 profile (VP9 profile 2,
+ * AV1 Main 10), unless HDR is turned off (the page leaves those out then).
+ * Software decoders don't count: they run hot and drop frames.
  */
 object Decoders {
     private val FAMILIES = listOf("av1" to MimeTypes.VIDEO_AV1, "vp9" to MimeTypes.VIDEO_VP9, "h264" to MimeTypes.VIDEO_H264)
@@ -58,16 +62,37 @@ object Decoders {
         return min(short, long * 9 / 16)
     }
 
+    /** The screen takes HDR10 (a TV box: the TV it's plugged into, as HDMI tells it). */
+    @Suppress("DEPRECATION")
+    fun screenHdr10(context: Context): Boolean {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val d = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return false
+        val hdr10 = Display.HdrCapabilities.HDR_TYPE_HDR10
+        if (Build.VERSION.SDK_INT >= 34 && d.mode.supportedHdrTypes.contains(hdr10)) return true
+        return d.hdrCapabilities?.supportedHdrTypes?.contains(hdr10) == true
+    }
+
+    // MediaCodecInfo.CodecProfileLevel: VP9Profile2HDR / VP9Profile2HDR10Plus, AV1ProfileMain10HDR10 / ...HDR10Plus
+    private val HDR_PROFILES = mapOf("vp9" to setOf(0x1000, 0x4000), "av1" to setOf(0x1000, 0x2000))
+
+    private fun isTv(context: Context) =
+        (context.getSystemService(Context.UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+
     fun caps(context: Context): String {
         cached?.let { return it }
-        val screen = screenHeight(context)
+        val screen = if (isTv(context)) screenHeight(context) else max(screenHeight(context), 1440)
+        val hdrScreen = runCatching { screenHdr10(context) }.getOrDefault(false)
         val out = mutableListOf<String>()
         val codecs = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList() }.getOrDefault(emptyList())
+        val capped = SIZES.map { it.first }.filter { it <= max(screen + 8, 480) }.maxOrNull() ?: 480
         for ((fam, mime) in FAMILIES) {
             var best: Pair<Int, Int>? = null
+            var bestHdr: Pair<Int, Int>? = null
             for (info in codecs) {
                 if (info.isEncoder || !isHardware(info) || info.supportedTypes.none { it.equals(mime, true) }) continue
-                val vc = runCatching { info.getCapabilitiesForType(mime).videoCapabilities }.getOrNull() ?: continue
+                val type = runCatching { info.getCapabilitiesForType(mime) }.getOrNull() ?: continue
+                val vc = type.videoCapabilities ?: continue
+                val hdr = hdrScreen && type.profileLevels.any { it.profile in (HDR_PROFILES[fam] ?: emptySet()) }
                 for ((h, w) in SIZES) {
                     val fps = when {
                         runCatching { vc.areSizeAndRateSupported(w, h, 60.0) }.getOrDefault(false) -> 60
@@ -76,14 +101,13 @@ object Decoders {
                     }
                     if (fps > 0) {
                         if (best == null || h > best.first || (h == best.first && fps > best.second)) best = h to fps
+                        if (hdr && (bestHdr == null || h > bestHdr.first || (h == bestHdr.first && fps > bestHdr.second))) bestHdr = h to fps
                         break
                     }
                 }
             }
-            best?.let { (h, fps) ->
-                val capped = SIZES.map { it.first }.filter { it <= max(screen + 8, 480) }.maxOrNull() ?: 480
-                out.add("$fam:${min(h, capped)}p$fps")
-            }
+            bestHdr?.let { (h, fps) -> out.add("${fam}hdr:${min(h, capped)}p$fps") }
+            best?.let { (h, fps) -> out.add("$fam:${min(h, capped)}p$fps") }
         }
         val opus = codecs.any { !it.isEncoder && it.supportedTypes.any { t -> t.equals(MimeTypes.AUDIO_OPUS, true) } }
         if (out.isNotEmpty() && opus) out.add("opus")

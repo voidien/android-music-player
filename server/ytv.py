@@ -167,9 +167,11 @@ def parse_feed(xml):
 
 def _fmt(f, kind):
     ext = f.get("ext") if f.get("ext") in ("webm", "mp4") else "mp4"
+    hdr = kind == "video" and family_of(f) in HDR_FAMILIES
     return {
         "itag": f.get("format_id"), "url": f["url"], "headers": dict(f.get("http_headers") or {}),
-        "mime": f"{kind}/{ext}", "codecs": f.get("vcodec") if kind == "video" else f.get("acodec"),
+        "mime": f"{kind}/{ext}", "codecs": hdr_codecs(f) if hdr else f.get("vcodec") if kind == "video" else f.get("acodec"),
+        **({"hdr": True} if hdr else {}),
         "width": _int(f.get("width")), "height": _int(f.get("height")), "fps": _int(f.get("fps")),
         "bitrate": int((f.get("tbr") or f.get("vbr") or f.get("abr") or 0) * 1000),
         "size": _int(f.get("filesize")) or _int(f.get("filesize_approx")) or 0,
@@ -178,18 +180,42 @@ def _fmt(f, kind):
 
 
 # Video codec families Encore TV can stream, with the containers YouTube uses for them.
-# HDR copies (VP9.2, AV1 HDR10) are left out for now: they need per-display HDR checks.
-FAMILIES = {"h264": (("avc1",), ("mp4",)), "vp9": (("vp09.00", "vp9"), ("webm",)), "av1": (("av01",), ("mp4",))}
+# The HDR10 copies (VP9 profile 2, AV1 10-bit) are families of their own: the server only offers
+# them to a device that says its screen and decoder handle HDR10 (see tv.parse_caps).
+FAMILIES = {"h264": (("avc1",), ("mp4",)), "vp9": (("vp09.00", "vp9"), ("webm",)), "av1": (("av01",), ("mp4",)),
+            "vp9hdr": (("vp9.2", "vp09.02"), ("webm",)), "av1hdr": (("av01",), ("mp4",))}
+HDR_FAMILIES = ("vp9hdr", "av1hdr")
 
 
 def family_of(f):
     vc = (f.get("vcodec") or "none").lower()
-    if (f.get("dynamic_range") or "SDR") != "SDR" or vc.startswith(("vp9.2", "vp09.02")):
+    dr = f.get("dynamic_range") or "SDR"
+    if dr != "SDR":
+        if dr != "HDR10":   # HLG, Dolby Vision...: not yet
+            return None
+        for fam in HDR_FAMILIES:
+            prefixes, exts = FAMILIES[fam]
+            if vc.startswith(prefixes) and f.get("ext") in exts:
+                return fam
+        return None
+    if vc.startswith(("vp9.2", "vp09.02")):
         return None
     for fam, (prefixes, exts) in FAMILIES.items():
-        if vc.startswith(prefixes) and f.get("ext") in exts:
+        if fam not in HDR_FAMILIES and vc.startswith(prefixes) and f.get("ext") in exts:
             return fam
     return None
+
+
+def hdr_codecs(f):
+    """A full codecs string for an HDR10 stream (what players check against their decoders).
+    yt-dlp says just "vp9.2", or an AV1 string with the colour fields zeroed."""
+    h, fps = _int(f.get("height")) or 0, _int(f.get("fps")) or 30
+    if (f.get("vcodec") or "").lower().startswith("av01"):
+        m = re.match(r"av01\.(\d)\.(\d\d[MH])", (f.get("vcodec") or "").strip())
+        prof, level = (m.group(1), m.group(2)) if m else ("0", "13M" if h > 1440 else "12M" if h > 1080 else "09M")
+        return f"av01.{prof}.{level}.10.0.110.09.16.09.0"
+    level = "51" if h > 1440 and fps > 30 else "50" if h > 1080 else "41" if h > 720 else "31"
+    return f"vp09.02.{level}.10.01.09.16.09.00"
 
 
 def rung(f):
@@ -232,13 +258,14 @@ def pick_formats(formats):
     ladder = {fam: [_fmt(rs[k], "video") for k in sorted(rs)] for fam, rs in ladders.items()}
     return {
         "video": ladder["h264"], "vp9": ladder["vp9"], "av1": ladder["av1"],
+        "vp9hdr": ladder["vp9hdr"], "av1hdr": ladder["av1hdr"],
         "audio": [_fmt(audio["aac"][0], "audio")] if audio["aac"] else [],
         "opus": [_fmt(audio["opus"][0], "audio")] if audio["opus"] else [],
         "muxed": [_fmt(f, "video") for f in sorted(muxed, key=lambda f: f.get("height") or 0)][-1:],
     }
 
 
-STREAM_KINDS = ("video", "vp9", "av1", "audio", "opus", "muxed")
+STREAM_KINDS = ("video", "vp9", "av1", "vp9hdr", "av1hdr", "audio", "opus", "muxed")
 
 
 def storyboards(formats):

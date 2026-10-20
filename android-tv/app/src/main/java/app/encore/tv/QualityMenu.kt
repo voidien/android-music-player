@@ -24,19 +24,29 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
     /** (height, frame rate) of each size the stream offers, biggest first. */
     private fun sizes(): List<Pair<Int, Int>> {
         val p = player() ?: return emptyList()
-        return p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-            .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it) } }
-            .filter { it.height > 0 }
-            .map { it.height to (if (it.frameRate > 40) 60 else 30) }
+        return formats(p).map { it.height to (if (it.frameRate > 40) 60 else 30) }
             .sortedWith(compareByDescending<Pair<Int, Int>> { it.first }.thenByDescending { it.second })
             .distinctBy { it.first }
     }
 
-    private fun label(h: Int, fps: Int) = (if (h >= 2160) "4K" else "${h}p") + if (fps > 30) "$fps" else ""
+    private fun formats(p: Player) = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it) } }
+        .filter { it.height > 0 }
+
+    /** The stream is HDR10 (the server sends one or the other, so it's the same for every size). */
+    private fun hdr(): Boolean {
+        val f = player()?.let { formats(it).firstOrNull() } ?: return false
+        val t = f.colorInfo?.colorTransfer
+        return t == C.COLOR_TRANSFER_ST2084 || t == C.COLOR_TRANSFER_HLG || (f.codecs ?: "").contains(".16.09.")
+    }
+
+    private fun label(h: Int, fps: Int, hdr: Boolean) =
+        (if (h >= 2160) "4K" else "${h}p") + (if (fps > 30) "$fps" else "") + (if (h in 1440 until 2160) " (2K)" else "") + if (hdr) " HDR" else ""
 
     fun open() {
         val list = sizes()
-        val names = (listOf("Auto") + list.map { label(it.first, it.second) }).toTypedArray()
+        val hdr = hdr()
+        val names = (listOf(if (hdr) "Auto (HDR)" else "Auto") + list.map { label(it.first, it.second, hdr) }).toTypedArray()
         val current = activity.player.quality
         val checked = if (current == 0) 0 else list.indexOfFirst { it.first == current } + 1
         AlertDialog.Builder(activity)

@@ -20,7 +20,7 @@ It asks yt-dlp what server/ytv.py asks, strips your IP address and other per-req
 from stream links, and saves:
   search_flat, channel_flat, playlist_flat, watch_full, next_response, channel_feed.xml (the old set)
   watch_4k.json          a 4K 60 fps video: every format (H.264, VP9, AV1, HDR, storyboards)
-  heads/<itag>.bin       the first 64 KB of its VP9, AV1, H.264 60 fps and Opus streams (file headers)
+  heads/<itag>.bin       the first 64 KB of its VP9, AV1, H.264 60 fps, HDR10 (VP9, AV1) and Opus streams (file headers)
   storyboard_<n>.jpg     one sheet of preview pictures, per storyboard level
   channel_streams_flat   a channel's Live tab (live / upcoming / was live)
   live_watch.json        a live video's info; live_master.m3u8, live_media.m3u8 its HLS playlists
@@ -178,6 +178,8 @@ def video_4k():
         "vp9_1080": pick(fs, lambda f: vc(f).startswith(("vp09", "vp9")) and f.get("height") == 1080 and (f.get("dynamic_range") or "SDR") == "SDR"),
         "av1": pick(fs, lambda f: vc(f).startswith("av01") and (f.get("dynamic_range") or "SDR") == "SDR"),
         "h264_60": pick(fs, lambda f: vc(f).startswith("avc1") and (f.get("fps") or 0) > 30 and f.get("acodec") in (None, "none")),
+        "vp9_hdr": pick(fs, lambda f: vc(f).startswith(("vp9.2", "vp09.02")) and f.get("dynamic_range") == "HDR10"),
+        "av1_hdr": pick(fs, lambda f: vc(f).startswith("av01") and f.get("dynamic_range") == "HDR10"),
         "opus": pick(fs, lambda f: vc(f) == "none" and (f.get("acodec") or "").startswith("opus")),
         "aac": pick(fs, lambda f: vc(f) == "none" and (f.get("acodec") or "").startswith("mp4a")),
     }
