@@ -1,7 +1,13 @@
 package app.encore.tv
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.display.DisplayManager
+import android.media.AudioManager
+import android.view.Display
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
@@ -10,6 +16,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -39,7 +46,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        exo = ExoPlayer.Builder(this)
+        // video decoded in hardware (Decoders.hardwareFirst); the server only sends codecs the hardware has
+        val renderers = DefaultRenderersFactory(this).setMediaCodecSelector(Decoders.hardwareFirst).setEnableDecoderFallback(true)
+        exo = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(
                 // .mpd items play as DASH (all qualities); the rest as one plain file
                 DefaultMediaSourceFactory(this)
@@ -70,12 +79,59 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, TVPlayer(exo))
             .setSessionActivity(open)
             .build()
+        watchTvPower()
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
         )
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    // ---- TV boxes: pause when the TV is switched off (no polling: Android tells us)
+    private val isTV by lazy {
+        (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    }
+
+    private fun tvOff(why: String) {
+        if (exo.playWhenReady && Prefs.pauseWhenTvOff(this)) {
+            android.util.Log.i("EncoreTV", "TV off ($why): pausing")
+            exo.pause()
+        }
+    }
+
+    /** The box goes to standby with the TV (HDMI-CEC), or the TV stops listening on HDMI. */
+    private val offReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> tvOff("standby")
+                AudioManager.ACTION_HDMI_AUDIO_PLUG ->
+                    if (intent.getIntExtra(AudioManager.EXTRA_AUDIO_PLUG_STATE, 1) == 0 && !isInitialStickyBroadcast) tvOff("HDMI")
+            }
+        }
+    }
+
+    /** The HDMI display itself switching off. */
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            val d = (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(displayId) ?: return
+            if (displayId == Display.DEFAULT_DISPLAY && d.state == Display.STATE_OFF) tvOff("display")
+        }
+    }
+
+    private fun watchTvPower() {
+        if (!isTV) return
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(AudioManager.ACTION_HDMI_AUDIO_PLUG)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(this, offReceiver, f, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, main)
+        watching = true
+    }
+
+    private var watching = false
 
     /** The app was swiped away: keep going if something is playing, otherwise stop. */
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -86,6 +142,10 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        if (watching) {
+            runCatching { unregisterReceiver(offReceiver) }
+            runCatching { (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }
+        }
         session?.run {
             player.release()
             release()

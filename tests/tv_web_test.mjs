@@ -388,7 +388,13 @@ try {
   const tctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });   // what a 1080p TV box's WebView reports
   await tctx.addInitScript(FAKE);
   await tctx.addInitScript(() => { window.__isTV = true; });
-  await tctx.addInitScript(() => { const b = window.EncoreTVAndroid; b.isTV = () => !!window.__isTV; });
+  await tctx.addInitScript(() => {
+    const b = window.EncoreTVAndroid; b.isTV = () => !!window.__isTV;
+    // a newer app: tells its hardware decoders, takes chapters/preview pictures, has voice search
+    b.decoders = () => "vp9:1080p60,h264:1080p60,opus";
+    b.setVideoInfo = (j) => window.__fake.log.push(["info", JSON.parse(j)]);
+    b.voiceSearch = () => { window.__fake.log.push(["voice"]); setTimeout(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "search", text: "lofi beats" })), 50); };
+  });
   const tv = await tctx.newPage();
   await tv.goto(BASE + "/#/search?q=cats");
   await tv.waitForSelector("#results .vcard");
@@ -415,10 +421,20 @@ try {
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => location.hash.startsWith("#/search"));
   ok(await tv.evaluate(() => window.__fake.P.shown === false), "Back leaves the video, back to the results");
+  await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");   // (one that isn't saved on the server, so it streams)
+  await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 });
+  const tplay = await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1")[1]);
+  ok(tplay.url.endsWith("?k=vp9%3A1080p60%2Copus"), "newer app: its hardware decoders pick the stream (VP9 1080p60 + Opus)");
+  await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "info" && l[1].id === "vvvvvvvvvv1"));
+  const info = await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "info" && l[1].id === "vvvvvvvvvv1")[1]);
+  ok(info.chapters.length === 2 && info.storyboards[0].level === "sb1", "newer app: gets the chapters and preview pictures for its time bar");
 
   await tv.goto(BASE + "/#/");
   await tv.waitForSelector(".grid .vcard");
   await shot(tv, "tv-home");
+  await tv.click("#home-search [data-voice]");
+  await tv.waitForFunction(() => location.hash === "#/search?q=lofi%20beats");
+  ok(true, "voice search: the mic button, then the words are searched");
   await tctx.close();
 
   // --- layouts picked by hand (per device): 10-foot on a big screen scales up; App on a wide one

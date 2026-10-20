@@ -63,6 +63,25 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setSegments(json: String) = ui { Sponsor.set(if (json == "null") null else JSONObject(json)) }
 
+    /** What this device decodes in hardware, for ?caps= (see Decoders). */
+    @JavascriptInterface
+    fun decoders(): String = if (trusted()) Decoders.caps(activity) else ""
+
+    /** The search box's mic button. */
+    @JavascriptInterface
+    fun voiceSearch() = ui { activity.voiceSearch() }
+
+    /** Chapters and preview pictures of what's playing (for the time bar; SeekExtras). */
+    @JavascriptInterface
+    fun setVideoInfo(json: String) = ui { activity.seek.set(JSONObject(json)) }
+
+    /** TV boxes: pause when the TV is switched off (Account page). */
+    @JavascriptInterface
+    fun pauseWhenTvOff(): Boolean = Prefs.pauseWhenTvOff(activity)
+
+    @JavascriptInterface
+    fun setPauseWhenTvOff(on: Boolean) = ui { Prefs.setPauseWhenTvOff(activity, on) }
+
     /** Account page → "check for updates". */
     @JavascriptInterface
     fun checkForUpdate() = ui { Updater.check(activity, manual = true) }

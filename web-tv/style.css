@@ -136,6 +136,8 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
 .search-box { position: relative; display: flex; align-items: center; margin-bottom: 4px; }
 .search-box input { width: 100%; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px 11px 40px; }
 .search-box .ts-icon { position: absolute; left: 12px; }
+.search-box .mic { position: absolute; right: 4px; }
+.search-box:has(.mic) input { padding-right: 48px; }
 .search-box .sugg { position: static; margin-top: 6px; box-shadow: none; }
 .ctl { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%;
   background: transparent; color: var(--text); cursor: pointer; padding: 0; flex: none; transition: background .15s, transform .1s; }

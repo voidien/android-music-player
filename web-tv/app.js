@@ -37,6 +37,7 @@ const ICONS = {
   unfull: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   pip: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
   prevch: '<rect x="5" y="5" width="2.6" height="14" rx="1"/><path d="M19 6.2v11.6a1 1 0 0 1-1.55.83l-8.15-5.6a1.2 1.2 0 0 1 0-2.06l8.15-5.6A1 1 0 0 1 19 6.2z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
   close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
@@ -525,7 +526,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
       cb.state?.(); cb.time?.();
     } else if (m.type === "ended" && m.id === cur) cb.ended?.();
     else if (m.type === "error" && m.id === cur) cb.error?.(m.message || "couldn't play this video");
-    else if (m.type === "command") cb.command?.(m.name);
+    else if (m.type === "command") cb.command?.(m.name, m);
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
   return {
@@ -536,6 +537,9 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
       call("play", JSON.stringify({ id: d.id, kind: p.type, url: abs(p.url), audio: p.audio ? abs(p.audio) : "",
         title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
         duration: d.duration || 0, startMs: Math.round((startAt || 0) * 1000) }));
+      if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
+        call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [] }));
+      }
     },
     play: () => call("resume"),
     pause: () => call("pause"),
@@ -662,10 +666,11 @@ const Player = (() => {
   E.on("ended", () => { savePos(); if (cur) { const all = store.get(ukey("pos"), {}); delete all[cur.id]; store.set(ukey("pos"), all); } if (autoplay() || qi < queue.length - 1) next(); });
   E.on("state", () => { drawDock(); Controls.tick(); });
   E.on("error", (m) => message(m));
-  E.on("command", (name) => {
+  E.on("command", (name, cmd) => {
     if (name === "next") next();
     else if (name === "previous") { if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }
     else if (name === "back") history.back();   // TV remote's Back while the video fills the screen
+    else if (name === "search" && cmd?.text) location.hash = `#/search?q=${enc(cmd.text)}`;   // voice search (remote's mic)
   });
   let lastSave = 0;
   E.on("time", () => { Sponsor.tick(); Controls.tick(); if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(); } });
@@ -967,7 +972,7 @@ async function renderHome(tok) {
     <form class="search-box big" id="home-search" role="search" autocomplete="off">
       <span class="ts-icon">${svg("search")}</span>
       <input id="home-q" type="search" placeholder="Search YouTube" aria-label="Search" enterkeyhint="search">
-    </form><ul id="home-sugg" class="sugg static" hidden></ul>
+    ${window.EncoreTVAndroid?.voiceSearch ? `<button type="button" class="icon-btn mic" data-voice aria-label="Search by voice">${svg("mic")}</button>` : ""}</form><ul id="home-sugg" class="sugg static" hidden></ul>
     ${recent.length ? `<h2>Recent searches</h2><div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?q=${enc(r)}">${esc(r)}</a>`).join("")}</div>` : ""}
     <div id="home-more">${loading()}</div>`;
   Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
@@ -990,7 +995,7 @@ async function renderSearch(tok, q, f) {
     <form class="search-box" id="page-search" autocomplete="off" role="search">
       <span class="ts-icon">${svg("search")}</span>
       <input id="page-q" type="search" placeholder="Search YouTube" value="${esc(q)}" aria-label="Search" enterkeyhint="search">
-    </form><ul id="page-sugg" class="sugg static" hidden></ul>
+    ${window.EncoreTVAndroid?.voiceSearch ? `<button type="button" class="icon-btn mic" data-voice aria-label="Search by voice">${svg("mic")}</button>` : ""}</form><ul id="page-sugg" class="sugg static" hidden></ul>
     ${q ? `<div class="chips">${FILTERS.map(([v, l]) => `<a class="chip ${f === v ? "active" : ""}" href="#/search?q=${enc(q)}${v ? "&f=" + v : ""}">${l}</a>`).join("")}</div>` : ""}
     <div id="results">${q ? loading() : '<div class="empty">Find any video, channel or playlist on YouTube.</div>'}</div>`;
   Search.attach($("#page-q"), $("#page-sugg"), $("#page-search"));
@@ -1385,10 +1390,13 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
+    ${window.EncoreTVAndroid?.pauseWhenTvOff && tvMode ? `<div class="panel"><label class="sb-row"><span>Pause when the TV is switched off</span>
+      <input type="checkbox" id="acc-tvoff" ${window.EncoreTVAndroid.pauseWhenTvOff() ? "checked" : ""}></label></div>` : ""}
     ${sponsorPanel()}
     <p class="muted small">Encore TV ${APP_VERSION}${window.EncoreTVAndroid ? ` · app ${esc(window.EncoreTVAndroid.appVersion?.() || "")}` : ""}</p>`;
   $("#acc-out").onclick = signOut;
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); route(); };
+  $("#acc-tvoff")?.addEventListener("change", (e) => window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked));
   view.querySelectorAll("[data-sb]").forEach((el) => el.addEventListener("change", async () => {
     const sb = { ...SB_DEFAULTS, ...(state.me.settings?.sponsorblock || {}) };
     sb[el.dataset.sb] = el.type === "checkbox" ? el.checked : el.value;
@@ -1453,6 +1461,9 @@ const SpatialNav = (() => {
   }
   return { on: tvMode, settle, move };
 })();
+
+// the search boxes' mic button (in the Android app): Android's own speech prompt
+document.addEventListener("click", (e) => { if (e.target.closest?.("[data-voice]")) { try { window.EncoreTVAndroid.voiceSearch(); } catch { /* old app */ } } });
 
 // ---------------------------------------------------------------- layouts
 // Per device (a TV and a phone on one profile differ), so in localStorage, not the profile.

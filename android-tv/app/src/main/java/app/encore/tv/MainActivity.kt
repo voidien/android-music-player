@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var column: LinearLayout
     private lateinit var video: PlayerView
     private lateinit var gestures: VideoGestures
+    lateinit var seek: SeekExtras
     private lateinit var skipButton: TextView
     private var offer: Sponsor.Offer? = null
     private var web: WebView? = null
@@ -95,6 +96,7 @@ class MainActivity : Activity() {
             }
         }
         gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
+        seek = SeekExtras(this, video) { player.controller }
         sponsorViews()
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(video, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
@@ -145,6 +147,7 @@ class MainActivity : Activity() {
         if (NativeEvents.listener != null) NativeEvents.listener = null
         Sponsor.ui = null
         Sponsor.onSegments = null
+        seek.release()
         video.player = null
         player.release()
         web?.destroy()
@@ -178,10 +181,7 @@ class MainActivity : Activity() {
             skipButton.visibility = if (o == null) View.GONE else View.VISIBLE
             if (o != null) skipButton.text = if (o.undo) o.text else "${o.text}  ›" + (if (isTV) "  (OK)" else "")
         }
-        Sponsor.onSegments = {
-            val marks = if (Sponsor.markers) Sponsor.segments else emptyList()
-            video.setExtraAdGroupMarkers(marks.map { it.start }.toLongArray(), BooleanArray(marks.size))
-        }
+        Sponsor.onSegments = { seek.redraw() }   // drawn as ranges on the time bar (SeekExtras)
     }
 
     private fun pressOffer() {
@@ -194,6 +194,12 @@ class MainActivity : Activity() {
         val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
         if (ok && offer != null && videoShown && fullscreen() && !video.isControllerFullyVisible) {
             if (event.action == KeyEvent.ACTION_UP) pressOffer()
+            return true
+        }
+        // remote shortcuts while the video fills the screen and its controls are hidden (SeekExtras)
+        if (videoShown && fullscreen() && !video.isControllerFullyVisible && seek.onKey(event)) return true
+        if (event.keyCode == KeyEvent.KEYCODE_SEARCH || event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST) {
+            if (event.action == KeyEvent.ACTION_UP) voiceSearch()
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -289,6 +295,38 @@ class MainActivity : Activity() {
                 .put("dur", msg.optDouble("dur")).put("playing", msg.optBoolean("playing")).toString()
         }
         web?.evaluateJavascript("window.__encoreTVNative&&window.__encoreTVNative(${JSONObject.quote(msg.toString())})", null)
+    }
+
+    // ---------------------------------------------------------------- voice search
+    /** The remote's search/mic button, or the page's mic button: Android's speech prompt (the app needs
+     *  no microphone permission; the mic is on only while the prompt shows), then search for the words. */
+    fun voiceSearch() {
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search YouTube")
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, VOICE)
+        } catch (e: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "Voice search isn't available on this device", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onSearchRequested(): Boolean {
+        voiceSearch()
+        return true
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != VOICE || resultCode != RESULT_OK) return
+        val text = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (!text.isNullOrEmpty()) toPage(JSONObject().put("type", "command").put("name", "search").put("text", text.take(200)))
+    }
+
+    private companion object {
+        const val VOICE = 7
     }
 
     // ---------------------------------------------------------------- server address (from the music app)

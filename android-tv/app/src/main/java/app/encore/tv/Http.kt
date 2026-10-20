@@ -53,6 +53,32 @@ object Http {
         }
     }
 
+    /** A small file from the server (preview picture sheets), with the profile's cookie. */
+    fun getBytes(context: Context, path: String, max: Int = 2_000_000): ByteArray {
+        val base = Prefs.server(context) ?: throw IOException("No server set")
+        val conn = URL(base + path).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
+            conn.setRequestProperty("User-Agent", userAgent)
+            cookie(base)?.let { conn.setRequestProperty("Cookie", it) }
+            if (conn.responseCode !in 200..299) throw IOException("HTTP ${conn.responseCode}")
+            return conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > max) throw IOException("too big")
+                }
+                out.toByteArray()
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     /** Which Encore site is at this address: "tv", "music", or null when it isn't Encore at all. */
     fun site(base: String): String? = try {
         val conn = URL("$base/healthz").openConnection() as HttpURLConnection

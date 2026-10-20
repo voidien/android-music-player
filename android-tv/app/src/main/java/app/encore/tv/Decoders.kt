@@ -1,0 +1,105 @@
+package app.encore.tv
+
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.os.Build
+import android.view.Display
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * What this phone or TV box decodes in hardware, for the server ("caps", see server/tv.py
+ * parse_caps): e.g. "vp9:2160p60,h264:1080p60,opus". Each codec at the biggest size and frame
+ * rate its hardware decoder handles, never bigger than the screen (the TV's real panel, even when
+ * the box draws its menus at 1080p). Software decoders don't count: they run hot and drop frames.
+ */
+object Decoders {
+    private val FAMILIES = listOf("av1" to MimeTypes.VIDEO_AV1, "vp9" to MimeTypes.VIDEO_VP9, "h264" to MimeTypes.VIDEO_H264)
+    private val SIZES = listOf(2160 to 3840, 1440 to 2560, 1080 to 1920, 720 to 1280, 480 to 854)
+
+    @Volatile
+    private var cached: String? = null
+
+    fun isHardware(info: MediaCodecInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) return info.isHardwareAccelerated
+        val n = info.name.lowercase()
+        return !(n.startsWith("omx.google.") || n.startsWith("c2.android.") || n.startsWith("c2.google.") || n.contains(".sw."))
+    }
+
+    /** The biggest 16:9 picture worth fetching for this screen. */
+    fun screenHeight(context: Context): Int {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val d = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return 1080
+        var w = 0
+        var h = 0
+        if (Build.VERSION.SDK_INT >= 23) {
+            for (m in d.supportedModes) {
+                if (m.physicalWidth.toLong() * m.physicalHeight > w.toLong() * h) {
+                    w = m.physicalWidth
+                    h = m.physicalHeight
+                }
+            }
+        }
+        if (w == 0) {
+            val p = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            d.getRealSize(p)
+            w = p.x
+            h = p.y
+        }
+        val long = max(w, h)
+        val short = min(w, h)
+        return min(short, long * 9 / 16)
+    }
+
+    fun caps(context: Context): String {
+        cached?.let { return it }
+        val screen = screenHeight(context)
+        val out = mutableListOf<String>()
+        val codecs = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList() }.getOrDefault(emptyList())
+        for ((fam, mime) in FAMILIES) {
+            var best: Pair<Int, Int>? = null
+            for (info in codecs) {
+                if (info.isEncoder || !isHardware(info) || info.supportedTypes.none { it.equals(mime, true) }) continue
+                val vc = runCatching { info.getCapabilitiesForType(mime).videoCapabilities }.getOrNull() ?: continue
+                for ((h, w) in SIZES) {
+                    val fps = when {
+                        runCatching { vc.areSizeAndRateSupported(w, h, 60.0) }.getOrDefault(false) -> 60
+                        runCatching { vc.areSizeAndRateSupported(w, h, 30.0) }.getOrDefault(false) -> 30
+                        else -> 0
+                    }
+                    if (fps > 0) {
+                        if (best == null || h > best.first || (h == best.first && fps > best.second)) best = h to fps
+                        break
+                    }
+                }
+            }
+            best?.let { (h, fps) ->
+                val capped = SIZES.map { it.first }.filter { it <= max(screen + 8, 480) }.maxOrNull() ?: 480
+                out.add("$fam:${min(h, capped)}p$fps")
+            }
+        }
+        val opus = codecs.any { !it.isEncoder && it.supportedTypes.any { t -> t.equals(MimeTypes.AUDIO_OPUS, true) } }
+        if (out.isNotEmpty() && opus) out.add("opus")
+        return out.joinToString(",").also { cached = it }
+    }
+
+    /**
+     * ExoPlayer's decoder choice, video in hardware only: software video decoders are left out
+     * whenever a hardware one exists for that format (the server only sends codecs listed in caps,
+     * so this is a safety net). Audio decoders are unchanged.
+     */
+    @UnstableApi
+    val hardwareFirst = MediaCodecSelector { mimeType, secure, tunneling ->
+        val all = MediaCodecUtil.getDecoderInfos(mimeType, secure, tunneling)
+        if (!MimeTypes.isVideo(mimeType)) return@MediaCodecSelector all
+        val hw = all.filter { it.hardwareAccelerated }
+        hw.ifEmpty { all }
+    }
+}
