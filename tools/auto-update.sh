@@ -41,6 +41,14 @@ if ! git -C "$SRC" fetch -q origin "$BRANCH"; then
 fi
 NEW_CODE=$(git -C "$SRC" rev-list --count "HEAD..origin/$BRANCH")
 VERSION=$(sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' "$SRC/server/app.py")
+# the code here can be newer than what's running (pulled by hand, or an install that didn't
+# finish): then it still needs installing, even with nothing new on GitHub
+RUNNING=$(docker exec encore sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' /app/server/app.py 2>/dev/null || true)
+STALE=""
+if [ "$NEW_CODE" = 0 ] && [ -n "$RUNNING" ] && [ "$RUNNING" != "$VERSION" ]; then
+  STALE=1
+  echo "Encore $RUNNING is running but $VERSION is here; installing it."
+fi
 
 # the Android app: new builds go to phones without restarting anything
 version_of() { sed -n 's/.*"versionCode": *\([0-9]*\).*/\1/p'; }
@@ -77,7 +85,7 @@ if git -C "$SRC" fetch -q origin android-tv-apk 2>/dev/null; then
   fi
 fi
 
-if [ "$NEW_CODE" = 0 ]; then
+if [ "$NEW_CODE" = 0 ] && [ -z "$STALE" ]; then
   status ok "Up to date (Encore $VERSION).$APP_NOTE"
   exit 0
 fi
@@ -88,13 +96,17 @@ if [ -z "$ASKED" ]; then
 import json, urllib.request
 print(json.load(urllib.request.urlopen("http://127.0.0.1:8080/healthz", timeout=5)).get("busy", ""))' 2>/dev/null || echo "not answering")
   if [ -n "$BUSY" ] && [ "$BUSY" != "not answering" ]; then
-    status waiting "$NEW_CODE new change(s) on GitHub; updating when Encore is free (now: $BUSY)."
+    status waiting "A new version is waiting; updating when Encore is free (now: $BUSY)."
     exit 0
   fi
 fi
 
-status updating "Updating: $NEW_CODE new change(s) from GitHub… Encore restarts in a minute or two." > /dev/null
-echo "$NEW_CODE new change(s) on GitHub; updating."
+if [ -n "$STALE" ]; then
+  status updating "Installing Encore $VERSION (running: $RUNNING)… Encore restarts in a minute or two." > /dev/null
+else
+  status updating "Updating: $NEW_CODE new change(s) from GitHub… Encore restarts in a minute or two." > /dev/null
+  echo "$NEW_CODE new change(s) on GitHub; updating."
+fi
 if sh "$SRC/tools/update.sh" "$TARGET"; then
   status ok "Updated to Encore $(sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' "$SRC/server/app.py")."
 else
