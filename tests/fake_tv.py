@@ -110,7 +110,8 @@ def watch(vid, cookiefile=None):
     if not v or vid == "gggggggggg1":
         raise ProviderError("This video isn't available.")
     details = {**v, "description": f"About {v['title']}", "likes": 10, "subscribers": 1000,
-               "chapters": [{"start": 0, "title": "Start"}], "upcoming": False}
+               "chapters": [{"start": 0, "title": "Start"}, {"start": 3, "title": "Middle"}], "upcoming": False,
+               "storyboards": [{"level": "sb1", "width": 160, "height": 90, "cols": 5, "rows": 5, "interval": 2.0, "count": 3}]}
     # like a real video (tests/fixtures/tv/watch_4k.json, smaller): H.264 ("video"), VP9 (WebM, up to
     # 1080p60) and AV1 ladders, AAC ("audio") and Opus, a muxed copy
     streams = {"video": [_f(vid, "134", "video", VCODEC[0], 360, 250_000), _f(vid, "136", "video", VCODEC[1], 720, 1_100_000)],
@@ -119,6 +120,8 @@ def watch(vid, cookiefile=None):
                "av1": [_f(vid, "394", "video", "av01.0.05M.08", 360, 150_000), _f(vid, "398", "video", "av01.0.05M.08", 720, 700_000)],
                "audio": [_f(vid, "140", "audio", ACODEC)], "opus": [_f(vid, "251", "audio", "opus", ext="webm")],
                "muxed": [_f(vid, "18", "video", "avc1.42001E, mp4a.40.2", 360)],
+               "storyboards": {"sb1": {"width": 160, "height": 90, "cols": 5, "rows": 5, "interval": 2.0,
+                                       "urls": [f"{MEDIA}/img/sb/{vid}/{n}.webp" for n in range(3)]}},
                "expire": int(time.time()) + 6 * 3600, "duration": v["duration"]}
     return details, streams
 

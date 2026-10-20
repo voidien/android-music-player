@@ -338,3 +338,14 @@ def test_caps_and_codec_choice():
     fam, _, rungs, audio, _ = tv.choose(s, {}, True)
     assert fam == "h264" and rungs[-1]["height"] == 1080 and audio[0]["itag"] == "140", "no caps: H.264 as before"
     assert tv.choose(s, *tv.parse_caps("av1:2160p60")) is None, "nothing it can play"
+
+
+def test_storyboards_from_real_formats():
+    sbs = ytv.storyboards(fixture("watch_4k")["formats"])
+    assert sorted(sbs) == ["sb0", "sb1", "sb2", "sb3"]
+    assert sbs["sb1"]["cols"] == 5 and sbs["sb1"]["rows"] == 5 and len(sbs["sb1"]["urls"]) == 3
+    assert sbs["sb1"]["urls"][0].startswith("https://i.ytimg.com/sb/LXb3EKWsInQ/storyboard3_L2/M0.jpg")
+    assert abs(sbs["sb1"]["interval"] - 4.906) < 0.01, "seconds per frame from the sheet's duration"
+    lv = ytv.storyboard_levels(sbs)
+    assert [x["level"] for x in lv] == ["sb1", "sb0"] and "urls" not in lv[0] and lv[1]["count"] == 8
+    assert ytv.storyboards([{"format_id": "sb1", "fragments": [{"url": "http://evil/x"}], "columns": 5, "rows": 5, "width": 1, "height": 1}]) == {}

@@ -443,6 +443,16 @@ class TVRoutes:
                 raise
             self.send_json({**json.loads(f["track"]), "description": "", "chapters": [], "offline": True})
 
+    def api_tv_storyboard(self, qs, vid, level, n):
+        """One sheet of preview pictures (asked for only while someone scrubs), through the
+        image cache: the second viewer costs nothing."""
+        app.need_video_id(vid)
+        sb = (streams(self.uid, vid).get("storyboards") or {}).get(level)
+        if not sb or int(n) >= len(sb["urls"]):
+            raise LookupError("no such preview sheet")
+        p = app.fetch_image(sb["urls"][int(n)], 1080)
+        self.serve_file(p, cache="private, max-age=86400")
+
     def api_tv_related(self, qs, vid):
         app.need_video_id(vid)
         try:
@@ -767,6 +777,7 @@ ROUTES = [
     ("GET", r"^/api/tv/playlist/([^/]+)$", TVRoutes.api_tv_playlist, False),
     ("GET", r"^/api/tv/watch/([^/]+)$", TVRoutes.api_tv_watch, False),
     ("GET", r"^/api/tv/related/([^/]+)$", TVRoutes.api_tv_related, False),
+    ("GET", r"^/api/tv/storyboard/([^/]+)/(sb\d)/(\d{1,3})$", TVRoutes.api_tv_storyboard, False),
     ("GET", r"^/api/tv/play/([^/]+)$", TVRoutes.api_tv_play, False),
     ("GET", r"^/api/tv/comments/([^/]+)$", TVRoutes.api_tv_comments, False),
     ("GET", r"^/api/tv/segments/([^/]+)$", TVRoutes.api_tv_segments, False),

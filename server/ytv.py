@@ -238,6 +238,38 @@ def pick_formats(formats):
 STREAM_KINDS = ("video", "vp9", "av1", "audio", "opus", "muxed")
 
 
+def storyboards(formats):
+    """YouTube's preview pictures (formats sb0..sb3): sheets of small frames, one URL per sheet.
+    -> {level: {width, height, cols, rows, interval (s per frame), urls}} (urls stay on the server)."""
+    out = {}
+    for f in formats or []:
+        fid = f.get("format_id")
+        if not (isinstance(fid, str) and re.match(r"^sb\d$", fid)):
+            continue
+        frags = [x for x in f.get("fragments") or [] if isinstance(x, dict) and str(x.get("url", "")).startswith("https://")]
+        cols, rows, w, h = (_int(f.get(k)) for k in ("columns", "rows", "width", "height"))
+        if not (frags and cols and rows and w and h):
+            continue
+        per = cols * rows
+        dur = frags[0].get("duration")
+        interval = dur / per if isinstance(dur, (int, float)) and dur > 0 else (1 / f["fps"] if f.get("fps") else None)
+        if not interval:
+            continue
+        out[fid] = {"width": w, "height": h, "cols": cols, "rows": rows, "interval": round(interval, 4),
+                    "urls": [x["url"] for x in frags][:400]}
+    return out
+
+
+def storyboard_levels(sbs):
+    """The two levels devices use: ~160 px wide (phones, desktop), ~320 px (TV). No URLs."""
+    pick = {}
+    for want in (160, 320):
+        lv = min(sbs, key=lambda k: abs(sbs[k]["width"] - want), default=None)
+        if lv:
+            pick[lv] = {k: v for k, v in sbs[lv].items() if k != "urls"} | {"level": lv, "count": len(sbs[lv]["urls"])}
+    return sorted(pick.values(), key=lambda x: x["width"])
+
+
 def norm_watch(info):
     """yt-dlp's full info for one video -> (details for the page, streams for the server only)."""
     v = norm_video(info)
@@ -253,6 +285,8 @@ def norm_watch(info):
         "upcoming": info.get("live_status") == "is_upcoming",
     }
     streams = pick_formats(info.get("formats"))
+    streams["storyboards"] = storyboards(info.get("formats"))
+    details["storyboards"] = storyboard_levels(streams["storyboards"])
     expire = None
     for f in (f for k in STREAM_KINDS for f in streams[k]):
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(f["url"]).query)

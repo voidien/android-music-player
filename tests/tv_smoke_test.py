@@ -137,6 +137,13 @@ def main():
         check("bad stream id", me.req("/api/tv/media/vvvvvvvvvv1/a%2Fb")[0] in (400, 404))
         st.media("/expire/vvvvvvvvvv1", "POST")
         check("expired YouTube link looked up again", me.req("/api/tv/media/vvvvvvvvvv1/134")[0] == 200)
+        # --- preview pictures: sheet addresses stay on the server, sheets come through the image cache
+        w = me.j("/api/tv/watch/vvvvvvvvvv1")
+        check("preview picture levels in the details, no addresses", w["storyboards"][0]["level"] == "sb1" and "urls" not in w["storyboards"][0])
+        s, h, b = me.req("/api/tv/storyboard/vvvvvvvvvv1/sb1/0")
+        check("a preview sheet", s == 200 and h["Content-Type"].startswith("image/"))
+        check("no such sheet", me.req("/api/tv/storyboard/vvvvvvvvvv1/sb1/9")[0] == 404 and me.req("/api/tv/storyboard/vvvvvvvvvv1/sb7/0")[0] == 404)
+
         # --- higher quality: the device says what its hardware decodes (capped at its screen)
         p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("vp9:2160p60,h264:1080p60,opus"))
         check("VP9 box: VP9 up to 1080p60, Opus", p["codec"] == "vp9" and p["qualities"] == [
