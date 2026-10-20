@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.4";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.5";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -852,8 +852,8 @@ const Controls = (() => {
     }
     $("#ctl-ptitle").textContent = c?.title || "";
     $("#ctl-ptime").textContent = fmtTime(t);
-    const w = prev.offsetWidth, sr = stage.getBoundingClientRect();
-    prev.style.left = `${Math.max(4, Math.min(sr.width - w - 4, x - sr.left - w / 2))}px`;
+    const z = Layout.zoom, w = prev.offsetWidth, sr = stage.getBoundingClientRect();   // client px -> CSS px under zoom
+    prev.style.left = `${Math.max(4, Math.min(sr.width / z - w - 4, (x - sr.left) / z - w / 2))}px`;
   }
   const timeAt = (clientX) => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * dur; };
   bar.addEventListener("pointermove", (e) => {
@@ -1382,9 +1382,13 @@ async function renderAccount(tok) {
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
       ${NativeEngine ? '<button class="btn" id="acc-update">Check for app updates</button> <button class="btn" id="acc-server">Change server</button>' : ""}
       <button class="btn" id="acc-out">Sign out</button></div>
+    <div class="panel"><h2 class="panel-h">Layout on this device</h2>
+      <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
+        `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
     ${sponsorPanel()}
     <p class="muted small">Encore TV ${APP_VERSION}${window.EncoreTVAndroid ? ` · app ${esc(window.EncoreTVAndroid.appVersion?.() || "")}` : ""}</p>`;
   $("#acc-out").onclick = signOut;
+  $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); route(); };
   view.querySelectorAll("[data-sb]").forEach((el) => el.addEventListener("change", async () => {
     const sb = { ...SB_DEFAULTS, ...(state.me.settings?.sponsorblock || {}) };
     sb[el.dataset.sb] = el.type === "checkbox" ? el.checked : el.value;
@@ -1450,7 +1454,32 @@ const SpatialNav = (() => {
   return { on: tvMode, settle, move };
 })();
 
+// ---------------------------------------------------------------- layouts
+// Per device (a TV and a phone on one profile differ), so in localStorage, not the profile.
+// "auto": 10-foot on TV boxes, otherwise desktop or app by screen width (the CSS decides).
+const Layout = (() => {
+  const KEY = "tv.layout";
+  const NAMES = { auto: "Automatic", desktop: "Desktop", app: "App (phone and tablet)", tv: "10-foot (TV)" };
+  let zoom = 1;
+  const chosen = () => { const v = store.get(KEY, "auto"); return NAMES[v] ? v : "auto"; };
+  const resolve = (v = chosen()) => (v === "auto" ? (tvMode ? "tv" : "") : v);
+  function apply() {
+    const l = resolve();
+    if (l) document.body.dataset.layout = l; else delete document.body.dataset.layout;
+    // 10-foot is drawn for 960 × 540 and scaled to the screen, so it looks the same on any TV
+    zoom = l === "tv" ? Math.max(1, Math.min(4, innerHeight / 540)) : 1;
+    document.documentElement.style.zoom = zoom === 1 ? "" : String(zoom);
+  }
+  addEventListener("resize", () => { if (resolve() === "tv") apply(); });
+  return {
+    apply, NAMES, chosen, get zoom() { return zoom; },
+    set(v) { store.set(KEY, v); apply(); },
+    current: () => resolve() || (matchMedia("(max-width: 899px)").matches ? "app" : "desktop"),
+  };
+})();
+
 // ------------------------------------------------------------------- boot
+Layout.apply();
 document.body.classList.toggle("native", !!NativeEngine);
 if ("serviceWorker" in navigator && !window.EncoreTVAndroid) navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
 Gate.check();

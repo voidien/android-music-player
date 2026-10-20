@@ -385,7 +385,7 @@ try {
   ok(aproblems.length === 0, "no page errors in the app" + (aproblems.length ? ": " + aproblems.join(" | ") : ""));
 
   // --- a TV box: remote-control navigation
-  const tctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+  const tctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });   // what a 1080p TV box's WebView reports
   await tctx.addInitScript(FAKE);
   await tctx.addInitScript(() => { window.__isTV = true; });
   await tctx.addInitScript(() => { const b = window.EncoreTVAndroid; b.isTV = () => !!window.__isTV; });
@@ -393,6 +393,11 @@ try {
   await tv.goto(BASE + "/#/search?q=cats");
   await tv.waitForSelector("#results .vcard");
   ok(await tv.evaluate(() => document.body.classList.contains("tvmode")), "TV box: remote mode on");
+  ok(await tv.evaluate(() => document.body.dataset.layout === "tv" && getComputedStyle(document.querySelector(".topbar")).position === "fixed" &&
+    getComputedStyle(document.querySelector("#results .grid:last-child") || document.querySelector(".grid")).gridTemplateColumns.split(" ").length === 4),
+    "TV box: the 10-foot layout by itself (side rail, 4 tiles a row)");
+  ok(await tv.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "10-foot: nothing sticks out sideways");
+  await shot(tv, "tv-search");
   await tv.waitForFunction(() => document.activeElement && document.activeElement !== document.body);
   const focused = () => tv.evaluate(() => { const a = document.activeElement; return a.getAttribute("href") || a.id || a.textContent.trim().slice(0, 20); });
   ok((await focused()).length > 0, "something has the focus after the page draws");
@@ -410,6 +415,32 @@ try {
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => location.hash.startsWith("#/search"));
   ok(await tv.evaluate(() => window.__fake.P.shown === false), "Back leaves the video, back to the results");
+
+  await tv.goto(BASE + "/#/");
+  await tv.waitForSelector(".grid .vcard");
+  await shot(tv, "tv-home");
+  await tctx.close();
+
+  // --- layouts picked by hand (per device): 10-foot on a big screen scales up; App on a wide one
+  const lctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, storageState: await ctx.storageState() });
+  const l = await lctx.newPage();
+  await l.goto(BASE + "/#/account");
+  await l.waitForSelector("#acc-layout");
+  ok(await l.inputValue("#acc-layout") === "auto" && /now: Desktop/.test(await l.textContent("#acc-layout")), "layout: Automatic (Desktop here)");
+  await l.selectOption("#acc-layout", "tv");
+  ok(await l.evaluate(() => document.body.dataset.layout === "tv" && document.documentElement.style.zoom === "2"), "10-foot on a 1080p screen: drawn for 540 lines, zoomed 2×");
+  await l.goto(BASE + "/#/");
+  await l.waitForSelector(".grid .vcard");
+  await shot(l, "tv-1080p");
+  await l.goto(BASE + "/#/account");
+  await l.waitForSelector("#acc-layout");
+  await l.selectOption("#acc-layout", "app");
+  ok(await l.evaluate(() => !document.documentElement.style.zoom && getComputedStyle(document.querySelector("#bottom-nav")).display === "flex" &&
+    getComputedStyle(document.querySelector(".top-search")).display === "none"), "App layout on a wide screen: bottom bar, no top search");
+  await l.reload();
+  await l.waitForSelector("#acc-layout");
+  ok(await l.inputValue("#acc-layout") === "app", "the choice is remembered on this device");
+  await lctx.close();
 
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

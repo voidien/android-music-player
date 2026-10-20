@@ -23,13 +23,17 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
 
 ## How playback works
 
-1. `/api/tv/play/<id>`: the server asks yt-dlp once (cached until the links expire), picks H.264
-   video (every height) + one AAC audio, reads each stream's first 16 KB to find its index, and
-   answers with a plan: `dash` (manifest URL) or `progressive` (YouTube's muxed copy, or a
-   video downloaded to the server, which plays from disk with no YouTube lookup).
+1. `/api/tv/play/<id>?caps=…`: the device says which codecs it decodes **in hardware** and up to what size
+   (its screen): the page with `mediaCapabilities` (`powerEfficient`), the app with Android's decoder list (step 3;
+   older apps send nothing = H.264). The server asks yt-dlp once (cached until the links expire), keeps a ladder
+   per codec (H.264 MP4 up to 1080p60, VP9 WebM and AV1 MP4 up to 4K60, SDR only) and AAC + Opus, picks the codec
+   giving the biggest picture (AV1 > VP9 > H.264 on a tie), reads each stream's first 16 KB to find its index
+   (MP4 `sidx` or WebM Cues), and answers with a plan: `dash` (a manifest of that one codec) or `progressive`
+   (YouTube's muxed copy, or a video downloaded to the server, which plays from disk with no YouTube lookup).
 2. The manifest lists only server addresses (`/api/tv/media/<id>/<itag>`), relayed by the music
    app's `relay()`: byte ranges, chunking, and a fresh lookup if YouTube's link expires mid-video.
-3. Browsers play it with shaka-player; the Android app with ExoPlayer (same manifest).
+3. Browsers play it with shaka-player (never above the player's size, `abr.restrictToElementSize`) under the
+   page's own controls; the Android app with ExoPlayer (same manifest).
 4. Background: on a phone browser with the screen off, the page switches to the audio stream. In the
    app, the video track is switched off when the app is out of sight (nothing downloaded for it);
    picture-in-picture when leaving the app on a phone.
@@ -68,8 +72,17 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   strip under it; app: the time bar's marks, at each segment's start). In the app, `PlaybackService` checks the
   position 4 times a second, so skipping works with the screen off; on a TV box, OK presses the button while
   the controls are hidden (`Sponsor.kt`). Older apps without `setSegments`: the page skips instead.
-- **H.264 + AAC only** for streaming and downloads: plays on every browser and TV box with hardware
-  decoding. YouTube's H.264 tops out at 1080p.
+- **One codec per video, the device's hardware decoder's** (4K / 60 fps): H.264 tops out at 1080p, so 4K is VP9 or
+  AV1. Players can't switch codec mid-video, so a manifest has one. No hardware decoder at all (some desktop Linux
+  browsers): what plays smoothly, up to 1080p30. HDR copies are left out (needs per-display checks). Downloads stay
+  H.264 MP4 up to 1080p. Real YouTube files checked: `tests/fixtures/tv/README.md`.
+- **The page's own player controls** (`Controls` in app.js): the browser's can't show chapters, preview pictures
+  or SponsorBlock marks. Preview pictures are YouTube's storyboards (`/api/tv/storyboard/…`, through the image
+  cache), fetched only while pointing at or dragging the bar; one seek on release.
+- **Layouts, per device** (`Layout` in app.js, `data-layout` on `<body>`, localStorage): Automatic, Desktop, App,
+  10-foot. 10-foot is drawn for 960 × 540 (what a 1080p TV box's WebView reports) and zoomed to the screen, with a
+  side rail, four tiles a row and a big focus ring; TV boxes get it automatically. The phone rules in style.css
+  exist twice (by width, and for "App" at any width). Compact list, Theater, Rows, Text-only: step 7 of the plan.
 - **Own address, one server.** A Tailscale device has one name, so Encore TV's name comes from a second
   Tailscale container sharing the first one's network: Encore sees both as local proxies (real visitor
   addresses for lockouts), it's still one Encore process and one `docker compose up`. Separate origins mean
@@ -86,7 +99,8 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 ## Not done yet (TODO)
 
 - Live streams (YouTube gives HLS for those): the page says they can't be played yet.
-- VP9/AV1 streams (higher than 1080p, and for browsers without H.264): WebM needs a Cues reader.
+- HDR (VP9.2, AV1 HDR10) on HDR TVs.
+- The rest of `docs/encore-tv-plan.md` (Android 4K/time bar/remote, continue watching, live, casting, layouts).
 - Saving videos inside the app for offline (Media3 download of the DASH streams); today a video is
   saved to the server, and from there as a file.
 - Writing, replying to or liking comments (comments are read-only: top or newest, 40 at a time, up to 400). Captions. Submitting or voting on SponsorBlock segments.

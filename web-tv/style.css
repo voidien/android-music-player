@@ -249,37 +249,86 @@ body.native.has-dock main { padding-bottom: 80px; }
 .pl-head { align-items: flex-start; }
 .pl-head > img { width: min(360px, 40vw); aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); background: var(--card); }
 
+/* ---------------------------------------------------------------- layouts
+   body[data-layout]: desktop | app | tv (10-foot), picked per device (Account page; Layout in app.js).
+   "Automatic" = desktop or app by screen width, as before. The phone rules exist twice: by width
+   (unless desktop/tv is chosen) and for "app" at any width. Change both copies together. */
 @media (max-width: 1000px) {
-  .watch { grid-template-columns: 1fr; }
+  body:not([data-layout="desktop"]) .watch { grid-template-columns: 1fr; }
 }
+body[data-layout="app"] .watch, body[data-layout="tv"] .watch { grid-template-columns: 1fr; }
 @media (max-width: 899px) {
-  .side-nav, .top-search { display: none; }
-  .topbar { justify-content: space-between; padding: 8px 14px; padding-top: calc(8px + env(safe-area-inset-top)); }
-  .bottom-nav:not([hidden]) { display: flex; }
-  :root { --nav-h: 58px; }
-  main { padding: 12px 14px; }
-  h1 { font-size: 1.35rem; }
-  .grid { grid-template-columns: 1fr; }
-  .grid.channels { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
-  body.watching main { padding-top: 0; }
-  body.watching .stage-slot { margin: 0 -14px; border-radius: 0; position: sticky; top: 0; z-index: 15; }
-  body.watching .topbar { display: none; }
-  .dock { left: 8px; right: 8px; width: auto; display: grid; grid-template-columns: 128px 1fr; }
-  .dock .stage { height: 72px; aspect-ratio: auto; }
-  body.native .dock { grid-template-columns: 1fr; }
-  .pl-head { flex-direction: column; }
-  .pl-head > img { width: 100%; }
-  .w-actions { margin-left: 0; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .side-nav, body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-search { display: none; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .topbar { justify-content: space-between; padding: 8px 14px; padding-top: calc(8px + env(safe-area-inset-top)); }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .bottom-nav:not([hidden]) { display: flex; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) { --nav-h: 58px; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) main { padding: 12px 14px; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) h1 { font-size: 1.35rem; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .grid { grid-template-columns: 1fr; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .grid.channels { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]).watching main { padding-top: 0; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]).watching .stage-slot { margin: 0 -14px; border-radius: 0; position: sticky; top: 0; z-index: 15; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]).watching .topbar { display: none; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .dock { left: 8px; right: 8px; width: auto; display: grid; grid-template-columns: 128px 1fr; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .dock .stage { height: 72px; aspect-ratio: auto; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]).native .dock { grid-template-columns: 1fr; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .pl-head { flex-direction: column; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .pl-head > img { width: 100%; }
+  body:not([data-layout="desktop"]):not([data-layout="tv"]) .w-actions { margin-left: 0; }
 }
+body[data-layout="app"] .side-nav, body[data-layout="app"] .top-search { display: none; }
+body[data-layout="app"] .topbar { justify-content: space-between; padding: 8px 14px; padding-top: calc(8px + env(safe-area-inset-top)); }
+body[data-layout="app"] .bottom-nav:not([hidden]) { display: flex; }
+body[data-layout="app"] { --nav-h: 58px; }
+body[data-layout="app"] main { padding: 12px 14px; }
+body[data-layout="app"] h1 { font-size: 1.35rem; }
+body[data-layout="app"] .grid { grid-template-columns: 1fr; }
+body[data-layout="app"] .grid.channels { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+body[data-layout="app"].watching main { padding-top: 0; }
+body[data-layout="app"].watching .stage-slot { margin: 0 -14px; border-radius: 0; position: sticky; top: 0; z-index: 15; }
+body[data-layout="app"].watching .topbar { display: none; }
+body[data-layout="app"] .dock { left: 8px; right: 8px; width: auto; display: grid; grid-template-columns: 128px 1fr; }
+body[data-layout="app"] .dock .stage { height: 72px; aspect-ratio: auto; }
+body[data-layout="app"].native .dock { grid-template-columns: 1fr; }
+body[data-layout="app"] .pl-head { flex-direction: column; }
+body[data-layout="app"] .pl-head > img { width: 100%; }
+body[data-layout="app"] .w-actions { margin-left: 0; }
 /* placeholder art in round avatars: fixed padding (a percentage would follow the page width) */
 .ch-avatar.fallback, .ccard img.fallback, .avatar img.fallback { padding: 22px; }
 
-/* TV boxes (remote control): a clear focus ring, and bigger tiles for across the room */
+/* TV remote (any layout): a clear focus ring */
 body.tvmode :focus { outline: 3px solid var(--accent); outline-offset: 3px; }
-body.tvmode .vcard:focus .thumb { transform: scale(1.04); transition: transform .12s ease; }
-body.tvmode main { max-width: none; padding: 20px 48px; }
-body.tvmode .grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
-body.tvmode .bottom-nav { display: none !important; }
+
+/* 10-foot layout (TV boxes, or chosen): drawn for a 960 × 540 screen and scaled up to the real one
+   (Layout sets the zoom), so it looks the same on every TV. A rail on the left instead of the top
+   bar, four big tiles per row, a big focus ring, margins clear of TV overscan, nothing hover-only. */
+body[data-layout="tv"] { --rail: 88px; --nav-h: 0px; }
+body[data-layout="tv"] .topbar { position: fixed; inset: 0 auto 0 0; width: var(--rail); flex-direction: column; gap: 14px;
+  padding: 22px 8px; border-bottom: 0; border-right: 1px solid var(--line); backdrop-filter: none; background: var(--bg2); }
+body[data-layout="tv"] .brand span { display: none; }
+body[data-layout="tv"] .logo { width: 40px; height: 40px; }
+body[data-layout="tv"] .side-nav { flex-direction: column; gap: 6px; width: 100%; }
+body[data-layout="tv"] .side-nav a { flex-direction: column; gap: 4px; padding: 10px 2px; border-radius: 14px; font-size: .72rem; font-weight: 650; }
+body[data-layout="tv"] .side-nav .ni svg { width: 26px; height: 26px; }
+body[data-layout="tv"] .top-search { display: none; }
+body[data-layout="tv"] .avatar { margin-top: auto; width: 44px; height: 44px; }
+body[data-layout="tv"] .bottom-nav { display: none !important; }
+body[data-layout="tv"] main { max-width: none; margin-left: var(--rail); padding: 26px 40px 48px 30px; }
+body[data-layout="tv"] h1 { font-size: 1.6rem; }
+body[data-layout="tv"] .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 18px; }
+body[data-layout="tv"] .grid.list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+body[data-layout="tv"] .grid.list .vcard { display: block; }
+body[data-layout="tv"] .grid.channels { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+body[data-layout="tv"] .v-title { font-size: 1rem; }
+body[data-layout="tv"] .vcard, body[data-layout="tv"] .ccard { outline: none; }
+body[data-layout="tv"] .vcard .thumb, body[data-layout="tv"] .ccard img { transition: transform .12s ease, box-shadow .12s ease; }
+body[data-layout="tv"] .vcard:focus .thumb, body[data-layout="tv"] .ccard:focus img {
+  transform: scale(1.06); box-shadow: 0 0 0 4px var(--accent), 0 12px 30px var(--shadow); }
+body[data-layout="tv"] :is(.btn, .chip, .ctl-btn, .menu-item, .side-nav a, .avatar, select, input):focus { outline: 3px solid var(--accent); outline-offset: 3px; }
+body[data-layout="tv"] .w-side { margin-top: 8px; }
+body[data-layout="tv"] .dock { bottom: 20px; right: 24px; }
+body[data-layout="tv"] .menu-sheet { left: auto; right: 0; top: 0; bottom: 0; transform: none; width: min(420px, 45vw); max-height: none; border-radius: 0; }
+body[data-layout="tv"].watching main { padding-top: 18px; }
 
 /* library */
 .watched { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); }
@@ -324,7 +373,7 @@ body.tvmode .bottom-nav { display: none !important; }
 .hid-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .bottom-nav a { min-width: 0; }
 
-.sb-panel h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.sb-panel h2, .panel-h { margin: 0 0 4px; font-size: 1.05rem; }
 .sb-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line, rgba(127, 127, 127, .2)); }
 .sb-row select { max-width: 60%; }
 .sb-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }

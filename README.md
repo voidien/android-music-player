@@ -41,6 +41,9 @@ playlists and downloads. A second small Tailscale container (`tailscale-tv`) giv
   sound with the screen off.
 - **Subscriptions** kept on your server; new videos come from each channel's public feed, so
   no YouTube sign-in is needed (signed in, you can copy the channels you follow).
+- **Up to 4K / 60 fps**: each device gets the codec its hardware decodes (H.264, VP9 or AV1), never
+  bigger than its screen. Seek bar with chapters and preview pictures; keyboard shortcuts.
+- **Layouts** per device: Desktop, App, and a 10-foot TV layout (automatic on TV boxes).
 - **SponsorBlock**: sponsors, self-promotion and like/subscribe reminders skipped by themselves (with
   Undo), a Skip button for intros, outros, previews and filler, "Jump to highlight", and marks along the
   video. Each kind can be changed on the Account page. Your server asks SponsorBlock, not your devices.
