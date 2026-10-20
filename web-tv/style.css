@@ -178,13 +178,42 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
 .stage video { width: 100%; height: 100%; display: block; background: #000; }
 .stage-msg { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 20px; background: rgba(0, 0, 0, .75); color: #fff; }
 .stage-msg .btn { justify-self: center; }
-/* SponsorBlock: where the segments are (a strip along the bottom), and the Skip button */
-.sb-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; pointer-events: none; }
-.sb-bar i { position: absolute; top: 0; bottom: 0; min-width: 3px; opacity: .9; }
-.sb-skip { position: absolute; right: 14px; bottom: 64px; padding: 9px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .35);
+/* the player's controls: seek bar in chapter pieces, preview picture, buttons */
+.pc { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 12px 6px; color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .75)); user-select: none; -webkit-user-select: none; }
+.stage.ctl-on { cursor: default; } .stage:not(.ctl-on) { cursor: none; }
+.ctl-bar { position: relative; height: 18px; cursor: pointer; touch-action: none; outline: none; }
+.ctl-pieces, .ctl-marks { position: absolute; left: 0; right: 0; top: 7px; height: 4px; }
+.ctl-bar:hover .ctl-pieces, .ctl-bar:hover .ctl-marks, .ctl-bar:focus-visible .ctl-pieces { top: 6px; height: 6px; }
+.ctl-piece { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, .25); border-radius: 2px; overflow: hidden; }
+.ctl-piece i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+.ctl-buf { background: rgba(255, 255, 255, .35); } .ctl-fill { background: var(--accent); }
+.ctl-marks { pointer-events: none; }
+.ctl-marks i { position: absolute; top: 0; bottom: 0; min-width: 3px; opacity: .85; }
+.ctl-knob { position: absolute; top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform .1s; }
+.ctl-bar:hover .ctl-knob, .ctl-bar:focus-visible .ctl-knob { transform: scale(1); }
+.ctl-bar:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 4px; }
+.ctl-row { display: flex; align-items: center; gap: 4px; min-height: 40px; }
+.ctl-btn { background: none; border: 0; color: #fff; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.ctl-btn svg { width: 22px; height: 22px; fill: currentColor; }
+.ctl-btn:hover, .ctl-btn:focus-visible { background: rgba(255, 255, 255, .15); outline: none; }
+.ctl-vol { width: 80px; accent-color: #fff; }
+.ctl-time { font-size: .85rem; font-variant-numeric: tabular-nums; margin-left: 6px; white-space: nowrap; }
+.ctl-chapter { font-size: .85rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ctl-gap { flex: 1; }
+.ctl-preview { position: absolute; bottom: 74px; display: grid; justify-items: center; gap: 2px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+.ctl-thumb { border: 2px solid #fff; border-radius: 6px; background-repeat: no-repeat; background-color: #000; }
+.ctl-ptitle { font-size: .8rem; font-weight: 700; max-width: 240px; text-align: center; }
+.ctl-ptime { font-size: .85rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stage.is-full .pc { padding: 40px 28px 16px; }
+.dock .pc { display: none; }
+@media (max-width: 599px) { .ctl-vol, .ctl-chapter { display: none; } .ctl-row { min-height: 34px; } }
+/* SponsorBlock: the Skip button */
+.sb-skip { position: absolute; right: 14px; bottom: 24px; padding: 9px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .35);
   background: rgba(0, 0, 0, .72); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
 .sb-skip:hover, .sb-skip:focus-visible { background: rgba(0, 0, 0, .9); outline: 2px solid var(--accent); }
-.dock .sb-skip, .dock .sb-bar { display: none; }
+.dock .sb-skip { display: none; }
+.stage.ctl-on .sb-skip { bottom: 84px; }
 .w-title { font-size: 1.3rem; margin: 12px 0 8px; }
 .w-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
 .w-channel { font-weight: 700; text-decoration: none; }

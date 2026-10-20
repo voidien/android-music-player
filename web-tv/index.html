@@ -47,10 +47,27 @@
 <!-- the video lives here; it moves into the watch page, or shrinks into the corner while you browse -->
 <div id="dock" class="dock" hidden>
   <div id="stage" class="stage">
-    <video id="video" playsinline controls preload="auto"></video>
+    <video id="video" playsinline preload="auto"></video>
     <div id="stage-msg" class="stage-msg" hidden></div>
-    <div id="sb-bar" class="sb-bar" hidden></div>
     <button id="sb-skip" class="sb-skip" hidden></button>
+    <div id="ctl" class="pc" hidden>
+      <div id="ctl-preview" class="ctl-preview" hidden><div id="ctl-thumb" class="ctl-thumb"></div><div id="ctl-ptitle" class="ctl-ptitle"></div><div id="ctl-ptime" class="ctl-ptime"></div></div>
+      <div id="ctl-bar" class="ctl-bar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0">
+        <div id="ctl-pieces" class="ctl-pieces"></div><div id="ctl-marks" class="ctl-marks"></div><div id="ctl-knob" class="ctl-knob"></div>
+      </div>
+      <div class="ctl-row">
+        <button class="ctl-btn" id="ctl-play" aria-label="Play"></button>
+        <button class="ctl-btn" id="ctl-prevch" aria-label="Previous chapter" hidden></button>
+        <button class="ctl-btn" id="ctl-nextch" aria-label="Next chapter" hidden></button>
+        <button class="ctl-btn" id="ctl-mute" aria-label="Mute"></button>
+        <input id="ctl-vol" class="ctl-vol" type="range" min="0" max="1" step="0.05" aria-label="Volume">
+        <span id="ctl-time" class="ctl-time">0:00 / 0:00</span>
+        <span id="ctl-chapter" class="ctl-chapter"></span>
+        <span class="ctl-gap"></span>
+        <button class="ctl-btn" id="ctl-pip" aria-label="Picture in picture"></button>
+        <button class="ctl-btn" id="ctl-full" aria-label="Full screen"></button>
+      </div>
+    </div>
   </div>
   <div class="dock-bar">
     <button id="dock-open" class="dock-open" aria-label="Back to the video"><span id="dock-title" class="dock-title"></span><span id="dock-sub" class="dock-sub"></span></button>

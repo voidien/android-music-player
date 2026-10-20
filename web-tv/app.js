@@ -31,6 +31,12 @@ const ICONS = {
   home: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 11l8-6.5 8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M15.5 15.5L20 20"/>',
   library: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 4v16M9.5 4v16"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M13.5 4.8l3.6-1 3.4 15.8-3.6.9z"/>',
+  volume: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  muted: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9.5l5 5M21 9.5l-5 5"/>',
+  full: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  unfull: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+  pip: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
+  prevch: '<rect x="5" y="5" width="2.6" height="14" rx="1"/><path d="M19 6.2v11.6a1 1 0 0 1-1.55.83l-8.15-5.6a1.2 1.2 0 0 1 0-2.06l8.15-5.6A1 1 0 0 1 19 6.2z"/>',
   close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
@@ -588,7 +594,9 @@ const Player = (() => {
       const plan = await api(`/api/tv/play/${enc(id)}${caps ? `?caps=${enc(caps)}` : ""}`, { timeout: 45000 });
       if (my !== loadSeq) return d;
       Sponsor.clear();
+      Controls.reset();
       await E.load(plan, opts.start ?? savedPos(id), d);
+      place();
       Quality.draw();
       Sponsor.load(d);
       api("/api/tv/history", { method: "POST", body: { video: d } }).catch(() => {});
@@ -607,6 +615,7 @@ const Player = (() => {
     else if (stage.parentNode !== dock) dock.prepend(stage);
     dock.hidden = !!slot || !cur;
     E.showVideo?.(!!slot);
+    Controls.placed(!!slot && !!cur);
     document.body.classList.toggle("has-dock", !dock.hidden);
   }
   // before a page is redrawn: take the video out of it first, in the same step, or the browser
@@ -651,7 +660,7 @@ const Player = (() => {
     dock.hidden = true; document.body.classList.remove("has-dock");
   }
   E.on("ended", () => { savePos(); if (cur) { const all = store.get(ukey("pos"), {}); delete all[cur.id]; store.set(ukey("pos"), all); } if (autoplay() || qi < queue.length - 1) next(); });
-  E.on("state", drawDock);
+  E.on("state", () => { drawDock(); Controls.tick(); });
   E.on("error", (m) => message(m));
   E.on("command", (name) => {
     if (name === "next") next();
@@ -659,7 +668,7 @@ const Player = (() => {
     else if (name === "back") history.back();   // TV remote's Back while the video fills the screen
   });
   let lastSave = 0;
-  E.on("time", () => { Sponsor.tick(); if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(); } });
+  E.on("time", () => { Sponsor.tick(); Controls.tick(); if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(); } });
   $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());
   $("#dock-next").onclick = next;
   $("#dock-close").onclick = stop;
@@ -705,7 +714,7 @@ const SB_DEFAULTS = { markers: true, sponsor: "auto", selfpromo: "auto", interac
   preview: "button", filler: "button", music_offtopic: "button", poi_highlight: "button" };
 const Sponsor = (() => {
   const E = () => Player.engine;
-  const btn = $("#sb-skip"), bar = $("#sb-bar");
+  const btn = $("#sb-skip"), bar = $("#ctl-marks");
   let segs = [], id = null, undone = new Set(), started = 0, seq = 0, native = false;
   const prefs = () => ({ ...SB_DEFAULTS, ...(state.me?.settings?.sponsorblock || {}) });
   function clear() {
@@ -761,6 +770,160 @@ const Sponsor = (() => {
     }
   }
   return { load, tick, clear };
+})();
+
+// --------------------------------------------------- the page's own player controls
+// (the browser's built-in ones can't show chapters, preview pictures or SponsorBlock marks).
+// Seek bar cut into chapters; preview pictures while you hover or drag (one small sheet, fetched
+// only then); keyboard: space/k, j/l ±10 s, ←/→ ±5 s, 0-9 = 0-90 %, f, m, Shift+N/P chapters.
+// Hidden after 3 s without input while playing; no timers run while they're hidden.
+const Controls = (() => {
+  const stage = $("#stage"), video = $("#video"), ctl = $("#ctl"), bar = $("#ctl-bar"), pieces = $("#ctl-pieces");
+  const knob = $("#ctl-knob"), prev = $("#ctl-preview"), thumb = $("#ctl-thumb");
+  const E = () => Player.engine;
+  let chapters = [], hideT = null, dragging = false, drawnFor = null, dur = 0;
+  const on = () => !Player.engine.native && !!$("#stage-slot") && !!Player.current;
+  setIcon($("#ctl-prevch"), "prevch"); setIcon($("#ctl-nextch"), "next"); setIcon($("#ctl-pip"), "pip");
+  const vol = $("#ctl-vol");
+  video.volume = store.get("tv.volume", 1); vol.value = video.volume;
+
+  function chaptersOf(d) {
+    dur = E().duration || d?.duration || 0;
+    const c = (d?.chapters || []).filter((x) => x.start < dur).sort((a, b) => a.start - b.start);
+    if (c.length < 2) return [{ start: 0, end: dur, title: "" }];
+    return c.map((x, i) => ({ start: i ? x.start : 0, end: c[i + 1] ? c[i + 1].start : dur, title: x.title }));
+  }
+  function build() {
+    const d = Player.current;
+    chapters = chaptersOf(d);
+    drawnFor = d?.id + ":" + dur;
+    pieces.innerHTML = chapters.map((c) => `<div class="ctl-piece" style="left:${(c.start / dur) * 100}%;width:calc(${((c.end - c.start) / dur) * 100}% - ${chapters.length > 1 ? 3 : 0}px)"><i class="ctl-buf"></i><i class="ctl-fill"></i></div>`).join("");
+    $("#ctl-prevch").hidden = $("#ctl-nextch").hidden = chapters.length < 2;
+  }
+  const chapterAt = (t) => chapters.findLast?.((c) => t >= c.start) || chapters.filter((c) => t >= c.start).pop() || chapters[0];
+  function update() {
+    if (ctl.hidden) return;
+    const t = dragging ? +bar.dataset.t : E().time;
+    if (!dur || drawnFor !== Player.current?.id + ":" + (E().duration || Player.current?.duration || 0)) build();
+    if (!dur) return;
+    let bufEnd = 0;
+    try { const b = video.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 1) bufEnd = Math.max(bufEnd, b.end(i)); } catch { /* none */ }
+    pieces.querySelectorAll(".ctl-piece").forEach((el, i) => {
+      const c = chapters[i], len = c.end - c.start || 1;
+      el.firstChild.style.width = `${Math.max(0, Math.min(1, (bufEnd - c.start) / len)) * 100}%`;
+      el.lastChild.style.width = `${Math.max(0, Math.min(1, (t - c.start) / len)) * 100}%`;
+    });
+    knob.style.left = `${(t / dur) * 100}%`;
+    bar.setAttribute("aria-valuemax", Math.round(dur)); bar.setAttribute("aria-valuenow", Math.round(t)); bar.setAttribute("aria-valuetext", fmtTime(t));
+    $("#ctl-time").textContent = `${fmtTime(t)} / ${fmtTime(dur)}`;
+    $("#ctl-chapter").textContent = chapters.length > 1 ? `• ${chapterAt(t).title}` : "";
+    setIcon($("#ctl-play"), E().paused ? "play" : "pause");
+    $("#ctl-play").setAttribute("aria-label", E().paused ? "Play" : "Pause");
+    setIcon($("#ctl-mute"), video.muted || !video.volume ? "muted" : "volume");
+    setIcon($("#ctl-full"), document.fullscreenElement ? "unfull" : "full");
+  }
+  function show() {
+    if (!on()) return;
+    const was = ctl.hidden;
+    ctl.hidden = false; stage.classList.add("ctl-on");
+    if (was) update();
+    clearTimeout(hideT);
+    hideT = setTimeout(() => { if (!E().paused && !dragging && !ctl.matches(":focus-within, :hover")) hide(); else show(); }, 3000);
+  }
+  function hide() { clearTimeout(hideT); ctl.hidden = true; stage.classList.remove("ctl-on"); prev.hidden = true; }
+
+  // preview picture + chapter title for a time on the bar
+  function level() {
+    const lv = Player.current?.storyboards || [];
+    if (!lv.length || document.body.dataset.layout === "text") return null;
+    return (tvMode || document.fullscreenElement) ? lv[lv.length - 1] : lv[0];
+  }
+  function preview(t, x) {
+    const lv = level(), c = chapters.length > 1 ? chapterAt(t) : null;
+    prev.hidden = false;
+    thumb.hidden = !lv;
+    if (lv) {
+      const per = lv.cols * lv.rows, i = Math.floor(t / lv.interval), sheet = Math.min(Math.floor(i / per), lv.count - 1), k = i - sheet * per;
+      const col = k % lv.cols, row = Math.min(Math.floor(k / lv.cols), lv.rows - 1);
+      thumb.style.width = `${lv.width}px`; thumb.style.height = `${lv.height}px`;
+      thumb.style.backgroundImage = `url("/api/tv/storyboard/${enc(Player.current.id)}/${lv.level}/${sheet}")`;
+      thumb.style.backgroundSize = `${lv.cols * lv.width}px ${lv.rows * lv.height}px`;
+      thumb.style.backgroundPosition = `-${col * lv.width}px -${row * lv.height}px`;
+    }
+    $("#ctl-ptitle").textContent = c?.title || "";
+    $("#ctl-ptime").textContent = fmtTime(t);
+    const w = prev.offsetWidth, sr = stage.getBoundingClientRect();
+    prev.style.left = `${Math.max(4, Math.min(sr.width - w - 4, x - sr.left - w / 2))}px`;
+  }
+  const timeAt = (clientX) => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * dur; };
+  bar.addEventListener("pointermove", (e) => {
+    if (!dur) return;
+    const t = timeAt(e.clientX);
+    if (dragging) { bar.dataset.t = t; update(); }
+    preview(t, e.clientX); show();
+  });
+  bar.addEventListener("pointerleave", () => { if (!dragging) prev.hidden = true; });
+  bar.addEventListener("pointerdown", (e) => {
+    if (!dur) return;
+    dragging = true; bar.setPointerCapture(e.pointerId);
+    bar.dataset.t = timeAt(e.clientX); preview(+bar.dataset.t, e.clientX); update();
+  });
+  const endDrag = (e) => {
+    if (!dragging) return;
+    dragging = false; prev.hidden = true;
+    E().time = timeAt(e.clientX);   // one seek when you let go, so the stream isn't refetched for every step
+    update(); show();
+  };
+  bar.addEventListener("pointerup", endDrag);
+  bar.addEventListener("pointercancel", () => { dragging = false; prev.hidden = true; });
+
+  function seekBy(s) { const t = Math.max(0, Math.min(dur || E().duration, E().time + s)); E().time = t; flash(t); }
+  function flash(t) { show(); if (level() || chapters.length > 1) { const r = bar.getBoundingClientRect(); preview(t, r.left + (t / (dur || 1)) * r.width); clearTimeout(flash.t); flash.t = setTimeout(() => { if (!dragging) prev.hidden = true; }, 900); } update(); }
+  function chapter(dir) {
+    const t = E().time, i = chapters.indexOf(chapterAt(t));
+    const to = dir > 0 ? chapters[i + 1]?.start : (t - chapters[i].start > 3 ? chapters[i].start : chapters[Math.max(0, i - 1)].start);
+    if (to != null) { E().time = to; flash(to); }
+  }
+  const toggle = () => (E().paused ? E().play() : E().pause());
+  function fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else stage.requestFullscreen?.().catch(() => {});
+  }
+  $("#ctl-play").onclick = toggle;
+  $("#ctl-prevch").onclick = () => chapter(-1);
+  $("#ctl-nextch").onclick = () => chapter(1);
+  $("#ctl-full").onclick = fullscreen;
+  $("#ctl-pip").onclick = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.()).catch?.(() => {});
+  $("#ctl-pip").hidden = !document.pictureInPictureEnabled;
+  $("#ctl-mute").onclick = () => { video.muted = !video.muted; update(); };
+  vol.oninput = () => { video.volume = +vol.value; video.muted = false; store.set("tv.volume", video.volume); update(); };
+  video.addEventListener("click", () => { if (!on()) return; if (matchMedia("(pointer: coarse)").matches && ctl.hidden) show(); else toggle(); });
+  video.addEventListener("dblclick", fullscreen);
+  stage.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") show(); });
+  stage.addEventListener("touchstart", () => { if (ctl.hidden) show(); }, { passive: true });
+  document.addEventListener("fullscreenchange", () => { stage.classList.toggle("is-full", document.fullscreenElement === stage); update(); });
+  bar.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { seekBy(e.key === "ArrowLeft" ? -5 : 5); e.preventDefault(); e.stopPropagation(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!on() || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+    const k = e.key;
+    if (k === " " && e.target.closest?.("button, a, summary")) return;
+    const arrows = !tvMode || stage.contains(document.activeElement) || document.fullscreenElement;
+    const acts = {
+      " ": toggle, k: toggle, j: () => seekBy(-10), l: () => seekBy(10), f: fullscreen,
+      m: () => { video.muted = !video.muted; update(); }, N: () => chapter(1), P: () => chapter(-1),
+    };
+    if (arrows) { acts.ArrowLeft = () => seekBy(-5); acts.ArrowRight = () => seekBy(5); }
+    if (/^[0-9]$/.test(k) && dur) acts[k] = () => { E().time = (dur * +k) / 10; flash(E().time); };
+    if (acts[k]) { acts[k](); e.preventDefault(); }
+  });
+  return {
+    tick: update,
+    reset() { drawnFor = null; dur = 0; hide(); },
+    placed(onStage) { if (onStage) show(); else hide(); },
+    show, marks: $("#ctl-marks"),
+  };
 })();
 
 // ----------------------------------------------------------------- router

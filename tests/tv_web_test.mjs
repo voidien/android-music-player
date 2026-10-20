@@ -118,9 +118,32 @@ try {
   ok(true, "the video plays (manifest, byte ranges, decode)");
   ok(/caps=av1%3A720p30%2Cvp9%3A720p30%2Copus/.test(playUrls.at(-1)) && /AV1/.test(await page.getAttribute("#quality", "title")),
     "no hardware decoding here: what plays smoothly, capped at the 720p screen (AV1 + Opus)");
-  ok(await page.$$eval("#sb-bar i", (i) => i.length) === 3, "sponsorblock: segments marked along the video");
+  ok(await page.$$eval("#ctl-marks i", (i) => i.length) === 3, "sponsorblock: segments marked along the video");
   await page.waitForFunction(() => /Skipped sponsor/.test(document.querySelector("#toast").textContent) && document.querySelector("#video").currentTime >= 2.7, null, { timeout: 8000 });
   ok(true, "sponsorblock: sponsor skipped by itself, with an Undo");
+
+  // --- the page's own controls: seek bar in chapters, preview pictures only while you point at it
+  const sheets = [];
+  page.on("request", (r) => { if (r.url().includes("/api/tv/storyboard/")) sheets.push(r.url()); });
+  await page.hover("#stage video");
+  await page.waitForSelector("#ctl:not([hidden])");
+  ok(await page.$$eval("#ctl-pieces .ctl-piece", (p) => p.length) === 2 && await page.isVisible("#ctl-nextch"), "seek bar cut into the 2 chapters, chapter buttons");
+  ok(sheets.length === 0, "no preview pictures fetched until you point at the bar");
+  const bb = await page.locator("#ctl-bar").boundingBox();
+  await page.mouse.move(bb.x + bb.width * 0.75, bb.y + bb.height / 2);
+  await page.waitForSelector("#ctl-preview:not([hidden])");
+  ok(await page.textContent("#ctl-ptitle") === "Middle" && /\/api\/tv\/storyboard\/vvvvvvvvvv1\/sb1\/\d/.test(await page.$eval("#ctl-thumb", (t) => t.style.backgroundImage)),
+    "pointing at the bar: preview picture and chapter title");
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some((e) => e.name.includes("/api/tv/storyboard/")));
+  ok(sheets.length >= 1 && sheets.every((u) => /\/sb1\/[0-2]$/.test(u)), "one small sheet fetched for it");
+  await page.mouse.move(bb.x + 5, bb.y - 120);
+  await page.keyboard.press("0");
+  await page.waitForFunction(() => document.querySelector("#video").currentTime < 1.5);
+  ok(true, "keyboard: 0 jumps to the start");
+  await page.keyboard.press("Shift+N");
+  await page.waitForFunction(() => document.querySelector("#video").currentTime >= 3);
+  ok(true, "keyboard: Shift+N jumps to the next chapter");
+  await shot(page, "controls");
   ok(await page.$$eval("#quality option", (o) => o.map((x) => x.textContent).join()) === "Auto,720p,360p", "quality choices from the manifest");
   await page.selectOption("#quality", "360");
   await page.waitForFunction(() => document.querySelector("#video").videoHeight === 360, null, { timeout: 15000 });
