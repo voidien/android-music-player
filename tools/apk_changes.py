@@ -90,8 +90,10 @@ def main():
     base = sha_of[older_codes[-1]] if older_codes else None   # the build before the oldest one kept
     out = []
     for b in builds:
+        if b["code"] == a.code and not base:
+            base = prev.get("commit")   # at least: since the build published last
         if b["commit"]:
-            items = between(base, b["commit"], a.paths) if base else (changes(None, a.paths) if b["code"] == a.code else [])
+            items = between(base, b["commit"], a.paths) if base else []
             base = b["commit"]
         else:
             items = []
@@ -101,10 +103,13 @@ def main():
     json.dump({"versionCode": a.code, "versionName": f"1.0.{a.code}", "commit": a.commit,
                "changes": out[:KEEP_BUILDS]}, sys.stdout, ensure_ascii=False)
     sys.stdout.write("\n")
-    # nothing of the app's own since the last build (only the workflow, say): not worth an update
-    # on everyone's phone. Exit 3 = don't publish. (Lists from before builds kept their commit
-    # are corrected once, by publishing.)
-    if not (out and out[0]["code"] == a.code) and prev.get("versionCode") and all(b.get("commit") for b in kept):
+    # nothing of the app's own since the last build (only the workflow, say) and no list to
+    # correct: not worth a build. Exit 3 = don't publish. (A build that only corrects the lists is
+    # published, but not offered: the apps and pages skip builds that list nothing new.)
+    was = {b["code"]: b.get("changes") for b in kept}
+    corrected = any(was.get(b["code"]) != b["changes"] for b in out if b["code"] != a.code) or \
+        any(c not in {b["code"] for b in out} for c in was)
+    if not (out and out[0]["code"] == a.code) and prev.get("versionCode") and not corrected:
         print("Nothing of the app's own changed since the last published build.", file=sys.stderr)
         sys.exit(3)
 

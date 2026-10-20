@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: read   # earlier runs' commits, for each build's What's new
 
 concurrency:
   group: android-tv-build
