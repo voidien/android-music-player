@@ -266,19 +266,19 @@ def streams(uid, vid, fresh=False):
 
     def lookup():
         details, s = tv_call(tvp.watch, vid, app.cookie_file(uid) if signed_in else None)
-        for k in ("video", "audio", "muxed"):
-            s[k] = [f for f in s[k] if app.allowed_host(f["url"], app.STREAM_HOSTS)]
+        for k in STREAM_KINDS:
+            s[k] = [f for f in s.get(k) or [] if app.allowed_host(f["url"], app.STREAM_HOSTS)]
         s["details"] = details
         return s
     return app.resolve_cached(("tvstream", vid, uid if signed_in else None), lookup, fresh)
 
 
 def find_format(s, itag):
-    return next((f for k in ("video", "audio", "muxed") for f in s[k] if f["itag"] == itag), None)
+    return next((f for k in STREAM_KINDS for f in s.get(k) or [] if f["itag"] == itag), None)
 
 
 def add_ranges(f):
-    """Where the format's MP4 header and index are (DASH players need both)."""
+    """Where the format's header and index are (MP4 or WebM; DASH players need both)."""
     if "index" in f:
         return f.get("index") is not None
     f["index"] = None
@@ -288,7 +288,7 @@ def add_ranges(f):
             m = re.search(r"/(\d+)$", cr)
             if m and not f.get("size"):
                 f["size"] = int(m.group(1))
-            ranges = dash.mp4_ranges(r.read(HEAD_BYTES))
+            ranges = dash.stream_ranges(r.read(HEAD_BYTES))
     except Exception as e:
         app.log(f"couldn't read the start of stream {f['itag']}:", repr(e)[:200])
         return False
@@ -297,29 +297,88 @@ def add_ranges(f):
     return bool(ranges)
 
 
-def play_plan(s, vid):
-    """How a device should play this video: a DASH manifest (all qualities) or, if YouTube's
-    streams can't be described that way, the single muxed stream."""
-    if s.get("plan"):
-        return s["plan"]
-    reps = s["video"] + s["audio"][:1]
-    threads = [threading.Thread(target=add_ranges, args=(f,), daemon=True) for f in reps]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(20)
-    video = [f for f in s["video"] if f.get("index")]
-    audio = [f for f in s["audio"][:1] if f.get("index")]
-    if video and audio:
-        s["mpd"] = dash.build_mpd(s["duration"], video, audio, lambda itag: f"/api/tv/media/{vid}/{itag}")
-        plan = {"type": "dash", "url": f"/api/tv/manifest/{vid}.mpd",
-                "audio": f"/api/tv/media/{vid}/{audio[0]['itag']}", "heights": [f["height"] for f in video]}
-    elif s["muxed"]:
+# What a device can play, sent as ?caps=av1:2160p60,vp9:2160p60,h264:1080p60,opus (its hardware
+# decoders, already capped at its screen). No caps (older apps): H.264 at any size, as before.
+CAPS_RE = re.compile(r"^(h264|vp9|av1):(\d{3,4})p(30|60)$")
+PREFER = ("av1", "vp9", "h264")   # same picture: the more efficient codec (less data)
+LADDER = {"h264": "video", "vp9": "vp9", "av1": "av1"}
+STREAM_KINDS = ("video", "vp9", "av1", "audio", "opus", "muxed")   # what a provider's watch() may return
+
+
+def parse_caps(text):
+    caps, opus = {}, False
+    for part in (text or "").split(",")[:8]:
+        part = part.strip().lower()
+        m = CAPS_RE.match(part)
+        if m:
+            caps[m.group(1)] = (min(int(m.group(2)), 4320), int(m.group(3)))
+        elif part == "opus":
+            opus = True
+    return caps, opus
+
+
+def caps_key(fam, limit, opus):
+    return f"{fam}:{limit[0]}p{limit[1]}" + (",opus" if opus else "")
+
+
+def choose(s, caps, opus):
+    """(family, limit, rungs, audio) for this device: the family giving the biggest picture
+    within its limits, the more efficient one on a tie; then its audio."""
+    best = None
+    for rank, fam in enumerate(reversed(PREFER)):
+        if caps and fam not in caps:
+            continue
+        limit = caps.get(fam, (4320, 60)) if caps else (4320, 60)
+        rungs = [f for f in s.get(LADDER[fam]) or [] if f["height"] <= limit[0] and (f.get("fps") or 30) <= limit[1] + 1]
+        if not caps and fam != "h264":
+            continue
+        if rungs:
+            top = max((f["height"], f.get("fps") or 30) for f in rungs)
+            if not best or (top, rank) > best[0]:
+                best = ((top, rank), fam, limit, rungs)
+    if not best:
+        return None
+    _, fam, limit, rungs = best
+    use_opus = opus and fam != "h264" and bool(s.get("opus"))
+    return fam, limit, rungs, (s["opus"] if use_opus else s["audio"])[:1], use_opus
+
+
+def play_plan(s, vid, caps=None, opus=False):
+    """How a device should play this video: a DASH manifest (all qualities of one codec) or,
+    if YouTube's streams can't be described that way, the single muxed stream."""
+    caps = caps or {}
+    picked = choose(s, caps, opus)
+    key = caps_key(picked[0], picked[1], picked[4]) if picked else "none"
+    plans = s.setdefault("plans", {})
+    if key in plans:
+        return plans[key]
+    plan = None
+    if picked:
+        fam, limit, rungs, audio, use_opus = picked
+        reps = rungs + audio
+        threads = [threading.Thread(target=add_ranges, args=(f,), daemon=True) for f in reps]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        video = [f for f in rungs if f.get("index")]
+        audio = [f for f in audio if f.get("index")]
+        if video and not audio and use_opus:   # the Opus copy wouldn't open: AAC then
+            return play_plan(s, vid, caps, False)
+        if not video and fam != "h264" and "h264" in (caps or {"h264": 1}):
+            return play_plan(s, vid, {"h264": caps.get("h264", (4320, 60))} if caps else {}, opus)
+        if video and audio:
+            s.setdefault("mpds", {})[key] = dash.build_mpd(s["duration"], video, audio, lambda itag: f"/api/tv/media/{vid}/{itag}")
+            plan = {"type": "dash", "url": f"/api/tv/manifest/{vid}.mpd?k={urllib.parse.quote(key)}", "codec": fam,
+                    "audio": f"/api/tv/media/{vid}/{s['audio'][0]['itag']}" if s["audio"] else None,
+                    "heights": sorted({f["height"] for f in video}),
+                    "qualities": [{"height": f["height"], "fps": f.get("fps") or 30} for f in video]}
+    if not plan and s["muxed"]:
         plan = {"type": "progressive", "url": f"/api/tv/media/{vid}/{s['muxed'][0]['itag']}",
                 "audio": f"/api/tv/media/{vid}/{s['audio'][0]['itag']}" if s["audio"] else None, "heights": []}
-    else:
+    if not plan:
         raise app.UpstreamError("YouTube didn't return a stream Encore TV can play for this video.")
-    s["plan"] = plan
+    plans[key] = plan
     return plan
 
 
@@ -425,15 +484,20 @@ class TVRoutes:
         s = streams(self.uid, vid)
         if s["details"].get("live") or s["details"].get("upcoming"):
             raise ValueError("Live streams can't be played in Encore TV yet.")
-        self.send_json(play_plan(s, vid))
+        self.send_json(play_plan(s, vid, *parse_caps(self.q1(qs, "caps"))))
 
     def api_tv_manifest(self, qs, vid):
         app.need_video_id(vid)
         s = streams(self.uid, vid)
-        play_plan(s, vid)
-        if not s.get("mpd"):
+        key = self.q1(qs, "k")
+        caps, opus = parse_caps(key)
+        play_plan(s, vid, caps, opus)   # (again, if the links were looked up afresh since)
+        mpd = (s.get("mpds") or {}).get(key) or (s.get("mpds") or {}).get(caps_key("h264", (4320, 60), False))
+        if not mpd and not key and s.get("mpds"):
+            mpd = next(iter(s["mpds"].values()))
+        if not mpd:
             raise LookupError("no manifest for this video")
-        body = s["mpd"].encode()
+        body = mpd.encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/dash+xml")
         self.send_header("Content-Length", str(len(body)))

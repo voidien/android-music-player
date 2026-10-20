@@ -96,10 +96,10 @@ def playlist(pid, cookiefile=None):
             "description": "", "thumb": THUMB, "items": VIDEOS[:2]}
 
 
-def _f(vid, itag, kind, codecs, h=None, bitrate=100_000):
-    return {"itag": itag, "url": f"{MEDIA}/videoplayback/{vid}.{itag}.mp4?expire={int(time.time()) + 6 * 3600}",
-            "headers": {"User-Agent": "test"}, "mime": f"{kind}/mp4", "codecs": codecs,
-            "width": h * 16 // 9 if h else None, "height": h, "fps": 30 if h else None,
+def _f(vid, itag, kind, codecs, h=None, bitrate=100_000, ext="mp4", fps=30):
+    return {"itag": itag, "url": f"{MEDIA}/videoplayback/{vid}.{itag}.{ext}?expire={int(time.time()) + 6 * 3600}",
+            "headers": {"User-Agent": "test"}, "mime": f"{kind}/{ext}", "codecs": codecs,
+            "width": h * 16 // 9 if h else None, "height": h, "fps": fps if h else None,
             "bitrate": bitrate, "size": 0, "lang": None if h else "en"}
 
 
@@ -111,8 +111,14 @@ def watch(vid, cookiefile=None):
         raise ProviderError("This video isn't available.")
     details = {**v, "description": f"About {v['title']}", "likes": 10, "subscribers": 1000,
                "chapters": [{"start": 0, "title": "Start"}], "upcoming": False}
+    # like a real video (tests/fixtures/tv/watch_4k.json, smaller): H.264 ("video"), VP9 (WebM, up to
+    # 1080p60) and AV1 ladders, AAC ("audio") and Opus, a muxed copy
     streams = {"video": [_f(vid, "134", "video", VCODEC[0], 360, 250_000), _f(vid, "136", "video", VCODEC[1], 720, 1_100_000)],
-               "audio": [_f(vid, "140", "audio", ACODEC)], "muxed": [_f(vid, "18", "video", "avc1.42001E, mp4a.40.2", 360)],
+               "vp9": [_f(vid, "243", "video", "vp9", 360, 200_000, "webm"), _f(vid, "247", "video", "vp9", 720, 900_000, "webm"),
+                       _f(vid, "303", "video", "vp9", 1080, 2_500_000, "webm", 60)],
+               "av1": [_f(vid, "394", "video", "av01.0.05M.08", 360, 150_000), _f(vid, "398", "video", "av01.0.05M.08", 720, 700_000)],
+               "audio": [_f(vid, "140", "audio", ACODEC)], "opus": [_f(vid, "251", "audio", "opus", ext="webm")],
+               "muxed": [_f(vid, "18", "video", "avc1.42001E, mp4a.40.2", 360)],
                "expire": int(time.time()) + 6 * 3600, "duration": v["duration"]}
     return details, streams
 

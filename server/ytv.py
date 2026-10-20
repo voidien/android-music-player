@@ -160,13 +160,13 @@ def parse_feed(xml):
     return out
 
 
-VIDEO_EXT = ("mp4",)
 
 
 def _fmt(f, kind):
+    ext = f.get("ext") if f.get("ext") in ("webm", "mp4") else "mp4"
     return {
         "itag": f.get("format_id"), "url": f["url"], "headers": dict(f.get("http_headers") or {}),
-        "mime": f"{kind}/mp4", "codecs": f.get("vcodec") if kind == "video" else f.get("acodec"),
+        "mime": f"{kind}/{ext}", "codecs": f.get("vcodec") if kind == "video" else f.get("acodec"),
         "width": _int(f.get("width")), "height": _int(f.get("height")), "fps": _int(f.get("fps")),
         "bitrate": int((f.get("tbr") or f.get("vbr") or f.get("abr") or 0) * 1000),
         "size": _int(f.get("filesize")) or _int(f.get("filesize_approx")) or 0,
@@ -174,11 +174,34 @@ def _fmt(f, kind):
     }
 
 
+# Video codec families Encore TV can stream, with the containers YouTube uses for them.
+# HDR copies (VP9.2, AV1 HDR10) are left out for now: they need per-display HDR checks.
+FAMILIES = {"h264": (("avc1",), ("mp4",)), "vp9": (("vp09.00", "vp9"), ("webm",)), "av1": (("av01",), ("mp4",))}
+
+
+def family_of(f):
+    vc = (f.get("vcodec") or "none").lower()
+    if (f.get("dynamic_range") or "SDR") != "SDR" or vc.startswith(("vp9.2", "vp09.02")):
+        return None
+    for fam, (prefixes, exts) in FAMILIES.items():
+        if vc.startswith(prefixes) and f.get("ext") in exts:
+            return fam
+    return None
+
+
+def rung(f):
+    """A step on the quality ladder: (height, 30 or 60 fps)."""
+    return f["height"], 60 if (f.get("fps") or 0) > 40 else 30
+
+
 def pick_formats(formats):
-    """The streams Encore TV plays, from yt-dlp's format list: H.264 video in MP4 (every
-    browser and TV box decodes it), one AAC audio (original language, no "DRC" copy), and
-    a muxed fallback if YouTube still has one."""
-    video, audio, muxed = {}, [], []
+    """The streams Encore TV plays, from yt-dlp's format list (DASH, video and audio apart):
+    per codec family (H.264, VP9, AV1) one stream per (height, frame rate), the highest bitrate;
+    AAC and Opus audio (original language, no "DRC" copy); and a muxed fallback if YouTube still
+    has one. "video" is the H.264 ladder (every browser and TV box decodes it)."""
+    ladders = {fam: {} for fam in FAMILIES}
+    audio = {"aac": [], "opus": []}
+    muxed = []
     for f in formats or []:
         url = f.get("url") or ""
         if not url.startswith("https://") or f.get("protocol") not in (None, "https", "http"):
@@ -186,22 +209,33 @@ def pick_formats(formats):
         if not isinstance(f.get("format_id"), str) or not ITAG_RE.match(f["format_id"]):
             continue
         vc, ac = f.get("vcodec") or "none", f.get("acodec") or "none"
-        if vc.startswith("avc1") and ac == "none" and f.get("ext") in VIDEO_EXT and f.get("height"):
-            cur = video.get(f["height"])
-            if not cur or (f.get("tbr") or 0) > (cur.get("tbr") or 0):
-                video[f["height"]] = f
-        elif ac.startswith("mp4a") and vc == "none" and f.get("ext") == "m4a":
+        if ac == "none" and vc != "none" and f.get("height"):
+            fam = family_of(f)
+            if fam:
+                cur = ladders[fam].get(rung(f))
+                if not cur or (f.get("tbr") or 0) > (cur.get("tbr") or 0):
+                    ladders[fam][rung(f)] = f
+        elif vc == "none" and ac != "none":
             if "drc" in (f.get("format_id") + " " + (f.get("format_note") or "")).lower():
                 continue
-            audio.append(f)
+            if ac.startswith("mp4a") and f.get("ext") == "m4a":
+                audio["aac"].append(f)
+            elif ac.startswith("opus") and f.get("ext") == "webm":
+                audio["opus"].append(f)
         elif vc.startswith("avc1") and ac.startswith("mp4a") and f.get("ext") == "mp4":
             muxed.append(f)
-    audio.sort(key=lambda f: (f.get("language_preference") or -1, f.get("abr") or 0), reverse=True)
+    for a in audio.values():
+        a.sort(key=lambda f: (f.get("language_preference") or -1, f.get("abr") or 0), reverse=True)
+    ladder = {fam: [_fmt(rs[k], "video") for k in sorted(rs)] for fam, rs in ladders.items()}
     return {
-        "video": [_fmt(video[h], "video") for h in sorted(video)],
-        "audio": [_fmt(audio[0], "audio")] if audio else [],
+        "video": ladder["h264"], "vp9": ladder["vp9"], "av1": ladder["av1"],
+        "audio": [_fmt(audio["aac"][0], "audio")] if audio["aac"] else [],
+        "opus": [_fmt(audio["opus"][0], "audio")] if audio["opus"] else [],
         "muxed": [_fmt(f, "video") for f in sorted(muxed, key=lambda f: f.get("height") or 0)][-1:],
     }
+
+
+STREAM_KINDS = ("video", "vp9", "av1", "audio", "opus", "muxed")
 
 
 def norm_watch(info):
@@ -220,7 +254,7 @@ def norm_watch(info):
     }
     streams = pick_formats(info.get("formats"))
     expire = None
-    for f in streams["video"] + streams["audio"] + streams["muxed"]:
+    for f in (f for k in STREAM_KINDS for f in streams[k]):
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(f["url"]).query)
         e = int((q.get("expire") or [0])[0] or 0)
         if e:

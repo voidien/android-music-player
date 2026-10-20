@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -115,7 +116,9 @@ def main():
 
         # --- playback: DASH manifest of server addresses, bytes relayed
         p = me.j("/api/tv/play/vvvvvvvvvv1")
-        check("DASH plan", p["type"] == "dash" and p["url"] == "/api/tv/manifest/vvvvvvvvvv1.mpd" and p["heights"] == [360, 720])
+        check("DASH plan (no device details: H.264, as before)", p["type"] == "dash" and p["codec"] == "h264" and
+              p["url"] == "/api/tv/manifest/vvvvvvvvvv1.mpd?k=h264%3A4320p60" and p["heights"] == [360, 720])
+        check("old apps' manifest address still works", me.req("/api/tv/manifest/vvvvvvvvvv1.mpd")[0] == 200)
         s, h, b = me.req(p["url"])
         check("manifest served", s == 200 and h["Content-Type"] == "application/dash+xml")
         mpd = ET.fromstring(b)
@@ -134,6 +137,22 @@ def main():
         check("bad stream id", me.req("/api/tv/media/vvvvvvvvvv1/a%2Fb")[0] in (400, 404))
         st.media("/expire/vvvvvvvvvv1", "POST")
         check("expired YouTube link looked up again", me.req("/api/tv/media/vvvvvvvvvv1/134")[0] == 200)
+        # --- higher quality: the device says what its hardware decodes (capped at its screen)
+        p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("vp9:2160p60,h264:1080p60,opus"))
+        check("VP9 box: VP9 up to 1080p60, Opus", p["codec"] == "vp9" and p["qualities"] == [
+            {"height": 360, "fps": 30}, {"height": 720, "fps": 30}, {"height": 1080, "fps": 60}])
+        reps = ET.fromstring(me.req(p["url"])[2]).findall(".//d:AdaptationSet", NS)
+        check("VP9 manifest: WebM video + Opus, index found", [a.get("mimeType") for a in reps] == ["video/webm", "audio/webm"] and
+              [r.get("id") for r in reps[0].findall("d:Representation", NS)] == ["243", "247", "303"] and
+              reps[0].find(".//d:SegmentBase", NS).get("indexRange") == "155-466")
+        p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("vp9:720p30,av1:720p30,h264:1080p30"))
+        check("same picture size: AV1 (less data)", p["codec"] == "av1" and p["heights"] == [360, 720])
+        p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("h264:1080p60,vp9:720p30"))
+        check("same picture size: VP9 before H.264", p["codec"] == "vp9")
+        p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("h264:480p30"))
+        check("capped at the screen", p["codec"] == "h264" and p["heights"] == [360])
+        p = me.j("/api/tv/play/mmmmmmmmmm1?caps=vp9:1080p60")
+        check("VP9 without an index: H.264 isn't allowed, so the muxed copy", p["type"] == "progressive")
         p = me.j("/api/tv/play/mmmmmmmmmm1")
         check("no index: falls back to the muxed stream", p == {"type": "progressive", "url": "/api/tv/media/mmmmmmmmmm1/18",
                                                                "audio": "/api/tv/media/mmmmmmmmmm1/140", "heights": []})

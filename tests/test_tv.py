@@ -296,3 +296,45 @@ def test_sponsorblock_settings_are_cleaned():
     assert d["sponsor"] == "auto" and d["intro"] == "button" and d["poi_highlight"] == "button" and d["markers"] is True
     s = sponsorblock.clean_settings({"sponsor": "off", "intro": "auto", "selfpromo": "explode", "markers": False, "evil": "x"})
     assert s["sponsor"] == "off" and s["intro"] == "auto" and s["selfpromo"] == "auto" and s["markers"] is False and "evil" not in s
+
+
+def head(itag):
+    with open(os.path.join(FIX, "heads", itag + ".bin"), "rb") as f:
+        return f.read()
+
+
+def test_stream_ranges_on_real_youtube_files():
+    # WebM (VP9 4K, VP9 1080p, Opus): Cues right after Tracks; MP4 (H.264, AAC): sidx after moov
+    assert dash.stream_ranges(head("315")) == {"init": (0, 228), "index": (229, 1334)}
+    assert dash.stream_ranges(head("303")) == {"init": (0, 227), "index": (228, 1327)}
+    assert dash.stream_ranges(head("251-drc")) == {"init": (0, 258), "index": (259, 799)}
+    assert dash.stream_ranges(head("299")) == {"init": (0, 752), "index": (753, 1528)}
+    assert dash.webm_ranges(head("299")) is None and dash.mp4_ranges(head("315")) is None
+    assert dash.webm_ranges(head("315")[:200]) is None, "Cues not in the bytes read yet"
+
+
+def test_pick_formats_4k_ladders():
+    s = ytv.pick_formats(fixture("watch_4k")["formats"])
+    rungs = lambda k: [(f["itag"], f["height"], f["fps"]) for f in s[k]]  # noqa: E731
+    assert rungs("video")[-2:] == [("298", 720, 60), ("299", 1080, 60)], "H.264 stops at 1080p60"
+    assert rungs("vp9")[-4:] == [("302", 720, 60), ("303", 1080, 60), ("308", 1440, 60), ("315", 2160, 60)]
+    assert s["vp9"][-1]["mime"] == "video/webm" and s["vp9"][-1]["codecs"] == "vp9"
+    assert s["av1"] == [], "this video's AV1 is HDR only: left out"
+    assert [f["itag"] for f in s["audio"]] == ["140"] and [f["itag"] for f in s["opus"]] == ["251"], "no DRC copies"
+    assert s["opus"][0]["mime"] == "audio/webm"
+    assert all("vp9.2" not in (f["codecs"] or "") for f in s["vp9"]), "no HDR"
+
+
+def test_caps_and_codec_choice():
+    assert tv.parse_caps("av1:2160p60,vp9:1440p30,h264:1080p60,opus,junk,x264:9p1") == (
+        {"av1": (2160, 60), "vp9": (1440, 30), "h264": (1080, 60)}, True)
+    s = ytv.pick_formats(fixture("watch_4k")["formats"])
+    fam, limit, rungs, audio, opus = tv.choose(s, *tv.parse_caps("vp9:2160p60,h264:1080p60,opus"))
+    assert fam == "vp9" and rungs[-1]["height"] == 2160 and audio[0]["itag"] == "251" and opus
+    fam, _, rungs, audio, _ = tv.choose(s, *tv.parse_caps("vp9:1080p60,h264:1080p60"))
+    assert fam == "vp9" and rungs[-1]["itag"] == "303" and audio[0]["itag"] == "140", "same size: VP9; no opus asked: AAC"
+    fam, _, rungs, _, _ = tv.choose(s, *tv.parse_caps("vp9:1080p30,h264:1080p60"))
+    assert fam == "h264" and rungs[-1]["itag"] == "299", "VP9 only to 30 fps here: H.264 gives 1080p60"
+    fam, _, rungs, audio, _ = tv.choose(s, {}, True)
+    assert fam == "h264" and rungs[-1]["height"] == 1080 and audio[0]["itag"] == "140", "no caps: H.264 as before"
+    assert tv.choose(s, *tv.parse_caps("av1:2160p60")) is None, "nothing it can play"
