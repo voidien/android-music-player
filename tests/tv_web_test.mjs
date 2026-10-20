@@ -165,8 +165,11 @@ try {
     window.__clears = 0; P.selectVariantTrack = function (t, clear) { if (clear) window.__clears++; return orig.apply(this, arguments); }; });
   await page.evaluate(() => { location.hash = "#/library"; });
   await page.waitForSelector("#dock:not([hidden])");
-  await page.click("#dock-open");
+  await page.hover("#dock video");
+  ok(await page.$eval("#dock #stage", (el) => getComputedStyle(el).cursor) === "pointer", "corner player: the mouse pointer shows over it");
+  await page.click("#dock video");
   await page.waitForSelector("#stage-slot #stage video");
+  ok(true, "corner player: clicking the video opens it");
   await page.waitForTimeout(600);
   ok(await page.evaluate(() => window.__clears === 0 && document.querySelector("#video").videoHeight === 360),
     "back from the corner player: the picked quality kept, the buffer kept (no freeze and reload)");

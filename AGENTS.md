@@ -1,6 +1,6 @@
 # Encore: toolchain and working notes for AI agents
 
-Read this before changing anything. Facts below were checked on 2026-10-20 (Encore 0.2.24).
+Read this before changing anything. Facts below were checked on 2026-10-20 (Encore 0.2.25).
 
 ## Working with the owner
 
@@ -68,7 +68,7 @@ The Android app is a shell: the screens are the server's web page, loaded from t
 serve the old pages until the version changes), then regenerate the installer:
 
 ```sh
-sed -i 's/"0\.2\.24"/"0.2.25"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
+sed -i 's/"0\.2\.25"/"0.2.26"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
 python3 tools/build_installer.py        # rewrites dist/install_encore.py; commit it too
 ```
 

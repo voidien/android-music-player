@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.24";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.25";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -1129,7 +1129,10 @@ const Controls = (() => {
   $("#ctl-pip").hidden = !document.pictureInPictureEnabled;
   $("#ctl-mute").onclick = () => { video.muted = !video.muted; update(); };
   vol.oninput = () => { video.volume = +vol.value; video.muted = false; store.set("tv.volume", video.volume); update(); };
-  video.addEventListener("click", () => { if (!on()) return; if (matchMedia("(pointer: coarse)").matches && ctl.hidden) show(); else toggle(); });
+  video.addEventListener("click", () => {
+    if (!on()) { if (stage.closest("#dock")) $("#dock-open").click(); return; }   // the corner player: back to the video
+    if (matchMedia("(pointer: coarse)").matches && ctl.hidden) show(); else toggle();
+  });
   video.addEventListener("dblclick", fullscreen);
   stage.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") show(); });
   stage.addEventListener("touchstart", () => { if (ctl.hidden) show(); }, { passive: true });
