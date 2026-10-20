@@ -5,12 +5,18 @@ Same server, profiles, security, image cache and stream relay as the music app (
 only the YouTube side (ytv.py, or tests/fake_tv.py) and these routes are TV's own.
 setup(app) is called by app.py before it starts.
 """
+import base64
+import hashlib
+import hmac
 import importlib
 import json
+import secrets
 import os
 import re
 import shutil
 import threading
+import time
+import urllib.error
 import urllib.parse
 
 import dash
@@ -382,6 +388,63 @@ def play_plan(s, vid, caps=None, opus=False):
     return plan
 
 
+# ------------------------------------------------------------------- live
+# YouTube gives live streams as HLS. The server relays the playlists and segments like it does
+# DASH: devices only ever see server addresses. Every address in a playlist is rewritten to
+# /api/tv/live/<id>/p (a playlist) or /s (a segment) with the real one inside, signed, so the
+# relay only fetches addresses it wrote itself (not an open proxy). The key changes on restart.
+LIVE_KEY = secrets.token_bytes(32)
+PLAYLIST_MAX = 5_000_000
+
+
+def live_sig(vid, kind, url):
+    return hmac.new(LIVE_KEY, f"{vid}\n{kind}\n{url}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def live_link(vid, kind, url):
+    """A relay address. It keeps the original's file extension (players guess the format from it:
+    .ts, .m4s, .m3u8...)."""
+    u = base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
+    m = re.search(r"\.([A-Za-z0-9]{1,5})$", urllib.parse.urlsplit(url).path)
+    ext = "m3u8" if kind == "p" else (m.group(1).lower() if m else "ts")
+    return f"/api/tv/live/{vid}/{kind}.{ext}?u={u}&s={live_sig(vid, kind, url)}"
+
+
+def live_target(vid, kind, u, sig):
+    """The real address behind a relay link, if the link is one the server wrote."""
+    try:
+        url = base64.urlsafe_b64decode(u + "=" * (-len(u) % 4)).decode()
+    except Exception:
+        raise ValueError("bad link")
+    if not hmac.compare_digest(live_sig(vid, kind, url), sig or "") or not app.allowed_host(url, app.STREAM_HOSTS):
+        raise PermissionError("not a link this server made")
+    return url
+
+
+def rewrite_playlist(text, base, vid):
+    """Master playlist: variants and audio groups -> /p. Media playlist: segments, init (EXT-X-MAP)
+    and keys -> /s. Relative addresses are resolved against where the playlist came from."""
+    master = "#EXT-X-STREAM-INF" in text
+    line_kind, tag_kind = ("p", "p") if master else ("s", "s")
+    out = []
+    for ln in text.splitlines():
+        s_ = ln.strip()
+        if s_.startswith("#"):
+            ln = re.sub(r'URI="([^"]+)"', lambda m: f'URI="{live_link(vid, tag_kind, urllib.parse.urljoin(base, m.group(1)))}"', ln)
+        elif s_:
+            ln = live_link(vid, line_kind, urllib.parse.urljoin(base, s_))
+        out.append(ln)
+    return "\n".join(out) + "\n"
+
+
+def fetch_playlist(url):
+    with app.upstream(url, {}) as r:
+        data = r.read(PLAYLIST_MAX + 1)
+    if len(data) > PLAYLIST_MAX or not data.lstrip().startswith(b"#EXTM3U"):
+        raise app.UpstreamError("YouTube's live playlist didn't look right")
+    return data.decode("utf-8", "replace")
+
+
 # ----------------------------------------------------------------- routes
 class TVRoutes:
     """Mixed into app.Handler, so these run with the same session, limits and helpers."""
@@ -492,8 +555,13 @@ class TVRoutes:
         if local_file(vid):   # downloaded to the server: plays from disk, no YouTube lookup
             return self.send_json({"type": "progressive", "url": f"/api/tv/file/{vid}", "audio": None, "heights": [], "local": True})
         s = streams(self.uid, vid)
-        if s["details"].get("live") or s["details"].get("upcoming"):
-            raise ValueError("Live streams can't be played in Encore TV yet.")
+        if s["details"].get("upcoming"):
+            when = s["details"].get("starts")
+            raise ValueError("This stream hasn't started yet" + (f" (it's set for {time.strftime('%a %d %b, %H:%M', time.localtime(when))})." if when else "."))
+        if s["details"].get("live"):
+            if not s.get("hls"):
+                raise app.UpstreamError("YouTube didn't give a live stream Encore TV can play.")
+            return self.send_json({"type": "hls", "url": f"/api/tv/live/{vid}.m3u8", "live": True, "audio": None, "heights": []})
         self.send_json(play_plan(s, vid, *parse_caps(self.q1(qs, "caps"))))
 
     def api_tv_manifest(self, qs, vid):
@@ -515,6 +583,45 @@ class TVRoutes:
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def send_playlist(self, text):
+        body = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def api_tv_live_master(self, qs, vid):
+        app.need_video_id(vid)
+        s = streams(self.uid, vid)
+        if not s.get("hls"):
+            raise LookupError("this video isn't live")
+        try:
+            text = fetch_playlist(s["hls"])
+        except urllib.error.HTTPError as e:
+            if e.code not in (403, 404, 410):
+                raise
+            s = streams(self.uid, vid, fresh=True)   # the address expired: look it up again
+            if not s.get("hls"):
+                raise LookupError("this stream has ended")
+            text = fetch_playlist(s["hls"])
+        self.send_playlist(rewrite_playlist(text, s["hls"], vid))
+
+    def api_tv_live_part(self, qs, vid, kind, ext=None):
+        """kind p: a media playlist (fetched afresh each time: it's live); s: a segment, relayed."""
+        app.need_video_id(vid)
+        url = live_target(vid, kind, self.q1(qs, "u"), self.q1(qs, "s"))
+        if kind == "p":
+            return self.send_playlist(rewrite_playlist(fetch_playlist(url), url, vid))
+        if not app.PROXY_SLOTS.acquire(blocking=False):
+            raise app.HTTPError(503, "too many streams at once")
+        try:
+            self.passthrough({"url": url, "headers": {}}, self.headers.get("Range"))
+        finally:
+            app.PROXY_SLOTS.release()
 
     def api_tv_media(self, qs, vid, itag):
         app.need_video_id(vid)
@@ -837,6 +944,10 @@ ROUTES = [
     ("GET", r"^/api/tv/segments/([^/]+)$", TVRoutes.api_tv_segments, False),
     ("GET", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
     ("HEAD", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
+    ("GET", r"^/api/tv/live/([^/]+)\.m3u8$", TVRoutes.api_tv_live_master, False),
+    ("GET", r"^/api/tv/live/([^/]+)/(p|s)(?:\.([A-Za-z0-9]{1,5}))?$", TVRoutes.api_tv_live_part, False),
+    ("HEAD", r"^/api/tv/live/([^/]+)/(p|s)(?:\.([A-Za-z0-9]{1,5}))?$", TVRoutes.api_tv_live_part, False),   # players ask what a segment is
+    ("HEAD", r"^/api/tv/live/([^/]+)\.m3u8$", TVRoutes.api_tv_live_master, False),
     ("GET", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
     ("HEAD", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
     ("GET", r"^/api/tv/history$", TVRoutes.api_tv_history, False),

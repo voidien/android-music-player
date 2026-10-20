@@ -578,12 +578,13 @@ const WebEngine = (() => {
     async load(p, startAt) {
       plan = p; audioOnly = false;
       audio.pause(); audio.removeAttribute("src");
-      const player = p.type === "dash" ? await shakaPlayer() : null;
-      if (player) await player.load(p.url, startAt || 0);
+      const player = p.type === "dash" || p.type === "hls" ? await shakaPlayer() : null;
+      // live: start at the live edge (null); HLS by its type, the address doesn't say
+      if (player) await player.load(p.url, p.live ? null : startAt || 0, p.type === "hls" ? "application/x-mpegurl" : undefined);
       else {
         if (sp) await sp.unload();
-        video.src = p.type === "dash" ? p.audio : p.url;   // old browser without MSE: at least the sound
-        video.currentTime = startAt || 0;
+        video.src = p.type === "dash" ? p.audio : p.url;   // old browser without MSE: at least the sound (Safari plays HLS itself)
+        if (!p.live) video.currentTime = startAt || 0;
       }
       return video.play().catch(() => {});
     },
@@ -592,7 +593,13 @@ const WebEngine = (() => {
     get paused() { return media().paused; },
     get time() { return media().currentTime || 0; },
     set time(v) { media().currentTime = v; },
-    get duration() { return media().duration || 0; },
+    get duration() { return plan?.live ? 0 : media().duration || 0; },
+    get live() { return !!plan?.live; },
+    // what can be seeked to: the whole video, or for a live stream the part YouTube keeps (DVR)
+    seekRange() {
+      if (sp && plan?.live) { const r = sp.seekRange(); return { a: r.start, b: r.end }; }
+      const v = media(); return { a: 0, b: plan?.live && v.seekable.length ? v.seekable.end(v.seekable.length - 1) : v.duration || 0 };
+    },
     qualities: () => (sp && plan?.type === "dash" ? plan.heights.slice().reverse() : []),
     fps: (h) => (plan?.qualities || []).filter((q) => q.height === h).reduce((m, q) => Math.max(m, q.fps), 30),
     get codec() { return plan?.codec || ""; },
@@ -637,10 +644,10 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     native: true,
     on: (name, f) => { cb[name] = f; },
     async load(p, startAt, d) {
-      cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [], qualities: p.qualities || [], codec: p.codec || "" };
-      call("play", JSON.stringify({ id: d.id, kind: p.type, url: abs(p.url), audio: p.audio ? abs(p.audio) : "",
+      cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [], qualities: p.qualities || [], codec: p.codec || "", live: !!p.live };
+      call("play", JSON.stringify({ id: d.id, kind: p.type, live: !!p.live, url: abs(p.url), audio: p.audio ? abs(p.audio) : "",
         title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
-        duration: d.duration || 0, startMs: Math.round((startAt || 0) * 1000) }));
+        duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000) }));
       if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
         call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [] }));
       }
@@ -650,7 +657,9 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     get paused() { return !s.playing; },
     get time() { return s.pos || 0; },
     set time(v) { s.pos = Math.max(0, v); seekAt = Date.now(); call("seek", Math.round(s.pos * 1000)); },
-    get duration() { return s.dur || 0; },
+    get duration() { return s.live ? 0 : s.dur || 0; },
+    get live() { return !!s.live; },
+    seekRange: () => ({ a: 0, b: s.dur || 0 }),
     qualities: () => (s.heights || []).slice().reverse(),
     fps: (h) => (s.qualities || []).filter((q) => q.height === h).reduce((m, q) => Math.max(m, q.fps), 30),
     get codec() { return s.codec || ""; },
@@ -673,7 +682,7 @@ const Player = (() => {
   // once a minute while playing (no more: fewer writes)
   let lastSync = 0;
   function savePos(sync = true) {
-    if (!cur || (!E.time && !sync)) return;
+    if (!cur || cur.live || E.live || (!E.time && !sync)) return;
     if (sync) lastSync = Date.now();
     Positions.save(cur, E.time, E.duration || cur.duration, sync);
   }
@@ -905,7 +914,10 @@ const Controls = (() => {
   const vol = $("#ctl-vol");
   video.volume = store.get("tv.volume", 1); vol.value = video.volume;
 
+  // the part of the bar: 0..duration, or for live the part YouTube keeps (shown relative to its start)
+  const win = () => (E().live ? E().seekRange() : { a: 0, b: dur });
   function chaptersOf(d) {
+    if (E().live) { const w = E().seekRange(); dur = Math.max(1, w.b - w.a); return [{ start: 0, end: dur, title: "" }]; }
     dur = E().duration || d?.duration || 0;
     const c = (d?.chapters || []).filter((x) => x.start < dur).sort((a, b) => a.start - b.start);
     if (c.length < 2) return [{ start: 0, end: dur, title: "" }];
@@ -921,11 +933,13 @@ const Controls = (() => {
   const chapterAt = (t) => chapters.findLast?.((c) => t >= c.start) || chapters.filter((c) => t >= c.start).pop() || chapters[0];
   function update() {
     if (ctl.hidden) return;
-    const t = dragging ? +bar.dataset.t : E().time;
-    if (!dur || drawnFor !== Player.current?.id + ":" + (E().duration || Player.current?.duration || 0)) build();
+    const live = E().live;
+    if (live) build();   // a live window moves: redraw its one piece each time (cheap)
+    else if (!dur || drawnFor !== Player.current?.id + ":" + (E().duration || Player.current?.duration || 0)) build();
     if (!dur) return;
+    const { a } = win(), abs = dragging ? +bar.dataset.t : E().time, t = abs - a;   // t: on the bar
     let bufEnd = 0;
-    try { const b = video.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 1) bufEnd = Math.max(bufEnd, b.end(i)); } catch { /* none */ }
+    try { const b = video.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) <= abs + 1) bufEnd = Math.max(bufEnd, b.end(i) - a); } catch { /* none */ }
     pieces.querySelectorAll(".ctl-piece").forEach((el, i) => {
       const c = chapters[i], len = c.end - c.start || 1;
       el.firstChild.style.width = `${Math.max(0, Math.min(1, (bufEnd - c.start) / len)) * 100}%`;
@@ -933,7 +947,9 @@ const Controls = (() => {
     });
     knob.style.left = `${(t / dur) * 100}%`;
     bar.setAttribute("aria-valuemax", Math.round(dur)); bar.setAttribute("aria-valuenow", Math.round(t)); bar.setAttribute("aria-valuetext", fmtTime(t));
-    $("#ctl-time").textContent = `${fmtTime(t)} / ${fmtTime(dur)}`;
+    const behind = dur - t, tm = $("#ctl-time");
+    tm.textContent = live ? (behind < 12 ? "● LIVE" : `−${fmtTime(behind)} · Go live`) : `${fmtTime(t)} / ${fmtTime(dur)}`;
+    tm.classList.toggle("live", live); tm.classList.toggle("behind", live && behind >= 12);
     $("#ctl-chapter").textContent = chapters.length > 1 ? `• ${chapterAt(t).title}` : "";
     setIcon($("#ctl-play"), E().paused ? "play" : "pause");
     $("#ctl-play").setAttribute("aria-label", E().paused ? "Play" : "Pause");
@@ -969,11 +985,11 @@ const Controls = (() => {
       thumb.style.backgroundPosition = `-${col * lv.width}px -${row * lv.height}px`;
     }
     $("#ctl-ptitle").textContent = c?.title || "";
-    $("#ctl-ptime").textContent = fmtTime(t);
+    $("#ctl-ptime").textContent = E().live ? `−${fmtTime(Math.max(0, win().b - t))}` : fmtTime(t);
     const z = Layout.zoom, w = prev.offsetWidth, sr = stage.getBoundingClientRect();   // client px -> CSS px under zoom
     prev.style.left = `${Math.max(4, Math.min(sr.width / z - w - 4, (x - sr.left) / z - w / 2))}px`;
   }
-  const timeAt = (clientX) => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * dur; };
+  const timeAt = (clientX) => { const r = bar.getBoundingClientRect(); return win().a + Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * dur; };
   bar.addEventListener("pointermove", (e) => {
     if (!dur) return;
     const t = timeAt(e.clientX);
@@ -995,7 +1011,7 @@ const Controls = (() => {
   bar.addEventListener("pointerup", endDrag);
   bar.addEventListener("pointercancel", () => { dragging = false; prev.hidden = true; });
 
-  function seekBy(s) { const t = Math.max(0, Math.min(dur || E().duration, E().time + s)); E().time = t; flash(t); }
+  function seekBy(s) { const w = win(), t = Math.max(w.a, Math.min(E().live ? w.b - 2 : (dur || E().duration), E().time + s)); E().time = t; flash(t); }
   function flash(t) { show(); if (level() || chapters.length > 1) { const r = bar.getBoundingClientRect(); preview(t, r.left + (t / (dur || 1)) * r.width); clearTimeout(flash.t); flash.t = setTimeout(() => { if (!dragging) prev.hidden = true; }, 900); } update(); }
   function chapter(dir) {
     const t = E().time, i = chapters.indexOf(chapterAt(t));
@@ -1008,6 +1024,7 @@ const Controls = (() => {
     else stage.requestFullscreen?.().catch(() => {});
   }
   $("#ctl-play").onclick = toggle;
+  $("#ctl-time").onclick = () => { if (E().live) { E().time = win().b - 2; E().play(); update(); } };   // "Go live"
   $("#ctl-prevch").onclick = () => chapter(-1);
   $("#ctl-nextch").onclick = () => chapter(1);
   $("#ctl-full").onclick = fullscreen;

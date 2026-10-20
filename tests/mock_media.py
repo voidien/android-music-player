@@ -70,6 +70,47 @@ SPONSOR = {
 }
 
 
+# A live stream, HLS like YouTube's (master + media playlists, a window that moves with time).
+# MOCK_HLS_DIR: real fMP4 segments (init.mp4, seg<n>.m4s from ffmpeg) for browser tests;
+# otherwise fake bytes. "Live" starts at the first request for that video.
+LIVE_START = {}
+
+
+def hls(path, host):
+    import time
+    d = os.environ.get("MOCK_HLS_DIR")
+    m = re.match(r"^/hls/([A-Za-z0-9_-]{11})/(master\.m3u8|video\.m3u8|audio\.m3u8|init\.mp4|seg/(\d+)\.m4s)$", path)
+    if not m:
+        return 404, b"", "text/plain"
+    vid, what = m.group(1), m.group(2)
+    base = f"http://{host}/hls/{vid}"
+    if what == "master.m3u8":
+        audio = not d   # browser tests: one muxed rendition; server tests: separate audio, like YouTube
+        lines = ["#EXTM3U", "#EXT-X-INDEPENDENT-SEGMENTS"]
+        if audio:
+            lines.append(f'#EXT-X-MEDIA:URI="{base}/audio.m3u8",TYPE=AUDIO,GROUP-ID="a",NAME="Default",DEFAULT=YES,AUTOSELECT=YES')
+        lines += [f'#EXT-X-STREAM-INF:BANDWIDTH=300000,CODECS="av01.0.00M.08",RESOLUTION=320x180,FRAME-RATE=25{",AUDIO=\"a\"" if audio else ""}',
+                  f"{base}/video.m3u8"]
+        return 200, ("\n".join(lines) + "\n").encode(), "application/vnd.apple.mpegurl"
+    if what in ("video.m3u8", "audio.m3u8"):
+        start = LIVE_START.setdefault(vid, time.time())
+        count = len([f for f in os.listdir(d) if f.endswith(".m4s")]) if d else 1000
+        now = min(int(time.time() - start) + 4, count)          # segments "recorded" so far
+        first = max(0, now - 6)
+        lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:1", f"#EXT-X-MEDIA-SEQUENCE:{first}", '#EXT-X-MAP:URI="init.mp4"']
+        for n in range(first, now):
+            lines += ["#EXTINF:1.000,", f"seg/{n}.m4s"]                # relative, like some servers send
+        return 200, ("\n".join(lines) + "\n").encode(), "application/vnd.apple.mpegurl"
+    name = "init.mp4" if what == "init.mp4" else f"seg{m.group(3)}.m4s"
+    if d:
+        p = os.path.join(d, name)
+        if not os.path.exists(p):
+            return 404, b"", "text/plain"
+        with open(p, "rb") as f:
+            return 200, f.read(), "video/mp4"
+    return 200, (b"FAKESEG" + name.encode()) * 100, "video/mp4"
+
+
 def sponsor_segments(prefix):
     import json
     out = [{"videoID": vid, "segments": segs} for vid, segs in SPONSOR.items()
@@ -120,6 +161,8 @@ class H(BaseHTTPRequestHandler):
                 with open(os.environ["MOCK_IMG_FILE"], "rb") as f:
                     return self.send(200, f.read(), "image/png")
             return self.send(200, b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg")
+        if u.path.startswith("/hls/"):
+            return self.send(*hls(u.path, self.headers.get("Host") or "127.0.0.1"))
         m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)
         if m:   # SponsorBlock, for Encore TV tests
             return self.send(*sponsor_segments(m.group(1)))

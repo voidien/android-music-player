@@ -163,8 +163,26 @@ def main():
         p = me.j("/api/tv/play/mmmmmmmmmm1")
         check("no index: falls back to the muxed stream", p == {"type": "progressive", "url": "/api/tv/media/mmmmmmmmmm1/18",
                                                                "audio": "/api/tv/media/mmmmmmmmmm1/140", "heights": []})
-        s, _, b = me.req("/api/tv/play/lllllllll01")
-        check("live streams: clear message", s == 400 and b"Live" in b)
+        # --- live: HLS relayed, every address rewritten and signed
+        p = me.j("/api/tv/play/lllllllll01")
+        check("live: an HLS plan on the server", p["type"] == "hls" and p["url"] == "/api/tv/live/lllllllll01.m3u8" and p["live"])
+        s, h, b = me.req(p["url"])
+        master = b.decode()
+        check("live master: served, every address the server's", s == 200 and h["Content-Type"] == "application/vnd.apple.mpegurl"
+              and "127.0.0.1:9297" not in master and master.count("/api/tv/live/lllllllll01/p.m3u8?u=") == 2 and 'GROUP-ID="a"' in master)
+        variant = next(ln for ln in master.splitlines() if ln.startswith("/api/tv/live/"))
+        media = me.req(variant)[2].decode()
+        segs = [ln for ln in media.splitlines() if ln.startswith("/api/tv/live/")]
+        check("live media playlist: segments and init point at the relay (relative ones resolved)",
+              len(segs) >= 4 and all("/s.m4s?u=" in x for x in segs) and 'EXT-X-MAP:URI="/api/tv/live/lllllllll01/s.mp4?u=' in media)
+        s, h, b = me.req(segs[0])
+        check("live segment relayed", s == 200 and b.startswith(b"FAKESEGseg"))
+        bad = segs[0].replace("&s=", "&s=0")
+        check("live: a link the server didn't sign is refused", me.req(bad)[0] == 403)
+        other_vid = segs[0].replace("/live/lllllllll01/", "/live/vvvvvvvvvv1/")
+        check("live: a link is only good for its video", me.req(other_vid)[0] == 403)
+        check("live needs a session", anon.req(segs[0])[0] == 401)
+        check("not live: no live playlist", me.req("/api/tv/live/vvvvvvvvvv1.m3u8")[0] == 404)
         check("media needs a session", anon.req("/api/tv/media/vvvvvvvvvv1/134")[0] == 401)
 
         # --- library: history, likes, playlists (kept apart from the music app's)

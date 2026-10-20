@@ -75,6 +75,7 @@ def norm_video(d):
         "views": _int(d.get("view_count")), "published": _published(d),
         "thumb": best_thumb(d.get("thumbnails")) or d.get("thumbnail") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
         "live": d.get("live_status") == "is_live" or d.get("is_live") is True,
+        "upcoming": d.get("live_status") == "is_upcoming",
         "short": "/shorts/" in url,
     }
 
@@ -286,6 +287,11 @@ def norm_watch(info):
     }
     streams = pick_formats(info.get("formats"))
     streams["storyboards"] = storyboards(info.get("formats"))
+    # live: YouTube's HLS master playlist (the server relays it, rewriting every address)
+    hls = [f for f in info.get("formats") or [] if "m3u8" in (f.get("protocol") or "") and str(f.get("manifest_url") or "").startswith("https://")]
+    streams["hls"] = hls[0]["manifest_url"] if hls and details.get("live") else None
+    if details.get("upcoming") and isinstance(info.get("release_timestamp"), (int, float)):
+        details["starts"] = int(info["release_timestamp"])
     details["storyboards"] = storyboard_levels(streams["storyboards"])
     expire = None
     for f in (f for k in STREAM_KINDS for f in streams[k]):

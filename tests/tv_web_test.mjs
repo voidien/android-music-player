@@ -5,7 +5,7 @@
 //                                      Encore TV's site 8294, media 9296)
 // Test clips are AV1 + Opus: Playwright's Chromium has no H.264/AAC (real Chrome has both).
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, copyFileSync } from "node:fs";
+import { mkdtempSync, copyFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,10 +36,15 @@ const webm = (args, out) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel",
 webm(["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-t", "6", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-g", "25", "-an"], "243.webm");
 webm(["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25", "-t", "6", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-g", "25", "-an"], "247.webm");
 webm(["-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:a", "libopus", "-b:a", "64k"], "251.webm");
+// a "live stream": 40 one-second fMP4 segments, served as a moving HLS window by mock_media.py
+mkdirSync(path.join(clips, "live"));
+execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25", "-t", "40",
+  "-c:v", av1, ...speed, "-g", "25", "-an", "-f", "hls", "-hls_time", "1", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
+  "-hls_segment_filename", path.join(clips, "live", "seg%d.m4s"), path.join(clips, "live", "index.m3u8")]);
 
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
-  MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, STREAM_HOSTS: "127.0.0.1",
+  MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0",
   RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
@@ -294,8 +299,15 @@ try {
   await page.waitForFunction(() => document.querySelector("#w-info")?.textContent.includes("isn't available"), null, { timeout: 15000 });
   ok(true, "unavailable video explained");
   await page.goto(BASE + "/#/watch/lllllllll01");
-  await page.waitForSelector("#stage-msg:not([hidden])");
-  ok((await page.textContent("#stage-msg")).includes("Live"), "live stream: clear message on the player");
+  await page.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 25000 });
+  const t0 = await page.evaluate(() => document.querySelector("#video").currentTime);
+  await sleep(1500);
+  ok(await page.evaluate((t) => document.querySelector("#video").currentTime > t, t0), "live stream plays (HLS through the server's relay)");
+  await page.hover("#stage video");
+  await page.waitForSelector("#ctl:not([hidden])");
+  ok(/LIVE/.test(await page.textContent("#ctl-time")), "live: the controls say LIVE");
+  ok(!(await page.evaluate(() => performance.getEntriesByType("resource").some((e) => /googlevideo|:9296\/hls/.test(e.name)))), "live: the page only talks to the server");
+  await shot(page, "live");
 
   // --- the music site is a separate site, with the same profiles
   const music = await ctx.newPage();
@@ -379,6 +391,7 @@ try {
   // start videos from the beginning (the browser part above left a saved position behind)
   await actx.addInitScript(() => { try { localStorage.removeItem("tv.u1:pos"); } catch { /* fine */ } });
   const a = await actx.newPage();
+  for (const id of ["vvvvvvvvvv1", "vvvvvvvvvv2"]) await a.request.delete(`${BASE}/api/tv/positions/${id}`, { headers: { Origin: BASE } });   // and on the server
   const aproblems = [];
   a.on("pageerror", (e) => aproblems.push(e.message));
   await a.goto(BASE + "/#/search?q=cats");

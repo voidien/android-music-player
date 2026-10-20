@@ -203,6 +203,8 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
 .ctl-time { font-size: .85rem; font-variant-numeric: tabular-nums; margin-left: 6px; white-space: nowrap; }
 .ctl-chapter { font-size: .85rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ctl-gap { flex: 1; }
+.ctl-time.live { color: #ff4e45; font-weight: 800; letter-spacing: .02em; }
+.ctl-time.behind { color: #fff; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .ctl-preview { position: absolute; bottom: 74px; display: grid; justify-items: center; gap: 2px; pointer-events: none; text-shadow: 0 1px 3px #000; }
 .ctl-thumb { border: 2px solid #fff; border-radius: 6px; background-repeat: no-repeat; background-color: #000; }
 .ctl-ptitle { font-size: .8rem; font-weight: 700; max-width: 240px; text-align: center; }

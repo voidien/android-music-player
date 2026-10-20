@@ -120,6 +120,7 @@ def watch(vid, cookiefile=None):
                "av1": [_f(vid, "394", "video", "av01.0.05M.08", 360, 150_000), _f(vid, "398", "video", "av01.0.05M.08", 720, 700_000)],
                "audio": [_f(vid, "140", "audio", ACODEC)], "opus": [_f(vid, "251", "audio", "opus", ext="webm")],
                "muxed": [_f(vid, "18", "video", "avc1.42001E, mp4a.40.2", 360)],
+               "hls": f"{MEDIA}/hls/{vid}/master.m3u8" if v.get("live") else None,
                "storyboards": {"sb1": {"width": 160, "height": 90, "cols": 5, "rows": 5, "interval": 2.0,
                                        "urls": [f"{MEDIA}/img/sb/{vid}/{n}.webp" for n in range(3)]}},
                "expire": int(time.time()) + 6 * 3600, "duration": v["duration"]}

@@ -349,3 +349,19 @@ def test_storyboards_from_real_formats():
     lv = ytv.storyboard_levels(sbs)
     assert [x["level"] for x in lv] == ["sb1", "sb0"] and "urls" not in lv[0] and lv[1]["count"] == 8
     assert ytv.storyboards([{"format_id": "sb1", "fragments": [{"url": "http://evil/x"}], "columns": 5, "rows": 5, "width": 1, "height": 1}]) == {}
+
+
+def test_rewrite_real_live_playlists():
+    with open(os.path.join(FIX, "live_master.m3u8")) as f:
+        master = f.read()
+    out = tv.rewrite_playlist(master, "https://manifest.googlevideo.com/api/manifest/hls_variant/x", "1-LpQekNa9g")
+    assert "googlevideo.com" not in out, "no YouTube address reaches a device"
+    n_media = master.count('URI="https://'); n_var = sum(1 for ln in master.splitlines() if ln.startswith("https://"))
+    assert n_media >= 2 and n_var >= 3
+    assert out.count('URI="/api/tv/live/1-LpQekNa9g/p.m3u8?u=') == n_media and out.count("\n/api/tv/live/1-LpQekNa9g/p.m3u8?u=") == n_var
+    with open(os.path.join(FIX, "live_media.m3u8")) as f:
+        media = f.read()
+    out = tv.rewrite_playlist(media, "https://manifest.googlevideo.com/x", "1-LpQekNa9g")
+    segs = [ln for ln in out.splitlines() if ln.startswith("/api/tv/live/")]
+    assert len(segs) == 30 and all("/s.ts?u=" in x for x in segs) and "googlevideo.com" not in out
+    assert "#EXT-X-MEDIA-SEQUENCE:317716" in out and "#EXTINF:5.0," in out, "tags kept as they are"
