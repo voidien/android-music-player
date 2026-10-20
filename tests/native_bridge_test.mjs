@@ -200,7 +200,8 @@ async function main() {
   await page.$eval("#upd-server", (b) => b.click());
   for (let k = 0; k < 20 && !existsSync(path.join(data, "update-request")); k++) await sleep(100);
   ok(existsSync(path.join(data, "update-request")), "Update server asks the server's update service");
-  ok(/Update requested/.test(await page.textContent("#upd-srv-text")), "and says so");
+  await page.waitForFunction(() => /Update requested/.test(document.querySelector("#upd-srv-text")?.textContent || ""), null, { timeout: 8000 });
+  ok(true, "and says so");
 
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");
