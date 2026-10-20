@@ -35,6 +35,13 @@ the server image has ffmpeg; this sandbox's ffmpeg has libvpx-vp9 and AV1 encode
 
 ---
 
+## What the real capture showed (step 1, done; tests/fixtures/tv/README.md)
+- 4K demo video: H.264 up to 1080p60, VP9 up to 2160p60, AV1 only in HDR10 (so: SDR AV1 is not
+  everywhere), above 720p everything is 60 fps (no 1080p30). Ladder rungs must be (height, fps).
+- WebM: Cues straight after Tracks, inside the first ~1.4 KB: the existing 16 KB head read works.
+- Storyboards: WebP sheets, sb1 = 5×5 of 160×90, sb0 = 3×3 of 320×180, one URL per sheet.
+- Live: HLS master with separate audio groups, 5 s TS segments, one-hour DVR window, URLs in path form.
+
 ## A. 4K / 60 fps, hardware decoding only
 
 **Streams YouTube offers** (by yt-dlp format): H.264 MP4 up to 1080p (30 and 60 fps); **VP9 WebM** up to

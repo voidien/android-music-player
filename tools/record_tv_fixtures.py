@@ -209,7 +209,7 @@ def storyboards():
         meta["fragment_durations"] = [fr.get("duration") for fr in frags[:3]]
         if frags and frags[0].get("url"):
             data, _, ctype = fetch(frags[0]["url"], f.get("http_headers"))
-            save_bytes(f"storyboard_{f['format_id']}.jpg", data)
+            save_bytes(f"storyboard_{f['format_id']}.{'webp' if 'webp' in (ctype or '') else 'jpg'}", data)
             meta["sheet_type"] = ctype
         out[f["format_id"]] = meta
     if not out:
