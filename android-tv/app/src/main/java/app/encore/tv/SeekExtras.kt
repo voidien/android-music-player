@@ -47,7 +47,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
     private val io = Executors.newSingleThreadExecutor()
     private val sheets = LruCache<String, Bitmap>(6)
     private val loading = mutableSetOf<String>()
-    private var id: String? = null
+    private var videoId: String? = null
     private var chapters: List<Pair<Long, String>> = emptyList()   // (start ms, title)
     private var levels: List<Level> = emptyList()
     private val isTV get() = (activity as? MainActivity)?.isTV == true
@@ -59,7 +59,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
 
     /** From the page: {id, chapters: [{start, title}], storyboards: [{level, width, height, cols, rows, interval, count}]}. */
     fun set(o: JSONObject) {
-        id = o.optString("id")
+        videoId = o.optString("id")
         val ch = o.optJSONArray("chapters")
         chapters = (0 until (ch?.length() ?: 0)).mapNotNull { i -> ch!!.optJSONObject(i)?.let { (it.optDouble("start") * 1000).toLong() to it.optString("title") } }
             .sortedBy { it.first }.let { if (it.size < 2) emptyList() else it }
@@ -95,10 +95,10 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
         override fun onDraw(canvas: Canvas) {
             val p = player() ?: return
             val dur = p.duration.takeIf { it > 0 } ?: return
-            if (p.currentMediaItem?.mediaId != id) return
+            if (p.currentMediaItem?.mediaId != videoId) return
             val r = barRect() ?: return
             val w = r.width()
-            if (Sponsor.markers && Sponsor.mediaId == id) {
+            if (Sponsor.markers && Sponsor.mediaId == videoId) {
                 for (s in Sponsor.segments) {
                     seg.color = (s.color and 0x00FFFFFF) or (0xD9 shl 24)
                     val x0 = r.left + w * s.start / dur
@@ -188,7 +188,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
         val i = (ms / 1000.0 / lv.interval).toInt()
         val sheet = (i / per).coerceIn(0, lv.count - 1)
         val k = (i - sheet * per).coerceIn(0, per - 1)
-        val key = "$id/${lv.name}/$sheet"
+        val key = "$videoId/${lv.name}/$sheet"
         val b = sheets.get(key)
         thumb.bitmap = b
         if (b != null) {
@@ -198,7 +198,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
             val row = k / lv.cols
             thumb.src = Rect(col * fw, row * fh, col * fw + fw, row * fh + fh)
         } else if (loading.add(key)) {
-            val vid = id ?: return
+            val vid = videoId ?: return
             io.execute {
                 val bmp = runCatching {
                     val bytes = Http.getBytes(activity, "/api/tv/storyboard/${Http.enc(vid)}/${lv.name}/$sheet")
@@ -208,7 +208,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
                     loading.remove(key)
                     if (bmp != null) {
                         sheets.put(key, bmp)
-                        if (bubble.visibility == View.VISIBLE && vid == id) frame(lv, ms)
+                        if (bubble.visibility == View.VISIBLE && vid == videoId) frame(lv, ms)
                     }
                 }
             }

@@ -59,6 +59,15 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   channels you follow. Shorts, anything in your history and anything marked "Not interested" (a video or a
   whole channel, `tv_hidden`, undoable, managed on the Hidden page) are left out when the page is served.
   The mix is cached 15 minutes per profile (Refresh rebuilds it).
+- **TV box and app extras (Android app, step 3 of the plan):** `Decoders.kt` lists the hardware video decoders
+  (Android 10+ says so; older: not Google's software ones) up to the TV panel's real size (`Display.supportedModes`)
+  for `?caps=`, and ExoPlayer is limited to hardware video decoders when one exists. `SeekExtras.kt` draws chapter
+  gaps and SponsorBlock ranges over Media3's own time bar (its geometry copied from DefaultTimeBar 1.8.0) and shows
+  preview pictures while scrubbing. Remote with the controls hidden: ←/→ seek with the preview (10 s, 30 s, 60 s
+  steps the longer you hold; one seek on release), ↑ chapters, 0-9, channel up/down. `PlaybackService` pauses when
+  the TV is switched off (screen off / HDMI audio gone / display off broadcasts, TV boxes only, Account toggle);
+  boxes that don't notice the TV's power can't know. Voice search: the remote's search key or the mic button →
+  Android's speech prompt (no microphone permission) → the search page.
 - **Video gestures (Android app):** double tap the left/right half to skip 10 s back/forward (keep tapping
   for more), on the watch page and full screen; Android keeps picture-in-picture taps to itself. Full screen
   only: drag on the right half for the phone's media volume, on the left for this window's brightness (back
