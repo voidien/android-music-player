@@ -479,3 +479,4 @@ body.native #ctl-theater, body[data-layout="tv"] #ctl-theater, body[data-layout=
 .avatar img { border-radius: 50%; }
 .avatar.has-update::after { content: ""; position: absolute; top: -1px; right: -1px; }
 .panel-h + .sb-row { border-top: 0; }
+body[data-layout="tv"] .sb-row input[type=checkbox] { width: 24px; height: 24px; }

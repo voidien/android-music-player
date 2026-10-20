@@ -522,6 +522,26 @@ try {
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => location.hash.startsWith("#/search"));
   ok(await tv.evaluate(() => window.__fake.P.shown === false), "Back leaves the video, back to the results");
+  // Account with the remote: every control in turn, drop-downs and checkboxes work with OK
+  await tv.goto(BASE + "/#/account");
+  await tv.waitForSelector(".upd-panel");
+  await tv.waitForFunction(() => document.activeElement?.closest?.("#view"));
+  const reached = new Set();
+  for (let i = 0; i < 30; i++) { reached.add(await tv.evaluate(() => document.activeElement.id || document.activeElement.dataset.sb || "")); await tv.keyboard.press("ArrowDown"); }
+  ok(["upd-check", "acc-out", "acc-layout", "acc-screen", "acc-screen-name", "sponsor", "poi_highlight", "markers"].every((k) => reached.has(k)) &&
+    await tv.evaluate(() => document.body.dataset.layout === "tv"), "TV Account: down reaches every setting in turn, and arrows never change a drop-down");
+  await tv.focus("#acc-layout");
+  await tv.keyboard.press("Enter");
+  await tv.waitForSelector("#menu:not([hidden]) .menu-item");
+  ok(/10-foot/.test(await tv.textContent("#menu")), "TV Account: OK on a drop-down opens a list to pick from");
+  await shot(tv, "tv-account-picker");
+  await tv.keyboard.press("Escape");
+  await tv.focus("#acc-screen");
+  const was = await tv.evaluate(() => document.querySelector("#acc-screen").checked);
+  await tv.keyboard.press("Enter");
+  ok(await tv.evaluate((w) => document.querySelector("#acc-screen").checked === !w, was), "TV Account: OK ticks a checkbox");
+  await tv.keyboard.press("Enter");
+
   await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");   // (one that isn't saved on the server, so it streams)
   await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 });
   const tplay = await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1")[1]);

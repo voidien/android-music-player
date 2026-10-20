@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.17";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.18";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -25,6 +25,8 @@ const store = {
 const ukey = (k) => `tv.u${state.me ? state.me.id : 0}:${k}`;
 
 const ICONS = {
+  check: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/>',
+  blank: "",
   play: '<path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/>',
   pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/>',
   next: '<rect x="16.4" y="5" width="2.6" height="14" rx="1"/><path d="M5 6.2v11.6a1 1 0 0 0 1.55.83l8.15-5.6a1.2 1.2 0 0 0 0-2.06L6.55 5.37A1 1 0 0 0 5 6.2z"/>',
@@ -1760,7 +1762,7 @@ async function renderAccount(tok) {
     ${Updates.panel()}
     <div class="panel"><h2 class="panel-h">Profile</h2><div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="muted small">(admin)</span>' : ""}</div>
       <div class="muted small">${me.youtube ? `Signed in to YouTube as ${esc(me.youtube.name || "")}` : "Not signed in to YouTube (optional: fewer \"are you a bot\" checks, age-restricted videos)."}</div>
-      <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
+      <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${tvMode ? " (its Account page, on your phone or computer)" : state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
       <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
       <button class="btn" id="acc-out">Sign out</button></div></div>
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
@@ -1799,46 +1801,75 @@ const SpatialNav = (() => {
   const DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
   // the best target: in the right direction, close along it, and lined up across it
-  function pick(from, [dx, dy]) {
+  function pick(from, [dx, dy], anywhere = false) {
     const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     let best = null, bestScore = Infinity;
-    for (const el of $$(SEL)) {
+    // up/down stay on the page while it has something that way (left/right reach the side menu)
+    const area = !anywhere && dy && from.closest("#view, #menu") ? from.closest("#view, #menu") : null;
+    const pool = area ? $$(SEL, area) : $$(SEL);
+    for (const el of pool) {
       if (el === from || !visible(el) || el.closest("[hidden]")) continue;
       const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
       const along = dx ? (bx - ax) * dx : (by - ay) * dy;
       const edge = dx ? (dx > 0 ? b.left - a.right : a.left - b.right) : (dy > 0 ? b.top - a.bottom : a.top - b.bottom);
       if (along <= 0 || edge < -Math.min(a.width, a.height) / 2) continue;
       const across = dx ? Math.abs(by - ay) : Math.abs(bx - ax);
-      const score = Math.max(edge, 0) + across * 2;
+      // Android's own rule for remotes (FocusFinder): the nearest step counts most, being in line less
+      const near = Math.max(edge, 0);
+      const score = 13 * near * near + across * across;
       if (score < bestScore) { bestScore = score; best = el; }
     }
     return best;
   }
+  // at the top of the page, up goes on to the top bar
+  const pickOutside = (from, dir) => pick(from, dir, true);
   function move(key) {
     const cur = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
-    const next = cur ? pick(cur, DIRS[key]) : $$(SEL).find(visible);
+    const next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] < 0 ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
     if (!next) return false;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
     return true;
   }
-  function onKey(e) {
-    if (!DIRS[e.key] || e.altKey || e.ctrlKey || e.metaKey) return;
-    const t = e.target;
-    // in a text box, left/right move the cursor; up/down leave it
-    if (t.matches?.("input, textarea") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
-    if (t.matches?.("select")) return;
-    if (move(e.key)) e.preventDefault();
+  // a drop-down on a remote: arrows move on (they'd change its value), OK opens a list to pick from
+  function pickFrom(sel) {
+    const row = sel.closest("label, .sb-row");
+    const title = sel.getAttribute("aria-label") || row?.querySelector("span")?.textContent.trim() || "Choose";
+    Menu.show(`<div class="menu-title">${esc(title)}</div>`, [...sel.options].map((o) => ({
+      label: o.textContent, icon: o.selected ? "check" : "blank",
+      run: () => {
+        if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+        if (sel.isConnected) sel.focus({ preventScroll: true });
+      },
+    })));
   }
-  // after a new page draws, put the focus somewhere useful
+  function onKey(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target;
+    if (e.key === "Enter" && !e.repeat && !Menu.isOpen()) {
+      if (t.matches?.("select")) { e.preventDefault(); pickFrom(t); return; }
+      // the remote's OK is Enter, which doesn't tick a checkbox by itself
+      if (t.matches?.("input[type=checkbox], input[type=radio]")) { e.preventDefault(); t.click(); return; }
+    }
+    if (!DIRS[e.key]) return;
+    // in a text box, left/right move the cursor; up/down leave it
+    if (t.matches?.("input:not([type=checkbox]):not([type=radio]), textarea") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
+    if (move(e.key) || t.matches?.("select")) e.preventDefault();
+  }
+  // where the focus was, so a page that redraws itself (a setting changed) keeps your place
+  const keyOf = (el) => (el.id ? `#${CSS.escape(el.id)}` : el.dataset?.sb ? `[data-sb="${CSS.escape(el.dataset.sb)}"]` : null);
+  let last = null;
   function settle() {
     if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected && visible(document.activeElement)) return;
+    const again = last && last.hash === location.hash && $(`#view ${last.key}`);
+    if (again && visible(again)) { again.focus({ preventScroll: true }); again.scrollIntoView({ block: "center", inline: "nearest" }); return; }
     const first = $(".grid a, #view a[href], #view button, #view input") || $("#top-q");
     first?.focus({ preventScroll: true });
   }
   if (tvMode) {
     document.body.classList.add("tvmode");
     document.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", (e) => { const k = e.target.closest?.("#view") && keyOf(e.target); if (k) last = { key: k, hash: location.hash }; });
   }
   return { on: tvMode, settle, move };
 })();
