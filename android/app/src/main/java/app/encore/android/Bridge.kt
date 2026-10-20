@@ -102,6 +102,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun checkForUpdate() = ui { Updater.check(activity, manual = true) }
 
+    /** The page's "Update" button (it showed what's new): straight to download and install. */
+    @JavascriptInterface
+    fun installUpdate() = ui { Updater.check(activity, manual = true, direct = true) }
+
     /** The visualizer is showing (true) or not; answers with "vizstate", then "viz" frames. */
     @JavascriptInterface
     fun visualizer(on: Boolean) = ui { activity.setVisualizer(on) }

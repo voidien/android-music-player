@@ -51,6 +51,22 @@ def music_url(host):
     return None
 
 
+TV_LAN_PORT = os.environ.get("TV_LAN_PORT", "8082")
+
+
+def tv_url(host):
+    """Encore TV's address, seen from the music site's (the other way round from music_url)."""
+    host = (host or "").lower()
+    if not re.match(r"^[a-z0-9.-]{1,253}(:\d{1,5})?$", host):
+        return None
+    name, _, rest = host.partition(".")
+    if name == MUSIC_HOSTNAME and rest:
+        return f"https://{TV_HOSTNAME}.{rest}"
+    if ":" in host:
+        return f"http://{host.rsplit(':', 1)[0]}:{TV_LAN_PORT}"
+    return None
+
+
 def setup(app_module):
     global app, tvp, TV_LIB_DIR
     app = app_module

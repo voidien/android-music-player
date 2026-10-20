@@ -38,7 +38,8 @@ object Updater {
         check(activity, manual = false)
     }
 
-    fun check(activity: MainActivity, manual: Boolean) {
+    /** [direct]: the page's Update button already showed what's new: download and install without asking again. */
+    fun check(activity: MainActivity, manual: Boolean, direct: Boolean = false) {
         if (busy || Prefs.server(activity) == null) return
         busy = true
         thread {
@@ -58,6 +59,7 @@ object Updater {
                     if (manual) toast(activity, if (code == 0) "Your Encore server doesn't have the app yet. Run tools/update.sh on the server." else "Encore is up to date (${BuildConfig.VERSION_NAME})")
                     return@runOnUiThread
                 }
+                if (direct) return@runOnUiThread download(activity, code, info.optLong("size"))
                 val skipped = sp(activity).getInt("updateSkipped", 0)
                 val skippedAt = sp(activity).getLong("updateSkippedAt", 0)
                 if (!manual && skipped == code && System.currentTimeMillis() - skippedAt < 24 * 60 * 60 * 1000L) return@runOnUiThread

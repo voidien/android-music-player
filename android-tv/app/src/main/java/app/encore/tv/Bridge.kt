@@ -111,6 +111,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun checkForUpdate() = ui { Updater.check(activity, manual = true) }
 
+    /** The page's "Update" button (it showed what's new): straight to download and install. */
+    @JavascriptInterface
+    fun installUpdate() = ui { Updater.check(activity, manual = true, direct = true) }
+
     /** Account page → "Change server". */
     @JavascriptInterface
     fun changeServer() = ui { activity.showSetup(null) }

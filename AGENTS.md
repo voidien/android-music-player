@@ -1,6 +1,6 @@
 # Encore: toolchain and working notes for AI agents
 
-Read this before changing anything. Facts below were checked on 2026-10-20 (Encore 0.2.16).
+Read this before changing anything. Facts below were checked on 2026-10-20 (Encore 0.2.17).
 
 ## Working with the owner
 
@@ -68,7 +68,7 @@ The Android app is a shell: the screens are the server's web page, loaded from t
 serve the old pages until the version changes), then regenerate the installer:
 
 ```sh
-sed -i 's/"0\.2\.16"/"0.2.17"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
+sed -i 's/"0\.2\.17"/"0.2.18"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
 python3 tools/build_installer.py        # rewrites dist/install_encore.py; commit it too
 ```
 
@@ -116,7 +116,9 @@ node tests/tv_web_test.mjs                         # Encore TV page in Chromium 
 
 Both app workflows write `version.json` with `tools/apk_changes.py`: the first lines of the commits since the
 last published build that touch the app's paths (`android/` + `web/`, or `android-tv/` + `web-tv/`), kept for
-30 builds. The app shows them under "What's new" before updating. **So write those commit subjects for the
+30 builds. The app shows them under "What's new" before updating, and so does Account → "App & updates" in both web
+pages (`Updates` in web/app.js and web-tv/app.js, fed by `GET /api/updates?app=music|tv`, which adds the
+server's update service for admins; a dot on the avatar when something is ready). **So write those commit subjects for the
 person installing the update** (what changed for them, not how), and keep test-only or internal changes in
 commits that don't touch those paths when you can. A leading "Encore 0.2.x:" / "Encore TV 0.2.x:" is dropped.
 

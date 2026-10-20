@@ -477,6 +477,12 @@ try {
   await a.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
   await a.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play").length >= 3, null, { timeout: 10000 });
   ok(true, "next from the notification / remote");
+  await a.goto(BASE + "/#/account");
+  await a.waitForSelector(".upd-panel #upd-check");
+  ok(/Android app/.test(await a.textContent(".upd-panel")) && /Server/.test(await a.textContent(".upd-panel")), "Account: App & updates box in the app (the app, the server)");
+  await a.click("#upd-check");
+  await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "checkForUpdate"));
+  ok(true, "Account: Check asks the app");
   ok(aproblems.length === 0, "no page errors in the app" + (aproblems.length ? ": " + aproblems.join(" | ") : ""));
 
   // --- a TV box: remote-control navigation

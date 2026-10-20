@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.16";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.17";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -725,6 +725,7 @@ const Gate = (() => {
       return;
     }
     state.version = st.version;
+    state.tvUrl = st.tv_url || null;
     if (st.version && st.version !== APP_VERSION) Updater.check(true);   // the server is newer than this copy of the app
     if (st.user) start(st.user);
     else form(st.setup_needed ? "setup" : "login", st.setup_code);
@@ -752,6 +753,7 @@ async function start(user, offline = false) {
   Player.restore();
   updateOnline();
   route();
+  if (!offline) Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
@@ -765,6 +767,7 @@ function drawAvatar() {
   const a = $("#avatar"), yt = state.me?.youtube;
   a.innerHTML = yt?.thumb ? `<img src="${img(yt.thumb, 60)}" alt="">` : esc((state.me?.username || "?").slice(0, 1).toUpperCase());
   a.title = state.me ? `${state.me.username}${yt ? " · YouTube: " + yt.name : ""}` : "";
+  Updates.badge();
 }
 
 // ----------------------------------------------------------------- router
@@ -1136,54 +1139,143 @@ function drawJobs(jobs) {
 }
 
 // --- account & settings
+// ------------------------------------------------------- app & server updates
+// Account's "App & updates" box (the same in Encore TV): this app's version and the newest one
+// the server has (with what's new), the page's own version, and for admins the server's update
+// service. A dot on the avatar says something's ready. Asked on start and when Account opens.
+const Updates = (() => {
+  const APP = "music", B = () => window.EncoreAndroid;
+  let info = null, at = 0, watching = null;
+  const appCode = () => { try { const m = String(B()?.appVersion?.() || "").match(/(\d+)\s*$/); return m ? +m[1] : 0; } catch { return 0; } };
+  const appReady = () => !!B() && appCode() > 0 && (info?.app?.versionCode || 0) > appCode();
+  const serverReady = () => info?.server?.status?.state === "waiting";
+  const pageReady = () => !!info?.version && info.version !== APP_VERSION;
+  const any = () => appReady() || serverReady() || pageReady();
+  function badge() {
+    const a = $("#avatar"); if (!a) return;
+    a.classList.toggle("has-update", any());
+    a.setAttribute("aria-label", any() ? "Account and settings (an update is ready)" : "Account and settings");
+  }
+  async function load(force = false) {
+    if (!force && info && Date.now() - at < 30 * 60 * 1000) return info;
+    try { info = await api(`/api/updates?app=${APP}`, { timeout: 8000 }); at = Date.now(); } catch { /* keep the last answer */ }
+    badge();
+    return info;
+  }
+  // what changed in every build newer than this app (newest first, no repeats)
+  function news() {
+    const seen = new Set(), code = appCode();
+    for (const b of info?.app?.changes || []) if (b.code > code) for (const c of b.changes || []) seen.add(c);
+    return [...seen];
+  }
+  function serverText(u) {
+    const st = u?.status;
+    if (u?.requested) return "Update requested: starting in a few seconds…";
+    if (!st) return "Automatic updates aren't set up. On the server, run once: sudo sh tools/install-auto-update.sh";
+    return `${st.message || st.state}${st.at ? ` · checked ${new Date(st.at * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : ""}`;
+  }
+  function panel() {
+    const native = !!B(), list = news(), shown = list.slice(0, 25);
+    const appRow = native
+      ? `<div class="sb-row"><span><b>Android app</b> ${esc(B().appVersion?.() || "")}<br><span class="muted small">${appReady() ? `Version ${esc(info.app.versionName)} is ready` : "Up to date"}</span></span>
+          ${appReady() ? '<button class="btn accent" id="upd-app">Update</button>' : '<button class="btn" id="upd-check">Check</button>'}</div>
+        ${appReady() && shown.length ? `<div class="upd-news"><b>What's new</b><ul>${shown.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>${list.length > shown.length ? `<div class="muted small">…and ${list.length - shown.length} more</div>` : ""}</div>` : ""}`
+      : info?.app?.versionCode ? `<div class="sb-row"><span><b>Android app</b><br><span class="muted small">Version ${esc(info.app.versionName)}, for phones and tablets</span></span><a class="btn" href="/api/android/apk" download>Get the app</a></div>` : "";
+    const pageRow = pageReady() ? `<div class="sb-row"><span><b>This page</b><br><span class="muted small">Encore ${esc(info.version)} is ready (this is ${esc(APP_VERSION)})</span></span><button class="btn accent" id="upd-page">Reload</button></div>` : "";
+    const srv = info?.server;
+    const serverRow = `<div class="sb-row"><span><b>Server</b> Encore ${esc(info?.version || state.version || "?")}${srv ? `<br><span class="muted small" id="upd-srv-text">${esc(serverText(srv))}</span>` : ""}</span>
+      ${srv ? `<button class="btn${serverReady() ? " accent" : ""}" id="upd-server">${serverReady() ? "Update server" : "Check now"}</button>` : ""}</div>`;
+    const serverAddr = native ? `<div class="sb-row"><span><b>Connected to</b><br><span class="muted small">${esc(location.host)}</span></span><button class="btn" id="upd-change">Change server</button></div>` : "";
+    return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}</div>`;
+  }
+  // the server restarts itself: follow along, then load the new page
+  function follow(redraw) {
+    clearInterval(watching);
+    const was = info?.version, until = Date.now() + 5 * 60 * 1000;
+    watching = setInterval(async () => {
+      await load(true);
+      if (!$("#upd-srv-text") && Date.now() > until) return clearInterval(watching);
+      if (info?.version && was && info.version !== was) { clearInterval(watching); toast(`Server updated to Encore ${info.version}`); setTimeout(() => Updater.reloadNow(), 1500); return; }
+      const t = $("#upd-srv-text"); if (t) t.textContent = serverText(info?.server);
+      if (Date.now() > until || (!info?.server?.requested && info?.server?.status?.state !== "updating" && info?.server?.status?.state !== "checking")) { clearInterval(watching); redraw(); }
+    }, 5000);
+  }
+  function wire(redraw) {
+    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
+    $("#upd-check")?.addEventListener("click", async (e) => { e.target.disabled = true; await load(true); if (appReady()) redraw(); else { try { B().checkForUpdate(); } catch { toast("Up to date"); } e.target.disabled = false; } });
+    $("#upd-page")?.addEventListener("click", () => Updater.reloadNow());
+    $("#upd-change")?.addEventListener("click", () => B().changeServer());
+    $("#upd-server")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try { info.server = await api("/api/admin/update-encore", { method: "POST" }); $("#upd-srv-text").textContent = serverText(info.server); follow(redraw); }
+      catch (er) { toast(er.message); e.target.disabled = false; }
+    });
+  }
+  return { load, badge, panel, wire };
+})();
+
 async function renderAccount(tok) {
   const me = state.me, s = me.settings, yt = me.youtube;
+  await Updates.load(true);
+  if (stale(tok)) return;
+  const row = (title, note, control) => `<label class="sb-row"><span>${title}${note ? `<br><span class="muted small">${note}</span>` : ""}</span>${control}</label>`;
   view.innerHTML = `
-    <h1>${esc(me.username)}${me.is_admin ? '<span class="pill">admin</span>' : ""}</h1>
-    <div class="actions" style="margin-top:4px">
-      <button class="btn" id="acc-pw">Change password</button>
-      <button class="btn" id="acc-out">Sign out / switch profile</button>
-      ${me.is_admin ? `<a class="btn accent" href="#/admin">Manage profiles & server</a>` : ""}
-    </div>
+    <h1>Account</h1>
+    ${Updates.panel()}
 
-    <h2>YouTube account</h2>
-    ${yt ? `<div class="panel" style="display:flex;align-items:center;gap:12px">
+    <div class="panel"><h2 class="panel-h">Profile</h2>
+      <div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="pill">admin</span>' : ""}</div>
+      <div class="actions">
+        <button class="btn" id="acc-pw">Change password</button>
+        <button class="btn" id="acc-out">Sign out / switch profile</button>
+        ${me.is_admin ? `<a class="btn" href="#/admin">Manage profiles &amp; server</a>` : ""}
+      </div>
+      <p class="muted small">Your password and YouTube sign-in are shared with Encore TV.</p></div>
+
+    <div class="panel"><h2 class="panel-h">YouTube account</h2>
+    ${yt ? `<div style="display:flex;align-items:center;gap:12px">
         ${yt.thumb ? `<img src="${img(yt.thumb, 60)}" alt="" style="width:44px;height:44px;border-radius:50%">` : ""}
-        <div style="flex:1;min-width:0"><b>${esc(yt.name || "Signed in")}</b><div class="muted small">${esc(yt.handle || "")} • your recommendations, library and likes</div></div>
+        <div style="flex:1;min-width:0"><b>${esc(yt.name || "Signed in")}</b><div class="muted small">${esc(yt.handle || "")}</div></div>
         <button class="btn ghost danger small" id="yt-out">Sign out of YouTube</button></div>`
-    : `<div class="panel"><p style="margin-top:0">Optional. Signing in gives you your own Quick picks, your YouTube playlists in Library, likes that sync back to YouTube, higher quality with Premium, and fewer “confirm you're not a bot” errors.</p>
-        <details><summary><b>How to sign in</b> (do this on a computer, takes 2 minutes)</summary>
+    : `<p class="muted small" style="margin-top:0">Optional: your own Quick picks, YouTube playlists and likes, Premium quality, and fewer "are you a bot?" errors.</p>
+        <details><summary><b>How to sign in</b> (on a computer, about 2 minutes)</summary>
         <ol>
           <li>Open a <b>private / incognito</b> window and sign in at <code>music.youtube.com</code>.</li>
-          <li>Press <b>F12</b> to open developer tools and pick the <b>Network</b> tab. Type <code>browse</code> in its filter box.</li>
-          <li>Click <b>Library</b> in YouTube Music so a <code>browse</code> request appears, and click it.</li>
-          <li>Under <b>Request Headers</b>: in Firefox right-click the request → <i>Copy Value → Copy Request Headers</i>; in Chrome/Edge select everything from <code>accept:</code> to the end and copy.</li>
-          <li>Paste it below and press Save. Then just <b>close</b> the private window (don't sign out there, that would cancel this sign-in).</li>
+          <li>Press <b>F12</b>, pick the <b>Network</b> tab and type <code>browse</code> in its filter box.</li>
+          <li>Click <b>Library</b> in YouTube Music, then the <code>browse</code> request that appears.</li>
+          <li>Copy its <b>Request Headers</b>: in Firefox right-click → <i>Copy Value → Copy Request Headers</i>; in Chrome/Edge select from <code>accept:</code> to the end.</li>
+          <li>Paste below and Save. Then just <b>close</b> the private window (signing out there would cancel this).</li>
         </ol></details>
-        <textarea class="field" id="yt-headers" rows="5" placeholder="Paste the request headers (or just the cookie) here" spellcheck="false" autocomplete="off"></textarea>
-        <div class="actions"><button class="btn accent" id="yt-save">Save YouTube sign-in</button><span class="muted small">Stored only on your server, for this profile.</span></div></div>`}
+        <textarea class="field" id="yt-headers" rows="4" placeholder="Paste the request headers (or just the cookie) here" spellcheck="false" autocomplete="off"></textarea>
+        <div class="actions"><button class="btn accent" id="yt-save">Save YouTube sign-in</button><span class="muted small">Kept only on your server, for this profile.</span></div>`}</div>
 
-    <h2>Playback & downloads</h2>
-    <label class="setting"><span>Streaming format<br><span class="muted small">Auto picks Opus (best quality) when this browser can play it, otherwise AAC. In the Android app, Auto picks AAC: easier on the battery.</span></span>
-      <select id="s-quality"><option value="auto">Auto</option><option value="opus">Opus</option><option value="m4a">AAC (m4a)</option></select></label>
-    <label class="setting"><span>Autoplay<br><span class="muted small">Keep playing similar songs when your queue ends.</span></span><input type="checkbox" id="s-autoplay" ${s.autoplay !== false ? "checked" : ""}></label>
-    <label class="setting"><span>Download format<br><span class="muted small">For “Download to server” and “Download file”. M4A plays everywhere; MP3 for old car stereos.</span></span>
-      <select id="s-fmt"><option value="m4a">M4A (AAC, original)</option><option value="opus">Opus (original, best)</option><option value="mp3">MP3 (converted)</option></select></label>
-    <label class="setting"><span>Download to server as I play<br><span class="muted small">Everything you stream is kept on your server.</span></span><input type="checkbox" id="s-cache" ${s.cache_on_play ? "checked" : ""}></label>
-    ${yt ? `<label class="setting"><span>Sync likes to YouTube<br><span class="muted small">Liking a song here likes it on YouTube Music too.</span></span><input type="checkbox" id="s-sync" ${s.sync_likes !== false ? "checked" : ""}></label>` : ""}
+    <div class="panel"><h2 class="panel-h">Playback</h2>
+      ${row("Streaming format", "Auto: Opus where this device plays it well, AAC in the Android app (easier on the battery).",
+        '<select id="s-quality"><option value="auto">Auto</option><option value="opus">Opus</option><option value="m4a">AAC (m4a)</option></select>')}
+      ${row("Autoplay", "Keep playing similar songs when the queue ends.", `<input type="checkbox" id="s-autoplay" ${s.autoplay !== false ? "checked" : ""}>`)}
+      ${yt ? row("Sync likes to YouTube", "A like here is a like on YouTube Music.", `<input type="checkbox" id="s-sync" ${s.sync_likes !== false ? "checked" : ""}>`) : ""}</div>
 
-    <h2>Playback log</h2>
-    <div class="panel"><div class="muted small">If music stops or skips oddly (especially with the screen off), copy this and send it to whoever helps you with Encore. It's kept only on this device.</div>
+    <div class="panel"><h2 class="panel-h">Downloads</h2>
+      ${row("Download format", "M4A plays everywhere; MP3 for old car stereos.",
+        '<select id="s-fmt"><option value="m4a">M4A (AAC, original)</option><option value="opus">Opus (original, best)</option><option value="mp3">MP3 (converted)</option></select>')}
+      ${row("Keep what I play on the server", "Everything you stream is saved on your server too.", `<input type="checkbox" id="s-cache" ${s.cache_on_play ? "checked" : ""}>`)}
+      <div class="sb-row"><span>On this device<br><span class="muted small" id="device-info">…</span></span></div></div>
+
+    <div class="panel"><h2 class="panel-h">Encore TV</h2>
+      <p class="muted small" style="margin-top:0">YouTube videos on your TV, phone and computer, from the same server and profile.</p>
+      <div class="actions">${state.tvUrl ? `<a class="btn" href="${esc(state.tvUrl)}" target="_blank" rel="noopener">Open Encore TV</a>` : ""}
+        ${NativeAudio ? '<a class="btn" href="/api/tv/android/apk" download>Get the Encore TV app</a>' : ""}</div></div>
+
+    <div class="panel"><h2 class="panel-h">Appearance</h2><div id="appearance"></div></div>
+
+    <details class="panel"><summary class="panel-h">Troubleshooting</summary>
+      ${row("Keep audio running between songs", "Stops songs going silent when they change with the screen off. On by default on Android.", `<input type="checkbox" id="keep-alive" ${keepAlive() ? "checked" : ""}>`)}
+      <div class="sb-row"><span>Playback log<br><span class="muted small">If music stops or skips oddly, copy this and send it to whoever helps you with Encore. Kept only on this device.</span></span></div>
       <div class="actions"><button class="btn small" id="log-copy">Copy playback log</button><button class="btn ghost small" id="log-show">Show</button><button class="btn ghost small" id="log-clear">Clear</button><span class="muted small" id="log-count"></span></div>
-      <pre id="log-text" class="notes small" hidden style="white-space:pre-wrap;max-height:320px;overflow:auto;margin:8px 0 0"></pre></div>
+      <pre id="log-text" class="notes small" hidden style="white-space:pre-wrap;max-height:320px;overflow:auto;margin:8px 0 0"></pre></details>
 
-    <h2>This device</h2>
-    <div id="device-info" class="panel muted small">…</div>
-    <label class="setting"><span>Keep audio running between songs<br><span class="muted small">Stops songs going silent when they change with the screen off. On by default on Android.</span></span>
-      <input type="checkbox" id="keep-alive" ${keepAlive() ? "checked" : ""}></label>
-
-    <h2>Appearance</h2><div id="appearance"></div>
-    <p class="muted small" style="margin-top:24px">Encore app ${esc(APP_VERSION)} · server ${esc(state.version || "?")}${NativeAudio ? ` · Android app ${esc(window.EncoreAndroid.appVersion?.() || "?")} · <a href="#" id="app-update">check for updates</a> · <a href="#" id="change-server">change server</a>` : ""}${state.version && state.version !== APP_VERSION ? ' · <a href="#" id="force-update">update the app now</a>' : ""} • <a href="https://github.com/bartoostveen/ViTune" target="_blank" rel="noopener">inspired by ViTune</a></p>`;
+    <p class="muted small" style="margin-top:24px">Encore ${esc(APP_VERSION)} • <a href="https://github.com/bartoostveen/ViTune" target="_blank" rel="noopener">inspired by ViTune</a></p>`;
+  Updates.wire(() => route());
   $("#s-quality").value = s.stream_quality || "auto";
   $("#s-fmt").value = s.download_fmt || "m4a";
   const saveSetting = async (patch) => {
@@ -1199,9 +1291,6 @@ async function renderAccount(tok) {
   $("#log-copy").onclick = () => { const t = `Encore ${state.version || ""} · ${navigator.userAgent}\n` + Diary.text(); navigator.clipboard?.writeText(t).then(() => toast("Playback log copied"), () => { $("#log-text").hidden = false; $("#log-text").textContent = t; toast("Select the text below and copy it"); }); };
   $("#log-show").onclick = () => { const el = $("#log-text"); el.hidden = !el.hidden; el.textContent = Diary.text() || "Nothing logged yet."; };
   $("#log-clear").onclick = () => { Diary.clear(); $("#log-count").textContent = "0 entries"; $("#log-text").textContent = ""; };
-  $("#force-update")?.addEventListener("click", (e) => { e.preventDefault(); Updater.reloadNow(); });
-  $("#app-update")?.addEventListener("click", (e) => { e.preventDefault(); NativeAudio.checkForUpdate(); });
-  $("#change-server")?.addEventListener("click", (e) => { e.preventDefault(); window.EncoreAndroid.changeServer(); });
   $("#acc-out").onclick = signOut;
   $("#acc-pw").onclick = async () => {
     const current = prompt("Current password"); if (!current) return;

@@ -2,7 +2,7 @@
 // window.EncoreAndroid (the phone's music player) and checks the two stay in step.
 //   node tests/native_bridge_test.mjs        (needs Playwright; starts its own server)
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,7 +40,7 @@ const FAKE = () => {
   }, 100);
   window.__fake = { P, log, emit, state };
   window.EncoreAndroid = {
-    appVersion: () => "1.0.test",
+    appVersion: () => "1.0.5",
     setTrack: (j) => { const d = JSON.parse(j); log.push(["setTrack", d.current.id, d.upcoming.map((u) => u.id)]); P.items = [d.current, ...d.upcoming]; P.i = 0; P.pos = 0; P.ended = false; P.pwr = false; state(); },
     setUpcoming: (j) => { const d = JSON.parse(j); log.push(["setUpcoming", d.current, d.upcoming.map((u) => u.id)]); if (P.items[P.i]?.id === d.current) P.items = [P.items[P.i], ...d.upcoming], P.i = 0; },
     play: () => { log.push(["play"]); if (P.ended) { P.ended = false; P.pos = 0; } P.pwr = true; state(); },
@@ -56,6 +56,7 @@ const FAKE = () => {
     isCached: () => true,
     changeServer: () => log.push(["changeServer"]),
     checkForUpdate: () => log.push(["checkForUpdate"]),
+    installUpdate: () => log.push(["installUpdate"]),
     visualizer: (on) => {
       log.push(["visualizer", on]);
       clearInterval(window.__vizTimer);
@@ -167,13 +168,39 @@ async function main() {
   ok(log.filter((l) => l[0] === "visualizer").pop()[1] === false, "and stops when it's off screen");
   await page.evaluate(() => Player.close());
 
-  // Account page: check for app updates
+  // Account page: App & updates (up to date: Check asks the app)
   await page.evaluate(() => { location.hash = "#/account"; });
-  await page.waitForSelector("#app-update");
+  await page.waitForSelector("#upd-check");
   await page.waitForSelector("#np", { state: "hidden" });   // the player sheet's closing animation is done
-  await page.$eval("#app-update", (b) => b.click());           // the player bar can sit over it; this checks the bridge, not the layout
-  log = await page.evaluate(() => window.__fake.log);
-  ok(log.some((l) => l[0] === "checkForUpdate"), "Account → check for updates asks the app");
+  ok(!(await page.evaluate(() => document.querySelector("#avatar").classList.contains("has-update"))), "up to date: no dot on the avatar");
+  await page.$eval("#upd-check", (b) => b.click());           // the player bar can sit over it; this checks the bridge, not the layout
+  await page.waitForFunction(() => window.__fake.log.some((l) => l[0] === "checkForUpdate"));
+  ok(true, "Account → Check asks the app");
+
+  // a newer app build on the server (and new server code waiting): the box says so, with what's new
+  const data = env.DATA_DIR;
+  mkdirSync(path.join(data, "android"), { recursive: true });
+  writeFileSync(path.join(data, "android", "Encore.apk"), "PK-fake");
+  writeFileSync(path.join(data, "android", "version.json"), JSON.stringify({ versionCode: 7, versionName: "1.0.7", changes: [
+    { code: 7, name: "1.0.7", changes: ["Updates are easy to find"] }, { code: 6, name: "1.0.6", changes: ["A fix from build 6"] },
+    { code: 5, name: "1.0.5", changes: ["Already installed"] }] }));
+  writeFileSync(path.join(data, "update-status.json"), JSON.stringify({ at: Date.now() / 1000, state: "waiting", message: "2 new change(s) on GitHub; updating when Encore is free." }));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#avatar").classList.contains("has-update"), null, { timeout: 8000 });
+  ok(true, "an update is ready: a dot on the avatar");
+  await page.evaluate(() => { location.hash = "#/"; location.hash = "#/account"; });
+  await page.waitForSelector("#upd-app");
+  const box = await page.textContent(".upd-panel");
+  ok(/Version 1\.0\.7 is ready/.test(box) && box.includes("Updates are easy to find") && box.includes("A fix from build 6") && !box.includes("Already installed"),
+    "App & updates: the new version and what's new since the installed one");
+  ok(/Update server/.test(box) && /new change/.test(box), "admins: the server's waiting update, with a button");
+  await page.$eval("#upd-app", (b) => b.click());
+  await page.waitForFunction(() => window.__fake.log.some((l) => l[0] === "installUpdate"));
+  ok(true, "Update installs straight away (what's new was already shown)");
+  await page.$eval("#upd-server", (b) => b.click());
+  for (let k = 0; k < 20 && !existsSync(path.join(data, "update-request")); k++) await sleep(100);
+  ok(existsSync(path.join(data, "update-request")), "Update server asks the server's update service");
+  ok(/Update requested/.test(await page.textContent("#upd-srv-text")), "and says so");
 
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");

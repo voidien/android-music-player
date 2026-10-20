@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.16";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.17";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -450,6 +450,7 @@ async function start(user) {
   route();
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
   Cast.resume();    // this phone was playing on a TV
+  Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
@@ -463,6 +464,7 @@ function drawAvatar() {
   const a = $("#avatar"), yt = state.me?.youtube;
   a.innerHTML = yt?.thumb && !textOnly() ? `<img src="${img(yt.thumb, 60)}" alt="">` : esc((state.me?.username || "?").slice(0, 1).toUpperCase());
   a.title = state.me ? state.me.username : "";
+  Updates.badge();
 }
 
 // --------------------------------------------------------- search box (from web/app.js)
@@ -1675,15 +1677,92 @@ function sponsorPanel() {
     <label class="sb-row"><span>Show them on the progress bar</span><input type="checkbox" data-sb="markers" ${sb.markers ? "checked" : ""}></label></div>`;
 }
 
+// ------------------------------------------------------- app & server updates
+// Account's "App & updates" box (the same in the music app): this app's version and the newest one
+// the server has (with what's new), the page's own version, and for admins the server's update
+// service. A dot on the avatar says something's ready. Asked on start and when Account opens.
+const Updates = (() => {
+  const APP = "tv", B = () => window.EncoreTVAndroid;
+  let info = null, at = 0, watching = null;
+  const appCode = () => { try { const m = String(B()?.appVersion?.() || "").match(/(\d+)\s*$/); return m ? +m[1] : 0; } catch { return 0; } };
+  const appReady = () => !!B() && appCode() > 0 && (info?.app?.versionCode || 0) > appCode();
+  const serverReady = () => info?.server?.status?.state === "waiting";
+  const pageReady = () => !!info?.version && info.version !== APP_VERSION;
+  const any = () => appReady() || serverReady() || pageReady();
+  function badge() {
+    const a = $("#avatar"); if (!a) return;
+    a.classList.toggle("has-update", any());
+    a.setAttribute("aria-label", any() ? "Account and settings (an update is ready)" : "Account and settings");
+  }
+  async function load(force = false) {
+    if (!force && info && Date.now() - at < 30 * 60 * 1000) return info;
+    try { info = await api(`/api/updates?app=${APP}`, { timeout: 8000 }); at = Date.now(); } catch { /* keep the last answer */ }
+    badge();
+    return info;
+  }
+  // what changed in every build newer than this app (newest first, no repeats)
+  function news() {
+    const seen = new Set(), code = appCode();
+    for (const b of info?.app?.changes || []) if (b.code > code) for (const c of b.changes || []) seen.add(c);
+    return [...seen];
+  }
+  function serverText(u) {
+    const st = u?.status;
+    if (u?.requested) return "Update requested: starting in a few seconds…";
+    if (!st) return "Automatic updates aren't set up. On the server, run once: sudo sh tools/install-auto-update.sh";
+    return `${st.message || st.state}${st.at ? ` · checked ${new Date(st.at * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : ""}`;
+  }
+  function panel() {
+    const native = !!B(), list = news(), shown = list.slice(0, 25);
+    const appRow = native
+      ? `<div class="sb-row"><span><b>Android app</b> ${esc(B().appVersion?.() || "")}<br><span class="muted small">${appReady() ? `Version ${esc(info.app.versionName)} is ready` : "Up to date"}</span></span>
+          ${appReady() ? '<button class="btn accent" id="upd-app">Update</button>' : '<button class="btn" id="upd-check">Check</button>'}</div>
+        ${appReady() && shown.length ? `<div class="upd-news"><b>What's new</b><ul>${shown.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>${list.length > shown.length ? `<div class="muted small">…and ${list.length - shown.length} more</div>` : ""}</div>` : ""}`
+      : info?.app?.versionCode ? `<div class="sb-row"><span><b>Android app</b><br><span class="muted small">Version ${esc(info.app.versionName)}, for phones, tablets and TV boxes</span></span><a class="btn" href="/api/tv/android/apk" download>Get the app</a></div>` : "";
+    const pageRow = pageReady() ? `<div class="sb-row"><span><b>This page</b><br><span class="muted small">Encore ${esc(info.version)} is ready (this is ${esc(APP_VERSION)})</span></span><button class="btn accent" id="upd-page">Reload</button></div>` : "";
+    const srv = info?.server;
+    const serverRow = `<div class="sb-row"><span><b>Server</b> Encore ${esc(info?.version || state.version || "?")}${srv ? `<br><span class="muted small" id="upd-srv-text">${esc(serverText(srv))}</span>` : ""}</span>
+      ${srv ? `<button class="btn${serverReady() ? " accent" : ""}" id="upd-server">${serverReady() ? "Update server" : "Check now"}</button>` : ""}</div>`;
+    const serverAddr = native ? `<div class="sb-row"><span><b>Connected to</b><br><span class="muted small">${esc(location.host)}</span></span><button class="btn" id="upd-change">Change server</button></div>` : "";
+    return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}</div>`;
+  }
+  // the server restarts itself: follow along, then load the new page
+  function follow(redraw) {
+    clearInterval(watching);
+    const was = info?.version, until = Date.now() + 5 * 60 * 1000;
+    watching = setInterval(async () => {
+      await load(true);
+      if (!$("#upd-srv-text") && Date.now() > until) return clearInterval(watching);
+      if (info?.version && was && info.version !== was) { clearInterval(watching); toast(`Server updated to Encore ${info.version}`); setTimeout(() => location.reload(), 1500); return; }
+      const t = $("#upd-srv-text"); if (t) t.textContent = serverText(info?.server);
+      if (Date.now() > until || (!info?.server?.requested && info?.server?.status?.state !== "updating" && info?.server?.status?.state !== "checking")) { clearInterval(watching); redraw(); }
+    }, 5000);
+  }
+  function wire(redraw) {
+    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
+    $("#upd-check")?.addEventListener("click", async (e) => { e.target.disabled = true; await load(true); if (appReady()) redraw(); else { try { B().checkForUpdate(); } catch { toast("Up to date"); } e.target.disabled = false; } });
+    $("#upd-page")?.addEventListener("click", () => location.reload());
+    $("#upd-change")?.addEventListener("click", () => B().changeServer());
+    $("#upd-server")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try { info.server = await api("/api/admin/update-encore", { method: "POST" }); $("#upd-srv-text").textContent = serverText(info.server); follow(redraw); }
+      catch (er) { toast(er.message); e.target.disabled = false; }
+    });
+  }
+  return { load, badge, panel, wire };
+})();
+
 async function renderAccount(tok) {
   const me = state.me;
+  await Updates.load(true);
+  if (stale(tok)) return;
   view.innerHTML = `<h1>Account</h1>
-    <div class="panel"><div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="muted small">(admin)</span>' : ""}</div>
+    ${Updates.panel()}
+    <div class="panel"><h2 class="panel-h">Profile</h2><div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="muted small">(admin)</span>' : ""}</div>
       <div class="muted small">${me.youtube ? `Signed in to YouTube as ${esc(me.youtube.name || "")}` : "Not signed in to YouTube (optional: fewer \"are you a bot\" checks, age-restricted videos)."}</div>
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
-      ${me.is_admin ? `<a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
-      ${NativeEngine ? '<button class="btn" id="acc-update">Check for app updates</button> <button class="btn" id="acc-server">Change server</button>' : ""}
-      <button class="btn" id="acc-out">Sign out</button></div>
+      <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
+      <button class="btn" id="acc-out">Sign out</button></div></div>
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
@@ -1694,7 +1773,8 @@ async function renderAccount(tok) {
       <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
       <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label></div>
     ${sponsorPanel()}
-    <p class="muted small">Encore TV ${APP_VERSION}${window.EncoreTVAndroid ? ` · app ${esc(window.EncoreTVAndroid.appVersion?.() || "")}` : ""}</p>`;
+    <p class="muted small">Encore TV ${APP_VERSION}</p>`;
+  Updates.wire(() => route());
   $("#acc-out").onclick = signOut;
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
@@ -1706,8 +1786,6 @@ async function renderAccount(tok) {
     try { state.me = await api("/api/me/settings", { method: "POST", body: { sponsorblock: sb } }); toast("Saved (from the next video)"); }
     catch (e) { toast(e.message); }
   }));
-  $("#acc-update")?.addEventListener("click", () => window.EncoreTVAndroid.checkForUpdate());
-  $("#acc-server")?.addEventListener("click", () => window.EncoreTVAndroid.changeServer());
   if (stale(tok)) return;
 }
 

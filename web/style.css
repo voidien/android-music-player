@@ -414,3 +414,20 @@ body.np-open { overflow: hidden; }
 .player.loading .ctl-play::after, .np.loading .np-play::after { content: ""; position: absolute; inset: -4px; border-radius: 50%;
   border: 3px solid transparent; border-top-color: var(--accent); animation: spin .8s linear infinite; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .player.loading .ctl-play::after, .np.loading .np-play::after { animation-duration: 3s; } }
+
+/* Account: boxes with headed rows (the same as Encore TV's), and the update dot */
+.panel-h { margin: 0 0 6px; font-size: 1.05rem; }
+.panel h2.panel-h { margin-top: 0; }
+.sb-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line, rgba(127, 127, 127, .2)); }
+.panel-h + .sb-row, .panel > .sb-row:first-child { border-top: 0; }
+.sb-row select { max-width: 55%; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.sb-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.sb-row .btn { flex: none; }
+details.panel > summary { cursor: pointer; list-style: revert; }
+details.panel[open] > summary { margin-bottom: 6px; }
+.upd-news { background: var(--bg2); border-radius: 10px; padding: 10px 12px; margin: 2px 0 8px; font-size: .9rem; }
+.upd-news ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.5; max-height: 220px; overflow: auto; }
+.upd-dot, .avatar.has-update::after { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; box-shadow: 0 0 0 2px var(--bg); }
+.avatar { position: relative; overflow: visible; }
+.avatar img { border-radius: 50%; }
+.avatar.has-update::after { content: ""; position: absolute; top: -1px; right: -1px; }

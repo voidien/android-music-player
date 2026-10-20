@@ -32,7 +32,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.16"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.17"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -984,7 +984,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         row = store.session_user(self.token())
         self.send_json({"setup_needed": store.user_count() == 0, "setup_code": bool(SETUP_CODE),
                         "user": self.me(row) if row else None, "version": APP_VERSION,
-                        **({"music_url": tv.music_url(self.headers.get("Host", ""))} if self.site == "tv" else {})})
+                        **({"music_url": tv.music_url(self.headers.get("Host", ""))} if self.site == "tv"
+                           else {"tv_url": tv.tv_url(self.headers.get("Host", ""))})})
 
     def _start_session(self, uid, status_obj):
         token = store.new_session(uid, self.headers.get("User-Agent", ""))
@@ -1552,6 +1553,17 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         log(f"{self.user['username']} asked for an Encore update from GitHub")
         self.send_json(encore_update_state())
 
+    def api_updates(self, qs):
+        """What the Account page's "App & updates" box shows: the server's version, the newest
+        app build this server hands out (with what changed), and for admins the server's own
+        update service (tools/auto-update.sh)."""
+        which = self.q1(qs, "app")
+        out = {"version": APP_VERSION,
+               "app": self.android_build("android-tv", "EncoreTV.apk") if which == "tv" else self.android_build()}
+        if self.user["is_admin"]:
+            out["server"] = encore_update_state()
+        self.send_json(out)
+
     def api_admin_update(self, qs):
         threading.Thread(target=update_ytdlp, daemon=True).start()
         self.send_json({"ok": True})
@@ -1609,6 +1621,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/admin/users$", Handler.api_admin_user_create, A),
     ("POST", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_update, A),
     ("DELETE", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_delete, A),
+    ("GET", r"^/api/updates$", Handler.api_updates, False),
     ("GET", r"^/api/admin/status$", Handler.api_admin_status, A),
     ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
     ("POST", r"^/api/admin/update-encore$", Handler.api_admin_update_encore, A),
