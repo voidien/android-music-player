@@ -55,6 +55,10 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   channels you follow. Shorts, anything in your history and anything marked "Not interested" (a video or a
   whole channel, `tv_hidden`, undoable, managed on the Hidden page) are left out when the page is served.
   The mix is cached 15 minutes per profile (Refresh rebuilds it).
+- **Video gestures (Android app):** double tap the left/right half to skip 10 s back/forward (keep tapping
+  for more), on the watch page and full screen; Android keeps picture-in-picture taps to itself. Full screen
+  only: drag on the right half for the phone's media volume, on the left for this window's brightness (back
+  to normal when leaving full screen). `VideoGestures.kt`; the player's own buttons and seek bar get touches first.
 - **H.264 + AAC only** for streaming and downloads: plays on every browser and TV box with hardware
   decoding. YouTube's H.264 tops out at 1080p.
 - **Own address, one server.** A Tailscale device has one name, so Encore TV's name comes from a second

@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var column: LinearLayout
     private lateinit var video: PlayerView
+    private lateinit var gestures: VideoGestures
     private var web: WebView? = null
     private var videoShown = false
     val isTV by lazy { (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
@@ -90,6 +91,7 @@ class MainActivity : Activity() {
                 requestedOrientation = if (full) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
+        gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(video, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         player = PlayerLink(this) { toPage(it) }
@@ -176,6 +178,7 @@ class MainActivity : Activity() {
         }
         video.layoutParams = lp
         video.useController = !inPip()
+        if (!full) gestures.resetBrightness()
         web?.visibility = if (full) View.GONE else View.VISIBLE
         val bars = WindowInsetsControllerCompat(window, root)
         if (full) {
