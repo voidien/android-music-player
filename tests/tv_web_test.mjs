@@ -400,10 +400,10 @@ try {
   ok(await page.inputValue('[data-sb="sponsor"]') === "auto" && await page.inputValue('[data-sb="intro"]') === "button", "sponsorblock: SmartTube-style defaults shown");
   await shot(page, "sponsorblock-settings");
   await page.selectOption('[data-sb="outro"]', "auto");
-  await page.waitForFunction(() => /Saved/.test(document.querySelector("#toast").textContent));
+  await page.waitForFunction(() => /Saved \(from the next video\)/.test(document.querySelector("#toast").textContent));
   ok((await (await page.request.get(BASE + "/api/me")).json()).settings.sponsorblock.outro === "auto", "sponsorblock: a change is saved to the profile");
   await page.selectOption('[data-sb="outro"]', "button");
-  await page.waitForFunction(() => /Saved/.test(document.querySelector("#toast").textContent) && document.querySelector('[data-sb="outro"]').value === "button");
+  await page.waitForFunction(() => /Saved \(from the next video\)/.test(document.querySelector("#toast").textContent) && document.querySelector('[data-sb="outro"]').value === "button");
   await sleep(300);
 
   // --- inside the Android app: the page drives the phone's player
