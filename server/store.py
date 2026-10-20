@@ -151,6 +151,16 @@ CREATE TABLE IF NOT EXISTS tv_later (
   created REAL NOT NULL,
   PRIMARY KEY (user_id, video_id)
 );
+-- Encore TV, admins: channels to record whenever they go live
+CREATE TABLE IF NOT EXISTS tv_live_watch (
+  channel_id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  height INTEGER NOT NULL,
+  keep INTEGER NOT NULL,
+  enabled INTEGER NOT NULL,
+  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tv_subscriptions (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   channel_id TEXT NOT NULL,
@@ -640,3 +650,36 @@ def set_later(uid, track, on):
             raise ValueError("Watch Later is full; remove some videos first")
         c.execute("INSERT OR REPLACE INTO tv_later (user_id, video_id, track, created) VALUES (?,?,?,?)",
                   (uid, track["id"], json.dumps(track), time.time()))
+
+
+# ------------------------------------------------- Encore TV: live (go-live checks, admin recording)
+MAX_LIVE_WATCH = 200
+
+
+def subscribed_channel_ids():
+    """Every channel some profile follows in Encore TV (for the go-live checks)."""
+    return [r[0] for r in conn().execute("SELECT DISTINCT channel_id FROM tv_subscriptions")]
+
+
+def live_watch():
+    return [{**json.loads(r["channel"]), "id": r["channel_id"], "height": r["height"], "keep": r["keep"],
+             "enabled": bool(r["enabled"]), "added_by": r["added_by"], "created": r["created"]}
+            for r in conn().execute("SELECT * FROM tv_live_watch ORDER BY created")]
+
+
+def set_live_watch(channel, height, keep, enabled, uid):
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        exists = c.execute("SELECT 1 FROM tv_live_watch WHERE channel_id=?", (channel["id"],)).fetchone()
+        if not exists and c.execute("SELECT COUNT(*) FROM tv_live_watch").fetchone()[0] >= MAX_LIVE_WATCH:
+            raise ValueError(f"up to {MAX_LIVE_WATCH} channels")
+        c.execute("""INSERT INTO tv_live_watch (channel_id, channel, height, keep, enabled, added_by, created) VALUES (?,?,?,?,?,?,?)
+                     ON CONFLICT(channel_id) DO UPDATE SET channel=excluded.channel, height=excluded.height, keep=excluded.keep,
+                     enabled=excluded.enabled""",
+                  (channel["id"], json.dumps({"title": channel.get("title", ""), "thumb": channel.get("thumb")}), height, keep,
+                   1 if enabled else 0, uid, time.time()))
+
+
+def remove_live_watch(channel_id):
+    _tx("DELETE FROM tv_live_watch WHERE channel_id=?", (channel_id,))

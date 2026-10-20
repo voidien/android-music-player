@@ -205,3 +205,29 @@ def watch_later(cookiefile):
     if not cookiefile:
         raise ProviderError("Sign in to YouTube first (Account page in the music app).")
     return [{**V("wwwwwwwwww1", "Saved on YouTube", 300), "channel": {"name": "Other", "id": OTHER}}]
+
+
+LIVE_CALLS = {"live_now": 0}
+
+
+def live_now(cid):
+    """CH is live (lllllllll01) and has one scheduled; OTHER has nothing."""
+    LIVE_CALLS["live_now"] += 1
+    if cid == CH:
+        return {"live": [{**BY_ID["lllllllll01"]}],
+                "upcoming": [{**V("uuuuuuuuuu1", "Starts soon", 0), "upcoming": True, "starts": int(time.time()) + 3600}]}
+    return {"live": [], "upcoming": []}
+
+
+def record_live(master_url, height, out_base, progress=None, cancelled=None, max_seconds=43200, room=None):
+    """Pretends to record: a small file, a moment, honours cancel (see ytv.record_live)."""
+    path = out_base + ".mp4"
+    for _ in range(int(os.environ.get("FAKE_TV_RECORD_TICKS", "3"))):
+        if cancelled and cancelled():
+            break
+        time.sleep(0.2)
+    with open(path, "wb") as f:
+        f.write(b"\0\0\0\x18ftypmp42" + b"\0" * 4000)
+    if progress:
+        progress(4012, 0)
+    return path

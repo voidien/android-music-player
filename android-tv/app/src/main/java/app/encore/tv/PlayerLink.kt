@@ -81,9 +81,11 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         if (c != null) f(c) else pending.add(f)
     }
 
-    /** A video from the page: {id, kind: dash|progressive, url, audio, title, channel, art, duration, startMs}. */
+    /** A video from the page: {id, kind: dash|hls|progressive, live, url, audio, title, channel, art, duration, startMs}. */
     fun play(o: JSONObject) = with { c ->
-        val dash = o.optString("kind") == "dash"
+        val kind = o.optString("kind")
+        val dash = kind == "dash"
+        val live = o.optBoolean("live")
         val meta = MediaMetadata.Builder()
             .setTitle(o.optString("title"))
             .setArtist(o.optString("channel"))
@@ -96,11 +98,11 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         val item = MediaItem.Builder()
             .setMediaId(o.getString("id"))
             .setUri(o.getString("url"))
-            .setMimeType(if (dash) MimeTypes.APPLICATION_MPD else null)
+            .setMimeType(if (dash) MimeTypes.APPLICATION_MPD else if (kind == "hls") MimeTypes.APPLICATION_M3U8 else null)
             .setMediaMetadata(meta)
             .build()
         endedSent = null
-        c.setMediaItem(item, o.optLong("startMs").coerceAtLeast(0))
+        if (live) c.setMediaItem(item) else c.setMediaItem(item, o.optLong("startMs").coerceAtLeast(0))   // live: from the live edge
         c.prepare()
         c.play()
     }

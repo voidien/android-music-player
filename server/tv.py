@@ -57,6 +57,8 @@ def setup(app_module):
     tvp = importlib.import_module(os.environ.get("TV_PROVIDER_MODULE", "ytv"))
     TV_LIB_DIR = os.path.join(app.DATA_DIR, "videos")
     os.makedirs(TV_LIB_DIR, exist_ok=True)
+    if os.environ.get("TV_LIVE_CHECK", "1") != "0":   # go-live checks (tests run them by hand)
+        threading.Thread(target=LIVE.loop, daemon=True).start()
 
 
 # -------------------------------------------------------------- downloads
@@ -92,9 +94,14 @@ def run_download(j):
     app.store.add_download(v["id"], j["fmt"], real, size, v, uid, app="tv")
 
 
-def local_file(vid):
-    """The best copy of a video downloaded to the server, if there is one."""
-    files = [f for f in app.store.download_files(vid, app="tv") if os.path.exists(f["path"])]
+def is_recording(fmt):
+    return str(fmt).startswith("live")
+
+
+def local_file(vid, admin=False):
+    """The best copy of a video downloaded to the server, if there is one. Live recordings are
+    only for admins (for now); other profiles stream the video from YouTube as usual."""
+    files = [f for f in app.store.download_files(vid, app="tv") if os.path.exists(f["path"]) and (admin or not is_recording(f["fmt"]))]
     return max(files, key=lambda f: int(f["fmt"]) if f["fmt"].isdigit() else 0) if files else None
 
 
@@ -388,6 +395,156 @@ def play_plan(s, vid, caps=None, opus=False):
     return plan
 
 
+# ------------------------------------------------- go-live checks and live recording
+# Server-side only: devices never poll. Channels someone follows are looked at every
+# TV_LIVE_CHECK_MIN minutes (their Live tab, one light request), channels an admin records every
+# TV_LIVE_WATCH_MIN; a few per round, so requests are spread out.
+LIVE_CHECK_SECS = float(os.environ.get("TV_LIVE_CHECK_MIN", "10")) * 60
+LIVE_WATCH_SECS = float(os.environ.get("TV_LIVE_WATCH_MIN", "2.5")) * 60
+RECORD_MAX_SECS = float(os.environ.get("TV_RECORD_MAX_HOURS", "12")) * 3600
+MAX_RECORDINGS = 3
+
+
+class LiveWatch:
+    def __init__(self):
+        self.status = {}      # channel id -> {"at", "live": [...], "upcoming": [...], "error"}
+        self.lock = threading.Lock()
+        self.recordings = {}  # video id -> recording (see Recorder)
+
+    def check(self, cid):
+        try:
+            r = tv_call(tvp.live_now, cid)
+            st = {"at": time.time(), "live": r["live"][:5], "upcoming": r["upcoming"][:5]}
+        except Exception as e:
+            st = {"at": time.time(), "live": [], "upcoming": [], "error": str(e)[:200]}
+        with self.lock:
+            self.status[cid] = st
+        return st
+
+    def due(self, cid, every, now):
+        st = self.status.get(cid)
+        if not st:
+            return True
+        if any((v.get("starts") or 0) - 300 <= now for v in st["upcoming"]):   # a scheduled one about to start
+            every = min(every, 120)
+        return now - st["at"] >= every
+
+    def round(self, force=False, most=10):
+        """One round: the channels whose turn it is (all of them when forced), then recordings."""
+        now = time.time()
+        watched = {w["id"]: w for w in app.store.live_watch() if w["enabled"]}
+        todo = [(cid, LIVE_WATCH_SECS) for cid in watched] + [(cid, LIVE_CHECK_SECS) for cid in app.store.subscribed_channel_ids() if cid not in watched]
+        todo = [cid for cid, every in todo if force or self.due(cid, every, now)]
+        for cid in todo if force else todo[:most]:
+            self.check(cid)
+        for cid, w in watched.items():
+            for v in (self.status.get(cid) or {}).get("live", []):
+                RECORDER.start(v, w)
+
+    def loop(self):
+        while True:
+            time.sleep(30)
+            try:
+                self.round()
+            except Exception as e:
+                app.log("live check round failed:", repr(e)[:200])
+
+    def for_channels(self, ids):
+        with self.lock:
+            live, upcoming = [], []
+            for cid in ids:
+                st = self.status.get(cid) or {}
+                live += st.get("live", [])
+                upcoming += st.get("upcoming", [])
+        return {"live": live, "upcoming": sorted(upcoming, key=lambda v: v.get("starts") or 0)}
+
+
+class Recorder:
+    """Live recordings, each in its own thread (a 12-hour stream mustn't hold up the download
+    queue). Saved in the server library as fmt "live-<height>-<start>" (admins only), keeping the
+    newest `keep` per channel."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.active = {}   # video id -> {"video", "channel", "height", "started", "bytes", "state", "error", "stop"}
+        self.done = []     # finished ones, newest first (for the admin page)
+        self.ended = {}    # video id -> (when, state)
+
+    def start(self, video, watch):
+        vid = video["id"]
+        with self.lock:
+            if vid in self.active or len(self.active) >= MAX_RECORDINGS:
+                return False
+            ended = self.ended.get(vid)
+            # stopped by an admin: not again; just finished or failed: not for 5 minutes (a stream
+            # still listed as live from the last check; after that a "part 2" if it really is)
+            if ended and (ended[1] == "stopped" or time.time() - ended[0] < 300):
+                return False
+            rec = {"video": video, "channel": watch["id"], "height": watch["height"], "keep": watch["keep"], "uid": watch.get("added_by"),
+                   "started": time.time(), "bytes": 0, "state": "recording", "error": None, "stop": False}
+            self.active[vid] = rec
+        threading.Thread(target=self.run, args=(rec,), daemon=True).start()
+        return True
+
+    def run(self, rec):
+        v = rec["video"]
+        try:
+            if shutil.disk_usage(TV_LIB_DIR).free < app.MIN_FREE_GB * 1024 ** 3:
+                raise RuntimeError(f"less than {app.MIN_FREE_GB:g} GB free on the server")
+            s = streams(rec["uid"] or 0, v["id"], fresh=True)
+            if not s.get("hls"):
+                raise RuntimeError("not live (any more)")
+            folder = os.path.join(TV_LIB_DIR, "Live recordings", app.safe_part(v["channel"].get("name") or "Unknown channel", 60))
+            os.makedirs(folder, exist_ok=True)
+            stamp = int(rec["started"])
+            base = os.path.join(folder, f"{time.strftime('%Y-%m-%d %H.%M', time.localtime(stamp))} {app.safe_part(v['title'], 100)} [{v['id']}]")
+
+            def progress(done, total):
+                rec["bytes"] = done
+            path = tvp.record_live(s["hls"], rec["height"], base, progress=progress, cancelled=lambda: rec["stop"],
+                                   max_seconds=RECORD_MAX_SECS,
+                                   room=lambda: shutil.disk_usage(TV_LIB_DIR).free >= app.MIN_FREE_GB * 1024 ** 3)
+            real = os.path.realpath(path)
+            if not real.startswith(os.path.realpath(TV_LIB_DIR) + os.sep):
+                raise RuntimeError("recording landed outside the library")
+            size = os.path.getsize(real)
+            track = {**clean_video({**v, "live": False}), "recorded": stamp}
+            app.store.add_download(v["id"], f"live-{rec['height']}-{stamp}", real, size, track, rec["uid"], app="tv")
+            rec["state"] = "stopped" if rec["stop"] else "done"
+            self.prune(rec["channel"], rec["keep"])
+        except Exception as e:
+            rec["state"], rec["error"] = "error", str(e)[:300]
+            app.log("live recording failed", v["id"], repr(e)[:300])
+        finally:
+            rec["finished"] = time.time()
+            with self.lock:
+                self.active.pop(v["id"], None)
+                self.done = [rec, *self.done][:30]
+                self.ended[v["id"]] = (time.time(), rec["state"])
+
+    def prune(self, channel_id, keep):
+        """Keep the newest `keep` recordings of a channel."""
+        recs = [d for d in app.store.downloads(app="tv") if is_recording(d["fmt"]) and (d.get("channel") or {}).get("id") == channel_id]
+        for d in sorted(recs, key=lambda d: d["added"], reverse=True)[max(1, keep):]:
+            app.store.remove_download(d["id"], d["fmt"], app="tv")
+
+    def stop(self, vid):
+        with self.lock:
+            rec = self.active.get(vid)
+            if rec:
+                rec["stop"] = True
+        return bool(rec)
+
+    def snapshot(self):
+        pub = lambda r: {k: r.get(k) for k in ("video", "channel", "height", "started", "bytes", "state", "error", "finished")}  # noqa: E731
+        with self.lock:
+            return {"active": [pub(r) for r in self.active.values()], "recent": [pub(r) for r in self.done]}
+
+
+LIVE = LiveWatch()
+RECORDER = Recorder()
+
+
 # ------------------------------------------------------------------- live
 # YouTube gives live streams as HLS. The server relays the playlists and segments like it does
 # DASH: devices only ever see server addresses. Every address in a playlist is rewritten to
@@ -501,7 +658,7 @@ class TVRoutes:
         try:
             self.send_json(streams(self.uid, vid)["details"])
         except app.UpstreamError:
-            f = local_file(vid)   # YouTube is unreachable, but there's a copy on the server
+            f = local_file(vid, self.user["is_admin"])   # YouTube is unreachable, but there's a copy on the server
             if not f:
                 raise
             self.send_json({**json.loads(f["track"]), "description": "", "chapters": [], "offline": True})
@@ -552,7 +709,7 @@ class TVRoutes:
 
     def api_tv_play(self, qs, vid):
         app.need_video_id(vid)
-        if local_file(vid):   # downloaded to the server: plays from disk, no YouTube lookup
+        if local_file(vid, self.user["is_admin"]):   # downloaded to the server: plays from disk, no YouTube lookup
             return self.send_json({"type": "progressive", "url": f"/api/tv/file/{vid}", "audio": None, "heights": [], "local": True})
         s = streams(self.uid, vid)
         if s["details"].get("upcoming"):
@@ -800,6 +957,52 @@ class TVRoutes:
         app.store.set_later(self.uid, clean_video(body.get("video")), on)
         self.send_json({"ok": True, "on": on})
 
+    # -- live: who's live now (from the server's checks), and admins' recordings
+    def api_tv_live_now(self, qs):
+        """Live and scheduled streams of the channels this profile follows in Encore TV (as of the
+        server's last look; the page asks when it loads, never on a timer)."""
+        ids = [c["id"] for c in app.store.subscriptions(self.uid)]
+        if self.user["is_admin"]:
+            ids += [w["id"] for w in app.store.live_watch()]
+        self.send_json(LIVE.for_channels(list(dict.fromkeys(ids))))
+
+    def api_tv_admin_live(self, qs):
+        watch = app.store.live_watch()
+        recs = [d for d in app.store.downloads(app="tv") if is_recording(d["fmt"])]
+        st = {w["id"]: LIVE.status.get(w["id"]) for w in watch}
+        self.send_json({"channels": [{**w, "live": (st[w["id"]] or {}).get("live", []), "checked": (st[w["id"]] or {}).get("at"),
+                                      "error": (st[w["id"]] or {}).get("error")} for w in watch],
+                        "recordings": recs, **RECORDER.snapshot(), "every_min": LIVE_WATCH_SECS / 60, "max_hours": RECORD_MAX_SECS / 3600})
+
+    def api_tv_admin_live_set(self, qs):
+        """{"channel": {id, title, thumb}, "height": 1080, "keep": 5, "on": true} or {"channel": ..., "remove": true}."""
+        body = self.read_body()
+        c = clean_channel(body.get("channel"))
+        if not c["id"].startswith("UC"):
+            raise ValueError("use the channel's UC… id")
+        if body.get("remove"):
+            app.store.remove_live_watch(c["id"])
+        else:
+            h = str(body.get("height", "1080"))
+            if h not in DOWNLOAD_HEIGHTS:
+                raise ValueError("height must be 360, 480, 720 or 1080")
+            keep = body.get("keep", 5)
+            if not isinstance(keep, int) or isinstance(keep, bool) or not 1 <= keep <= 100:
+                raise ValueError("keep 1 to 100 recordings")
+            app.store.set_live_watch(c, int(h), keep, body.get("on", True) is not False, self.uid)
+        self.api_tv_admin_live(qs)
+
+    def api_tv_admin_live_check(self, qs):
+        """Look at every followed and watched channel now (and start recordings)."""
+        LIVE.round(force=True)
+        self.api_tv_admin_live(qs)
+
+    def api_tv_admin_live_stop(self, qs):
+        vid = app.need_video_id(self.read_body().get("video"))
+        if not RECORDER.stop(vid):
+            raise LookupError("not recording that")
+        self.send_json({"ok": True})
+
     # -- downloads to the server (the music app's queue, app="tv")
     def api_tv_downloads(self, qs):
         self.send_json({"jobs": app.DOWNLOADER.status(self.uid, self.user["is_admin"], app="tv")})
@@ -820,26 +1023,29 @@ class TVRoutes:
 
     def api_tv_server_library(self, qs):
         usage = shutil.disk_usage(app.DATA_DIR)
-        self.send_json({"items": app.store.downloads(app="tv"), "size": app.store.library_size(app="tv"),
+        admin = self.user["is_admin"]
+        self.send_json({"items": [d for d in app.store.downloads(app="tv") if admin or not is_recording(d["fmt"])], "size": app.store.library_size(app="tv"),
                         "disk": {"total": usage.total, "free": usage.free}})
 
     def api_tv_server_library_ids(self, qs):
-        self.send_json({"ids": app.store.downloaded_ids(app="tv")})
+        admin = self.user["is_admin"]
+        self.send_json({"ids": {k: v for k, v in app.store.downloaded_ids(app="tv").items() if admin or not is_recording(v)}})
 
     def api_tv_server_library_delete(self, qs, vid):
         app.need_video_id(vid)
-        files = app.store.download_files(vid, app="tv")
+        files = [f for f in app.store.download_files(vid, app="tv") if self.user["is_admin"] or not is_recording(f["fmt"])]
         if not files:
             raise LookupError("not on the server")
         if not self.user["is_admin"] and any(f["added_by"] != self.uid for f in files):
             raise PermissionError("only an admin can remove videos other profiles downloaded")
-        app.store.remove_download(vid, app="tv")
+        for f in files:
+            app.store.remove_download(vid, f["fmt"], app="tv")
         self.send_json({"ok": True})
 
     def api_tv_file(self, qs, vid):
         """A downloaded video: played from the server (ranges), or handed over as a file (?dl=1)."""
         app.need_video_id(vid)
-        f = local_file(vid)
+        f = local_file(vid, self.user["is_admin"])
         if not f:
             raise LookupError("not downloaded to the server yet")
         extra = None
@@ -972,6 +1178,11 @@ ROUTES = [
     ("DELETE", r"^/api/tv/server-library/([^/]+)$", TVRoutes.api_tv_server_library_delete, False),
     ("GET", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
     ("HEAD", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
+    ("GET", r"^/api/tv/live-now$", TVRoutes.api_tv_live_now, False),
+    ("GET", r"^/api/tv/admin/live$", TVRoutes.api_tv_admin_live, True),
+    ("POST", r"^/api/tv/admin/live$", TVRoutes.api_tv_admin_live_set, True),
+    ("POST", r"^/api/tv/admin/live/check$", TVRoutes.api_tv_admin_live_check, True),
+    ("POST", r"^/api/tv/admin/live/stop$", TVRoutes.api_tv_admin_live_stop, True),
     ("GET", r"^/api/tv/positions$", TVRoutes.api_tv_positions, False),
     ("POST", r"^/api/tv/positions$", TVRoutes.api_tv_position_set, False),
     ("DELETE", r"^/api/tv/positions/([^/]+)$", TVRoutes.api_tv_position_forget, False),

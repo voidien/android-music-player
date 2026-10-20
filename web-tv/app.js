@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.7";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.8";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -41,6 +41,7 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 7.5V12l3 2"/>',
   user: '<circle cx="12" cy="8.5" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
   up: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 15l6-6 6 6"/>',
+  rec: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.2"/>',
   close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
@@ -204,7 +205,9 @@ function regList(items, meta = {}) {
 }
 
 function vcard(v, list) {
-  const badge = v.live ? '<span class="badge live">LIVE</span>' : v.short ? '<span class="badge">Short</span>' : v.duration ? `<span class="badge">${fmtTime(v.duration)}</span>` : "";
+  const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const badge = v.live ? '<span class="badge live">LIVE</span>' : v.upcoming ? `<span class="badge">${v.starts ? esc(when(v.starts)) : "Upcoming"}</span>`
+    : v.short ? '<span class="badge">Short</span>' : v.duration ? `<span class="badge">${fmtTime(v.duration)}</span>` : "";
   const q = list ? `?l=${list}` : "";
   const at = savedPositions()[v.id], dur = v.duration;
   const bar = at && dur ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * at / dur))}%"></span>` : "";
@@ -1082,6 +1085,7 @@ function route() {
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/later") return done(renderLater(tok));
+  if (path === "/admin/live") return done(renderAdminLive(tok));
   if (path === "/foryou") return done(renderForYou(tok, qs.get("fresh") === "1"));
   if (path === "/hidden") return done(renderHidden(tok));
   if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
@@ -1108,11 +1112,14 @@ async function renderHome(tok) {
     <div id="home-more">${loading()}</div>`;
   Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
   try {
-    const [h, f] = await Promise.all([api("/api/tv/continue"), state.subs.size || state.me.youtube ? api("/api/tv/feed", { timeout: 45000 }) : { items: [] }]);
+    const [h, f, ln] = await Promise.all([api("/api/tv/continue"), state.subs.size || state.me.youtube ? api("/api/tv/feed", { timeout: 45000 }) : { items: [] },
+      api("/api/tv/live-now").catch(() => ({ live: [], upcoming: [] }))]);
     if (stale(tok)) return;
     const cont = h.items.filter((v) => Positions.get(v.id) > 0).slice(0, 8);   // (this device may know it's finished since)
     $("#home-more").innerHTML =
+      (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live)}` : "") +
       (cont.length ? `<h2>Continue watching</h2>${grid(cont)}` : "") +
+      (ln.upcoming.length ? `<h2>Coming up live</h2>${grid(ln.upcoming.slice(0, 8))}` : "") +
       (f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48))}`
         : state.subs.size ? "" : '<div class="empty">Subscribe to channels to see their new videos here.</div>');
   } catch (e) { if (!stale(tok)) $("#home-more").innerHTML = failed(e); }
@@ -1281,7 +1288,8 @@ async function renderChannel(tok, id, tab, sort = "newest", q = "") {
     view.innerHTML = `
       ${c.banner ? `<div class="banner"><img src="${img(c.banner, 1080)}" alt=""></div>` : ""}
       <div class="ch-head"><img class="ch-avatar" src="${img(c.thumb, 226)}" alt="">
-        <div><h1>${esc(c.name)}</h1>${subButton({ id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" })}<div class="muted small">${[c.handle, c.subscribers != null ? n0(c.subscribers) + " subscribers" : ""].filter(Boolean).map(esc).join(" • ")}</div>
+        <div><h1>${esc(c.name)}</h1>${subButton({ id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" })}
+        ${state.me.is_admin && /^UC/.test(c.id) ? `<button class="btn small" id="ch-record">${svg("rec")} Record live streams</button>` : ""}<div class="muted small">${[c.handle, c.subscribers != null ? n0(c.subscribers) + " subscribers" : ""].filter(Boolean).map(esc).join(" • ")}</div>
         ${c.description ? `<details class="w-desc small"><summary>About</summary><p>${linkify(c.description, false)}</p></details>` : ""}</div></div>
       <div class="chips">${tabs.map(([v, l]) => `<a class="chip ${tab === v && !q ? "active" : ""}" href="#/channel/${enc(id)}?tab=${v}">${l}</a>`).join("")}</div>
       <div class="ch-tools">
@@ -1296,6 +1304,12 @@ async function renderChannel(tok, id, tab, sort = "newest", q = "") {
       <div id="ch-items">${grid(c.items, { empty: q ? "No videos match." : "Nothing here." })}</div>
       ${c.more ? '<div class="more-row"><button class="btn" id="ch-more">Load more</button></div>' : ""}`;
     wireSub(view, { id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" });
+    $("#ch-record")?.addEventListener("click", async () => {
+      try {
+        await api("/api/tv/admin/live", { method: "POST", body: { channel: { id: c.id, title: c.name, thumb: c.thumb }, height: "1080", keep: 5 } });
+        toast("Its live streams will be recorded (Account → Live recording)", 4000, { label: "Open", run: () => { location.hash = "#/admin/live"; } });
+      } catch (e) { toast(e.message); }
+    });
     $("#ch-search").addEventListener("submit", (e) => {
       e.preventDefault();
       const v = $("#ch-q").value.trim();
@@ -1329,6 +1343,51 @@ async function renderPlaylist(tok, id) {
           ${playable.length ? `<a class="btn accent" href="#/watch/${enc(playable[0].id)}?l=${regList(playable)}">${svg("play")} Play all</a>` : ""}</div></div>
       ${grid(p.items, { cls: "list", empty: "This playlist is empty." })}`;
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
+// Admins: channels recorded whenever they go live (the server checks; recordings are admins-only)
+async function renderAdminLive(tok) {
+  if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Live recording is for admins.</div>'; return; }
+  view.innerHTML = `<h1>Live recording</h1>${loading()}`;
+  const draw = (a) => {
+    const ago2 = (t) => (t ? ago(t) : "not yet");
+    view.innerHTML = `<div class="shelf-head"><h1>Live recording</h1><button class="btn small" id="lr-check">Check now</button></div>
+      <p class="muted small">Channels below are checked every ${Math.round(a.every_min * 10) / 10} minutes. When one goes live, it's recorded from as far back as YouTube keeps (about an hour), up to ${a.max_hours} hours, to the server. Recordings are only shown to admins. Add channels with "Record live streams" on a channel's page.</p>
+      ${a.active.length ? `<h2>Recording now</h2>${a.active.map((r) => `<div class="job"><span class="badge live">REC</span><span class="v-title">${esc(r.video.title)}</span>
+        <span class="muted small">${fmtBytes(r.bytes)} · since ${new Date(r.started * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+        <button class="btn small" data-stop="${esc(r.video.id)}">Stop</button></div>`).join("")}` : ""}
+      <h2>Channels</h2>
+      ${a.channels.length ? a.channels.map((c) => `<div class="job lr-ch">
+        <a class="v-title" href="#/channel/${enc(c.id)}">${esc(c.title || c.id)}</a>
+        ${c.live.length ? '<span class="badge live">LIVE</span>' : ""}
+        <span class="muted small">checked ${esc(ago2(c.checked))}${c.error ? " · " + esc(c.error) : ""}</span>
+        <select data-ch="${esc(c.id)}" data-k="height" aria-label="Quality">${["360", "480", "720", "1080"].map((h) => `<option ${+h === c.height ? "selected" : ""}>${h}</option>`).join("")}</select>
+        <label class="small">Keep <input type="number" min="1" max="100" value="${c.keep}" data-ch="${esc(c.id)}" data-k="keep" class="field lr-keep" aria-label="Recordings to keep"></label>
+        <label class="toggle small"><input type="checkbox" ${c.enabled ? "checked" : ""} data-ch="${esc(c.id)}" data-k="on"> On</label>
+        <button class="icon-btn" data-rm="${esc(c.id)}" aria-label="Stop recording ${esc(c.title || "")}">${svg("close")}</button></div>`).join("")
+        : '<div class="empty">No channels yet.</div>'}
+      <h2>Recordings</h2>${grid(a.recordings.map((d) => ({ ...d, type: "video" })), { empty: "None yet." })}
+      ${a.recent.filter((r) => r.state === "error").map((r) => `<p class="note">${esc(r.video.title)}: ${esc(r.error || "failed")}</p>`).join("")}`;
+    const chOf = (id) => a.channels.find((c) => c.id === id);
+    const save = async (c, patch) => {
+      try { draw(await api("/api/tv/admin/live", { method: "POST", body: { channel: { id: c.id, title: c.title, thumb: c.thumb }, height: String(c.height), keep: c.keep, on: c.enabled, ...patch } })); }
+      catch (e) { toast(e.message); }
+    };
+    view.querySelectorAll("[data-k]").forEach((el) => el.addEventListener("change", () => {
+      const c = chOf(el.dataset.ch), k = el.dataset.k;
+      save(c, k === "height" ? { height: el.value } : k === "keep" ? { keep: Math.max(1, Math.min(100, +el.value || 1)) } : { on: el.checked });
+    }));
+    view.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => save(chOf(b.dataset.rm), { remove: true })));
+    view.querySelectorAll("[data-stop]").forEach((b) => b.addEventListener("click", async () => {
+      try { await api("/api/tv/admin/live/stop", { method: "POST", body: { video: b.dataset.stop } }); toast("Stopping: the recording is kept"); setTimeout(() => route(), 1500); }
+      catch (e) { toast(e.message); }
+    }));
+    $("#lr-check").onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      try { draw(await api("/api/tv/admin/live/check", { method: "POST", body: {}, timeout: 120000 })); } catch (err) { toast(err.message); }
+    };
+  };
+  try { const a = await api("/api/tv/admin/live"); if (!stale(tok)) draw(a); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
 async function renderLater(tok) {
@@ -1394,7 +1453,9 @@ async function renderSubscriptions(tok) {
     const note = state.me.youtube
       ? (state.subsError ? `<p class="note">Couldn't get your YouTube subscriptions: ${esc(state.subsError)}</p>` : "")
       : '<p class="muted small">Sign in to YouTube on the music site (Account page) to see your YouTube subscriptions here too.</p>';
-    $("#s-list").innerHTML = note +
+    const ln = await api("/api/tv/live-now").catch(() => ({ live: [] }));
+    if (stale(tok)) return;
+    $("#s-list").innerHTML = note + (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live)}` : "") +
       (yt.length ? `<h2>On YouTube <span class="muted small">${yt.length}</span></h2>${grid(yt, { cls: "channels" })}` : "") +
       (mine.length || !yt.length ? `<h2>Only in Encore TV <span class="muted small">${mine.length}</span></h2>${grid(mine, { cls: "channels", empty: "Use Subscribe on a channel or video to follow it here." })}` : "");
   } catch (e) { if (!stale(tok)) $("#s-list").innerHTML = failed(e); }
@@ -1548,6 +1609,7 @@ async function renderAccount(tok) {
     <div class="panel"><div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="muted small">(admin)</span>' : ""}</div>
       <div class="muted small">${me.youtube ? `Signed in to YouTube as ${esc(me.youtube.name || "")}` : "Not signed in to YouTube (optional: fewer \"are you a bot\" checks, age-restricted videos)."}</div>
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
+      ${me.is_admin ? `<a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
       ${NativeEngine ? '<button class="btn" id="acc-update">Check for app updates</button> <button class="btn" id="acc-server">Change server</button>' : ""}
       <button class="btn" id="acc-out">Sign out</button></div>
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>

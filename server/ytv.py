@@ -31,6 +31,7 @@ SEARCH_FILTERS = {"videos": "EgIQAQ%3D%3D", "channels": "EgIQAg%3D%3D", "playlis
 CHANNEL_TABS = ("videos", "shorts", "streams", "playlists")
 SUGGEST_URL = os.environ.get("TV_SUGGEST_URL", "https://suggestqueries.google.com/complete/search")
 FEED_URL = os.environ.get("TV_FEED_URL", "https://www.youtube.com/feeds/videos.xml")
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 
 
 class ProviderError(Exception):
@@ -76,6 +77,7 @@ def norm_video(d):
         "thumb": best_thumb(d.get("thumbnails")) or d.get("thumbnail") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
         "live": d.get("live_status") == "is_live" or d.get("is_live") is True,
         "upcoming": d.get("live_status") == "is_upcoming",
+        **({"starts": int(d["release_timestamp"])} if d.get("live_status") == "is_upcoming" and isinstance(d.get("release_timestamp"), (int, float)) else {}),
         "short": "/shorts/" in url,
     }
 
@@ -524,6 +526,94 @@ def subscription_feed(cookiefile):
         raise ProviderError("Sign in to YouTube first (Account page in the music app).")
     info = _extract("https://www.youtube.com/feed/subscriptions", _opts(cookiefile, flat=True, end=120))
     return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
+
+
+def live_now(cid):
+    """What a channel has live or scheduled right now: its Live tab's first few entries.
+    -> {"live": [videos], "upcoming": [videos]} (one light request)."""
+    if not re.match(r"^UC[A-Za-z0-9_-]{22}$", cid or ""):
+        raise ValueError("bad channel id")
+    try:
+        info = _extract(f"https://www.youtube.com/channel/{cid}/streams", _opts(flat=True, end=8))
+    except ProviderError as e:
+        if "does not have a streams tab" in str(e).lower() or "streams tab" in str(e).lower():
+            return {"live": [], "upcoming": []}
+        raise
+    items = [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
+    for c in items:
+        c["channel"] = {"name": c["channel"].get("name") or info.get("channel") or info.get("uploader") or "", "id": cid}
+    return {"live": [c for c in items if c.get("live")], "upcoming": [c for c in items if c.get("upcoming")]}
+
+
+def pick_variant(master, base, height):
+    """From a live HLS master playlist: the best video variant up to `height`, and its audio.
+    -> (video playlist URL, audio playlist URL or None)."""
+    lines = master.splitlines()
+    audio, variants = {}, []
+    for i, ln in enumerate(lines):
+        if ln.startswith("#EXT-X-MEDIA:") and "TYPE=AUDIO" in ln:
+            g, u = re.search(r'GROUP-ID="([^"]+)"', ln), re.search(r'URI="([^"]+)"', ln)
+            if g and u and (g.group(1) not in audio or "DEFAULT=YES" in ln):
+                audio[g.group(1)] = urllib.parse.urljoin(base, u.group(1))
+        elif ln.startswith("#EXT-X-STREAM-INF:"):
+            res, bw, a = re.search(r"RESOLUTION=\d+x(\d+)", ln), re.search(r"BANDWIDTH=(\d+)", ln), re.search(r'AUDIO="([^"]+)"', ln)
+            uri = next((x.strip() for x in lines[i + 1:] if x.strip() and not x.startswith("#")), None)
+            if uri:
+                variants.append((int(res.group(1)) if res else 0, int(bw.group(1)) if bw else 0, urllib.parse.urljoin(base, uri), a.group(1) if a else None))
+    if not variants:
+        raise ProviderError("the live stream's playlist has no video")
+    fit = [v for v in variants if v[0] <= height] or [min(variants)]
+    best = max(fit)
+    return best[2], audio.get(best[3])
+
+
+def record_live(master_url, height, out_base, progress=None, cancelled=None, max_seconds=12 * 3600, room=None):
+    """Record a live stream to a file with ffmpeg, from as far back as YouTube keeps (about an
+    hour) until it ends, max_seconds pass, cancelled() or not room() (disk). Copies the streams
+    (no re-encoding: little CPU). Matroska while recording (playable even if stopped part-way),
+    then remuxed to MP4. Returns the file's path."""
+    import subprocess
+    with urllib.request.urlopen(urllib.request.Request(master_url, headers={"User-Agent": USER_AGENT}), timeout=30) as r:
+        master = r.read(5_000_000).decode("utf-8", "replace")
+    video, audio = pick_variant(master, master_url, height)
+    mkv = out_base + ".mkv"
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-user_agent", USER_AGENT,
+           "-live_start_index", "-720", "-i", video]
+    if audio:
+        cmd += ["-user_agent", USER_AGENT, "-live_start_index", "-720", "-i", audio, "-map", "0:v:0", "-map", "1:a:0"]
+    else:
+        cmd += ["-map", "0:v:0", "-map", "0:a:0?"]
+    cmd += ["-c", "copy", "-t", str(int(max_seconds)), "-f", "matroska", mkv]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    stopped = False
+    while proc.poll() is None:
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        if progress and os.path.exists(mkv):
+            progress(os.path.getsize(mkv), 0)
+        if not stopped and ((cancelled and cancelled()) or (room and not room())):
+            stopped = True
+            proc.terminate()   # ffmpeg finishes the file properly on SIGTERM
+    err = (proc.stderr.read() or b"").decode("utf-8", "replace")[-400:]
+    if not os.path.exists(mkv) or os.path.getsize(mkv) < 1024:
+        try:
+            os.remove(mkv)
+        except OSError:
+            pass
+        raise ProviderError("the recording failed" + (f": {err.strip()}" if err.strip() else ""))
+    mp4 = out_base + ".mp4"
+    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", mkv, "-map", "0", "-c", "copy",
+                        "-movflags", "+faststart", mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if r.returncode == 0 and os.path.exists(mp4) and os.path.getsize(mp4) > 1024:
+        os.remove(mkv)
+        return mp4
+    try:
+        os.remove(mp4)
+    except OSError:
+        pass
+    return mkv
 
 
 def watch_later(cookiefile):

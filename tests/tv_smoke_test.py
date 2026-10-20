@@ -31,7 +31,8 @@ def main():
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com,127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "SPONSORBLOCK_URL": f"http://127.0.0.1:{MEDIA}",
            # it asks quickly and often; the rate limit itself is checked in audit_test.py
-           "RATE_PER_SEC": "1000", "RATE_BURST": "100000"}
+           "RATE_PER_SEC": "1000", "RATE_BURST": "100000",
+           "TV_LIVE_CHECK": "0", "FAKE_TV_RECORD_TICKS": "15"}   # live checks run by hand here (admin "check now")
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
     try:
@@ -325,6 +326,44 @@ def main():
         me.j("/api/me/youtube", method="DELETE")
         me.j("/api/tv/later", method="POST", body={"video": v2, "on": False})
         check("removed from watch later", me.j("/api/tv/later")["items"] == [])
+
+        # --- go-live: the server looks (devices never poll); admins record channels when they go live
+        import time
+        CH = "UCfakechannel00000000001"
+        me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": CH, "title": "Fake Channel"}, "on": True})
+        check("live now: nothing until the server has looked", me.j("/api/tv/live-now") == {"live": [], "upcoming": []})
+        check("checking by hand is for admins", other.req("/api/tv/admin/live/check", method="POST", body={})[0] == 403
+              and other.req("/api/tv/admin/live")[0] == 403)
+        me.j("/api/tv/admin/live/check", method="POST", body={})
+        ln = me.j("/api/tv/live-now")
+        check("live now: the followed channel's live stream and scheduled one", [v["id"] for v in ln["live"]] == ["lllllllll01"]
+              and [v["id"] for v in ln["upcoming"]] == ["uuuuuuuuuu1"] and ln["upcoming"][0]["starts"] > time.time())
+        check("live now is per profile (follows nothing)", other.j("/api/tv/live-now") == {"live": [], "upcoming": []})
+        check("recording a channel is for admins", other.req("/api/tv/admin/live", method="POST", body={"channel": {"id": CH}})[0] == 403)
+        a = me.j("/api/tv/admin/live", method="POST", body={"channel": {"id": CH, "title": "Fake Channel"}, "height": "720", "keep": 2})
+        check("admin: channel added to record", [(c["id"], c["height"], c["keep"], c["enabled"]) for c in a["channels"]] == [(CH, 720, 2, True)])
+        check("admin: bad settings refused", me.req("/api/tv/admin/live", method="POST", body={"channel": {"id": CH}, "height": "999"})[0] == 400)
+        a = me.j("/api/tv/admin/live/check", method="POST", body={})
+        check("live channel: recording started", [r["video"]["id"] for r in a["active"]] == ["lllllllll01"] and a["active"][0]["state"] == "recording")
+        me.j("/api/tv/admin/live/stop", method="POST", body={"video": "lllllllll01"})
+        for _ in range(50):
+            a = me.j("/api/tv/admin/live")
+            if not a["active"]:
+                break
+            time.sleep(0.1)
+        check("stopped by the admin: saved as it is", a["recent"][0]["state"] == "stopped" and len(a["recordings"]) == 1
+              and a["recordings"][0]["fmt"].startswith("live-720-"))
+        a = me.j("/api/tv/admin/live/check", method="POST", body={})
+        check("a stopped recording isn't started again", a["active"] == [])
+        check("stop: nothing to stop", me.req("/api/tv/admin/live/stop", method="POST", body={"video": "lllllllll01"})[0] == 404)
+        check("recordings: admins only for now", "lllllllll01" in me.j("/api/tv/server-library/ids")["ids"]
+              and "lllllllll01" not in other.j("/api/tv/server-library/ids")["ids"]
+              and not any(i["id"] == "lllllllll01" for i in other.j("/api/tv/server-library")["items"]))
+        check("a recording plays for the admin", me.req("/api/tv/file/lllllllll01")[0] == 200 and other.req("/api/tv/file/lllllllll01")[0] == 404)
+        check("others still get the live stream", other.j("/api/tv/play/lllllllll01")["type"] == "hls")
+        me.j("/api/tv/admin/live", method="POST", body={"channel": {"id": CH}, "remove": True})
+        check("admin: channel removed", me.j("/api/tv/admin/live")["channels"] == [])
+        me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": CH}, "on": False})
 
         # --- Encore TV's Android app updates from the server (none uploaded yet here)
         check("no TV app yet", me.j("/api/tv/android/latest")["versionCode"] == 0 and me.req("/api/tv/android/apk")[0] == 404)

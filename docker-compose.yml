@@ -87,6 +87,9 @@ services:
       PUBLIC: ${PUBLIC:-1}            # on the internet: first-admin setup needs a code from the logs
       TV_PUBLIC: ${TV_PUBLIC:-1}      # Encore TV's own switch (match TS_TV_SERVE_FILE)
       SPONSORBLOCK_URL: ${SPONSORBLOCK_URL:-https://sponsor.ajay.app}
+      TV_LIVE_CHECK_MIN: ${TV_LIVE_CHECK_MIN:-10}
+      TV_LIVE_WATCH_MIN: ${TV_LIVE_WATCH_MIN:-2.5}
+      TV_RECORD_MAX_HOURS: ${TV_RECORD_MAX_HOURS:-12}
       TS_HOSTNAME: ${TS_HOSTNAME:-encore}           # so each site can link to the other
       TS_TV_HOSTNAME: ${TS_TV_HOSTNAME:-encore-tv}
       SETUP_CODE: ${SETUP_CODE:-}

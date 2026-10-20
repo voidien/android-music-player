@@ -389,3 +389,10 @@ body[data-layout="tv"].watching main { padding-top: 18px; }
 .q-item img { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--card); }
 .q-item > span { display: grid; min-width: 0; }
 .q-item .v-title { font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* admins: live recording */
+.lr-ch { flex-wrap: wrap; }
+.lr-ch .v-title { flex: 1 1 200px; text-decoration: none; }
+.lr-keep { width: 64px; padding: 4px 6px; display: inline-block; }
+h2 .badge, .job .badge { position: static; display: inline-block; vertical-align: 2px; margin-right: 6px; }
+.lr-ch label { display: inline-flex; align-items: center; gap: 6px; }

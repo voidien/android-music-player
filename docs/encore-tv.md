@@ -74,6 +74,23 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   forgotten. The queue (`tv_queue`, up to 200) is played before the list you started from and "Up next". Watch later
   is Encore's own (`tv_later`) plus YouTube's (`:ytwatchlater`, signed in, read-only). Every video has a menu:
   right-click, long-press, hold OK on a remote, or the watch page's More button.
+- **Live (step 5):** YouTube gives live streams as HLS; the server relays it (`/api/tv/live/…`): playlists are
+  fetched afresh and every address in them rewritten to the relay, signed with a key made at start-up (so it only
+  fetches addresses it wrote, never an open proxy) and keeping the file extension (players guess formats from it;
+  they also ask with HEAD). Segments are passed through. Browsers: shaka (its own TS transmuxer), at the live edge,
+  the bar over YouTube's ~1 hour DVR window, LIVE / "−1:20 · Go live". App: Media3 HLS.
+- **Go-live (server only):** `LiveWatch` looks at the Live tab (`ytv.live_now`, one light request) of every channel
+  someone follows, every `TV_LIVE_CHECK_MIN` (10) minutes, and of channels an admin records every
+  `TV_LIVE_WATCH_MIN` (2.5); ten per 30-second round, so requests are spread out; scheduled streams are looked at
+  more often near their start. Pages show "Live now" / "Coming up live" from that when they load (no polling).
+- **Live recording (admins only, for now):** "Record live streams" on a channel page, managed under Account → Live
+  recording (quality, how many to keep, on/off, Stop). `Recorder` runs each in its own thread (not the download
+  queue), `ytv.record_live`: ffmpeg copies the best variant up to the chosen height plus its audio from as far
+  back as YouTube keeps (`-live_start_index -720`), Matroska while recording (playable if stopped part-way), MP4
+  when done; stops when the stream ends, after `TV_RECORD_MAX_HOURS` (12), on Stop, or when free disk is under
+  `MIN_FREE_GB`. Saved to the server library as fmt `live-<height>-<start>`, hidden from other profiles; the
+  newest N per channel are kept. A stream interrupted (e.g. YouTube's address expiring after ~6 h) is picked up
+  again as a second part on a later check; one stopped by an admin isn't.
 - **Video gestures (Android app):** double tap the left/right half to skip 10 s back/forward (keep tapping
   for more), on the watch page and full screen; Android keeps picture-in-picture taps to itself. Full screen
   only: drag on the right half for the phone's media volume, on the left for this window's brightness (back
@@ -113,7 +130,6 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 
 ## Not done yet (TODO)
 
-- Live streams (YouTube gives HLS for those): the page says they can't be played yet.
 - HDR (VP9.2, AV1 HDR10) on HDR TVs.
 - The rest of `docs/encore-tv-plan.md` (Android 4K/time bar/remote, continue watching, live, casting, layouts).
 - Saving videos inside the app for offline (Media3 download of the DASH streams); today a video is

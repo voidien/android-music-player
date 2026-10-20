@@ -365,3 +365,40 @@ def test_rewrite_real_live_playlists():
     segs = [ln for ln in out.splitlines() if ln.startswith("/api/tv/live/")]
     assert len(segs) == 30 and all("/s.ts?u=" in x for x in segs) and "googlevideo.com" not in out
     assert "#EXT-X-MEDIA-SEQUENCE:317716" in out and "#EXTINF:5.0," in out, "tags kept as they are"
+
+
+def test_pick_variant_from_real_master():
+    with open(os.path.join(FIX, "live_master.m3u8")) as f:
+        master = f.read()
+    v, a = ytv.pick_variant(master, "https://manifest.googlevideo.com/x", 720)
+    assert v.startswith("https://manifest.googlevideo.com/") and "/itag/" in v and a and "/itag/23" in a, (v, a)
+    v144, _ = ytv.pick_variant(master, "https://manifest.googlevideo.com/x", 100)
+    assert v144, "nothing small enough: the smallest one"
+
+
+def test_record_live_with_ffmpeg(tmp_path):
+    """A real recording: ffmpeg copies an HLS stream (here a short finished one) to MP4."""
+    import shutil
+    import subprocess
+    import threading
+    from functools import partial
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    if not shutil.which("ffmpeg"):
+        import pytest
+        pytest.skip("no ffmpeg")
+    src = tmp_path / "hls"
+    src.mkdir()
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10", "-f", "lavfi",
+                    "-i", "sine=duration=3", "-t", "3", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-f", "hls", "-hls_time", "1",
+                    "-hls_list_size", "0", str(src / "v.m3u8")], check=True)
+    (src / "master.m3u8").write_text("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=160x90\nv.m3u8\n")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(type("Q", (SimpleHTTPRequestHandler,), {"log_message": lambda *a: None}), directory=str(src)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        seen = []
+        out = ytv.record_live(f"http://127.0.0.1:{srv.server_port}/master.m3u8", 720, str(tmp_path / "rec"), progress=lambda d, t: seen.append(d))
+    finally:
+        srv.shutdown()
+    assert out.endswith(".mp4") and os.path.getsize(out) > 10_000 and not os.path.exists(str(tmp_path / "rec.mkv"))
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", out], capture_output=True, text=True).stdout.split()
+    assert sorted(probe) == ["audio", "video"], probe

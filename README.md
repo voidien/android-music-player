@@ -50,6 +50,8 @@ playlists and downloads. A second small Tailscale container (`tailscale-tv`) giv
 - **Continue watching** on every device (stop on the phone, carry on on the TV), a **queue** (Play next /
   Add to queue) and **Watch later** (yours plus YouTube's when signed in). Right-click, long-press or hold OK
   on a video for its menu.
+- **Live streams** play (through your server, like everything else), with "Live now" from the channels you follow.
+  Admins can have channels **recorded** whenever they go live (Account → Live recording).
 - **SponsorBlock**: sponsors, self-promotion and like/subscribe reminders skipped by themselves (with
   Undo), a Skip button for intros, outros, previews and filler, "Jump to highlight", and marks along the
   video. Each kind can be changed on the Account page. Your server asks SponsorBlock, not your devices.
@@ -199,6 +201,9 @@ If playback breaks, that button is the first thing to try.
 | `TS_TV_HOSTNAME` | `encore-tv` | Encore TV's name on your tailnet |
 | `TS_TV_AUTHKEY` | empty | Auth key for Encore TV's device (empty = use `TS_AUTHKEY`, which must then be reusable) |
 | `TV_PUBLIC` | `1` | Encore TV public via Funnel (`1`) or tailnet-only (`0`) |
+| `TV_LIVE_CHECK_MIN` | `10` | How often (minutes) Encore TV looks for live streams of followed channels |
+| `TV_LIVE_WATCH_MIN` | `2.5` | How often channels an admin records are looked at |
+| `TV_RECORD_MAX_HOURS` | `12` | Longest live recording |
 | `SPONSORBLOCK_URL` | `https://sponsor.ajay.app` | SponsorBlock service Encore TV asks (a mirror works too) |
 | `TS_TV_SERVE_FILE` | `serve-tv.json` | `serve-tv.json` = Funnel on, `serve-tv-private.json` = tailnet-only |
 | `SETUP_CODE` | empty | Code to create the first (admin) profile; random and printed in the logs when public |
