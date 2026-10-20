@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.12";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.13";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -835,7 +835,7 @@ const Quality = (() => {
     if (w && qs.includes(w)) E.setQuality(w);
     else if (!w && textOnly() && qs.some((h) => h <= 480)) E.setQuality(qs.filter((h) => h <= 480)[0]);   // low data
     const btn = $("#ctl-settings");
-    btn.hidden = !qs.length;
+    btn.hidden = false;   // always there; it says why when there's nothing to pick
     const menu = $("#ctl-menu");
     if (!menu.hidden) menu.innerHTML = items(qs, w);
     // the watch page's drop-down: only for older Android apps (newer ones have a quality button on their player)
@@ -845,6 +845,10 @@ const Quality = (() => {
   }
   function items(qs, w) {
     const E = Player.engine, now = E.playingHeight?.();
+    if (!qs.length) {
+      const why = E.live ? "Live: picked automatically" : Player.current && state.server[Player.current.id] ? "Playing the copy saved on your server" : "This video comes in one quality";
+      return `<div class="ctl-menu-h">Quality</div><div class="ctl-menu-note">${esc(why)}</div>`;
+    }
     return `<div class="ctl-menu-h">Quality${E.codec ? ` <span class="muted">· ${esc(E.codec.toUpperCase())}</span>` : ""}</div>` +
       [0, ...qs].map((h) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${h === w}" data-q="${h}">
         <span class="ctl-check">${h === w ? "✓" : ""}</span>${h ? label(h) : `Auto${!w && now ? ` <span class="muted">(${label(now)})</span>` : ""}`}</button>`).join("");
@@ -1906,5 +1910,14 @@ const Layout = (() => {
 // ------------------------------------------------------------------- boot
 Layout.apply();
 document.body.classList.toggle("native", !!NativeEngine);
-if ("serviceWorker" in navigator && !window.EncoreTVAndroid) navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+if ("serviceWorker" in navigator && !window.EncoreTVAndroid) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+  // a new version of the page was installed: use it now (at once if nothing's playing), not on the next visit
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!had) return;
+    if (!Player.current || Player.engine.paused) location.reload();
+    else toast("Encore TV was updated", 10000, { label: "Reload", run: () => location.reload() });
+  });
+}
 Gate.check();

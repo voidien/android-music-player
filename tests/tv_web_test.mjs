@@ -321,6 +321,9 @@ try {
   await page.hover("#stage video");
   await page.waitForSelector("#ctl:not([hidden])");
   ok(/LIVE/.test(await page.textContent("#ctl-time")), "live: the controls say LIVE");
+  await page.hover("#stage video"); await page.click("#ctl-settings");
+  ok((await page.textContent("#ctl-menu")).includes("picked automatically"), "live: the gear is there too, saying the quality is automatic");
+  await page.keyboard.press("Escape");
   ok(!(await page.evaluate(() => performance.getEntriesByType("resource").some((e) => /googlevideo|:9296\/hls/.test(e.name)))), "live: the page only talks to the server");
   await shot(page, "live");
 

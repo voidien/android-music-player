@@ -444,6 +444,7 @@ body[data-layout="text"] .avatar { background: var(--card); }
   font: inherit; font-size: .92rem; cursor: pointer; text-align: left; }
 .ctl-menu-item:hover, .ctl-menu-item:focus-visible { background: rgba(255, 255, 255, .14); outline: none; }
 .ctl-check { width: 18px; text-align: center; font-weight: 800; }
+.ctl-menu-note { padding: 6px 10px 8px; font-size: .88rem; color: rgba(255, 255, 255, .75); max-width: 240px; }
 
 /* theater mode (player button, T): the video across the page, Up next and the rest below.
    Computers only (wide screens; not the App or 10-foot layouts, not inside the Android app). */
