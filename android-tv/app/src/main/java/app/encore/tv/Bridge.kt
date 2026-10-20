@@ -111,6 +111,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun checkForUpdate() = ui { Updater.check(activity, manual = true) }
 
+    /** TV: the page closed its panel over the video (a video picked, Up at the top, the channel opened). */
+    @JavascriptInterface
+    fun closeOverlay() = ui { activity.closeOverlay(fromPage = true) }
+
     /** The page's "Update" button (it showed what's new): straight to download and install. */
     @JavascriptInterface
     fun installUpdate() = ui { Updater.check(activity, manual = true, direct = true) }

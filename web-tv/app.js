@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.18";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.19";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -246,8 +246,9 @@ view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) ro
 // ------------------------------------------------------------- menu sheet (from web/app.js)
 const Menu = (() => {
   const el = $("#menu"), bd = $("#sheet-backdrop");
-  let actions = [], open = false, pending = null;
+  let actions = [], open = false, pending = null, back = null;
   function show(head, items) {
+    back = document.activeElement;   // the focus goes back there when the menu closes (TV remote)
     actions = items.filter(Boolean);
     el.innerHTML = head + actions.map((a, i) => a.title
       ? `<div class="menu-title">${esc(a.title)}</div>`
@@ -259,6 +260,8 @@ const Menu = (() => {
   function close(fromPop = false) {
     if (!open) return;
     open = false; el.hidden = true; bd.hidden = true;
+    const was = back; back = null;
+    setTimeout(() => { if ((!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement)) && was?.isConnected) was.focus({ preventScroll: true }); }, 0);
     if (!fromPop && history.state?.menu) history.back();
     else if (pending) { const a = pending; pending = null; setTimeout(a, 0); }
   }
@@ -309,8 +312,8 @@ document.addEventListener("contextmenu", (e) => {
   const a = e.target.closest?.("a.vcard"); const v = a && cardVideo(a);
   if (v) { e.preventDefault(); videoMenu(v); }
 });
-document.addEventListener("keydown", (e) => {   // TV remote: hold OK on a video
-  if ((e.key === "Enter" && e.repeat) || e.key === "ContextMenu") {
+document.addEventListener("keydown", (e) => {   // the menu key on a video (holding OK: SpatialNav)
+  if (e.key === "ContextMenu") {
     const a = document.activeElement?.closest?.("a.vcard"); const v = a && cardVideo(a);
     if (v) { e.preventDefault(); if (!Menu.isOpen()) videoMenu(v); }
   }
@@ -346,7 +349,9 @@ function wireSub(root, c) {
     const b = e.currentTarget;
     if (ytOnly(c.id)) { toast("You follow this channel on YouTube. Unsubscribe on YouTube to remove it.", 4500); return; }
     await setSub(c, !state.subs.get(c.id)?.encore);
+    const had = document.activeElement === b;
     b.outerHTML = subButton(c); wireSub(root, c);
+    if (had) root.querySelector(`[data-sub="${CSS.escape(c.id)}"]`)?.focus({ preventScroll: true });
   });
 }
 function pickPlaylist(videos) {
@@ -824,7 +829,11 @@ const Player = (() => {
   E.on("command", (name, cmd) => {
     if (name === "next") next();
     else if (name === "previous") { if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }
-    else if (name === "back") history.back();   // TV remote's Back while the video fills the screen
+    else if (name === "back") {   // TV remote's Back while the video fills the screen (or its panel shows)
+      if (Overlay.isOpen()) { if (Menu.isOpen()) Menu.close(); else Overlay.hide(true); }
+      else history.back();
+    }
+    else if (name === "overlay") { if (cmd?.on) Overlay.show(); else Overlay.hide(false); }   // TV: Down while watching
     else if (name === "search" && cmd?.text) location.hash = `#/search?q=${enc(cmd.text)}`;   // voice search (remote's mic)
   });
   let lastSave = 0;
@@ -1805,7 +1814,7 @@ const SpatialNav = (() => {
     const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     let best = null, bestScore = Infinity;
     // up/down stay on the page while it has something that way (left/right reach the side menu)
-    const area = !anywhere && dy && from.closest("#view, #menu") ? from.closest("#view, #menu") : null;
+    const area = anywhere ? null : from.closest("#menu, #tv-overlay") || (dy ? from.closest("#view") : null);
     const pool = area ? $$(SEL, area) : $$(SEL);
     for (const el of pool) {
       if (el === from || !visible(el) || el.closest("[hidden]")) continue;
@@ -1826,7 +1835,10 @@ const SpatialNav = (() => {
   function move(key) {
     const cur = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     const next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] < 0 ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
-    if (!next) return false;
+    if (!next) {
+      if (key === "ArrowUp" && Overlay.isOpen() && !Menu.isOpen()) { Overlay.hide(true); return true; }   // above its top: back to the video
+      return false;
+    }
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
     return true;
@@ -1843,35 +1855,144 @@ const SpatialNav = (() => {
       },
     })));
   }
+  // OK on a video: a press opens it, holding it opens its menu (like YouTube's TV app). A link
+  // opens on keydown, so the press is held back until OK comes up.
+  let press = null;
+  function okDown(e, a) {
+    e.preventDefault();
+    if (press) return;   // the key repeating while it's held
+    press = { a, held: false, timer: setTimeout(() => { press.held = true; const v = cardVideo(a); if (v && !Menu.isOpen()) videoMenu(v); }, 550) };
+  }
+  document.addEventListener("keyup", (e) => {
+    if (e.key !== "Enter" || !press) return;
+    const p = press; press = null; clearTimeout(p.timer);
+    if (!p.held && p.a.isConnected) p.a.click();
+  });
   function onKey(e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target;
+    if (e.key === "Enter" && t.matches?.("a.vcard") && !Menu.isOpen()) return okDown(e, t);
     if (e.key === "Enter" && !e.repeat && !Menu.isOpen()) {
       if (t.matches?.("select")) { e.preventDefault(); pickFrom(t); return; }
       // the remote's OK is Enter, which doesn't tick a checkbox by itself
       if (t.matches?.("input[type=checkbox], input[type=radio]")) { e.preventDefault(); t.click(); return; }
     }
     if (!DIRS[e.key]) return;
-    // in a text box, left/right move the cursor; up/down leave it
-    if (t.matches?.("input:not([type=checkbox]):not([type=radio]), textarea") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
+    // in a text box, left/right move the cursor (and leave it at either end); up/down leave it
+    if (t.matches?.("input:not([type=checkbox]):not([type=radio]), textarea") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      let atEnd = true;
+      try { atEnd = t.selectionStart === t.selectionEnd && (e.key === "ArrowLeft" ? t.selectionStart === 0 : t.selectionEnd === t.value.length); } catch { /* no caret */ }
+      if (!atEnd) return;
+    }
     if (move(e.key) || t.matches?.("select")) e.preventDefault();
   }
-  // where the focus was, so a page that redraws itself (a setting changed) keeps your place
-  const keyOf = (el) => (el.id ? `#${CSS.escape(el.id)}` : el.dataset?.sb ? `[data-sb="${CSS.escape(el.dataset.sb)}"]` : null);
-  let last = null;
+  // where the focus was on each page, so coming back (Back from a video) or a page that redraws
+  // itself (a setting changed) puts you where you were. Videos are found by their id: the list
+  // number in their address changes each time a page draws.
+  const keyOf = (el) => {
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    if (el.dataset?.sb) return `[data-sb="${CSS.escape(el.dataset.sb)}"]`;
+    const href = el.getAttribute?.("href");
+    return href ? `[href^=${JSON.stringify(href.replace(/[?&]l=\d+.*$/, ""))}]` : null;
+  };
+  const places = new Map();   // page address -> where the focus was
+  let intoPage = false;       // a side-menu item was picked: go into its page
   function settle() {
-    if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected && visible(document.activeElement)) return;
-    const again = last && last.hash === location.hash && $(`#view ${last.key}`);
-    if (again && visible(again)) { again.focus({ preventScroll: true }); again.scrollIntoView({ block: "center", inline: "nearest" }); return; }
-    const first = $(".grid a, #view a[href], #view button, #view input") || $("#top-q");
-    first?.focus({ preventScroll: true });
+    const into = intoPage; intoPage = false;
+    const a = document.activeElement;
+    if (!into && a && a !== document.body && a.isConnected && visible(a) && (a.closest("#view") || !places.has(location.hash))) {
+      if (a.closest("#view")) a.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
+    let again = null;
+    try { const k = places.get(location.hash); again = k && $(`#view ${k}`); } catch { /* an odd address */ }
+    const el = again && visible(again) ? again
+      : $("#view input[type=search], #view .grid a, #view a[href], #view button, #view input") || (into ? null : $("#top-q"));
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "center", inline: "nearest" });
   }
   if (tvMode) {
     document.body.classList.add("tvmode");
     document.addEventListener("keydown", onKey);
-    document.addEventListener("focusin", (e) => { const k = e.target.closest?.("#view") && keyOf(e.target); if (k) last = { key: k, hash: location.hash }; });
+    document.addEventListener("focusin", (e) => {
+      const k = e.target.closest?.("#view") && keyOf(e.target);
+      if (k) { places.set(location.hash, k); if (places.size > 60) places.delete(places.keys().next().value); }
+    });
+    document.addEventListener("click", (e) => { if (e.target.closest?.(".side-nav a, .brand")) intoPage = true; }, true);
   }
   return { on: tvMode, settle, move };
+})();
+
+// ----------------------------------------------- TV: the panel over a playing video
+// Down while a video fills the TV slides this up (the app shows the video through the page):
+// what's playing, buttons (like, subscribe, Watch later, channel, more) and Up next, like the
+// YouTube and SmartTube TV apps. Back, or Up above its top, goes back to the video.
+const Overlay = (() => {
+  const el = document.createElement("div");
+  el.id = "tv-overlay"; el.className = "tv-ov"; el.hidden = true;
+  el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "About this video");
+  document.body.append(el);
+  let open = false, seq = 0, items = null, moved = false;
+  function draw(v) {
+    const keep = moved && document.activeElement && el.contains(document.activeElement)
+      ? document.activeElement.dataset.ov || (document.activeElement.dataset.sub ? "sub" : null) : null;
+    const liked = state.likes.has(v.id), later = state.later.has(v.id), ch = v.channel || {};
+    el.innerHTML = `<div class="tv-ov-title">${esc(v.title)}</div>
+      <div class="tv-ov-sub">${esc([ch.name, meta(v)].filter(Boolean).join(" • "))}</div>
+      <div class="tv-ov-actions">
+        <button class="btn" data-ov="like" aria-pressed="${liked}">${svg(liked ? "heartOn" : "heart")} ${liked ? "Liked" : "Like"}</button>
+        ${ch.id ? subButton({ id: ch.id }) : ""}
+        <button class="btn" data-ov="later" aria-pressed="${later}">${svg("clock")} ${later ? "In Watch later" : "Watch later"}</button>
+        ${ch.id ? `<button class="btn" data-ov="channel">${svg("user")} Channel</button>` : ""}
+        <button class="btn" data-ov="more">${svg("more")} More</button>
+      </div>
+      ${items == null ? `<div class="tv-ov-h">Up next</div>${loading()}` : items.length ? `<div class="tv-ov-h">Up next</div>${grid(items.slice(0, 20), { cls: "tv-ov-row" })}` : ""}`;
+    if (ch.id) wireSub(el, { id: ch.id, title: ch.name });
+    const back = keep && (keep === "sub" ? el.querySelector("[data-sub]") : el.querySelector(`[data-ov="${keep}"]`));
+    (back || (moved ? null : el.querySelector(".tv-ov-row a.vcard")) || el.querySelector("[data-ov]"))?.focus({ preventScroll: true });
+  }
+  async function show() {
+    const v = Player.current;
+    if (!v) { try { window.EncoreTVAndroid?.closeOverlay?.(); } catch { /* old app */ } return; }
+    open = true; moved = false; items = null;
+    const my = ++seq;
+    document.documentElement.classList.add("tv-overlay-on");
+    document.body.classList.add("tv-overlay");
+    el.hidden = false;
+    draw(v);
+    // Up next: your queue first, then what the video's page suggests (asked once per video)
+    const { queue, qi } = Player.queueInfo();
+    const first = [...Queue.items, ...queue.slice(qi + 1)].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
+    try {
+      const r = await api(`/api/tv/related/${enc(v.id)}`);
+      if (my !== seq) return;
+      Player.setRelated(r.items);
+      items = [...first, ...r.items.filter((x) => x.type === "video" && !first.some((q) => q.id === x.id))];
+    } catch { if (my !== seq) return; items = first; }
+    draw(v);
+  }
+  function hide(tellApp = true) {
+    if (!open) return;
+    open = false; seq++;
+    el.hidden = true; el.innerHTML = "";
+    document.documentElement.classList.remove("tv-overlay-on");
+    document.body.classList.remove("tv-overlay");
+    if (tellApp) { try { window.EncoreTVAndroid?.closeOverlay?.(); } catch { /* old app */ } }
+  }
+  el.addEventListener("keydown", () => { moved = true; });
+  el.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-ov]"), v = Player.current;
+    if (!b || !v) return;
+    const what = b.dataset.ov;
+    if (what === "like") { await setLike(v, !state.likes.has(v.id)); if (open) draw(v); }
+    else if (what === "later") { await setLater(v, !state.later.has(v.id)); if (open) draw(v); }
+    else if (what === "channel") { hide(); location.hash = `#/channel/${enc(v.channel.id)}`; }
+    else if (what === "more") videoMenu(v);
+  });
+  // a video picked from Up next (or anything else that leaves): back to the video
+  window.addEventListener("hashchange", () => hide());
+  return { show, hide, isOpen: () => open };
 })();
 
 // the search boxes' mic button (in the Android app): Android's own speech prompt

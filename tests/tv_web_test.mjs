@@ -78,6 +78,7 @@ const FAKE = () => {
     checkForUpdate: () => log.push(["checkForUpdate"]),
     changeServer: () => log.push(["changeServer"]),
     setSegments: (j) => sb.push(JSON.parse(j)),
+    closeOverlay: () => log.push(["closeOverlay"]),
   };
 };
 
@@ -522,6 +523,23 @@ try {
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => location.hash.startsWith("#/search"));
   ok(await tv.evaluate(() => window.__fake.P.shown === false), "Back leaves the video, back to the results");
+  const bare = (h) => (h || "").replace(/[?&]l=\d+.*$/, "");
+  await tv.waitForFunction((h) => (document.activeElement.getAttribute("href") || "").startsWith(h), bare(firstVideo));
+  ok(true, "and the focus is back on the video you opened");
+  const plays = await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length);
+  await tv.keyboard.down("Enter"); await tv.keyboard.down("Enter"); await tv.waitForTimeout(700); await tv.keyboard.up("Enter");
+  await tv.waitForSelector("#menu:not([hidden])");
+  ok(await tv.evaluate((n) => location.hash.startsWith("#/search") && window.__fake.log.filter((l) => l[0] === "play").length === n, plays), "holding OK on a video opens its menu (without playing it)");
+  await tv.keyboard.press("Escape");
+  await tv.waitForFunction((h) => document.querySelector("#menu").hidden && (document.activeElement.getAttribute("href") || "").startsWith(h), bare(firstVideo));
+  ok(true, "closing the menu puts the focus back on the video");
+  await tv.goto(BASE + "/#/");
+  await tv.waitForSelector("#home-q");
+  await tv.focus("#home-q"); await tv.keyboard.press("ArrowLeft");
+  ok(await tv.evaluate(() => !!document.activeElement.closest(".side-nav")), "left from an empty search box goes to the side menu");
+  await tv.focus('.side-nav a[href="#/search"]'); await tv.keyboard.press("Enter");
+  await tv.waitForFunction(() => document.activeElement?.id === "page-q");
+  ok(true, "picking Search in the side menu puts the focus in its search box");
   // Account with the remote: every control in turn, drop-downs and checkboxes work with OK
   await tv.goto(BASE + "/#/account");
   await tv.waitForSelector(".upd-panel");
@@ -549,6 +567,48 @@ try {
   await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "info" && l[1].id === "vvvvvvvvvv1"));
   const info = await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "info" && l[1].id === "vvvvvvvvvv1")[1]);
   ok(info.chapters.length === 2 && info.storyboards[0].level === "sb1", "newer app: gets the chapters and preview pictures for its time bar");
+
+  // while watching on the TV: Down (the app) slides up the panel over the video, YouTube/SmartTube style
+  const overlay = (on) => tv.evaluate((o) => window.__encoreTVNative(JSON.stringify({ type: "command", name: "overlay", on: o })), on);
+  await overlay(true);
+  await tv.waitForSelector("#tv-overlay .tv-ov-row a.vcard");
+  await tv.waitForFunction(() => document.activeElement?.matches?.("#tv-overlay .tv-ov-row a.vcard"));
+  ok(await tv.evaluate(() => document.body.classList.contains("tv-overlay") && getComputedStyle(document.querySelector("#view")).visibility === "hidden" &&
+    /First Video/.test(document.querySelector(".tv-ov-title").textContent) && /Fake Channel/.test(document.querySelector(".tv-ov-sub").textContent)),
+    "TV overlay: the video's title and channel over the video (the page itself see-through), the focus on Up next");
+  await tv.waitForTimeout(300);
+  await tv.screenshot({ path: path.join(process.env.TV_SHOTS || clips, "tv-overlay.png"), omitBackground: true });
+  const firstTile = await tv.evaluate(() => document.activeElement.getAttribute("href"));
+  await tv.keyboard.press("ArrowRight");
+  ok(await tv.evaluate((h) => document.activeElement.matches("#tv-overlay a.vcard") && document.activeElement.getAttribute("href") !== h, firstTile), "TV overlay: right moves along Up next");
+  await tv.keyboard.press("ArrowUp");
+  ok(await tv.evaluate(() => document.activeElement.closest(".tv-ov-actions") !== null), "TV overlay: up reaches the buttons (like, subscribe, Watch later, channel, more)");
+  await tv.keyboard.press("ArrowLeft"); await tv.keyboard.press("ArrowLeft"); await tv.keyboard.press("ArrowLeft"); await tv.keyboard.press("ArrowLeft");
+  ok(await tv.evaluate(() => document.activeElement.dataset.ov === "like"), "TV overlay: left stays inside the panel");
+  await tv.keyboard.press("Enter");
+  await tv.waitForFunction(() => document.querySelector('[data-ov="like"]')?.getAttribute("aria-pressed") === "true" && document.activeElement?.dataset.ov === "like");
+  ok(true, "TV overlay: Like works, and the focus stays on it");
+  await tv.keyboard.press("Enter");
+  await tv.waitForFunction(() => document.querySelector('[data-ov="like"]')?.getAttribute("aria-pressed") === "false");
+  await tv.keyboard.press("ArrowUp");
+  await tv.waitForFunction(() => !document.body.classList.contains("tv-overlay") && window.__fake.log.at(-1)[0] === "closeOverlay");
+  ok(true, "TV overlay: up above the buttons goes back to the video (tells the app)");
+  await overlay(true);
+  await tv.waitForSelector('#tv-overlay [data-ov="more"]');
+  await tv.focus('#tv-overlay [data-ov="more"]'); await tv.keyboard.press("Enter");
+  await tv.waitForSelector("#menu:not([hidden])");
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+  await tv.waitForFunction(() => document.querySelector("#menu").hidden);
+  ok(await tv.evaluate(() => document.body.classList.contains("tv-overlay") && location.hash.startsWith("#/watch/vvvvvvvvvv1")), "TV overlay: Back closes its menu first");
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+  await tv.waitForFunction(() => !document.body.classList.contains("tv-overlay"));
+  ok(await tv.evaluate(() => location.hash.startsWith("#/watch/vvvvvvvvvv1")), "TV overlay: then Back closes the panel, still watching");
+  await overlay(true);
+  await tv.waitForFunction(() => document.activeElement?.matches?.("#tv-overlay .tv-ov-row a.vcard"));
+  const pick = await tv.evaluate(() => document.activeElement.getAttribute("href").match(/#\/watch\/([^?]+)/)[1]);
+  await tv.keyboard.press("Enter");
+  await tv.waitForFunction((id) => window.__fake.log.some((l) => l[0] === "play" && l[1].id === id), pick, { timeout: 15000 });
+  ok(await tv.evaluate(() => !document.body.classList.contains("tv-overlay")), "TV overlay: picking from Up next plays it, back to the video");
 
   await tv.goto(BASE + "/#/");
   await tv.waitForSelector(".grid .vcard");

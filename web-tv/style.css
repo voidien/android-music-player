@@ -480,3 +480,19 @@ body.native #ctl-theater, body[data-layout="tv"] #ctl-theater, body[data-layout=
 .avatar.has-update::after { content: ""; position: absolute; top: -1px; right: -1px; }
 .panel-h + .sb-row { border-top: 0; }
 body[data-layout="tv"] .sb-row input[type=checkbox] { width: 24px; height: 24px; }
+
+/* TV: the panel over a playing video (Down while watching). The app shows the video through the
+   page, so everything but the panel (and menus, messages) is see-through. */
+html.tv-overlay-on, body.tv-overlay { background: transparent !important; }
+body.tv-overlay > :not(#tv-overlay):not(#menu):not(#sheet-backdrop):not(#toast) { visibility: hidden !important; }
+.tv-ov { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; color: #fff; padding: 140px 40px 22px;
+  background: linear-gradient(to top, rgba(0, 0, 0, .95) 0%, rgba(0, 0, 0, .88) 58%, rgba(0, 0, 0, 0) 100%); }
+.tv-ov-title { font-size: 1.45rem; font-weight: 750; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 80%; }
+.tv-ov-sub { color: rgba(255, 255, 255, .75); margin: 4px 0 12px; }
+.tv-ov-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.tv-ov-actions .btn svg { width: 18px; height: 18px; vertical-align: -3px; fill: currentColor; }
+.tv-ov-h { font-weight: 700; margin: 2px 0 8px; }
+body .tv-ov .grid.tv-ov-row { display: flex; gap: 16px; overflow-x: auto; padding: 12px; margin: -8px -12px 0; scrollbar-width: none; }
+body .tv-ov .grid.tv-ov-row::-webkit-scrollbar { display: none; }
+body .tv-ov .tv-ov-row .vcard { flex: 0 0 176px; min-width: 0; }
+body .tv-ov .tv-ov-row .vcard .v-sub:last-child { display: none; }

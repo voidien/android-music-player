@@ -68,6 +68,14 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   the TV is switched off (screen off / HDMI audio gone / display off broadcasts, TV boxes only, Account toggle);
   boxes that don't notice the TV's power can't know. Voice search: the remote's search key or the mic button →
   Android's speech prompt (no microphone permission) → the search page.
+- **While watching on a TV (YouTube / SmartTube style):** the app lays the page over the video on TV boxes. ↓ while
+  watching (controls hidden, or from their bottom row) makes the page see-through and the page's `Overlay` shows a
+  panel: title, channel, Like / Subscribe / Watch later / Channel / More, and Up next (queue first, then related).
+  Back (handed to the page, which closes its menu first) or ↑ above the buttons goes back to the video
+  (`Bridge.closeOverlay`); picking a video plays it. Browsing with the remote (`SpatialNav`): Android's FocusFinder
+  scoring; ↑/↓ stay on the page, ←/→ reach the side menu (and leave a search box at either end of its text); OK
+  opens a video when released, held it opens the video's menu; drop-downs open a picker on OK; each page remembers
+  where the focus was, so Back returns to the tile you opened, and picking a side-menu item goes into its page.
 - **Continue watching, queue, Watch later** (step 4): where you stopped is kept per device (localStorage, at once)
   and on the server (`tv_positions`: on pause, when leaving a video or the page, once a minute while playing);
   the newer one wins, so a video started on the phone carries on on the TV. Under 30 s in or in the last 20 s:

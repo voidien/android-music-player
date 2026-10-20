@@ -73,6 +73,8 @@ class MainActivity : Activity() {
     private var offer: Sponsor.Offer? = null
     private var web: WebView? = null
     private var videoShown = false
+    /** TV: the page's panel over the playing video (Down while watching; Back or Up closes it). */
+    private var overlayShown = false
     val isTV by lazy { (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -193,12 +195,21 @@ class MainActivity : Activity() {
     /** TV remote: while a Skip / Undo button shows (and the controls don't), OK presses it. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
-        if (ok && offer != null && videoShown && fullscreen() && !video.isControllerFullyVisible) {
+        // TV: Down while the video plays (its controls hidden) slides up the page's panel: the video's
+        // title, buttons (like, subscribe, channel...) and Up next, like YouTube's and SmartTube's
+        // (with the controls showing: from their bottom row, where Down has nowhere else to go)
+        if (isTV && videoShown && !overlayShown && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+            (!video.isControllerFullyVisible || currentFocus?.focusSearch(View.FOCUS_DOWN) == null)
+        ) {
+            if (event.action == KeyEvent.ACTION_UP) openOverlay()
+            return true
+        }
+        if (ok && offer != null && videoShown && !overlayShown && fullscreen() && !video.isControllerFullyVisible) {
             if (event.action == KeyEvent.ACTION_UP) pressOffer()
             return true
         }
         // remote shortcuts while the video fills the screen and its controls are hidden (SeekExtras)
-        if (videoShown && fullscreen() && !video.isControllerFullyVisible && seek.onKey(event)) return true
+        if (videoShown && !overlayShown && fullscreen() && !video.isControllerFullyVisible && seek.onKey(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_SEARCH || event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST) {
             if (event.action == KeyEvent.ACTION_UP) voiceSearch()
             return true
@@ -210,9 +221,31 @@ class MainActivity : Activity() {
 
     private fun inPip() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
 
+    fun openOverlay() {
+        if (!isTV || !videoShown || overlayShown || web == null) return
+        overlayShown = true
+        video.hideController()
+        layoutViews()
+        web?.let { w -> w.post { w.requestFocus() } }   // once it's on screen
+        toPage(JSONObject().put("type", "command").put("name", "overlay").put("on", true))
+    }
+
+    /** [fromPage]: the page closed it itself (a video picked, Up at the top, the channel opened). */
+    fun closeOverlay(fromPage: Boolean) {
+        if (!overlayShown) return
+        overlayShown = false
+        layoutViews()
+        if (videoShown) video.requestFocus()
+        if (!fromPage) toPage(JSONObject().put("type", "command").put("name", "overlay").put("on", false))
+    }
+
     fun showVideo(on: Boolean) {
         if (videoShown == on) return
         videoShown = on
+        if (!on && overlayShown) {
+            overlayShown = false
+            toPage(JSONObject().put("type", "command").put("name", "overlay").put("on", false))
+        }
         layoutViews()
         if (on && isTV) {
             video.requestFocus()
@@ -239,7 +272,9 @@ class MainActivity : Activity() {
         video.layoutParams = lp
         video.useController = !inPip()
         if (!full) gestures.resetBrightness()
-        web?.visibility = if (full) View.GONE else View.VISIBLE
+        web?.visibility = if (full && !overlayShown) View.GONE else View.VISIBLE
+        // over the video, the page is see-through: only its panel shows
+        web?.setBackgroundColor(if (overlayShown) Color.TRANSPARENT else Color.parseColor("#0F0F10"))
         val bars = WindowInsetsControllerCompat(window, root)
         if (full) {
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -281,6 +316,8 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         val w = web
         when {
+            // the page closes its own menu first, then the panel (it calls closeOverlay)
+            overlayShown -> toPage(JSONObject().put("type", "command").put("name", "back"))
             // TV: the video fills the screen, so Back first leaves it (the page goes back too)
             videoShown && isTV -> toPage(JSONObject().put("type", "command").put("name", "back"))
             videoShown && fullscreen() -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -332,7 +369,8 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- server address (from the music app)
     fun showSetup(error: String?) {
-        web?.let { column.removeView(it); it.destroy() }
+        web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+        overlayShown = false
         web = null
         pageTrusted = false
         showVideo(false)
@@ -453,8 +491,11 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Couldn't download: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
-        column.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // TV: the page lies over the video (the video fills the screen there anyway), so its panel can
+        // show over a playing video; phones: the page sits below the video
+        if (isTV) root.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        else column.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         web = w
         w.loadUrl("$server/")
         if (isTV) w.requestFocus()
