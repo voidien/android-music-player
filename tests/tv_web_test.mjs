@@ -679,6 +679,11 @@ try {
   await l.goto(BASE + "/#/");
   await l.waitForSelector(".grid .vcard");
   await shot(l, "tv-1080p");
+  await l.evaluate(() => { document.querySelector("#view").scrollTop = 600; });
+  await l.waitForTimeout(200);
+  ok(await l.evaluate(() => { const r = document.querySelector(".topbar").getBoundingClientRect(), a = document.querySelector("#avatar").getBoundingClientRect();
+    return scrollY === 0 && document.querySelector("#view").scrollTop > 0 && r.top === 0 && a.bottom <= innerHeight; }),
+    "10-foot zoomed: only the content scrolls, the side menu stays put (a zoomed page would drag it down)");
   await l.goto(BASE + "/#/account");
   await l.waitForSelector("#acc-layout");
   await l.selectOption("#acc-layout", "app");

@@ -496,3 +496,12 @@ body .tv-ov .grid.tv-ov-row { display: flex; gap: 16px; overflow-x: auto; paddin
 body .tv-ov .grid.tv-ov-row::-webkit-scrollbar { display: none; }
 body .tv-ov .tv-ov-row .vcard { flex: 0 0 176px; min-width: 0; }
 body .tv-ov .tv-ov-row .vcard .v-sub:last-child { display: none; }
+
+/* 10-foot: the page itself never scrolls, only its content. On a TV that reports a big screen the
+   page is zoomed, and a zoomed page that scrolls drags the side menu, the corner player, menus and
+   the panel over the video down with it. */
+html.tv-layout, html.tv-layout body { height: 100%; overflow: hidden; }
+html.tv-layout body { padding-bottom: 0; }
+body[data-layout="tv"] main { position: fixed; top: 0; bottom: 0; left: var(--rail); right: 0; margin-left: 0;
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+body[data-layout="tv"] main::-webkit-scrollbar { display: none; }

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.19";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.20";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -1175,7 +1175,7 @@ function route() {
   view.innerHTML = `<div class="empty">Page not found. <a href="#/">Go home</a></div>`;
   Player.place();
 }
-window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); view.scrollTop = 0; });   // (10-foot: the content scrolls, not the page)
 const stale = (tok) => tok !== routeTok;
 
 // ------------------------------------------------------------------ pages
@@ -2192,6 +2192,7 @@ const Layout = (() => {
   function apply() {
     const l = resolve();
     if (l) document.body.dataset.layout = l; else delete document.body.dataset.layout;
+    document.documentElement.classList.toggle("tv-layout", l === "tv");
     // 10-foot is drawn for 960 × 540 and scaled to the screen, so it looks the same on any TV
     zoom = l === "tv" ? Math.max(1, Math.min(4, innerHeight / 540)) : 1;
     document.documentElement.style.zoom = zoom === 1 ? "" : String(zoom);
