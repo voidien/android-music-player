@@ -32,7 +32,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.10"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.11"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))

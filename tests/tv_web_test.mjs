@@ -121,7 +121,8 @@ try {
   ok(await page.textContent(".w-title") === "First Video", "watch page");
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
   ok(true, "the video plays (manifest, byte ranges, decode)");
-  ok(/caps=av1%3A720p30%2Cvp9%3A720p30%2Copus/.test(playUrls.at(-1)) && /AV1/.test(await page.getAttribute("#quality", "title")),
+  await page.hover("#stage video"); await page.click("#ctl-settings");
+  ok(/caps=av1%3A720p30%2Cvp9%3A720p30%2Copus/.test(playUrls.at(-1)) && /AV1/.test(await page.textContent("#ctl-menu .ctl-menu-h")),
     "no hardware decoding here: what plays smoothly, capped at the 720p screen (AV1 + Opus)");
   ok(await page.$$eval("#ctl-marks i", (i) => i.length) === 3, "sponsorblock: segments marked along the video");
   await page.waitForFunction(() => /Skipped sponsor/.test(document.querySelector("#toast").textContent) && document.querySelector("#video").currentTime >= 2.7, null, { timeout: 8000 });
@@ -149,8 +150,13 @@ try {
   await page.waitForFunction(() => document.querySelector("#video").currentTime >= 3);
   ok(true, "keyboard: Shift+N jumps to the next chapter");
   await shot(page, "controls");
-  ok(await page.$$eval("#quality option", (o) => o.map((x) => x.textContent).join()) === "Auto,720p,360p", "quality choices from the manifest");
-  await page.selectOption("#quality", "360");
+  ok((await page.$$eval("#ctl-menu .ctl-menu-item", (o) => o.map((x) => x.textContent.replace(/[✓\s]+/g, " ").trim()))).map((t) => t.split(" ")[0]).join() === "Auto,720p,360p",
+    "the player's settings button: quality choices from the manifest");
+  ok(await page.isHidden("#quality"), "no quality drop-down under the video any more");
+  ok(await page.$eval("#ctl-menu", (m) => m.getBoundingClientRect().height > 100), "the menu has room for its choices");
+  await shot(page, "quality-menu");
+  await page.click("#ctl-menu .ctl-menu-item[data-q='360']");
+  ok(await page.isHidden("#ctl-menu"), "picking one closes the menu");
   await page.waitForFunction(() => document.querySelector("#video").videoHeight === 360, null, { timeout: 15000 });
   ok(true, "picking 360p switches the stream");
   await page.waitForSelector("#w-related .vcard");
@@ -168,6 +174,15 @@ try {
   await page.click("#cm-sort >> text=Newest");
   await page.waitForFunction(() => document.querySelectorAll("#cm-list .comment").length === 40);
   ok(true, "comments: newest first");
+
+  // --- theater mode: a player button (and T), remembered
+  await page.hover("#stage video");
+  await page.click("#ctl-theater");
+  ok(await page.evaluate(() => document.body.classList.contains("theater") && document.querySelector("#stage-slot").getBoundingClientRect().width > innerWidth - 40),
+    "theater mode: the video across the whole width");
+  await shot(page, "theater");
+  await page.keyboard.press("t");
+  ok(await page.evaluate(() => !document.body.classList.contains("theater") && localStorage.getItem("tv.theater") === "false"), "T toggles it back, remembered");
 
   // --- keep watching while browsing: the corner player
   const t1 = await page.evaluate(() => document.querySelector("#video").currentTime);
@@ -352,7 +367,8 @@ try {
   hw.on("request", (r) => { if (r.url().includes("/api/tv/play/")) hwPlays.push(r.url()); });
   await hw.goto(BASE + "/#/watch/vvvvvvvvvv1");   // (vvvvvvvvvv2 is saved on the server by now: plays from disk)
   await hw.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
-  ok(/caps=vp9%3A720p60%2Copus$/.test(hwPlays.at(-1)) && /VP9/.test(await hw.getAttribute("#quality", "title")),
+  await hw.hover("#stage video"); await hw.click("#ctl-settings");
+  ok(/caps=vp9%3A720p60%2Copus$/.test(hwPlays.at(-1)) && /VP9/.test(await hw.textContent("#ctl-menu .ctl-menu-h")),
     "VP9 in hardware: only VP9 is asked for, capped at the screen, and it plays (WebM + Opus)");
   await hctx.close();
 
@@ -564,10 +580,6 @@ try {
   await useLayout("compact");
   ok(await l.$eval("#home-more .grid .vcard", (c) => getComputedStyle(c).gridTemplateColumns.startsWith("136px")), "Compact list: small thumbnail rows");
   await shot(l, "layout-compact");
-  await useLayout("theater");
-  ok(await l.$eval("#home-more .grid .vcard", (c) => getComputedStyle(c).gridColumnStart === "span 2")
-    && await l.evaluate(() => getComputedStyle(document.body).backgroundColor === "rgb(5, 5, 6)"), "Theater: a featured video on top, dark");
-  await shot(l, "layout-theater");
   await useLayout("rows");
   ok(await l.$eval("#home-more .grid.shelf", (g) => getComputedStyle(g).gridAutoFlow === "column" && getComputedStyle(g).overflowX === "auto"),
     "Rows: Home's sections are horizontal shelves");

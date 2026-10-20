@@ -52,6 +52,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setQuality(height: Int) = ui { activity.player.setQuality(height) }
 
+    /** This app has its own quality button on the player (the page drops its drop-down). */
+    @JavascriptInterface
+    fun qualityButton(): Boolean = true
+
     @JavascriptInterface
     fun setAudioOnly(on: Boolean) = ui { activity.player.setAudioOnly(on) }
 

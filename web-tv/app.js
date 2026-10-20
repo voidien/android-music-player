@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.10";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.11";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -43,6 +43,9 @@ const ICONS = {
   up: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 15l6-6 6 6"/>',
   rec: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.2"/>',
   cast: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 17a4 4 0 0 1 4 4M3 13a8 8 0 0 1 8 8M3 9a12 12 0 0 1 12 12"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 5h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-3"/>',
+  gear: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M10.3 3h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9L3 13.7v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>',
+  theater: '<rect x="2.5" y="6.5" width="19" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>',
+  theaterOff: '<rect x="5.5" y="7.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>',
   close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
@@ -612,6 +615,7 @@ const WebEngine = (() => {
     qualities: () => (sp && plan?.type === "dash" ? plan.heights.slice().reverse() : []),
     fps: (h) => (plan?.qualities || []).filter((q) => q.height === h).reduce((m, q) => Math.max(m, q.fps), 30),
     get codec() { return plan?.codec || ""; },
+    playingHeight: () => { try { return sp?.getVariantTracks().find((t) => t.active)?.height || 0; } catch { return 0; } },
     setQuality(h) {
       if (!sp) return;
       if (!h) { sp.configure({ abr: { enabled: true } }); return; }
@@ -647,6 +651,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     } else if (m.type === "ended" && m.id === cur) cb.ended?.();
     else if (m.type === "error" && m.id === cur) cb.error?.(m.message || "couldn't play this video");
     else if (m.type === "command") cb.command?.(m.name, m);
+    else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
   return {
@@ -819,23 +824,45 @@ const Player = (() => {
   return { open, next, stop, place, park, setRelated, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
 })();
 
+// Quality: the player's settings (gear) menu. Older Android apps without their own quality button
+// still get the drop-down on the watch page.
 const Quality = (() => {
+  const label = (h) => { const E = Player.engine; return `${h >= 2160 ? "4K" : h >= 1440 ? "1440p" : `${h}p`}${E.fps?.(h) > 30 ? E.fps(h) : ""}`; };
+  const want = () => store.get(ukey("quality"), 0);
+  function set(h) { store.set(ukey("quality"), h); Player.engine.setQuality(h); draw(); }
   function draw() {
+    const E = Player.engine, qs = E.qualities(), w = want();
+    if (w && qs.includes(w)) E.setQuality(w);
+    else if (!w && textOnly() && qs.some((h) => h <= 480)) E.setQuality(qs.filter((h) => h <= 480)[0]);   // low data
+    const btn = $("#ctl-settings");
+    btn.hidden = !qs.length;
+    const menu = $("#ctl-menu");
+    if (!menu.hidden) menu.innerHTML = items(qs, w);
+    // the watch page's drop-down: only for older Android apps (newer ones have a quality button on their player)
     const el = $("#quality"); if (!el) return;
-    const qs = Player.engine.qualities();
-    el.hidden = !qs.length;
-    const want = store.get(ukey("quality"), 0);
-    const E = Player.engine, label = (h) => `${h >= 2160 ? "4K" : h >= 1440 ? "1440p" : `${h}p`}${E.fps?.(h) > 30 ? E.fps(h) : ""}`;
-    el.innerHTML = `<option value="0">Auto</option>` + qs.map((h) => `<option value="${h}" ${h === want ? "selected" : ""}>${label(h)}</option>`).join("");
-    el.title = E.codec ? `${E.codec.toUpperCase()} (decoded by this device's hardware where it can)` : "";
-    if (want && qs.includes(want)) Player.engine.setQuality(want);
-    else if (!want && textOnly() && qs.some((h) => h <= 480)) Player.engine.setQuality(qs.filter((h) => h <= 480)[0]);   // low data
+    el.hidden = !qs.length || !E.native || typeof window.EncoreTVAndroid?.qualityButton === "function";
+    el.innerHTML = `<option value="0">Auto</option>` + qs.map((h) => `<option value="${h}" ${h === w ? "selected" : ""}>${label(h)}</option>`).join("");
   }
-  document.addEventListener("change", (e) => {
-    if (e.target.id !== "quality") return;
-    const h = +e.target.value; store.set(ukey("quality"), h); Player.engine.setQuality(h);
+  function items(qs, w) {
+    const E = Player.engine, now = E.playingHeight?.();
+    return `<div class="ctl-menu-h">Quality${E.codec ? ` <span class="muted">· ${esc(E.codec.toUpperCase())}</span>` : ""}</div>` +
+      [0, ...qs].map((h) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${h === w}" data-q="${h}">
+        <span class="ctl-check">${h === w ? "✓" : ""}</span>${h ? label(h) : `Auto${!w && now ? ` <span class="muted">(${label(now)})</span>` : ""}`}</button>`).join("");
+  }
+  function toggle(open = $("#ctl-menu").hidden) {
+    const menu = $("#ctl-menu");
+    menu.hidden = !open;
+    $("#ctl-settings").setAttribute("aria-expanded", String(open));
+    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()); menu.querySelector('[aria-checked="true"]')?.focus(); }
+  }
+  $("#ctl-menu").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-q]"); if (!b) return;
+    set(+b.dataset.q); toggle(false);
   });
-  return { draw };
+  document.addEventListener("click", (e) => { if (!$("#ctl-menu").hidden && !e.target.closest("#ctl-menu, #ctl-settings")) toggle(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#ctl-menu").hidden) toggle(false); });
+  document.addEventListener("change", (e) => { if (e.target.id === "quality") set(+e.target.value); });
+  return { draw, toggle, set, isOpen: () => !$("#ctl-menu").hidden };
 })();
 
 // ------------------------------------------------------------ SponsorBlock
@@ -920,7 +947,14 @@ const Controls = (() => {
   const E = () => Player.engine;
   let chapters = [], hideT = null, dragging = false, drawnFor = null, dur = 0;
   const on = () => !Player.engine.native && !!$("#stage-slot") && !!Player.current;
-  setIcon($("#ctl-prevch"), "prevch"); setIcon($("#ctl-nextch"), "next"); setIcon($("#ctl-pip"), "pip");
+  setIcon($("#ctl-prevch"), "prevch"); setIcon($("#ctl-nextch"), "next"); setIcon($("#ctl-pip"), "pip"); setIcon($("#ctl-settings"), "gear");
+  // theater mode: the video across the whole width, Up next below (remembered on this device)
+  const theater = (on = !document.body.classList.contains("theater")) => {
+    document.body.classList.toggle("theater", on); store.set("tv.theater", on);
+    setIcon($("#ctl-theater"), on ? "theaterOff" : "theater");
+    $("#ctl-theater").setAttribute("aria-label", on ? "Default view" : "Theater mode");
+  };
+  theater(store.get("tv.theater", false));
   const vol = $("#ctl-vol");
   video.volume = store.get("tv.volume", 1); vol.value = video.volume;
 
@@ -972,9 +1006,9 @@ const Controls = (() => {
     ctl.hidden = false; stage.classList.add("ctl-on");
     if (was) update();
     clearTimeout(hideT);
-    hideT = setTimeout(() => { if (!E().paused && !dragging && !ctl.matches(":focus-within, :hover")) hide(); else show(); }, 3000);
+    hideT = setTimeout(() => { if (!E().paused && !dragging && !Quality.isOpen() && !ctl.matches(":focus-within, :hover")) hide(); else show(); }, 3000);
   }
-  function hide() { clearTimeout(hideT); ctl.hidden = true; stage.classList.remove("ctl-on"); prev.hidden = true; }
+  function hide() { clearTimeout(hideT); ctl.hidden = true; stage.classList.remove("ctl-on"); prev.hidden = true; if (Quality.isOpen()) Quality.toggle(false); }
 
   // preview picture + chapter title for a time on the bar
   function level() {
@@ -1038,6 +1072,8 @@ const Controls = (() => {
   $("#ctl-prevch").onclick = () => chapter(-1);
   $("#ctl-nextch").onclick = () => chapter(1);
   $("#ctl-full").onclick = fullscreen;
+  $("#ctl-theater").onclick = () => theater();
+  $("#ctl-settings").onclick = () => Quality.toggle();
   $("#ctl-pip").onclick = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.()).catch?.(() => {});
   $("#ctl-pip").hidden = !document.pictureInPictureEnabled;
   $("#ctl-mute").onclick = () => { video.muted = !video.muted; update(); };
@@ -1056,7 +1092,7 @@ const Controls = (() => {
     if (k === " " && e.target.closest?.("button, a, summary")) return;
     const arrows = !tvMode || stage.contains(document.activeElement) || document.fullscreenElement;
     const acts = {
-      " ": toggle, k: toggle, j: () => seekBy(-10), l: () => seekBy(10), f: fullscreen,
+      " ": toggle, k: toggle, j: () => seekBy(-10), l: () => seekBy(10), f: fullscreen, t: () => theater(),
       m: () => { video.muted = !video.muted; update(); }, N: () => chapter(1), P: () => chapter(-1),
     };
     if (arrows) { acts.ArrowLeft = () => seekBy(-5); acts.ArrowRight = () => seekBy(5); }
@@ -1848,7 +1884,7 @@ async function renderRemote(tok, sid) {
 const Layout = (() => {
   const KEY = "tv.layout";
   const NAMES = { auto: "Automatic", desktop: "Desktop", app: "App (phone and tablet)", tv: "10-foot (TV)",
-    compact: "Compact list", theater: "Theater", rows: "Rows (streaming-app style)", text: "Text only (low data)" };
+    compact: "Compact list", rows: "Rows (streaming-app style)", text: "Text only (low data)" };
   let zoom = 1;
   const chosen = () => { const v = store.get(KEY, "auto"); return NAMES[v] ? v : "auto"; };
   const resolve = (v = chosen()) => (v === "auto" ? (tvMode ? "tv" : "") : v);

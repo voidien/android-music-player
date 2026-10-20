@@ -97,6 +97,7 @@ class MainActivity : Activity() {
         }
         gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
         seek = SeekExtras(this, video) { player.controller }
+        QualityMenu(this, video) { player.controller }
         sponsorViews()
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(video, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))

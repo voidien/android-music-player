@@ -120,8 +120,13 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         it.clearMediaItems()
     }
 
+    /** The quality asked for: 0 = automatic. */
+    var quality = 0
+        private set
+
     /** 0 = automatic; otherwise the video height to stick to (720, 1080…). */
     fun setQuality(height: Int) = with { c ->
+        quality = height
         val b = c.trackSelectionParameters.buildUpon()
         if (height > 0) b.setMaxVideoSize(Int.MAX_VALUE, height).setMinVideoSize(0, height)
         else b.clearVideoSizeConstraints().setMinVideoSize(0, 0)

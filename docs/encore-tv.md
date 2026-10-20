@@ -61,7 +61,7 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   The mix is cached 15 minutes per profile (Refresh rebuilds it).
 - **TV box and app extras (Android app, step 3 of the plan):** `Decoders.kt` lists the hardware video decoders
   (Android 10+ says so; older: not Google's software ones) up to the TV panel's real size (`Display.supportedModes`)
-  for `?caps=`, and ExoPlayer is limited to hardware video decoders when one exists. `SeekExtras.kt` draws chapter
+  for `?caps=`, and ExoPlayer is limited to hardware video decoders when one exists. The player's settings gear opens Quality (`QualityMenu.kt`; the page's drop-down is only for older apps). `SeekExtras.kt` draws chapter
   gaps and SponsorBlock ranges over Media3's own time bar (its geometry copied from DefaultTimeBar 1.8.0) and shows
   preview pictures while scrubbing. Remote with the controls hidden: ←/→ seek with the preview (10 s, 30 s, 60 s
   steps the longer you hold; one seek on release), ↑ chapters, 0-9, channel up/down. `PlaybackService` pauses when
@@ -117,14 +117,15 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   AV1. Players can't switch codec mid-video, so a manifest has one. No hardware decoder at all (some desktop Linux
   browsers): what plays smoothly, up to 1080p30. HDR copies are left out (needs per-display checks). Downloads stay
   H.264 MP4 up to 1080p. Real YouTube files checked: `tests/fixtures/tv/README.md`.
-- **The page's own player controls** (`Controls` in app.js): the browser's can't show chapters, preview pictures
+- **The page's own player controls** (`Controls` in app.js): quality in the settings (gear) menu, **theater mode**
+  as a button (and T: the video across the page, Up next below; computers only, remembered); the browser's can't show chapters, preview pictures
   or SponsorBlock marks. Preview pictures are YouTube's storyboards (`/api/tv/storyboard/…`, through the image
   cache), fetched only while pointing at or dragging the bar; one seek on release.
 - **Layouts, per device** (`Layout` in app.js, `data-layout` on `<body>`, localStorage): Automatic, Desktop, App,
   10-foot. 10-foot is drawn for 960 × 540 (what a 1080p TV box's WebView reports) and zoomed to the screen, with a
   side rail, four tiles a row and a big focus ring; TV boxes get it automatically. The phone rules in style.css
   exist twice (by width, and for "App" at any width). Also (step 7): **Compact list** (small-thumbnail rows),
-  **Theater** (dark, big art, a featured video leading each section), **Rows** (Home's sections and library shelves
+  **Rows** (Home's sections and library shelves
   as horizontal rows, `grid(…, {shelf: true})`, plus a For you row; images load as a row scrolls) and **Text only**
   (`img()` gives nothing to load, so no thumbnails, avatars, art or preview pictures are fetched; the player
   prefers 480p).

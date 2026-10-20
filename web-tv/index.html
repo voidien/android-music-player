@@ -51,6 +51,7 @@
     <div id="stage-msg" class="stage-msg" hidden></div>
     <button id="sb-skip" class="sb-skip" hidden></button>
     <div id="ctl" class="pc" hidden>
+      <div id="ctl-menu" class="ctl-menu" role="menu" hidden></div>
       <div id="ctl-preview" class="ctl-preview" hidden><div id="ctl-thumb" class="ctl-thumb"></div><div id="ctl-ptitle" class="ctl-ptitle"></div><div id="ctl-ptime" class="ctl-ptime"></div></div>
       <div id="ctl-bar" class="ctl-bar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0">
         <div id="ctl-pieces" class="ctl-pieces"></div><div id="ctl-marks" class="ctl-marks"></div><div id="ctl-knob" class="ctl-knob"></div>
@@ -64,7 +65,9 @@
         <span id="ctl-time" class="ctl-time">0:00 / 0:00</span>
         <span id="ctl-chapter" class="ctl-chapter"></span>
         <span class="ctl-gap"></span>
+        <button class="ctl-btn" id="ctl-settings" aria-label="Settings: quality" aria-haspopup="menu" aria-expanded="false"></button>
         <button class="ctl-btn" id="ctl-pip" aria-label="Picture in picture"></button>
+        <button class="ctl-btn" id="ctl-theater" aria-label="Theater mode"></button>
         <button class="ctl-btn" id="ctl-full" aria-label="Full screen"></button>
       </div>
     </div>
