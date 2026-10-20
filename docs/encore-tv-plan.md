@@ -13,24 +13,25 @@ highest bitrate (so 60 vs 30 fps is chance); the web page uses the browser's own
 watch positions are in each device's localStorage; the Android app has Media3 1.8.0 without HLS;
 the server image has ffmpeg; this sandbox's ffmpeg has libvpx-vp9 and AV1 encoders (test clips).
 
-## Order, and why
+## Order, and why (reworked to save repeated work)
 
-| Phase | What | Needs an app update? |
+| Step | What | App update? |
 |---|---|---|
-| A | 4K / 60 fps, hardware decoding only, capped at the screen | yes (app picks codecs) |
-| B | Web player controls; chapters on the seek bar; preview pictures (web + app) | yes |
-| C | TV box: remote shortcuts, pause when the TV turns off, voice search | yes (app only) |
-| D | Layout system + 10-foot; then Compact list, Theater, Rows, Text-only | no (page only) |
-| E | Live streams; go-live indicator; admin live watch + recording | yes (HLS in app) |
-| F | Positions on the server; Continue watching; queue; Watch Later | no |
-| G | Cast phone → TV (uses F's positions and queue) | yes |
+| 1 | Record real YouTube data (`tools/record_tv_fixtures.py`, workflow "Record Encore TV fixtures") | no |
+| 2 | Server + web: A (4K), B (own player controls, chapters, previews), D's layout system + 10-foot | no |
+| 3 | Android in one pass: A (hardware decoding, 4K), B (time bar), C (remote, TV off, voice) | yes |
+| 4 | F: positions on the server, Continue watching, queue, Watch Later | no |
+| 5 | E: live streams, go-live indicator, admin live recording | yes (HLS) |
+| 6 | G: cast phone → TV | yes |
+| 7 | D's other layouts: Compact list, Theater, Rows, Text-only | no |
 
-- A first (asked first). B next because the web page's own controls are the base for chapters,
-  previews, the 10-foot layout, live (LIVE / behind-live), and the cast remote.
-- C is small, app-only, and makes the TV box nicer straight away.
-- D before E-G so their new screens are built once into the layout system, not restyled 7 times.
-- G after F: casting hands over "this video, at this position, with this queue".
-- Each phase: tests, version bump, docs, one deploy. Phases can be reordered.
+- 1 first: this sandbox can't reach YouTube; 4K formats, WebM headers, storyboards and live playlists
+  are where hand-built guesses would mean rework.
+- 2 together: they all rewrite the page and its CSS. 3 together: CI is the only Kotlin compiler, so one
+  compile-fix loop and one app release instead of three; then a device checklist for the user.
+- 4 before 6: casting hands over the position and queue. 7 last: Rows' shelves (Continue watching,
+  Live now) and every screen exist by then.
+- 5 deploys, 3 app releases (was 7 and 5).
 
 ---
 

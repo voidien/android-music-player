@@ -1,0 +1,39 @@
+# Run by hand (Actions → "Record Encore TV fixtures" → Run workflow): records real YouTube answers
+# for Encore TV's tests with tools/record_tv_fixtures.py, on GitHub's machine, and keeps them as a
+# downloadable artifact (nothing is committed). YouTube sometimes refuses GitHub's machines
+# ("are you a bot"); then run the script on the Encore server instead (see the script's header).
+name: Record Encore TV fixtures
+
+on:
+  workflow_dispatch:
+    inputs:
+      all:
+        description: "Also re-record the old set (search, channel, playlist, watch)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (same versions as Encore's container)
+        run: pip install "yt-dlp[default]==2026.8.19" "deno==2.9.7"
+      - name: Record
+        run: python tools/record_tv_fixtures.py --out captured ${{ inputs.all && '' || '--new-only' }}
+      - name: Report
+        if: always()
+        run: cat captured/report.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-fixtures
+          path: captured/
+          retention-days: 14
