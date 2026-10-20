@@ -1,0 +1,246 @@
+# Encore TV: plan for the next features (2026-10-20)
+
+Asked for, in the user's words: 4K / 60 fps with **hardware decoding only**; chapters on the seek bar;
+preview pictures while scrubbing; live streams, a go-live indicator, and (admin only) watching channels
+and recording them when they go live; on TV boxes: pause when the TV turns off, remote shortcuts, voice
+search; layouts (Desktop, App, 10-foot, Compact list, Theater, Rows, Text-only); cast phone → TV;
+queue / Watch Later and Continue watching. Standing rule: **as energy efficient as we can** — the server
+does the polling and the heavy lifting, devices fetch only what's on screen, no background timers on
+devices that aren't playing.
+
+What the code does today (checked): `ytv.pick_formats` keeps H.264 only, one stream per height, the
+highest bitrate (so 60 vs 30 fps is chance); the web page uses the browser's own `<video controls>`;
+watch positions are in each device's localStorage; the Android app has Media3 1.8.0 without HLS;
+the server image has ffmpeg; this sandbox's ffmpeg has libvpx-vp9 and AV1 encoders (test clips).
+
+## Order, and why
+
+| Phase | What | Needs an app update? |
+|---|---|---|
+| A | 4K / 60 fps, hardware decoding only, capped at the screen | yes (app picks codecs) |
+| B | Web player controls; chapters on the seek bar; preview pictures (web + app) | yes |
+| C | TV box: remote shortcuts, pause when the TV turns off, voice search | yes (app only) |
+| D | Layout system + 10-foot; then Compact list, Theater, Rows, Text-only | no (page only) |
+| E | Live streams; go-live indicator; admin live watch + recording | yes (HLS in app) |
+| F | Positions on the server; Continue watching; queue; Watch Later | no |
+| G | Cast phone → TV (uses F's positions and queue) | yes |
+
+- A first (asked first). B next because the web page's own controls are the base for chapters,
+  previews, the 10-foot layout, live (LIVE / behind-live), and the cast remote.
+- C is small, app-only, and makes the TV box nicer straight away.
+- D before E-G so their new screens are built once into the layout system, not restyled 7 times.
+- G after F: casting hands over "this video, at this position, with this queue".
+- Each phase: tests, version bump, docs, one deploy. Phases can be reordered.
+
+---
+
+## A. 4K / 60 fps, hardware decoding only
+
+**Streams YouTube offers** (by yt-dlp format): H.264 MP4 up to 1080p (30 and 60 fps); **VP9 WebM** up to
+4K/8K (30/60 fps, some HDR "VP9.2"); **AV1 MP4** up to 8K (some HDR). Most TV boxes decode VP9 in
+hardware, newer ones AV1 too; H.264 everywhere.
+
+**One codec per video, chosen by the device.** Players can't switch codec mid-video reliably, so the
+manifest carries one codec family. The device says what its hardware decodes and how big its screen
+is; the server builds the manifest for that.
+
+1. **Device capabilities** (asked once, remembered; re-asked when the app updates):
+   - Browser: `navigator.mediaCapabilities.decodingInfo({type: "media-source", video: {contentType,
+     width, height, framerate, bitrate}})` for AV1, VP9, H.264 at 1080/1440/2160 × 30/60. Keep only
+     answers with `supported && smooth && powerEfficient` (`powerEfficient` = hardware).
+   - App: `MediaCodecList` → per codec, `MediaCodecInfo.isHardwareAccelerated` (Android 10+; older:
+     not `OMX.google.*` / `c2.android.*`), `VideoCapabilities.areSizeAndRateSupported(w, h, fps)`.
+     Also ExoPlayer is told to use hardware decoders only for video (custom `MediaCodecSelector`
+     that filters out software decoders, falling back to software only if no hardware one exists for
+     H.264, so a video always plays).
+   - Screen cap: browser `screen.width × devicePixelRatio`; app `Display.getSupportedModes()` (the
+     TV's real panel size, even when the box's UI runs at 1080p). Phone in portrait: the long side.
+   - Sent as `/api/tv/play/<id>?caps=av1:2160p60,vp9:2160p60,h264:1080p60` (short, cacheable).
+2. **Server** (`ytv.pick_formats` → per codec family, per height, per fps):
+   - Keep a ladder per family: `{"h264": [...], "vp9": [...], "av1": [...]}`, each rung
+     `(height, fps)`, highest bitrate per rung; skip HDR for now (see "Later").
+   - `tv.play_plan`: pick the best family the device lists (AV1 > VP9 > H.264, by the highest rung
+     it can play up to its cap; ties → the more efficient codec), rungs ≤ the cap. Audio: AAC for
+     H.264 (old devices), Opus (WebM) for VP9/AV1 when the device takes it, else AAC.
+   - Manifest key gains the family: `/api/tv/manifest/<id>.<family>.mpd`.
+   - **WebM index (`dash.webm_ranges`)**: YouTube's DASH WebM files put the Cues near the start, so the
+     same "read the first 16 KB" works: parse EBML → `Segment` → `SeekHead` → `Cues` offset/size, and
+     `Initialization` = everything before the first `Cluster`. If Cues aren't in the head, read
+     the range SeekHead points to (one extra small request), then cache.
+   - 60 fps: rungs keep both 30 and 60 at a height when both exist; quality menu shows "1080p60".
+   - The quality menu, the "Auto" choice and downloads learn the new rungs; downloads stay MP4
+     (H.264 ≤1080p) plus an "original quality" option (VP9/AV1 in MKV/WebM) for admins.
+3. **Bandwidth note** shown in the quality menu tooltip / docs: 4K VP9 is ~15-25 Mbit/s through the
+   server. Fine at home; over Tailscale Funnel or a slow upload it may stall, so "Auto" starts at the
+   connection's measured speed (shaka / ExoPlayer ABR do this already).
+4. **Energy**: hardware decode only; never above the screen; "Auto" never picks a rung above the
+   player's on-screen size (shaka `restrictToElementSize`, ExoPlayer `setViewportSizeToPhysicalDisplaySize`);
+   sound-only in the background unchanged.
+
+**Tests**: fixtures with VP9/AV1/60 fps formats in yt-dlp's shape; unit tests for the ladder and family
+choice per capability set; `dash.webm_ranges` on real VP9 WebM made by ffmpeg (`-dash 1`); the browser
+test plays a VP9 clip (Chromium has VP9/AV1) and checks the manifest has one family. Android: CI compile;
+manual checklist (Shield / Chromecast / Fire TV: which family, 4K plays, no dropped frames).
+
+## B. Web player controls, chapters on the seek bar, preview pictures
+
+1. **Own controls on the web page** (replaces `<video controls>`): play/pause, seek bar, time, volume,
+   quality, fullscreen, picture-in-picture; keyboard: space/k, j/l ±10 s, ←/→ ±5 s, 0-9 = 0-90 %,
+   f, m. Hidden after 3 s of no input (no timers while hidden; one `pointermove` listener).
+   SponsorBlock marks move onto this bar (the strip goes).
+2. **Chapters**: the bar is cut into chapter pieces with small gaps; hovering/scrubbing shows the chapter
+   title; "‹ chapter ›" buttons; the watch page's chapter chips stay. App: a custom Media3 `TimeBar`
+   (extends `DefaultTimeBar`, draws the gaps) + chapter title in the scrub bubble.
+3. **Preview pictures**: yt-dlp lists YouTube's storyboards as formats `sb0`…`sb3` (`ext` mhtml):
+   sprite sheets (columns × rows of small frames) with `fragments` (one URL + duration per sheet).
+   - Server: `/api/tv/storyboard/<id>` → `{width, height, columns, rows, interval, sheets: n}` (from the
+     cached watch info, no extra YouTube call), and `/api/tv/storyboard/<id>/<n>.jpg` relayed through
+     the image cache (disk-cached, so the second viewer costs nothing). Picks the ~160 px level (the
+     TV gets the ~320 px one on a 10-foot layout).
+   - Devices: nothing is fetched until you start scrubbing; then only the sheet for where you are
+     (one sheet covers ~1-2 minutes of video at a few KB per frame). Text-only layout: off.
+   - App: an `ImageView` above the time bar, `TimeBar.OnScrubListener` → crop the sheet bitmap.
+     On TV: shown while holding ←/→ (Phase C).
+
+**Tests**: fixture with storyboard formats; route tests; browser test scrubs and checks a sheet loads
+only then; chapter gaps drawn; keyboard shortcuts.
+
+## C. TV box: remote shortcuts, pause when the TV turns off, voice search
+
+1. **Remote shortcuts** (video full screen, controls hidden; `MainActivity.dispatchKeyEvent`):
+   ←/→ seek, faster the longer you hold (5 s, then 10 s, 30 s, 60 s steps; preview picture + time
+   shown, the seek happens when you let go, so the stream isn't refetched per step);
+   ↑ chapters list; ↓ / OK show the controls; 0-9 jump to 0-90 %; CHANNEL_UP/DOWN and MEDIA_NEXT/PREVIOUS
+   next/previous video; INFO shows title/time. SponsorBlock's OK-to-skip keeps priority.
+   Same keys on the web page in the 10-foot layout.
+2. **Pause when the TV turns off** (no polling, all system broadcasts, in `PlaybackService`):
+   - `ACTION_SCREEN_OFF` → pause, **TV boxes only** (on phones screen-off playback is a feature).
+   - `AudioManager.ACTION_HDMI_AUDIO_PLUG` with state 0 (the TV went to standby or the cable was
+     pulled) → pause; `ACTION_AUDIO_BECOMING_NOISY` is already handled.
+   - `DisplayManager.DisplayListener`: the HDMI display going to `STATE_OFF` → pause.
+   - Never resumes by itself (you might not be there). Setting to turn it off.
+   - Caveat: boxes that ignore the TV's power state (no HDMI-CEC) can't know; "Still watching?" would
+     cover those (not asked for yet).
+3. **Voice search**: the remote's search/mic key (`KEYCODE_SEARCH`, `KEYCODE_VOICE_ASSIST` where the
+   box passes it to the app) and a mic button in the search box (app only) open Android's speech
+   prompt (`RecognizerIntent.ACTION_RECOGNIZE_SPEECH`: no microphone permission for the app, the
+   mic is on only while the prompt is open) → the words go into the search box → results.
+   Later, maybe: Google TV's global search ("search Encore TV for …") needs a search provider.
+
+**Tests**: page-side via the fake bridge (voice result → search; key commands); the rest on a device
+(manual checklist: each key, TV off via its own remote, HDMI unplug).
+
+## D. Layouts
+
+Per **device** (localStorage; a TV and a phone on the same profile differ), picked on the Account page
+and from a quick menu; default by device: TV box → 10-foot, phone/tablet → App, computer → Desktop.
+
+- Built as a `data-layout` attribute on `<body>` + CSS, with the same page code; only where the
+  structure must differ do renderers branch (Rows shelves; Text-only skips `<img>` entirely so nothing
+  is downloaded, not just hidden).
+- **Desktop**: today's, tidied (side rail when wide). **App**: today's phone layout, bottom nav.
+- **10-foot**: everything ~1.5× (rem scale), 5 % overscan-safe margins, a left rail instead of the top
+  bar, 4-5 cards per row, big focus ring + slight zoom on the focused card, no hover-only buttons,
+  menus as full-height side sheets, the player's controls big; works with SpatialNav.
+- **Compact list**: rows with a small thumbnail, title, channel, date, length; most per screen.
+- **Theater**: a featured video at the top of Home/For you/Subscriptions with big art, then large
+  cards; dark, minimal chrome.
+- **Rows**: horizontal shelves (Continue watching, New from subscriptions, For you, Live now, …) like
+  streaming apps; ←/→ inside a shelf, ↑/↓ between shelves on a remote. Lazy: a shelf's images load
+  when it scrolls into view.
+- **Text-only / low data**: no thumbnails, avatars, previews or banner art; plain lists; the player
+  defaults to "Auto, at most 480p" (changeable).
+
+**Tests**: screenshots of each layout at phone/desktop/TV sizes (`TV_SHOTS`); no horizontal overflow;
+D-pad reaches every control in 10-foot and Rows; Text-only makes no image requests.
+
+## E. Live streams, go-live indicator, admin live watch + recording
+
+1. **Playing live**: yt-dlp gives live videos as HLS (`m3u8`). The server relays it like DASH:
+   - `/api/tv/live/<id>.m3u8` (master, rewritten), `/api/tv/live/<id>/<variant>.m3u8` (fetched from
+     YouTube on each request, rewritten), segments `/api/tv/live/<id>/s?u=<url>&sig=<hmac>`: only
+     URLs the server itself wrote can be fetched (HMAC with a server secret + `STREAM_HOSTS`), so it
+     can't be used as an open proxy. Links refreshed when YouTube's expire (~6 h).
+   - Browser: shaka plays HLS. App: add `media3-exoplayer-hls`. LIVE badge on the bar; "behind live"
+     shows "Go live"; seeking back as far as YouTube's playlist allows.
+   - Ended live → its replay plays as a normal video once YouTube has processed it.
+2. **Go-live indicator** (server-side only; devices never poll):
+   - The server already reads each followed channel's RSS feed for the feed page. A **live checker**
+     thread reuses it every 10 min (staggered, cached; only channels someone follows): a new or
+     scheduled ("upcoming") entry → one status check of that video (yt-dlp, `live_status`);
+     scheduled streams are re-checked from 5 min before their start time; a live one every 10 min
+     until it ends. YouTube-side subscriptions (signed-in) also give live status in their feed.
+   - Shown as a red LIVE badge on cards and the channel, a "Live now" row on Home/Subscriptions, and
+     "Live in 2 h" on scheduled ones. Pages pick it up when they load.
+   - Phone/TV notifications: not now (would need the app to keep a connection or poll).
+3. **Admin: watch channels and record when they go live**
+   - Admin-only page "Live recording": add a channel (search or paste), per channel: quality (≤1080p
+     default), keep the last N recordings / N days, on/off. `tv_live_watch` table; every route checks
+     `is_admin`; others don't see the page or the list.
+   - Watched channels are checked every 2-3 min (more often than the indicator, so recordings start
+     on time), scheduled streams from 5 min before.
+   - Recording: a new job type in the existing Downloader (`app="tv"`, kind "live"): yt-dlp with
+     `live_from_start` (YouTube's DVR window) and `wait_for_video` for scheduled ones, best ≤ chosen
+     height + audio, ffmpeg merge to MP4 (H.264) or MKV (VP9/AV1). Stops at the end, after 12 h,
+     or when free disk drops under `MIN_FREE_GB`. Saved into the server library, so it plays like any
+     download (also when YouTube is unreachable). A crash or restart resumes the watch, not the file
+     (a stream interrupted is kept as part 1/part 2).
+   - Admin sees running recordings with size/time and a Stop button; logs on failure.
+
+**Tests**: fake HLS live in `mock_media.py` (a playlist that grows with time); rewrite + signature tests
+(refuses unsigned or foreign URLs); the browser plays the fake live; live checker unit tests with a fake
+clock (scheduled → live → ended); recording with a fake yt-dlp runner (start/stop/12 h/disk limit);
+admin-only checks in `audit_test.py`.
+
+## F. Continue watching, queue, Watch Later
+
+1. **Positions on the server**: `tv_history` gets `position` and `duration`; the page sends the position
+   on pause, on leaving the video, when the app goes to the background, and every 60 s while playing
+   (not every 10 s: fewer writes). localStorage stays as the offline copy. Resume uses the newer of
+   the two, so a video started on the phone continues on the TV.
+2. **Continue watching**: a row on Home (and a shelf in Rows): history items between 30 s in and 20 s
+   from the end, newest first, with a progress line on the thumbnail (also shown on every card you've
+   started). Remove from the row = forget the position.
+3. **Queue**: "Play next" / "Add to queue" in every video's menu; a queue panel on the watch page
+   (reorder, remove, clear); kept per profile on the server (`tv_queue`) so it survives reloads and
+   moves with casting. Autoplay plays the queue first, then "Up next".
+4. **Watch Later**: a built-in Encore playlist (can't be deleted) + YouTube's own Watch Later
+   (`:ytwatchlater`) for signed-in profiles, shown together like subscriptions (YouTube's read-only).
+
+**Tests**: smoke (positions, newer wins, continue row rules, queue ops, limits); browser (resume on a
+second context, queue panel, autoplay order).
+
+## G. Cast phone → TV
+
+Not Google Cast: that needs a registered receiver app and Google's libraries, and Encore TV isn't one.
+Instead the Encore server is the go-between (works on any network the devices can already reach).
+
+- **Screens**: Encore TV on a TV box (or any open Encore TV page that allows it) registers as a
+  screen while it's open: one long-lived event stream (`/api/tv/screens/events`, server-sent events,
+  a few bytes per minute while idle). Named after the device ("Living room TV").
+- **Cast**: a cast button on the watch page/dock lists screens of **your profile**; sending = "play
+  this video at this position with this queue". The TV plays it (full screen) and reports its state
+  (only while it's being remote-controlled, every 5 s, and on changes).
+- **Remote on the phone**: play/pause, seek (with preview pictures), next, the queue, TV volume
+  (the box's media volume), "Stop casting" (optionally "continue here" on the phone at the same spot).
+- **Energy**: the TV listens only while Encore TV is open or playing; the phone only while it's
+  casting. Limitation: the TV app must be open (see the questions below).
+- Other profiles: casting to someone else's screen needs a 6-digit code shown on the TV.
+
+**Tests**: two browser contexts (one as the TV, with the fake bridge): list screens, cast, the TV plays
+at the position, remote controls, stop; security: other profiles can't see or drive a screen without
+the code (audit test).
+
+---
+
+## Later / not planned now
+HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); "Still watching?"; auto frame rate;
+captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;
+casting from the official YouTube phone app (its "Link with TV code" protocol is undocumented).
+
+## Questions for the user
+1. Live recordings: visible to every profile on the server, or only admins?
+2. Cast: the TV must have Encore TV open (most energy-efficient), or keep a tiny background
+   connection whenever the box is on? (Even then, Android may not let a background app bring itself
+   to the screen; it could at least start the sound and show a notification.)
+3. Casting between profiles with a TV code: wanted, or same profile only?
