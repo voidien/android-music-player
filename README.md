@@ -44,6 +44,9 @@ playlists and downloads. A second small Tailscale container (`tailscale-tv`) giv
 - **Up to 4K / 60 fps**: each device gets the codec its hardware decodes (H.264, VP9 or AV1), never
   bigger than its screen. Seek bar with chapters and preview pictures; keyboard shortcuts.
 - **Layouts** per device: Desktop, App, and a 10-foot TV layout (automatic on TV boxes).
+- **On TV boxes** (the Android app): hold left/right on the remote to seek with preview pictures, up for
+  chapters, number keys to jump, channel up/down for the next video, the remote's search/mic button for
+  voice search, and the video pauses when you switch the TV off.
 - **SponsorBlock**: sponsors, self-promotion and like/subscribe reminders skipped by themselves (with
   Undo), a Skip button for intros, outros, previews and filler, "Jump to highlight", and marks along the
   video. Each kind can be changed on the Account page. Your server asks SponsorBlock, not your devices.

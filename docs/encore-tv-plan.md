@@ -17,9 +17,9 @@ the server image has ffmpeg; this sandbox's ffmpeg has libvpx-vp9 and AV1 encode
 
 | Step | What | App update? |
 |---|---|---|
-| 1 | Record real YouTube data (`tools/record_tv_fixtures.py`, workflow "Record Encore TV fixtures") | no |
-| 2 | Server + web: A (4K), B (own player controls, chapters, previews), D's layout system + 10-foot | no |
-| 3 | Android in one pass: A (hardware decoding, 4K), B (time bar), C (remote, TV off, voice) | yes |
+| 1 ✓ | Record real YouTube data (`tools/record_tv_fixtures.py`, workflow "Record Encore TV fixtures") | no |
+| 2 ✓ | Server + web: A (4K), B (own player controls, chapters, previews), D's layout system + 10-foot | no |
+| 3 ✓ | Android in one pass: A (hardware decoding, 4K), B (time bar), C (remote, TV off, voice) | yes |
 | 4 | F: positions on the server, Continue watching, queue, Watch Later | no |
 | 5 | E: live streams, go-live indicator, admin live recording | yes (HLS) |
 | 6 | G: cast phone → TV | yes |
