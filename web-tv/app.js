@@ -374,6 +374,68 @@ const Search = (() => {
 })();
 Search.attach($("#top-q"), $("#top-sugg"), $("#top-search"));
 
+// ---------------------------------------------------------------- what this device decodes
+// Sent with every play request (?caps=), so the server builds a manifest of one codec this device
+// decodes in hardware ("powerEfficient"), no bigger than its screen. Asked once, remembered.
+// Nothing in hardware at all (some desktop Linux browsers): what it plays smoothly, up to 1080p30.
+// Inside the Android app the app answers (EncoreTVAndroid.decoders) once it knows how.
+const Caps = (() => {
+  const KEY = "tv.caps.v1";
+  const TIERS = [144, 240, 360, 480, 720, 1080, 1440, 2160];
+  const PROBE = {
+    av1: ["video/mp4", (h) => `av01.0.${h > 1440 ? "12" : h > 1080 ? "09" : "08"}M.08`],
+    vp9: ["video/webm", (h) => `vp09.00.${h > 1440 ? "51" : h > 1080 ? "50" : "41"}.08`],
+    h264: ["video/mp4", (h) => (h > 1080 ? "avc1.640033" : "avc1.64002A")],
+  };
+  const RATE = { 2160: 20e6, 1440: 10e6, 1080: 5e6, 720: 2.5e6 };
+  // the biggest picture worth fetching: the screen's real pixels, for a 16:9 video
+  function screenCap() {
+    const w = Math.max(screen.width, screen.height) * (devicePixelRatio || 1), h = Math.min(screen.width, screen.height) * (devicePixelRatio || 1);
+    const need = Math.min(h, (w * 9) / 16);
+    return TIERS.find((t) => t >= need - 8) || 2160;
+  }
+  async function info(type, codecs, h, fps) {
+    try {
+      return await navigator.mediaCapabilities.decodingInfo({ type: "media-source",
+        video: { contentType: `${type}; codecs="${codecs}"`, width: Math.round((h * 16) / 9), height: h, framerate: fps, bitrate: RATE[h] } });
+    } catch { return { supported: false }; }
+  }
+  async function probe() {
+    const cap = screenCap(), hw = [], soft = [];
+    for (const [fam, [type, codec]] of Object.entries(PROBE)) {
+      let best = null, bestSoft = null;
+      for (const h of [2160, 1440, 1080, 720].filter((x) => x <= Math.max(cap, 720))) {
+        for (const fps of [60, 30]) {
+          const r = await info(type, codec(h), h, fps);
+          if (r.supported && r.smooth && r.powerEfficient && !best) best = [Math.min(h, cap), fps];
+          if (r.supported && !bestSoft && h <= 1080 && fps === 30) bestSoft = [Math.min(h, cap), 30];
+        }
+        if (best) break;
+      }
+      if (best) hw.push(`${fam}:${best[0]}p${best[1]}`);
+      else if (bestSoft) soft.push(`${fam}:${bestSoft[0]}p${bestSoft[1]}`);
+    }
+    let opus = false;
+    try { opus = (await navigator.mediaCapabilities.decodingInfo({ type: "media-source",
+      audio: { contentType: 'audio/webm; codecs="opus"', channels: 2, bitrate: 128000, samplerate: 48000 } })).supported; } catch { /* no */ }
+    const list = hw.length ? hw : soft;
+    return { caps: list.concat(opus && list.length ? ["opus"] : []).join(","), hardware: hw.length > 0, screen: cap };
+  }
+  let ready = null;
+  function get() {
+    const B = window.EncoreTVAndroid;
+    if (B) {   // the app knows its decoders; older apps don't say (H.264, as before)
+      try { return Promise.resolve({ caps: typeof B.decoders === "function" ? B.decoders() || "" : "", hardware: true }); }
+      catch { return Promise.resolve({ caps: "" }); }
+    }
+    if (!navigator.mediaCapabilities) return Promise.resolve({ caps: "" });
+    const saved = store.get(KEY, null);
+    if (saved && saved.ua === navigator.userAgent && saved.screen === screenCap()) return Promise.resolve(saved);
+    return (ready ||= probe().then((r) => { store.set(KEY, { ...r, ua: navigator.userAgent }); return r; }).catch(() => ({ caps: "" })));
+  }
+  return { get, forget: () => { store.del(KEY); ready = null; } };
+})();
+
 // ---------------------------------------------------------------- playback
 // Two engines with the same few methods: the browser (shaka-player + <video>, and an
 // <audio> for listening with the screen off), and the Android app's own player.
@@ -394,7 +456,9 @@ const WebEngine = (() => {
     if (!shaka.Player.isBrowserSupported()) return null;
     sp = new shaka.Player();
     await sp.attach(video);
-    sp.configure({ streaming: { bufferingGoal: 40, rebufferingGoal: 2, retryParameters: { maxAttempts: 4, timeout: 30000 } } });
+    // abr.restrictToElementSize: "Auto" never fetches a bigger picture than the player shows (less data, less power)
+    sp.configure({ streaming: { bufferingGoal: 40, rebufferingGoal: 2, retryParameters: { maxAttempts: 4, timeout: 30000 } },
+      abr: { restrictToElementSize: true } });
     sp.addEventListener("error", (e) => cb.error?.(e.detail?.message || `video error ${e.detail?.code || ""}`));
     return sp;
   }
@@ -419,6 +483,8 @@ const WebEngine = (() => {
     set time(v) { media().currentTime = v; },
     get duration() { return media().duration || 0; },
     qualities: () => (sp && plan?.type === "dash" ? plan.heights.slice().reverse() : []),
+    fps: (h) => (plan?.qualities || []).filter((q) => q.height === h).reduce((m, q) => Math.max(m, q.fps), 30),
+    get codec() { return plan?.codec || ""; },
     setQuality(h) {
       if (!sp) return;
       if (!h) { sp.configure({ abr: { enabled: true } }); return; }
@@ -460,7 +526,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     native: true,
     on: (name, f) => { cb[name] = f; },
     async load(p, startAt, d) {
-      cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [] };
+      cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [], qualities: p.qualities || [], codec: p.codec || "" };
       call("play", JSON.stringify({ id: d.id, kind: p.type, url: abs(p.url), audio: p.audio ? abs(p.audio) : "",
         title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
         duration: d.duration || 0, startMs: Math.round((startAt || 0) * 1000) }));
@@ -472,6 +538,8 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     set time(v) { s.pos = Math.max(0, v); seekAt = Date.now(); call("seek", Math.round(s.pos * 1000)); },
     get duration() { return s.dur || 0; },
     qualities: () => (s.heights || []).slice().reverse(),
+    fps: (h) => (s.qualities || []).filter((q) => q.height === h).reduce((m, q) => Math.max(m, q.fps), 30),
+    get codec() { return s.codec || ""; },
     setQuality: (h) => call("setQuality", h || 0),
     setAudioOnly: (on) => call("setAudioOnly", !!on),
     get audioOnly() { return !!s.audioOnly; },
@@ -516,7 +584,8 @@ const Player = (() => {
     drawDock();
     mediaSession();
     try {
-      const plan = await api(`/api/tv/play/${enc(id)}`, { timeout: 45000 });
+      const { caps } = await Caps.get();
+      const plan = await api(`/api/tv/play/${enc(id)}${caps ? `?caps=${enc(caps)}` : ""}`, { timeout: 45000 });
       if (my !== loadSeq) return d;
       Sponsor.clear();
       await E.load(plan, opts.start ?? savedPos(id), d);
@@ -611,7 +680,9 @@ const Quality = (() => {
     const qs = Player.engine.qualities();
     el.hidden = !qs.length;
     const want = store.get(ukey("quality"), 0);
-    el.innerHTML = `<option value="0">Auto</option>` + qs.map((h) => `<option value="${h}" ${h === want ? "selected" : ""}>${h}p</option>`).join("");
+    const E = Player.engine, label = (h) => `${h >= 2160 ? "4K" : h >= 1440 ? "1440p" : `${h}p`}${E.fps?.(h) > 30 ? E.fps(h) : ""}`;
+    el.innerHTML = `<option value="0">Auto</option>` + qs.map((h) => `<option value="${h}" ${h === want ? "selected" : ""}>${label(h)}</option>`).join("");
+    el.title = E.codec ? `${E.codec.toUpperCase()} (decoded by this device's hardware where it can)` : "";
     if (want && qs.includes(want)) Player.engine.setQuality(want);
   }
   document.addEventListener("change", (e) => {

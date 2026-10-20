@@ -5,7 +5,7 @@
 //                                      Encore TV's site 8294, media 9296)
 // Test clips are AV1 + Opus: Playwright's Chromium has no H.264/AAC (real Chrome has both).
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,12 @@ const speed = av1 === "libsvtav1" ? ["-preset", "12"] : ["-cpu-used", "8", "-row
 ff(["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-t", "6", "-c:v", av1, ...speed, "-g", "25", "-an"], "134.mp4");
 ff(["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25", "-t", "6", "-c:v", av1, ...speed, "-g", "25", "-an"], "136.mp4");
 ff(["-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:a", "libopus", "-b:a", "64k"], "140.mp4");
+// the AV1 and VP9 ladders (the page asks for what this browser decodes) and Opus in WebM
+for (const [a, b] of [["134", "394"], ["136", "398"]]) copyFileSync(path.join(clips, `${a}.mp4`), path.join(clips, `${b}.mp4`));
+const webm = (args, out) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args, "-dash", "1", "-cues_to_front", "1", "-f", "webm", path.join(clips, out)]);
+webm(["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-t", "6", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-g", "25", "-an"], "243.webm");
+webm(["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25", "-t", "6", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-g", "25", "-an"], "247.webm");
+webm(["-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:a", "libopus", "-b:a", "64k"], "251.webm");
 
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
@@ -76,6 +82,8 @@ try {
   browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await ctx.newPage();
+  const playUrls = [];
+  page.on("request", (r) => { if (r.url().includes("/api/tv/play/")) playUrls.push(r.url()); });
   const problems = [];
   page.on("pageerror", (e) => problems.push("page error: " + e.message));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push("console: " + m.text()); });
@@ -108,6 +116,8 @@ try {
   ok(await page.textContent(".w-title") === "First Video", "watch page");
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
   ok(true, "the video plays (manifest, byte ranges, decode)");
+  ok(/caps=av1%3A720p30%2Cvp9%3A720p30%2Copus/.test(playUrls.at(-1)) && /AV1/.test(await page.getAttribute("#quality", "title")),
+    "no hardware decoding here: what plays smoothly, capped at the 720p screen (AV1 + Opus)");
   ok(await page.$$eval("#sb-bar i", (i) => i.length) === 3, "sponsorblock: segments marked along the video");
   await page.waitForFunction(() => /Skipped sponsor/.test(document.querySelector("#toast").textContent) && document.querySelector("#video").currentTime >= 2.7, null, { timeout: 8000 });
   ok(true, "sponsorblock: sponsor skipped by itself, with an Undo");
@@ -268,6 +278,24 @@ try {
   ok(await page.evaluate(() => fetch("/api/auth/state").then((r) => r.json()).then((s) => s.music_url === "http://127.0.0.1:8081")), "Encore TV knows the music site's address");
   ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));
 
+  // --- a device that decodes VP9 in hardware (like most TV boxes): VP9 streams
+  const hctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, storageState: await ctx.storageState() });
+  await hctx.addInitScript(() => {
+    localStorage.removeItem("tv.caps.v1");   // ask again on this "device"
+    const mc = navigator.mediaCapabilities, real = mc.decodingInfo.bind(mc);
+    mc.decodingInfo = async (c) => {
+      const r = await real(c), plain = { supported: r.supported, smooth: r.smooth, powerEfficient: false };
+      return c.video && /vp09/.test(c.video.contentType) ? { supported: true, smooth: true, powerEfficient: true } : plain;
+    };
+  });
+  const hw = await hctx.newPage(), hwPlays = [];
+  hw.on("request", (r) => { if (r.url().includes("/api/tv/play/")) hwPlays.push(r.url()); });
+  await hw.goto(BASE + "/#/watch/vvvvvvvvvv1");   // (vvvvvvvvvv2 is saved on the server by now: plays from disk)
+  await hw.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
+  ok(/caps=vp9%3A720p60%2Copus$/.test(hwPlays.at(-1)) && /VP9/.test(await hw.getAttribute("#quality", "title")),
+    "VP9 in hardware: only VP9 is asked for, capped at the screen, and it plays (WebM + Opus)");
+  await hctx.close();
+
   // --- phone in a browser: screen off = sound only, then back to video
   const mctx = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
   const m = await mctx.newPage();
@@ -306,7 +334,7 @@ try {
   await a.click('#results a[href^="#/watch/vvvvvvvvvv1"]');
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"));
   const play = await a.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1]);
-  ok(play.id === "vvvvvvvvvv1" && play.kind === "dash" && play.url === `${BASE}/api/tv/manifest/vvvvvvvvvv1.mpd`, "app gets the manifest address");
+  ok(play.id === "vvvvvvvvvv1" && play.kind === "dash" && play.url === `${BASE}/api/tv/manifest/vvvvvvvvvv1.mpd?k=h264%3A4320p60`, "app gets the manifest address (older app: H.264, as before)");
   ok(play.title === "First Video" && play.channel === "Fake Channel" && play.art.includes("/api/img?u="), "app gets title, channel and art");
   ok(await a.evaluate(() => window.__fake.P.shown === true), "watch page: the app shows its video view");
   await a.waitForFunction(() => window.__fake.sb.some((x) => x && x.id === "vvvvvvvvvv1"));
