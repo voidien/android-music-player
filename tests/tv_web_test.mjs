@@ -500,6 +500,43 @@ try {
   ok(true, "voice search: the mic button, then the words are searched");
   await tctx.close();
 
+  // --- cast: a phone sends the video to the TV (same profile), then drives it from a remote
+  const cctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+  await cctx.addInitScript(FAKE);
+  await cctx.addInitScript(() => { try { if (!sessionStorage.getItem("idset")) { localStorage.setItem("tv.screenId", JSON.stringify("livingroomtv0001")); sessionStorage.setItem("idset", "1"); } } catch { /* fine */ }
+    window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Living room TV";
+    b.volume = () => 30; b.setVolume = (l) => window.__fake.log.push(["volume", l]); });
+  const tvp = await cctx.newPage();
+  await tvp.goto(BASE + "/#/");
+  await tvp.waitForSelector(".grid .vcard, #home-more h2, #home-more .empty");
+  const pctx = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
+  const phone = await pctx.newPage();
+  await phone.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await phone.waitForSelector("#w-cast");
+  await phone.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 20000 });
+  ok(await phone.evaluate(() => document.documentElement.scrollWidth <= 401 && innerWidth === 400), "phone watch page: nothing wider than the screen");
+  await phone.click("#w-cast");
+  // (the earlier TV page may still be listed for a few seconds: the server notices it's gone at its next ping)
+  await phone.waitForFunction(() => location.hash.startsWith("#/remote/") || !document.querySelector("#menu").hidden, null, { timeout: 10000 });
+  if (!(await phone.evaluate(() => location.hash.startsWith("#/remote/")))) await phone.click("#menu .menu-item >> text=Living room TV");
+  await phone.waitForFunction(() => location.hash.startsWith("#/remote/"), null, { timeout: 10000 });
+  ok(/Living room TV/.test(await phone.textContent(".remote")), "cast: the phone finds the TV (same profile) and opens the remote");
+  await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 10000 });
+  ok(await phone.evaluate(() => document.querySelector("#video").paused && document.querySelector("#dock").hidden), "cast: the TV plays it, the phone stops");
+  await phone.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Video", null, { timeout: 10000 });
+  ok(true, "remote: shows what the TV is playing");
+  await shot(phone, "remote");
+  await phone.click("#r-play");
+  await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause" || window.__fake.log.some((l) => l[0] === "pause"), null, { timeout: 10000 });
+  ok(true, "remote: pause on the TV");
+  await phone.click("#r-volup");
+  await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "volume" && l[1] === 40), null, { timeout: 10000 });
+  ok(true, "remote: the TV's volume");
+  await phone.click("#r-stop");
+  await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "stop", null, { timeout: 10000 });
+  ok(true, "remote: stop casting");
+  await cctx.close(); await pctx.close();
+
   // --- layouts picked by hand (per device): 10-foot on a big screen scales up; App on a wide one
   const lctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, storageState: await ctx.storageState() });
   const l = await lctx.newPage();

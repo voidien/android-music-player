@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.8";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.9";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -42,6 +42,7 @@ const ICONS = {
   user: '<circle cx="12" cy="8.5" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
   up: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 15l6-6 6 6"/>',
   rec: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.2"/>',
+  cast: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 17a4 4 0 0 1 4 4M3 13a8 8 0 0 1 8 8M3 9a12 12 0 0 1 12 12"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 5h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-3"/>',
   close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
@@ -285,6 +286,7 @@ function videoMenu(v) {
     state.later.has(v.id) ? { label: "Remove from Watch later", icon: "clock", run: () => setLater(v, false) }
       : { label: "Save to Watch later", icon: "clock", run: () => setLater(v, true) },
     { label: "Save to playlist", icon: "plList", run: () => pickPlaylist([v]) },
+    tvMode ? null : { label: "Play on your TV", icon: "cast", run: () => castMenu(v) },
     Positions.get(v.id) > 0 ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(v.id).catch((e) => toast(e.message)); route(); } } : null,
     v.channel?.id ? { label: "Go to channel", icon: "user", run: () => { location.hash = `#/channel/${enc(v.channel.id)}`; } } : null,
   ]);
@@ -430,7 +432,7 @@ const Gate = (() => {
   }
   function signedOut() {
     if (!state.me) return;
-    state.me = null; Player.stop(); form("login");
+    state.me = null; Player.stop(); Screen.stop(); form("login");
   }
   return { check, app, signedOut, form };
 })();
@@ -441,10 +443,12 @@ async function start(user) {
   drawAvatar();
   try { await refreshMine(); } catch { /* the pages say what's wrong */ }
   route();
+  Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
   Player.stop();
+  Screen.stop();
   state.me = null;
   Gate.form("login");
 }
@@ -1072,6 +1076,7 @@ function route() {
   const [path, query] = h.split("?");
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
+  if (!path.startsWith("/remote/") && remoteES) { remoteES.close(); remoteES = null; }   // the remote listens only while open
   Player.park(path.startsWith("/watch/"));
   const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
@@ -1086,6 +1091,7 @@ function route() {
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/later") return done(renderLater(tok));
   if (path === "/admin/live") return done(renderAdminLive(tok));
+  if ((r = path.match(/^\/remote\/([^/]+)$/))) return done(renderRemote(tok, decodeURIComponent(r[1])));
   if (path === "/foryou") return done(renderForYou(tok, qs.get("fresh") === "1"));
   if (path === "/hidden") return done(renderHidden(tok));
   if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
@@ -1171,6 +1177,7 @@ async function renderWatch(tok, id, qs) {
         <button class="btn" id="w-like" aria-pressed="${state.likes.has(d.id)}">${svg(state.likes.has(d.id) ? "heartOn" : "heart")} Like</button>
         <button class="btn" id="w-save">${svg("plList")} Save</button>
         <button class="btn" id="w-dl" aria-label="Download">${svg("download")}${state.server[d.id] ? " On server" : ""}</button>
+        ${tvMode ? "" : `<button class="btn" id="w-cast" aria-label="Play on your TV">${svg("cast")}</button>`}
         <button class="btn" id="w-more" aria-label="More: queue, Watch later">${svg("more")}</button>
         <select id="quality" class="field select" aria-label="Quality" hidden></select>
         <label class="toggle small"><input type="checkbox" id="w-autoplay" ${Player.autoplay() ? "checked" : ""}> Autoplay</label>
@@ -1193,6 +1200,7 @@ async function renderWatch(tok, id, qs) {
   $("#w-save").onclick = () => pickPlaylist([d]);
   $("#w-dl").onclick = () => downloadMenu(d);
   $("#w-more").onclick = () => videoMenu(d);
+  $("#w-cast")?.addEventListener("click", () => castMenu(d));
   $("#w-autoplay").onchange = (e) => store.set(ukey("autoplay"), e.target.checked);
   $("#w-info").addEventListener("click", (e) => {
     const b = e.target.closest("[data-seek]");
@@ -1617,10 +1625,16 @@ async function renderAccount(tok) {
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
     ${window.EncoreTVAndroid?.pauseWhenTvOff && tvMode ? `<div class="panel"><label class="sb-row"><span>Pause when the TV is switched off</span>
       <input type="checkbox" id="acc-tvoff" ${window.EncoreTVAndroid.pauseWhenTvOff() ? "checked" : ""}></label></div>` : ""}
+    <div class="panel"><h2 class="panel-h">Play from your phone</h2>
+      <p class="muted small">Phones signed in to this profile can send videos to this device while Encore TV is open on it (Cast button on a video).</p>
+      <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
+      <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label></div>
     ${sponsorPanel()}
     <p class="muted small">Encore TV ${APP_VERSION}${window.EncoreTVAndroid ? ` · app ${esc(window.EncoreTVAndroid.appVersion?.() || "")}` : ""}</p>`;
   $("#acc-out").onclick = signOut;
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); route(); };
+  $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
+  $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
   $("#acc-tvoff")?.addEventListener("change", (e) => window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked));
   view.querySelectorAll("[data-sb]").forEach((el) => el.addEventListener("change", async () => {
     const sb = { ...SB_DEFAULTS, ...(state.me.settings?.sponsorblock || {}) };
@@ -1689,6 +1703,136 @@ const SpatialNav = (() => {
 
 // the search boxes' mic button (in the Android app): Android's own speech prompt
 document.addEventListener("click", (e) => { if (e.target.closest?.("[data-voice]")) { try { window.EncoreTVAndroid.voiceSearch(); } catch { /* old app */ } } });
+
+// ---------------------------------------------------------------- casting
+// This device as a screen (TV boxes by default; others if switched on in Account): while Encore TV
+// is open it listens for its profile's phones on one event stream. It reports what it plays only
+// while a phone is driving it (every 5 s, for 10 minutes after the last command).
+const Screen = (() => {
+  const B = window.EncoreTVAndroid;
+  let es = null, driven = 0, timer = null;
+  const id = () => { let v = store.get("tv.screenId", ""); if (!/^[A-Za-z0-9_-]{8,40}$/.test(v)) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join(""); store.set("tv.screenId", v); } return v; };
+  const defName = () => { try { return B?.deviceName?.() || (tvMode ? "TV" : "Encore TV"); } catch { return "Encore TV"; } };
+  const name = () => store.get("tv.screenName", "") || defName();
+  const enabled = () => store.get("tv.screen", tvMode);
+  const volume = () => { try { if (B?.volume) return B.volume(); } catch { /* old app */ } return Math.round(($("#video").volume || 0) * 100); };
+  function setVolume(level) {
+    level = Math.max(0, Math.min(100, Math.round(level)));
+    try { if (B?.setVolume) return B.setVolume(level); } catch { /* old app */ }
+    $("#video").volume = level / 100;
+  }
+  function report() {
+    if (Date.now() - driven > 600000) { clearInterval(timer); timer = null; return; }
+    const E = Player.engine, v = Player.current;
+    api(`/api/tv/screens/${id()}/state`, { method: "POST", body: { video: v || undefined, pos: Math.max(0, E.time || 0), dur: E.duration || v?.duration || 0,
+      playing: !E.paused, volume: volume(), live: !!E.live } }).catch(() => {});
+  }
+  function drive() { driven = Date.now(); setTimeout(report, 400); if (!timer) timer = setInterval(report, 5000); }
+  async function handle(c) {
+    if (c.type !== "command") return;
+    const E = Player.engine;
+    drive();
+    if (c.cmd === "play") {
+      await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
+      location.hash = `#/watch/${enc(c.video.id)}`;
+      toast("Playing from your phone");
+    } else if (c.cmd === "pause") E.pause();
+    else if (c.cmd === "resume") E.play();
+    else if (c.cmd === "seek") E.time = c.at != null ? c.at : Math.max(0, E.time + (c.by || 0));
+    else if (c.cmd === "next") Player.next();
+    else if (c.cmd === "previous") E.time = 0;
+    else if (c.cmd === "stop") { await Player.stop(); driven = 0; }
+    else if (c.cmd === "volume") setVolume(c.level != null ? c.level : volume() + (c.by || 0));
+  }
+  function start() {
+    stop();
+    if (!enabled() || !window.EventSource) return;
+    es = new EventSource(`/api/tv/screens/events?id=${id()}&name=${enc(name())}`);
+    es.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch { /* ignore */ } };
+  }
+  function stop() { if (es) { es.close(); es = null; } }
+  return { start, stop, id, name, enabled, setEnabled(on) { store.set("tv.screen", !!on); start(); }, setName(n) { store.set("tv.screenName", n.slice(0, 60)); start(); } };
+})();
+
+// The phone side: pick a screen, send the video (where you are, and your queue), then the remote.
+async function castMenu(v) {
+  let screens = [];
+  try { screens = (await api("/api/tv/screens")).screens.filter((x) => x.id !== Screen.id()); } catch (e) { return toast(e.message); }
+  if (!screens.length) return toast("No screen found. Open Encore TV on your TV (same profile), then try again.", 4500);
+  const go = async (sc) => {
+    const E = Player.engine;
+    try {
+      await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "play", video: v, at: Player.current?.id === v.id ? Math.floor(E.time || 0) : Positions.get(v.id), queue: Queue.items } });
+      if (Player.current) await Player.stop();   // playing on the TV now ("Continue here" brings it back)
+      location.hash = `#/remote/${enc(sc.id)}`;
+    } catch (e) { toast(e.message); }
+  };
+  if (screens.length === 1) return go(screens[0]);
+  Menu.show('<div class="menu-title">Play on</div>', screens.map((sc) => ({ label: sc.name, icon: "cast", run: () => go(sc) })));
+}
+
+let remoteES = null;
+async function renderRemote(tok, sid) {
+  let sc;
+  try { sc = (await api("/api/tv/screens")).screens.find((x) => x.id === sid); } catch (e) { view.innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  if (!sc) { view.innerHTML = '<div class="empty">That screen isn\'t open any more. Open Encore TV on it, then cast again.</div>'; return; }
+  let st = sc.state || {};
+  const cmd = (body) => api(`/api/tv/screens/${enc(sid)}/command`, { method: "POST", body }).catch((e) => toast(e.message));
+  view.innerHTML = `<div class="remote">
+    <p class="muted small">${svg("cast")} Playing on <b>${esc(sc.name)}</b></p>
+    <div class="remote-art"><img id="r-art" alt=""></div>
+    <h1 id="r-title" class="w-title"></h1><div id="r-sub" class="muted"></div>
+    <input id="r-seek" type="range" min="0" max="100" value="0" aria-label="Seek" class="remote-seek">
+    <div class="remote-time"><span id="r-pos">0:00</span><span id="r-dur">0:00</span></div>
+    <div class="remote-row">
+      <button class="ctl-btn big" id="r-back" aria-label="Back 10 seconds">−10</button>
+      <button class="ctl-btn big" id="r-play" aria-label="Play or pause"></button>
+      <button class="ctl-btn big" id="r-fwd" aria-label="Forward 10 seconds">+10</button>
+      <button class="ctl-btn big" id="r-next" aria-label="Next video">${svg("next")}</button>
+    </div>
+    <div class="remote-row">
+      <button class="btn" id="r-voldn" aria-label="Volume down">${svg("volume")} −</button>
+      <span id="r-vol" class="muted small"></span>
+      <button class="btn" id="r-volup" aria-label="Volume up">${svg("volume")} +</button>
+    </div>
+    <div class="remote-row"><button class="btn" id="r-here">Continue here</button><button class="btn danger" id="r-stop">Stop casting</button></div></div>`;
+  let dragging = false;
+  const draw = () => {
+    const v = st.video || {};
+    $("#r-title").textContent = v.title || "Nothing playing yet";
+    $("#r-sub").textContent = v.channel?.name || "";
+    const art = $("#r-art"); if (v.thumb && art.dataset.src !== v.thumb) { art.dataset.src = v.thumb; art.src = img(v.thumb, 544); }
+    if (!dragging) { $("#r-seek").max = String(Math.max(1, Math.floor(st.dur || 0))); $("#r-seek").value = String(Math.floor(st.pos || 0)); }
+    $("#r-pos").textContent = st.live ? "LIVE" : fmtTime(st.pos || 0); $("#r-dur").textContent = st.live ? "" : fmtTime(st.dur || 0);
+    $("#r-seek").hidden = !!st.live;
+    $("#r-play").innerHTML = svg(st.playing ? "pause" : "play");
+    $("#r-vol").textContent = st.volume != null ? `Volume ${Math.round(st.volume)}` : "";
+  };
+  draw();
+  remoteES?.close();
+  remoteES = new EventSource(`/api/tv/screens/${enc(sid)}/watch`);
+  remoteES.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type === "state") { st = m; if ($("#r-title")) draw(); }
+    else if (m.type === "gone") toast("The screen went away");
+  };
+  $("#r-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
+  $("#r-back").onclick = () => cmd({ cmd: "seek", by: -10 });
+  $("#r-fwd").onclick = () => cmd({ cmd: "seek", by: 10 });
+  $("#r-next").onclick = () => cmd({ cmd: "next" });
+  $("#r-voldn").onclick = () => cmd({ cmd: "volume", by: -10 });
+  $("#r-volup").onclick = () => cmd({ cmd: "volume", by: 10 });
+  const seek = $("#r-seek");
+  seek.oninput = () => { dragging = true; $("#r-pos").textContent = fmtTime(+seek.value); };
+  seek.onchange = () => { dragging = false; cmd({ cmd: "seek", at: +seek.value }); };
+  $("#r-stop").onclick = async () => { await cmd({ cmd: "stop" }); history.back(); };
+  $("#r-here").onclick = async () => {
+    const v = st.video, at = Math.floor(st.pos || 0);
+    await cmd({ cmd: "stop" });
+    if (v) { await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}`; }
+  };
+}
 
 // ---------------------------------------------------------------- layouts
 // Per device (a TV and a phone on one profile differ), so in localStorage, not the profile.

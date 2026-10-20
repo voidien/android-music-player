@@ -91,6 +91,15 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   `MIN_FREE_GB`. Saved to the server library as fmt `live-<height>-<start>`, hidden from other profiles; the
   newest N per channel are kept. A stream interrupted (e.g. YouTube's address expiring after ~6 h) is picked up
   again as a second part on a later check; one stopped by an admin isn't.
+- **Cast phone → TV (step 6):** not Google Cast (needs a registered receiver app); the server passes messages.
+  A screen is an Encore TV page that's open and listening on one server-sent event stream (`/api/tv/screens/events`,
+  a ping every 20 s): TV boxes by default, other devices if switched on (Account → Play from your phone). Only the
+  same profile's devices see and drive it (the user's choice; no codes). The phone sends "play this video, from here,
+  with this queue", stops its own player, and opens a remote (`#/remote/<screen>`: play/pause, ±10 s, seek, next,
+  the TV box's media volume, Stop casting, Continue here) that listens to the screen's state only while open; the
+  screen reports its state only while it's being driven (every 5 s, for 10 minutes after the last command). The app
+  has to be open on the TV (the user's choice: no background connection). A screen that vanished stays listed until
+  the server's next ping notices (≤ 20 s).
 - **Video gestures (Android app):** double tap the left/right half to skip 10 s back/forward (keep tapping
   for more), on the watch page and full screen; Android keeps picture-in-picture taps to itself. Full screen
   only: drag on the right half for the phone's media volume, on the left for this window's brightness (back

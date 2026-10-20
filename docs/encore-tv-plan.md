@@ -22,7 +22,7 @@ the server image has ffmpeg; this sandbox's ffmpeg has libvpx-vp9 and AV1 encode
 | 3 ✓ | Android in one pass: A (hardware decoding, 4K), B (time bar), C (remote, TV off, voice) | yes |
 | 4 ✓ | F: positions on the server, Continue watching, queue, Watch Later | no |
 | 5 ✓ | E: live streams, go-live indicator, admin live recording | yes (HLS) |
-| 6 | G: cast phone → TV | yes |
+| 6 ✓ | G: cast phone → TV | yes |
 | 7 | D's other layouts: Compact list, Theater, Rows, Text-only | no |
 
 - 1 first: this sandbox can't reach YouTube; 4K formats, WebM headers, storyboards and live playlists

@@ -52,6 +52,8 @@ playlists and downloads. A second small Tailscale container (`tailscale-tv`) giv
   on a video for its menu.
 - **Live streams** play (through your server, like everything else), with "Live now" from the channels you follow.
   Admins can have channels **recorded** whenever they go live (Account → Live recording).
+- **Play on your TV from your phone**: the Cast button on a video sends it (and your queue) to Encore TV open on
+  your TV (same profile), and your phone becomes the remote.
 - **SponsorBlock**: sponsors, self-promotion and like/subscribe reminders skipped by themselves (with
   Undo), a Skip button for intros, outros, previews and filler, "Jump to highlight", and marks along the
   video. Each kind can be changed on the Account page. Your server asks SponsorBlock, not your devices.

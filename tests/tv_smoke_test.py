@@ -365,6 +365,45 @@ def main():
         check("admin: channel removed", me.j("/api/tv/admin/live")["channels"] == [])
         me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": CH}, "on": False})
 
+        # --- casting: phone -> TV through the server, same profile only
+        import queue as _q
+        import threading as _th
+        import urllib.request as _ur
+        tvc = st.Client()
+        tvc.j("/api/auth/login", method="POST", body={"username": "viewer", "password": "long enough pw"})
+
+        def listen(client, path, out):
+            r = client.op.open(_ur.Request(st.BASE + path), timeout=30)
+            for line in r:
+                line = line.decode().strip()
+                if line.startswith("data: "):
+                    out.put(json.loads(line[6:]))
+        tv_events = _q.Queue()
+        _th.Thread(target=listen, args=(tvc, "/api/tv/screens/events?id=livingroom1234&name=Living%20room%20TV", tv_events), daemon=True).start()
+        check("screen says hello", tv_events.get(timeout=10)["type"] == "hello")
+        sc = me.j("/api/tv/screens")["screens"]
+        check("the phone sees its profile's open screen", [(x["id"], x["name"]) for x in sc] == [("livingroom1234", "Living room TV")])
+        check("other profiles don't", other.j("/api/tv/screens")["screens"] == [])
+        check("nor can they drive it", other.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "pause"})[0] == 404)
+        me.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "play", "video": v1, "at": 42, "queue": [v2]})
+        c = tv_events.get(timeout=10)
+        check("cast: the TV gets the video, where to start and the queue", c["type"] == "command" and c["cmd"] == "play"
+              and c["video"]["id"] == "vvvvvvvvvv1" and c["at"] == 42 and [x["id"] for x in c["queue"]] == ["vvvvvvvvvv2"])
+        check("unknown commands refused", me.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "format"})[0] == 400)
+        remote = _q.Queue()
+        _th.Thread(target=listen, args=(me, "/api/tv/screens/livingroom1234/watch", remote), daemon=True).start()
+        first = remote.get(timeout=10)
+        tvc.j("/api/tv/screens/livingroom1234/state", method="POST", body={"video": v1, "pos": 43.5, "dur": 300, "playing": True, "volume": 40})
+        stt = remote.get(timeout=10)
+        while stt.get("pos") != 43.5:
+            stt = remote.get(timeout=10)
+        check("the remote hears what the TV plays", first["type"] == "state" and stt["video"]["id"] == "vvvvvvvvvv1" and stt["playing"] and stt["volume"] == 40)
+        me.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "seek", "by": 10})
+        c = tv_events.get(timeout=10)
+        check("remote: seek forward", c["cmd"] == "seek" and c["by"] == 10)
+        check("a screen that isn't open", me.req("/api/tv/screens/kitchenscreen1/command", method="POST", body={"cmd": "pause"})[0] == 404)
+        check("screens need a session", anon.req("/api/tv/screens")[0] == 401)
+
         # --- Encore TV's Android app updates from the server (none uploaded yet here)
         check("no TV app yet", me.j("/api/tv/android/latest")["versionCode"] == 0 and me.req("/api/tv/android/apk")[0] == 404)
         os.makedirs(os.path.join(data, "android-tv"))

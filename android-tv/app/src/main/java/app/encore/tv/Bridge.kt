@@ -82,6 +82,27 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setPauseWhenTvOff(on: Boolean) = ui { Prefs.setPauseWhenTvOff(activity, on) }
 
+    /** Casting: what this device is called (the phone's list of screens). */
+    @JavascriptInterface
+    fun deviceName(): String = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+        .filter { it.isNotBlank() }.distinct().joinToString(" ").take(60).ifEmpty { "TV" }
+
+    /** Casting: the media volume, 0-100, and setting it from the phone's remote (Android shows its volume bar). */
+    @JavascriptInterface
+    fun volume(): Int {
+        if (!trusted()) return 0
+        val am = activity.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100 / max
+    }
+
+    @JavascriptInterface
+    fun setVolume(level: Int) = ui {
+        val am = activity.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (level.coerceIn(0, 100) * max + 50) / 100, android.media.AudioManager.FLAG_SHOW_UI)
+    }
+
     /** Account page → "check for updates". */
     @JavascriptInterface
     fun checkForUpdate() = ui { Updater.check(activity, manual = true) }

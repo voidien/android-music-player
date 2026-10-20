@@ -545,6 +545,78 @@ LIVE = LiveWatch()
 RECORDER = Recorder()
 
 
+# ------------------------------------------------------------------- casting
+# Phone -> TV through the server (not Google Cast). A screen is an Encore TV page (the app on a TV
+# box) that's open and listening on one event stream (server-sent events, a ping every 20 s).
+# Only the same profile's devices see and drive it. The TV reports what it's playing only while
+# it's being driven; a phone's remote listens only while it's open.
+SCREEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
+MAX_SCREENS = 8          # per profile
+MAX_LISTENERS = 24       # event streams open at once, all profiles
+
+
+class Screens:
+    def __init__(self):
+        self.lock = threading.Condition()
+        self.screens = {}     # id -> {"uid", "name", "since", "seen", "commands": [], "state": {}, "gen", "conn"}
+        self.listeners = 0
+
+    def get(self, uid, sid):
+        sc = self.screens.get(sid)
+        if not sc or sc["uid"] != uid or not sc["conn"]:
+            raise LookupError("that screen isn't open (open Encore TV on it)")
+        return sc
+
+    def mine(self, uid):
+        with self.lock:
+            return [{"id": k, "name": v["name"], "since": v["since"], "state": v["state"]}
+                    for k, v in self.screens.items() if v["uid"] == uid and v["conn"]]
+
+    def command(self, uid, sid, cmd):
+        with self.lock:
+            sc = self.get(uid, sid)
+            sc["commands"] = (sc["commands"] + [cmd])[-20:]
+            sc["gen"] += 1
+            self.lock.notify_all()
+
+    def report(self, uid, sid, state):
+        with self.lock:
+            sc = self.get(uid, sid)
+            sc["state"] = {**state, "at": time.time()}
+            sc["gen"] += 1
+            self.lock.notify_all()
+
+
+SCREENS = Screens()
+
+
+def clean_state(st):
+    st = st if isinstance(st, dict) else {}
+    num = lambda k, top=10 ** 6: st.get(k) if isinstance(st.get(k), (int, float)) and not isinstance(st.get(k), bool) and 0 <= st.get(k) < top else 0  # noqa: E731
+    out = {"pos": num("pos"), "dur": num("dur"), "playing": bool(st.get("playing")), "volume": num("volume", 101), "live": bool(st.get("live"))}
+    if st.get("video"):
+        out["video"] = clean_video(st["video"])
+    return out
+
+
+CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume")
+
+
+def clean_command(c):
+    if not isinstance(c, dict) or c.get("cmd") not in CAST_COMMANDS:
+        raise ValueError("unknown command")
+    out = {"cmd": c["cmd"]}
+    if c["cmd"] == "play":
+        out["video"] = clean_video(c.get("video"))
+        q = c.get("queue") if isinstance(c.get("queue"), list) else []
+        out["queue"] = [clean_video(v) for v in q[:200]]
+    for k, lo, hi in (("at", 0, 10 ** 6), ("by", -3600, 3600), ("level", 0, 100)):
+        v = c.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+            out[k] = v
+    return out
+
+
 # ------------------------------------------------------------------- live
 # YouTube gives live streams as HLS. The server relays the playlists and segments like it does
 # DASH: devices only ever see server addresses. Every address in a playlist is rewritten to
@@ -1003,6 +1075,105 @@ class TVRoutes:
             raise LookupError("not recording that")
         self.send_json({"ok": True})
 
+    # -- casting (see Screens)
+    def api_tv_screens(self, qs):
+        self.send_json({"screens": SCREENS.mine(self.uid)})
+
+    def sse(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        self.close_connection = True
+
+    def sse_send(self, obj):
+        self.wfile.write(b"data: " + json.dumps(obj).encode() + b"\n\n")
+        self.wfile.flush()
+
+    def api_tv_screen_events(self, qs):
+        """A screen listening: ?id=<its id>&name=<its name>. Commands arrive as events."""
+        sid, name = self.q1(qs, "id"), (self.q1(qs, "name") or "Encore TV").strip()[:60]
+        if not SCREEN_RE.match(sid):
+            raise ValueError("bad screen id")
+        uid = self.uid
+        with SCREENS.lock:
+            if SCREENS.listeners >= MAX_LISTENERS:
+                raise app.HTTPError(503, "too many screens listening")
+            mine = [k for k, v in SCREENS.screens.items() if v["uid"] == uid and v["conn"] and k != sid]
+            if len(mine) >= MAX_SCREENS:
+                raise ValueError(f"up to {MAX_SCREENS} screens per profile")
+            prev = SCREENS.screens.get(sid)
+            if prev and prev["uid"] != uid:
+                raise PermissionError("that screen id belongs to another profile")
+            if prev:
+                prev["conn"] = 0   # its old connection (and any remote watching it) end and reconnect
+            SCREENS.screens[sid] = sc = {"uid": uid, "name": name, "since": time.time(), "seen": time.time(), "commands": [],
+                                         "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1}
+            SCREENS.listeners += 1
+            SCREENS.lock.notify_all()   # an older connection for this screen ends itself
+        try:
+            self.sse()
+            self.sse_send({"type": "hello", "id": sid})
+            while True:
+                with SCREENS.lock:
+                    SCREENS.lock.wait_for(lambda: sc["commands"] or SCREENS.screens.get(sid) is not sc, timeout=20)
+                    if SCREENS.screens.get(sid) is not sc:
+                        return   # replaced by a newer connection from the same screen
+                    cmds, sc["commands"] = sc["commands"], []
+                    sc["seen"] = time.time()
+                for c in cmds:
+                    self.sse_send({"type": "command", **c})
+                if not cmds:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            pass
+        finally:
+            with SCREENS.lock:
+                SCREENS.listeners -= 1
+                if SCREENS.screens.get(sid) is sc:
+                    sc["conn"] = 0
+                SCREENS.lock.notify_all()
+
+    def api_tv_screen_command(self, qs, sid):
+        SCREENS.command(self.uid, sid, clean_command(self.read_body()))
+        self.send_json({"ok": True})
+
+    def api_tv_screen_state(self, qs, sid):
+        """The screen says what it's playing (only while it's being driven)."""
+        SCREENS.report(self.uid, sid, clean_state(self.read_body()))
+        self.send_json({"ok": True})
+
+    def api_tv_screen_watch(self, qs, sid):
+        """A phone's remote listening to what a screen is playing (while the remote is open)."""
+        uid = self.uid
+        with SCREENS.lock:
+            sc = SCREENS.get(uid, sid)
+            if SCREENS.listeners >= MAX_LISTENERS:
+                raise app.HTTPError(503, "too many listening")
+            SCREENS.listeners += 1
+        try:
+            self.sse()
+            gen = -1
+            while True:
+                with SCREENS.lock:
+                    SCREENS.lock.wait_for(lambda: sc["gen"] != gen or not sc["conn"], timeout=20)
+                    gone, changed, gen, state = not sc["conn"], sc["gen"] != gen, sc["gen"], dict(sc["state"])
+                if gone:
+                    self.sse_send({"type": "gone"})
+                    return
+                if changed:
+                    self.sse_send({"type": "state", **state})
+                else:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            pass
+        finally:
+            with SCREENS.lock:
+                SCREENS.listeners -= 1
+
     # -- downloads to the server (the music app's queue, app="tv")
     def api_tv_downloads(self, qs):
         self.send_json({"jobs": app.DOWNLOADER.status(self.uid, self.user["is_admin"], app="tv")})
@@ -1178,6 +1349,11 @@ ROUTES = [
     ("DELETE", r"^/api/tv/server-library/([^/]+)$", TVRoutes.api_tv_server_library_delete, False),
     ("GET", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
     ("HEAD", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
+    ("GET", r"^/api/tv/screens$", TVRoutes.api_tv_screens, False),
+    ("GET", r"^/api/tv/screens/events$", TVRoutes.api_tv_screen_events, False),
+    ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/command$", TVRoutes.api_tv_screen_command, False),
+    ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/state$", TVRoutes.api_tv_screen_state, False),
+    ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/watch$", TVRoutes.api_tv_screen_watch, False),
     ("GET", r"^/api/tv/live-now$", TVRoutes.api_tv_live_now, False),
     ("GET", r"^/api/tv/admin/live$", TVRoutes.api_tv_admin_live, True),
     ("POST", r"^/api/tv/admin/live$", TVRoutes.api_tv_admin_live_set, True),
