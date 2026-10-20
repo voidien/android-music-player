@@ -556,6 +556,29 @@ try {
   await l.reload();
   await l.waitForSelector("#acc-layout");
   ok(await l.inputValue("#acc-layout") === "app", "the choice is remembered on this device");
+  // the other four: Compact list, Theater, Rows, Text only
+  const useLayout = async (name) => {
+    await l.goto(BASE + "/#/account"); await l.waitForSelector("#acc-layout"); await l.selectOption("#acc-layout", name);
+    await l.goto(BASE + "/#/"); await l.waitForSelector("#home-more .grid .vcard");
+  };
+  await useLayout("compact");
+  ok(await l.$eval("#home-more .grid .vcard", (c) => getComputedStyle(c).gridTemplateColumns.startsWith("136px")), "Compact list: small thumbnail rows");
+  await shot(l, "layout-compact");
+  await useLayout("theater");
+  ok(await l.$eval("#home-more .grid .vcard", (c) => getComputedStyle(c).gridColumnStart === "span 2")
+    && await l.evaluate(() => getComputedStyle(document.body).backgroundColor === "rgb(5, 5, 6)"), "Theater: a featured video on top, dark");
+  await shot(l, "layout-theater");
+  await useLayout("rows");
+  ok(await l.$eval("#home-more .grid.shelf", (g) => getComputedStyle(g).gridAutoFlow === "column" && getComputedStyle(g).overflowX === "auto"),
+    "Rows: Home's sections are horizontal shelves");
+  await shot(l, "layout-rows");
+  const imgs = [];
+  l.on("request", (r) => { if (r.url().includes("/api/img") || r.url().includes("/api/tv/storyboard")) imgs.push(r.url()); });
+  await useLayout("text");
+  await l.goto(BASE + "/#/search?q=cats"); await l.waitForSelector("#results .vcard");
+  await l.goto(BASE + "/#/channel/UCfakechannel00000000001"); await l.waitForSelector("#ch-items .vcard");
+  ok(imgs.length === 0 && await l.$$eval("img", (i) => i.filter((x) => x.offsetWidth > 0).length) === 0, "Text only: no pictures at all, none fetched");
+  await shot(l, "layout-text");
   await lctx.close();
 
   console.log("\nALL TV WEB TESTS PASSED");

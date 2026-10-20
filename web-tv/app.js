@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.9";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.10";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -104,9 +104,11 @@ function toast(msg, ms = 2600, action = null) {
 }
 
 // thumbnails go through the server (no requests to Google from your devices)
-const img = (url, size = 544) => (url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
+// Text-only layout: no thumbnails, avatars or art are fetched at all (img() gives nothing to load)
+const textOnly = () => document.body.dataset.layout === "text";
+const img = (url, size = 544) => (textOnly() ? "data:," : url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
 document.addEventListener("error", (e) => {
-  const el = e.target; if (el.tagName !== "IMG" || el.src.endsWith("/logo.svg")) return;
+  const el = e.target; if (el.tagName !== "IMG" || el.src.endsWith("/logo.svg") || textOnly()) return;
   el.classList.add("fallback"); el.src = "/logo.svg";
 }, true);
 
@@ -230,7 +232,7 @@ function pcard(p) {
 function grid(items, opt = {}) {
   if (!items.length) return opt.empty ? `<div class="empty">${esc(opt.empty)}</div>` : "";
   const list = regList(items, opt.meta);
-  return `<div class="grid ${opt.cls || ""}">${items.map((c) => c.type === "video" ? vcard(c, list) : c.type === "channel" ? ccard(c) : pcard(c)).join("")}</div>`;
+  return `<div class="grid ${opt.cls || ""}${opt.shelf ? " shelf" : ""}">${items.map((c) => c.type === "video" ? vcard(c, list) : c.type === "channel" ? ccard(c) : pcard(c)).join("")}</div>`;
 }
 const loading = (msg = "") => `<div class="empty"><span class="spinner"></span> ${esc(msg)}</div>`;
 const failed = (e) => `<div class="empty">Couldn't load this: ${esc(e.message)}<br><br><button class="btn" data-retry>Try again</button></div>`;
@@ -454,7 +456,7 @@ async function signOut() {
 }
 function drawAvatar() {
   const a = $("#avatar"), yt = state.me?.youtube;
-  a.innerHTML = yt?.thumb ? `<img src="${img(yt.thumb, 60)}" alt="">` : esc((state.me?.username || "?").slice(0, 1).toUpperCase());
+  a.innerHTML = yt?.thumb && !textOnly() ? `<img src="${img(yt.thumb, 60)}" alt="">` : esc((state.me?.username || "?").slice(0, 1).toUpperCase());
   a.title = state.me ? state.me.username : "";
 }
 
@@ -827,6 +829,7 @@ const Quality = (() => {
     el.innerHTML = `<option value="0">Auto</option>` + qs.map((h) => `<option value="${h}" ${h === want ? "selected" : ""}>${label(h)}</option>`).join("");
     el.title = E.codec ? `${E.codec.toUpperCase()} (decoded by this device's hardware where it can)` : "";
     if (want && qs.includes(want)) Player.engine.setQuality(want);
+    else if (!want && textOnly() && qs.some((h) => h <= 480)) Player.engine.setQuality(qs.filter((h) => h <= 480)[0]);   // low data
   }
   document.addEventListener("change", (e) => {
     if (e.target.id !== "quality") return;
@@ -1122,12 +1125,17 @@ async function renderHome(tok) {
       api("/api/tv/live-now").catch(() => ({ live: [], upcoming: [] }))]);
     if (stale(tok)) return;
     const cont = h.items.filter((v) => Positions.get(v.id) > 0).slice(0, 8);   // (this device may know it's finished since)
+    const sh = { shelf: true };
     $("#home-more").innerHTML =
-      (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live)}` : "") +
-      (cont.length ? `<h2>Continue watching</h2>${grid(cont)}` : "") +
-      (ln.upcoming.length ? `<h2>Coming up live</h2>${grid(ln.upcoming.slice(0, 8))}` : "") +
-      (f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48))}`
+      (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live, sh)}` : "") +
+      (cont.length ? `<h2>Continue watching</h2>${grid(cont, sh)}` : "") +
+      (ln.upcoming.length ? `<h2>Coming up live</h2>${grid(ln.upcoming.slice(0, 8), sh)}` : "") +
+      (f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48), sh)}`
         : state.subs.size ? "" : '<div class="empty">Subscribe to channels to see their new videos here.</div>');
+    if (document.body.dataset.layout === "rows") {
+      const r = await api("/api/tv/recommended", { timeout: 60000 }).catch(() => ({ items: [] }));
+      if (!stale(tok) && r.items.length) $("#home-more").insertAdjacentHTML("beforeend", `<h2>For you</h2>${grid(r.items.slice(0, 30), sh)}`);
+    }
   } catch (e) { if (!stale(tok)) $("#home-more").innerHTML = failed(e); }
 }
 
@@ -1464,7 +1472,7 @@ async function renderSubscriptions(tok) {
     const ln = await api("/api/tv/live-now").catch(() => ({ live: [] }));
     if (stale(tok)) return;
     $("#s-list").innerHTML = note + (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live)}` : "") +
-      (yt.length ? `<h2>On YouTube <span class="muted small">${yt.length}</span></h2>${grid(yt, { cls: "channels" })}` : "") +
+      (yt.length ? `<h2>On YouTube <span class="muted small">${yt.length}</span></h2>${grid(yt, { cls: "channels", shelf: true })}` : "") +
       (mine.length || !yt.length ? `<h2>Only in Encore TV <span class="muted small">${mine.length}</span></h2>${grid(mine, { cls: "channels", empty: "Use Subscribe on a channel or video to follow it here." })}` : "");
   } catch (e) { if (!stale(tok)) $("#s-list").innerHTML = failed(e); }
 }
@@ -1632,7 +1640,7 @@ async function renderAccount(tok) {
     ${sponsorPanel()}
     <p class="muted small">Encore TV ${APP_VERSION}${window.EncoreTVAndroid ? ` · app ${esc(window.EncoreTVAndroid.appVersion?.() || "")}` : ""}</p>`;
   $("#acc-out").onclick = signOut;
-  $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); route(); };
+  $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
   $("#acc-tvoff")?.addEventListener("change", (e) => window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked));
@@ -1839,7 +1847,8 @@ async function renderRemote(tok, sid) {
 // "auto": 10-foot on TV boxes, otherwise desktop or app by screen width (the CSS decides).
 const Layout = (() => {
   const KEY = "tv.layout";
-  const NAMES = { auto: "Automatic", desktop: "Desktop", app: "App (phone and tablet)", tv: "10-foot (TV)" };
+  const NAMES = { auto: "Automatic", desktop: "Desktop", app: "App (phone and tablet)", tv: "10-foot (TV)",
+    compact: "Compact list", theater: "Theater", rows: "Rows (streaming-app style)", text: "Text only (low data)" };
   let zoom = 1;
   const chosen = () => { const v = store.get(KEY, "auto"); return NAMES[v] ? v : "auto"; };
   const resolve = (v = chosen()) => (v === "auto" ? (tvMode ? "tv" : "") : v);

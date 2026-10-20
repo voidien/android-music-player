@@ -123,7 +123,11 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
 - **Layouts, per device** (`Layout` in app.js, `data-layout` on `<body>`, localStorage): Automatic, Desktop, App,
   10-foot. 10-foot is drawn for 960 × 540 (what a 1080p TV box's WebView reports) and zoomed to the screen, with a
   side rail, four tiles a row and a big focus ring; TV boxes get it automatically. The phone rules in style.css
-  exist twice (by width, and for "App" at any width). Compact list, Theater, Rows, Text-only: step 7 of the plan.
+  exist twice (by width, and for "App" at any width). Also (step 7): **Compact list** (small-thumbnail rows),
+  **Theater** (dark, big art, a featured video leading each section), **Rows** (Home's sections and library shelves
+  as horizontal rows, `grid(…, {shelf: true})`, plus a For you row; images load as a row scrolls) and **Text only**
+  (`img()` gives nothing to load, so no thumbnails, avatars, art or preview pictures are fetched; the player
+  prefers 480p).
 - **Own address, one server.** A Tailscale device has one name, so Encore TV's name comes from a second
   Tailscale container sharing the first one's network: Encore sees both as local proxies (real visitor
   addresses for lockouts), it's still one Encore process and one `docker compose up`. Separate origins mean
@@ -140,7 +144,8 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 ## Not done yet (TODO)
 
 - HDR (VP9.2, AV1 HDR10) on HDR TVs.
-- The rest of `docs/encore-tv-plan.md` (Android 4K/time bar/remote, continue watching, live, casting, layouts).
+- Later ideas (`docs/encore-tv-plan.md`): HDR, "Still watching?", auto frame rate, captions, Return YouTube Dislike /
+  DeArrow, Android TV home-screen rows, Google TV global search.
 - Saving videos inside the app for offline (Media3 download of the DASH streams); today a video is
   saved to the server, and from there as a file.
 - Writing, replying to or liking comments (comments are read-only: top or newest, 40 at a time, up to 400). Captions. Submitting or voting on SponsorBlock segments.

@@ -407,3 +407,45 @@ h2 .badge, .job .badge { position: static; display: inline-block; vertical-align
 .ctl-btn.big { width: 64px; height: 64px; background: var(--card); color: var(--text); font-weight: 800; }
 .ctl-btn.big svg { width: 28px; height: 28px; }
 .remote .muted svg { width: 16px; height: 16px; display: inline; vertical-align: -3px; }
+
+/* ---- Compact list: rows with a small thumbnail, title, channel, date and length; most per screen */
+body[data-layout="compact"] .grid:not(.channels) { grid-template-columns: 1fr; gap: 4px; }
+body[data-layout="compact"] .grid:not(.channels) .vcard { display: grid; grid-template-columns: 136px minmax(0, 1fr); column-gap: 12px;
+  align-items: center; padding: 4px; border-radius: 10px; }
+body[data-layout="compact"] .grid:not(.channels) .vcard:hover { background: var(--bg2); }
+body[data-layout="compact"] .grid:not(.channels) .thumb { grid-row: span 3; margin: 0; border-radius: 6px; }
+body[data-layout="compact"] .grid:not(.channels) .v-title { font-size: .92rem; }
+body[data-layout="compact"] .grid:not(.channels) .v-sub { font-size: .8rem; }
+body[data-layout="compact"] h2 { font-size: 1.05rem; margin: 14px 0 4px; }
+body[data-layout="compact"] main { max-width: 980px; }
+
+/* ---- Theater: big art, a featured video on top of each section, dark, little chrome */
+body[data-layout="theater"] { --bg: #050506; --bg2: #101012; --card: #18181b; --line: #26262a; --text: #f4f4f6; --muted: #9a9aa2;
+  --topbar-bg: rgba(5, 5, 6, .7); background: var(--bg); color: var(--text); color-scheme: dark; }
+body[data-layout="theater"] main { max-width: 1500px; }
+body[data-layout="theater"] .topbar { border-bottom: 0; }
+body[data-layout="theater"] .grid:not(.channels):not(.list) { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 28px 22px; }
+body[data-layout="theater"] .grid:not(.channels):not(.list) > .vcard:first-child { grid-column: span 2; position: relative; }
+@media (max-width: 899px) { body[data-layout="theater"] .grid:not(.channels):not(.list) > .vcard:first-child { grid-column: 1 / -1; } }
+body[data-layout="theater"] .grid:not(.channels):not(.list) > .vcard:first-child .thumb { aspect-ratio: 21 / 9; }
+body[data-layout="theater"] .grid:not(.channels):not(.list) > .vcard:first-child .v-title { font-size: 1.6rem; margin-top: 6px; }
+body[data-layout="theater"] .v-title { font-size: 1.05rem; }
+body[data-layout="theater"] .thumb { border-radius: 16px; }
+body[data-layout="theater"] .watch { grid-template-columns: 1fr; }
+body[data-layout="theater"] .stage-slot { border-radius: 0; margin: 0 -20px; }
+
+/* ---- Rows: horizontal shelves (Home's sections, library), like streaming apps; images load as a shelf scrolls */
+body[data-layout="rows"] .grid.shelf { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(240px, 22%);
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 4px 2px 10px; margin: 6px 0 14px; scrollbar-width: thin; }
+body[data-layout="rows"] .grid.shelf.channels { grid-auto-columns: 130px; }
+body[data-layout="rows"] .grid.shelf > * { scroll-snap-align: start; }
+@media (max-width: 899px) { body[data-layout="rows"] .grid.shelf { grid-auto-columns: 72%; } }
+
+/* ---- Text only (low data): no pictures at all (none are fetched), plain lists */
+body[data-layout="text"] .thumb { aspect-ratio: auto; background: none; margin: 0; overflow: visible; }
+body[data-layout="text"] img, body[data-layout="text"] .banner, body[data-layout="text"] .remote-art { display: none !important; }
+body[data-layout="text"] .grid:not(.channels) { grid-template-columns: 1fr; gap: 0; }
+body[data-layout="text"] .vcard, body[data-layout="text"] .ccard { padding: 8px 4px; border-bottom: 1px solid var(--line); border-radius: 0; }
+body[data-layout="text"] .thumb .badge { position: static; display: inline-block; margin-right: 6px; float: right; }
+body[data-layout="text"] .grid.channels { grid-template-columns: 1fr; }
+body[data-layout="text"] .avatar { background: var(--card); }
