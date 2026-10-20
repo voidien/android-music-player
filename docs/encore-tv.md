@@ -59,6 +59,15 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   for more), on the watch page and full screen; Android keeps picture-in-picture taps to itself. Full screen
   only: drag on the right half for the phone's media volume, on the left for this window's brightness (back
   to normal when leaving full screen). `VideoGestures.kt`; the player's own buttons and seek bar get touches first.
+- **SponsorBlock** (`server/sponsorblock.py`, `/api/tv/segments/<id>`): the server asks the public SponsorBlock
+  service (`SPONSORBLOCK_URL`, default https://sponsor.ajay.app) by the first 4 characters of the video id's SHA-256,
+  so it never learns which video; cached 30 minutes (2 minutes if it didn't answer, the video plays as is).
+  Per profile (settings `sponsorblock`, Account page), SmartTube's defaults: sponsor, self-promotion and
+  like/subscribe reminders skipped by themselves (with Undo); intro, outro, preview, filler and non-music parts
+  get a Skip button; the highlight gets "Jump to highlight" for the first 10 s. Marks along the video (browser: a
+  strip under it; app: the time bar's marks, at each segment's start). In the app, `PlaybackService` checks the
+  position 4 times a second, so skipping works with the screen off; on a TV box, OK presses the button while
+  the controls are hidden (`Sponsor.kt`). Older apps without `setSegments`: the page skips instead.
 - **H.264 + AAC only** for streaming and downloads: plays on every browser and TV box with hardware
   decoding. YouTube's H.264 tops out at 1080p.
 - **Own address, one server.** A Tailscale device has one name, so Encore TV's name comes from a second
@@ -80,7 +89,7 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 - VP9/AV1 streams (higher than 1080p, and for browsers without H.264): WebM needs a Cues reader.
 - Saving videos inside the app for offline (Media3 download of the DASH streams); today a video is
   saved to the server, and from there as a file.
-- Writing, replying to or liking comments (comments are read-only: top or newest, 40 at a time, up to 400). SponsorBlock, captions.
+- Writing, replying to or liking comments (comments are read-only: top or newest, 40 at a time, up to 400). Captions. Submitting or voting on SponsorBlock segments.
 - Playlists stop at 200 items (channels load more 60 at a time, up to 3000).
 - Unsubscribing from a YouTube-followed channel from inside Encore TV.
 - Signed-in YouTube home feed / watch later (yt-dlp `:ytrec`, `:ytwatchlater`).

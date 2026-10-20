@@ -59,6 +59,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun state(): String = if (trusted()) activity.lastSnapshot else "null"
 
+    /** SponsorBlock: the current video's segments and what to do with each (see Sponsor), or "null". */
+    @JavascriptInterface
+    fun setSegments(json: String) = ui { Sponsor.set(if (json == "null") null else JSONObject(json)) }
+
     /** Account page → "check for updates". */
     @JavascriptInterface
     fun checkForUpdate() = ui { Updater.check(activity, manual = true) }

@@ -19,6 +19,7 @@ import android.text.InputType
 import android.util.Rational
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -67,6 +68,8 @@ class MainActivity : Activity() {
     private lateinit var column: LinearLayout
     private lateinit var video: PlayerView
     private lateinit var gestures: VideoGestures
+    private lateinit var skipButton: TextView
+    private var offer: Sponsor.Offer? = null
     private var web: WebView? = null
     private var videoShown = false
     val isTV by lazy { (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
@@ -92,6 +95,7 @@ class MainActivity : Activity() {
             }
         }
         gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
+        sponsorViews()
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(video, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         player = PlayerLink(this) { toPage(it) }
@@ -139,6 +143,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (NativeEvents.listener != null) NativeEvents.listener = null
+        Sponsor.ui = null
+        Sponsor.onSegments = null
         video.player = null
         player.release()
         web?.destroy()
@@ -146,6 +152,53 @@ class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- the video view
+    /** SponsorBlock: the Skip / Jump to highlight / Undo button over the video, and marks on the time bar. */
+    private fun sponsorViews() {
+        val dp = { n: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, n.toFloat(), resources.displayMetrics).toInt() }
+        skipButton = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(0xCC000000.toInt())
+                setStroke(dp(1), 0x66FFFFFF)
+            }
+            visibility = View.GONE
+            setOnClickListener { pressOffer() }
+        }
+        video.overlayFrameLayout?.addView(
+            skipButton,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
+                .apply { setMargins(0, 0, dp(16), dp(72)) },
+        )
+        Sponsor.ui = { o ->
+            offer = o
+            skipButton.visibility = if (o == null) View.GONE else View.VISIBLE
+            if (o != null) skipButton.text = if (o.undo) o.text else "${o.text}  ›" + (if (isTV) "  (OK)" else "")
+        }
+        Sponsor.onSegments = {
+            val marks = if (Sponsor.markers) Sponsor.segments else emptyList()
+            video.setExtraAdGroupMarkers(marks.map { it.start }.toLongArray(), BooleanArray(marks.size))
+        }
+    }
+
+    private fun pressOffer() {
+        val o = offer ?: return
+        player.controller?.let { Sponsor.act(o, it) }
+    }
+
+    /** TV remote: while a Skip / Undo button shows (and the controls don't), OK presses it. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+        if (ok && offer != null && videoShown && fullscreen() && !video.isControllerFullyVisible) {
+            if (event.action == KeyEvent.ACTION_UP) pressOffer()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun fullscreen() = videoShown && (isTV || inPip() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
 
     private fun inPip() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode

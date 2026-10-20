@@ -40,6 +40,28 @@ def audio(vid):
     return (b * (SIZE // len(b) + 1))[:SIZE]
 
 
+# SponsorBlock answers (by video id; looked up by hash prefix like the real service)
+SPONSOR = {
+    "vvvvvvvvvv1": [   # fits the browser test's 6 s clip
+        {"category": "sponsor", "actionType": "skip", "segment": [2.0, 2.8], "UUID": "sb-sponsor-1"},
+        {"category": "intro", "actionType": "skip", "segment": [0.0, 1.5], "UUID": "sb-intro-1"},
+        {"category": "poi_highlight", "actionType": "poi", "segment": [5.0, 5.0], "UUID": "sb-hl-1"},
+        {"category": "chapter", "actionType": "chapter", "segment": [0.0, 6.0], "UUID": "sb-chapter"},
+    ],
+    "decoy072561": [   # shares vvvvvvvvvv1's hash prefix (2e50), so it comes back too and must be left out
+       {"category": "sponsor", "actionType": "skip", "segment": [1.0, 3.0], "UUID": "sb-decoy"}],
+}
+
+
+def sponsor_segments(prefix):
+    import json
+    out = [{"videoID": vid, "segments": segs} for vid, segs in SPONSOR.items()
+           if hashlib.sha256(vid.encode()).hexdigest().startswith(prefix)]
+    if not out:
+        return 404, b"Not Found", "text/plain"
+    return 200, json.dumps(out).encode(), "application/json"
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -81,6 +103,9 @@ class H(BaseHTTPRequestHandler):
                 with open(os.environ["MOCK_IMG_FILE"], "rb") as f:
                     return self.send(200, f.read(), "image/png")
             return self.send(200, b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg")
+        m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)
+        if m:   # SponsorBlock, for Encore TV tests
+            return self.send(*sponsor_segments(m.group(1)))
         m = re.match(r"^/videoplayback/([A-Za-z0-9_-]{11})\.(webm|m4a)$", u.path)
         mv = re.match(r"^/videoplayback/([A-Za-z0-9_-]{11})\.([0-9A-Za-z-]{1,16})\.mp4$", u.path)
         if not m and not mv:

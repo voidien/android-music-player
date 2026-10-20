@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import dash  # noqa: E402
+import sponsorblock  # noqa: E402
 import tv  # noqa: E402
 import ytv  # noqa: E402
 
@@ -268,3 +269,30 @@ def test_keep_leaves_out_shorts_watched_and_hidden():
     vs = [vid("ok"), vid("short", short=True), vid("seen"), vid("hidv"), vid("hidc", ch="UCcccccccccccccccccccccc"), {"type": "playlist", "id": "p"}]
     kept = [v["id"] for v in vs if tv.keep(v, {"seen"}, {"hidv"}, {"UCcccccccccccccccccccccc"})]
     assert kept == ["ok"]
+
+
+def test_sponsorblock_parse_keeps_this_video_only():
+    answer = [
+        {"videoID": "vvvvvvvvvv1", "segments": [
+            {"category": "sponsor", "actionType": "skip", "segment": [20.5, 50], "UUID": "a"},
+            {"category": "intro", "actionType": "skip", "segment": [0, 4.25], "UUID": "b"},
+            {"category": "poi_highlight", "actionType": "poi", "segment": [99, 99], "UUID": "c"},
+            {"category": "sponsor", "actionType": "skip", "segment": [60, 60.2], "UUID": "too short"},
+            {"category": "chapter", "actionType": "chapter", "segment": [0, 100], "UUID": "not ours"},
+            {"category": "sponsor", "segment": [10, 5], "UUID": "backwards"},
+            {"category": "sponsor", "segment": "junk"},
+        ]},
+        {"videoID": "decoy072561", "segments": [{"category": "sponsor", "segment": [1, 3], "UUID": "x"}]},
+        "junk",
+    ]
+    out = sponsorblock.parse(answer, "vvvvvvvvvv1")
+    assert [(s["id"], s["category"], s["start"], s["end"]) for s in out] == [
+        ("b", "intro", 0, 4.25), ("a", "sponsor", 20.5, 50), ("c", "poi_highlight", 99, 99)], out
+    assert sponsorblock.parse({"error": 1}, "vvvvvvvvvv1") == []
+
+
+def test_sponsorblock_settings_are_cleaned():
+    d = sponsorblock.clean_settings(None)
+    assert d["sponsor"] == "auto" and d["intro"] == "button" and d["poi_highlight"] == "button" and d["markers"] is True
+    s = sponsorblock.clean_settings({"sponsor": "off", "intro": "auto", "selfpromo": "explode", "markers": False, "evil": "x"})
+    assert s["sponsor"] == "off" and s["intro"] == "auto" and s["selfpromo"] == "auto" and s["markers"] is False and "evil" not in s

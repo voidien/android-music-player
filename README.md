@@ -41,6 +41,9 @@ playlists and downloads. A second small Tailscale container (`tailscale-tv`) giv
   sound with the screen off.
 - **Subscriptions** kept on your server; new videos come from each channel's public feed, so
   no YouTube sign-in is needed (signed in, you can copy the channels you follow).
+- **SponsorBlock**: sponsors, self-promotion and like/subscribe reminders skipped by themselves (with
+  Undo), a Skip button for intros, outros, previews and filler, "Jump to highlight", and marks along the
+  video. Each kind can be changed on the Account page. Your server asks SponsorBlock, not your devices.
 - **Downloads** to the server (360p to 1080p MP4). They play from the server even when YouTube
   can't be reached, and can be saved to a device as a file.
 - **Android app** for phones, tablets and **TV boxes** (Google TV, Fire TV, Shield): the
@@ -187,6 +190,7 @@ If playback breaks, that button is the first thing to try.
 | `TS_TV_HOSTNAME` | `encore-tv` | Encore TV's name on your tailnet |
 | `TS_TV_AUTHKEY` | empty | Auth key for Encore TV's device (empty = use `TS_AUTHKEY`, which must then be reusable) |
 | `TV_PUBLIC` | `1` | Encore TV public via Funnel (`1`) or tailnet-only (`0`) |
+| `SPONSORBLOCK_URL` | `https://sponsor.ajay.app` | SponsorBlock service Encore TV asks (a mirror works too) |
 | `TS_TV_SERVE_FILE` | `serve-tv.json` | `serve-tv.json` = Funnel on, `serve-tv-private.json` = tailnet-only |
 | `SETUP_CODE` | empty | Code to create the first (admin) profile; random and printed in the logs when public |
 | `YT_LOCATION` | empty | Country for charts/recommendations (e.g. `US`) |

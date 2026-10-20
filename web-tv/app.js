@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.3";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.4";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -518,8 +518,10 @@ const Player = (() => {
     try {
       const plan = await api(`/api/tv/play/${enc(id)}`, { timeout: 45000 });
       if (my !== loadSeq) return d;
+      Sponsor.clear();
       await E.load(plan, opts.start ?? savedPos(id), d);
       Quality.draw();
+      Sponsor.load(d);
       api("/api/tv/history", { method: "POST", body: { video: d } }).catch(() => {});
     } catch (e) { if (my === loadSeq) message(e.message); }
     return d;
@@ -573,6 +575,7 @@ const Player = (() => {
   }
   async function stop() {
     savePos();
+    Sponsor.clear();
     loadSeq++;
     await E.stop();
     cur = null; queue = []; qi = -1;
@@ -587,7 +590,7 @@ const Player = (() => {
     else if (name === "back") history.back();   // TV remote's Back while the video fills the screen
   });
   let lastSave = 0;
-  E.on("time", () => { if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(); } });
+  E.on("time", () => { Sponsor.tick(); if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(); } });
   $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());
   $("#dock-next").onclick = next;
   $("#dock-close").onclick = stop;
@@ -616,6 +619,77 @@ const Quality = (() => {
     const h = +e.target.value; store.set(ukey("quality"), h); Player.engine.setQuality(h);
   });
   return { draw };
+})();
+
+// ------------------------------------------------------------ SponsorBlock
+// Sponsors, intros, reminders... from SponsorBlock (asked by the server). Each kind is skipped by
+// itself (with an Undo), gets a Skip button, or is left alone: the profile's choice (Account page).
+// In the Android app the app's player does it (also with the screen off); older apps: done here.
+const SB = {
+  sponsor: ["Sponsor", "#00d400"], selfpromo: ["Self-promotion", "#ffff00"], interaction: ["Reminder", "#cc00ff"],
+  intro: ["Intro", "#00ffff"], outro: ["Outro", "#0202ed"], preview: ["Preview", "#008fd6"],
+  filler: ["Filler", "#7300ff"], music_offtopic: ["Non-music part", "#ff9900"], poi_highlight: ["Highlight", "#ff1684"],
+};
+const SB_DEFAULTS = { markers: true, sponsor: "auto", selfpromo: "auto", interaction: "auto", intro: "button", outro: "button",
+  preview: "button", filler: "button", music_offtopic: "button", poi_highlight: "button" };
+const Sponsor = (() => {
+  const E = () => Player.engine;
+  const btn = $("#sb-skip"), bar = $("#sb-bar");
+  let segs = [], id = null, undone = new Set(), started = 0, seq = 0, native = false;
+  const prefs = () => ({ ...SB_DEFAULTS, ...(state.me?.settings?.sponsorblock || {}) });
+  function clear() {
+    seq++; segs = []; id = null; undone = new Set(); btn.hidden = true; bar.hidden = true; bar.innerHTML = "";
+    if (native) { native = false; try { window.EncoreTVAndroid.setSegments("null"); } catch { /* older app */ } }
+  }
+  async function load(d) {
+    const my = ++seq, p = prefs();
+    let items = [];
+    try { items = (await api(`/api/tv/segments/${enc(d.id)}`)).items || []; } catch { return; }
+    if (my !== seq) return;
+    id = d.id; started = Date.now();
+    segs = items.map((x) => ({ ...x, action: p[x.category] || "off", label: SB[x.category]?.[0] || x.category }))
+      .filter((x) => x.action !== "off");
+    const B = window.EncoreTVAndroid;
+    native = !!(E().native && typeof B?.setSegments === "function");
+    if (native) {
+      try { B.setSegments(JSON.stringify({ id, markers: p.markers, items: segs.map((x) => ({ ...x, color: SB[x.category]?.[1] || "#fff" })) })); }
+      catch { native = false; }
+    }
+    if (!native) drawBar(p.markers ? segs : [], d.duration);
+  }
+  function drawBar(list, dur) {
+    bar.hidden = !list.length || !dur;
+    bar.innerHTML = bar.hidden ? "" : list.map((x) => {
+      const w = x.start === x.end ? 0.6 : ((x.end - x.start) / dur) * 100;
+      return `<i style="left:${(x.start / dur) * 100}%;width:${w}%;background:${SB[x.category]?.[1] || "#fff"}" title="${esc(x.label)}"></i>`;
+    }).join("");
+  }
+  // twice a second or so: what the time is now, and what to do about it
+  function tick() {
+    if (native || !segs.length || Player.current?.id !== id) return;
+    const t = E().time;
+    let show = null;
+    for (const x of segs) {
+      if (undone.has(x.id)) continue;
+      if (x.category === "poi_highlight") {
+        if (t < x.start - 1 && Date.now() - started < 10000) show = { text: "Jump to highlight", to: x.start, seg: x };
+        continue;
+      }
+      if (t < x.start || t >= x.end - 0.3) continue;
+      if (x.action === "auto") {
+        E().time = x.end;
+        toast(`Skipped ${x.label.toLowerCase()}`, 4000, { label: "Undo", run: () => { undone.add(x.id); E().time = x.start; } });
+        return;
+      }
+      show = { text: `Skip ${x.label.toLowerCase()}`, to: x.end, seg: x };
+    }
+    btn.hidden = !show;
+    if (show) {
+      btn.textContent = `${show.text} ›`;
+      btn.onclick = () => { undone.add(show.seg.id); btn.hidden = true; E().time = show.to; };
+    }
+  }
+  return { load, tick, clear };
 })();
 
 // ----------------------------------------------------------------- router
@@ -1054,6 +1128,18 @@ async function renderMine(tok, id) {
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
+function sponsorPanel() {
+  const sb = { ...SB_DEFAULTS, ...(state.me.settings?.sponsorblock || {}) };
+  const opts = (k) => (k === "poi_highlight" ? [["button", "Show “Jump to highlight”"], ["off", "Do nothing"]]
+    : [["auto", "Skip automatically"], ["button", "Show a Skip button"], ["off", "Do nothing"]])
+    .map(([v, t]) => `<option value="${v}" ${sb[k] === v ? "selected" : ""}>${t}</option>`).join("");
+  return `<div class="panel sb-panel"><h2>SponsorBlock</h2>
+    <p class="muted small">Sponsors, intros, reminders and more, marked by other viewers on <a href="https://sponsor.ajay.app" target="_blank" rel="noopener">SponsorBlock</a>. Your server asks for them, not your devices.</p>
+    ${Object.entries(SB).map(([k, [label, color]]) => `<label class="sb-row"><span><i class="sb-dot" style="background:${color}"></i>${esc(label)}</span>
+      <select data-sb="${k}" aria-label="${esc(label)}">${opts(k)}</select></label>`).join("")}
+    <label class="sb-row"><span>Show them on the progress bar</span><input type="checkbox" data-sb="markers" ${sb.markers ? "checked" : ""}></label></div>`;
+}
+
 async function renderAccount(tok) {
   const me = state.me;
   view.innerHTML = `<h1>Account</h1>
@@ -1062,8 +1148,15 @@ async function renderAccount(tok) {
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
       ${NativeEngine ? '<button class="btn" id="acc-update">Check for app updates</button> <button class="btn" id="acc-server">Change server</button>' : ""}
       <button class="btn" id="acc-out">Sign out</button></div>
+    ${sponsorPanel()}
     <p class="muted small">Encore TV ${APP_VERSION}${window.EncoreTVAndroid ? ` · app ${esc(window.EncoreTVAndroid.appVersion?.() || "")}` : ""}</p>`;
   $("#acc-out").onclick = signOut;
+  view.querySelectorAll("[data-sb]").forEach((el) => el.addEventListener("change", async () => {
+    const sb = { ...SB_DEFAULTS, ...(state.me.settings?.sponsorblock || {}) };
+    sb[el.dataset.sb] = el.type === "checkbox" ? el.checked : el.value;
+    try { state.me = await api("/api/me/settings", { method: "POST", body: { sponsorblock: sb } }); toast("Saved (from the next video)"); }
+    catch (e) { toast(e.message); }
+  }));
   $("#acc-update")?.addEventListener("click", () => window.EncoreTVAndroid.checkForUpdate());
   $("#acc-server")?.addEventListener("click", () => window.EncoreTVAndroid.changeServer());
   if (stale(tok)) return;

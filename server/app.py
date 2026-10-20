@@ -28,10 +28,11 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.3"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.4"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -86,7 +87,7 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
-                    "sync_likes": True, "autoplay": True}
+                    "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS)}
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
@@ -1037,6 +1038,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         for k in ("cache_on_play", "sync_likes", "autoplay"):
             if k in body:
                 patch[k] = bool(body[k])
+        if "sponsorblock" in body:   # Encore TV
+            patch["sponsorblock"] = sponsorblock.clean_settings(body["sponsorblock"])
         store.update_settings(self.uid, patch)
         self.send_json(self.me())
 

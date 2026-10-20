@@ -178,6 +178,13 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
 .stage video { width: 100%; height: 100%; display: block; background: #000; }
 .stage-msg { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 20px; background: rgba(0, 0, 0, .75); color: #fff; }
 .stage-msg .btn { justify-self: center; }
+/* SponsorBlock: where the segments are (a strip along the bottom), and the Skip button */
+.sb-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; pointer-events: none; }
+.sb-bar i { position: absolute; top: 0; bottom: 0; min-width: 3px; opacity: .9; }
+.sb-skip { position: absolute; right: 14px; bottom: 64px; padding: 9px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .35);
+  background: rgba(0, 0, 0, .72); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.sb-skip:hover, .sb-skip:focus-visible { background: rgba(0, 0, 0, .9); outline: 2px solid var(--accent); }
+.dock .sb-skip, .dock .sb-bar { display: none; }
 .w-title { font-size: 1.3rem; margin: 12px 0 8px; }
 .w-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
 .w-channel { font-weight: 700; text-decoration: none; }
@@ -287,3 +294,8 @@ body.tvmode .bottom-nav { display: none !important; }
 .toast-act { background: none; border: 0; color: var(--accent); font-weight: 800; cursor: pointer; margin-left: 8px; padding: 0; }
 .hid-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .bottom-nav a { min-width: 0; }
+
+.sb-panel h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.sb-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line, rgba(127, 127, 127, .2)); }
+.sb-row select { max-width: 60%; }
+.sb-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }

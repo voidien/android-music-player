@@ -28,7 +28,7 @@ def main():
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com,127.0.0.1", "STREAM_CHUNK_KB": "64",
-           "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0",
+           "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "SPONSORBLOCK_URL": f"http://127.0.0.1:{MEDIA}",
            # it asks quickly and often; the rate limit itself is checked in audit_test.py
            "RATE_PER_SEC": "1000", "RATE_BURST": "100000"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
@@ -91,6 +91,17 @@ def main():
         cm = me.j("/api/tv/comments/vvvvvvvvvv1")
         check("comments: first 40, top first, pinned on top", len(cm["items"]) == 40 and cm["items"][0]["pinned"] and cm["more"] and cm["count"] == 55)
         check("comments: more", len(me.j("/api/tv/comments/vvvvvvvvvv1?page=2")["items"]) == 15)
+
+        # --- SponsorBlock (asked by hash prefix; the other video sharing it is left out)
+        sb = me.j("/api/tv/segments/vvvvvvvvvv1")["items"]
+        check("sponsorblock: this video's segments, in order", [(x["category"], x["start"], x["end"]) for x in sb] ==
+              [("intro", 0, 1.5), ("sponsor", 2, 2.8), ("poi_highlight", 5, 5)])
+        check("sponsorblock: nothing for a video it doesn't know (404)", me.j("/api/tv/segments/vvvvvvvvvv2") == {"items": []})
+        check("sponsorblock: bad id refused", me.req("/api/tv/segments/nope")[0] == 400)
+        check("sponsorblock: SmartTube-style defaults", me.j("/api/me")["settings"]["sponsorblock"]["sponsor"] == "auto")
+        s = me.j("/api/me/settings", method="POST", body={"sponsorblock": {"sponsor": "button", "intro": "nonsense", "markers": False}})["settings"]["sponsorblock"]
+        check("sponsorblock: settings saved and cleaned", s["sponsor"] == "button" and s["intro"] == "button" and s["markers"] is False)
+        me.j("/api/me/settings", method="POST", body={"sponsorblock": {}})
         check("comments: newest", me.j("/api/tv/comments/vvvvvvvvvv1?sort=new")["sort"] == "new")
         check("comments: none", me.j("/api/tv/comments/mmmmmmmmmm1")["items"] == [])
         bad = me.j("/api/tv/comments/vvvvvvvvvv2")

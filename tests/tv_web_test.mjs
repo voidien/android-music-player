@@ -33,7 +33,7 @@ ff(["-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:a", "libopus", "-b
 
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
-  MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, STREAM_HOSTS: "127.0.0.1",
+  MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0",
   RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
@@ -51,7 +51,8 @@ const FAKE = () => {
     if (P.pos >= 6) { P.playing = false; state(); emit({ type: "ended", id: P.id }); return; }
     state();
   }, 100);
-  window.__fake = { P, log };
+  const sb = [];   // SponsorBlock segments handed to the app (kept apart from the player calls)
+  window.__fake = { P, log, sb };
   window.EncoreTVAndroid = {
     appVersion: () => "1.0.test",
     play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; state(); },
@@ -65,6 +66,7 @@ const FAKE = () => {
     state: () => JSON.stringify(P.id ? { id: P.id, pos: P.pos, dur: 6, playing: P.playing } : null),
     checkForUpdate: () => log.push(["checkForUpdate"]),
     changeServer: () => log.push(["changeServer"]),
+    setSegments: (j) => sb.push(JSON.parse(j)),
   };
 };
 
@@ -106,6 +108,9 @@ try {
   ok(await page.textContent(".w-title") === "First Video", "watch page");
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
   ok(true, "the video plays (manifest, byte ranges, decode)");
+  ok(await page.$$eval("#sb-bar i", (i) => i.length) === 3, "sponsorblock: segments marked along the video");
+  await page.waitForFunction(() => /Skipped sponsor/.test(document.querySelector("#toast").textContent) && document.querySelector("#video").currentTime >= 2.7, null, { timeout: 8000 });
+  ok(true, "sponsorblock: sponsor skipped by itself, with an Undo");
   ok(await page.$$eval("#quality option", (o) => o.map((x) => x.textContent).join()) === "Auto,720p,360p", "quality choices from the manifest");
   await page.selectOption("#quality", "360");
   await page.waitForFunction(() => document.querySelector("#video").videoHeight === 360, null, { timeout: 15000 });
@@ -276,6 +281,18 @@ try {
   await m.waitForFunction(() => !document.querySelector("#video").paused && document.querySelector("#audio").paused, null, { timeout: 10000 });
   ok(true, "screen on: back to the video");
 
+  // --- SponsorBlock settings on the Account page
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector('[data-sb="sponsor"]');
+  ok(await page.inputValue('[data-sb="sponsor"]') === "auto" && await page.inputValue('[data-sb="intro"]') === "button", "sponsorblock: SmartTube-style defaults shown");
+  await shot(page, "sponsorblock-settings");
+  await page.selectOption('[data-sb="outro"]', "auto");
+  await page.waitForFunction(() => /Saved/.test(document.querySelector("#toast").textContent));
+  ok((await (await page.request.get(BASE + "/api/me")).json()).settings.sponsorblock.outro === "auto", "sponsorblock: a change is saved to the profile");
+  await page.selectOption('[data-sb="outro"]', "button");
+  await page.waitForFunction(() => /Saved/.test(document.querySelector("#toast").textContent) && document.querySelector('[data-sb="outro"]').value === "button");
+  await sleep(300);
+
   // --- inside the Android app: the page drives the phone's player
   const actx = await browser.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
   await actx.addInitScript(FAKE);
@@ -292,6 +309,10 @@ try {
   ok(play.id === "vvvvvvvvvv1" && play.kind === "dash" && play.url === `${BASE}/api/tv/manifest/vvvvvvvvvv1.mpd`, "app gets the manifest address");
   ok(play.title === "First Video" && play.channel === "Fake Channel" && play.art.includes("/api/img?u="), "app gets title, channel and art");
   ok(await a.evaluate(() => window.__fake.P.shown === true), "watch page: the app shows its video view");
+  await a.waitForFunction(() => window.__fake.sb.some((x) => x && x.id === "vvvvvvvvvv1"));
+  const segs = await a.evaluate(() => window.__fake.sb.find((x) => x && x.id === "vvvvvvvvvv1"));
+  ok(segs.markers && segs.items.map((x) => `${x.category}:${x.action}`).join() === "intro:button,sponsor:auto,poi_highlight:button" && segs.items[1].color,
+    "sponsorblock: the app gets the segments and what to do with each");
   ok(await a.evaluate(() => getComputedStyle(document.querySelector("#stage-slot")).display === "none"), "no web video in the app");
   await a.waitForSelector("#quality:not([hidden])");
   await a.selectOption("#quality", "720");

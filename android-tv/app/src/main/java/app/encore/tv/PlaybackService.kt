@@ -2,6 +2,8 @@ package app.encore.tv
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -25,6 +27,15 @@ import androidx.media3.session.MediaSessionService
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var exo: ExoPlayer
+    private val main = Handler(Looper.getMainLooper())
+
+    /** SponsorBlock: look at the position four times a second while playing (screen off too). */
+    private val sponsorTick = object : Runnable {
+        override fun run() {
+            Sponsor.check(exo)
+            if (exo.isPlaying) main.postDelayed(this, 250)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +61,12 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        exo.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                main.removeCallbacks(sponsorTick)
+                main.post(sponsorTick)
+            }
+        })
         session = MediaSession.Builder(this, TVPlayer(exo))
             .setSessionActivity(open)
             .build()
@@ -68,6 +85,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
         session?.run {
             player.release()
             release()

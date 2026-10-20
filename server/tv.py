@@ -14,6 +14,7 @@ import threading
 import urllib.parse
 
 import dash
+import sponsorblock
 
 app = None   # the server module (app.py), set by setup()
 tvp = None   # the TV provider module (ytv.py)
@@ -391,6 +392,21 @@ class TVRoutes:
             return self.send_json({"items": [], "error": str(e)})
         self.send_json({"items": items})
 
+    def api_tv_segments(self, qs, vid):
+        """SponsorBlock's segments for a video (sponsors, intros, the highlight...). What to do with
+        each kind is the profile's choice (settings "sponsorblock"); the player does it."""
+        app.need_video_id(vid)
+        hit = app.CACHE.get(("tvsb", vid))
+        if hit is None:
+            try:
+                hit = {"items": sponsorblock.segments(vid)}
+                app.CACHE.put(("tvsb", vid), hit, 1800)
+            except Exception as e:   # SponsorBlock down or slow: the video plays as is (asked again in 2 min)
+                app.log("sponsorblock:", repr(e)[:200])
+                hit = {"items": [], "error": "SponsorBlock didn't answer"}
+                app.CACHE.put(("tvsb", vid), hit, 120)
+        self.send_json(hit)
+
     def api_tv_comments(self, qs, vid):
         """?sort=top|new &page=1..10 (read-only; loaded when you open them, not with the video)."""
         app.need_video_id(vid)
@@ -689,6 +705,7 @@ ROUTES = [
     ("GET", r"^/api/tv/related/([^/]+)$", TVRoutes.api_tv_related, False),
     ("GET", r"^/api/tv/play/([^/]+)$", TVRoutes.api_tv_play, False),
     ("GET", r"^/api/tv/comments/([^/]+)$", TVRoutes.api_tv_comments, False),
+    ("GET", r"^/api/tv/segments/([^/]+)$", TVRoutes.api_tv_segments, False),
     ("GET", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
     ("HEAD", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
     ("GET", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
