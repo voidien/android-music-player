@@ -73,6 +73,9 @@ class MainActivity : Activity() {
     private var offer: Sponsor.Offer? = null
     private var web: WebView? = null
     private var videoShown = false
+    /** This video's HDR from the page: {available, on} (the player gear's HDR switch). */
+    var videoHdr: JSONObject? = null
+
     /** TV: the page's panel over the playing video (Down while watching; Back or Up closes it). */
     private var overlayShown = false
     val isTV by lazy { (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }

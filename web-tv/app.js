@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.21";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.22";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -670,6 +670,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "error" && m.id === cur) cb.error?.(m.message || "couldn't play this video");
     else if (m.type === "command") cb.command?.(m.name, m);
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
+    else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
   return {
@@ -681,7 +682,8 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
         title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
         duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000) }));
       if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
-        call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [] }));
+        call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [],
+          hdr: { available: !!p.hdr_available, on: !!p.hdr } }));   // (the player's gear: an HDR switch)
       }
     },
     play: () => call("resume"),
@@ -841,6 +843,11 @@ const Player = (() => {
       else history.back();
     }
     else if (name === "overlay") { if (cmd?.on) Overlay.show(); else Overlay.hide(false); }   // TV: Down while watching
+    else if (name === "hdr") {   // the switch on the app's player: this device's setting, and this video again from here
+      Caps.setHdr(!!cmd?.on);
+      toast(cmd?.on ? "HDR on" : "HDR off");
+      if (cur) open(cur.id, { force: true, start: E.time });
+    }
     else if (name === "search" && cmd?.text) location.hash = `#/search?q=${enc(cmd.text)}`;   // voice search (remote's mic)
   });
   let lastSave = 0;

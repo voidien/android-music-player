@@ -618,24 +618,31 @@ try {
   ok(true, "voice search: the mic button, then the words are searched");
   await tctx.close();
 
-  // --- HDR: an app whose screen and decoder take HDR10 asks for it; Account can turn it off
+  // --- HDR: an app whose screen and decoder take HDR10 asks for it; the player's gear and Account switch it
   const hctx2 = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
   await hctx2.addInitScript(FAKE);
-  await hctx2.addInitScript(() => { const b = window.EncoreTVAndroid; b.isTV = () => true; b.decoders = () => "vp9hdr:2160p60,vp9:2160p60,h264:1080p60,opus"; });
+  await hctx2.addInitScript(() => { const b = window.EncoreTVAndroid; b.isTV = () => true; b.decoders = () => "vp9hdr:2160p60,vp9:2160p60,h264:1080p60,opus";
+    b.setVideoInfo = (j) => window.__fake.log.push(["info", JSON.parse(j)]); });
   const hd = await hctx2.newPage();
   await hd.goto(BASE + "/#/watch/vvvvvvvvvv1");
   await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
   ok(await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].url.includes("k=vp9hdr%3A2160p60")), "HDR: an HDR10 screen and decoder get the HDR copy (VP9 profile 2, 4K60)");
+  ok(await hd.evaluate(() => { const i = window.__fake.log.find((l) => l[0] === "info")[1].hdr; return i.available === true && i.on === true; }), "HDR: the app's player is told (for its HDR switch)");
+  await hd.evaluate(() => { window.__fake.P.pos = 2; });
+  await hd.waitForFunction(() => Player.engine.time >= 1.5);   // the app has said where it is
+  await hd.evaluate(() => { window.__fake.log.length = 0; window.__encoreTVNative(JSON.stringify({ type: "hdr", on: false })); });
+  await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
+  const again = await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1]);
+  ok(again.id === "vvvvvvvvvv1" && again.url.includes("k=vp9%3A2160p60") && again.startMs >= 1500, "HDR switch on the player: off, the same video again in SDR from where it was");
   await hd.goto(BASE + "/#/account");
   await hd.waitForSelector("#acc-hdr");
-  ok(await hd.isChecked("#acc-hdr"), "HDR: on by default, with a switch in Account (only where HDR works)");
+  ok(!(await hd.isChecked("#acc-hdr")), "HDR: Account shows the player's choice");
   await hd.focus("#acc-hdr"); await hd.keyboard.press("Enter");
-  ok(!(await hd.isChecked("#acc-hdr")), "HDR: switched off with the remote");
+  ok(await hd.isChecked("#acc-hdr"), "HDR: switched back on with the remote");
   await hd.evaluate(() => { window.__fake.log.length = 0; });
-  await hd.goto(BASE + "/#/watch/mmmmmmmmmm1");
+  await hd.goto(BASE + "/#/watch/ffffffffff1");
   await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
-  const sdr = await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].url);
-  ok(sdr.includes("k=vp9%3A2160p60"), "HDR off: the next video in SDR (" + sdr.split("?")[1] + ")");
+  ok(await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].url.includes("k=vp9hdr")), "HDR on: the next video in HDR");
   await hctx2.close();
   const nctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
   await nctx.addInitScript(FAKE);

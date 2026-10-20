@@ -77,7 +77,11 @@ class Bridge(private val activity: MainActivity) {
 
     /** Chapters and preview pictures of what's playing (for the time bar; SeekExtras). */
     @JavascriptInterface
-    fun setVideoInfo(json: String) = ui { activity.seek.set(JSONObject(json)) }
+    fun setVideoInfo(json: String) = ui {
+        val o = JSONObject(json)
+        activity.seek.set(o)
+        activity.videoHdr = o.optJSONObject("hdr")
+    }
 
     /** TV boxes: pause when the TV is switched off (Account page). */
     @JavascriptInterface

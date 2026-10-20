@@ -419,6 +419,7 @@ def play_plan(s, vid, caps=None, opus=False):
             s.setdefault("mpds", {})[key] = dash.build_mpd(s["duration"], video, audio, lambda itag: f"/api/tv/media/{vid}/{itag}")
             plan = {"type": "dash", "url": f"/api/tv/manifest/{vid}.mpd?k={urllib.parse.quote(key)}",
                     "codec": fam.removesuffix("hdr"), "hdr": fam.endswith("hdr"),
+                    "hdr_available": any(s.get(k) for k in ("vp9hdr", "av1hdr")),   # (for the player's HDR switch)
                     "audio": f"/api/tv/media/{vid}/{s['audio'][0]['itag']}" if s["audio"] else None,
                     "heights": sorted({f["height"] for f in video}),
                     "qualities": [{"height": f["height"], "fps": f.get("fps") or 30} for f in video]}

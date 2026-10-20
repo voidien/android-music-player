@@ -49,7 +49,11 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         val names = (listOf(if (hdr) "Auto (HDR)" else "Auto") + list.map { label(it.first, it.second, hdr) }).toTypedArray()
         val current = activity.player.quality
         val checked = if (current == 0) 0 else list.indexOfFirst { it.first == current } + 1
-        AlertDialog.Builder(activity)
+        // HDR switch: where this screen and decoder take HDR10 and this video has an HDR copy
+        val info = activity.videoHdr
+        val canHdr = info?.optBoolean("available") == true && Decoders.caps(activity).contains("hdr:")
+        val hdrOn = info?.optBoolean("on") == true
+        val b = AlertDialog.Builder(activity)
             .setTitle("Quality")
             .setSingleChoiceItems(names, checked.coerceAtLeast(0)) { d, which ->
                 val h = if (which == 0) 0 else list[which - 1].first
@@ -57,6 +61,43 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
                 activity.toPage(org.json.JSONObject().put("type", "quality").put("height", h))
                 d.dismiss()
             }
+            .setNegativeButton("Stats") { _, _ -> stats() }
+        // the page keeps the setting (Account → Picture too) and plays this video again from here
+        if (canHdr) b.setNeutralButton(if (hdrOn) "HDR: on" else "HDR: off") { _, _ ->
+            activity.toPage(org.json.JSONObject().put("type", "hdr").put("on", !hdrOn))
+        }
+        b.show()
+    }
+
+    /** What's really playing: the picture's size, the stream, its colours (HDR10 or SDR), the screen. */
+    private fun stats() {
+        val p = player() ?: return
+        val f = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+            .firstNotNullOfOrNull { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+        val vs = p.videoSize
+        val lines = mutableListOf<String>()
+        lines += "Picture: " + (if (vs.width > 0) "${vs.width} × ${vs.height}" else "not yet") +
+            (f?.frameRate?.takeIf { it > 0 }?.let { " at ${Math.round(it)} fps" } ?: "")
+        if (f != null) lines += "Stream: ${f.width} × ${f.height}, ${f.codecs ?: f.sampleMimeType ?: "?"}" +
+            (if (f.bitrate > 0) ", ${f.bitrate / 1000} kbps" else "")
+        lines += "Colours: " + colours(f)
+        lines += "This screen takes HDR10: " + if (runCatching { Decoders.screenHdr10(activity) }.getOrDefault(false)) "yes" else "no"
+        lines += "This device can play: " + Decoders.caps(activity).ifEmpty { "(not known)" }
+        AlertDialog.Builder(activity)
+            .setTitle("Stats")
+            .setMessage(lines.joinToString("\n"))
+            .setPositiveButton("OK", null)
             .show()
+    }
+
+    private fun colours(f: androidx.media3.common.Format?): String {
+        val c = f?.colorInfo
+        return when {
+            c?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10 (PQ, BT.2020)"
+            c?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HDR (HLG)"
+            (f?.codecs ?: "").contains(".16.09.") -> "HDR10 (PQ, BT.2020; from the stream's codecs)"
+            f == null -> "?"
+            else -> "SDR"
+        }
     }
 }
