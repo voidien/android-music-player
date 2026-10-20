@@ -68,6 +68,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   the TV is switched off (screen off / HDMI audio gone / display off broadcasts, TV boxes only, Account toggle);
   boxes that don't notice the TV's power can't know. Voice search: the remote's search key or the mic button →
   Android's speech prompt (no microphone permission) → the search page.
+- **Continue watching, queue, Watch later** (step 4): where you stopped is kept per device (localStorage, at once)
+  and on the server (`tv_positions`: on pause, when leaving a video or the page, once a minute while playing);
+  the newer one wins, so a video started on the phone carries on on the TV. Under 30 s in or in the last 20 s:
+  forgotten. The queue (`tv_queue`, up to 200) is played before the list you started from and "Up next". Watch later
+  is Encore's own (`tv_later`) plus YouTube's (`:ytwatchlater`, signed in, read-only). Every video has a menu:
+  right-click, long-press, hold OK on a remote, or the watch page's More button.
 - **Video gestures (Android app):** double tap the left/right half to skip 10 s back/forward (keep tapping
   for more), on the watch page and full screen; Android keeps picture-in-picture taps to itself. Full screen
   only: drag on the right half for the phone's media volume, on the left for this window's brightness (back
@@ -115,4 +121,3 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 - Writing, replying to or liking comments (comments are read-only: top or newest, 40 at a time, up to 400). Captions. Submitting or voting on SponsorBlock segments.
 - Playlists stop at 200 items (channels load more 60 at a time, up to 3000).
 - Unsubscribing from a YouTube-followed channel from inside Encore TV.
-- Signed-in YouTube home feed / watch later (yt-dlp `:ytrec`, `:ytwatchlater`).

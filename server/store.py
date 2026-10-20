@@ -125,6 +125,32 @@ CREATE TABLE IF NOT EXISTS tv_hidden (
   created REAL NOT NULL,
   PRIMARY KEY (user_id, kind, item_id)
 );
+-- Encore TV: where you stopped in each video (Continue watching, on every device), the queue,
+-- and Watch Later
+CREATE TABLE IF NOT EXISTS tv_positions (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id TEXT NOT NULL,
+  pos REAL NOT NULL,
+  dur REAL NOT NULL,
+  track TEXT NOT NULL,
+  updated REAL NOT NULL,
+  PRIMARY KEY (user_id, video_id)
+);
+CREATE INDEX IF NOT EXISTS tv_pos_user ON tv_positions(user_id, updated);
+CREATE TABLE IF NOT EXISTS tv_queue (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  pos INTEGER NOT NULL,
+  video_id TEXT NOT NULL,
+  track TEXT NOT NULL,
+  PRIMARY KEY (user_id, pos)
+);
+CREATE TABLE IF NOT EXISTS tv_later (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id TEXT NOT NULL,
+  track TEXT NOT NULL,
+  created REAL NOT NULL,
+  PRIMARY KEY (user_id, video_id)
+);
 CREATE TABLE IF NOT EXISTS tv_subscriptions (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   channel_id TEXT NOT NULL,
@@ -546,3 +572,71 @@ def set_hidden(uid, kind, item_id, label, on):
             raise ValueError("too many hidden videos and channels; unhide some first")
         c.execute("INSERT OR REPLACE INTO tv_hidden (user_id, kind, item_id, label, created) VALUES (?,?,?,?,?)",
                   (uid, kind, item_id, label, time.time()))
+
+
+# ------------------------------------------------- Encore TV: positions, queue, Watch Later
+POSITIONS_KEEP = 1000
+QUEUE_MAX = 200
+LATER_MAX = 5000
+
+
+def set_position(uid, track, pos, dur):
+    """Where this profile stopped in a video. Not started (under 30 s) or finished (the last 20 s):
+    forgotten, so it leaves Continue watching."""
+    if pos < 30 or (dur and pos > dur - 20):
+        return forget_position(uid, track["id"])
+    c = conn()
+    with c:
+        c.execute("INSERT OR REPLACE INTO tv_positions (user_id, video_id, pos, dur, track, updated) VALUES (?,?,?,?,?,?)",
+                  (uid, track["id"], float(pos), float(dur or 0), json.dumps(track), time.time()))
+        c.execute("""DELETE FROM tv_positions WHERE user_id=? AND video_id NOT IN
+                     (SELECT video_id FROM tv_positions WHERE user_id=? ORDER BY updated DESC LIMIT ?)""", (uid, uid, POSITIONS_KEEP))
+
+
+def clear_positions(uid):
+    _tx("DELETE FROM tv_positions WHERE user_id=?", (uid,))
+
+
+def forget_position(uid, video_id):
+    _tx("DELETE FROM tv_positions WHERE user_id=? AND video_id=?", (uid, video_id))
+
+
+def positions(uid):
+    """{video id: {pos, dur, updated}} (for resuming and the progress line on cards)."""
+    return {r["video_id"]: {"pos": r["pos"], "dur": r["dur"], "updated": r["updated"]} for r in conn().execute(
+        "SELECT video_id, pos, dur, updated FROM tv_positions WHERE user_id=? ORDER BY updated DESC LIMIT ?", (uid, POSITIONS_KEEP))}
+
+
+def continue_watching(uid, limit=40):
+    return [{**json.loads(r["track"]), "pos": r["pos"], "dur": r["dur"], "updated": r["updated"]} for r in conn().execute(
+        "SELECT track, pos, dur, updated FROM tv_positions WHERE user_id=? ORDER BY updated DESC LIMIT ?", (uid, limit))]
+
+
+def queue(uid):
+    return [json.loads(r["track"]) for r in conn().execute("SELECT track FROM tv_queue WHERE user_id=? ORDER BY pos", (uid,))]
+
+
+def set_queue(uid, tracks):
+    if len(tracks) > QUEUE_MAX:
+        raise ValueError(f"a queue holds up to {QUEUE_MAX} videos")
+    c = conn()
+    with c:
+        c.execute("DELETE FROM tv_queue WHERE user_id=?", (uid,))
+        c.executemany("INSERT INTO tv_queue (user_id, pos, video_id, track) VALUES (?,?,?,?)",
+                      [(uid, i, t["id"], json.dumps(t)) for i, t in enumerate(tracks)])
+
+
+def later(uid):
+    return [json.loads(r["track"]) for r in conn().execute("SELECT track FROM tv_later WHERE user_id=? ORDER BY created DESC", (uid,))]
+
+
+def set_later(uid, track, on):
+    if not on:
+        return _tx("DELETE FROM tv_later WHERE user_id=? AND video_id=?", (uid, track["id"]))
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT COUNT(*) FROM tv_later WHERE user_id=?", (uid,)).fetchone()[0] >= LATER_MAX:
+            raise ValueError("Watch Later is full; remove some videos first")
+        c.execute("INSERT OR REPLACE INTO tv_later (user_id, video_id, track, created) VALUES (?,?,?,?)",
+                  (uid, track["id"], json.dumps(track), time.time()))

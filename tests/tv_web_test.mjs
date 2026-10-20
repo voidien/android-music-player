@@ -220,10 +220,14 @@ try {
   const heads = await page.$$eval("#home-more h2", (h) => h.map((x) => x.textContent));
   ok(heads.includes("New from your subscriptions"), "home: new videos from subscriptions");
   ok(!heads.includes("Continue watching"), "home: nothing to continue yet (test clips are too short to leave part-way)");
-  await page.evaluate(() => localStorage.setItem("tv.u1:pos", JSON.stringify({ vvvvvvvvvv1: 3 })));
+  // stopped half-way on another device (the test clips are too short to leave part-way here)
+  await page.evaluate(async () => {
+    const v = await (await fetch("/api/tv/watch/vvvvvvvvvv1")).json();
+    await fetch("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video: { ...v, duration: 80 }, pos: 40, dur: 80 }) });
+  });
   await page.reload();
   await page.waitForFunction(() => [...document.querySelectorAll("#home-more h2")].some((h) => h.textContent === "Continue watching"));
-  ok(await page.$eval("#home-more .grid .watched", (b) => b.style.width) === "50%", "home: continue watching, with how far you got");
+  ok(await page.$eval("#home-more .grid .watched", (b) => b.style.width) === "50%", "home: continue watching from another device, with how far you got");
   await page.goto(BASE + "/#/library");
   await page.waitForSelector("#lib-pl .vcard");
   ok((await page.textContent("#lib-pl")).includes("Watch later"), "library: your playlist");
@@ -331,6 +335,31 @@ try {
   await m.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => false }); document.dispatchEvent(new Event("visibilitychange")); });
   await m.waitForFunction(() => !document.querySelector("#video").paused && document.querySelector("#audio").paused, null, { timeout: 10000 });
   ok(true, "screen on: back to the video");
+
+  // --- a video's menu (right-click / long-press / hold OK): queue and Watch later
+  await page.goto(BASE + "/#/search?q=cats");
+  await page.waitForSelector('#results a[href^="#/watch/mmmmmmmmmm1"]');
+  await page.click('#results a[href^="#/watch/mmmmmmmmmm1"]', { button: "right" });
+  await page.waitForSelector("#menu:not([hidden]) .menu-item");
+  ok((await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()))).slice(0, 3).join("|") === "Play next|Add to queue|Save to Watch later",
+    "right-click a video: its menu");
+  await page.click("#menu .menu-item >> text=Add to queue");
+  await page.waitForFunction(() => /Added to the queue/.test(document.querySelector("#toast").textContent));
+  await page.click('#results a[href^="#/watch/mmmmmmmmmm1"]', { button: "right" });
+  await page.click("#menu .menu-item >> text=Save to Watch later");
+  await page.waitForFunction(() => /Saved to Watch later/.test(document.querySelector("#toast").textContent));
+  await sleep(600);   // the queue is saved to the server a moment after a change
+  ok((await (await page.request.get(BASE + "/api/tv/queue")).json()).items.map((v) => v.id).join() === "mmmmmmmmmm1", "the queue is kept on the server");
+  await page.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await page.waitForSelector("#w-queue .q-item");
+  ok(await page.textContent("#w-queue h2") === "Queue · 1", "watch page: the queue above Up next");
+  await shot(page, "queue");
+  await page.click("#w-queue [data-qrm]");
+  await page.waitForFunction(() => !document.querySelector("#w-queue .q-item"));
+  ok(true, "remove from the queue");
+  await page.goto(BASE + "/#/later");
+  await page.waitForSelector('#view a[href^="#/watch/mmmmmmmmmm1"]');
+  ok(true, "Watch later page lists it");
 
   // --- SponsorBlock settings on the Account page
   await page.goto(BASE + "/#/account");

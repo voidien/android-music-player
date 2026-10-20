@@ -197,3 +197,10 @@ def recommended(cookiefile):
 
 def ytdlp_version():
     return "fake"
+
+
+def watch_later(cookiefile):
+    _auth_check(cookiefile)
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    return [{**V("wwwwwwwwww1", "Saved on YouTube", 300), "channel": {"name": "Other", "id": OTHER}}]

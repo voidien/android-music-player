@@ -47,6 +47,9 @@ playlists and downloads. A second small Tailscale container (`tailscale-tv`) giv
 - **On TV boxes** (the Android app): hold left/right on the remote to seek with preview pictures, up for
   chapters, number keys to jump, channel up/down for the next video, the remote's search/mic button for
   voice search, and the video pauses when you switch the TV off.
+- **Continue watching** on every device (stop on the phone, carry on on the TV), a **queue** (Play next /
+  Add to queue) and **Watch later** (yours plus YouTube's when signed in). Right-click, long-press or hold OK
+  on a video for its menu.
 - **SponsorBlock**: sponsors, self-promotion and like/subscribe reminders skipped by themselves (with
   Undo), a Skip button for intros, outros, previews and filler, "Jump to highlight", and marks along the
   video. Each kind can be changed on the Account page. Your server asks SponsorBlock, not your devices.

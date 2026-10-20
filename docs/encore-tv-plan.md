@@ -20,7 +20,7 @@ the server image has ffmpeg; this sandbox's ffmpeg has libvpx-vp9 and AV1 encode
 | 1 ✓ | Record real YouTube data (`tools/record_tv_fixtures.py`, workflow "Record Encore TV fixtures") | no |
 | 2 ✓ | Server + web: A (4K), B (own player controls, chapters, previews), D's layout system + 10-foot | no |
 | 3 ✓ | Android in one pass: A (hardware decoding, 4K), B (time bar), C (remote, TV off, voice) | yes |
-| 4 | F: positions on the server, Continue watching, queue, Watch Later | no |
+| 4 ✓ | F: positions on the server, Continue watching, queue, Watch Later | no |
 | 5 | E: live streams, go-live indicator, admin live recording | yes (HLS) |
 | 6 | G: cast phone → TV | yes |
 | 7 | D's other layouts: Compact list, Theater, Rows, Text-only | no |
@@ -246,9 +246,7 @@ HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); "Still watching?";
 captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;
 casting from the official YouTube phone app (its "Link with TV code" protocol is undocumented).
 
-## Questions for the user
-1. Live recordings: visible to every profile on the server, or only admins?
-2. Cast: the TV must have Encore TV open (most energy-efficient), or keep a tiny background
-   connection whenever the box is on? (Even then, Android may not let a background app bring itself
-   to the screen; it could at least start the sound and show a notification.)
-3. Casting between profiles with a TV code: wanted, or same profile only?
+## Answers (2026-10-20)
+1. Live recordings: **admins only** for now.
+2. Cast: **the TV app has to be open** (no background connection).
+3. Cast: **only to your own profile's screens** (no TV codes).

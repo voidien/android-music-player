@@ -541,6 +541,7 @@ class TVRoutes:
 
     def api_tv_history_clear(self, qs):
         app.store.clear_history(self.uid, app="tv")
+        app.store.clear_positions(self.uid)   # and where you stopped (Continue watching)
         self.send_json({"ok": True})
 
     def api_tv_likes(self, qs):
@@ -638,6 +639,59 @@ class TVRoutes:
                 seen.add(v["id"])
                 out.append(v)
         self.send_json({"items": out[:150]})
+
+    # -- where you stopped (every device), the queue, Watch Later
+    def api_tv_positions(self, qs):
+        self.send_json({"positions": app.store.positions(self.uid)})
+
+    def api_tv_position_set(self, qs):
+        """{"video": {...}, "pos": seconds, "dur": seconds}. Sent on pause, on leaving a video, and
+        once a minute while playing (not more: fewer writes)."""
+        body = self.read_body()
+        v = clean_video(body.get("video"))
+        pos, dur = body.get("pos"), body.get("dur")
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
+            raise ValueError("pos and dur are seconds")
+        app.store.set_position(self.uid, v, pos, dur)
+        self.send_json({"ok": True})
+
+    def api_tv_position_forget(self, qs, vid):
+        app.need_video_id(vid)
+        app.store.forget_position(self.uid, vid)
+        self.send_json({"ok": True})
+
+    def api_tv_continue(self, qs):
+        self.send_json({"items": app.store.continue_watching(self.uid)})
+
+    def api_tv_queue(self, qs):
+        self.send_json({"items": app.store.queue(self.uid)})
+
+    def api_tv_queue_set(self, qs):
+        """{"items": [videos]}: the whole queue, in order (the page edits it, the server keeps it)."""
+        items = self.read_body().get("items")
+        if not isinstance(items, list):
+            raise ValueError("items must be a list")
+        app.store.set_queue(self.uid, [clean_video(v) for v in items[:app.store.QUEUE_MAX + 1]])
+        self.send_json({"items": app.store.queue(self.uid)})
+
+    def api_tv_later(self, qs):
+        """Encore's Watch Later plus, when signed in, YouTube's (read-only, marked youtube: true)."""
+        mine = app.store.later(self.uid)
+        out = {"items": mine, "youtube": [], "signed_in": bool(app.youtube_auth(self.uid))}
+        if out["signed_in"] and self.q1(qs, "mine") != "1":   # ?mine=1: Encore's only (no YouTube call)
+            try:
+                have = {v["id"] for v in mine}
+                out["youtube"] = [{**v, "youtube": True} for v in cached(("tvlater", self.uid), 600, tvp.watch_later, self.tv_cookie())
+                                  if v["id"] not in have]
+            except (app.UpstreamError, LookupError, ValueError) as e:
+                out["youtube_error"] = str(e)[:200]
+        self.send_json(out)
+
+    def api_tv_later_set(self, qs):
+        body = self.read_body()
+        on = body.get("on", True) is not False
+        app.store.set_later(self.uid, clean_video(body.get("video")), on)
+        self.send_json({"ok": True, "on": on})
 
     # -- downloads to the server (the music app's queue, app="tv")
     def api_tv_downloads(self, qs):
@@ -807,6 +861,14 @@ ROUTES = [
     ("DELETE", r"^/api/tv/server-library/([^/]+)$", TVRoutes.api_tv_server_library_delete, False),
     ("GET", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
     ("HEAD", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
+    ("GET", r"^/api/tv/positions$", TVRoutes.api_tv_positions, False),
+    ("POST", r"^/api/tv/positions$", TVRoutes.api_tv_position_set, False),
+    ("DELETE", r"^/api/tv/positions/([^/]+)$", TVRoutes.api_tv_position_forget, False),
+    ("GET", r"^/api/tv/continue$", TVRoutes.api_tv_continue, False),
+    ("GET", r"^/api/tv/queue$", TVRoutes.api_tv_queue, False),
+    ("POST", r"^/api/tv/queue$", TVRoutes.api_tv_queue_set, False),
+    ("GET", r"^/api/tv/later$", TVRoutes.api_tv_later, False),
+    ("POST", r"^/api/tv/later$", TVRoutes.api_tv_later_set, False),
     ("GET", r"^/api/tv/recommended$", TVRoutes.api_tv_recommended, False),
     ("GET", r"^/api/tv/hidden$", TVRoutes.api_tv_hidden, False),
     ("POST", r"^/api/tv/hidden$", TVRoutes.api_tv_hide, False),

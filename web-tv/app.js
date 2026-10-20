@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.6";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.7";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -38,6 +38,9 @@ const ICONS = {
   pip: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
   prevch: '<rect x="5" y="5" width="2.6" height="14" rx="1"/><path d="M19 6.2v11.6a1 1 0 0 1-1.55.83l-8.15-5.6a1.2 1.2 0 0 1 0-2.06l8.15-5.6A1 1 0 0 1 19 6.2z"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  clock: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 7.5V12l3 2"/>',
+  user: '<circle cx="12" cy="8.5" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
+  up: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 15l6-6 6 6"/>',
   close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
@@ -117,15 +120,77 @@ function ago(ts) {
 const meta = (v) => [views(v.views), ago(v.published)].filter(Boolean).join(" • ");
 
 // ------------------------------------------------------------------ state
-const state = { me: null, likes: new Set(), subs: new Map(), playlists: [], server: {} };
+const state = { me: null, likes: new Set(), subs: new Map(), playlists: [], server: {}, later: new Set() };
 async function refreshMine() {
   // the profile too: a YouTube sign-in made on the music site meanwhile shows up here
-  const [me, l, s, p, d] = await Promise.all([api("/api/me"), api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists"), api("/api/tv/server-library/ids")]);
+  const [me, l, s, p, d, wl] = await Promise.all([api("/api/me"), api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists"),
+    api("/api/tv/server-library/ids"), api("/api/tv/later?mine=1"), Positions.load(), Queue.load()]);
   state.me = me; drawAvatar();
+  state.later = new Set(wl.items.map((v) => v.id));
   state.likes = new Set(l.ids); state.subs = new Map(s.channels.map((c) => [c.id, c])); state.playlists = p.playlists; state.server = d.ids;
   state.subsError = s.youtube_error || null;
 }
-const savedPositions = () => store.get(ukey("pos"), {});
+// Where you stopped in each video: this device's copy (instant, works offline) and the server's
+// (every device: stop on the phone, carry on on the TV). The newer one wins.
+const Positions = (() => {
+  let server = {};   // id -> {pos, dur, updated (s)}
+  const key = () => ukey("pos");
+  const local = () => store.get(key(), {});   // id -> {t, at (ms)}; t 0 = finished; older pages kept plain seconds
+  const entry = (x) => (typeof x === "number" ? { t: x, at: 0 } : x);
+  function get(id) {
+    const l = entry(local()[id]), s = server[id];
+    if (s && (!l || s.updated * 1000 > l.at)) return s.pos;
+    return l ? l.t : 0;
+  }
+  function all() {
+    const out = {};
+    for (const [k, v] of Object.entries(server)) out[k] = v.pos;
+    for (const [k, v] of Object.entries(local())) {
+      const e = entry(v), sv = server[k];
+      if (!sv || e.at > sv.updated * 1000) { if (e.t) out[k] = e.t; else delete out[k]; }
+    }
+    return out;
+  }
+  const keep = (t, d) => t > 30 && d && t < d - 20;
+  // this device: every call; the server: when asked (sync), which the player does sparingly
+  function save(video, t, d, sync) {
+    const m = local();
+    m[video.id] = { t: keep(t, d) ? Math.floor(t) : 0, at: Date.now() };
+    const ids = Object.keys(m);
+    if (ids.length > 300) delete m[ids[0]];
+    store.set(key(), m);
+    if (!sync) return;
+    if (keep(t, d)) server[video.id] = { pos: Math.floor(t), dur: d, updated: Date.now() / 1000 }; else delete server[video.id];
+    api("/api/tv/positions", { method: "POST", body: { video, pos: Math.floor(t), dur: Math.floor(d || 0) }, keepalive: true }).catch(() => {});
+  }
+  async function forget(id) {
+    delete server[id];
+    const m = local(); m[id] = { t: 0, at: Date.now() }; store.set(key(), m);
+    await api(`/api/tv/positions/${enc(id)}`, { method: "DELETE" });
+  }
+  return { get, all, save, forget, load: async () => { server = (await api("/api/tv/positions")).positions || {}; } };
+})();
+const savedPositions = () => Positions.all();
+
+// The queue (Play next / Add to queue), kept on the server so it survives reloads and devices.
+const Queue = (() => {
+  let items = [], t = null;
+  const changed = () => {
+    clearTimeout(t);
+    t = setTimeout(() => api("/api/tv/queue", { method: "POST", body: { items } }).catch((e) => toast(e.message)), 400);
+    document.dispatchEvent(new Event("tv-queue"));
+  };
+  return {
+    get items() { return items; },
+    async load() { items = (await api("/api/tv/queue")).items || []; },
+    next(v) { items = [v, ...items.filter((x) => x.id !== v.id)]; changed(); toast("Plays next"); },
+    add(v) { if (items.some((x) => x.id === v.id)) return toast("Already in the queue"); items = [...items, v]; changed(); toast("Added to the queue"); },
+    remove(id) { items = items.filter((x) => x.id !== id); changed(); },
+    up(id) { const i = items.findIndex((x) => x.id === id); if (i > 0) { [items[i - 1], items[i]] = [items[i], items[i - 1]]; changed(); } },
+    clear() { items = []; changed(); },
+    shift() { const v = items[0]; if (v) { items = items.slice(1); changed(); } return v; },
+  };
+})();
 
 // ------------------------------------------------------------ components
 // lists of videos shown on screen, so the watch page knows what comes next
@@ -199,6 +264,45 @@ const Menu = (() => {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) close(); });
   return { show, close, isOpen: () => open };
 })();
+
+// ------------------------------------------------------------ a video's menu
+// Right-click, long-press, or hold OK on the TV remote on any video; the watch page's More button.
+async function setLater(v, on) {
+  try {
+    await api("/api/tv/later", { method: "POST", body: { video: v, on } });
+    on ? state.later.add(v.id) : state.later.delete(v.id);
+    toast(on ? "Saved to Watch later" : "Removed from Watch later");
+  } catch (e) { toast(e.message); }
+}
+function videoMenu(v) {
+  const head = `<div class="menu-head"><img src="${img(v.thumb, 120)}" alt=""><div><div class="t-title">${esc(v.title)}</div><div class="t-sub">${esc(v.channel?.name || "")}</div></div></div>`;
+  Menu.show(head, [
+    { label: "Play next", icon: "next", run: () => Queue.next(v) },
+    { label: "Add to queue", icon: "plList", run: () => Queue.add(v) },
+    state.later.has(v.id) ? { label: "Remove from Watch later", icon: "clock", run: () => setLater(v, false) }
+      : { label: "Save to Watch later", icon: "clock", run: () => setLater(v, true) },
+    { label: "Save to playlist", icon: "plList", run: () => pickPlaylist([v]) },
+    Positions.get(v.id) > 0 ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(v.id).catch((e) => toast(e.message)); route(); } } : null,
+    v.channel?.id ? { label: "Go to channel", icon: "user", run: () => { location.hash = `#/channel/${enc(v.channel.id)}`; } } : null,
+  ]);
+}
+// which video a card is (cards carry the list they came from: ?l=)
+function cardVideo(a) {
+  const m = (a.getAttribute("href") || "").match(/^#\/watch\/([^?]+)(?:\?l=(\d+))?/);
+  if (!m) return null;
+  const id = decodeURIComponent(m[1]), list = Lists.get(+m[2]);
+  return list?.items.find((x) => x.id === id) || (Player.current?.id === id ? Player.current : null);
+}
+document.addEventListener("contextmenu", (e) => {
+  const a = e.target.closest?.("a.vcard"); const v = a && cardVideo(a);
+  if (v) { e.preventDefault(); videoMenu(v); }
+});
+document.addEventListener("keydown", (e) => {   // TV remote: hold OK on a video
+  if ((e.key === "Enter" && e.repeat) || e.key === "ContextMenu") {
+    const a = document.activeElement?.closest?.("a.vcard"); const v = a && cardVideo(a);
+    if (v) { e.preventDefault(); if (!Menu.isOpen()) videoMenu(v); }
+  }
+});
 
 // ------------------------------------------------------------ library actions
 async function setLike(v, liked) {
@@ -565,17 +669,15 @@ const Player = (() => {
   let cur = null, queue = [], qi = -1, related = [], played = new Set(), loadSeq = 0;
   const autoplay = () => store.get(ukey("autoplay"), true);
 
-  function savePos() {
-    if (!cur) return;
-    const t = E.time, d = E.duration || cur.duration;
-    const k = ukey("pos");
-    const all = store.get(k, {});
-    if (t > 30 && d && t < d - 20) all[cur.id] = Math.floor(t); else delete all[cur.id];
-    const ids = Object.keys(all);
-    if (ids.length > 300) delete all[ids[0]];
-    store.set(k, all);
+  // where you are: on this device every 10 s; to the server on pause, when leaving the video and
+  // once a minute while playing (no more: fewer writes)
+  let lastSync = 0;
+  function savePos(sync = true) {
+    if (!cur || (!E.time && !sync)) return;
+    if (sync) lastSync = Date.now();
+    Positions.save(cur, E.time, E.duration || cur.duration, sync);
   }
-  const savedPos = (id) => store.get(ukey("pos"), {})[id] || 0;
+  const savedPos = (id) => Positions.get(id);
 
   async function open(id, opts = {}) {
     if (cur?.id === id && !opts.force) { place(); return cur; }
@@ -630,6 +732,8 @@ const Player = (() => {
   }
   function next() {
     savePos();
+    const q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
+    if (q) return go(q.id);
     if (qi >= 0 && qi < queue.length - 1) return go(queue[qi + 1].id);
     const r = related.find((v) => v.type === "video" && !played.has(v.id) && !v.live);
     if (r) return go(r.id);
@@ -663,8 +767,16 @@ const Player = (() => {
     cur = null; queue = []; qi = -1;
     dock.hidden = true; document.body.classList.remove("has-dock");
   }
-  E.on("ended", () => { savePos(); if (cur) { const all = store.get(ukey("pos"), {}); delete all[cur.id]; store.set(ukey("pos"), all); } if (autoplay() || qi < queue.length - 1) next(); });
-  E.on("state", () => { drawDock(); Controls.tick(); });
+  E.on("ended", () => {
+    if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
+    if (autoplay() || qi < queue.length - 1 || Queue.items.length) next();
+  });
+  let wasPlaying = false;
+  E.on("state", () => {
+    drawDock(); Controls.tick();
+    if (wasPlaying && E.paused) savePos(true);   // paused: tell the server where
+    wasPlaying = !E.paused;
+  });
   E.on("error", (m) => message(m));
   E.on("command", (name, cmd) => {
     if (name === "next") next();
@@ -673,12 +785,13 @@ const Player = (() => {
     else if (name === "search" && cmd?.text) location.hash = `#/search?q=${enc(cmd.text)}`;   // voice search (remote's mic)
   });
   let lastSave = 0;
-  E.on("time", () => { Sponsor.tick(); Controls.tick(); if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(); } });
+  E.on("time", () => { Sponsor.tick(); Controls.tick(); if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); } });
   $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());
   $("#dock-next").onclick = next;
   $("#dock-close").onclick = stop;
   $("#dock-open").onclick = () => { if (cur) location.hash = `#/watch/${enc(cur.id)}`; };
-  window.addEventListener("pagehide", savePos);
+  window.addEventListener("pagehide", () => savePos(true));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) savePos(true); });
   // phones and tablets pause videos in the background: switch to sound only, and back
   document.addEventListener("visibilitychange", () => {
     if (E.native || !cur || document.pictureInPictureElement) return;
@@ -940,7 +1053,7 @@ function route() {
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
   Player.park(path.startsWith("/watch/"));
-  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads)/.test(path) ? "library" : "";
+  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", path.startsWith("/watch/"));
   let r;
@@ -951,6 +1064,7 @@ function route() {
   if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos", qs.get("sort") || "newest", qs.get("q") || ""));
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
+  if (path === "/later") return done(renderLater(tok));
   if (path === "/foryou") return done(renderForYou(tok, qs.get("fresh") === "1"));
   if (path === "/hidden") return done(renderHidden(tok));
   if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
@@ -977,10 +1091,9 @@ async function renderHome(tok) {
     <div id="home-more">${loading()}</div>`;
   Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
   try {
-    const [h, f] = await Promise.all([api("/api/tv/history"), state.subs.size || state.me.youtube ? api("/api/tv/feed", { timeout: 45000 }) : { items: [] }]);
+    const [h, f] = await Promise.all([api("/api/tv/continue"), state.subs.size || state.me.youtube ? api("/api/tv/feed", { timeout: 45000 }) : { items: [] }]);
     if (stale(tok)) return;
-    const pos = savedPositions(), seen = new Set();
-    const cont = h.items.filter((v) => pos[v.id] && !seen.has(v.id) && seen.add(v.id)).slice(0, 8);
+    const cont = h.items.filter((v) => Positions.get(v.id) > 0).slice(0, 8);   // (this device may know it's finished since)
     $("#home-more").innerHTML =
       (cont.length ? `<h2>Continue watching</h2>${grid(cont)}` : "") +
       (f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48))}`
@@ -1015,7 +1128,8 @@ async function renderWatch(tok, id, qs) {
   const fromList = Lists.get(+qs.get("l"));
   view.innerHTML = `<div class="watch">
     <div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div>
-    <aside class="w-side"><h2 class="w-side-h">Up next</h2><div id="w-related">${loading()}</div></aside></div>`;
+    <aside class="w-side"><div id="w-queue"></div><h2 class="w-side-h">Up next</h2><div id="w-related">${loading()}</div></aside></div>`;
+  drawQueue();
   Player.place();
   let d;
   try { d = await Player.open(id, fromList ? { queue: fromList.items } : {}); }
@@ -1033,6 +1147,7 @@ async function renderWatch(tok, id, qs) {
         <button class="btn" id="w-like" aria-pressed="${state.likes.has(d.id)}">${svg(state.likes.has(d.id) ? "heartOn" : "heart")} Like</button>
         <button class="btn" id="w-save">${svg("plList")} Save</button>
         <button class="btn" id="w-dl" aria-label="Download">${svg("download")}${state.server[d.id] ? " On server" : ""}</button>
+        <button class="btn" id="w-more" aria-label="More: queue, Watch later">${svg("more")}</button>
         <select id="quality" class="field select" aria-label="Quality" hidden></select>
         <label class="toggle small"><input type="checkbox" id="w-autoplay" ${Player.autoplay() ? "checked" : ""}> Autoplay</label>
       </span>
@@ -1053,6 +1168,7 @@ async function renderWatch(tok, id, qs) {
   };
   $("#w-save").onclick = () => pickPlaylist([d]);
   $("#w-dl").onclick = () => downloadMenu(d);
+  $("#w-more").onclick = () => videoMenu(d);
   $("#w-autoplay").onchange = (e) => store.set(ukey("autoplay"), e.target.checked);
   $("#w-info").addEventListener("click", (e) => {
     const b = e.target.closest("[data-seek]");
@@ -1068,6 +1184,22 @@ async function renderWatch(tok, id, qs) {
     $("#w-related").innerHTML = grid(items, { cls: "list", empty: "No related videos.", meta: {} });
   } catch (e) { if (!stale(tok)) $("#w-related").innerHTML = upQueue.length ? grid(upQueue, { cls: "list" }) : ""; }
 }
+
+// the queue, on the watch page above "Up next"
+function drawQueue() {
+  const el = $("#w-queue"); if (!el) return;
+  const q = Queue.items;
+  el.innerHTML = q.length ? `<div class="shelf-head"><h2 class="w-side-h">Queue · ${q.length}</h2><button class="btn small" id="q-clear">Clear</button></div>
+    <div class="queue">${q.map((v, i) => `<div class="q-row"><a class="q-item" href="#/watch/${enc(v.id)}"><img loading="lazy" src="${img(v.thumb, 226)}" alt="">
+      <span><span class="v-title">${esc(v.title)}</span><span class="v-sub">${esc(v.channel?.name || "")}</span></span></a>
+      ${i ? `<button class="icon-btn" data-qup="${esc(v.id)}" aria-label="Move up">${svg("up")}</button>` : ""}
+      <button class="icon-btn" data-qrm="${esc(v.id)}" aria-label="Remove ${esc(v.title)} from the queue">${svg("close")}</button></div>`).join("")}</div>` : "";
+  $("#q-clear")?.addEventListener("click", () => Queue.clear());
+  el.querySelectorAll("[data-qrm]").forEach((b) => b.addEventListener("click", () => Queue.remove(b.dataset.qrm)));
+  el.querySelectorAll("[data-qup]").forEach((b) => b.addEventListener("click", () => Queue.up(b.dataset.qup)));
+  el.querySelectorAll(".q-item").forEach((a) => a.addEventListener("click", () => Queue.remove(decodeURIComponent(a.getAttribute("href").split("/").pop()))));
+}
+document.addEventListener("tv-queue", drawQueue);
 
 // read-only comments: fetched only when you open them, so videos start just as fast
 const Comments = (() => {
@@ -1182,10 +1314,24 @@ async function renderPlaylist(tok, id) {
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
+async function renderLater(tok) {
+  view.innerHTML = `<h1>Watch later</h1>${loading()}`;
+  try {
+    const r = await api("/api/tv/later", { timeout: 45000 });
+    if (stale(tok)) return;
+    state.later = new Set(r.items.map((v) => v.id));
+    view.innerHTML = `<h1>Watch later</h1>
+      ${grid(r.items, { empty: "Nothing saved yet. Use a video's menu (right-click, long-press, or hold OK) → Save to Watch later." })}
+      ${r.youtube.length ? `<h2>On YouTube</h2><p class="muted small">Your YouTube Watch later list (change it on YouTube).</p>${grid(r.youtube)}` : ""}
+      ${r.youtube_error ? `<p class="muted small">YouTube's list couldn't be loaded: ${esc(r.youtube_error)}</p>` : ""}`;
+  } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
 async function renderLibrary(tok) {
   view.innerHTML = `<h1>Library</h1>
     <div class="lib-links">
       <a class="btn" href="#/subscriptions">${svg("bell")} Subscriptions <span class="muted">${state.subs.size}</span></a>
+      <a class="btn" href="#/later">${svg("clock")} Watch later <span class="muted">${state.later.size}</span></a>
       <a class="btn" href="#/liked">${svg("heart")} Liked videos</a>
       <a class="btn" href="#/history">${svg("history")} History</a>
       <a class="btn" href="#/downloads">${svg("download")} Downloads</a>
@@ -1212,7 +1358,7 @@ async function renderSimple(tok, title, url, empty, isHistory = false) {
   view.innerHTML = `<div class="shelf-head"><h1>${esc(title)}</h1>${isHistory ? '<button class="btn small" id="h-clear">Clear history</button>' : ""}</div>${loading()}`;
   $("#h-clear")?.addEventListener("click", async () => {
     if (!confirm("Clear your Encore TV history?")) return;
-    try { await api("/api/tv/history", { method: "DELETE" }); store.del(ukey("pos")); route(); } catch (e) { toast(e.message); }
+    try { await api("/api/tv/history", { method: "DELETE" }); store.del(ukey("pos")); await Positions.load(); route(); } catch (e) { toast(e.message); }
   });
   try {
     const { items } = await api(url);

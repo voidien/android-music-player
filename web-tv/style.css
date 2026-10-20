@@ -379,3 +379,11 @@ body[data-layout="tv"].watching main { padding-top: 18px; }
 .sb-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line, rgba(127, 127, 127, .2)); }
 .sb-row select { max-width: 60%; }
 .sb-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+
+/* the queue on the watch page */
+.queue { display: grid; gap: 6px; margin-bottom: 16px; }
+.q-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px; }
+.q-item { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: center; text-decoration: none; border-radius: 8px; }
+.q-item img { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--card); }
+.q-item > span { display: grid; min-width: 0; }
+.q-item .v-title { font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
