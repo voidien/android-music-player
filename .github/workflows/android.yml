@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the whole history: what changed since the last published build
 
       - uses: actions/setup-java@v4
         with:
@@ -46,8 +48,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir "$RUNNER_TEMP/apk" && cp Encore.apk "$RUNNER_TEMP/apk/" && cd "$RUNNER_TEMP/apk"
-          printf '{"versionCode": %s, "versionName": "1.0.%s", "commit": "%s"}\n' "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > version.json
+          mkdir "$RUNNER_TEMP/apk" && cp Encore.apk "$RUNNER_TEMP/apk/"
+          # with what changed since the last published build (the app shows it before updating)
+          python3 tools/apk_changes.py --branch android-apk --paths android web --code "$GITHUB_RUN_NUMBER" --commit "${GITHUB_SHA::7}" > "$RUNNER_TEMP/apk/version.json"
+          cat "$RUNNER_TEMP/apk/version.json"
+          cd "$RUNNER_TEMP/apk"
           git init -q -b android-apk
           git add Encore.apk version.json
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

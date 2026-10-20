@@ -63,7 +63,7 @@ object Updater {
                 if (!manual && skipped == code && System.currentTimeMillis() - skippedAt < 24 * 60 * 60 * 1000L) return@runOnUiThread
                 AlertDialog.Builder(activity)
                     .setTitle("Update Encore?")
-                    .setMessage("Version $name is ready (you have ${BuildConfig.VERSION_NAME}). Music stops for a moment while it installs.")
+                    .setMessage("Version $name is ready (you have ${BuildConfig.VERSION_NAME}). Music stops for a moment while it installs." + whatsNew(info))
                     .setPositiveButton("Update") { _, _ -> download(activity, code, info.optLong("size")) }
                     .setNegativeButton("Later") { _, _ ->
                         sp(activity).edit().putInt("updateSkipped", code).putLong("updateSkippedAt", System.currentTimeMillis()).apply()
@@ -175,6 +175,22 @@ object Updater {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { activity.startActivity(intent) }
             .onFailure { toast(activity, "Couldn't open the installer: ${it.message}") }
+    }
+
+    /** What changed in every build newer than this one (version.json "changes", newest first). */
+    private fun whatsNew(info: org.json.JSONObject): String {
+        val builds = info.optJSONArray("changes") ?: return ""
+        val lines = LinkedHashSet<String>()
+        for (i in 0 until builds.length()) {
+            val b = builds.optJSONObject(i) ?: continue
+            if (b.optInt("code") <= BuildConfig.VERSION_CODE) continue
+            val items = b.optJSONArray("changes") ?: continue
+            for (k in 0 until items.length()) items.optString(k).takeIf { it.isNotBlank() }?.let { lines.add(it) }
+        }
+        if (lines.isEmpty()) return ""
+        val shown = lines.take(25)
+        return "\n\nWhat's new:\n" + shown.joinToString("\n") { "• $it" } +
+            (if (lines.size > shown.size) "\n…and ${lines.size - shown.size} more" else "")
     }
 
     private fun toast(c: Context, s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()

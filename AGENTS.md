@@ -1,6 +1,6 @@
 # Encore: toolchain and working notes for AI agents
 
-Read this before changing anything. Facts below were checked on 2026-10-20 (Encore 0.2.15).
+Read this before changing anything. Facts below were checked on 2026-10-20 (Encore 0.2.16).
 
 ## Working with the owner
 
@@ -68,7 +68,7 @@ The Android app is a shell: the screens are the server's web page, loaded from t
 serve the old pages until the version changes), then regenerate the installer:
 
 ```sh
-sed -i 's/"0\.2\.15"/"0.2.16"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
+sed -i 's/"0\.2\.16"/"0.2.17"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
 python3 tools/build_installer.py        # rewrites dist/install_encore.py; commit it too
 ```
 
@@ -113,6 +113,12 @@ node tests/tv_web_test.mjs                         # Encore TV page in Chromium 
 | `.github/workflows/checks.yml` | every push | pyflakes + all tests above; on non-publishing branches also `assembleRelease` + `lintRelease` (lint report uploaded as an artifact, **not** published) |
 | `.github/workflows/android.yml` | push to `ccr-24ed2358-dv4y3a` (default/main) or `android-app`, when `android/**`, `web/**` or the workflow change | builds the release APK and **publishes it to phones**: force-pushes it to the `android-apk` branch and the `android-latest` release |
 | `.github/workflows/android-tv.yml` | same branches, when `android-tv/**`, `web-tv/**` or the workflow change | the Encore TV APK, signed with the `ENCORE_TV_KEYSTORE_B64` / `ENCORE_TV_KEYSTORE_PASSWORD` secrets (`tools/make_tv_key.sh`); publishes to `android-tv-apk` and `android-tv-latest`. Fails without the secrets |
+
+Both app workflows write `version.json` with `tools/apk_changes.py`: the first lines of the commits since the
+last published build that touch the app's paths (`android/` + `web/`, or `android-tv/` + `web-tv/`), kept for
+30 builds. The app shows them under "What's new" before updating. **So write those commit subjects for the
+person installing the update** (what changed for them, not how), and keep test-only or internal changes in
+commits that don't touch those paths when you can. A leading "Encore 0.2.x:" / "Encore TV 0.2.x:" is dropped.
 
 Pushing to main is a deploy. Servers with auto-update (`tools/auto-update.sh`, hourly via
 systemd) pull main and restart, and phones get offered the new APK. So:

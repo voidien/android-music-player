@@ -419,7 +419,7 @@ def main():
             f.write('{"versionCode": 7, "versionName": "1.0.7"}')
         with open(os.path.join(data, "android-tv", "EncoreTV.apk"), "wb") as f:
             f.write(b"PK fake apk")
-        check("TV app offered", me.j("/api/tv/android/latest") == {"versionCode": 7, "versionName": "1.0.7", "size": 11})
+        check("TV app offered", me.j("/api/tv/android/latest") == {"versionCode": 7, "versionName": "1.0.7", "size": 11, "changes": []})
         s, h, b = me.req("/api/tv/android/apk")
         check("TV app download", s == 200 and b == b"PK fake apk" and "EncoreTV.apk" in h["Content-Disposition"])
         check("music app untouched", me.j("/api/android/latest")["versionCode"] == 0)

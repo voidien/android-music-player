@@ -32,7 +32,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.15"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.16"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -732,6 +732,15 @@ class HTTPError(Exception):
 
 
 # ------------------------------------------------------------- http layer
+def build_changes(v):
+    out = []
+    for b in v if isinstance(v, list) else []:
+        if isinstance(b, dict) and isinstance(b.get("code"), int) and isinstance(b.get("changes"), list):
+            out.append({"code": b["code"], "name": str(b.get("name") or "")[:40],
+                        "changes": [str(x)[:200] for x in b["changes"][:40] if isinstance(x, str)]})
+    return out[:30]
+
+
 class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
@@ -1445,13 +1454,14 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
     # --- the Android app updates itself from here (tools/update.sh puts each new build in data/android)
+    # version.json's "changes" (tools/apk_changes.py): [{"code", "name", "changes": [lines]}], newest first
     def android_build(self, folder="android", apk="Encore.apk"):
         try:
             with open(os.path.join(DATA_DIR, folder, "version.json")) as f:
                 info = json.load(f)
             size = os.path.getsize(os.path.join(DATA_DIR, folder, apk))
             return {"versionCode": int(info.get("versionCode") or 0), "versionName": str(info.get("versionName") or ""),
-                    "size": size}
+                    "size": size, "changes": build_changes(info.get("changes"))}
         except (OSError, ValueError, TypeError):
             return {"versionCode": 0, "versionName": "", "size": 0}
 

@@ -132,8 +132,10 @@ def main():
         with open(os.path.join(data, "android", "Encore.apk"), "wb") as f:
             f.write(b"PK-fake-apk")
         with open(os.path.join(data, "android", "version.json"), "w") as f:
-            json.dump({"versionCode": 7, "versionName": "1.0.7"}, f)
-        assert kid.j("/api/android/latest") == {"versionCode": 7, "versionName": "1.0.7", "size": 11}
+            json.dump({"versionCode": 7, "versionName": "1.0.7", "changes": [
+                {"code": 7, "name": "1.0.7", "changes": ["A new thing", 5]}, {"code": "x"}, "junk"]}, f)
+        assert kid.j("/api/android/latest") == {"versionCode": 7, "versionName": "1.0.7", "size": 11,
+                                                "changes": [{"code": 7, "name": "1.0.7", "changes": ["A new thing"]}]}
         st, h, b = kid.req("/api/android/apk")
         assert st == 200 and b == b"PK-fake-apk" and h["Content-Type"] == "application/vnd.android.package-archive"
         assert anon.req("/api/android/apk")[0] == 401
