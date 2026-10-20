@@ -57,7 +57,7 @@ const FAKE = () => {
   const emit = (m) => setTimeout(() => window.__encoreTVNative && window.__encoreTVNative(JSON.stringify(m)), 0);
   const state = () => P.id && emit({ type: "state", id: P.id, pos: P.pos, dur: 6, playing: P.playing, heights: [360, 720] });
   setInterval(() => {
-    if (!P.playing || !P.id) return;
+    if (!P.playing || !P.id || P.hold) return;   // hold: the test stops the clock while it looks around
     P.pos = Math.round((P.pos + 0.1) * 10) / 10;   // real time: a 6-second video lasts 6 seconds
     if (P.pos >= 6) { P.playing = false; state(); emit({ type: "ended", id: P.id }); return; }
     state();
@@ -449,6 +449,7 @@ try {
   await a.waitForSelector("#results .vcard");
   await a.click('#results a[href^="#/watch/vvvvvvvvvv1"]');
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"));
+  await a.evaluate(() => { window.__fake.P.hold = true; });   // the 6-second clip mustn't end while the test looks around
   const play = await a.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1]);
   ok(play.id === "vvvvvvvvvv1" && play.kind === "dash" && play.url === `${BASE}/api/tv/manifest/vvvvvvvvvv1.mpd?k=h264%3A4320p60`, "app gets the manifest address (older app: H.264, as before)");
   ok(play.title === "First Video" && play.channel === "Fake Channel" && play.art.includes("/api/img?u="), "app gets title, channel and art");
@@ -465,10 +466,10 @@ try {
   await a.waitForSelector(".ch-head");
   ok(await a.evaluate(() => window.__fake.P.shown === false), "browsing: video view hidden, sound keeps going");
   ok(await a.isVisible("#dock .dock-bar") && await a.isHidden("#dock #stage"), "app: corner bar without a web video");
-  await a.evaluate(() => { window.__fake.P.pos = 0; });   // the 6-second fake clip mustn't end first on a slow machine
   await a.click("#dock-play");
   ok(await a.evaluate(() => window.__fake.log.at(-1)[0] === "pause"), "pause from the corner bar");
   await a.waitForFunction(() => document.querySelector("#dock-play").dataset.cur === "play");   // the app said it's paused
+  await a.evaluate(() => { window.__fake.P.hold = false; });   // the clock runs again: it plays to the end
   await a.click("#dock-play");
   await a.waitForFunction(() => window.__fake.log.at(-1)[0] === "resume");
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv2"), null, { timeout: 15000 });
