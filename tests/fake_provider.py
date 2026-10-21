@@ -125,6 +125,8 @@ def song(vid, auth=None):
 def lyrics(vid, title="", artist="", duration=0, auth=None):
     if vid == "aaaaaaaaaaa":
         return {"synced": [[0, "la"], [1000, "la la"]], "plain": "la\nla la", "source": "Fake"}
+    if vid == "ccccccccccc" and title:   # like LRCLIB: found by the title and artist the page sends
+        return {"synced": None, "plain": f"words of {title}", "source": "LRCLIB"}
     return None
 
 

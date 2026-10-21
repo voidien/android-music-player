@@ -86,6 +86,7 @@ python3 -m pytest -q tests/test_normalize.py       # yt.py normalizers (unit)
 python3 tests/smoke_test.py                        # end-to-end: everything a listener does
 python3 tests/security_test.py                     # lockouts, setup code, connection cap
 python3 tests/audit_test.py                        # authz/IDOR, input limits, races, CSRF, traversal
+python3 tests/audit_extra_test.py                  # thread/stream limits, caches shared between profiles (both sites)
 node tests/native_bridge_test.mjs                  # web app in Chromium with a fake Android bridge
 python3 -m pytest -q tests/test_tv.py              # Encore TV: ytv.py + dash.py on fixtures (unit)
 python3 tests/tv_smoke_test.py                     # Encore TV end to end (fake_tv.py provider)
@@ -96,7 +97,7 @@ node tests/tv_web_test.mjs                         # Encore TV page in Chromium 
   `/opt/node-tools/node_modules`, found automatically). Older Playwright (1.49) fails because its
   `waitForFunction` uses eval, which the page's CSP blocks.
 - Fixed ports: smoke 8299/9299, bridge 8298/9298, audit 8399/8400/9399, security 8593-8599/9599,
-  TV smoke 8297/8295/9297, TV web 8296/8294/9296 (music site / Encore TV site / media).
+  TV smoke 8297/8295/9297, audit extra 8391/8392/9391-9393 (9393 on 127.0.0.2), TV web 8296/8294/9296 (music site / Encore TV site / media).
 - Playwright's Chromium has no H.264/AAC, so `tv_web_test.mjs` makes AV1 + Opus clips with ffmpeg
   (`FAKE_TV_CODECS=av1`); real browsers get H.264 + AAC from the server.
 - `tests/fixtures/tv/` are hand-built in yt-dlp's shapes; `python3 tools/record_tv_fixtures.py` (on a

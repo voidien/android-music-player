@@ -46,6 +46,8 @@ jobs:
         run: python tests/security_test.py
       - name: Audit test
         run: python tests/audit_test.py
+      - name: Audit test (resource limits, shared caches; both sites)
+        run: python tests/audit_extra_test.py
       - name: Android bridge test (web app in Chromium)
         run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/native_bridge_test.mjs
       - name: Encore TV web test (video page in Chromium)
