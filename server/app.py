@@ -32,7 +32,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.26"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.27"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1645,7 +1645,11 @@ class BoundedServer(ThreadingHTTPServer):
                 pass
             self.shutdown_request(request)
             return
-        super().process_request(request, client_address)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:   # its thread didn't start (out of threads): give the slot back
+            self.slots.release()
+            raise
 
     def process_request_thread(self, request, client_address):
         try:

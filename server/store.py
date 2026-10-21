@@ -297,10 +297,13 @@ def delete_user(uid):
 
 
 def update_settings(uid, patch):
-    row = get_user(uid)
-    s = json.loads(row["settings"] or "{}")
-    s.update(patch)
-    _tx("UPDATE users SET settings=? WHERE id=?", (json.dumps(s), uid))
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")  # read and write as one step, so two pages saving at once both stick
+        row = c.execute("SELECT settings FROM users WHERE id=?", (uid,)).fetchone()
+        s = json.loads(row["settings"] or "{}")
+        s.update(patch)
+        c.execute("UPDATE users SET settings=? WHERE id=?", (json.dumps(s), uid))
     return s
 
 
