@@ -657,6 +657,7 @@ RECORDER = Recorder()
 SCREEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
 MAX_SCREENS = 8          # per profile
 MAX_LISTENERS = 24       # event streams open at once, all profiles
+MAX_PROFILE_LISTENERS = 10   # of those, one profile's (its screens and remotes), so it can't use them all
 
 
 class Screens:
@@ -664,6 +665,22 @@ class Screens:
         self.lock = threading.Condition()
         self.screens = {}     # id -> {"uid", "name", "since", "seen", "commands": [], "state": {}, "gen", "conn"}
         self.listeners = 0
+        self.by_uid = collections.Counter()   # open event streams per profile
+
+    def open_stream(self, uid):
+        """Count one more event stream for this profile (call with the lock held)."""
+        if self.listeners >= MAX_LISTENERS:
+            raise app.HTTPError(503, "too many screens and remotes listening; try again in a moment")
+        if self.by_uid[uid] >= MAX_PROFILE_LISTENERS:
+            raise app.HTTPError(503, "this profile has too many screens and remotes open; close some")
+        self.listeners += 1
+        self.by_uid[uid] += 1
+
+    def close_stream(self, uid):
+        self.listeners -= 1
+        self.by_uid[uid] -= 1
+        if self.by_uid[uid] <= 0:
+            del self.by_uid[uid]
 
     def get(self, uid, sid):
         sc = self.screens.get(sid)
@@ -1252,19 +1269,17 @@ class TVRoutes:
             raise ValueError("bad screen id")
         uid = self.uid
         with SCREENS.lock:
-            if SCREENS.listeners >= MAX_LISTENERS:
-                raise app.HTTPError(503, "too many screens listening")
             mine = [k for k, v in SCREENS.screens.items() if v["uid"] == uid and v["conn"] and k != sid]
             if len(mine) >= MAX_SCREENS:
                 raise ValueError(f"up to {MAX_SCREENS} screens per profile")
             prev = SCREENS.screens.get(sid)
             if prev and prev["uid"] != uid:
                 raise PermissionError("that screen id belongs to another profile")
+            SCREENS.open_stream(uid)
             if prev:
                 prev["conn"] = 0   # its old connection (and any remote watching it) end and reconnect
             SCREENS.screens[sid] = sc = {"uid": uid, "name": name, "since": time.time(), "seen": time.time(), "commands": [],
                                          "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1}
-            SCREENS.listeners += 1
             SCREENS.lock.notify_all()   # an older connection for this screen ends itself
         try:
             self.sse()
@@ -1285,7 +1300,7 @@ class TVRoutes:
             pass
         finally:
             with SCREENS.lock:
-                SCREENS.listeners -= 1
+                SCREENS.close_stream(uid)
                 if SCREENS.screens.get(sid) is sc:
                     sc["conn"] = 0
                 SCREENS.lock.notify_all()
@@ -1304,9 +1319,7 @@ class TVRoutes:
         uid = self.uid
         with SCREENS.lock:
             sc = SCREENS.get(uid, sid)
-            if SCREENS.listeners >= MAX_LISTENERS:
-                raise app.HTTPError(503, "too many listening")
-            SCREENS.listeners += 1
+            SCREENS.open_stream(uid)
         try:
             self.sse()
             gen = -1
@@ -1326,7 +1339,7 @@ class TVRoutes:
             pass
         finally:
             with SCREENS.lock:
-                SCREENS.listeners -= 1
+                SCREENS.close_stream(uid)
 
     # -- downloads to the server (the music app's queue, app="tv")
     def api_tv_downloads(self, qs):

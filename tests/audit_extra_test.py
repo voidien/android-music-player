@@ -203,7 +203,7 @@ def main():
         conn, s2 = hold_stream(TV, "/api/tv/screens/events?id=mumsscreen01&name=Mum", tmum)
         held.append(conn)
         check(s0 == 200 and s2 == 200,
-              f"one profile's remotes can't use up every profile's casting streams (Mum's screen: {s2})", known=s2 == 503)
+              f"one profile's remotes can't use up every profile's casting streams (Mum's screen: {s2})")
     finally:
         for c in held:
             try:
