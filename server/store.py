@@ -171,12 +171,44 @@ CREATE TABLE IF NOT EXISTS tv_subscriptions (
 """
 
 
+# Changes to the schema above, in order: (up, down). PRAGMA user_version counts the ones applied.
+# Rules: each step undoes cleanly with its "down"; no table rebuilds or long locks; backfills of data
+# are separate steps. An older Encore opening a newer database just ignores the extra steps.
+MIGRATIONS = [
+    ("CREATE INDEX IF NOT EXISTS pl_user ON playlists(user_id, updated)", "DROP INDEX IF EXISTS pl_user"),
+    ("CREATE INDEX IF NOT EXISTS tv_pl_user ON tv_playlists(user_id, updated)", "DROP INDEX IF EXISTS tv_pl_user"),
+]
+
+
+def schema_version():
+    return conn().execute("PRAGMA user_version").fetchone()[0]
+
+
+def migrate(target=None):
+    """Apply (or, with a lower target, undo) migrations until the database is at `target`
+    (default: all). Returns the version it ends at."""
+    target = len(MIGRATIONS) if target is None else max(0, min(int(target), len(MIGRATIONS)))
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")   # two servers starting at once don't both run a step
+        v = c.execute("PRAGMA user_version").fetchone()[0]
+        while v < target:
+            c.execute(MIGRATIONS[v][0])
+            v += 1
+        while v > target:
+            v -= 1
+            c.execute(MIGRATIONS[v][1])
+        c.execute(f"PRAGMA user_version = {int(v)}")
+    return v
+
+
 def init(path):
     global DB_PATH
     DB_PATH = path
     c = conn()
     c.executescript(SCHEMA)
     c.commit()
+    migrate()
     try:
         os.chmod(path, 0o600)  # holds password hashes and YouTube cookies
     except OSError:
@@ -704,3 +736,10 @@ def set_live_watch(channel, height, keep, enabled, uid):
 
 def remove_live_watch(channel_id):
     _tx("DELETE FROM tv_live_watch WHERE channel_id=?", (channel_id,))
+
+
+if __name__ == "__main__":
+    # python3 server/store.py data/encore.db [version]: show the schema version, or migrate up/down to one
+    import sys
+    DB_PATH = sys.argv[1]
+    print("schema version", migrate(sys.argv[2]) if len(sys.argv) > 2 else schema_version(), "of", len(MIGRATIONS))

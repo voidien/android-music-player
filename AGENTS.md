@@ -83,6 +83,7 @@ googlevideo host). No network is needed.
 pip install "ytmusicapi==1.12.3" "yt-dlp==2026.8.19" pytest pyflakes
 python3 -m pyflakes server/ tests/                 # lint (CI fails on any warning)
 python3 -m pytest -q tests/test_normalize.py       # yt.py normalizers (unit)
+python3 -m pytest -q tests/test_store.py           # store.py: schema migrations up and down (unit)
 python3 tests/smoke_test.py                        # end-to-end: everything a listener does
 python3 tests/security_test.py                     # lockouts, setup code, connection cap
 python3 tests/audit_test.py                        # authz/IDOR, input limits, races, CSRF, traversal
