@@ -39,12 +39,13 @@ Owner decisions (2026-10-21): I-3 keep the key, prepare only (blocked). I-4 apps
 | IMP-7 | improvement | server | med/low | done | improve/IMP-7-migrations | store.MIGRATIONS (up, down) + PRAGMA user_version, run in init(); CLI python3 server/store.py <db> [version]. First steps: playlists(user_id, updated) indexes. Test: tests/test_store.py (up, down, re-run, old db); added to checks.yml |
 | IMP-8 | improvement | CI, android | low/low | done | improve/IMP-8-ci-debug | CI assembleDebug for both apps (checks.yml). R8: not enabled (no device to test reflection/Media3 keep rules; a broken release only shows on phones): plan below |
 | IMP-9 | improvement | server | low/low | done | fix/C-1-track-duration | = C-2 |
-| L-1 | issue | android | med (pre-existing) | blocked | – | `lintRelease` fails: 19 errors, 17 warnings (first: MissingIntentFilterForMediaSearch, `AndroidManifest.xml:19`), already on `25af976` (job 118985473313). The audit's "lint ✓" was wrong: `checks.yml` runs lint with `continue-on-error`. Not chased (pre-existing); plan under Blocked |
+| L-1 | issue | android | med (pre-existing) | blocked | – | `lintRelease` fails: music 19 errors/17 warnings (first: MissingIntentFilterForMediaSearch, `AndroidManifest.xml:19`), TV 10/25 (first: NewApi `Updater.kt` `apkContentsSigners`); same counts before (`25af976`, jobs 118985473313/118985473303) and after (`2d00fc4`, jobs 118999464656/118999464265). The audit's "lint ✓" was wrong: `checks.yml` runs lint with `continue-on-error`. Not chased (pre-existing); plan under Blocked |
 | F-flags | feature | server, web, web-tv | S / low | done | feat/feature-flags | `ENCORE_FEATURES` (known list), `features` in `/api/auth/state`, `need_feature()` → 404 when off. Test: smoke_test 'new features start switched off', '✓ features that are switched off answer 404'; audit_extra 'ENCORE_FEATURES: known features on, unknown ignored' |
 | F-1 | feature | server, web-tv | S / low | done | feat/tv-subs-import | flag `tv_subs_import`: import Takeout `subscriptions.csv` / export CSV. Tests: audit_extra 'subscriptions import…', 'subscriptions export…', 'the page reads an export…' |
 | F-2 | feature | web | S / low | done | feat/retry-downloads | flag `retry_downloads`: Retry / Retry all failed. Test: native_bridge_test 'a failed download has Retry…' |
 | F-3 | feature | web-tv | S / low | done | feat/tv-speed | flag `tv_speed`: Speed in the gear menu (browser player, not live). Test: tv_web_test 'Speed: 1.5× plays faster', 'live: … (no speed for live)' |
 | F-4 | feature | server, web | S / low | done | feat/admin-storage | flag `admin_storage`: per-profile downloads on the admin page. Test: audit_extra 'admins see what each profile downloaded…'; Chromium render (scratchpad admin_page.mjs) |
+| L-2 | issue | web-tv tests | med (pre-existing) | blocked | – | `tv_web_test.mjs` is flaky: times out at 'unavailable video explained' (line ~340; the previous video's autoplay can take over) and once at 'Text only…'. Base `a090140`: 2 of 3 local runs failed; branch: CI run 39530636872 failed there, 39531039214 passed; locally 2 of 3 failed. Not caused by this work; not chased. Fix idea: stop playback (or turn autoplay off) before the 'unavailable' step |
 | G-1 | gap | android | – | blocked | – | env: no Android SDK. CI compiles debug+release; no instrumented tests exist. Option: emulator job (reactivecircus/android-emulator-runner) once there are instrumented tests |
 | G-2 | gap | deploy | – | blocked | – | env: no Docker daemon. I-1 confirmed with prlimit --nproc=300 (scratchpad pids_probe.py): feed 200 after fix |
 | G-3 | gap | server | – | blocked | – | env: YouTube unreachable. tools/record_tv_fixtures.py (record-tv-fixtures.yml) refreshes fixtures from a machine that can reach it |
@@ -60,6 +61,8 @@ Owner decisions (2026-10-21): I-3 keep the key, prepare only (blocked). I-4 apps
 | critical | `8b477bf` | n/a | no code changed (I-3 blocked) |
 | high | `ed7bb62` | pass after fix | pyflakes ✓; pytest failed 1 (`test_swr_gives_the_last_answer…`: I-1 made `tv.swr` need `app`), fixed in `ed7bb62` → 45 ✓. Server only, no app build |
 | contract | `fb03107` | pass | CI run 39530092443: server job ✓; android + android-tv `assembleDebug assembleRelease` ✓; lint fails as before (L-1, pre-existing) |
+| med/low | `5bcf324` | pass (1 pre-existing flake) | local: pyflakes ✓, pytest 46 ✓, smoke/security/audit/tv_smoke/audit_extra ✓, bridge ✓. CI run 39530636872: android + android-tv debug+release ✓; server job ✗ in `tv_web_test` 'unavailable video explained' (L-2, flaky on base too); next run 39531039214 on the same code + more ✓ |
+| improvements | `4e044fd` | pass | pytest 48 ✓, pyflakes ✓, smoke ✓, Chromium render of #/admin ✓; CI run 39531039214 all jobs ✓ (debug+release) |
 
 ## Blocked: decisions needed
 
@@ -74,4 +77,30 @@ Owner decisions (2026-10-21): I-3 keep the key, prepare only (blocked). I-4 apps
 - **IMP-8 R8 on release.** `isMinifyEnabled = true` + `isShrinkResources = true`, `proguard-android-optimize.txt`, keep `@JavascriptInterface` methods (`-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }`) and the bridge classes. Media3 and Guava ship their own rules. Needs a run on a phone (playback, Android Auto, bridge calls, updater) before publishing, since R8 problems only show at runtime.
 - **IMP-3 Android crash reporting.** `Thread.setDefaultUncaughtExceptionHandler` in each app's `Application` writes the stack to `filesDir/crash.txt`; on next start the app POSTs it to `/api/errors` (already there; site "music page"/"Encore TV page" → add `"app": true`) and deletes it. ~2 files per app; with IMP-6 it's one.
 
-## Deploy / merge order
+## Final summary
+
+- **Repo:** `voidien/android-music-player` (server, web, web-tv, android, android-tv). Start `8b477bf`, end `2d00fc4` (+ this tracker commit), on `ccr-f0bdb0e7-qlic9m` (pushed; not merged, owner's choice). Encore 0.2.28.
+- **Checkpoints:** see table above: critical n/a, high pass after fixing one unit test it broke, contract pass, med/low pass (one pre-existing flake), improvements pass.
+- **Final verification (`2d00fc4`):** local: pyflakes ✓; pytest 48 ✓ (`test_normalize`, `test_tv`, `test_store`); `smoke_test`, `security_test`, `audit_test`, `tv_smoke_test`, `audit_extra_test` (0 failed, 0 known) ✓; `native_bridge_test` ✓; `tv_web_test` ✓ (flaky, L-2); migrations up/down/up via `python3 server/store.py <db> 2|0|2` ✓; 300-thread cap probe: feeds 200, 0 thread errors. CI run 39531889026: server ✓, android `assembleDebug assembleRelease` ✓, android-tv `assembleDebug assembleRelease` ✓; `lintRelease` same pre-existing errors (L-1). No instrumented/UI tests exist for the apps; no device run (G-1).
+
+### Items by status
+- **done:** I-1, I-2, I-4, I-5, I-6, I-7, I-8, I-9, I-11, I-13, I-14, I-15, I-16, I-17, C-1, C-2, IMP-1, IMP-3, IMP-4, IMP-5, IMP-7, IMP-8 (CI debug builds; R8 planned), IMP-9, F-flags, F-1, F-2, F-3, F-4
+- **wont-fix:** I-12 (owner), IMP-6 (large: plan above), G-7 (no analytics by design)
+- **blocked:** I-3/IMP-2 (owner: keep key), I-10, I-18, L-1, L-2, G-1…G-6 (environment; G-6 half done)
+- Local branches (stacked, in order, all contained in `ccr-f0bdb0e7-qlic9m`): fix/I-1-bounded-threads, fix/C-1-track-duration, improve/IMP-8-ci-debug, fix/I-5-redirect-checks, fix/I-7-lyrics-cache, fix/I-8-cast-streams, fix/I-4-https-updates, fix/low-server, fix/I-11-I-14-media-controllers, improve/IMP-3-IMP-5-admin-health, improve/IMP-7-migrations, feat/feature-flags, feat/tv-subs-import, feat/retry-downloads, feat/tv-speed, feat/admin-storage, release/0.2.28. No PRs (not asked).
+
+### Deploy / merge order
+1. Server first (fast-forward main **and** android-app to the branch tip when the owner says so): every server change is additive or tolerant; older apps keep working (`/api/auth/state` only gains `features`; `/api/admin/status` gains `health`, `errors_count`; new routes only).
+2. Migrations: none to run by hand. The server applies `store.MIGRATIONS` (2 index steps) at start; rollback with `python3 server/store.py data/encore.db 0` before running an older Encore (optional: older versions ignore the extra indexes).
+3. Apps: the same merge publishes new APKs (android.yml / android-tv.yml, paths `android/**`, `android-tv/**` changed). Order between server and apps doesn't matter: the app changes (https-only updates, controller limits, Android Auto list parsing) talk to the same endpoints.
+4. Turn features on afterwards, one by one: `ENCORE_FEATURES=…` in `.env`, `docker compose up -d`.
+
+### Features (flags, all off by default)
+`ENCORE_FEATURES=tv_subs_import,retry_downloads,tv_speed,admin_storage` (any subset). `tv_subs_import`: Encore TV → Subscriptions → Import / Export. `retry_downloads`: music → Downloads → Retry. `tv_speed`: Encore TV in a browser → player gear → Speed. `admin_storage`: Profiles & server → per-profile downloads. Top proposals not built (docs/feature-ideas.md): F-5 signed-in devices + sign out elsewhere (needs owner sign-off: sign-in), F-6 Android crash reports to `/api/errors`, F-7 reduced motion + accessibility pass, F-8 export TV playlists/Watch Later.
+
+### Regressions / new risks
+- Fan-out now shares pools (16 + 8 + 4 + 6 threads): a very slow YouTube can make Subscriptions/For you wait their full timeout (30 s / 40 s) when many profiles load at once, instead of failing to start threads. Late feed results still finish and are cached.
+- Apps on an `http://` server address no longer update themselves (owner's choice, I-4): those phones need the https (Tailscale) address, or one manual install, to get updates.
+- Encore TV: unknown apps lose full media-session access (I-11). If a TV launcher or remote that isn't a system app should control playback fully, add its package to the allow-list. Not checked on a device.
+- `POST /api/errors` lets any signed-in profile add up to 30 kept page errors (separate list from the server's; rate-limited like the rest of the API).
+
