@@ -308,6 +308,7 @@ def main():
         assert admin.j("/api/admin/errors")["page_errors"] == [] and admin.j("/api/admin/status")["errors_count"] == 0
         print("✓ admin: health numbers, page problems kept and cleared")
         assert admin.req("/api/tv/subscriptions/export")[0] == 404, "a feature that's off isn't there"
+        assert admin.req("/api/admin/storage")[0] == 404
         assert admin.req("/api/tv/subscriptions/import", "POST", {"channels": [{"id": "UCimport0000000000000001"}]})[0] == 404
         print("✓ features that are switched off answer 404")
 

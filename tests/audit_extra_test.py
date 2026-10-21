@@ -201,6 +201,14 @@ def main():
                                              {"id": "UCimport0000000000000003", "title": "UCimport0000000000000003"}],
               f"the page reads an export (and Takeout's CSV) back ({parsed.strip()[:200]})")
 
+        song = {"id": "aaaaaaaaaaa", "title": "First Song", "artists": [{"name": "Fake Band"}], "duration": 200}
+        j(kid, "/api/downloads", method="POST", body={"tracks": [song], "fmt": "m4a"})
+        st.wait(lambda: j(kid, "/api/server-library/ids")["ids"].get("aaaaaaaaaaa"))
+        use = j(admin, "/api/admin/storage")
+        kid_id = str(next(u["id"] for u in j(admin, "/api/admin/users")["users"] if u["username"] == "Kid"))
+        check(use["profiles"].get(kid_id, {}).get("songs") == 1 and use["profiles"][kid_id]["songs_bytes"] > 0
+              and call(kid, "/api/admin/storage")[0] == 403, f"admins see what each profile downloaded; others can't ({use})")
+
         # ------------------------------------------------ caches shared between profiles
         j(mum, "/api/lyrics/ccccccccccc?title=Some%20Other%20Song&artist=Somebody")
         lyr = j(kid, "/api/lyrics/ccccccccccc?title=Third%20Song&artist=Fake%20Band")["lyrics"]

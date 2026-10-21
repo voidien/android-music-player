@@ -586,6 +586,16 @@ def library_size(app=""):
     return conn().execute(f"SELECT COALESCE(SUM(size), 0) FROM {_t('downloads', app)}").fetchone()[0]
 
 
+def storage_by_profile():
+    """{profile id or None (deleted profiles): {"songs", "songs_bytes", "videos", "videos_bytes"}} for both libraries."""
+    out = {}
+    for app, kind in (("", "songs"), ("tv", "videos")):
+        for r in conn().execute(f"SELECT added_by, COUNT(*), COALESCE(SUM(size), 0) FROM {_t('downloads', app)} GROUP BY added_by"):
+            d = out.setdefault(r[0], {"songs": 0, "songs_bytes": 0, "videos": 0, "videos_bytes": 0})
+            d[kind], d[kind + "_bytes"] = r[1], r[2]
+    return out
+
+
 # ------------------------------------------------- Encore TV subscriptions
 MAX_SUBSCRIPTIONS = 2000
 

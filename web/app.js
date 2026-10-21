@@ -1393,7 +1393,13 @@ async function renderAdmin(tok) {
   if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
   view.innerHTML = loading();
   try {
-    const [{ users }, st, probs] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null)]);
+    const [{ users }, st, probs, used] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null),
+      Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null]);
+    const usage = (id) => {   // flag admin_storage: what this profile downloaded to the server
+      const u = used?.profiles?.[id]; if (!used) return "";
+      const parts = u ? [u.songs && `${u.songs} song${u.songs === 1 ? "" : "s"}, ${fmtBytes(u.songs_bytes)}`, u.videos && `${u.videos} video${u.videos === 1 ? "" : "s"}, ${fmtBytes(u.videos_bytes)}`].filter(Boolean) : [];
+      return `<div class="muted small">Downloaded to the server: ${parts.length ? esc(parts.join(" · ")) : "nothing"}</div>`;
+    };
     const h = st.health || {};
     const problem = (p) => `<div class="problem"><div><b>${esc(p.where)}</b> <span class="muted small">${new Date(p.at * 1000).toLocaleString()}</span></div>
       <div class="small">${esc(p.error)}</div>${p.trace?.length ? `<div class="muted small mono">${p.trace.map(esc).join("<br>")}</div>` : ""}</div>`;
@@ -1404,7 +1410,7 @@ async function renderAdmin(tok) {
       <h2>Profiles</h2>
       <div class="panel">${users.map((u) => `<div class="user-row" data-uid="${u.id}">
           <div><b>${esc(u.username)}</b>${u.is_admin ? '<span class="pill">admin</span>' : ""}${u.id === state.me.id ? ' <span class="muted small">(you)</span>' : ""}
-            <div class="muted small">${u.youtube ? "YouTube: " + esc(u.youtube.name || "signed in") : "Not signed in to YouTube"}</div></div>
+            <div class="muted small">${u.youtube ? "YouTube: " + esc(u.youtube.name || "signed in") : "Not signed in to YouTube"}</div>${usage(u.id)}</div>
           <div class="actions" style="margin:0">
             <button class="btn small" data-act="pw">Reset password</button>
             <button class="btn small" data-act="rename">Rename</button>

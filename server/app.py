@@ -1597,6 +1597,12 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def api_admin_users(self, qs):
         self.send_json({"users": store.list_users()})
 
+    def api_admin_storage(self, qs):
+        """What each profile has downloaded to the server (flag admin_storage)."""
+        need_feature("admin_storage")
+        by = store.storage_by_profile()
+        self.send_json({"profiles": {str(k): v for k, v in by.items() if k is not None}, "removed_profiles": by.get(None)})
+
     def api_admin_user_create(self, qs):
         body = self.read_body()
         uid = store.create_user(check_username(body.get("username")), check_new_password(body.get("password")),
@@ -1744,6 +1750,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
     ("POST", r"^/api/admin/update-encore$", Handler.api_admin_update_encore, A),
     ("GET", r"^/api/admin/errors$", Handler.api_admin_errors, A),
+    ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
 ] + tv.ROUTES]
