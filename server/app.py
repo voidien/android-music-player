@@ -106,10 +106,37 @@ def log(*a):
 BACKGROUND = concurrent.futures.ThreadPoolExecutor(int(os.environ.get("BACKGROUND_THREADS", "6")), "background")
 
 
+# The last problems the server had, for the admin page (Profiles & server → Health): its own errors
+# and the pages' (window "error" events). No query strings, no request bodies.
+ERRORS = collections.deque(maxlen=50)
+PAGE_ERRORS = collections.deque(maxlen=30)
+STARTED = time.time()
+
+
+def record_error(where, err, trace=None, into=ERRORS):
+    into.append({"at": time.time(), "where": str(where)[:120], "error": str(err)[:300],
+                   "trace": [str(x)[:200] for x in (trace or [])][-4:]})
+
+
+def record_exception(where, e):
+    """An unexpected exception: logged with its traceback and kept for the admin page."""
+    tb = traceback.format_exception(type(e), e, e.__traceback__)
+    log(f"{where} failed:", "".join(tb).rstrip())
+    frames = [f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in traceback.extract_tb(e.__traceback__)]
+    record_error(where, repr(e), frames)
+
+
+def _guarded(fn, *a):
+    try:
+        fn(*a)
+    except Exception as e:
+        record_exception(f"background {getattr(fn, '__name__', 'task')}", e)
+
+
 def background(fn, *a):
     """Run fn(*a) on a background thread when one is free. False if it couldn't be queued."""
     try:
-        BACKGROUND.submit(fn, *a)
+        BACKGROUND.submit(_guarded, fn, *a)
         return True
     except RuntimeError as e:   # out of threads: it was only nice to have
         log("background task skipped:", e)
@@ -146,14 +173,17 @@ class TTLCache:
         self.d = collections.OrderedDict()
         self.lock = threading.Lock()
         self.max = max_items
+        self.hits = self.misses = 0   # for the admin page's health numbers
 
     def get(self, key):
         with self.lock:
             hit = self.d.get(key)
             if hit and hit[0] > time.time():
                 self.d.move_to_end(key)
+                self.hits += 1
                 return hit[1]
             self.d.pop(key, None)
+            self.misses += 1
             return None
 
     def put(self, key, value, ttl):
@@ -562,6 +592,8 @@ class Downloader:
                     known = (yt.ProviderError, tv.tvp.ProviderError, RuntimeError)
                     self._set(j, "error", str(e)[:300] if isinstance(e, known) else "download failed")
                     log("download failed", j["id"], repr(e)[:300])
+                    if not isinstance(e, known):
+                        record_exception(f"download {j['id']}", e)
 
     def _run(self, j):
         if shutil.disk_usage(LIB_DIR).free < MIN_FREE_GB * 1024 ** 3:
@@ -693,11 +725,11 @@ def maintenance():
         try:
             prune_images()
         except Exception as e:
-            log("image prune failed:", e)
+            record_exception("image prune", e)
         try:
             store.prune_sessions()
         except Exception as e:
-            log("session prune failed:", e)
+            record_exception("session prune", e)
         if YTDLP_AUTO_UPDATE and time.time() - last_update > 24 * 3600:
             last_update = time.time()
             update_ytdlp()
@@ -943,8 +975,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             self._safe_error(502, f"YouTube returned {e.code}")
         except urllib.error.URLError:
             self._safe_error(502, "Can't reach YouTube")
-        except Exception:
-            traceback.print_exc()
+        except Exception as e:
+            record_exception(f"{method} {urllib.parse.urlsplit(self.path).path[:100]}", e)
             self._safe_error(500, "internal error")
 
     def _safe_error(self, status, msg, extra=None):
@@ -1599,7 +1631,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                         "update": UPDATE, "auto_update": YTDLP_AUTO_UPDATE, "restart_on_update": RESTART_ON_UPDATE,
                         "disk": {"total": usage.total, "free": usage.free}, "library_size": store.library_size(),
                         "downloads_active": DOWNLOADER.active(), "streams_active": ACTIVE_STREAMS[0],
-                        "encore_update": encore_update_state()})
+                        "encore_update": encore_update_state(), "health": health(), "errors_count": len(ERRORS) + len(PAGE_ERRORS)})
 
     # Updating Encore itself happens outside this container (tools/auto-update.sh on the server,
     # which writes update-status.json); asking for one is a file it watches for.
@@ -1619,6 +1651,25 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         if self.user["is_admin"]:
             out["server"] = encore_update_state()
         self.send_json(out)
+
+    def api_admin_errors(self, qs):
+        self.send_json({"errors": list(reversed(ERRORS)), "page_errors": list(reversed(PAGE_ERRORS)), "health": health()})
+
+    def api_admin_errors_clear(self, qs):
+        ERRORS.clear()
+        PAGE_ERRORS.clear()
+        self.send_json({"ok": True})
+
+    def api_client_error(self, qs):
+        """A page reporting its own error (window "error" / "unhandledrejection"), for the admin page.
+        Kept apart from the server's own, so a noisy page can't push those out."""
+        body = self.read_body()
+        page = "Encore TV page" if self.site == "tv" else "music page"
+        line = f":{body['line']}" if isinstance(body.get("line"), int) and not isinstance(body.get("line"), bool) else ""
+        stack = [_s(x, 200) for x in body.get("stack")[:4] if isinstance(x, str)] if isinstance(body.get("stack"), list) else None
+        record_error(f"{page}: {_s(body.get('source'), 80)}{line}", _s(body.get("message"), 300) or "error", stack,
+                     into=PAGE_ERRORS)
+        self.send_json({"ok": True})
 
     def api_admin_update(self, qs):
         threading.Thread(target=update_ytdlp, daemon=True).start()
@@ -1681,6 +1732,9 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/status$", Handler.api_admin_status, A),
     ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
     ("POST", r"^/api/admin/update-encore$", Handler.api_admin_update_encore, A),
+    ("GET", r"^/api/admin/errors$", Handler.api_admin_errors, A),
+    ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
+    ("POST", r"^/api/errors$", Handler.api_client_error, False),
 ] + tv.ROUTES]
 
 
@@ -1714,6 +1768,20 @@ class BoundedServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+SERVERS = {}   # "music" / "tv" -> its BoundedServer (for the health numbers)
+
+
+def health():
+    """How busy the server is right now (Profiles & server → Health)."""
+    looked = CACHE.hits + CACHE.misses
+    return {"uptime": round(time.time() - STARTED), "threads": threading.active_count(),
+            "connections": {k: MAX_CONNECTIONS - v.slots._value for k, v in SERVERS.items()}, "max_connections": MAX_CONNECTIONS,
+            "relays": MAX_PROXY_STREAMS - PROXY_SLOTS._value, "max_relays": MAX_PROXY_STREAMS,
+            "background_waiting": BACKGROUND._work_queue.qsize(), "cast_streams": tv.SCREENS.listeners,
+            "cache_items": len(CACHE.d), "cache_hit_rate": round(CACHE.hits / looked, 3) if looked else None,
+            "streams_cached": len(STREAMS.d)}
+
+
 class TVSiteHandler(Handler):
     """Encore TV's own address: its page at /, the same API, sessions and limits."""
     site = "tv"
@@ -1727,12 +1795,12 @@ def main():
         SETUP_CODE = "-".join(secrets.token_hex(2) for _ in range(3))
     threading.Thread(target=maintenance, daemon=True).start()
     bind = os.environ.get("BIND", "0.0.0.0")
-    srv = BoundedServer((bind, PORT), Handler)
+    srv = SERVERS["music"] = BoundedServer((bind, PORT), Handler)
     ver = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else "?"
     log(f"Encore {APP_VERSION} on http://0.0.0.0:{PORT}  (data: {DATA_DIR}, yt-dlp {ver})")
     if TV_PORT:
         try:
-            tv_srv = BoundedServer((bind, TV_PORT), TVSiteHandler)
+            tv_srv = SERVERS["tv"] = BoundedServer((bind, TV_PORT), TVSiteHandler)
             threading.Thread(target=tv_srv.serve_forever, daemon=True).start()
             log(f"Encore TV on http://0.0.0.0:{TV_PORT}")
         except OSError as e:   # music keeps working; say clearly why videos don't

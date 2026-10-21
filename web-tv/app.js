@@ -109,6 +109,23 @@ function toast(msg, ms = 2600, action = null) {
 }
 
 // thumbnails go through the server (no requests to Google from your devices)
+// Script errors go to the server: the admin sees them under Profiles & server → Recent problems (a few per visit)
+const PageErrors = (() => {
+  let sent = 0;
+  function send(message, source, line, stack) {
+    if (sent++ >= 5) return;
+    fetch("/api/errors", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+      body: JSON.stringify({ message: String(message || "error").slice(0, 300), source: String(source || "").replace(location.origin, "").slice(0, 80),
+        line: Number.isInteger(line) ? line : undefined, stack: String(stack || "").split("\n").slice(1, 5) }) }).catch(() => {});
+  }
+  window.addEventListener("error", (e) => { if (e.message) send(e.message, e.filename, e.lineno, e.error?.stack); });
+  // promises: only programming mistakes (network trouble already shows as a message on the page)
+  window.addEventListener("unhandledrejection", (e) => {
+    if (e.reason instanceof TypeError || e.reason instanceof ReferenceError) send(e.reason.message, "promise", undefined, e.reason.stack);
+  });
+  return { send };
+})();
+
 // Text-only layout: no thumbnails, avatars or art are fetched at all (img() gives nothing to load)
 const textOnly = () => document.body.dataset.layout === "text";
 const img = (url, size = 544) => (textOnly() ? "data:," : url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");

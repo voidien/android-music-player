@@ -294,6 +294,19 @@ def main():
         assert admin.j("/api/admin/status")["encore_update"] == {"status": {"at": 1, "state": "ok", "message": "Up to date (Encore 9.9)."}, "requested": False}
         print("✓ admins can ask the server to update itself from GitHub")
 
+        # --- Health and Recent problems (Profiles & server)
+        h = admin.j("/api/admin/status")["health"]
+        assert h["threads"] > 0 and h["max_connections"] > 0 and "music" in h["connections"], h
+        admin.j("/api/errors", method="POST", body={"message": "x is not a function", "source": "/app.js", "line": 12, "stack": ["at a (app.js:12)"]})
+        admin.j("/api/errors", method="POST", body={"message": ["not a string"], "line": True, "stack": "nope"})   # tolerated, cleaned
+        pe = admin.j("/api/admin/errors")
+        assert pe["page_errors"][1]["where"] == "music page: /app.js:12" and pe["page_errors"][1]["trace"] == ["at a (app.js:12)"], pe
+        assert pe["page_errors"][0]["error"] == "error" and pe["page_errors"][0]["where"] == "music page: " and "health" in pe
+        assert other.req("/api/admin/errors")[0] in (401, 403) and Client().req("/api/errors", "POST", {"message": "m"})[0] == 401
+        admin.j("/api/admin/errors", method="DELETE")
+        assert admin.j("/api/admin/errors")["page_errors"] == [] and admin.j("/api/admin/status")["errors_count"] == 0
+        print("✓ admin: health numbers, page problems kept and cleared")
+
         # --- static frontend
         st, h, body = anon.req("/")
         assert st == 200 and b"Encore" in body and "text/html" in h["Content-Type"]

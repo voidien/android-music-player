@@ -431,3 +431,7 @@ details.panel[open] > summary { margin-bottom: 6px; }
 .avatar { position: relative; overflow: visible; }
 .avatar img { border-radius: 50%; }
 .avatar.has-update::after { content: ""; position: absolute; top: -1px; right: -1px; }
+
+.problem { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.problem:last-child { border-bottom: 0; }
+.mono { font-family: ui-monospace, monospace; word-break: break-all; }

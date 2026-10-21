@@ -129,6 +129,23 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
 }
 
+// Script errors go to the server: the admin sees them under Profiles & server → Recent problems (a few per visit)
+const PageErrors = (() => {
+  let sent = 0;
+  function send(message, source, line, stack) {
+    if (sent++ >= 5) return;
+    fetch("/api/errors", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+      body: JSON.stringify({ message: String(message || "error").slice(0, 300), source: String(source || "").replace(location.origin, "").slice(0, 80),
+        line: Number.isInteger(line) ? line : undefined, stack: String(stack || "").split("\n").slice(1, 5) }) }).catch(() => {});
+  }
+  window.addEventListener("error", (e) => { if (e.message) send(e.message, e.filename, e.lineno, e.error?.stack); });
+  // promises: only programming mistakes (network trouble already shows as a message on the page)
+  window.addEventListener("unhandledrejection", (e) => {
+    if (e.reason instanceof TypeError || e.reason instanceof ReferenceError) send(e.reason.message, "promise", undefined, e.reason.stack);
+  });
+  return { send };
+})();
+
 // Art goes through the server (no direct requests to Google from your devices)
 const img = (url, size = 226) => (url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
 document.addEventListener("error", (e) => {
@@ -1354,7 +1371,11 @@ async function renderAdmin(tok) {
   if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
   view.innerHTML = loading();
   try {
-    const [{ users }, st] = await Promise.all([api("/api/admin/users"), api("/api/admin/status")]);
+    const [{ users }, st, probs] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null)]);
+    const h = st.health || {};
+    const problem = (p) => `<div class="problem"><div><b>${esc(p.where)}</b> <span class="muted small">${new Date(p.at * 1000).toLocaleString()}</span></div>
+      <div class="small">${esc(p.error)}</div>${p.trace?.length ? `<div class="muted small mono">${p.trace.map(esc).join("<br>")}</div>` : ""}</div>`;
+    const problems = probs ? [...probs.errors, ...probs.page_errors].sort((a, b) => b.at - a.at) : [];
     if (stale(tok)) return;
     view.innerHTML = `
       <h1>Profiles & server</h1>
@@ -1388,7 +1409,19 @@ async function renderAdmin(tok) {
         ${st.update.running ? " Updating now…" : st.update.restart_pending ? ` Version ${esc(st.update.version)} installed; ${st.restart_on_update ? "the server restarts by itself when nothing is playing." : "restart the server to use it."}` : st.update.error ? " Last try failed: " + esc(st.update.error) : st.update.last ? " Last checked " + new Date(st.update.last * 1000).toLocaleString() + "." : ""}</span></span>
         <button class="btn" id="upd" ${st.update.running ? "disabled" : ""}>Check now</button></div>
       <div class="setting"><span>Update Encore from GitHub<br><span class="muted small" id="enc-upd-status">${encoreUpdateText(st.encore_update)}</span></span>
-        <button class="btn" id="enc-upd" ${st.encore_update.requested || st.encore_update.status?.state === "updating" ? "disabled" : ""}>Update now</button></div>`;
+        <button class="btn" id="enc-upd" ${st.encore_update.requested || st.encore_update.status?.state === "updating" ? "disabled" : ""}>Update now</button></div>
+      ${st.health ? `<h2>Health</h2>
+      <div class="stat-row">
+        <div class="stat"><span class="muted small">Up for</span><b>${esc(fmtUptime(h.uptime))}</b></div>
+        <div class="stat"><span class="muted small">Connections</span><b>${Object.values(h.connections || {}).reduce((a, b) => a + b, 0)} / ${h.max_connections}</b></div>
+        <div class="stat"><span class="muted small">Streams relayed</span><b>${h.relays} / ${h.max_relays}</b></div>
+        <div class="stat"><span class="muted small">Threads</span><b>${h.threads}</b></div>
+        <div class="stat"><span class="muted small">Cache hits</span><b>${h.cache_hit_rate == null ? "–" : Math.round(h.cache_hit_rate * 100) + "%"}</b></div>
+      </div>` : ""}
+      ${probs ? `<h2>Recent problems</h2>
+      <div class="panel">${problems.length ? problems.slice(0, 30).map(problem).join("") : '<p class="muted small">Nothing went wrong lately.</p>'}</div>
+      ${problems.length ? '<div class="actions"><button class="btn small" id="clear-problems">Clear</button></div>' : ""}` : ""}`;
+    $("#clear-problems")?.addEventListener("click", async () => { try { await api("/api/admin/errors", { method: "DELETE" }); route(); } catch (er) { toast(er.message); } });
     $("#new-user").onsubmit = async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(e.target));
@@ -1432,6 +1465,8 @@ async function renderAdmin(tok) {
     $("#upd").onclick = async () => { await api("/api/admin/update-ytdlp", { method: "POST" }); toast("Checking for a new yt-dlp…"); setTimeout(route, 4000); };
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
+
+const fmtUptime = (s) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor((s || 0) / 60)} min`);
 
 // What the server's update service (tools/auto-update.sh) last said, for the admin page.
 function encoreUpdateText(u) {

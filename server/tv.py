@@ -621,6 +621,7 @@ class Recorder:
         except Exception as e:
             rec["state"], rec["error"] = "error", str(e)[:300]
             app.log("live recording failed", v["id"], repr(e)[:300])
+            app.record_error(f"live recording {v['id']}", repr(e))
         finally:
             rec["finished"] = time.time()
             with self.lock:
