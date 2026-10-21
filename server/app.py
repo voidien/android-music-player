@@ -57,6 +57,7 @@ MIN_FREE_GB = float(os.environ.get("MIN_FREE_GB", "5"))
 MAX_CONNECTIONS = int(os.environ.get("MAX_CONNECTIONS", "64"))
 MAX_PROXY_STREAMS = int(os.environ.get("MAX_PROXY_STREAMS", "8"))
 MAX_JOBS = int(os.environ.get("MAX_JOBS", "3000"))
+MAX_JOBS_PER_PROFILE = int(os.environ.get("MAX_JOBS_PER_PROFILE", "1000"))  # one profile can't fill the queue
 RATE_PER_SEC = float(os.environ.get("RATE_PER_SEC", "15"))
 RATE_BURST = float(os.environ.get("RATE_BURST", "120"))
 AUTH_MAX_FAILS = int(os.environ.get("AUTH_MAX_FAILS", "8"))
@@ -473,6 +474,7 @@ class Downloader:
         self.q = queue.Queue()
         self.jobs = {}
         self.active_keys = {}  # (app, video id, fmt) -> job id, for jobs still queued or running
+        self.per_uid = collections.Counter()  # profile -> its jobs still queued or running
         self.lock = threading.Lock()
         self.seq = 0
         for _ in range(max(1, workers)):
@@ -487,6 +489,8 @@ class Downloader:
                 return same
             if len(self.active_keys) >= MAX_JOBS:
                 raise ValueError("download queue is full")
+            if self.per_uid[uid] >= MAX_JOBS_PER_PROFILE:
+                raise ValueError(f"you have {MAX_JOBS_PER_PROFILE} downloads waiting; let some finish first")
             if any(f["fmt"] == fmt and os.path.exists(f["path"]) for f in store.download_files(track["id"], app)):
                 return None  # already on the server
             self.seq += 1
@@ -494,6 +498,7 @@ class Downloader:
                                    "watchers": {uid}, "state": "queued", "done_bytes": 0, "total_bytes": 0,
                                    "error": None, "created": time.time()}
             self.active_keys[(app, track["id"], fmt)] = self.seq
+            self.per_uid[uid] += 1
         self.q.put(self.seq)
         return self.seq
 
@@ -504,6 +509,7 @@ class Downloader:
                 j["state"] = "cancelled"
                 j["finished"] = time.time()
                 self.active_keys.pop((j["app"], j["id"], j["fmt"]), None)
+                self._done(j)
 
     def status(self, uid=None, is_admin=False, app=""):
         """A profile sees the songs (or, for app="tv", videos) it asked for (an admin sees everything)."""
@@ -532,6 +538,13 @@ class Downloader:
                 key = (j["app"], j["id"], j["fmt"])
                 if self.active_keys.get(key) == j["job"]:
                     del self.active_keys[key]
+                self._done(j)
+
+    def _done(self, j):
+        """A job left the queue (call with the lock held)."""
+        self.per_uid[j["uid"]] -= 1
+        if self.per_uid[j["uid"]] <= 0:
+            del self.per_uid[j["uid"]]
 
     def _worker(self):
         while True:
@@ -1707,6 +1720,11 @@ class TVSiteHandler(Handler):
 
 
 def main():
+    global SETUP_CODE
+    if store.user_count() == 0 and PUBLIC and not SETUP_CODE:
+        # on the open internet, a stranger mustn't be able to claim the admin profile first
+        # (made before either site starts answering)
+        SETUP_CODE = "-".join(secrets.token_hex(2) for _ in range(3))
     threading.Thread(target=maintenance, daemon=True).start()
     bind = os.environ.get("BIND", "0.0.0.0")
     srv = BoundedServer((bind, PORT), Handler)
@@ -1720,10 +1738,6 @@ def main():
         except OSError as e:   # music keeps working; say clearly why videos don't
             log(f"Encore TV couldn't open port {TV_PORT} ({e}); set TV_PORT to a free port")
     if store.user_count() == 0:
-        global SETUP_CODE
-        if PUBLIC and not SETUP_CODE:
-            # on the open internet, a stranger mustn't be able to claim the admin profile first
-            SETUP_CODE = "-".join(secrets.token_hex(2) for _ in range(3))
         if SETUP_CODE:
             log(f"No profiles yet. To create the admin profile, open the app and enter this setup code: {SETUP_CODE}")
         else:

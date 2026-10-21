@@ -120,6 +120,33 @@ print(srv.slots._value)
     check(free == 3, f"connection slots come back when a request thread can't start (free {free} of 3)")
 
 
+def queue_share_check():
+    """One profile can't fill the whole download queue (MAX_JOBS_PER_PROFILE)."""
+    data = tempfile.mkdtemp()
+    code = f"""
+import os, sys, time
+os.environ.update(DATA_DIR={data!r}, PROVIDER_MODULE="fake_provider", TV_PROVIDER_MODULE="fake_tv",
+                  TV_LIVE_CHECK="0", MAX_JOBS_PER_PROFILE="2", YTDLP_AUTO_UPDATE="0")
+sys.path[:0] = [{os.path.join(ROOT, "server")!r}, {os.path.join(ROOT, "tests")!r}]
+import app
+d = app.Downloader(1)
+d._run = lambda j: time.sleep(5)
+t = lambda v: {{"id": v, "title": v, "artists": []}}
+d.enqueue(1, t("aaaaaaaaaa1"), "m4a"); d.enqueue(1, t("aaaaaaaaaa2"), "m4a")
+try:
+    d.enqueue(1, t("aaaaaaaaaa3"), "m4a"); print("third queued")
+except ValueError:
+    print("third refused")
+d.enqueue(2, t("bbbbbbbbbb1"), "m4a")
+d.cancel(2, 1, False)
+d.enqueue(1, t("aaaaaaaaaa4"), "m4a")
+print("others ok")
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60).stdout
+    check("third refused" in out and "others ok" in out,
+          f"one profile's downloads can't fill the queue; others still queue, a cancel frees a place ({out.split()})")
+
+
 def main():
     data = tempfile.mkdtemp()
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
@@ -216,6 +243,7 @@ def main():
             s.shutdown()
 
     slot_leak_check()
+    queue_share_check()
     print(f"\n{len(FAILS)} failed, {len(KNOWN)} known issues")
     sys.exit(1 if FAILS else 0)
 

@@ -254,8 +254,7 @@ def feed_of(cid):
     try:
         return swr(("tvfeed", cid), 1800, 86400, _channel_feed, cid)
     except (app.UpstreamError, LookupError, ValueError) as e:
-        app.log(f"feed for {cid} skipped:", str(e)[:120])
-        app.CACHE.put(("tvfeedfail", cid), True, 300)
+        app.CACHE.put(("tvfeedfail", cid), str(e)[:120] or "failed", 300)
         return []
 
 
@@ -267,6 +266,9 @@ def subscription_feed(channels, limit=120):
     jobs = {c["id"]: FEEDS.submit(feed_of, c["id"]) for c in channels[:300]}
     concurrent.futures.wait(jobs.values(), timeout=30)   # late ones still finish (and are kept for next time)
     out = {cid: j.result() for cid, j in jobs.items() if j.done() and not j.exception()}
+    failed = [cid for cid in jobs if app.CACHE.get(("tvfeedfail", cid))]
+    if failed:   # one line, not one per channel
+        app.log(f"{len(failed)} of {len(jobs)} channel feeds skipped for now (e.g. {failed[0]}: {app.CACHE.get(('tvfeedfail', failed[0]))})")
     videos = [v for c in channels for v in out.get(c["id"], [])]
     videos.sort(key=lambda v: v.get("published") or 0, reverse=True)
     return videos[:limit]
@@ -1272,6 +1274,8 @@ class TVRoutes:
             mine = [k for k, v in SCREENS.screens.items() if v["uid"] == uid and v["conn"] and k != sid]
             if len(mine) >= MAX_SCREENS:
                 raise ValueError(f"up to {MAX_SCREENS} screens per profile")
+            for k in [k for k, v in SCREENS.screens.items() if not v["conn"] and time.time() - v["seen"] > 86400]:
+                del SCREENS.screens[k]   # screens that left a day ago
             prev = SCREENS.screens.get(sid)
             if prev and prev["uid"] != uid:
                 raise PermissionError("that screen id belongs to another profile")

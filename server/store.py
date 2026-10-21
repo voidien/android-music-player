@@ -461,12 +461,13 @@ def move_in_playlist(uid, pid, item_id, before_item, app=""):
     """Move an item to just before another one (or to the end when before_item is None)."""
     _own_playlist(uid, pid, app)
     c = conn()
-    rows = [r[0] for r in c.execute(f"SELECT id FROM {_t('playlist_items', app)} WHERE playlist_id=? ORDER BY pos", (pid,))]
-    if item_id not in rows:
-        raise LookupError("item not found")
-    rows.remove(item_id)
-    rows.insert(rows.index(before_item) if before_item in rows else len(rows), item_id)
     with c:
+        c.execute("BEGIN IMMEDIATE")  # read the order and write it as one step, so a song added meanwhile keeps its place
+        rows = [r[0] for r in c.execute(f"SELECT id FROM {_t('playlist_items', app)} WHERE playlist_id=? ORDER BY pos", (pid,))]
+        if item_id not in rows:
+            raise LookupError("item not found")
+        rows.remove(item_id)
+        rows.insert(rows.index(before_item) if before_item in rows else len(rows), item_id)
         for i, rid in enumerate(rows):
             c.execute(f"UPDATE {_t('playlist_items', app)} SET pos=? WHERE id=?", (i + 1, rid))
 
