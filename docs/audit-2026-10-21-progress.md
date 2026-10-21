@@ -32,21 +32,21 @@ Owner decisions (2026-10-21): I-3 keep the key, prepare only (blocked). I-4 apps
 | I-18 | issue | deploy/CI | low | blocked | – | options under Blocked |
 | IMP-1 | improvement | server | high/low | done | fix/I-1-bounded-threads | with I-1 |
 | IMP-2 | improvement | android | high/med | blocked | – | = I-3 |
-| IMP-3 | improvement | server, web | high/low | todo | improve/IMP-3-IMP-5-admin-health | |
+| IMP-3 | improvement | server, web | high/low | done | improve/IMP-3-IMP-5-admin-health | server: ERRORS (50) + PAGE_ERRORS (30), record_exception for 500s, downloads, background tasks, prunes, live recordings; GET/DELETE /api/admin/errors, POST /api/errors; pages report script errors (5/visit). Music admin page: Recent problems + Clear. Android crash reporting: plan below. Tests: smoke_test '✓ admin: health numbers, page problems kept and cleared'; Chromium render of #/admin (scratchpad admin_page.mjs): no page errors, HTML escaped |
 | IMP-4 | improvement | server | med/low | done | fix/I-5-redirect-checks | with I-5 |
-| IMP-5 | improvement | server, web | med/low | todo | improve/IMP-3-IMP-5-admin-health | |
-| IMP-6 | improvement | android, android-tv | med/med | todo | – | large: plan only |
-| IMP-7 | improvement | server | med/low | todo | improve/IMP-7-migrations | |
-| IMP-8 | improvement | CI, android | low/low | in-progress | improve/IMP-8-ci-debug | CI assembleDebug added (pulled forward for checkpoints); R8: see plan |
+| IMP-5 | improvement | server, web | med/low | done | improve/IMP-3-IMP-5-admin-health | 'health' in /api/admin/status (uptime, threads, connections per site, relays, background queue, cast streams, cache items/hit rate); Health row on the admin page. Test: smoke_test (same check) |
+| IMP-6 | improvement | android, android-tv | med/med | wont-fix | – | large (two Gradle projects; shared module = composite build or included dir, >10 files). Plan below; not started |
+| IMP-7 | improvement | server | med/low | done | improve/IMP-7-migrations | store.MIGRATIONS (up, down) + PRAGMA user_version, run in init(); CLI python3 server/store.py <db> [version]. First steps: playlists(user_id, updated) indexes. Test: tests/test_store.py (up, down, re-run, old db); added to checks.yml |
+| IMP-8 | improvement | CI, android | low/low | done | improve/IMP-8-ci-debug | CI assembleDebug for both apps (checks.yml). R8: not enabled (no device to test reflection/Media3 keep rules; a broken release only shows on phones): plan below |
 | IMP-9 | improvement | server | low/low | done | fix/C-1-track-duration | = C-2 |
 | L-1 | issue | android | med (pre-existing) | blocked | – | `lintRelease` fails: 19 errors, 17 warnings (first: MissingIntentFilterForMediaSearch, `AndroidManifest.xml:19`), already on `25af976` (job 118985473313). The audit's "lint ✓" was wrong: `checks.yml` runs lint with `continue-on-error`. Not chased (pre-existing); plan under Blocked |
-| G-1 | gap | android | – | todo | – | no SDK/emulator |
-| G-2 | gap | deploy | – | todo | – | no Docker daemon |
-| G-3 | gap | server | – | todo | – | YouTube etc. unreachable |
-| G-4 | gap | deploy | – | todo | – | Tailscale proxy not run |
-| G-5 | gap | web | – | todo | – | accessibility, RTL |
-| G-6 | gap | android, web-tv | – | todo | – | dependency CVEs not scanned |
-| G-7 | gap | all | – | todo | – | no analytics events |
+| G-1 | gap | android | – | blocked | – | env: no Android SDK. CI compiles debug+release; no instrumented tests exist. Option: emulator job (reactivecircus/android-emulator-runner) once there are instrumented tests |
+| G-2 | gap | deploy | – | blocked | – | env: no Docker daemon. I-1 confirmed with prlimit --nproc=300 (scratchpad pids_probe.py): feed 200 after fix |
+| G-3 | gap | server | – | blocked | – | env: YouTube unreachable. tools/record_tv_fixtures.py (record-tv-fixtures.yml) refreshes fixtures from a machine that can reach it |
+| G-4 | gap | deploy | – | blocked | – | env: no Tailscale here |
+| G-5 | gap | web | – | blocked | – | needs a screen reader/device; proposals F-7 in docs/feature-ideas.md |
+| G-6 | gap | android, web-tv | – | blocked | – | shaka-player v5.3.0 (found in the bundle): npm audit 0 vulnerabilities (done). Maven (media3 1.5.1, webkit 1.12.1, guava 33.3.1, core-ktx 1.15.0): OSV blocked by the sandbox proxy (403), unscanned. Option: enable Dependabot alerts/dependency graph on GitHub |
+| G-7 | gap | all | – | wont-fix | – | no analytics by design (self-hosted, private); observability is IMP-3/IMP-5 |
 
 ## Checkpoints
 
@@ -62,5 +62,11 @@ Owner decisions (2026-10-21): I-3 keep the key, prepare only (blocked). I-4 apps
 - **I-10 (med): daily unpinned `pip install --upgrade yt-dlp yt-dlp-ejs ytmusicapi`.** Deliberate (YouTube breaks old versions within days). Options: A) keep; B) install only releases at least N days old (look up upload times on PyPI's JSON, then `pkg==ver`; flag `UPDATE_MIN_AGE_DAYS`, default 0); C) pin versions in a file in this repo that the updater reads (updates arrive with Encore updates, reviewed). Needs the owner's trade-off between fixes arriving fast and supply-chain risk.
 - **I-18 (low): `tailscale/tailscale:latest`, actions pinned by tag.** Options: A) keep (security fixes arrive by themselves); B) pin digests/SHAs + Dependabot (`.github/dependabot.yml` for `github-actions` and `docker`) so updates come as reviewed PRs. Resolving the SHAs needs reading the actions' repos, outside this session's GitHub scope.
 - **L-1 (pre-existing): Android lint has 19 errors in release.** Options: A) fix them (needs the full report: artifact `android-lint` of run 39530092443; not readable here); B) commit a lint baseline (generate with `./gradlew updateLintBaseline` in CI or locally) and drop `continue-on-error`, so only new errors fail CI. Recommended B then A.
+
+## Plans (not built)
+
+- **IMP-6 shared Android module.** `Updater.kt`, `Http.kt`, `Prefs.kt` (server address part), `NativeEvents.kt` are near-copies. Plan: a third Gradle project `android-common/` (Android library, namespace `app.encore.common`) included by both `settings.gradle.kts` with `includeBuild("../android-common")` or `include(":common"); project(":common").projectDir = file("../android-common")`; move `Updater` (parameterised by API path, file name and strings), `Http`, server-address prefs; each app keeps its own `BuildConfig` values passed in. CI: the app workflows' path filters gain `android-common/**`, and `tools/apk_changes.py` counts it for both apps. ~12 files, one release of each app; do it when both apps next change together.
+- **IMP-8 R8 on release.** `isMinifyEnabled = true` + `isShrinkResources = true`, `proguard-android-optimize.txt`, keep `@JavascriptInterface` methods (`-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }`) and the bridge classes. Media3 and Guava ship their own rules. Needs a run on a phone (playback, Android Auto, bridge calls, updater) before publishing, since R8 problems only show at runtime.
+- **IMP-3 Android crash reporting.** `Thread.setDefaultUncaughtExceptionHandler` in each app's `Application` writes the stack to `filesDir/crash.txt`; on next start the app POSTs it to `/api/errors` (already there; site "music page"/"Encore TV page" → add `"app": true`) and deletes it. ~2 files per app; with IMP-6 it's one.
 
 ## Deploy / merge order
