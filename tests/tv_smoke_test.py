@@ -130,6 +130,22 @@ def main():
             _time.sleep(0.05)
         check("prefetch: at most 10 every 10 minutes", n <= 10)
         check("prefetch: bad id refused", me.req("/api/tv/prefetch/nope", method="POST", body={})[0] == 400)
+        # one connection, kept open (as browsers do): a request body the server didn't need mustn't spoil the next request
+        import http.client
+        cookie = "; ".join(f"{c.name}={c.value}" for c in me.jar)
+        hc = http.client.HTTPConnection("127.0.0.1", TV, timeout=10)
+        hdr = {"Cookie": cookie, "Content-Type": "application/json", "Origin": st.BASE}
+        codes = []
+        for path, body in (("/api/tv/prefetch/vvvvvvvvvv1", b'{"x": 1}'), ("/api/tv/continue", None), ("/api/tv/feed", None)):
+            hc.request("POST" if body else "GET", path, body=body, headers=hdr)
+            r = hc.getresponse()
+            r.read()
+            codes.append(r.status)
+            if r.getheader("Connection", "").lower() == "close":
+                hc.close()
+                hc = http.client.HTTPConnection("127.0.0.1", TV, timeout=10)
+        hc.close()
+        check("kept-open connection: the next requests still work (no 501)", codes == [200, 200, 200])
 
         # YouTube sometimes answers without streams: asked again, not kept for hours
         check("an answer without streams is asked again", me.j("/api/tv/play/ffffffffff1")["type"] == "dash")

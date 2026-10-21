@@ -932,6 +932,7 @@ class TVRoutes:
         this one): look it up now, in the background, so it starts at once. At most one at a time
         per profile and 10 every 10 minutes, so YouTube isn't asked about everything you scroll past."""
         app.need_video_id(vid)
+        self.read_body()   # (empty; read so the connection stays usable)
         uid, caps = self.uid, parse_caps(self.q1(qs, "caps"))
         with PREFETCH_LOCK:
             now = time.time()
