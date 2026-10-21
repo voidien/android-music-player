@@ -192,7 +192,7 @@ def main():
         extra = peak[0] - base_threads
         print(f"  (two Subscriptions-feed requests, 300 channels: {extra} extra threads at peak; "
               f"docker-compose.yml caps the container at pids_limit 300; answers {codes})")
-        check(extra < 100, f"Subscriptions feed doesn't start a thread per channel per request ({extra} threads)", known=True)
+        check(extra < 100, f"Subscriptions feed doesn't start a thread per channel per request ({extra} threads)")
 
         # ------------------------------------------------ casting: event streams are shared by everyone
         conn, s0 = hold_stream(TV, "/api/tv/screens/events?id=kidsscreen01&name=Kid", tkid)

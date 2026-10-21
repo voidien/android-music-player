@@ -6,6 +6,7 @@ to your server, over HTTPS through your own Tailscale network.
 Configure with environment variables (see README).
 """
 import collections
+import concurrent.futures
 import hashlib
 import hmac
 import http.client
@@ -97,6 +98,21 @@ mimetypes.add_type("audio/ogg", ".opus")
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# Work done after a request is answered (like sync, save-as-I-play, looking the next song up...) runs
+# on a few shared threads, never one new thread per request: the container allows 300 in all.
+BACKGROUND = concurrent.futures.ThreadPoolExecutor(int(os.environ.get("BACKGROUND_THREADS", "6")), "background")
+
+
+def background(fn, *a):
+    """Run fn(*a) on a background thread when one is free. False if it couldn't be queued."""
+    try:
+        BACKGROUND.submit(fn, *a)
+        return True
+    except RuntimeError as e:   # out of threads: it was only nice to have
+        log("background task skipped:", e)
+        return False
 
 
 # --------------------------------------------------------------- provider
@@ -1208,7 +1224,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                     DOWNLOADER.enqueue(uid, clean_track(track), fmt)
                 except Exception as e:
                     log("save-as-I-play skipped:", repr(e)[:200])
-            threading.Thread(target=save, daemon=True).start()
+            background(save)
         self.proxy_stream(lambda fresh=False: resolve_stream(vid, kind, self.uid, fresh=fresh))
 
     def proxy_stream(self, resolve):
@@ -1335,7 +1351,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         ids = [need_video_id(v) for v in (body.get("ids") or [])[:3]]
         kind = body.get("q") if body.get("q") in STREAM_KINDS else self.stream_kind({})
         if ids:
-            threading.Thread(target=prefetch, args=(ids, kind, self.uid), daemon=True).start()
+            background(prefetch, ids, kind, self.uid)
         self.send_json({"ok": True})
 
     # ---------------------------------------------------------- library
@@ -1357,7 +1373,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                     yt.rate(auth, track["id"], liked)
                 except Exception as e:
                     log("like sync to YouTube failed:", repr(e)[:200])
-            threading.Thread(target=sync, daemon=True).start()
+            background(sync)
         self.send_json({"ok": True, "liked": liked})
 
     def api_history(self, qs):

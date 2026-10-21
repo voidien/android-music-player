@@ -7,6 +7,7 @@ setup(app) is called by app.py before it starts.
 """
 import base64
 import collections
+import concurrent.futures
 import hashlib
 import hmac
 import importlib
@@ -160,7 +161,8 @@ def swr(key, fresh, keep, fn, *a, **kw):
             hit = None
         if hit and now - hit[0] >= fresh and key not in _SWR_BUSY:
             _SWR_BUSY.add(key)
-            threading.Thread(target=_swr_refresh, args=(key, fn, a, kw), daemon=True).start()
+            if not app.background(_swr_refresh, key, fn, a, kw):
+                _SWR_BUSY.discard(key)
     if hit:
         return hit[1]
     return _swr_put(key, tv_call(fn, *a, **kw))
@@ -235,7 +237,10 @@ def videos_list(body, key, most=5000):
     return [clean_video(v) for v in items]
 
 
-FEED_THREADS = threading.BoundedSemaphore(8)
+# One task per channel or per stream, run on a few shared threads (not a thread each: see app.BACKGROUND).
+# Nothing running on these waits for another task on them, so they can't deadlock.
+FEEDS = concurrent.futures.ThreadPoolExecutor(8, "tv-feed")         # channel feeds, 8 at a time
+FANOUT = concurrent.futures.ThreadPoolExecutor(16, "tv-fanout")     # related videos, stream headers
 
 
 def feed_of(cid):
@@ -252,17 +257,13 @@ def feed_of(cid):
 
 
 def _channel_feed(cid):
-    with FEED_THREADS:
-        return tvp.channel_feed(cid)
+    return tvp.channel_feed(cid)
 
 
 def subscription_feed(channels, limit=120):
-    out = {}
-    threads = [threading.Thread(target=lambda c=c: out.__setitem__(c["id"], feed_of(c["id"])), daemon=True) for c in channels[:300]]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(30)
+    jobs = {c["id"]: FEEDS.submit(feed_of, c["id"]) for c in channels[:300]}
+    concurrent.futures.wait(jobs.values(), timeout=30)   # late ones still finish (and are kept for next time)
+    out = {cid: j.result() for cid, j in jobs.items() if j.done() and not j.exception()}
     videos = [v for c in channels for v in out.get(c["id"], [])]
     videos.sort(key=lambda v: v.get("published") or 0, reverse=True)
     return videos[:limit]
@@ -468,11 +469,7 @@ def play_plan(s, vid, caps=None, opus=False):
     if picked:
         fam, limit, rungs, audio, use_opus = picked
         reps = rungs + audio
-        threads = [threading.Thread(target=add_ranges, args=(f,), daemon=True) for f in reps]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(20)
+        concurrent.futures.wait([FANOUT.submit(add_ranges, f) for f in reps], timeout=20)
         video = [f for f in rungs if f.get("index")]
         audio = [f for f in audio if f.get("index")]
         if video and not audio and use_opus:   # the Opus copy wouldn't open: AAC then
@@ -940,7 +937,10 @@ class TVRoutes:
                 with PREFETCH_LOCK:
                     PREFETCH_BUSY.discard(uid)
         if ok:
-            threading.Thread(target=run, daemon=True).start()
+            ok = app.background(run)
+            if not ok:
+                with PREFETCH_LOCK:
+                    PREFETCH_BUSY.discard(uid)
         self.send_json({"ok": ok})
 
     def api_tv_manifest(self, qs, vid):
@@ -1047,7 +1047,7 @@ class TVRoutes:
                     app.yt.rate(auth, video["id"], liked)
                 except Exception as e:
                     app.log("like sync to YouTube failed:", repr(e)[:200])
-            threading.Thread(target=sync, daemon=True).start()
+            app.background(sync)
         self.send_json({"ok": True, "liked": liked})
 
     def api_tv_playlists(self, qs):
@@ -1408,11 +1408,7 @@ class TVRoutes:
                     items = []
             with lock:
                 related_of[vid] = items
-        threads = [threading.Thread(target=fetch, args=(s["video"]["id"],), daemon=True) for s in seeds]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(40)
+        concurrent.futures.wait([FANOUT.submit(fetch, s["video"]["id"]) for s in seeds], timeout=40)
         subs = [c["id"] for c in app.store.subscriptions(uid)]
         yt_subs, _ = self.youtube_subs()
         encore = rank(seeds, related_of, subs + [c["id"] for c in yt_subs])
