@@ -157,7 +157,7 @@ def main():
         Inner.hits.clear()
         code = call(kid, f"/api/img?u=http://127.0.0.1:{REDIR}/cover.png&s=120")[0]
         check(not Inner.hits, f"image proxy doesn't follow a redirect to a host outside IMG_HOSTS (status {code}, "
-              f"reached: {Inner.hits})", known=True)
+              f"reached: {Inner.hits})")
 
         # ------------------------------------------------ settings: two pages saving at once
         lost = 0

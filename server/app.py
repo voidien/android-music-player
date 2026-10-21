@@ -202,6 +202,31 @@ def allowed_host(url, hosts):
     return any(host == h or host.endswith("." + h) for h in hosts)
 
 
+class _SameHostsRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to a host on the same list as the first address."""
+
+    def __init__(self, hosts):
+        super().__init__()
+        self.hosts = hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not allowed_host(newurl, self.hosts):
+            log("refused a redirect to", urllib.parse.urlsplit(newurl).hostname)
+            return None   # urllib then raises HTTPError(code)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENERS = {}
+
+
+def open_url(req, hosts, timeout=TIMEOUT):
+    """urlopen for addresses on `hosts` (IMG_HOSTS, STREAM_HOSTS): redirects stay on them too."""
+    op = _OPENERS.get(hosts)
+    if op is None:
+        op = _OPENERS.setdefault(hosts, urllib.request.build_opener(_SameHostsRedirects(hosts)))
+    return op.open(req, timeout=timeout)
+
+
 def _s(v, n=300):
     return v[:n] if isinstance(v, str) else ""
 
@@ -315,7 +340,7 @@ def fetch_image(url, size):
         if os.path.exists(p):
             return p
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+    with open_url(req, IMG_HOSTS) as r:
         data = r.read(5 * 1024 * 1024 + 1)
     if len(data) > 5 * 1024 * 1024:
         raise ValueError("image too large")
@@ -415,7 +440,7 @@ def upstream(url, headers, rng=None, method="GET"):
     h = {"User-Agent": USER_AGENT, **{k: v for k, v in headers.items() if k.lower() in ("user-agent", "accept", "accept-language", "origin", "referer")}}
     if rng:
         h["Range"] = rng
-    return urllib.request.urlopen(urllib.request.Request(url, headers=h, method=method), timeout=TIMEOUT)
+    return open_url(urllib.request.Request(url, headers=h, method=method), STREAM_HOSTS)
 
 
 def stream_size(info):
