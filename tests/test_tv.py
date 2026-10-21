@@ -492,3 +492,25 @@ def test_ranges_remembered_per_file(monkeypatch):
     store[("tvranges", "303", "1700000000123456", "999")] = {"init": (0, 227), "index": (228, 1327), "size": 999}
     f = {"itag": "303", "url": url}
     assert tv.add_ranges(f) and f["init"] == (0, 227) and f["index"] == (228, 1327) and f["size"] == 999, "no read of the file"
+
+
+def test_go_live_checks_admins_always_others_only_in_use(monkeypatch):
+    import time as _t
+    checked = []
+
+    class Store:
+        live_watch = staticmethod(lambda: [{"id": "UCrec", "enabled": True}])
+        subscribed_channels_by_admin = staticmethod(lambda: {"UCadmin": True, "UCkid": False, "UCrec": False})
+    monkeypatch.setattr(tv, "app", type("A", (), {"store": Store(), "log": staticmethod(lambda *a: None)}))
+    w = tv.LiveWatch()
+    monkeypatch.setattr(w, "check", lambda cid: checked.append(cid))
+    monkeypatch.setattr(tv, "LAST_USE", [_t.time() - 5 * 3600])   # nobody's used Encore TV for hours
+    w.round()
+    assert sorted(checked) == ["UCadmin", "UCrec"], "idle: recorded and admin-followed channels only"
+    checked.clear()
+    tv.note_use()
+    w.round()
+    assert sorted(checked) == ["UCadmin", "UCkid", "UCrec"], "in use: everyone's followed channels too"
+    w.status = {"UCkid": {"at": _t.time() - 7200, "live": [{"id": "x"}], "upcoming": []},
+                "UCadmin": {"at": _t.time(), "live": [{"id": "y"}], "upcoming": []}}
+    assert [v["id"] for v in w.for_channels(["UCkid", "UCadmin"])["live"]] == ["y"], "an answer from hours ago isn't shown"

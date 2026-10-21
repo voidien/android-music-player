@@ -207,6 +207,7 @@ If playback breaks, that button is the first thing to try.
 | `TV_PUBLIC` | `1` | Encore TV public via Funnel (`1`) or tailnet-only (`0`) |
 | `TV_LIVE_CHECK_MIN` | `10` | How often (minutes) Encore TV looks for live streams of followed channels |
 | `TV_LIVE_WATCH_MIN` | `2.5` | How often channels an admin records are looked at |
+| `TV_LIVE_IDLE_HOURS` | `2` | Channels only non-admin profiles follow are looked at only while Encore TV was used this recently (admins' channels: always) |
 | `TV_RECORD_MAX_HOURS` | `12` | Longest live recording |
 | `SPONSORBLOCK_URL` | `https://sponsor.ajay.app` | SponsorBlock service Encore TV asks (a mirror works too) |
 | `TS_TV_SERVE_FILE` | `serve-tv.json` | `serve-tv.json` = Funnel on, `serve-tv-private.json` = tailnet-only |

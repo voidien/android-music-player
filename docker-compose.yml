@@ -89,6 +89,7 @@ services:
       SPONSORBLOCK_URL: ${SPONSORBLOCK_URL:-https://sponsor.ajay.app}
       TV_LIVE_CHECK_MIN: ${TV_LIVE_CHECK_MIN:-10}
       TV_LIVE_WATCH_MIN: ${TV_LIVE_WATCH_MIN:-2.5}
+      TV_LIVE_IDLE_HOURS: ${TV_LIVE_IDLE_HOURS:-2}
       TV_RECORD_MAX_HOURS: ${TV_RECORD_MAX_HOURS:-12}
       TS_HOSTNAME: ${TS_HOSTNAME:-encore}           # so each site can link to the other
       TS_TV_HOSTNAME: ${TS_TV_HOSTNAME:-encore-tv}

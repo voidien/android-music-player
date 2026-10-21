@@ -499,12 +499,20 @@ def play_plan(s, vid, caps=None, opus=False):
 
 
 # ------------------------------------------------- go-live checks and live recording
-# Server-side only: devices never poll. Channels someone follows are looked at every
-# TV_LIVE_CHECK_MIN minutes (their Live tab, one light request), channels an admin records every
-# TV_LIVE_WATCH_MIN; a few per round, so requests are spread out.
+# Server-side only: devices never poll. Channels an admin records are looked at every
+# TV_LIVE_WATCH_MIN minutes (their Live tab, one light request), around the clock; channels an
+# admin follows every TV_LIVE_CHECK_MIN, around the clock; channels only other profiles follow
+# every TV_LIVE_CHECK_MIN too, but only while Encore TV has been used in the last
+# TV_LIVE_IDLE_HOURS (nobody looks at "Live now" overnight). A few per round, spread out.
 PREFETCH_LOCK, PREFETCHES, PREFETCH_BUSY = threading.Lock(), {}, set()
 LIVE_CHECK_SECS = float(os.environ.get("TV_LIVE_CHECK_MIN", "10")) * 60
 LIVE_WATCH_SECS = float(os.environ.get("TV_LIVE_WATCH_MIN", "2.5")) * 60
+LIVE_IDLE_SECS = float(os.environ.get("TV_LIVE_IDLE_HOURS", "2")) * 3600
+LAST_USE = [0.0]   # when someone last used Encore TV (any of its API calls)
+
+
+def note_use():
+    LAST_USE[0] = time.time()
 RECORD_MAX_SECS = float(os.environ.get("TV_RECORD_MAX_HOURS", "12")) * 3600
 MAX_RECORDINGS = 3
 
@@ -537,7 +545,10 @@ class LiveWatch:
         """One round: the channels whose turn it is (all of them when forced), then recordings."""
         now = time.time()
         watched = {w["id"]: w for w in app.store.live_watch() if w["enabled"]}
-        todo = [(cid, LIVE_WATCH_SECS) for cid in watched] + [(cid, LIVE_CHECK_SECS) for cid in app.store.subscribed_channel_ids() if cid not in watched]
+        in_use = now - LAST_USE[0] < LIVE_IDLE_SECS
+        todo = [(cid, LIVE_WATCH_SECS) for cid in watched] + [
+            (cid, LIVE_CHECK_SECS) for cid, by_admin in app.store.subscribed_channels_by_admin().items()
+            if cid not in watched and (by_admin or in_use or force)]
         todo = [cid for cid, every in todo if force or self.due(cid, every, now)]
         for cid in todo if force else todo[:most]:
             self.check(cid)
@@ -554,10 +565,13 @@ class LiveWatch:
                 app.log("live check round failed:", repr(e)[:200])
 
     def for_channels(self, ids):
+        too_old = time.time() - max(3 * LIVE_CHECK_SECS, 1800)   # (not looked at while nobody used Encore TV: not shown)
         with self.lock:
             live, upcoming = [], []
             for cid in ids:
                 st = self.status.get(cid) or {}
+                if st.get("at", 0) < too_old:
+                    continue
                 live += st.get("live", [])
                 upcoming += st.get("upcoming", [])
         return {"live": live, "upcoming": sorted(upcoming, key=lambda v: v.get("starts") or 0)}
