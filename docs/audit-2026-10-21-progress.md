@@ -90,6 +90,9 @@ Owner decisions (2026-10-21): I-3 keep the key, prepare only (blocked). I-4 apps
 - Local branches (stacked, in order, all contained in `ccr-f0bdb0e7-qlic9m`): fix/I-1-bounded-threads, fix/C-1-track-duration, improve/IMP-8-ci-debug, fix/I-5-redirect-checks, fix/I-7-lyrics-cache, fix/I-8-cast-streams, fix/I-4-https-updates, fix/low-server, fix/I-11-I-14-media-controllers, improve/IMP-3-IMP-5-admin-health, improve/IMP-7-migrations, feat/feature-flags, feat/tv-subs-import, feat/retry-downloads, feat/tv-speed, feat/admin-storage, release/0.2.28. No PRs (not asked).
 
 ### Deploy / merge order
+
+**Merged 2026-10-21 (owner):** main (`ccr-24ed2358-dv4y3a`) and `android-app` fast-forwarded to `91a306d` (the branch plus main's two newer commits, Encore 0.2.27 → kept 0.2.28; only version lines conflicted). Checks ✓ on both branches (runs 39534123419, 39534124223); APKs published by runs 39534124308 (Android app) and 39534124089 (Encore TV), both ✓ (the main-branch app runs were cancelled by the same concurrency group, as designed). Servers on auto-update pick it up within the hour.
+
 1. Server first (fast-forward main **and** android-app to the branch tip when the owner says so): every server change is additive or tolerant; older apps keep working (`/api/auth/state` only gains `features`; `/api/admin/status` gains `health`, `errors_count`; new routes only).
 2. Migrations: none to run by hand. The server applies `store.MIGRATIONS` (2 index steps) at start; rollback with `python3 server/store.py data/encore.db 0` before running an older Encore (optional: older versions ignore the extra indexes).
 3. Apps: the same merge publishes new APKs (android.yml / android-tv.yml, paths `android/**`, `android-tv/**` changed). Order between server and apps doesn't matter: the app changes (https-only updates, controller limits, Android Auto list parsing) talk to the same endpoints.
