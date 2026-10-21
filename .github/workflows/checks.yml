@@ -69,7 +69,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
         working-directory: android
-        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleRelease
+        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
       - name: Lint
         working-directory: android
         continue-on-error: true
@@ -96,7 +96,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
         working-directory: android-tv
-        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleRelease
+        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
       - name: Lint
         working-directory: android-tv
         continue-on-error: true
