@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time as _time
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
@@ -114,6 +115,21 @@ def main():
         s, _, b = me.req("/api/tv/watch/gggggggggg1")
         check("unavailable video explained", s == 502 and b"isn't available" in b)
         check("bad video id", me.req("/api/tv/watch/short")[0] == 400)
+
+        # getting a video ready ahead (a tile you rest on, the next video): one at a time, 10 per 10 minutes
+        oks = [me.j("/api/tv/prefetch/vvvvvvvvvv2", method="POST", body={})["ok"] for _ in range(2)]
+        check("prefetch: started, and not twice at once", oks[0] is True and oks[1] is False)
+        for _ in range(50):
+            if me.j("/api/tv/prefetch/vvvvvvvvvv1", method="POST", body={})["ok"]:
+                break
+            _time.sleep(0.1)
+        n = 2
+        for _ in range(40):
+            if me.j("/api/tv/prefetch/vvvvvvvvvv1", method="POST", body={})["ok"]:
+                n += 1
+            _time.sleep(0.05)
+        check("prefetch: at most 10 every 10 minutes", n <= 10)
+        check("prefetch: bad id refused", me.req("/api/tv/prefetch/nope", method="POST", body={})[0] == 400)
 
         # YouTube sometimes answers without streams: asked again, not kept for hours
         check("an answer without streams is asked again", me.j("/api/tv/play/ffffffffff1")["type"] == "dash")

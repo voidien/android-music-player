@@ -6,6 +6,7 @@ only the YouTube side (ytv.py, or tests/fake_tv.py) and these routes are TV's ow
 setup(app) is called by app.py before it starts.
 """
 import base64
+import collections
 import hashlib
 import hmac
 import importlib
@@ -145,6 +146,50 @@ def cached(key, ttl, fn, *a, **kw):
     return app.CACHE.put(key, tv_call(fn, *a, **kw), ttl)
 
 
+# Feeds people wait for (Home): fresh for `fresh` seconds; after that, for up to `keep`, the last
+# answer is given at once and a new one fetched in the background, so the next visit has it.
+# Nothing is fetched unless someone looks.
+_SWR, _SWR_LOCK, _SWR_BUSY = collections.OrderedDict(), threading.Lock(), set()
+
+
+def swr(key, fresh, keep, fn, *a, **kw):
+    now = time.time()
+    with _SWR_LOCK:
+        hit = _SWR.get(key)
+        if hit and now - hit[0] >= keep:
+            hit = None
+        if hit and now - hit[0] >= fresh and key not in _SWR_BUSY:
+            _SWR_BUSY.add(key)
+            threading.Thread(target=_swr_refresh, args=(key, fn, a, kw), daemon=True).start()
+    if hit:
+        return hit[1]
+    return _swr_put(key, tv_call(fn, *a, **kw))
+
+
+def _swr_put(key, value):
+    with _SWR_LOCK:
+        _SWR[key] = (time.time(), value)
+        _SWR.move_to_end(key)
+        while len(_SWR) > 3000:
+            _SWR.popitem(last=False)
+    return value
+
+
+def _swr_refresh(key, fn, a, kw):
+    try:
+        _swr_put(key, tv_call(fn, *a, **kw))
+    except Exception as e:   # the old answer stays
+        app.log("background refresh failed:", str(key[0]), str(e)[:120])
+    finally:
+        with _SWR_LOCK:
+            _SWR_BUSY.discard(key)
+
+
+def swr_drop(key):
+    with _SWR_LOCK:
+        _SWR.pop(key, None)
+
+
 def _s(v, n=300):
     return v[:n] if isinstance(v, str) else ""
 
@@ -194,18 +239,21 @@ FEED_THREADS = threading.BoundedSemaphore(8)
 
 
 def feed_of(cid):
-    """One channel's newest videos (public RSS), kept 30 minutes; a channel that fails is skipped."""
-    key = ("tvfeed", cid)
-    hit = app.CACHE.get(key)
-    if hit is not None:
-        return hit
+    """One channel's newest videos (public RSS): fresh for 30 minutes, then the last one at once
+    while a new one is fetched (for a day); a channel that fails is skipped for 5 minutes."""
+    if app.CACHE.get(("tvfeedfail", cid)):
+        return []
+    try:
+        return swr(("tvfeed", cid), 1800, 86400, _channel_feed, cid)
+    except (app.UpstreamError, LookupError, ValueError) as e:
+        app.log(f"feed for {cid} skipped:", str(e)[:120])
+        app.CACHE.put(("tvfeedfail", cid), True, 300)
+        return []
+
+
+def _channel_feed(cid):
     with FEED_THREADS:
-        try:
-            items = tv_call(tvp.channel_feed, cid)
-        except (app.UpstreamError, LookupError, ValueError) as e:
-            app.log(f"feed for {cid} skipped:", str(e)[:120])
-            return app.CACHE.put(key, [], 300)
-    return app.CACHE.put(key, items, 1800)
+        return tvp.channel_feed(cid)
 
 
 def subscription_feed(channels, limit=120):
@@ -301,6 +349,7 @@ def streams(uid, vid, fresh=False):
         return s
 
     def lookup():
+        t0 = time.time()
         s = once()
         if not playable(s):
             # YouTube sometimes answers without any streams (it varies by request): ask again,
@@ -308,6 +357,7 @@ def streams(uid, vid, fresh=False):
             s = once()
             if not playable(s):
                 s["expire"] = time.time()
+        s["lookup_s"] = round(time.time() - t0, 2)
         return s
     return app.resolve_cached(("tvstream", vid, uid if signed_in else None), lookup, fresh)
 
@@ -321,10 +371,24 @@ def find_format(s, itag):
     return next((f for k in STREAM_KINDS for f in s.get(k) or [] if f["itag"] == itag), None)
 
 
+def _file_key(f):
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query)
+    lmt, clen = (q.get("lmt") or [""])[0], (q.get("clen") or [""])[0]
+    return ("tvranges", f.get("itag"), lmt, clen) if lmt else None
+
+
 def add_ranges(f):
-    """Where the format's header and index are (MP4 or WebM; DASH players need both)."""
+    """Where the format's header and index are (MP4 or WebM; DASH players need both). Kept per
+    file (YouTube's lmt + size), so a second lookup of the same video doesn't read them again."""
     if "index" in f:
         return f.get("index") is not None
+    k = _file_key(f)
+    known = app.CACHE.get(k) if k else None
+    if known:
+        f["init"], f["index"] = known["init"], known["index"]
+        if known.get("size") and not f.get("size"):
+            f["size"] = known["size"]
+        return True
     f["index"] = None
     try:
         with app.upstream(f["url"], f["headers"], f"bytes=0-{HEAD_BYTES - 1}") as r:
@@ -338,6 +402,8 @@ def add_ranges(f):
         return False
     if ranges:
         f["init"], f["index"] = ranges["init"], ranges["index"]
+        if k:
+            app.CACHE.put(k, {"init": f["init"], "index": f["index"], "size": f.get("size")}, 12 * 3600)
     return bool(ranges)
 
 
@@ -436,6 +502,7 @@ def play_plan(s, vid, caps=None, opus=False):
 # Server-side only: devices never poll. Channels someone follows are looked at every
 # TV_LIVE_CHECK_MIN minutes (their Live tab, one light request), channels an admin records every
 # TV_LIVE_WATCH_MIN; a few per round, so requests are spread out.
+PREFETCH_LOCK, PREFETCHES, PREFETCH_BUSY = threading.Lock(), {}, set()
 LIVE_CHECK_SECS = float(os.environ.get("TV_LIVE_CHECK_MIN", "10")) * 60
 LIVE_WATCH_SECS = float(os.environ.get("TV_LIVE_WATCH_MIN", "2.5")) * 60
 RECORD_MAX_SECS = float(os.environ.get("TV_RECORD_MAX_HOURS", "12")) * 3600
@@ -831,6 +898,9 @@ class TVRoutes:
                 raise app.UpstreamError("YouTube didn't give a live stream Encore TV can play.")
             return self.send_json({"type": "hls", "url": f"/api/tv/live/{vid}.m3u8", "live": True, "audio": None, "heights": []})
         caps = parse_caps(self.q1(qs, "caps"))
+        t0 = time.time()
+        picked = choose(s, *caps)
+        fresh_plan = bool(picked) and caps_key(picked[0], picked[1], picked[4]) not in (s.get("plans") or {})
         try:
             plan = play_plan(s, vid, *caps)
         except app.UpstreamError:
@@ -839,7 +909,39 @@ class TVRoutes:
             # looked up a while ago and nothing playable now: once more, afresh
             s = streams(self.uid, vid, fresh=True)
             plan = play_plan(s, vid, *caps)
+        if fresh_plan:   # how long a video takes to start, on this server (the admin can read it in the log)
+            app.log(f"tv start {vid}: YouTube lookup {s.get('lookup_s', 0)}s, manifest {time.time() - t0:.2f}s")
         self.send_json(plan)
+
+    def api_tv_prefetch(self, qs, vid):
+        """The page thinks this video is next (a tile you rest on, the next video near the end of
+        this one): look it up now, in the background, so it starts at once. At most one at a time
+        per profile and 10 every 10 minutes, so YouTube isn't asked about everything you scroll past."""
+        app.need_video_id(vid)
+        uid, caps = self.uid, parse_caps(self.q1(qs, "caps"))
+        with PREFETCH_LOCK:
+            now = time.time()
+            recent = [t for t in PREFETCHES.get(uid, []) if now - t < 600]
+            busy = uid in PREFETCH_BUSY
+            ok = not busy and len(recent) < 10 and local_file(vid, self.user["is_admin"]) is None
+            if ok:
+                PREFETCHES[uid] = recent + [now]
+                PREFETCH_BUSY.add(uid)
+
+        def run():
+            try:
+                s = streams(uid, vid)
+                d = s["details"]
+                if not d.get("live") and not d.get("upcoming"):
+                    play_plan(s, vid, *caps)
+            except Exception as e:
+                app.log("prefetch skipped:", vid, str(e)[:120])
+            finally:
+                with PREFETCH_LOCK:
+                    PREFETCH_BUSY.discard(uid)
+        if ok:
+            threading.Thread(target=run, daemon=True).start()
+        self.send_json({"ok": ok})
 
     def api_tv_manifest(self, qs, vid):
         app.need_video_id(vid)
@@ -1014,7 +1116,8 @@ class TVRoutes:
         items = subscription_feed(mine) if mine else []
         if app.youtube_auth(self.uid):
             try:
-                items += cached(("tvytfeed", self.uid), 600, tvp.subscription_feed, self.tv_cookie())
+                # fresh for 10 minutes; then the last one at once, a new one fetched behind (6 hours)
+                items += swr(("tvytfeed", self.uid), 600, 6 * 3600, tvp.subscription_feed, self.tv_cookie())
             except (app.UpstreamError, LookupError, ValueError) as e:
                 app.log("YouTube subscriptions feed skipped:", str(e)[:120])
         seen, out = set(), []
@@ -1280,10 +1383,8 @@ class TVRoutes:
     def api_tv_recommended(self, qs):
         uid = self.uid
         if self.q1(qs, "fresh") == "1":
-            app.CACHE.drop(("tvrecs", uid))
-        raw = app.CACHE.get(("tvrecs", uid))
-        if raw is None:
-            raw = app.CACHE.put(("tvrecs", uid), self.build_recommendations(), 900)
+            swr_drop(("tvrecs", uid))
+        raw = swr(("tvrecs", uid), 900, 6 * 3600, self.build_recommendations)
         history = app.store.history(uid, limit=1000, app="tv")
         hid = app.store.hidden(uid)
         watched = {v["id"] for v in history}
@@ -1362,6 +1463,7 @@ ROUTES = [
     ("GET", r"^/api/tv/channel/([^/]+)$", TVRoutes.api_tv_channel, False),
     ("GET", r"^/api/tv/playlist/([^/]+)$", TVRoutes.api_tv_playlist, False),
     ("GET", r"^/api/tv/watch/([^/]+)$", TVRoutes.api_tv_watch, False),
+    ("POST", r"^/api/tv/prefetch/([^/]+)$", TVRoutes.api_tv_prefetch, False),
     ("GET", r"^/api/tv/related/([^/]+)$", TVRoutes.api_tv_related, False),
     ("GET", r"^/api/tv/storyboard/([^/]+)/(sb\d)/(\d{1,3})$", TVRoutes.api_tv_storyboard, False),
     ("GET", r"^/api/tv/play/([^/]+)$", TVRoutes.api_tv_play, False),

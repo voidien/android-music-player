@@ -445,3 +445,50 @@ def test_record_live_with_ffmpeg(tmp_path):
     assert out.endswith(".mp4") and os.path.getsize(out) > 10_000 and not os.path.exists(str(tmp_path / "rec.mkv"))
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", out], capture_output=True, text=True).stdout.split()
     assert sorted(probe) == ["audio", "video"], probe
+
+
+def test_swr_gives_the_last_answer_at_once_and_refreshes_behind(monkeypatch):
+    import threading
+    import time as _t
+    calls, gate = [], threading.Event()
+
+    def fetch():
+        calls.append(1)
+        if len(calls) > 1:
+            gate.wait(5)   # the background refresh is slow
+        return len(calls)
+    monkeypatch.setattr(tv, "tv_call", lambda fn, *a, **kw: fn(*a, **kw))
+    key = ("test-swr", _t.time())
+    assert tv.swr(key, 60, 3600, fetch) == 1
+    assert tv.swr(key, 60, 3600, fetch) == 1 and len(calls) == 1, "fresh: from memory"
+    with tv._SWR_LOCK:
+        tv._SWR[key] = (_t.time() - 120, 1)   # older than fresh, younger than keep
+    t0 = _t.time()
+    assert tv.swr(key, 60, 3600, fetch) == 1 and _t.time() - t0 < 0.5, "stale: the old answer at once"
+    assert tv.swr(key, 60, 3600, fetch) == 1 and len(calls) == 2, "one refresh behind, not two"
+    gate.set()
+    for _ in range(50):
+        if key not in tv._SWR_BUSY:
+            break
+        _t.sleep(0.05)
+    assert tv.swr(key, 60, 3600, fetch) == 2, "then the new answer"
+    with tv._SWR_LOCK:
+        tv._SWR[key] = (_t.time() - 7200, 2)   # older than keep: waited for again
+    assert tv.swr(key, 60, 3600, fetch) == 3
+
+
+def test_ranges_remembered_per_file(monkeypatch):
+    store = {}
+
+    class C:
+        def get(self, k):
+            return store.get(k)
+
+        def put(self, k, v, ttl):
+            store[k] = v
+            return v
+    monkeypatch.setattr(tv, "app", type("A", (), {"CACHE": C(), "log": staticmethod(lambda *a: None)}))
+    url = "https://rr1.googlevideo.com/videoplayback?itag=303&lmt=1700000000123456&clen=999"
+    store[("tvranges", "303", "1700000000123456", "999")] = {"init": (0, 227), "index": (228, 1327), "size": 999}
+    f = {"itag": "303", "url": url}
+    assert tv.add_ranges(f) and f["init"] == (0, 227) and f["index"] == (228, 1327) and f["size"] == 999, "no read of the file"

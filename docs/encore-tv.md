@@ -68,6 +68,13 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   the TV is switched off (screen off / HDMI audio gone / display off broadcasts, TV boxes only, Account toggle);
   boxes that don't notice the TV's power can't know. Voice search: the remote's search key or the mic button →
   Android's speech prompt (no microphone permission) → the search page.
+- **Speed:** Home draws Continue watching and Live now at once and the subscriptions feed when it comes. Feeds
+  (RSS per channel, YouTube's subscriptions feed, the For you mix) are `swr`: fresh for a while, then the last
+  answer at once while a new one is fetched behind (only when someone looks). A video's details and its play
+  plan are asked for together; each file's header/index ranges are kept per file (lmt + size) across lookups.
+  `POST /api/tv/prefetch/<id>` looks a video up ahead (a tile focused ~1 s on a TV or pointed at ~0.5 s, and the
+  next video 30 s before the end): one at a time per profile, 10 per 10 minutes. The server log has
+  "tv start <id>: YouTube lookup Xs, manifest Ys" for every video's first plan.
 - **HDR10 and phone sizes:** YouTube's HDR10 copies (VP9 profile 2, AV1 10-bit) are families of their own
   (`vp9hdr`, `av1hdr`, with full codecs strings: yt-dlp's aren't usable, and CICP colour properties in the MPD),
   offered only when the app says so: `Decoders.kt` lists them when the screen takes HDR10 (`Display` HDR types; on a

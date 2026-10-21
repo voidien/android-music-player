@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.25";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.26";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -577,6 +577,29 @@ const Caps = (() => {
   return { get, forget: () => { store.del(KEY); ready = null; }, hdrCapable, hdrOn, setHdr: (on) => store.set(HDR_KEY, !!on) };
 })();
 
+// ------------------------------------------------------- getting videos ready early
+// A video you rest on (a tile focused on a TV for a moment, or pointed at with a mouse), and the
+// next one near the end of a video, are looked up ahead, so they start at once. The server does
+// at most one at a time and 10 every 10 minutes (YouTube isn't asked about everything you pass).
+const Prefetch = (() => {
+  const done = new Set();
+  let timer = null;
+  async function go(id) {
+    if (!id || done.has(id) || Player.current?.id === id || textOnly()) return;
+    done.add(id);
+    if (done.size > 300) done.clear();
+    try {
+      const { caps } = await Caps.get();
+      await api(`/api/tv/prefetch/${enc(id)}${caps ? `?caps=${enc(caps)}` : ""}`, { method: "POST", body: {} });
+    } catch { /* only a head start */ }
+  }
+  const idOf = (el) => { const m = (el?.getAttribute?.("href") || "").match(/^#\/watch\/([^?]+)/); return m ? decodeURIComponent(m[1]) : null; };
+  function soon(id, ms) { clearTimeout(timer); if (id) timer = setTimeout(() => go(id), ms); }
+  document.addEventListener("focusin", (e) => { if (tvMode) soon(idOf(e.target.closest?.("a.vcard")), 900); });
+  document.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") soon(idOf(e.target.closest?.("a.vcard")), 450); });
+  return { go };
+})();
+
 // ---------------------------------------------------------------- playback
 // Two engines with the same few methods: the browser (shaka-player + <video>, and an
 // <audio> for listening with the screen off), and the Android app's own player.
@@ -745,6 +768,9 @@ const Player = (() => {
     played.add(id);
     message(null);
     place();
+    // the details and the play plan at the same time (both wait on the same YouTube lookup)
+    const planP = Caps.get().then(({ caps }) => api(`/api/tv/play/${enc(id)}${caps ? `?caps=${enc(caps)}` : ""}`, { timeout: 45000 }));
+    planP.catch(() => {});   // (its error is shown below, or the details' error is)
     const d = await api(`/api/tv/watch/${enc(id)}`);
     if (my !== loadSeq) return d;
     cur = d; related = [];
@@ -754,8 +780,7 @@ const Player = (() => {
     drawDock();
     mediaSession();
     try {
-      const { caps } = await Caps.get();
-      const plan = await api(`/api/tv/play/${enc(id)}${caps ? `?caps=${enc(caps)}` : ""}`, { timeout: 45000 });
+      const plan = await planP;
       if (my !== loadSeq) return d;
       Sponsor.clear();
       Controls.reset();
@@ -804,6 +829,12 @@ const Player = (() => {
     else open(id);
   }
   function setRelated(items) { related = items; }
+  // what next() would play (for looking it up before this one ends)
+  function upNext() {
+    if (Queue.items[0]) return Queue.items[0];
+    if (qi >= 0 && qi < queue.length - 1) return queue[qi + 1];
+    return related.find((v) => v.type === "video" && !played.has(v.id) && !v.live) || null;
+  }
   function drawDock() {
     $("#dock-title").textContent = cur?.title || "";
     $("#dock-sub").textContent = cur?.channel?.name || "";
@@ -855,7 +886,13 @@ const Player = (() => {
     else if (name === "search" && cmd?.text) location.hash = `#/search?q=${enc(cmd.text)}`;   // voice search (remote's mic)
   });
   let lastSave = 0;
-  E.on("time", () => { Sponsor.tick(); Controls.tick(); if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); } });
+  E.on("time", () => {
+    Sponsor.tick(); Controls.tick();
+    if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
+    // 30 s before the end: get the next video ready, so autoplay starts it at once
+    const left = (E.duration || 0) - (E.time || 0);
+    if (autoplay() && !E.live && E.duration > 60 && left > 0 && left < 30) { const n = upNext(); if (n) Prefetch.go(n.id); }
+  });
   $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());
   $("#dock-next").onclick = next;
   $("#dock-close").onclick = stop;
@@ -1211,8 +1248,10 @@ async function renderHome(tok) {
     <div id="home-more">${loading()}</div>`;
   Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
   try {
-    const [h, f, ln] = await Promise.all([api("/api/tv/continue"), state.subs.size || state.me.youtube ? api("/api/tv/feed", { timeout: 45000 }) : { items: [] },
-      api("/api/tv/live-now").catch(() => ({ live: [], upcoming: [] }))]);
+    // the quick parts (from the server's own data) first; the subscriptions feed when it comes
+    const feedP = state.subs.size || state.me.youtube ? api("/api/tv/feed", { timeout: 45000 }) : Promise.resolve({ items: [] });
+    feedP.catch(() => {});
+    const [h, ln] = await Promise.all([api("/api/tv/continue"), api("/api/tv/live-now").catch(() => ({ live: [], upcoming: [] }))]);
     if (stale(tok)) return;
     const cont = h.items.filter((v) => Positions.get(v.id) > 0).slice(0, 8);   // (this device may know it's finished since)
     const sh = { shelf: true };
@@ -1220,8 +1259,12 @@ async function renderHome(tok) {
       (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live, sh)}` : "") +
       (cont.length ? `<h2>Continue watching</h2>${grid(cont, sh)}` : "") +
       (ln.upcoming.length ? `<h2>Coming up live</h2>${grid(ln.upcoming.slice(0, 8), sh)}` : "") +
-      (f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48), sh)}`
-        : state.subs.size ? "" : '<div class="empty">Subscribe to channels to see their new videos here.</div>');
+      `<div id="home-feed">${loading()}</div>`;
+    if (SpatialNav.on) SpatialNav.settle();
+    const f = await feedP.catch((e) => ({ items: [], error: e }));
+    if (stale(tok)) return;
+    $("#home-feed").innerHTML = f.error ? failed(f.error) : f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48), sh)}`
+      : state.subs.size ? "" : '<div class="empty">Subscribe to channels to see their new videos here.</div>';
     if (document.body.dataset.layout === "rows") {
       const r = await api("/api/tv/recommended", { timeout: 60000 }).catch(() => ({ items: [] }));
       if (!stale(tok) && r.items.length) $("#home-more").insertAdjacentHTML("beforeend", `<h2>For you</h2>${grid(r.items.slice(0, 30), sh)}`);
