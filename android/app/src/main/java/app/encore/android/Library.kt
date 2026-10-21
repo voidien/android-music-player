@@ -102,7 +102,8 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
     private fun arr(a: JSONArray?): List<JSONObject> =
         if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
 
-    private fun isTrack(o: JSONObject) = o.optString("type").let { it == "track" || it.isEmpty() } && o.has("duration")
+    /** A song: home rows mark them "track"; lists (likes, history, playlists) are all songs, with or without a duration. */
+    private fun isTrack(o: JSONObject) = o.optString("type").let { it == "track" || it.isEmpty() } && o.optString("id").isNotEmpty()
 
     override fun onGetLibraryRoot(
         session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,

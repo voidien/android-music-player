@@ -549,11 +549,6 @@ def library_playlists(auth):
     return [c for c in (norm_card({**x, "resultType": "playlist"}) for x in _call(auth, "get_library_playlists", limit=200)) if c]
 
 
-def liked_songs(auth):
-    p = _call(auth, "get_liked_songs", limit=500)
-    return [t for t in (norm_track(x) for x in p.get("tracks") or []) if t]
-
-
 def rate(auth, video_id, like):
     from ytmusicapi.models.content.enums import LikeStatus
     _call(auth, "rate_song", video_id, LikeStatus.LIKE if like else LikeStatus.INDIFFERENT)

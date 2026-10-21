@@ -135,10 +135,6 @@ def library_playlists(auth):
     return [{"type": "playlist", "id": "PLfakeyoutubeplaylist", "title": "My YT Playlist", "subtitle": "3 songs", "thumb": THUMB}]
 
 
-def liked_songs(auth):
-    return SONGS[:1]
-
-
 RATED = []
 
 

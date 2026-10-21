@@ -222,3 +222,11 @@ def test_song_takes_album_from_audio_counterpart():
         yt._call = orig
     assert t["id"] == "VVVVVVVVVVV" and t["kind"] == "video"
     assert t["album"] == {"name": "The Album", "id": "MPREb_album1"}
+
+
+def test_track_duration_is_always_a_number():
+    """Android Auto's list (Library.kt) and the pages read "duration" as seconds: never missing or null."""
+    for d in ({"videoId": "ZrOKjDZOtkA", "title": "x"}, {"videoId": "ZrOKjDZOtkA", "title": "x", "duration": None},
+              {"videoId": "ZrOKjDZOtkA", "title": "x", "duration": "live"}):
+        t = yt.norm_track(d)
+        assert isinstance(t["duration"], int) and t["duration"] == 0
