@@ -744,6 +744,12 @@ def subscribed_channel_ids():
     return [r[0] for r in conn().execute("SELECT DISTINCT channel_id FROM tv_subscriptions")]
 
 
+def subscribed_channels_by_admin():
+    """{channel id: True when an admin follows it} for every channel some profile follows."""
+    return {r[0]: bool(r[1]) for r in conn().execute(
+        "SELECT s.channel_id, MAX(u.is_admin) FROM tv_subscriptions s JOIN users u ON u.id = s.user_id GROUP BY s.channel_id")}
+
+
 def live_watch():
     return [{**json.loads(r["channel"]), "id": r["channel_id"], "height": r["height"], "keep": r["keep"],
              "enabled": bool(r["enabled"]), "added_by": r["added_by"], "created": r["created"]}

@@ -103,10 +103,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   fetches addresses it wrote, never an open proxy) and keeping the file extension (players guess formats from it;
   they also ask with HEAD). Segments are passed through. Browsers: shaka (its own TS transmuxer), at the live edge,
   the bar over YouTube's ~1 hour DVR window, LIVE / "−1:20 · Go live". App: Media3 HLS.
-- **Go-live (server only):** `LiveWatch` looks at the Live tab (`ytv.live_now`, one light request) of every channel
-  someone follows, every `TV_LIVE_CHECK_MIN` (10) minutes, and of channels an admin records every
-  `TV_LIVE_WATCH_MIN` (2.5); ten per 30-second round, so requests are spread out; scheduled streams are looked at
-  more often near their start. Pages show "Live now" / "Coming up live" from that when they load (no polling).
+- **Go-live (server only):** `LiveWatch` looks at the Live tab (`ytv.live_now`, one light request) of channels an
+  admin records every `TV_LIVE_WATCH_MIN` (2.5) minutes and of channels an admin follows every `TV_LIVE_CHECK_MIN`
+  (10), around the clock; channels only other profiles follow every `TV_LIVE_CHECK_MIN` too, but only while
+  Encore TV was used in the last `TV_LIVE_IDLE_HOURS` (2; any `/api/tv/` call counts). Ten per 30-second round,
+  so requests are spread out; scheduled streams are looked at more often near their start. Pages show "Live now"
+  / "Coming up live" from that when they load (no polling); results older than 30 minutes aren't shown.
 - **Live recording (admins only, for now):** "Record live streams" on a channel page, managed under Account → Live
   recording (quality, how many to keep, on/off, Stop). `Recorder` runs each in its own thread (not the download
   queue), `ytv.record_live`: ffmpeg copies the best variant up to the chosen height plus its audio from as far
