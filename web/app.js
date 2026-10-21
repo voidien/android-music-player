@@ -1145,17 +1145,33 @@ async function renderDownloads(tok) {
     Player.highlight();
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
+const retried = new Set();   // failed jobs asked again (their new job takes their place in the list)
 function drawJobs(jobs) {
   const el = $("#jobs"); if (!el) return;
-  const show = jobs.filter((j) => j.state !== "done").slice(-50).reverse();
-  el.innerHTML = show.length ? `<h2>Downloading</h2>` + show.map((j) => {
+  const show = jobs.filter((j) => j.state !== "done" && !retried.has(j.job)).slice(-50).reverse();
+  const canRetry = (j) => Features.has("retry_downloads") && j.state === "error" && (j.mine || state.me.is_admin);
+  const failedOnes = show.filter(canRetry);
+  el.innerHTML = show.length ? `<div class="shelf-head"><h2>Downloading</h2>${failedOnes.length > 1 ? `<button class="btn small" data-retry-all>Retry ${failedOnes.length} failed</button>` : ""}</div>` + show.map((j) => {
     const pct = j.total_bytes ? Math.min(100, (j.done_bytes / j.total_bytes) * 100) : 0;
     const label = { queued: "Waiting", running: `${fmtBytes(j.done_bytes)}${j.total_bytes ? " of " + fmtBytes(j.total_bytes) : ""}`, error: "Failed: " + (j.error || ""), cancelled: "Cancelled" }[j.state];
     return `<div class="job"><div><b>${esc(j.track.title)}</b><div class="muted small">${esc(artistNames(j.track))} • ${esc(j.fmt.toUpperCase())} • ${esc(label)}</div></div>
-      ${(j.state === "queued" || j.state === "running") && (j.mine || state.me.is_admin) ? `<button class="btn ghost small" data-cancel="${j.job}">Cancel</button>` : "<span></span>"}
+      ${(j.state === "queued" || j.state === "running") && (j.mine || state.me.is_admin) ? `<button class="btn ghost small" data-cancel="${j.job}">Cancel</button>`
+        : canRetry(j) ? `<button class="btn ghost small" data-retry-job="${j.job}">Retry</button>` : "<span></span>"}
       <div class="meter"><i style="width:${pct}%"></i></div></div>`;
   }).join("") + "<h2>On the server</h2>" : "";
   el.onclick = async (e) => {
+    const again = e.target.closest("[data-retry-job], [data-retry-all]");
+    if (again) {
+      const todo = again.dataset.retryAll !== undefined ? failedOnes : show.filter((j) => String(j.job) === again.dataset.retryJob);
+      try {
+        for (const fmt of new Set(todo.map((j) => j.fmt))) {
+          await api("/api/downloads", { method: "POST", body: { tracks: todo.filter((j) => j.fmt === fmt).map((j) => j.track), fmt } });
+        }
+        todo.forEach((j) => retried.add(j.job));
+        toast(todo.length > 1 ? `Trying ${todo.length} downloads again` : "Trying again");
+      } catch (er) { toast(er.message); }
+      return pollDownloads();
+    }
     const b = e.target.closest("[data-cancel]"); if (!b) return;
     await api(`/api/downloads/${b.dataset.cancel}`, { method: "DELETE" }); pollDownloads();
   };

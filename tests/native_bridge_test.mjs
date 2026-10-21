@@ -16,7 +16,8 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const MEDIA = 9298, APP = 8298, BASE = `http://127.0.0.1:${APP}`;
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PORT: "0", MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, STREAM_HOSTS: "127.0.0.1",
-  IMG_HOSTS: "googleusercontent.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0" };
+  IMG_HOSTS: "googleusercontent.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0",
+  ENCORE_FEATURES: "retry_downloads" };
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
   spawn("python3", [path.join(ROOT, "server/app.py")], { env, stdio: "inherit" })];
@@ -212,6 +213,16 @@ async function main() {
   await page.waitForSelector("#upd-check");
   ok(!(await page.evaluate(() => document.querySelector("#avatar").classList.contains("has-update"))) && /Up to date/.test(await page.textContent(".upd-panel")),
     "a newer build with nothing of this app's own: up to date, no dot");
+
+  // flag retry_downloads: a failed download can be asked again from the list
+  await page.evaluate(() => fetch("/api/downloads", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tracks: [{ id: "eeeeeeeeeee", title: "Gone Song", artists: [{ name: "A" }] }], fmt: "m4a" }) }));
+  await page.evaluate(() => { location.hash = "#/"; location.hash = "#/downloads"; });
+  await page.waitForSelector("[data-retry-job]", { timeout: 15000 });
+  const jobsBefore = await page.evaluate(async () => (await (await fetch("/api/downloads")).json()).jobs.length);
+  await page.$eval("[data-retry-job]", (b) => b.click());
+  await page.waitForFunction(async (n) => (await (await fetch("/api/downloads")).json()).jobs.length > n, jobsBefore, { timeout: 8000 });
+  ok(true, "a failed download has Retry, and it queues the song again");
 
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");
