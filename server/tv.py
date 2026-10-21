@@ -151,6 +151,7 @@ def cached(key, ttl, fn, *a, **kw):
 # answer is given at once and a new one fetched in the background, so the next visit has it.
 # Nothing is fetched unless someone looks.
 _SWR, _SWR_LOCK, _SWR_BUSY = collections.OrderedDict(), threading.Lock(), set()
+REFRESH = concurrent.futures.ThreadPoolExecutor(4, "tv-refresh")   # background refreshes, a few at a time
 
 
 def swr(key, fresh, keep, fn, *a, **kw):
@@ -161,7 +162,9 @@ def swr(key, fresh, keep, fn, *a, **kw):
             hit = None
         if hit and now - hit[0] >= fresh and key not in _SWR_BUSY:
             _SWR_BUSY.add(key)
-            if not app.background(_swr_refresh, key, fn, a, kw):
+            try:
+                REFRESH.submit(_swr_refresh, key, fn, a, kw)
+            except RuntimeError:   # out of threads: the old answer stays a while longer
                 _SWR_BUSY.discard(key)
     if hit:
         return hit[1]
