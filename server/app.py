@@ -1199,7 +1199,9 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         title, artist = self.q1(qs, "title")[:200], self.q1(qs, "artist")[:200]
         dur = self.q1(qs, "d")
         dur = int(dur) if dur.isdigit() else 0
-        key = ("lyrics", vid)
+        # the title and artist come from the page and pick LRCLIB's answer: part of the key, so one
+        # profile's request can't decide the lyrics everyone else gets
+        key = ("lyrics", vid, title.strip().lower(), artist.strip().lower())
         hit = CACHE.get(key)
         if hit is None:
             hit = CACHE.put(key, call_yt(yt.lyrics, vid, title, artist, dur, auth=self.auth()) or {}, 86400)

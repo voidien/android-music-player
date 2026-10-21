@@ -151,7 +151,7 @@ def main():
         j(mum, "/api/lyrics/ccccccccccc?title=Some%20Other%20Song&artist=Somebody")
         lyr = j(kid, "/api/lyrics/ccccccccccc?title=Third%20Song&artist=Fake%20Band")["lyrics"]
         check(lyr and lyr["plain"] == "words of Third Song",
-              f"lyrics: one profile's title/artist can't decide another's lyrics (got {lyr and lyr['plain']!r})", known=True)
+              f"lyrics: one profile's title/artist can't decide another's lyrics (got {lyr and lyr['plain']!r})")
 
         # ------------------------------------------------ outbound fetches stay on allowed hosts
         Inner.hits.clear()
