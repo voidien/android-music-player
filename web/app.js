@@ -1203,7 +1203,7 @@ const Updates = (() => {
     }, 5000);
   }
   function wire(redraw) {
-    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
+    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); if (location.protocol === "https:") toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
     $("#upd-check")?.addEventListener("click", async (e) => { e.target.disabled = true; await load(true); if (appReady()) redraw(); else { try { B().checkForUpdate(); } catch { toast("Up to date"); } e.target.disabled = false; } });
     $("#upd-page")?.addEventListener("click", () => Updater.reloadNow());
     $("#upd-change")?.addEventListener("click", () => B().changeServer());
