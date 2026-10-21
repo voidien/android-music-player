@@ -8,7 +8,9 @@ setup(app) is called by app.py before it starts.
 import base64
 import collections
 import concurrent.futures
+import csv
 import hashlib
+import io
 import hmac
 import importlib
 import json
@@ -1133,6 +1135,44 @@ class TVRoutes:
         app.store.set_subscription(self.uid, clean_channel(body.get("channel")), bool(body.get("on")))
         self.send_json({"ok": True, "on": bool(body.get("on"))})
 
+    # -- moving subscriptions in and out (flag tv_subs_import): Google Takeout's subscriptions.csv shape
+    def api_tv_subscriptions_import(self, qs):
+        """{"channels": [{"id": "UC…", "title"}…]}: follow them all in Encore TV (the page reads the CSV)."""
+        app.need_feature("tv_subs_import")
+        items = self.read_body().get("channels")
+        if not isinstance(items, list) or not items or len(items) > app.store.MAX_SUBSCRIPTIONS:
+            raise ValueError(f"channels must be a list of 1 to {app.store.MAX_SUBSCRIPTIONS}")
+        good = []
+        for c in items:
+            try:
+                good.append(clean_channel(c))
+            except ValueError:
+                pass
+        added = app.store.add_subscriptions(self.uid, good) if good else 0
+        self.send_json({"added": added, "already": len({c["id"] for c in good}) - added, "skipped": len(items) - len(good),
+                        "total": len(app.store.subscriptions(self.uid))})
+
+    def api_tv_subscriptions_export(self, qs):
+        """Encore TV's own subscriptions as a CSV like Google Takeout's (opens in a spreadsheet, imports back)."""
+        app.need_feature("tv_subs_import")
+        out = io.StringIO()
+        w = csv.writer(out, lineterminator="\r\n")
+        w.writerow(["Channel Id", "Channel Url", "Channel Title"])
+        for c in app.store.subscriptions(self.uid):
+            title = c.get("title") or ""
+            if title[:1] in ("=", "+", "-", "@", "\t", "\r"):   # a spreadsheet would run it as a formula
+                title = "'" + title
+            w.writerow([c["id"], f"http://www.youtube.com/channel/{c['id']}", title])
+        body = out.getvalue().encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="encore-tv-subscriptions.csv"')
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
     def api_tv_feed(self, qs):
         """New videos: from Encore's own subscriptions (public feeds) and, when signed in, YouTube's feed."""
         mine = app.store.subscriptions(self.uid)
@@ -1507,6 +1547,8 @@ ROUTES = [
     ("DELETE", r"^/api/tv/playlists/(\d{1,9})$", TVRoutes.api_tv_local_playlist_delete, False),
     ("GET", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscriptions, False),
     ("POST", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscribe, False),
+    ("POST", r"^/api/tv/subscriptions/import$", TVRoutes.api_tv_subscriptions_import, False),
+    ("GET", r"^/api/tv/subscriptions/export$", TVRoutes.api_tv_subscriptions_export, False),
     ("GET", r"^/api/tv/feed$", TVRoutes.api_tv_feed, False),
     ("GET", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads, False),
     ("POST", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads_add, False),

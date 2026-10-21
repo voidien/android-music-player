@@ -3,6 +3,7 @@ both sites. Runs the app with the fake providers.   python3 tests/audit_extra_te
 Each check prints ✓/✗; known, still-open problems are marked KNOWN and don't fail the run."""
 import concurrent.futures
 import http.client
+import json
 import http.server
 import os
 import socket
@@ -153,7 +154,8 @@ def main():
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com,googleusercontent.com,127.0.0.1",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "SPONSORBLOCK_URL": f"http://127.0.0.1:{MEDIA}",
-           "RATE_PER_SEC": "100000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0", "FAKE_TV_FEED_DELAY": "0.2"}
+           "RATE_PER_SEC": "100000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0", "FAKE_TV_FEED_DELAY": "0.2",
+           "ENCORE_FEATURES": "tv_subs_import, retry_downloads,tv_speed,admin_storage,bogus"}
     servers = [http.server.ThreadingHTTPServer(("127.0.0.1", REDIR), Redirect),
                http.server.ThreadingHTTPServer(("127.0.0.2", INNER), Inner)]
     for s in servers:
@@ -173,6 +175,31 @@ def main():
         tkid, tmum = client(tv_base), client(tv_base)
         for name, c in (("Kid", tkid), ("Mum", tmum)):
             j(c, "/api/auth/login", method="POST", body={"username": name, "password": "password99"})
+
+        # ------------------------------------------------ features switched on (ENCORE_FEATURES)
+        check(j(anon, "/api/auth/state")["features"] == ["admin_storage", "retry_downloads", "tv_speed", "tv_subs_import"],
+              "ENCORE_FEATURES: known features on, unknown ignored")
+        chans = [{"id": "UCimport0000000000000001", "title": "=HYPERLINK(1)"}, {"id": "UCimport0000000000000001", "title": "again"},
+                 {"id": "bad"}, {"id": "UCimport0000000000000002", "title": "Two, with \"comma\""}]
+        r = j(tmum, "/api/tv/subscriptions/import", method="POST", body={"channels": chans})
+        r2 = j(tmum, "/api/tv/subscriptions/import", method="POST", body={"channels": chans[:1]})
+        check(r == {"added": 2, "already": 0, "skipped": 1, "total": 2} and r2["added"] == 0 and r2["already"] == 1,
+              f"subscriptions import: new ones followed, repeats and bad ids counted ({r}, {r2})")
+        st.BASE = tv_base
+        code, hdrs, body = tmum.req("/api/tv/subscriptions/export")
+        text = body.decode()
+        check(code == 200 and hdrs["Content-Type"].startswith("text/csv") and text.startswith("Channel Id,Channel Url,Channel Title\r\n")
+              and "'=HYPERLINK(1)" in text and '"Two, with ""comma"""' in text and "UCimport0000000000000002" in text,
+              "subscriptions export: Takeout-shaped CSV, quoted, formulas defused")
+        js = open(os.path.join(ROOT, "web-tv", "app.js")).read()
+        fn = js[js.index("function subscriptionsCsv"):]
+        fn = fn[:fn.index("\n}\n") + 3]
+        parsed = subprocess.run(["node", "-e", fn + "console.log(JSON.stringify(subscriptionsCsv(require('fs').readFileSync(0, 'utf8'))))"],
+                                input=text + "UCimport0000000000000003,x\n", capture_output=True, text=True, timeout=30).stdout
+        check(json.loads(parsed or "[]") == [{"id": "UCimport0000000000000001", "title": "=HYPERLINK(1)"},
+                                             {"id": "UCimport0000000000000002", "title": 'Two, with "comma"'},
+                                             {"id": "UCimport0000000000000003", "title": "UCimport0000000000000003"}],
+              f"the page reads an export (and Takeout's CSV) back ({parsed.strip()[:200]})")
 
         # ------------------------------------------------ caches shared between profiles
         j(mum, "/api/lyrics/ccccccccccc?title=Some%20Other%20Song&artist=Somebody")

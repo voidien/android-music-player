@@ -1615,6 +1615,30 @@ async function renderSimple(tok, title, url, empty, isHistory = false) {
   } catch (e) { if (!stale(tok)) view.lastElementChild.outerHTML = failed(e); }
 }
 
+// A subscriptions CSV (Google Takeout's "Channel Id,Channel Url,Channel Title", or an Encore TV export) -> channels
+function subscriptionsCsv(text) {
+  const rows = [];
+  let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(f); f = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += ch;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const seen = new Set(), out = [];
+  for (const r of rows) {
+    const id = r.map((x) => x.trim()).find((x) => /^UC[A-Za-z0-9_-]{22}$/.test(x));
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const title = (r[2] ?? "").trim().replace(/^'(?=[=+\-@])/, "");
+    out.push({ id, title: title || id });
+  }
+  return out.slice(0, 2000);
+}
+
 async function renderSubscriptions(tok) {
   view.innerHTML = `<h1>Subscriptions</h1><div id="s-list">${loading()}</div>`;
   try {
@@ -1627,9 +1651,23 @@ async function renderSubscriptions(tok) {
       : '<p class="muted small">Sign in to YouTube on the music site (Account page) to see your YouTube subscriptions here too.</p>';
     const ln = await api("/api/tv/live-now").catch(() => ({ live: [] }));
     if (stale(tok)) return;
-    $("#s-list").innerHTML = note + (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live)}` : "") +
+    const io = Features.has("tv_subs_import") ? `<div class="actions"><button class="btn" id="s-import-btn">Import subscriptions…</button><input type="file" id="s-import" accept=".csv,text/csv" hidden>
+      <a class="btn" href="/api/tv/subscriptions/export" download>${svg("download")} Export</a></div>
+      <p class="muted small">Import takes <b>subscriptions.csv</b> from Google Takeout (takeout.google.com → YouTube → subscriptions) or an Encore TV export; the channels are followed here, on your server.</p>` : "";
+    $("#s-list").innerHTML = note + io + (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live)}` : "") +
       (yt.length ? `<h2>On YouTube <span class="muted small">${yt.length}</span></h2>${grid(yt, { cls: "channels", shelf: true })}` : "") +
       (mine.length || !yt.length ? `<h2>Only in Encore TV <span class="muted small">${mine.length}</span></h2>${grid(mine, { cls: "channels", empty: "Use Subscribe on a channel or video to follow it here." })}` : "");
+    $("#s-import-btn")?.addEventListener("click", () => $("#s-import").click());
+    $("#s-import")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0]; if (!file) return;
+      try {
+        const channels = subscriptionsCsv(await file.text());
+        if (!channels.length) return toast("No channels found in that file (it needs a Channel Id column)");
+        const r = await api("/api/tv/subscriptions/import", { method: "POST", body: { channels } });
+        toast(`Following ${r.added} more channel${r.added === 1 ? "" : "s"}${r.already ? ` (${r.already} already followed)` : ""}`, 5000);
+        route();
+      } catch (er) { toast(er.message); }
+    });
   } catch (e) { if (!stale(tok)) $("#s-list").innerHTML = failed(e); }
 }
 

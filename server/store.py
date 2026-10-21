@@ -609,6 +609,26 @@ def set_subscription(uid, channel, on):
                   (uid, channel["id"], json.dumps(channel), time.time()))
 
 
+def add_subscriptions(uid, channels):
+    """Follow many channels at once (an import). Ones already followed stay as they are.
+    Returns how many were new."""
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        have = {r[0] for r in c.execute("SELECT channel_id FROM tv_subscriptions WHERE user_id=?", (uid,))}
+        new = []
+        for ch in channels:   # the first of any repeats
+            if ch["id"] not in have:
+                have.add(ch["id"])
+                new.append(ch)
+        if len(have) > MAX_SUBSCRIPTIONS:
+            raise ValueError(f"you can follow up to {MAX_SUBSCRIPTIONS} channels")
+        now = time.time()
+        c.executemany("INSERT INTO tv_subscriptions (user_id, channel_id, channel, created) VALUES (?,?,?,?)",
+                      [(uid, ch["id"], json.dumps(ch), now) for ch in new])
+    return len(new)
+
+
 # -------------------------------------------- Encore TV "not interested"
 MAX_HIDDEN = 5000
 
