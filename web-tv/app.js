@@ -937,14 +937,26 @@ const Quality = (() => {
   const label = (h) => { const E = Player.engine; return `${h >= 2160 ? "4K" : h >= 1440 ? "1440p" : `${h}p`}${E.fps?.(h) > 30 ? E.fps(h) : ""}${h >= 1440 && h < 2160 ? " (2K)" : ""}`; };
   const want = () => store.get(ukey("quality"), 0);
   function set(h) { store.set(ukey("quality"), h); Player.engine.setQuality(h, true); draw(); }
+  // playback speed (flag tv_speed): the browser's player only, not the Android app's or a live stream
+  const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+  const speedOk = () => Features.has("tv_speed") && !Player.engine.native && !Player.engine.live;
+  const speed = () => (speedOk() ? store.get(ukey("speed"), 1) : 1);
+  function applySpeed() {
+    const r = speed();
+    for (const el of [$("#video"), $("#audio")]) if (el) { el.defaultPlaybackRate = r; el.playbackRate = r; }
+  }
+  function setSpeed(r) { store.set(ukey("speed"), r); applySpeed(); }
+  const speedItems = () => (speedOk() ? `<div class="ctl-menu-h">Speed</div>` + SPEEDS.map((r) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${r === speed()}" data-speed="${r}">
+        <span class="ctl-check">${r === speed() ? "✓" : ""}</span>${r === 1 ? "Normal" : `${r}×`}</button>`).join("") : "");
   function draw() {
     const E = Player.engine, qs = E.qualities(), w = want();
+    applySpeed();
     if (w && qs.includes(w)) E.setQuality(w);
     else if (!w && textOnly() && qs.some((h) => h <= 480)) E.setQuality(qs.filter((h) => h <= 480)[0]);   // low data
     const btn = $("#ctl-settings");
     btn.hidden = false;   // always there; it says why when there's nothing to pick
     const menu = $("#ctl-menu");
-    if (!menu.hidden) menu.innerHTML = items(qs, w);
+    if (!menu.hidden) menu.innerHTML = items(qs, w) + speedItems();
     // the watch page's drop-down: only for older Android apps (newer ones have a quality button on their player)
     const el = $("#quality"); if (!el) return;
     el.hidden = !qs.length || !E.native || typeof window.EncoreTVAndroid?.qualityButton === "function";
@@ -964,16 +976,18 @@ const Quality = (() => {
     const menu = $("#ctl-menu");
     menu.hidden = !open;
     $("#ctl-settings").setAttribute("aria-expanded", String(open));
-    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()); menu.querySelector('[aria-checked="true"]')?.focus(); }
+    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()) + speedItems(); menu.querySelector('[aria-checked="true"]')?.focus(); }
   }
   $("#ctl-menu").addEventListener("click", (e) => {
+    const sp = e.target.closest("[data-speed]");
+    if (sp) { setSpeed(+sp.dataset.speed); toggle(false); return; }
     const b = e.target.closest("[data-q]"); if (!b) return;
     set(+b.dataset.q); toggle(false);
   });
   document.addEventListener("click", (e) => { if (!$("#ctl-menu").hidden && !e.target.closest("#ctl-menu, #ctl-settings")) toggle(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#ctl-menu").hidden) toggle(false); });
   document.addEventListener("change", (e) => { if (e.target.id === "quality") set(+e.target.value); });
-  return { draw, toggle, set, isOpen: () => !$("#ctl-menu").hidden };
+  return { draw, toggle, set, setSpeed, isOpen: () => !$("#ctl-menu").hidden };
 })();
 
 // ------------------------------------------------------------ SponsorBlock

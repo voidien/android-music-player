@@ -45,7 +45,7 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
-  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0",
+  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed",
   RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
@@ -151,7 +151,7 @@ try {
   await page.waitForFunction(() => document.querySelector("#video").currentTime >= 3);
   ok(true, "keyboard: Shift+N jumps to the next chapter");
   await shot(page, "controls");
-  ok((await page.$$eval("#ctl-menu .ctl-menu-item", (o) => o.map((x) => x.textContent.replace(/[✓\s]+/g, " ").trim()))).map((t) => t.split(" ")[0]).join() === "Auto,720p,360p",
+  ok((await page.$$eval("#ctl-menu .ctl-menu-item[data-q]", (o) => o.map((x) => x.textContent.replace(/[✓\s]+/g, " ").trim()))).map((t) => t.split(" ")[0]).join() === "Auto,720p,360p",
     "the player's settings button: quality choices from the manifest");
   ok(await page.isHidden("#quality"), "no quality drop-down under the video any more");
   ok(await page.$eval("#ctl-menu", (m) => m.getBoundingClientRect().height > 100), "the menu has room for its choices");
@@ -160,6 +160,14 @@ try {
   ok(await page.isHidden("#ctl-menu"), "picking one closes the menu");
   await page.waitForFunction(() => document.querySelector("#video").videoHeight === 360, null, { timeout: 15000 });
   ok(true, "picking 360p switches the stream");
+  // flag tv_speed: Speed in the same menu, kept for the next video
+  await page.hover("#stage video"); await page.click("#ctl-settings");
+  await page.click("#ctl-menu .ctl-menu-item[data-speed='1.5']");
+  ok(await page.evaluate(() => document.querySelector("#video").playbackRate === 1.5 && document.querySelector("#video").defaultPlaybackRate === 1.5),
+    "Speed: 1.5× plays faster (flag tv_speed)");
+  await page.hover("#stage video"); await page.click("#ctl-settings");
+  await page.click("#ctl-menu .ctl-menu-item[data-speed='1']");
+  ok(await page.evaluate(() => document.querySelector("#video").playbackRate === 1), "and Normal goes back");
   // browsing with the corner player, then back: the quality stays and nothing buffered is thrown away
   await page.evaluate(() => { document.querySelector("#video").pause(); const P = shaka.Player.prototype, orig = P.selectVariantTrack;
     window.__clears = 0; P.selectVariantTrack = function (t, clear) { if (clear) window.__clears++; return orig.apply(this, arguments); }; });
@@ -348,7 +356,8 @@ try {
   await page.waitForSelector("#ctl:not([hidden])");
   ok(/LIVE/.test(await page.textContent("#ctl-time")), "live: the controls say LIVE");
   await page.hover("#stage video"); await page.click("#ctl-settings");
-  ok((await page.textContent("#ctl-menu")).includes("picked automatically"), "live: the gear is there too, saying the quality is automatic");
+  ok((await page.textContent("#ctl-menu")).includes("picked automatically") && !(await page.textContent("#ctl-menu")).includes("Speed"),
+    "live: the gear is there too, saying the quality is automatic (no speed for live)");
   await page.keyboard.press("Escape");
   ok(!(await page.evaluate(() => performance.getEntriesByType("resource").some((e) => /googlevideo|:9296\/hls/.test(e.name)))), "live: the page only talks to the server");
   await shot(page, "live");
