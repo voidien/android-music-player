@@ -129,6 +129,12 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
 }
 
+// New features the server has switched on (ENCORE_FEATURES; docs/feature-ideas.md)
+const Features = (() => {
+  let on = new Set();
+  return { set: (list) => { if (Array.isArray(list)) on = new Set(list); }, has: (f) => on.has(f) };
+})();
+
 // Script errors go to the server: the admin sees them under Profiles & server → Recent problems (a few per visit)
 const PageErrors = (() => {
   let sent = 0;
@@ -732,7 +738,7 @@ const Gate = (() => {
   }
   async function check() {
     let st;
-    try { st = await api("/api/auth/state", { timeout: 6000 }); }
+    try { st = await api("/api/auth/state", { timeout: 6000 }); Features.set(st?.features); }
     catch {
       // offline with a remembered profile: let them play what's saved on this device
       const last = store.get("lastUser", null);

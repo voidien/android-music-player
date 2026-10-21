@@ -109,6 +109,12 @@ function toast(msg, ms = 2600, action = null) {
 }
 
 // thumbnails go through the server (no requests to Google from your devices)
+// New features the server has switched on (ENCORE_FEATURES; docs/feature-ideas.md)
+const Features = (() => {
+  let on = new Set();
+  return { set: (list) => { if (Array.isArray(list)) on = new Set(list); }, has: (f) => on.has(f) };
+})();
+
 // Script errors go to the server: the admin sees them under Profiles & server → Recent problems (a few per visit)
 const PageErrors = (() => {
   let sent = 0;
@@ -448,7 +454,7 @@ const Gate = (() => {
   }
   async function check() {
     let st;
-    try { st = await api("/api/auth/state", { timeout: 8000 }); }
+    try { st = await api("/api/auth/state", { timeout: 8000 }); Features.set(st?.features); }
     catch {
       app(false); gate.innerHTML = `<div class="gate-box">${logo}<h1>Can't reach your server</h1><p class="muted">Check your connection, then try again.</p><button class="btn" id="gate-retry">Try again</button></div>`;
       $("#gate-retry").onclick = () => location.reload();

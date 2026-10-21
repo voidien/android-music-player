@@ -76,6 +76,7 @@ def main():
 
         # --- first run: the first sign-in becomes the admin, no registration otherwise
         st = anon.j("/api/auth/state")
+        assert st["features"] == [], "new features start switched off (ENCORE_FEATURES)"
         assert st["setup_needed"] and st["user"] is None
         assert anon.req("/api/home")[0] == 401, "API must need a session"
         st, h, _ = admin.req("/api/auth/setup", "POST", {"username": "Dad", "password": "correct horse"})

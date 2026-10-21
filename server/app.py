@@ -86,6 +86,17 @@ store.init(os.path.join(DATA_DIR, "encore.db"))
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,100}$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
+# New features that start switched off: ENCORE_FEATURES=a,b (docs/feature-ideas.md). The pages get the
+# list from /api/auth/state; a feature's routes answer 404 while it's off.
+KNOWN_FEATURES = ("tv_subs_import", "retry_downloads", "tv_speed", "admin_storage")
+FEATURES = frozenset(f.strip() for f in os.environ.get("ENCORE_FEATURES", "").split(",") if f.strip() in KNOWN_FEATURES)
+
+
+def need_feature(name):
+    if name not in FEATURES:
+        raise LookupError("not found")
+
+
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
@@ -1069,7 +1080,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def api_auth_state(self, qs):
         row = store.session_user(self.token())
         self.send_json({"setup_needed": store.user_count() == 0, "setup_code": bool(SETUP_CODE),
-                        "user": self.me(row) if row else None, "version": APP_VERSION,
+                        "user": self.me(row) if row else None, "version": APP_VERSION, "features": sorted(FEATURES),
                         **({"music_url": tv.music_url(self.headers.get("Host", ""))} if self.site == "tv"
                            else {"tv_url": tv.tv_url(self.headers.get("Host", ""))})})
 
