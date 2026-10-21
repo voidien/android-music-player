@@ -223,6 +223,9 @@ If playback breaks, that button is the first thing to try.
 | `IMG_CACHE_MB` | `500` | Cover-art cache size |
 | `AUTH_MAX_FAILS` / `AUTH_LOCK_MINUTES` | `8` / `15` | Sign-in lockout per address |
 | `ACCOUNT_MAX_FAILS` | `20` | Sign-in lockout per profile |
+| `MAX_JOBS_PER_PROFILE` | `1000` | Downloads one profile can have waiting (of `MAX_JOBS`, 3000) |
+| `BACKGROUND_THREADS` | `6` | Threads for work done after answering (like sync, prefetch, save-as-I-play) |
+| `ENCORE_FEATURES` | empty | New features to switch on, comma-separated: `tv_subs_import`, `retry_downloads`, `tv_speed`, `admin_storage` (see `docs/feature-ideas.md`) |
 
 Streaming format, download format, autoplay, "download as I play" and like-syncing are
 per profile, on the Account page.
