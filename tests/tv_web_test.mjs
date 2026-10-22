@@ -954,12 +954,12 @@ try {
   ok(await l.$eval("#home-more .grid.shelf", (g) => getComputedStyle(g).gridAutoFlow === "column" && getComputedStyle(g).overflowX === "auto"),
     "Rows: Home's sections are horizontal shelves");
   await shot(l, "layout-rows");
-  const imgs = [];
-  l.on("request", (r) => { if (r.url().includes("/api/img") || r.url().includes("/api/tv/storyboard")) imgs.push(r.url()); });
   await useLayout("text");
+  const imgs = [];   // (counted from here: the Rows page before may still be loading its own)
+  l.on("request", (r) => { if (r.url().includes("/api/img") || r.url().includes("/api/tv/storyboard")) imgs.push(r.url()); });
   await l.goto(BASE + "/#/search?q=cats"); await l.waitForSelector("#results .vcard");
   await l.goto(BASE + "/#/channel/UCfakechannel00000000001"); await l.waitForSelector("#ch-items .vcard");
-  ok(imgs.length === 0 && await l.$$eval("img", (i) => i.filter((x) => x.offsetWidth > 0).length) === 0, "Text only: no pictures at all, none fetched");
+  ok(imgs.length === 0 && await l.$$eval("img", (i) => i.filter((x) => x.offsetWidth > 0).length) === 0, "Text only: no pictures at all, none fetched " + JSON.stringify(imgs.slice(0, 3)));
   await shot(l, "layout-text");
   await lctx.close();
 

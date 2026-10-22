@@ -1452,9 +1452,11 @@ const Controls = (() => {
     bigActs = options();
     const btn = (o, i) => `<button class="ctl-btn${o.on ? " on" : ""}" data-big="${i}" aria-label="${esc(o.label)}" title="${esc(o.label)}">${svg(o.icon)}</button>`;
     const focused = document.activeElement?.dataset?.big;
+    const corner = (o) => o.k === "settings" || o.k === "full" || o.k === "cc";   // bottom right, like other players
     btop.innerHTML = bigActs.map((o, i) => (o.top ? btn(o, i) : "")).join("");
-    bbot.innerHTML = bigActs.map((o, i) => (o.top ? "" : btn(o, i))).join("") +
-      `<span class="ctl-gap"></span><span class="ctl-btime">${esc($("#ctl-time").textContent)}</span>`;
+    bbot.innerHTML = bigActs.map((o, i) => (o.top || corner(o) ? "" : btn(o, i))).join("") +
+      `<span class="ctl-gap"></span><span class="ctl-btime">${esc($("#ctl-time").textContent)}</span>` +
+      bigActs.map((o, i) => (corner(o) ? btn(o, i) : "")).join("");
     if (focused != null) ctl.querySelector(`[data-big="${focused}"]`)?.focus({ preventScroll: true });
   }
   ctl.addEventListener("click", (e) => {

@@ -562,6 +562,6 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .pc.big .ctl-brow .ctl-btn.on { color: var(--accent); }
 .pc.big #ctl-bbot { margin-top: 6px; }
 .pc.big .ctl-clock { margin-left: auto; opacity: .85; white-space: nowrap; }
-.pc.big .ctl-btime { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc.big .ctl-btime { font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 10px; }
 .pc.big .ctl-bar { margin: 8px 0 2px; }
 .stage.big-ctl .sb-skip { bottom: 230px; }   /* (above the big controls) */

@@ -126,6 +126,15 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         text = "Sound only"
         setTextColor(Color.parseColor("#B3FFFFFF")); textSize = 18f; gravity = Gravity.CENTER; visibility = View.GONE
     }
+    // the big controls' bottom row: our buttons on the left, Media3's (captions, gear, full screen) at
+    // the right with the time just before them, like other players
+    private val leftRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private val keepTime = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        if (big) (time?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            val want = (basic?.width ?: 0) + dp(8)
+            if (lp.rightMargin != want) { lp.rightMargin = want; time.layoutParams = lp }
+        }
+    }
     private var shuffled = false
     private var live = false
 
@@ -300,16 +309,23 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         if (x < 0) buttons.firstOrNull() else buttons.minByOrNull { kotlin.math.abs(midX(it) - x) }
     }
 
+    private fun nearestBottom(x: Int): View? {
+        val a = nearestIn(leftRow.takeIf { it.parent != null }, x)
+        val b = nearestIn(basic, x)
+        if (a == null || b == null || x < 0) return a ?: b
+        return if (kotlin.math.abs(midX(a) - x) <= kotlin.math.abs(midX(b) - x)) a else b
+    }
+
     /** Where ↓ goes from [f] (null: off the bottom, Up next). Only for the big controls. */
     fun below(f: View?): View? = when {
-        inside(f, center) -> { column = midX(f!!); barOk ?: nearestIn(basic, column) }
-        f === bar -> nearestIn(basic, column)
+        inside(f, center) -> { column = midX(f!!); barOk ?: nearestBottom(column) }
+        f === bar -> nearestBottom(column)
         else -> null
     }
 
     /** Where ↑ goes from [f] (null: leave it to the usual search). */
     fun above(f: View?): View? = when {
-        inside(f, basic) -> { column = midX(f!!); barOk ?: nearestIn(center, column) }
+        inside(f, bottomBar) -> { column = midX(f!!); barOk ?: nearestIn(center, column) }
         f === bar -> nearestIn(center, column) ?: play
         else -> null
     }
@@ -333,7 +349,13 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             }
             bottomBar.background = null
             (time?.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.gravity = Gravity.END or Gravity.CENTER_VERTICAL; time.layoutParams = lp }
-            (basic?.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.gravity = Gravity.START or Gravity.CENTER_VERTICAL; basic.layoutParams = lp }
+            (basic?.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.gravity = Gravity.END or Gravity.CENTER_VERTICAL; basic.layoutParams = lp }
+            // our buttons move to a row of their own at the left
+            (bottomBar as? FrameLayout)?.let { bb ->
+                for (b in added) { (b.parent as? ViewGroup)?.removeView(b); leftRow.addView(b, LinearLayout.LayoutParams(b.layoutParams ?: LinearLayout.LayoutParams(dp(48), dp(48)))) }
+                if (leftRow.parent == null) bb.addView(leftRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START or Gravity.CENTER_VERTICAL))
+            }
+            basic?.addOnLayoutChangeListener(keepTime)
             val barAt = below + bb - (if (tight) dp(8) else 0)
             (bar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                 lp.gravity = Gravity.BOTTOM; lp.bottomMargin = barAt; lp.leftMargin = side - dp(10); lp.rightMargin = side - dp(10); bar.layoutParams = lp
@@ -357,6 +379,9 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             drawButtons()
             main.removeCallbacks(tick); main.post(tick)
         } else {
+            basic?.removeOnLayoutChangeListener(keepTime)
+            (leftRow.parent as? ViewGroup)?.removeView(leftRow)
+            for ((i, b) in added.withIndex()) { leftRow.removeView(b); if (b.parent == null) basic?.addView(b, i, LinearLayout.LayoutParams(b.layoutParams ?: LinearLayout.LayoutParams(dp(48), dp(48)))) }
             for ((v, lp) in saved) v.layoutParams = copy(lp)
             bottomBar.background = barBg
             center.removeAllViews()
