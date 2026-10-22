@@ -2640,7 +2640,7 @@ async function castFirst() {
     // (it comes back to it when casting ends)
     await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "hold" } }).catch(() => {});
   }
-  Cast.start(sc, {});
+  Cast.start(sc, {}, true);
   toast(`Casting to ${sc.name}: the videos you open now play there`, 4500);
 }
 
@@ -2649,7 +2649,7 @@ async function castFirst() {
 // takes you back to the remote. Remembered on this device, so it's back after the app reopens.
 const Cast = (() => {
   const KEY = "tv.cast";
-  let sc = null, st = {}, es = null;
+  let sc = null, st = {}, es = null, armed = false;   // armed: a TV picked first, no video sent to it yet
   const subs = new Set();
   function draw() {
     tellApp();   // (the app's notification: what's on the TV, or gone when casting ends)
@@ -2669,19 +2669,21 @@ const Cast = (() => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === "state") {
         if (!m.video && st.video) return;   // (a screen not reporting yet: keep what's known)
+        if (armed) return;   // (what it had on before: not what you're casting)
         st = m; draw(); subs.forEach((f) => f(st));
       }
       else if (m.type === "gone") { toast("The screen went away"); end(); }
     };
   }
-  function start(screen, state) {
-    if (sc?.id === screen.id && es) return;
+  function start(screen, state, arm = false) {
+    if (sc?.id === screen.id && es) { if (!arm) armed = false; return; }
+    armed = arm;
     sc = { id: screen.id, name: screen.name }; st = state || {};
     store.set(KEY, sc);
     listen(); draw();
   }
   function end() {
-    es?.close(); es = null; sc = null; st = {};
+    es?.close(); es = null; sc = null; st = {}; armed = false;
     store.del(KEY);
     draw(); subs.forEach((f) => f(null));
     $("#top-cast")?.classList.remove("on");
