@@ -44,9 +44,14 @@ def video(vid, itag, ext="mp4"):
         return webm(vid, itag)
     filler = (hashlib.sha256(f"{vid}{itag}".encode()).digest() * 4000)[:120_000]
     head = box(b"ftyp", b"dash" + b"\0" * 20) + box(b"moov", b"\0" * 700)
-    if not vid.startswith("m"):
-        head += box(b"sidx", b"\0" * 100)
-    return head + box(b"mdat", filler)
+    mdat = box(b"mdat", filler)
+    if not vid.startswith("m"):   # an index of three 2-second pieces (sizes add up to the mdat box)
+        n = len(mdat) // 3
+        refs = b"".join(size.to_bytes(4, "big") + (2000).to_bytes(4, "big") + (0x90000000).to_bytes(4, "big")
+                        for size in (n, n, len(mdat) - 2 * n))
+        sidx = b"\0\0\0\0" + (1).to_bytes(4, "big") + (1000).to_bytes(4, "big") + b"\0" * 8 + b"\0\0" + (3).to_bytes(2, "big") + refs
+        head += box(b"sidx", sidx.ljust(100, b"\0"))
+    return head + mdat
 
 
 def audio(vid):

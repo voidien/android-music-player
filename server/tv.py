@@ -385,6 +385,49 @@ def _file_key(f):
     return ("tvranges", f.get("itag"), lmt, clen) if lmt else None
 
 
+WARM_LOCK = threading.Lock()
+PLAYING_ITAGS = {}   # (profile, video) -> {"video": itag, "audio": itag}: what it relayed last
+WARMS = {}           # profile -> when it asked to fetch ahead (last minute)
+
+
+def pieces_of(f):
+    """The format's media pieces [(start s, first byte, last byte)], from its index (kept per file)."""
+    k = _file_key(f)
+    k = k and ("tvpieces",) + k[1:]
+    known = app.CACHE.get(k) if k else None
+    if known:
+        return known
+    if not add_ranges(f):
+        return None
+    with app.upstream(f["url"], f["headers"], f"bytes=0-{f['index'][1]}") as r:
+        head = r.read(f["index"][1] + 1)
+    segs = dash.segments(head, f.get("size"))
+    if segs and k:
+        app.CACHE.put(k, segs, 12 * 3600)
+    return segs
+
+
+def warm_at(uid, vid, itags, t):
+    """Fetch into memory the pieces playing at time t (and the next one, when t is near its end)."""
+    try:
+        s = streams(uid, vid)
+        for itag in itags:
+            f = find_format(s, itag)
+            segs = f and pieces_of(f)
+            if not segs:
+                continue
+            i = next((k for k in range(len(segs) - 1, -1, -1) if segs[k][0] <= t + 1e-3), None)
+            if i is None:
+                continue
+            want = [segs[i]]
+            if i + 1 < len(segs) and segs[i + 1][0] - t < 2:
+                want.append(segs[i + 1])
+            for _, a, z in want:
+                app.WARM.add(f["url"], f["headers"], a, z)
+    except Exception as e:
+        app.log("fetching ahead skipped:", vid, str(e)[:120])
+
+
 def add_ranges(f):
     """Where the format's header and index are (MP4 or WebM; DASH players need both). Kept per
     file (YouTube's lmt + size), so a second lookup of the same video doesn't read them again."""
@@ -1103,6 +1146,26 @@ class TVRoutes:
                           "live_checked": len(LIVE.status), "recording": len(RECORDER.active)}
         self.send_json(snap)
 
+    def api_tv_warm(self, qs, vid):
+        """The page is about to skip to {t} (a SponsorBlock segment coming up): fetch the pieces of
+        the video and audio it'll land on, into the server's memory, so the jump doesn't stall.
+        At most 6 a minute per profile."""
+        app.need_video_id(vid)
+        t = self.read_body().get("t")
+        if not isinstance(t, (int, float)) or t < 0:
+            raise ValueError("t: seconds")
+        uid = self.uid
+        with WARM_LOCK:
+            now = time.time()
+            recent = [x for x in WARMS.get(uid, []) if now - x < 60]
+            itags = dict(PLAYING_ITAGS.get((uid, vid)) or {})
+            ok = len(recent) < 6 and bool(itags)
+            if ok:
+                WARMS[uid] = recent + [now]
+        if ok:
+            ok = app.background(warm_at, uid, vid, list(itags.values()), float(t))
+        self.send_json({"ok": bool(ok)})
+
     def api_tv_prefetch(self, qs, vid):
         """The page thinks this video is next (a tile you rest on, the next video near the end of
         this one): look it up now, in the background, so it starts at once. At most one at a time
@@ -1208,7 +1271,11 @@ class TVRoutes:
             if not f:
                 raise LookupError("no such stream for this video")
             return f
-        resolve()  # unknown itag: a clean 404 before anything is relayed
+        f = resolve()  # unknown itag: a clean 404 before anything is relayed
+        with WARM_LOCK:   # what this profile plays now, for fetching ahead (api_tv_warm)
+            PLAYING_ITAGS.setdefault((uid, vid), {})["audio" if (f.get("mime") or "").startswith("audio") else "video"] = itag
+            while len(PLAYING_ITAGS) > 500:
+                PLAYING_ITAGS.pop(next(iter(PLAYING_ITAGS)))
         STATS.relay(uid, vid, 1)
         try:
             self.proxy_stream(resolve)
@@ -1700,6 +1767,7 @@ ROUTES = [
     ("GET", r"^/api/tv/playlist/([^/]+)$", TVRoutes.api_tv_playlist, False),
     ("GET", r"^/api/tv/watch/([^/]+)$", TVRoutes.api_tv_watch, False),
     ("POST", r"^/api/tv/prefetch/([^/]+)$", TVRoutes.api_tv_prefetch, False),
+    ("POST", r"^/api/tv/warm/([^/]+)$", TVRoutes.api_tv_warm, False),
     ("POST", r"^/api/tv/report$", TVRoutes.api_tv_report, False),
     ("GET", r"^/api/tv/admin/stats$", TVRoutes.api_tv_admin_stats, True),
     ("GET", r"^/api/tv/related/([^/]+)$", TVRoutes.api_tv_related, False),

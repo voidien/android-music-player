@@ -478,6 +478,88 @@ def prefetch(vids, kind, uid):
             pass
 
 
+class WarmPiece:
+    """Bytes a..z of a stream, fetched ahead into memory (Encore TV: what comes right after a
+    SponsorBlock skip). A relay reading it gets the bytes as they arrive."""
+
+    def __init__(self, a, z):
+        self.a, self.z, self.buf, self.done, self.at = a, z, bytearray(), False, time.time()
+        self.cond = threading.Condition()
+
+    def covers(self, pos):
+        with self.cond:
+            return self.a <= pos < self.a + len(self.buf) or (not self.done and self.a <= pos <= self.a + len(self.buf))
+
+    def send(self, out, pos, end):
+        """Write what it has from pos (waiting for bytes on their way); returns where it stopped."""
+        while pos <= end:
+            with self.cond:
+                while not self.done and pos - self.a >= len(self.buf):
+                    if not self.cond.wait(timeout=15):
+                        break
+                part = bytes(self.buf[pos - self.a: min(end + 1, self.a + len(self.buf)) - self.a])
+            if not part:
+                return pos
+            out.write(part)
+            pos += len(part)
+        return pos
+
+    def fill(self, url, headers):
+        try:
+            with upstream(url, headers, f"bytes={self.a}-{self.z}") as r:
+                while True:
+                    chunk = r.read(1 << 16)
+                    if not chunk:
+                        break
+                    with self.cond:
+                        self.buf += chunk
+                        self.cond.notify_all()
+        except Exception as e:
+            log("fetching ahead failed:", repr(e)[:200])
+        finally:
+            with self.cond:
+                self.done = True
+                self.cond.notify_all()
+
+
+class Warm:
+    """Pieces fetched ahead, by stream link; at most WARM_MB in all, each kept 2 minutes."""
+
+    def __init__(self, total_mb, piece_mb):
+        self.total, self.piece = total_mb << 20, piece_mb << 20
+        self.items = {}   # url -> [WarmPiece]
+        self.lock = threading.Lock()
+
+    def _prune(self, now):
+        for url in list(self.items):
+            self.items[url] = [p for p in self.items[url] if now - p.at < 120]
+            if not self.items[url]:
+                del self.items[url]
+
+    def find(self, url, pos):
+        with self.lock:
+            self._prune(time.time())
+            return next((p for p in self.items.get(url, []) if p.covers(pos)), None)
+
+    def add(self, url, headers, a, z):
+        """Start fetching bytes a..z (only the first WARM_PIECE_MB of them). False: already there, or full."""
+        z = min(z, a + self.piece - 1)
+        with self.lock:
+            self._prune(time.time())
+            if any(p.a == a for p in self.items.get(url, [])):
+                return False
+            used = sum(p.z - p.a + 1 for ps in self.items.values() for p in ps)
+            if used + (z - a + 1) > self.total:
+                return False
+            p = WarmPiece(a, z)
+            self.items.setdefault(url, []).append(p)
+        threading.Thread(target=p.fill, args=(url, headers), daemon=True).start()
+        return True
+
+
+WARM = Warm(int(os.environ.get("WARM_MB", "128")), int(os.environ.get("WARM_PIECE_MB", "24")))
+
+
 def upstream(url, headers, rng=None, method="GET"):
     h = {"User-Agent": USER_AGENT, **{k: v for k, v in headers.items() if k.lower() in ("user-agent", "accept", "accept-language", "origin", "referer")}}
     if rng:
@@ -1441,8 +1523,9 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                 status = 206
         # open the first piece before answering, so an expired URL can be retried cleanly
         pos = start
-        first = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}",
-                         "HEAD" if self.command == "HEAD" else "GET")
+        warm = WARM.find(info["url"], start) if self.command != "HEAD" else None   # fetched ahead (tv warm)
+        first = None if warm else upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}",
+                                           "HEAD" if self.command == "HEAD" else "GET")
         self.send_response(status)
         self.send_header("Content-Type", info.get("mime") or "audio/webm")
         self.send_header("Accept-Ranges", "bytes")
@@ -1455,8 +1538,12 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         if self.command == "HEAD":
             first.close()
             return
+        if warm:
+            pos = warm.send(self.wfile, pos, end)
         r, fails = first, 0
         while pos <= end:
+            if r is None:
+                r, info = self._open_piece(info, pos, end, refresh)
             with r:
                 while True:
                     try:
@@ -1474,22 +1561,25 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                         break
             if pos > end:
                 break
-            # next piece; if YouTube stopped accepting the link (403/410) or hiccups,
-            # get a fresh one and keep going in the same response, so the song doesn't cut out
-            for attempt in range(3):
-                try:
-                    r = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}")
-                    break
-                except urllib.error.HTTPError as e:
-                    if e.code in (403, 410) and refresh and attempt < 2:
-                        log("stream link expired mid-song; refreshing")
-                        info = refresh()
-                        continue
+            r = None   # next piece
+
+    def _open_piece(self, info, pos, end, refresh):
+        """The next piece of a relayed stream; if YouTube stopped accepting the link (403/410) or
+        hiccups, get a fresh one and keep going in the same response, so playback doesn't cut out."""
+        for attempt in range(3):
+            try:
+                r = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}")
+                return r, info
+            except urllib.error.HTTPError as e:
+                if e.code in (403, 410) and refresh and attempt < 2:
+                    log("stream link expired mid-song; refreshing")
+                    info = refresh()
+                    continue
+                raise
+            except (urllib.error.URLError, OSError, http.client.HTTPException):
+                if attempt == 2:
                     raise
-                except (urllib.error.URLError, OSError, http.client.HTTPException):
-                    if attempt == 2:
-                        raise
-                    time.sleep(0.5 * (attempt + 1))
+                time.sleep(0.5 * (attempt + 1))
 
     def passthrough(self, info, rng):
         r = upstream(info["url"], info["headers"], rng, "HEAD" if self.command == "HEAD" else "GET")

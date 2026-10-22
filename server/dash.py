@@ -93,6 +93,109 @@ def stream_ranges(head):
     return mp4_ranges(head) or webm_ranges(head)
 
 
+def _uint(b):
+    return int.from_bytes(b, "big") if b else 0
+
+
+def mp4_segments(head):
+    """The media pieces of an MP4 stream from its sidx: [(start time in s, first byte, last byte)].
+    `head` holds the file's first bytes up to the end of the index."""
+    r = mp4_ranges(head)
+    if not r:
+        return None
+    a, z = r["index"]
+    box = head[a:z + 1]
+    if len(box) < z - a + 1:
+        return None
+    i = 16 if _uint(box[0:4]) == 1 else 8
+    version = box[i]
+    i += 4 + 4                                   # version + flags, reference_ID
+    timescale = _uint(box[i:i + 4]) or 1
+    i += 4
+    w = 4 if version == 0 else 8
+    t = _uint(box[i:i + w])
+    first = _uint(box[i + w:i + 2 * w])
+    i += 2 * w + 2
+    count = _uint(box[i:i + 2])
+    i += 2
+    pos, out = z + 1 + first, []
+    for _ in range(count):
+        if i + 12 > len(box):
+            break
+        size = _uint(box[i:i + 4]) & 0x7FFFFFFF
+        dur = _uint(box[i + 4:i + 8])
+        out.append((t / timescale, pos, pos + size - 1))
+        pos += size
+        t += dur
+        i += 12
+    return out or None
+
+
+INFO, TIMECODE_SCALE, CUE_POINT, CUE_TIME, CUE_TRACK_POS, CUE_CLUSTER_POS = 0x1549A966, 0x2AD7B1, 0xBB, 0xB3, 0xB7, 0xF1
+
+
+def _children(b, a, z):
+    """(id, data start, data end) of each EBML element in b[a:z]."""
+    while a < z:
+        eid, n = _vint(b, a, keep_marker=True)
+        size, m = _vint(b, a + n)
+        if eid is None or size is None:
+            return
+        yield eid, a + n + m, min(a + n + m + size, z)
+        a += n + m + size
+
+
+def webm_segments(head, size=None):
+    """The same for WebM, from its Cues: one piece per Cluster. The last runs to the end of the
+    file (`size`, if known; otherwise it's left out)."""
+    r = webm_ranges(head)
+    if not r:
+        return None
+    _, n = _vint(head, 0, keep_marker=True)
+    esize, m = _vint(head, n)
+    pos = n + m + esize
+    _, n = _vint(head, pos, keep_marker=True)
+    _, m = _vint(head, pos + n)
+    data = pos + n + m                           # where the Segment's children start
+    scale = 1_000_000
+    for eid, a, z in _children(head, data, r["index"][0]):
+        if eid == INFO:
+            for cid, ca, cz in _children(head, a, z):
+                if cid == TIMECODE_SCALE:
+                    scale = _uint(head[ca:cz]) or scale
+    cues = []
+    ia, iz = r["index"]
+    if len(head) <= iz:
+        return None
+    for eid, a, z in _children(head, ia, iz + 1):
+        if eid != CUES:
+            continue
+        for pid, pa, pz in _children(head, a, z):
+            if pid != CUE_POINT:
+                continue
+            t = at = None
+            for cid, ca, cz in _children(head, pa, pz):
+                if cid == CUE_TIME:
+                    t = _uint(head[ca:cz])
+                elif cid == CUE_TRACK_POS and at is None:
+                    for kid, ka, kz in _children(head, ca, cz):
+                        if kid == CUE_CLUSTER_POS:
+                            at = _uint(head[ka:kz])
+            if t is not None and at is not None:
+                cues.append((t * scale / 1e9, data + at))
+    out = []
+    for k, (t, a) in enumerate(cues):
+        z = cues[k + 1][1] - 1 if k + 1 < len(cues) else (size - 1 if size else None)
+        if z is not None:
+            out.append((t, a, z))
+    return out or None
+
+
+def segments(head, size=None):
+    """MP4 or WebM: [(start time in s, first byte, last byte)], or None."""
+    return mp4_segments(head) or webm_segments(head, size)
+
+
 def _dur(secs):
     return f"PT{max(0.0, float(secs)):.3f}S"
 

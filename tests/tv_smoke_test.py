@@ -425,6 +425,25 @@ def main():
         check("admin: channel removed", me.j("/api/tv/admin/live")["channels"] == [])
         me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": CH}, "on": False})
 
+        # --- fetching ahead of a SponsorBlock skip: the pieces after it wait in the server's memory
+        mock = lambda p: json.loads(op.open(urllib.request.Request(f"http://127.0.0.1:{MEDIA}{p}", data=b"", method="POST"), timeout=10).read())  # noqa: E731
+        s, _, b = me.req("/api/tv/media/vvvvvvvvvv1/136", headers={"Range": "bytes=0-99"})
+        check("warm: a stream being played", s == 206 and len(b) == 100)
+        mock("/ranges")
+        check("warm: asked", me.j("/api/tv/warm/vvvvvvvvvv1", method="POST", body={"t": 2.5})["ok"])
+        check("warm: bad time refused", me.req("/api/tv/warm/vvvvvvvvvv1", method="POST", body={"t": "soon"})[0] == 400)
+        check("warm: nothing played, nothing fetched", not me.j("/api/tv/warm/wwwwwwwwww1", method="POST", body={"t": 2})["ok"])
+        seen = []
+        st.wait(lambda: seen.extend(mock("/ranges")) or "bytes=40850-80851" in seen and "bytes=80852-120855" in seen, 10)
+        check("warm: the piece at that time and the next one fetched", "bytes=40850-80851" in seen and "bytes=80852-120855" in seen)
+        s, _, b = me.req("/api/tv/media/vvvvvvvvvv1/136", headers={"Range": "bytes=40850-80851"})
+        s2, _, whole = me.req("/api/tv/media/vvvvvvvvvv1/136", headers={"Range": "bytes=0-120855"})
+        check("warm: the jump is answered from memory, the same bytes", s == 206 and b == whole[40850:80852] and len(b) == 40002)
+        later = mock("/ranges")
+        check("warm: without asking YouTube again", "bytes=40850-80851" not in later and all(not r.startswith("bytes=40850") for r in later if r))
+        s, _, b = me.req("/api/tv/media/vvvvvvvvvv1/136", headers={"Range": "bytes=60000-"})
+        check("warm: from the middle of a piece, then on past it", s == 206 and b == whole[60000:])
+
         # --- a TV box with no keyboard signs in with a code, confirmed on a phone already signed in
         box = st.Client()
         c = box.j("/api/auth/tv-code", method="POST", body={}, headers={"User-Agent": "Mozilla/5.0 (Linux; Android 12; onn. 4K Streaming Box) EncoreTV/1.0"})

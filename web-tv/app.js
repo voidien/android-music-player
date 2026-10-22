@@ -1037,10 +1037,10 @@ const SB_DEFAULTS = { markers: true, sponsor: "auto", selfpromo: "auto", interac
 const Sponsor = (() => {
   const E = () => Player.engine;
   const btn = $("#sb-skip"), bar = $("#ctl-marks");
-  let segs = [], id = null, undone = new Set(), started = 0, seq = 0, native = false;
+  let segs = [], id = null, undone = new Set(), started = 0, seq = 0, native = false, warmed = new Set();
   const prefs = () => ({ ...SB_DEFAULTS, ...(state.me?.settings?.sponsorblock || {}) });
   function clear() {
-    seq++; segs = []; id = null; undone = new Set(); btn.hidden = true; bar.hidden = true; bar.innerHTML = "";
+    seq++; segs = []; id = null; undone = new Set(); warmed = new Set(); btn.hidden = true; bar.hidden = true; bar.innerHTML = "";
     if (native) { native = false; try { window.EncoreTVAndroid.setSegments("null"); } catch { /* older app */ } }
   }
   async function load(d) {
@@ -1067,8 +1067,19 @@ const Sponsor = (() => {
     }).join("");
   }
   // twice a second or so: what the time is now, and what to do about it
+  // ~25 s before a skip: the server fetches what comes right after it, so the jump doesn't stall
+  function warm(t) {
+    for (const x of segs) {
+      if (x.category === "poi_highlight" || undone.has(x.id) || warmed.has(x.id)) continue;
+      if (t < x.start - 25 || t >= x.start) continue;
+      warmed.add(x.id);
+      api(`/api/tv/warm/${enc(id)}`, { method: "POST", body: { t: x.end } }).catch(() => {});
+    }
+  }
   function tick() {
-    if (native || !segs.length || Player.current?.id !== id) return;
+    if (!segs.length || Player.current?.id !== id || E().live) return;
+    warm(E().time);
+    if (native) return;   // the app skips by itself (Sponsor.kt)
     const t = E().time;
     let show = null;
     for (const x of segs) {

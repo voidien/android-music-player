@@ -335,6 +335,20 @@ def test_stream_ranges_on_real_youtube_files():
     assert dash.webm_ranges(head("315")[:200]) is None, "Cues not in the bytes read yet"
 
 
+def test_media_pieces_from_the_index_on_real_youtube_files():
+    # where each piece starts (time, bytes): what the server fetches ahead of a SponsorBlock skip
+    vp9 = dash.segments(head("315"), 10**9)
+    assert len(vp9) == 62 and vp9[0] == (0.0, 1335, 22573596) and vp9[1][:2] == (6.84, 22573597)
+    assert all(a[2] + 1 == b[1] and a[0] < b[0] for a, b in zip(vp9, vp9[1:])), "pieces follow each other"
+    assert dash.segments(head("315"))[-1][0] < 308, "file size unknown: the last piece is left out"
+    h264 = dash.segments(head("299"))
+    assert len(h264) == 62 and h264[0][1] == 1529 and abs(h264[1][0] - 6.840) < 0.001
+    aac = dash.segments(head("140-drc"))
+    assert aac[0][1] == 1139 and abs(aac[1][0] - 9.98458) < 0.0001 and aac[-1][2] == 5079985
+    assert dash.segments(head("251-drc"), 5200000)[1] == (10.001, 151165, 314536)
+    assert dash.segments(head("315")[:600]) is None, "index not all there"
+
+
 def test_pick_formats_4k_ladders():
     s = ytv.pick_formats(fixture("watch_4k")["formats"])
     rungs = lambda k: [(f["itag"], f["height"], f["fps"]) for f in s[k]]  # noqa: E731

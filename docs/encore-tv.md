@@ -79,6 +79,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   starts loading again from the same spot when a playing video is stuck loading for 12 s, when the network
   changes while it loads, or on play after the network changed during a pause. The page reports those (and
   its own 15 s stalls) to Server stats.
+- **SponsorBlock skips without a stall:** 25 s before a segment it may skip (auto or button), the page asks
+  `POST /api/tv/warm/<id> {t: end}`; the server reads that format's index (sidx or Cues: `dash.segments`,
+  kept per file), and fetches the piece of the video and audio the profile is playing now that covers `t`
+  (and the next one when `t` is near its end) into memory (`app.WARM`: at most 24 MB a piece, 128 MB in
+  all, 2 minutes; `WARM_MB`, `WARM_PIECE_MB`). The relay answers a range starting inside a piece from there,
+  even while it is still arriving, then carries on from YouTube. 6 a minute per profile.
 - **TV boxes with no keyboard (first run, signing in):** the app's setup screen asks every address on the
   box's home network (/24) for `/healthz` on port 8082 (`Lan.kt`, 48 at a time, 0.7 s each) and shows each
   Encore TV it finds as a button; the address box asks for the on-screen keyboard on OK. The sign-in page on
