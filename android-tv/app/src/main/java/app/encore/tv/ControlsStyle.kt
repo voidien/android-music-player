@@ -106,6 +106,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private val search = button("Search", ICON_SEARCH, "search")
     private val chaptersB = button("Chapters", ICON_CHAPTERS, "chapters")
     private val top = listOf(chaptersB, repeat, shuffle, pip, screenOff, audioOnly, search)
+    // the standard controls' own Chapters button (by the quality button)
+    private val chaptersStd = button("Chapters", ICON_CHAPTERS, "chapters")
     // the bottom row, before the captions and quality buttons
     private val channel = button("Channel", ICON_CHANNEL, "channel")
     private val like = button("Like", ICON_LIKE, "like")
@@ -142,6 +144,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         val size = gear?.layoutParams?.let { LinearLayout.LayoutParams(it.width, it.height) }
             ?: LinearLayout.LayoutParams(dp(48), dp(48))
         for ((i, b) in added.withIndex()) basic?.addView(b, i, LinearLayout.LayoutParams(size))   // before the gear
+        basic?.addView(chaptersStd, added.size, LinearLayout.LayoutParams(size))
         view.overlayFrameLayout?.addView(soundLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listOfNotNull(center, bottomBar, time, basic, bar, play, prev, next).forEach { saved[it] = copy(it.layoutParams) }
         centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !in top } } ?: emptyList()
@@ -168,6 +171,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     }
 
     fun drawButtons() {
+        chaptersStd.visibility = if (!big && activity.seek.hasChapters) View.VISIBLE else View.GONE
         if (!big) return
         val accent = Color.parseColor("#FF4E5B")
         fun lit(b: ImageButton, on: Boolean) { (b.drawable as? PathIcon)?.color = if (on) accent else Color.WHITE; b.isActivated = on; b.invalidate() }
@@ -272,6 +276,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             info.visibility = View.GONE
             clock.visibility = View.GONE
             for (b in top + added) b.visibility = View.GONE
+            drawButtons()   // (the standard controls' Chapters button)
             main.removeCallbacks(tick)
         }
         activity.applyDim()
