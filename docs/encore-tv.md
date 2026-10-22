@@ -64,7 +64,7 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   for `?caps=`, and ExoPlayer is limited to hardware video decoders when one exists. The player's settings gear opens Quality (`QualityMenu.kt`; the page's drop-down is only for older apps). `SeekExtras.kt` draws chapter
   gaps and SponsorBlock ranges over Media3's own time bar (its geometry copied from DefaultTimeBar 1.8.0) and shows
   preview pictures while scrubbing. Remote with the controls hidden: ←/→ seek with the preview (10 s, 30 s, 60 s
-  steps the longer you hold; one seek on release), ↑ chapters, 0-9, channel up/down. `PlaybackService` pauses when
+  steps the longer you hold; one seek on release), ↑ shows the controls (chapters: their Chapters button, Big controls), 0-9, channel up/down. `PlaybackService` pauses when
   the TV is switched off (screen off / HDMI audio gone / display off broadcasts, TV boxes only, Account toggle);
   boxes that don't notice the TV's power can't know. Voice search: the remote's search key or the mic button →
   Android's speech prompt (no microphone permission) → the search page.

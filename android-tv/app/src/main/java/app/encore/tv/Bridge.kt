@@ -83,6 +83,7 @@ class Bridge(private val activity: MainActivity) {
     fun setVideoInfo(json: String) = ui {
         val o = JSONObject(json)
         activity.seek.set(o)
+        activity.style.drawButtons()   // (the Chapters button: this video has some or not)
         activity.videoHdr = o.optJSONObject("hdr")
     }
 

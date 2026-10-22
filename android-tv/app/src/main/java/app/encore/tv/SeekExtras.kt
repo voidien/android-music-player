@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
  *  - a preview picture (YouTube's storyboard sheets, from the server) with the chapter title and time
  *    while you scrub, or while you hold left/right on a TV remote with the controls hidden.
  * Remote, full screen, controls hidden: ←/→ seek (faster the longer you hold, one seek when you let go),
- * ↑ chapters, 0-9 = 0-90 %, channel up/down = next/previous video.
+ * (↑ shows the controls, like any key), 0-9 = 0-90 %, channel up/down = next/previous video.
  * Sheets are fetched only while scrubbing, a few kept in memory.
  */
 @UnstableApi
@@ -287,11 +287,6 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
                 }
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (chapters.isEmpty()) return false
-                if (e.action == KeyEvent.ACTION_UP) chapterList(p)
-                return true
-            }
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
                 if (dur == 0L) return false
                 if (e.action == KeyEvent.ACTION_UP) {
@@ -309,6 +304,11 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
         }
         return false
     }
+
+    val hasChapters get() = chapters.isNotEmpty()
+
+    /** The chapters, to jump to one (the Chapters button on the player). */
+    fun openChapters() { player()?.let { if (chapters.isNotEmpty()) chapterList(it) } }
 
     private fun chapterList(p: Player) {
         val now = p.currentPosition

@@ -104,7 +104,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private val screenOff = button("Screen off (sound keeps playing)", ICON_SCREEN_OFF, "screenoff")
     private val audioOnly = button("Sound only", ICON_AUDIO, "audioonly")
     private val search = button("Search", ICON_SEARCH, "search")
-    private val top = listOf(repeat, shuffle, pip, screenOff, audioOnly, search)
+    private val chaptersB = button("Chapters", ICON_CHAPTERS, "chapters")
+    private val top = listOf(chaptersB, repeat, shuffle, pip, screenOff, audioOnly, search)
     // the bottom row, before the captions and quality buttons
     private val channel = button("Channel", ICON_CHANNEL, "channel")
     private val like = button("Like", ICON_LIKE, "like")
@@ -187,6 +188,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         show(repeat, !live)
         show(pip, activity.canPip())
         show(screenOff, true)
+        show(chaptersB, activity.seek.hasChapters)
         show(audioOnly, !live)
     }
 
@@ -202,6 +204,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
                 android.widget.Toast.makeText(activity, if (c.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) "Repeating this video" else "Repeat off", android.widget.Toast.LENGTH_SHORT).show()
             }
             "pip" -> activity.enterPip()
+            "chapters" -> activity.seek.openChapters()
             "screenoff" -> activity.screenOff(true)
             "audioonly" -> {
                 activity.player.chooseAudioOnly(!activity.player.audioOnlyChosen)
@@ -320,6 +323,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         const val ICON_QUEUE = "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"
         const val ICON_INFO = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
         const val ICON_COMMENTS = "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"
+        const val ICON_CHAPTERS = "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
         const val ICON_SEARCH = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
     }
 }
