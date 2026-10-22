@@ -6,6 +6,7 @@ to your server, over HTTPS through your own Tailscale network.
 Configure with environment variables (see README).
 """
 import collections
+import concurrent.futures
 import hashlib
 import hmac
 import http.client
@@ -32,7 +33,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.28"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.29"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -56,6 +57,7 @@ MIN_FREE_GB = float(os.environ.get("MIN_FREE_GB", "5"))
 MAX_CONNECTIONS = int(os.environ.get("MAX_CONNECTIONS", "64"))
 MAX_PROXY_STREAMS = int(os.environ.get("MAX_PROXY_STREAMS", "8"))
 MAX_JOBS = int(os.environ.get("MAX_JOBS", "3000"))
+MAX_JOBS_PER_PROFILE = int(os.environ.get("MAX_JOBS_PER_PROFILE", "1000"))  # one profile can't fill the queue
 RATE_PER_SEC = float(os.environ.get("RATE_PER_SEC", "15"))
 RATE_BURST = float(os.environ.get("RATE_BURST", "120"))
 AUTH_MAX_FAILS = int(os.environ.get("AUTH_MAX_FAILS", "8"))
@@ -84,6 +86,17 @@ store.init(os.path.join(DATA_DIR, "encore.db"))
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,100}$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
+# New features that start switched off: ENCORE_FEATURES=a,b (docs/feature-ideas.md). The pages get the
+# list from /api/auth/state; a feature's routes answer 404 while it's off.
+KNOWN_FEATURES = ("tv_subs_import", "retry_downloads", "tv_speed", "admin_storage")
+FEATURES = frozenset(f.strip() for f in os.environ.get("ENCORE_FEATURES", "").split(",") if f.strip() in KNOWN_FEATURES)
+
+
+def need_feature(name):
+    if name not in FEATURES:
+        raise LookupError("not found")
+
+
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
@@ -97,6 +110,48 @@ mimetypes.add_type("audio/ogg", ".opus")
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# Work done after a request is answered (like sync, save-as-I-play, looking the next song up...) runs
+# on a few shared threads, never one new thread per request: the container allows 300 in all.
+BACKGROUND = concurrent.futures.ThreadPoolExecutor(int(os.environ.get("BACKGROUND_THREADS", "6")), "background")
+
+
+# The last problems the server had, for the admin page (Profiles & server → Health): its own errors
+# and the pages' (window "error" events). No query strings, no request bodies.
+ERRORS = collections.deque(maxlen=50)
+PAGE_ERRORS = collections.deque(maxlen=30)
+STARTED = time.time()
+
+
+def record_error(where, err, trace=None, into=ERRORS):
+    into.append({"at": time.time(), "where": str(where)[:120], "error": str(err)[:300],
+                   "trace": [str(x)[:200] for x in (trace or [])][-4:]})
+
+
+def record_exception(where, e):
+    """An unexpected exception: logged with its traceback and kept for the admin page."""
+    tb = traceback.format_exception(type(e), e, e.__traceback__)
+    log(f"{where} failed:", "".join(tb).rstrip())
+    frames = [f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in traceback.extract_tb(e.__traceback__)]
+    record_error(where, repr(e), frames)
+
+
+def _guarded(fn, *a):
+    try:
+        fn(*a)
+    except Exception as e:
+        record_exception(f"background {getattr(fn, '__name__', 'task')}", e)
+
+
+def background(fn, *a):
+    """Run fn(*a) on a background thread when one is free. False if it couldn't be queued."""
+    try:
+        BACKGROUND.submit(_guarded, fn, *a)
+        return True
+    except RuntimeError as e:   # out of threads: it was only nice to have
+        log("background task skipped:", e)
+        return False
 
 
 # --------------------------------------------------------------- provider
@@ -129,14 +184,17 @@ class TTLCache:
         self.d = collections.OrderedDict()
         self.lock = threading.Lock()
         self.max = max_items
+        self.hits = self.misses = 0   # for the admin page's health numbers
 
     def get(self, key):
         with self.lock:
             hit = self.d.get(key)
             if hit and hit[0] > time.time():
                 self.d.move_to_end(key)
+                self.hits += 1
                 return hit[1]
             self.d.pop(key, None)
+            self.misses += 1
             return None
 
     def put(self, key, value, ttl):
@@ -184,6 +242,31 @@ def allowed_host(url, hosts):
     if u.scheme not in ("https", "http") or (u.scheme == "http" and host not in ("127.0.0.1", "localhost")):
         return False
     return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+class _SameHostsRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to a host on the same list as the first address."""
+
+    def __init__(self, hosts):
+        super().__init__()
+        self.hosts = hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not allowed_host(newurl, self.hosts):
+            log("refused a redirect to", urllib.parse.urlsplit(newurl).hostname)
+            return None   # urllib then raises HTTPError(code)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENERS = {}
+
+
+def open_url(req, hosts, timeout=TIMEOUT):
+    """urlopen for addresses on `hosts` (IMG_HOSTS, STREAM_HOSTS): redirects stay on them too."""
+    op = _OPENERS.get(hosts)
+    if op is None:
+        op = _OPENERS.setdefault(hosts, urllib.request.build_opener(_SameHostsRedirects(hosts)))
+    return op.open(req, timeout=timeout)
 
 
 def _s(v, n=300):
@@ -299,7 +382,7 @@ def fetch_image(url, size):
         if os.path.exists(p):
             return p
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+    with open_url(req, IMG_HOSTS) as r:
         data = r.read(5 * 1024 * 1024 + 1)
     if len(data) > 5 * 1024 * 1024:
         raise ValueError("image too large")
@@ -399,7 +482,7 @@ def upstream(url, headers, rng=None, method="GET"):
     h = {"User-Agent": USER_AGENT, **{k: v for k, v in headers.items() if k.lower() in ("user-agent", "accept", "accept-language", "origin", "referer")}}
     if rng:
         h["Range"] = rng
-    return urllib.request.urlopen(urllib.request.Request(url, headers=h, method=method), timeout=TIMEOUT)
+    return open_url(urllib.request.Request(url, headers=h, method=method), STREAM_HOSTS)
 
 
 def stream_size(info):
@@ -432,6 +515,7 @@ class Downloader:
         self.q = queue.Queue()
         self.jobs = {}
         self.active_keys = {}  # (app, video id, fmt) -> job id, for jobs still queued or running
+        self.per_uid = collections.Counter()  # profile -> its jobs still queued or running
         self.lock = threading.Lock()
         self.seq = 0
         for _ in range(max(1, workers)):
@@ -446,6 +530,8 @@ class Downloader:
                 return same
             if len(self.active_keys) >= MAX_JOBS:
                 raise ValueError("download queue is full")
+            if self.per_uid[uid] >= MAX_JOBS_PER_PROFILE:
+                raise ValueError(f"you have {MAX_JOBS_PER_PROFILE} downloads waiting; let some finish first")
             if any(f["fmt"] == fmt and os.path.exists(f["path"]) for f in store.download_files(track["id"], app)):
                 return None  # already on the server
             self.seq += 1
@@ -453,6 +539,7 @@ class Downloader:
                                    "watchers": {uid}, "state": "queued", "done_bytes": 0, "total_bytes": 0,
                                    "error": None, "created": time.time()}
             self.active_keys[(app, track["id"], fmt)] = self.seq
+            self.per_uid[uid] += 1
         self.q.put(self.seq)
         return self.seq
 
@@ -463,6 +550,7 @@ class Downloader:
                 j["state"] = "cancelled"
                 j["finished"] = time.time()
                 self.active_keys.pop((j["app"], j["id"], j["fmt"]), None)
+                self._done(j)
 
     def status(self, uid=None, is_admin=False, app=""):
         """A profile sees the songs (or, for app="tv", videos) it asked for (an admin sees everything)."""
@@ -491,6 +579,13 @@ class Downloader:
                 key = (j["app"], j["id"], j["fmt"])
                 if self.active_keys.get(key) == j["job"]:
                     del self.active_keys[key]
+                self._done(j)
+
+    def _done(self, j):
+        """A job left the queue (call with the lock held)."""
+        self.per_uid[j["uid"]] -= 1
+        if self.per_uid[j["uid"]] <= 0:
+            del self.per_uid[j["uid"]]
 
     def _worker(self):
         while True:
@@ -508,6 +603,8 @@ class Downloader:
                     known = (yt.ProviderError, tv.tvp.ProviderError, RuntimeError)
                     self._set(j, "error", str(e)[:300] if isinstance(e, known) else "download failed")
                     log("download failed", j["id"], repr(e)[:300])
+                    if not isinstance(e, known):
+                        record_exception(f"download {j['id']}", e)
 
     def _run(self, j):
         if shutil.disk_usage(LIB_DIR).free < MIN_FREE_GB * 1024 ** 3:
@@ -639,11 +736,11 @@ def maintenance():
         try:
             prune_images()
         except Exception as e:
-            log("image prune failed:", e)
+            record_exception("image prune", e)
         try:
             store.prune_sessions()
         except Exception as e:
-            log("session prune failed:", e)
+            record_exception("session prune", e)
         if YTDLP_AUTO_UPDATE and time.time() - last_update > 24 * 3600:
             last_update = time.time()
             update_ytdlp()
@@ -905,8 +1002,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             self._safe_error(502, f"YouTube returned {e.code}")
         except urllib.error.URLError:
             self._safe_error(502, "Can't reach YouTube")
-        except Exception:
-            traceback.print_exc()
+        except Exception as e:
+            record_exception(f"{method} {urllib.parse.urlsplit(self.path).path[:100]}", e)
             self._safe_error(500, "internal error")
 
     def _safe_error(self, status, msg, extra=None):
@@ -999,7 +1096,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def api_auth_state(self, qs):
         row = store.session_user(self.token())
         self.send_json({"setup_needed": store.user_count() == 0, "setup_code": bool(SETUP_CODE),
-                        "user": self.me(row) if row else None, "version": APP_VERSION,
+                        "user": self.me(row) if row else None, "version": APP_VERSION, "features": sorted(FEATURES),
                         **({"music_url": tv.music_url(self.headers.get("Host", ""))} if self.site == "tv"
                            else {"tv_url": tv.tv_url(self.headers.get("Host", ""))})})
 
@@ -1174,7 +1271,9 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         title, artist = self.q1(qs, "title")[:200], self.q1(qs, "artist")[:200]
         dur = self.q1(qs, "d")
         dur = int(dur) if dur.isdigit() else 0
-        key = ("lyrics", vid)
+        # the title and artist come from the page and pick LRCLIB's answer: part of the key, so one
+        # profile's request can't decide the lyrics everyone else gets
+        key = ("lyrics", vid, title.strip().lower(), artist.strip().lower())
         hit = CACHE.get(key)
         if hit is None:
             hit = CACHE.put(key, call_yt(yt.lyrics, vid, title, artist, dur, auth=self.auth()) or {}, 86400)
@@ -1224,7 +1323,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                     DOWNLOADER.enqueue(uid, clean_track(track), fmt)
                 except Exception as e:
                     log("save-as-I-play skipped:", repr(e)[:200])
-            threading.Thread(target=save, daemon=True).start()
+            background(save)
         self.proxy_stream(lambda fresh=False: resolve_stream(vid, kind, self.uid, fresh=fresh))
 
     def proxy_stream(self, resolve):
@@ -1351,7 +1450,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         ids = [need_video_id(v) for v in (body.get("ids") or [])[:3]]
         kind = body.get("q") if body.get("q") in STREAM_KINDS else self.stream_kind({})
         if ids:
-            threading.Thread(target=prefetch, args=(ids, kind, self.uid), daemon=True).start()
+            background(prefetch, ids, kind, self.uid)
         self.send_json({"ok": True})
 
     # ---------------------------------------------------------- library
@@ -1373,7 +1472,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                     yt.rate(auth, track["id"], liked)
                 except Exception as e:
                     log("like sync to YouTube failed:", repr(e)[:200])
-            threading.Thread(target=sync, daemon=True).start()
+            background(sync)
         self.send_json({"ok": True, "liked": liked})
 
     def api_history(self, qs):
@@ -1514,6 +1613,12 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def api_admin_users(self, qs):
         self.send_json({"users": store.list_users()})
 
+    def api_admin_storage(self, qs):
+        """What each profile has downloaded to the server (flag admin_storage)."""
+        need_feature("admin_storage")
+        by = store.storage_by_profile()
+        self.send_json({"profiles": {str(k): v for k, v in by.items() if k is not None}, "removed_profiles": by.get(None)})
+
     def api_admin_user_create(self, qs):
         body = self.read_body()
         uid = store.create_user(check_username(body.get("username")), check_new_password(body.get("password")),
@@ -1559,7 +1664,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                         "update": UPDATE, "auto_update": YTDLP_AUTO_UPDATE, "restart_on_update": RESTART_ON_UPDATE,
                         "disk": {"total": usage.total, "free": usage.free}, "library_size": store.library_size(),
                         "downloads_active": DOWNLOADER.active(), "streams_active": ACTIVE_STREAMS[0],
-                        "encore_update": encore_update_state()})
+                        "encore_update": encore_update_state(), "health": health(), "errors_count": len(ERRORS) + len(PAGE_ERRORS)})
 
     # Updating Encore itself happens outside this container (tools/auto-update.sh on the server,
     # which writes update-status.json); asking for one is a file it watches for.
@@ -1579,6 +1684,25 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         if self.user["is_admin"]:
             out["server"] = encore_update_state()
         self.send_json(out)
+
+    def api_admin_errors(self, qs):
+        self.send_json({"errors": list(reversed(ERRORS)), "page_errors": list(reversed(PAGE_ERRORS)), "health": health()})
+
+    def api_admin_errors_clear(self, qs):
+        ERRORS.clear()
+        PAGE_ERRORS.clear()
+        self.send_json({"ok": True})
+
+    def api_client_error(self, qs):
+        """A page reporting its own error (window "error" / "unhandledrejection"), for the admin page.
+        Kept apart from the server's own, so a noisy page can't push those out."""
+        body = self.read_body()
+        page = "Encore TV page" if self.site == "tv" else "music page"
+        line = f":{body['line']}" if isinstance(body.get("line"), int) and not isinstance(body.get("line"), bool) else ""
+        stack = [_s(x, 200) for x in body.get("stack")[:4] if isinstance(x, str)] if isinstance(body.get("stack"), list) else None
+        record_error(f"{page}: {_s(body.get('source'), 80)}{line}", _s(body.get("message"), 300) or "error", stack,
+                     into=PAGE_ERRORS)
+        self.send_json({"ok": True})
 
     def api_admin_update(self, qs):
         threading.Thread(target=update_ytdlp, daemon=True).start()
@@ -1641,6 +1765,10 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/status$", Handler.api_admin_status, A),
     ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
     ("POST", r"^/api/admin/update-encore$", Handler.api_admin_update_encore, A),
+    ("GET", r"^/api/admin/errors$", Handler.api_admin_errors, A),
+    ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
+    ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
+    ("POST", r"^/api/errors$", Handler.api_client_error, False),
 ] + tv.ROUTES]
 
 
@@ -1661,7 +1789,11 @@ class BoundedServer(ThreadingHTTPServer):
                 pass
             self.shutdown_request(request)
             return
-        super().process_request(request, client_address)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:   # its thread didn't start (out of threads): give the slot back
+            self.slots.release()
+            raise
 
     def process_request_thread(self, request, client_address):
         try:
@@ -1670,29 +1802,44 @@ class BoundedServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+SERVERS = {}   # "music" / "tv" -> its BoundedServer (for the health numbers)
+
+
+def health():
+    """How busy the server is right now (Profiles & server → Health)."""
+    looked = CACHE.hits + CACHE.misses
+    return {"uptime": round(time.time() - STARTED), "threads": threading.active_count(),
+            "connections": {k: MAX_CONNECTIONS - v.slots._value for k, v in SERVERS.items()}, "max_connections": MAX_CONNECTIONS,
+            "relays": MAX_PROXY_STREAMS - PROXY_SLOTS._value, "max_relays": MAX_PROXY_STREAMS,
+            "background_waiting": BACKGROUND._work_queue.qsize(), "cast_streams": tv.SCREENS.listeners,
+            "cache_items": len(CACHE.d), "cache_hit_rate": round(CACHE.hits / looked, 3) if looked else None,
+            "streams_cached": len(STREAMS.d)}
+
+
 class TVSiteHandler(Handler):
     """Encore TV's own address: its page at /, the same API, sessions and limits."""
     site = "tv"
 
 
 def main():
+    global SETUP_CODE
+    if store.user_count() == 0 and PUBLIC and not SETUP_CODE:
+        # on the open internet, a stranger mustn't be able to claim the admin profile first
+        # (made before either site starts answering)
+        SETUP_CODE = "-".join(secrets.token_hex(2) for _ in range(3))
     threading.Thread(target=maintenance, daemon=True).start()
     bind = os.environ.get("BIND", "0.0.0.0")
-    srv = BoundedServer((bind, PORT), Handler)
+    srv = SERVERS["music"] = BoundedServer((bind, PORT), Handler)
     ver = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else "?"
     log(f"Encore {APP_VERSION} on http://0.0.0.0:{PORT}  (data: {DATA_DIR}, yt-dlp {ver})")
     if TV_PORT:
         try:
-            tv_srv = BoundedServer((bind, TV_PORT), TVSiteHandler)
+            tv_srv = SERVERS["tv"] = BoundedServer((bind, TV_PORT), TVSiteHandler)
             threading.Thread(target=tv_srv.serve_forever, daemon=True).start()
             log(f"Encore TV on http://0.0.0.0:{TV_PORT}")
         except OSError as e:   # music keeps working; say clearly why videos don't
             log(f"Encore TV couldn't open port {TV_PORT} ({e}); set TV_PORT to a free port")
     if store.user_count() == 0:
-        global SETUP_CODE
-        if PUBLIC and not SETUP_CODE:
-            # on the open internet, a stranger mustn't be able to claim the admin profile first
-            SETUP_CODE = "-".join(secrets.token_hex(2) for _ in range(3))
         if SETUP_CODE:
             log(f"No profiles yet. To create the admin profile, open the app and enter this setup code: {SETUP_CODE}")
         else:

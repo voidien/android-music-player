@@ -171,12 +171,44 @@ CREATE TABLE IF NOT EXISTS tv_subscriptions (
 """
 
 
+# Changes to the schema above, in order: (up, down). PRAGMA user_version counts the ones applied.
+# Rules: each step undoes cleanly with its "down"; no table rebuilds or long locks; backfills of data
+# are separate steps. An older Encore opening a newer database just ignores the extra steps.
+MIGRATIONS = [
+    ("CREATE INDEX IF NOT EXISTS pl_user ON playlists(user_id, updated)", "DROP INDEX IF EXISTS pl_user"),
+    ("CREATE INDEX IF NOT EXISTS tv_pl_user ON tv_playlists(user_id, updated)", "DROP INDEX IF EXISTS tv_pl_user"),
+]
+
+
+def schema_version():
+    return conn().execute("PRAGMA user_version").fetchone()[0]
+
+
+def migrate(target=None):
+    """Apply (or, with a lower target, undo) migrations until the database is at `target`
+    (default: all). Returns the version it ends at."""
+    target = len(MIGRATIONS) if target is None else max(0, min(int(target), len(MIGRATIONS)))
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")   # two servers starting at once don't both run a step
+        v = c.execute("PRAGMA user_version").fetchone()[0]
+        while v < target:
+            c.execute(MIGRATIONS[v][0])
+            v += 1
+        while v > target:
+            v -= 1
+            c.execute(MIGRATIONS[v][1])
+        c.execute(f"PRAGMA user_version = {int(v)}")
+    return v
+
+
 def init(path):
     global DB_PATH
     DB_PATH = path
     c = conn()
     c.executescript(SCHEMA)
     c.commit()
+    migrate()
     try:
         os.chmod(path, 0o600)  # holds password hashes and YouTube cookies
     except OSError:
@@ -297,10 +329,13 @@ def delete_user(uid):
 
 
 def update_settings(uid, patch):
-    row = get_user(uid)
-    s = json.loads(row["settings"] or "{}")
-    s.update(patch)
-    _tx("UPDATE users SET settings=? WHERE id=?", (json.dumps(s), uid))
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")  # read and write as one step, so two pages saving at once both stick
+        row = c.execute("SELECT settings FROM users WHERE id=?", (uid,)).fetchone()
+        s = json.loads(row["settings"] or "{}")
+        s.update(patch)
+        c.execute("UPDATE users SET settings=? WHERE id=?", (json.dumps(s), uid))
     return s
 
 
@@ -458,12 +493,13 @@ def move_in_playlist(uid, pid, item_id, before_item, app=""):
     """Move an item to just before another one (or to the end when before_item is None)."""
     _own_playlist(uid, pid, app)
     c = conn()
-    rows = [r[0] for r in c.execute(f"SELECT id FROM {_t('playlist_items', app)} WHERE playlist_id=? ORDER BY pos", (pid,))]
-    if item_id not in rows:
-        raise LookupError("item not found")
-    rows.remove(item_id)
-    rows.insert(rows.index(before_item) if before_item in rows else len(rows), item_id)
     with c:
+        c.execute("BEGIN IMMEDIATE")  # read the order and write it as one step, so a song added meanwhile keeps its place
+        rows = [r[0] for r in c.execute(f"SELECT id FROM {_t('playlist_items', app)} WHERE playlist_id=? ORDER BY pos", (pid,))]
+        if item_id not in rows:
+            raise LookupError("item not found")
+        rows.remove(item_id)
+        rows.insert(rows.index(before_item) if before_item in rows else len(rows), item_id)
         for i, rid in enumerate(rows):
             c.execute(f"UPDATE {_t('playlist_items', app)} SET pos=? WHERE id=?", (i + 1, rid))
 
@@ -550,6 +586,16 @@ def library_size(app=""):
     return conn().execute(f"SELECT COALESCE(SUM(size), 0) FROM {_t('downloads', app)}").fetchone()[0]
 
 
+def storage_by_profile():
+    """{profile id or None (deleted profiles): {"songs", "songs_bytes", "videos", "videos_bytes"}} for both libraries."""
+    out = {}
+    for app, kind in (("", "songs"), ("tv", "videos")):
+        for r in conn().execute(f"SELECT added_by, COUNT(*), COALESCE(SUM(size), 0) FROM {_t('downloads', app)} GROUP BY added_by"):
+            d = out.setdefault(r[0], {"songs": 0, "songs_bytes": 0, "videos": 0, "videos_bytes": 0})
+            d[kind], d[kind + "_bytes"] = r[1], r[2]
+    return out
+
+
 # ------------------------------------------------- Encore TV subscriptions
 MAX_SUBSCRIPTIONS = 2000
 
@@ -571,6 +617,26 @@ def set_subscription(uid, channel, on):
             raise ValueError(f"you can follow up to {MAX_SUBSCRIPTIONS} channels")
         c.execute("INSERT OR REPLACE INTO tv_subscriptions (user_id, channel_id, channel, created) VALUES (?,?,?,?)",
                   (uid, channel["id"], json.dumps(channel), time.time()))
+
+
+def add_subscriptions(uid, channels):
+    """Follow many channels at once (an import). Ones already followed stay as they are.
+    Returns how many were new."""
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        have = {r[0] for r in c.execute("SELECT channel_id FROM tv_subscriptions WHERE user_id=?", (uid,))}
+        new = []
+        for ch in channels:   # the first of any repeats
+            if ch["id"] not in have:
+                have.add(ch["id"])
+                new.append(ch)
+        if len(have) > MAX_SUBSCRIPTIONS:
+            raise ValueError(f"you can follow up to {MAX_SUBSCRIPTIONS} channels")
+        now = time.time()
+        c.executemany("INSERT INTO tv_subscriptions (user_id, channel_id, channel, created) VALUES (?,?,?,?)",
+                      [(uid, ch["id"], json.dumps(ch), now) for ch in new])
+    return len(new)
 
 
 # -------------------------------------------- Encore TV "not interested"
@@ -706,3 +772,10 @@ def set_live_watch(channel, height, keep, enabled, uid):
 
 def remove_live_watch(channel_id):
     _tx("DELETE FROM tv_live_watch WHERE channel_id=?", (channel_id,))
+
+
+if __name__ == "__main__":
+    # python3 server/store.py data/encore.db [version]: show the schema version, or migrate up/down to one
+    import sys
+    DB_PATH = sys.argv[1]
+    print("schema version", migrate(sys.argv[2]) if len(sys.argv) > 2 else schema_version(), "of", len(MIGRATIONS))

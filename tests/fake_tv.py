@@ -148,6 +148,8 @@ OTHER = "UCotherchannel0000000001"
 
 def channel_feed(cid):
     CALLS["feed"] = CALLS.get("feed", 0) + 1
+    if os.environ.get("FAKE_TV_FEED_DELAY"):   # a real feed takes a moment to fetch (audit_tv_test.py)
+        time.sleep(float(os.environ["FAKE_TV_FEED_DELAY"]))
     if cid == CH:
         return [V("vvvvvvvvvv1", "First Video", 0, published=1700000300), V("vvvvvvvvvv2", "Second Video", 0, published=1700000100)]
     if cid == OTHER:

@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.28";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.29";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -128,6 +128,29 @@ function toast(msg, ms = 2600) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
 }
+
+// New features the server has switched on (ENCORE_FEATURES; docs/feature-ideas.md)
+const Features = (() => {
+  let on = new Set();
+  return { set: (list) => { if (Array.isArray(list)) on = new Set(list); }, has: (f) => on.has(f) };
+})();
+
+// Script errors go to the server: the admin sees them under Profiles & server → Recent problems (a few per visit)
+const PageErrors = (() => {
+  let sent = 0;
+  function send(message, source, line, stack) {
+    if (sent++ >= 5) return;
+    fetch("/api/errors", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+      body: JSON.stringify({ message: String(message || "error").slice(0, 300), source: String(source || "").replace(location.origin, "").slice(0, 80),
+        line: Number.isInteger(line) ? line : undefined, stack: String(stack || "").split("\n").slice(1, 5) }) }).catch(() => {});
+  }
+  window.addEventListener("error", (e) => { if (e.message) send(e.message, e.filename, e.lineno, e.error?.stack); });
+  // promises: only programming mistakes (network trouble already shows as a message on the page)
+  window.addEventListener("unhandledrejection", (e) => {
+    if (e.reason instanceof TypeError || e.reason instanceof ReferenceError) send(e.reason.message, "promise", undefined, e.reason.stack);
+  });
+  return { send };
+})();
 
 // Art goes through the server (no direct requests to Google from your devices)
 const img = (url, size = 226) => (url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
@@ -715,7 +738,7 @@ const Gate = (() => {
   }
   async function check() {
     let st;
-    try { st = await api("/api/auth/state", { timeout: 6000 }); }
+    try { st = await api("/api/auth/state", { timeout: 6000 }); Features.set(st?.features); }
     catch {
       // offline with a remembered profile: let them play what's saved on this device
       const last = store.get("lastUser", null);
@@ -1122,17 +1145,33 @@ async function renderDownloads(tok) {
     Player.highlight();
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
+const retried = new Set();   // failed jobs asked again (their new job takes their place in the list)
 function drawJobs(jobs) {
   const el = $("#jobs"); if (!el) return;
-  const show = jobs.filter((j) => j.state !== "done").slice(-50).reverse();
-  el.innerHTML = show.length ? `<h2>Downloading</h2>` + show.map((j) => {
+  const show = jobs.filter((j) => j.state !== "done" && !retried.has(j.job)).slice(-50).reverse();
+  const canRetry = (j) => Features.has("retry_downloads") && j.state === "error" && (j.mine || state.me.is_admin);
+  const failedOnes = show.filter(canRetry);
+  el.innerHTML = show.length ? `<div class="shelf-head"><h2>Downloading</h2>${failedOnes.length > 1 ? `<button class="btn small" data-retry-all>Retry ${failedOnes.length} failed</button>` : ""}</div>` + show.map((j) => {
     const pct = j.total_bytes ? Math.min(100, (j.done_bytes / j.total_bytes) * 100) : 0;
     const label = { queued: "Waiting", running: `${fmtBytes(j.done_bytes)}${j.total_bytes ? " of " + fmtBytes(j.total_bytes) : ""}`, error: "Failed: " + (j.error || ""), cancelled: "Cancelled" }[j.state];
     return `<div class="job"><div><b>${esc(j.track.title)}</b><div class="muted small">${esc(artistNames(j.track))} • ${esc(j.fmt.toUpperCase())} • ${esc(label)}</div></div>
-      ${(j.state === "queued" || j.state === "running") && (j.mine || state.me.is_admin) ? `<button class="btn ghost small" data-cancel="${j.job}">Cancel</button>` : "<span></span>"}
+      ${(j.state === "queued" || j.state === "running") && (j.mine || state.me.is_admin) ? `<button class="btn ghost small" data-cancel="${j.job}">Cancel</button>`
+        : canRetry(j) ? `<button class="btn ghost small" data-retry-job="${j.job}">Retry</button>` : "<span></span>"}
       <div class="meter"><i style="width:${pct}%"></i></div></div>`;
   }).join("") + "<h2>On the server</h2>" : "";
   el.onclick = async (e) => {
+    const again = e.target.closest("[data-retry-job], [data-retry-all]");
+    if (again) {
+      const todo = again.dataset.retryAll !== undefined ? failedOnes : show.filter((j) => String(j.job) === again.dataset.retryJob);
+      try {
+        for (const fmt of new Set(todo.map((j) => j.fmt))) {
+          await api("/api/downloads", { method: "POST", body: { tracks: todo.filter((j) => j.fmt === fmt).map((j) => j.track), fmt } });
+        }
+        todo.forEach((j) => retried.add(j.job));
+        toast(todo.length > 1 ? `Trying ${todo.length} downloads again` : "Trying again");
+      } catch (er) { toast(er.message); }
+      return pollDownloads();
+    }
     const b = e.target.closest("[data-cancel]"); if (!b) return;
     await api(`/api/downloads/${b.dataset.cancel}`, { method: "DELETE" }); pollDownloads();
   };
@@ -1203,7 +1242,7 @@ const Updates = (() => {
     }, 5000);
   }
   function wire(redraw) {
-    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
+    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); if (location.protocol === "https:") toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
     $("#upd-check")?.addEventListener("click", async (e) => { e.target.disabled = true; await load(true); if (appReady()) redraw(); else { try { B().checkForUpdate(); } catch { toast("Up to date"); } e.target.disabled = false; } });
     $("#upd-page")?.addEventListener("click", () => Updater.reloadNow());
     $("#upd-change")?.addEventListener("click", () => B().changeServer());
@@ -1354,14 +1393,24 @@ async function renderAdmin(tok) {
   if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
   view.innerHTML = loading();
   try {
-    const [{ users }, st] = await Promise.all([api("/api/admin/users"), api("/api/admin/status")]);
+    const [{ users }, st, probs, used] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null),
+      Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null]);
+    const usage = (id) => {   // flag admin_storage: what this profile downloaded to the server
+      const u = used?.profiles?.[id]; if (!used) return "";
+      const parts = u ? [u.songs && `${u.songs} song${u.songs === 1 ? "" : "s"}, ${fmtBytes(u.songs_bytes)}`, u.videos && `${u.videos} video${u.videos === 1 ? "" : "s"}, ${fmtBytes(u.videos_bytes)}`].filter(Boolean) : [];
+      return `<div class="muted small">Downloaded to the server: ${parts.length ? esc(parts.join(" · ")) : "nothing"}</div>`;
+    };
+    const h = st.health || {};
+    const problem = (p) => `<div class="problem"><div><b>${esc(p.where)}</b> <span class="muted small">${new Date(p.at * 1000).toLocaleString()}</span></div>
+      <div class="small">${esc(p.error)}</div>${p.trace?.length ? `<div class="muted small mono">${p.trace.map(esc).join("<br>")}</div>` : ""}</div>`;
+    const problems = probs ? [...probs.errors, ...probs.page_errors].sort((a, b) => b.at - a.at) : [];
     if (stale(tok)) return;
     view.innerHTML = `
       <h1>Profiles & server</h1>
       <h2>Profiles</h2>
       <div class="panel">${users.map((u) => `<div class="user-row" data-uid="${u.id}">
           <div><b>${esc(u.username)}</b>${u.is_admin ? '<span class="pill">admin</span>' : ""}${u.id === state.me.id ? ' <span class="muted small">(you)</span>' : ""}
-            <div class="muted small">${u.youtube ? "YouTube: " + esc(u.youtube.name || "signed in") : "Not signed in to YouTube"}</div></div>
+            <div class="muted small">${u.youtube ? "YouTube: " + esc(u.youtube.name || "signed in") : "Not signed in to YouTube"}</div>${usage(u.id)}</div>
           <div class="actions" style="margin:0">
             <button class="btn small" data-act="pw">Reset password</button>
             <button class="btn small" data-act="rename">Rename</button>
@@ -1388,7 +1437,19 @@ async function renderAdmin(tok) {
         ${st.update.running ? " Updating now…" : st.update.restart_pending ? ` Version ${esc(st.update.version)} installed; ${st.restart_on_update ? "the server restarts by itself when nothing is playing." : "restart the server to use it."}` : st.update.error ? " Last try failed: " + esc(st.update.error) : st.update.last ? " Last checked " + new Date(st.update.last * 1000).toLocaleString() + "." : ""}</span></span>
         <button class="btn" id="upd" ${st.update.running ? "disabled" : ""}>Check now</button></div>
       <div class="setting"><span>Update Encore from GitHub<br><span class="muted small" id="enc-upd-status">${encoreUpdateText(st.encore_update)}</span></span>
-        <button class="btn" id="enc-upd" ${st.encore_update.requested || st.encore_update.status?.state === "updating" ? "disabled" : ""}>Update now</button></div>`;
+        <button class="btn" id="enc-upd" ${st.encore_update.requested || st.encore_update.status?.state === "updating" ? "disabled" : ""}>Update now</button></div>
+      ${st.health ? `<h2>Health</h2>
+      <div class="stat-row">
+        <div class="stat"><span class="muted small">Up for</span><b>${esc(fmtUptime(h.uptime))}</b></div>
+        <div class="stat"><span class="muted small">Connections</span><b>${Object.values(h.connections || {}).reduce((a, b) => a + b, 0)} / ${h.max_connections}</b></div>
+        <div class="stat"><span class="muted small">Streams relayed</span><b>${h.relays} / ${h.max_relays}</b></div>
+        <div class="stat"><span class="muted small">Threads</span><b>${h.threads}</b></div>
+        <div class="stat"><span class="muted small">Cache hits</span><b>${h.cache_hit_rate == null ? "–" : Math.round(h.cache_hit_rate * 100) + "%"}</b></div>
+      </div>` : ""}
+      ${probs ? `<h2>Recent problems</h2>
+      <div class="panel">${problems.length ? problems.slice(0, 30).map(problem).join("") : '<p class="muted small">Nothing went wrong lately.</p>'}</div>
+      ${problems.length ? '<div class="actions"><button class="btn small" id="clear-problems">Clear</button></div>' : ""}` : ""}`;
+    $("#clear-problems")?.addEventListener("click", async () => { try { await api("/api/admin/errors", { method: "DELETE" }); route(); } catch (er) { toast(er.message); } });
     $("#new-user").onsubmit = async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(e.target));
@@ -1432,6 +1493,8 @@ async function renderAdmin(tok) {
     $("#upd").onclick = async () => { await api("/api/admin/update-ytdlp", { method: "POST" }); toast("Checking for a new yt-dlp…"); setTimeout(route, 4000); };
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
+
+const fmtUptime = (s) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor((s || 0) / 60)} min`);
 
 // What the server's update service (tools/auto-update.sh) last said, for the admin page.
 function encoreUpdateText(u) {

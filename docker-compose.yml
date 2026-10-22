@@ -99,6 +99,7 @@ services:
       YTDLP_AUTO_UPDATE: "1"          # newest yt-dlp at start + daily check
       RESTART_ON_UPDATE: "1"          # restart (when nothing's playing) to load it
       YT_LOCATION: ${YT_LOCATION:-}   # e.g. US, GB, AU: which country's charts/recommendations
+      ENCORE_FEATURES: ${ENCORE_FEATURES:-}   # new features, off until listed (docs/feature-ideas.md)
     # --- container hardening
     read_only: true
     tmpfs:

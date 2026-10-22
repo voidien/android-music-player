@@ -40,7 +40,13 @@ object Updater {
 
     /** [direct]: the page's Update button already showed what's new: download and install without asking again. */
     fun check(activity: MainActivity, manual: Boolean, direct: Boolean = false) {
-        if (busy || Prefs.server(activity) == null) return
+        val server = Prefs.server(activity) ?: return
+        if (busy) return
+        if (!secure(server)) {
+            // over plain http:// anyone on the same Wi-Fi could hand the phone another build
+            if (manual) toast(activity, "Updates only download over your server's https:// address (Tailscale). Change the server address on the Account page to update.")
+            return
+        }
         busy = true
         thread {
             val result = runCatching { Http.getJson(activity, "/api/android/latest") }
@@ -86,6 +92,7 @@ object Updater {
             val file = File(dir, "Encore-$code.apk")
             val result = runCatching {
                 val base = Prefs.server(activity)!!
+                if (!secure(base)) throw java.io.IOException("updates need the https:// address")
                 val conn = URL("$base/api/android/apk").openConnection() as HttpURLConnection
                 try {
                     conn.connectTimeout = 15_000
@@ -157,6 +164,8 @@ object Updater {
         }
         return (sigs ?: emptyArray()).map { it.toCharsString() }.toSet()
     }
+
+    private fun secure(server: String) = server.startsWith("https://", ignoreCase = true)
 
     private fun canInstall(c: Context) = Build.VERSION.SDK_INT < 26 || c.packageManager.canRequestPackageInstalls()
 

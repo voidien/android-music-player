@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.28";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.29";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -109,6 +109,29 @@ function toast(msg, ms = 2600, action = null) {
 }
 
 // thumbnails go through the server (no requests to Google from your devices)
+// New features the server has switched on (ENCORE_FEATURES; docs/feature-ideas.md)
+const Features = (() => {
+  let on = new Set();
+  return { set: (list) => { if (Array.isArray(list)) on = new Set(list); }, has: (f) => on.has(f) };
+})();
+
+// Script errors go to the server: the admin sees them under Profiles & server → Recent problems (a few per visit)
+const PageErrors = (() => {
+  let sent = 0;
+  function send(message, source, line, stack) {
+    if (sent++ >= 5) return;
+    fetch("/api/errors", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+      body: JSON.stringify({ message: String(message || "error").slice(0, 300), source: String(source || "").replace(location.origin, "").slice(0, 80),
+        line: Number.isInteger(line) ? line : undefined, stack: String(stack || "").split("\n").slice(1, 5) }) }).catch(() => {});
+  }
+  window.addEventListener("error", (e) => { if (e.message) send(e.message, e.filename, e.lineno, e.error?.stack); });
+  // promises: only programming mistakes (network trouble already shows as a message on the page)
+  window.addEventListener("unhandledrejection", (e) => {
+    if (e.reason instanceof TypeError || e.reason instanceof ReferenceError) send(e.reason.message, "promise", undefined, e.reason.stack);
+  });
+  return { send };
+})();
+
 // Text-only layout: no thumbnails, avatars or art are fetched at all (img() gives nothing to load)
 const textOnly = () => document.body.dataset.layout === "text";
 const img = (url, size = 544) => (textOnly() ? "data:," : url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
@@ -431,7 +454,7 @@ const Gate = (() => {
   }
   async function check() {
     let st;
-    try { st = await api("/api/auth/state", { timeout: 8000 }); }
+    try { st = await api("/api/auth/state", { timeout: 8000 }); Features.set(st?.features); }
     catch {
       app(false); gate.innerHTML = `<div class="gate-box">${logo}<h1>Can't reach your server</h1><p class="muted">Check your connection, then try again.</p><button class="btn" id="gate-retry">Try again</button></div>`;
       $("#gate-retry").onclick = () => location.reload();
@@ -921,14 +944,26 @@ const Quality = (() => {
   const label = (h) => { const E = Player.engine; return `${h >= 2160 ? "4K" : h >= 1440 ? "1440p" : `${h}p`}${E.fps?.(h) > 30 ? E.fps(h) : ""}${h >= 1440 && h < 2160 ? " (2K)" : ""}`; };
   const want = () => store.get(ukey("quality"), 0);
   function set(h) { store.set(ukey("quality"), h); Player.engine.setQuality(h, true); draw(); }
+  // playback speed (flag tv_speed): the browser's player only, not the Android app's or a live stream
+  const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+  const speedOk = () => Features.has("tv_speed") && !Player.engine.native && !Player.engine.live;
+  const speed = () => (speedOk() ? store.get(ukey("speed"), 1) : 1);
+  function applySpeed() {
+    const r = speed();
+    for (const el of [$("#video"), $("#audio")]) if (el) { el.defaultPlaybackRate = r; el.playbackRate = r; }
+  }
+  function setSpeed(r) { store.set(ukey("speed"), r); applySpeed(); }
+  const speedItems = () => (speedOk() ? `<div class="ctl-menu-h">Speed</div>` + SPEEDS.map((r) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${r === speed()}" data-speed="${r}">
+        <span class="ctl-check">${r === speed() ? "✓" : ""}</span>${r === 1 ? "Normal" : `${r}×`}</button>`).join("") : "");
   function draw() {
     const E = Player.engine, qs = E.qualities(), w = want();
+    applySpeed();
     if (w && qs.includes(w)) E.setQuality(w);
     else if (!w && textOnly() && qs.some((h) => h <= 480)) E.setQuality(qs.filter((h) => h <= 480)[0]);   // low data
     const btn = $("#ctl-settings");
     btn.hidden = false;   // always there; it says why when there's nothing to pick
     const menu = $("#ctl-menu");
-    if (!menu.hidden) menu.innerHTML = items(qs, w);
+    if (!menu.hidden) menu.innerHTML = items(qs, w) + speedItems();
     // the watch page's drop-down: only for older Android apps (newer ones have a quality button on their player)
     const el = $("#quality"); if (!el) return;
     el.hidden = !qs.length || !E.native || typeof window.EncoreTVAndroid?.qualityButton === "function";
@@ -948,16 +983,18 @@ const Quality = (() => {
     const menu = $("#ctl-menu");
     menu.hidden = !open;
     $("#ctl-settings").setAttribute("aria-expanded", String(open));
-    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()); menu.querySelector('[aria-checked="true"]')?.focus(); }
+    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()) + speedItems(); menu.querySelector('[aria-checked="true"]')?.focus(); }
   }
   $("#ctl-menu").addEventListener("click", (e) => {
+    const sp = e.target.closest("[data-speed]");
+    if (sp) { setSpeed(+sp.dataset.speed); toggle(false); return; }
     const b = e.target.closest("[data-q]"); if (!b) return;
     set(+b.dataset.q); toggle(false);
   });
   document.addEventListener("click", (e) => { if (!$("#ctl-menu").hidden && !e.target.closest("#ctl-menu, #ctl-settings")) toggle(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#ctl-menu").hidden) toggle(false); });
   document.addEventListener("change", (e) => { if (e.target.id === "quality") set(+e.target.value); });
-  return { draw, toggle, set, isOpen: () => !$("#ctl-menu").hidden };
+  return { draw, toggle, set, setSpeed, isOpen: () => !$("#ctl-menu").hidden };
 })();
 
 // ------------------------------------------------------------ SponsorBlock
@@ -1600,6 +1637,30 @@ async function renderSimple(tok, title, url, empty, isHistory = false) {
   } catch (e) { if (!stale(tok)) view.lastElementChild.outerHTML = failed(e); }
 }
 
+// A subscriptions CSV (Google Takeout's "Channel Id,Channel Url,Channel Title", or an Encore TV export) -> channels
+function subscriptionsCsv(text) {
+  const rows = [];
+  let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(f); f = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += ch;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const seen = new Set(), out = [];
+  for (const r of rows) {
+    const id = r.map((x) => x.trim()).find((x) => /^UC[A-Za-z0-9_-]{22}$/.test(x));
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const title = (r[2] ?? "").trim().replace(/^'(?=[=+\-@])/, "");
+    out.push({ id, title: title || id });
+  }
+  return out.slice(0, 2000);
+}
+
 async function renderSubscriptions(tok) {
   view.innerHTML = `<h1>Subscriptions</h1><div id="s-list">${loading()}</div>`;
   try {
@@ -1612,9 +1673,23 @@ async function renderSubscriptions(tok) {
       : '<p class="muted small">Sign in to YouTube on the music site (Account page) to see your YouTube subscriptions here too.</p>';
     const ln = await api("/api/tv/live-now").catch(() => ({ live: [] }));
     if (stale(tok)) return;
-    $("#s-list").innerHTML = note + (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live)}` : "") +
+    const io = Features.has("tv_subs_import") ? `<div class="actions"><button class="btn" id="s-import-btn">Import subscriptions…</button><input type="file" id="s-import" accept=".csv,text/csv" hidden>
+      <a class="btn" href="/api/tv/subscriptions/export" download>${svg("download")} Export</a></div>
+      <p class="muted small">Import takes <b>subscriptions.csv</b> from Google Takeout (takeout.google.com → YouTube → subscriptions) or an Encore TV export; the channels are followed here, on your server.</p>` : "";
+    $("#s-list").innerHTML = note + io + (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live)}` : "") +
       (yt.length ? `<h2>On YouTube <span class="muted small">${yt.length}</span></h2>${grid(yt, { cls: "channels", shelf: true })}` : "") +
       (mine.length || !yt.length ? `<h2>Only in Encore TV <span class="muted small">${mine.length}</span></h2>${grid(mine, { cls: "channels", empty: "Use Subscribe on a channel or video to follow it here." })}` : "");
+    $("#s-import-btn")?.addEventListener("click", () => $("#s-import").click());
+    $("#s-import")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0]; if (!file) return;
+      try {
+        const channels = subscriptionsCsv(await file.text());
+        if (!channels.length) return toast("No channels found in that file (it needs a Channel Id column)");
+        const r = await api("/api/tv/subscriptions/import", { method: "POST", body: { channels } });
+        toast(`Following ${r.added} more channel${r.added === 1 ? "" : "s"}${r.already ? ` (${r.already} already followed)` : ""}`, 5000);
+        route();
+      } catch (er) { toast(er.message); }
+    });
   } catch (e) { if (!stale(tok)) $("#s-list").innerHTML = failed(e); }
 }
 
@@ -1871,7 +1946,7 @@ const Updates = (() => {
     }, 5000);
   }
   function wire(redraw) {
-    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
+    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); if (location.protocol === "https:") toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
     $("#upd-check")?.addEventListener("click", async (e) => { e.target.disabled = true; await load(true); if (appReady()) redraw(); else { try { B().checkForUpdate(); } catch { toast("Up to date"); } e.target.disabled = false; } });
     $("#upd-page")?.addEventListener("click", () => location.reload());
     $("#upd-change")?.addEventListener("click", () => B().changeServer());

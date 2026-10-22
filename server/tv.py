@@ -7,7 +7,10 @@ setup(app) is called by app.py before it starts.
 """
 import base64
 import collections
+import concurrent.futures
+import csv
 import hashlib
+import io
 import hmac
 import importlib
 import json
@@ -150,6 +153,7 @@ def cached(key, ttl, fn, *a, **kw):
 # answer is given at once and a new one fetched in the background, so the next visit has it.
 # Nothing is fetched unless someone looks.
 _SWR, _SWR_LOCK, _SWR_BUSY = collections.OrderedDict(), threading.Lock(), set()
+REFRESH = concurrent.futures.ThreadPoolExecutor(4, "tv-refresh")   # background refreshes, a few at a time
 
 
 def swr(key, fresh, keep, fn, *a, **kw):
@@ -160,7 +164,10 @@ def swr(key, fresh, keep, fn, *a, **kw):
             hit = None
         if hit and now - hit[0] >= fresh and key not in _SWR_BUSY:
             _SWR_BUSY.add(key)
-            threading.Thread(target=_swr_refresh, args=(key, fn, a, kw), daemon=True).start()
+            try:
+                REFRESH.submit(_swr_refresh, key, fn, a, kw)
+            except RuntimeError:   # out of threads: the old answer stays a while longer
+                _SWR_BUSY.discard(key)
     if hit:
         return hit[1]
     return _swr_put(key, tv_call(fn, *a, **kw))
@@ -235,7 +242,10 @@ def videos_list(body, key, most=5000):
     return [clean_video(v) for v in items]
 
 
-FEED_THREADS = threading.BoundedSemaphore(8)
+# One task per channel or per stream, run on a few shared threads (not a thread each: see app.BACKGROUND).
+# Nothing running on these waits for another task on them, so they can't deadlock.
+FEEDS = concurrent.futures.ThreadPoolExecutor(8, "tv-feed")         # channel feeds, 8 at a time
+FANOUT = concurrent.futures.ThreadPoolExecutor(16, "tv-fanout")     # related videos, stream headers
 
 
 def feed_of(cid):
@@ -246,23 +256,21 @@ def feed_of(cid):
     try:
         return swr(("tvfeed", cid), 1800, 86400, _channel_feed, cid)
     except (app.UpstreamError, LookupError, ValueError) as e:
-        app.log(f"feed for {cid} skipped:", str(e)[:120])
-        app.CACHE.put(("tvfeedfail", cid), True, 300)
+        app.CACHE.put(("tvfeedfail", cid), str(e)[:120] or "failed", 300)
         return []
 
 
 def _channel_feed(cid):
-    with FEED_THREADS:
-        return tvp.channel_feed(cid)
+    return tvp.channel_feed(cid)
 
 
 def subscription_feed(channels, limit=120):
-    out = {}
-    threads = [threading.Thread(target=lambda c=c: out.__setitem__(c["id"], feed_of(c["id"])), daemon=True) for c in channels[:300]]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(30)
+    jobs = {c["id"]: FEEDS.submit(feed_of, c["id"]) for c in channels[:300]}
+    concurrent.futures.wait(jobs.values(), timeout=30)   # late ones still finish (and are kept for next time)
+    out = {cid: j.result() for cid, j in jobs.items() if j.done() and not j.exception()}
+    failed = [cid for cid in jobs if app.CACHE.get(("tvfeedfail", cid))]
+    if failed:   # one line, not one per channel
+        app.log(f"{len(failed)} of {len(jobs)} channel feeds skipped for now (e.g. {failed[0]}: {app.CACHE.get(('tvfeedfail', failed[0]))})")
     videos = [v for c in channels for v in out.get(c["id"], [])]
     videos.sort(key=lambda v: v.get("published") or 0, reverse=True)
     return videos[:limit]
@@ -468,11 +476,7 @@ def play_plan(s, vid, caps=None, opus=False):
     if picked:
         fam, limit, rungs, audio, use_opus = picked
         reps = rungs + audio
-        threads = [threading.Thread(target=add_ranges, args=(f,), daemon=True) for f in reps]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(20)
+        concurrent.futures.wait([FANOUT.submit(add_ranges, f) for f in reps], timeout=20)
         video = [f for f in rungs if f.get("index")]
         audio = [f for f in audio if f.get("index")]
         if video and not audio and use_opus:   # the Opus copy wouldn't open: AAC then
@@ -756,6 +760,7 @@ class Recorder:
         except Exception as e:
             rec["state"], rec["error"] = "error", str(e)[:300]
             app.log("live recording failed", v["id"], repr(e)[:300])
+            app.record_error(f"live recording {v['id']}", repr(e))
         finally:
             rec["finished"] = time.time()
             with self.lock:
@@ -794,6 +799,7 @@ RECORDER = Recorder()
 SCREEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
 MAX_SCREENS = 8          # per profile
 MAX_LISTENERS = 24       # event streams open at once, all profiles
+MAX_PROFILE_LISTENERS = 10   # of those, one profile's (its screens and remotes), so it can't use them all
 
 
 class Screens:
@@ -801,6 +807,22 @@ class Screens:
         self.lock = threading.Condition()
         self.screens = {}     # id -> {"uid", "name", "since", "seen", "commands": [], "state": {}, "gen", "conn"}
         self.listeners = 0
+        self.by_uid = collections.Counter()   # open event streams per profile
+
+    def open_stream(self, uid):
+        """Count one more event stream for this profile (call with the lock held)."""
+        if self.listeners >= MAX_LISTENERS:
+            raise app.HTTPError(503, "too many screens and remotes listening; try again in a moment")
+        if self.by_uid[uid] >= MAX_PROFILE_LISTENERS:
+            raise app.HTTPError(503, "this profile has too many screens and remotes open; close some")
+        self.listeners += 1
+        self.by_uid[uid] += 1
+
+    def close_stream(self, uid):
+        self.listeners -= 1
+        self.by_uid[uid] -= 1
+        if self.by_uid[uid] <= 0:
+            del self.by_uid[uid]
 
     def get(self, uid, sid):
         sc = self.screens.get(sid)
@@ -1109,7 +1131,10 @@ class TVRoutes:
                 with PREFETCH_LOCK:
                     PREFETCH_BUSY.discard(uid)
         if ok:
-            threading.Thread(target=run, daemon=True).start()
+            ok = app.background(run)
+            if not ok:
+                with PREFETCH_LOCK:
+                    PREFETCH_BUSY.discard(uid)
         self.send_json({"ok": ok})
 
     def api_tv_manifest(self, qs, vid):
@@ -1225,7 +1250,7 @@ class TVRoutes:
                     app.yt.rate(auth, video["id"], liked)
                 except Exception as e:
                     app.log("like sync to YouTube failed:", repr(e)[:200])
-            threading.Thread(target=sync, daemon=True).start()
+            app.background(sync)
         self.send_json({"ok": True, "liked": liked})
 
     def api_tv_playlists(self, qs):
@@ -1287,6 +1312,44 @@ class TVRoutes:
         body = self.read_body()
         app.store.set_subscription(self.uid, clean_channel(body.get("channel")), bool(body.get("on")))
         self.send_json({"ok": True, "on": bool(body.get("on"))})
+
+    # -- moving subscriptions in and out (flag tv_subs_import): Google Takeout's subscriptions.csv shape
+    def api_tv_subscriptions_import(self, qs):
+        """{"channels": [{"id": "UC…", "title"}…]}: follow them all in Encore TV (the page reads the CSV)."""
+        app.need_feature("tv_subs_import")
+        items = self.read_body().get("channels")
+        if not isinstance(items, list) or not items or len(items) > app.store.MAX_SUBSCRIPTIONS:
+            raise ValueError(f"channels must be a list of 1 to {app.store.MAX_SUBSCRIPTIONS}")
+        good = []
+        for c in items:
+            try:
+                good.append(clean_channel(c))
+            except ValueError:
+                pass
+        added = app.store.add_subscriptions(self.uid, good) if good else 0
+        self.send_json({"added": added, "already": len({c["id"] for c in good}) - added, "skipped": len(items) - len(good),
+                        "total": len(app.store.subscriptions(self.uid))})
+
+    def api_tv_subscriptions_export(self, qs):
+        """Encore TV's own subscriptions as a CSV like Google Takeout's (opens in a spreadsheet, imports back)."""
+        app.need_feature("tv_subs_import")
+        out = io.StringIO()
+        w = csv.writer(out, lineterminator="\r\n")
+        w.writerow(["Channel Id", "Channel Url", "Channel Title"])
+        for c in app.store.subscriptions(self.uid):
+            title = c.get("title") or ""
+            if title[:1] in ("=", "+", "-", "@", "\t", "\r"):   # a spreadsheet would run it as a formula
+                title = "'" + title
+            w.writerow([c["id"], f"http://www.youtube.com/channel/{c['id']}", title])
+        body = out.getvalue().encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="encore-tv-subscriptions.csv"')
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def api_tv_feed(self, qs):
         """New videos: from Encore's own subscriptions (public feeds) and, when signed in, YouTube's feed."""
@@ -1428,19 +1491,19 @@ class TVRoutes:
             raise ValueError("bad screen id")
         uid = self.uid
         with SCREENS.lock:
-            if SCREENS.listeners >= MAX_LISTENERS:
-                raise app.HTTPError(503, "too many screens listening")
             mine = [k for k, v in SCREENS.screens.items() if v["uid"] == uid and v["conn"] and k != sid]
             if len(mine) >= MAX_SCREENS:
                 raise ValueError(f"up to {MAX_SCREENS} screens per profile")
+            for k in [k for k, v in SCREENS.screens.items() if not v["conn"] and time.time() - v["seen"] > 86400]:
+                del SCREENS.screens[k]   # screens that left a day ago
             prev = SCREENS.screens.get(sid)
             if prev and prev["uid"] != uid:
                 raise PermissionError("that screen id belongs to another profile")
+            SCREENS.open_stream(uid)
             if prev:
                 prev["conn"] = 0   # its old connection (and any remote watching it) end and reconnect
             SCREENS.screens[sid] = sc = {"uid": uid, "name": name, "since": time.time(), "seen": time.time(), "commands": [],
                                          "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1}
-            SCREENS.listeners += 1
             SCREENS.lock.notify_all()   # an older connection for this screen ends itself
         try:
             self.sse()
@@ -1461,7 +1524,7 @@ class TVRoutes:
             pass
         finally:
             with SCREENS.lock:
-                SCREENS.listeners -= 1
+                SCREENS.close_stream(uid)
                 if SCREENS.screens.get(sid) is sc:
                     sc["conn"] = 0
                 SCREENS.lock.notify_all()
@@ -1480,9 +1543,7 @@ class TVRoutes:
         uid = self.uid
         with SCREENS.lock:
             sc = SCREENS.get(uid, sid)
-            if SCREENS.listeners >= MAX_LISTENERS:
-                raise app.HTTPError(503, "too many listening")
-            SCREENS.listeners += 1
+            SCREENS.open_stream(uid)
         try:
             self.sse()
             gen = -1
@@ -1502,7 +1563,7 @@ class TVRoutes:
             pass
         finally:
             with SCREENS.lock:
-                SCREENS.listeners -= 1
+                SCREENS.close_stream(uid)
 
     # -- downloads to the server (the music app's queue, app="tv")
     def api_tv_downloads(self, qs):
@@ -1587,11 +1648,7 @@ class TVRoutes:
                     items = []
             with lock:
                 related_of[vid] = items
-        threads = [threading.Thread(target=fetch, args=(s["video"]["id"],), daemon=True) for s in seeds]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(40)
+        concurrent.futures.wait([FANOUT.submit(fetch, s["video"]["id"]) for s in seeds], timeout=40)
         subs = [c["id"] for c in app.store.subscriptions(uid)]
         yt_subs, _ = self.youtube_subs()
         encore = rank(seeds, related_of, subs + [c["id"] for c in yt_subs])
@@ -1671,6 +1728,8 @@ ROUTES = [
     ("DELETE", r"^/api/tv/playlists/(\d{1,9})$", TVRoutes.api_tv_local_playlist_delete, False),
     ("GET", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscriptions, False),
     ("POST", r"^/api/tv/subscriptions$", TVRoutes.api_tv_subscribe, False),
+    ("POST", r"^/api/tv/subscriptions/import$", TVRoutes.api_tv_subscriptions_import, False),
+    ("GET", r"^/api/tv/subscriptions/export$", TVRoutes.api_tv_subscriptions_export, False),
     ("GET", r"^/api/tv/feed$", TVRoutes.api_tv_feed, False),
     ("GET", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads, False),
     ("POST", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads_add, False),

@@ -78,6 +78,7 @@ class PlaybackService : MediaSessionService() {
         })
         session = MediaSession.Builder(this, TVPlayer(exo))
             .setSessionActivity(open)
+            .setCallback(Controllers())
             .build()
         watchTvPower()
         setMediaNotificationProvider(
@@ -158,6 +159,36 @@ class PlaybackService : MediaSessionService() {
      * Next/previous from the notification, headphones or the TV remote. The queue is the web
      * page's, so ask the page (as the music app does).
      */
+    /**
+     * Encore TV itself and the device's own apps (TV launcher, remote, Assistant, Bluetooth, system media
+     * controls) get everything. Any other app may only play / pause / seek / skip what's on (like the
+     * music app's Library.onConnect): it can't read the queue or start other videos.
+     */
+    private inner class Controllers : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            if (controller.packageName == packageName || controller.packageName == "com.android.systemui" ||
+                (controller.isTrusted && isSystemApp(controller.packageName))
+            ) {
+                return super.onConnect(session, controller)
+            }
+            val player = Player.Commands.Builder().addAll(
+                Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP,
+                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
+                Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA,
+            ).build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(androidx.media3.session.SessionCommands.EMPTY)
+                .setAvailablePlayerCommands(player)
+                .build()
+        }
+
+        private fun isSystemApp(pkg: String) = runCatching {
+            (packageManager.getApplicationInfo(pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+        }.getOrDefault(false)
+    }
+
     private class TVPlayer(player: Player) : ForwardingPlayer(player) {
         private val extra = listOf(
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,

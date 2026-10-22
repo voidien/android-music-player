@@ -76,6 +76,7 @@ def main():
 
         # --- first run: the first sign-in becomes the admin, no registration otherwise
         st = anon.j("/api/auth/state")
+        assert st["features"] == [], "new features start switched off (ENCORE_FEATURES)"
         assert st["setup_needed"] and st["user"] is None
         assert anon.req("/api/home")[0] == 401, "API must need a session"
         st, h, _ = admin.req("/api/auth/setup", "POST", {"username": "Dad", "password": "correct horse"})
@@ -293,6 +294,23 @@ def main():
             json.dump({"at": 1, "state": "ok", "message": "Up to date (Encore 9.9)."}, f)
         assert admin.j("/api/admin/status")["encore_update"] == {"status": {"at": 1, "state": "ok", "message": "Up to date (Encore 9.9)."}, "requested": False}
         print("✓ admins can ask the server to update itself from GitHub")
+
+        # --- Health and Recent problems (Profiles & server)
+        h = admin.j("/api/admin/status")["health"]
+        assert h["threads"] > 0 and h["max_connections"] > 0 and "music" in h["connections"], h
+        admin.j("/api/errors", method="POST", body={"message": "x is not a function", "source": "/app.js", "line": 12, "stack": ["at a (app.js:12)"]})
+        admin.j("/api/errors", method="POST", body={"message": ["not a string"], "line": True, "stack": "nope"})   # tolerated, cleaned
+        pe = admin.j("/api/admin/errors")
+        assert pe["page_errors"][1]["where"] == "music page: /app.js:12" and pe["page_errors"][1]["trace"] == ["at a (app.js:12)"], pe
+        assert pe["page_errors"][0]["error"] == "error" and pe["page_errors"][0]["where"] == "music page: " and "health" in pe
+        assert other.req("/api/admin/errors")[0] in (401, 403) and Client().req("/api/errors", "POST", {"message": "m"})[0] == 401
+        admin.j("/api/admin/errors", method="DELETE")
+        assert admin.j("/api/admin/errors")["page_errors"] == [] and admin.j("/api/admin/status")["errors_count"] == 0
+        print("✓ admin: health numbers, page problems kept and cleared")
+        assert admin.req("/api/tv/subscriptions/export")[0] == 404, "a feature that's off isn't there"
+        assert admin.req("/api/admin/storage")[0] == 404
+        assert admin.req("/api/tv/subscriptions/import", "POST", {"channels": [{"id": "UCimport0000000000000001"}]})[0] == 404
+        print("✓ features that are switched off answer 404")
 
         # --- static frontend
         st, h, body = anon.req("/")

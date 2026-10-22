@@ -55,7 +55,10 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
      * your library or history, or queue up songs.
      */
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-        if (controller.packageName == context.packageName || controller.isTrusted || controller.packageName in TRUSTED) {
+        // "trusted" alone also covers any app with notification access: only the phone's own (system) apps count
+        if (controller.packageName == context.packageName || (controller.isTrusted && isSystemApp(controller.packageName)) ||
+            controller.packageName in TRUSTED
+        ) {
             return super.onConnect(session, controller)
         }
         val player = Player.Commands.Builder().addAll(
@@ -69,6 +72,11 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
             .setAvailablePlayerCommands(player)
             .build()
     }
+
+    /** Preinstalled on the phone (Bluetooth, the system's own media controls…). An app that connects is visible to us. */
+    private fun isSystemApp(pkg: String) = runCatching {
+        (context.packageManager.getApplicationInfo(pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+    }.getOrDefault(false)
 
     companion object {
         private val TRUSTED = setOf(
@@ -102,7 +110,8 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
     private fun arr(a: JSONArray?): List<JSONObject> =
         if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
 
-    private fun isTrack(o: JSONObject) = o.optString("type").let { it == "track" || it.isEmpty() } && o.has("duration")
+    /** A song: home rows mark them "track"; lists (likes, history, playlists) are all songs, with or without a duration. */
+    private fun isTrack(o: JSONObject) = o.optString("type").let { it == "track" || it.isEmpty() } && o.optString("id").isNotEmpty()
 
     override fun onGetLibraryRoot(
         session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,
