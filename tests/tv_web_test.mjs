@@ -752,6 +752,19 @@ try {
   await tv.click("#home-search [data-voice]");
   await tv.waitForFunction(() => location.hash === "#/search?q=lofi%20beats");
   ok(true, "voice search: the mic button, then the words are searched");
+  // the server restarts (an update) while a video plays: the page keeps trying, then carries on
+  await tv.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv1"; });
+  await tv.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1").length > 0 && Player.current?.id === "vvvvvvvvvv1", null, { timeout: 15000 });
+  await tv.waitForFunction(() => Player.engine.time >= 2.2 && !Player.engine.paused, null, { timeout: 15000 });
+  await tv.evaluate(() => { window.__fake.P.hold = true;
+    window.__realFetch = window.fetch; window.fetch = (u, o) => (/\/api\/|\/healthz/.test(String(u)) ? Promise.reject(new TypeError("Failed to fetch")) : window.__realFetch(u, o));
+    window.__fake.log.length = 0;
+    window.__encoreTVNative(JSON.stringify({ type: "error", id: "vvvvvvvvvv1", message: "Source error: connection refused" })); });
+  await tv.waitForFunction(() => /Lost the connection to your server/.test(document.querySelector("#stage-msg")?.textContent || ""), null, { timeout: 30000 });
+  ok(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "showVideo" && l[1] === false)), "server away: the page says so (out of the app's video view), and keeps trying");
+  await tv.evaluate(() => { window.fetch = window.__realFetch; });
+  await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 30000 });
+  ok(await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].startMs >= 2000), "server back: the video carries on from where it was");
   await tctx.close();
 
   // --- HDR: an app whose screen and decoder take HDR10 asks for it; the player's gear and Account switch it

@@ -340,6 +340,8 @@ def main():
         kid = next(o for o in stats["online"] if o["user"] == "kid")
         check("stats: watching now = devices playing (two of one profile), paused apart",
               stats["watching"] == 2 and stats["paused"] == 1 and len(kid["players"]) == 2 and all(x["playing"] for x in kid["players"]))
+        health = json.loads(op.open(f"http://127.0.0.1:{APP}/healthz", timeout=10).read())
+        check("someone watching: the server says it's no time to restart for an update", health.get("busy") in ("someone is watching Encore TV", "played in the last 5 minutes"))
         other.j("/api/tv/playing", method="POST", body={"device": "kidtablet0001", "stopped": True})
         check("stats: a device that stops leaves at once", me.j("/api/tv/admin/stats")["watching"] == 1)
         check("playing: needs its device id", other.req("/api/tv/playing", method="POST", body={"video": {"id": "vvvvvvvvvv2"}})[0] == 400)

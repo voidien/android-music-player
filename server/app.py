@@ -33,7 +33,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.36"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.37"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -808,6 +808,10 @@ def busy_reason():
         return "downloading"
     if time.time() - LAST_STREAM[0] < 300:
         return "played in the last 5 minutes"
+    # an Encore TV player that says it's playing (every 30 s): the app reads a minute ahead, so its
+    # stream requests come in bursts and the server can look idle in between
+    if tv.watching_now():
+        return "someone is watching Encore TV"
     return ""
 
 

@@ -106,6 +106,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   comes back when casting ends or the phone plays something). A TV already playing something: the
   phone can take over its controls (`hello`: the TV starts reporting, nothing restarts), or pause it
   (`hold`: remembered, it comes back after) and put something else on.
+- **Updates and long nights (0.2.37):** the server isn't restarted for an update while a player says
+  it's playing (`tv.watching_now`, from the heartbeat; the app reads a minute ahead, so its stream
+  requests alone can make the server look idle). If the server goes away anyway (a restart, the
+  network), the page leaves the app's video view for its message and keeps asking `/healthz` (5 s,
+  doubling to 30 s, up to 30 minutes), then plays the video on from where it was. A soak run (400
+  videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
 - **More player buttons (app, Big controls):** top row: play, previous, next, Repeat (this video,

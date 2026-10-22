@@ -689,6 +689,13 @@ class Stats:
                 "server": {"uptime": round(now - self.since), "memory_mb": _rss_mb(), "cpu_percent": cpu, "threads": threading.active_count()}}
 
 
+def watching_now(within=150):
+    """A device's player said "playing" lately (app.busy_reason: no restart for an update then)."""
+    now = time.time()
+    with STATS.lock:
+        return any(x["playing"] and now - x["at"] < within for x in STATS.players.values())
+
+
 def _cpu_seconds():
     try:
         with open("/proc/self/stat") as f:

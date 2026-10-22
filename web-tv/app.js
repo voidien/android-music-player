@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.36";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.37";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -845,8 +845,38 @@ const Player = (() => {
     if (again) {
       retried = { id: cur.id, at: Date.now() };
       const at = E.time || (lastGood.id === cur.id ? lastGood.t : 0) || savedPos(cur.id);
-      open(cur.id, { force: true, start: at });
-    } else message(m);
+      open(cur.id, { force: true, start: at }).catch((e) => failed(e.message));   // (the lookup itself failing: e.g. the server's away)
+    } else if (/Can't reach your server|HTTP 50[234]|timed? ?out|aborted/i.test(String(m)) || !Net.ok()) reconnect();
+    else {
+      message(m);
+      // a player error can mean the server went away (its streams stopped): if it doesn't answer, keep trying
+      const id = cur?.id;
+      fetch("/healthz", { cache: "no-store" }).then((h) => { if (!h.ok) throw new Error("down"); }).catch(() => { if (cur?.id === id) reconnect(); });
+    }
+  }
+  // the server went away (restarting for an update, the network dropped): keep trying, then carry
+  // on from the same spot, instead of leaving the video stopped (on a TV nobody may be watching)
+  let reconnecting = null;
+  function reconnect() {
+    if (reconnecting || !cur) return;
+    const id = cur.id, at = E.time || (lastGood.id === id ? lastGood.t : 0) || savedPos(id), t0 = Date.now();
+    message("Lost the connection to your server. Trying again…");
+    E.showVideo?.(false);   // (the app: the page, with the message, instead of a stopped picture)
+    const step = async (wait) => {
+      if (!cur || cur.id !== id) { reconnecting = null; return; }
+      try {
+        const h = await fetch("/healthz", { cache: "no-store" });
+        if (!h.ok) throw new Error("not yet");
+        reconnecting = null;
+        retried = { id: null, at: 0 };
+        await open(id, { force: true, start: at });
+        if ($("#stage-slot")) E.showVideo?.(true);
+        return;
+      } catch { /* still away */ }
+      if (Date.now() - t0 > 30 * 60 * 1000) { reconnecting = null; message("Couldn't reach your server. Check it's running, then try again."); return; }
+      reconnecting = setTimeout(() => step(Math.min(wait * 2, 30000)), wait);
+    };
+    reconnecting = setTimeout(() => step(5000), 3000);
   }
   async function open(id, opts = {}) {
     if (cur?.id === id && !opts.force) { place(); return cur; }

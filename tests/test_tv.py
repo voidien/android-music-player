@@ -548,3 +548,21 @@ def test_go_live_checks_admins_always_others_only_in_use(monkeypatch):
     w.status = {"UCkid": {"at": _t.time() - 7200, "live": [{"id": "x"}], "upcoming": []},
                 "UCadmin": {"at": _t.time(), "live": [{"id": "y"}], "upcoming": []}}
     assert [v["id"] for v in w.for_channels(["UCkid", "UCadmin"])["live"]] == ["y"], "an answer from hours ago isn't shown"
+
+
+def test_watching_now_from_players():
+    import time as _t
+    st = tv.Stats()
+    old = tv.STATS
+    tv.STATS = st
+    try:
+        assert not tv.watching_now()
+        st.heartbeat(1, "tvbox0000001", "TV", {"id": "x"}, 3, True)
+        assert tv.watching_now(), "a player playing: busy (no restart for an update)"
+        st.heartbeat(1, "tvbox0000001", "TV", {"id": "x"}, 3, False)
+        assert not tv.watching_now(), "paused: an update may restart the server"
+        st.heartbeat(1, "tvbox0000001", "TV", {"id": "x"}, 3, True)
+        st.players[(1, "tvbox0000001")]["at"] = _t.time() - 600
+        assert not tv.watching_now(), "a player that stopped saying so"
+    finally:
+        tv.STATS = old
