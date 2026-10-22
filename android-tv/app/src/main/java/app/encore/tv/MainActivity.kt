@@ -24,6 +24,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
@@ -405,7 +406,12 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(12))
         }
         box.addView(text("Encore TV", 32f, "#F1F1F3"))
-        box.addView(text("Enter Encore TV's address, the one you open in Chrome (for example https://encore-tv.your-tailnet.ts.net).", 15f, "#A8A8B0"))
+        // found on the home network: one button each (a TV box has no keyboard to type with)
+        val lanNote = text("Looking for Encore TV on your home network…", 15f, "#A8A8B0")
+        box.addView(lanNote)
+        val lanList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(lanList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(text("Or enter Encore TV's address, the one you open in Chrome (for example https://encore-tv.your-tailnet.ts.net, or http://192.168.1.10:8082 at home).", 15f, "#A8A8B0"))
         val field = EditText(this).apply {
             setText(Prefs.server(this@MainActivity) ?: "https://")
             setTextColor(Color.parseColor("#F1F1F3"))
@@ -415,13 +421,20 @@ class MainActivity : Activity() {
             imeOptions = EditorInfo.IME_ACTION_GO
             isSingleLine = true
         }
+        // on a TV box focus alone doesn't bring the keyboard up: ask for it on OK and on focus
+        val keyboard = {
+            field.post { getSystemService(InputMethodManager::class.java)?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT) }
+            Unit
+        }
+        field.setOnClickListener { keyboard() }
+        field.setOnFocusChangeListener { _, has -> if (has && !isTV) keyboard() }
         box.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val status = text(error ?: "", 14f, "#FF6B76")
         val go = Button(this).apply { text = "Connect" }
         box.addView(go, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         box.addView(status)
-        val connect = {
-            var url = field.text.toString().trim().trimEnd('/')
+        val connect = { typed: String ->
+            var url = typed.trim().trimEnd('/')
             if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
             go.isEnabled = false
             status.setTextColor(Color.parseColor("#A8A8B0"))
@@ -444,10 +457,26 @@ class MainActivity : Activity() {
                 }
             }
         }
-        go.setOnClickListener { connect() }
-        field.setOnEditorActionListener { _, _, _ -> connect(); true }
+        go.setOnClickListener { connect(field.text.toString()) }
+        field.setOnEditorActionListener { _, _, _ -> connect(field.text.toString()); true }
         root.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         field.requestFocus()
+        thread {
+            val found = Lan.scan(this)
+            runOnUiThread {
+                if (field.parent == null || !box.isAttachedToWindow) return@runOnUiThread
+                lanNote.text = if (found.isEmpty()) "Didn't find Encore TV on this network (it may be on another one, or reached through Tailscale)." else "Found on your home network — choose it:"
+                found.forEachIndexed { i, url ->
+                    val b = Button(this).apply {
+                        text = url.removePrefix("http://")
+                        textSize = 18f
+                        setOnClickListener { connect(url) }
+                    }
+                    lanList.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+                    if (i == 0 && (isTV || field.text.toString().trim().let { it.isEmpty() || it == "https://" })) b.requestFocus()
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- the app itself

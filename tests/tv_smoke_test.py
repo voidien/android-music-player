@@ -425,6 +425,23 @@ def main():
         check("admin: channel removed", me.j("/api/tv/admin/live")["channels"] == [])
         me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": CH}, "on": False})
 
+        # --- a TV box with no keyboard signs in with a code, confirmed on a phone already signed in
+        box = st.Client()
+        c = box.j("/api/auth/tv-code", method="POST", body={}, headers={"User-Agent": "Mozilla/5.0 (Linux; Android 12; onn. 4K Streaming Box) EncoreTV/1.0"})
+        check("TV code: shown in two halves", len(c["code"]) == 9 and c["code"][4] == "-" and c["poll"] and c["expires_in"] == 600)
+        check("TV code: waiting until confirmed", box.j("/api/auth/tv-code/check", method="POST", body={"poll": c["poll"]}) == {"waiting": True})
+        check("TV code: still not signed in", box.req("/api/tv/search?q=x")[0] == 401)
+        check("TV code: a wrong code is refused", me.req("/api/tv/link", method="POST", body={"code": "AAAA-AAAA"})[0] == 404)
+        check("TV code: linking needs a session", anon.req("/api/tv/link", method="POST", body={"code": c["code"]})[0] == 401)
+        ask = me.j("/api/tv/link", method="POST", body={"code": c["code"].lower().replace("-", " ")})
+        check("TV code: the phone sees what's asking, not yet confirmed", ask["device"] and not ask["confirmed"] and ask["asked"] < 60)
+        check("TV code: looking doesn't sign it in", box.j("/api/auth/tv-code/check", method="POST", body={"poll": c["poll"]}) == {"waiting": True})
+        check("TV code: confirmed", me.j("/api/tv/link", method="POST", body={"code": c["code"], "confirm": True})["confirmed"])
+        r = box.j("/api/auth/tv-code/check", method="POST", body={"poll": c["poll"]})
+        check("TV code: the TV is signed in as that profile", r["user"]["username"] == "viewer" and box.req("/api/tv/search?q=x")[0] == 200)
+        check("TV code: only once", st.Client().req("/api/auth/tv-code/check", method="POST", body={"poll": c["poll"]})[0] == 410)
+        check("TV code: an unknown poll", anon.req("/api/auth/tv-code/check", method="POST", body={"poll": "nope"})[0] == 410)
+
         # --- casting: phone -> TV through the server, same profile only
         import queue as _q
         import threading as _th

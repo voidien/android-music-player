@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.30";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.31";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -428,9 +428,15 @@ const Gate = (() => {
   function form(kind, setupCode) {
     app(false);
     const setup = kind === "setup";
+    // a TV has no keyboard: the code to enter on a phone comes first there (elsewhere: when asked for)
+    const tvCodeBox = setup ? "" : `<div class="gate-code${tvMode ? " first" : ""}" id="gate-code"${tvMode ? "" : " hidden"}>
+        <h2>Sign in with your phone</h2>
+        <p class="muted small">On a phone or computer signed in to Encore TV, open Account → <b>Sign in a TV</b>, and enter:</p>
+        <div class="code-big" id="gate-code-n">…</div>${tvMode ? '<p class="muted small">Or type your profile name and password below.</p>' : ""}</div>`;
     gate.innerHTML = `<form class="gate-box" id="gate-form" autocomplete="on">
       ${logo}<h1>${setup ? "Welcome to Encore TV" : "Who's watching?"}</h1>
       <p class="muted">${setup ? "Create the first profile. It becomes the admin, and can add profiles for everyone else." : "Sign in with your Encore profile (the same one as for music)."}</p>
+      ${tvCodeBox}
       ${setup && setupCode ? '<label>Setup code (run: docker compose logs encore)<input class="field" name="code" required autocomplete="one-time-code"></label>' : ""}
       <label>Profile name<input class="field" name="username" required maxlength="32" autocomplete="username" autocapitalize="none"></label>
       <label>Password<input class="field" type="password" name="password" required minlength="${setup ? 8 : 1}" autocomplete="${setup ? "new-password" : "current-password"}"></label>
@@ -438,9 +444,14 @@ const Gate = (() => {
       <button class="btn accent" type="submit">${setup ? "Create admin profile" : "Sign in"}</button>
       <div class="err" id="gate-err" role="alert"></div>
       ${setup ? "" : '<p class="muted small">No profile yet? Ask whoever runs this server to make you one.</p>'}
+      ${setup || tvMode ? "" : '<button type="button" class="btn ghost small" id="gate-code-show">Sign in with a code from your phone</button>'}
     </form>`;
     const f = $("#gate-form");
-    f.querySelector("input").focus();
+    if (!setup) TvCode.begin();
+    $("#gate-code-show")?.addEventListener("click", (e) => {
+      e.target.hidden = true; const box = $("#gate-code"); box.hidden = false; f.append(box); TvCode.begin(true);
+    });
+    if (!tvMode) f.querySelector("input").focus();   // (on a TV, no keyboard pops up by itself)
     f.onsubmit = async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(f));
@@ -448,6 +459,7 @@ const Gate = (() => {
       f.querySelector("button").disabled = true;
       try {
         const r = await api(setup ? "/api/auth/setup" : "/api/auth/login", { method: "POST", body: d });
+        TvCode.stop();
         start(r.user);
       } catch (er) { $("#gate-err").textContent = er.message; f.querySelector("button").disabled = false; }
     };
@@ -1849,6 +1861,58 @@ function sponsorPanel() {
     <label class="sb-row"><span>Show them on the progress bar</span><input type="checkbox" data-sb="markers" ${sb.markers ? "checked" : ""}></label></div>`;
 }
 
+// ------------------------------------------------------- signing a TV in with your phone
+// The sign-in page asks the server for a code and shows it; someone signed in enters it on their
+// phone (Account → Sign in a TV). The page asks every 3 s, only while it's on screen.
+const TvCode = (() => {
+  let poll = null, timer = null;
+  async function fresh() {
+    try {
+      const r = await api("/api/auth/tv-code", { method: "POST", body: {} });
+      poll = r.poll;
+      const el = $("#gate-code-n"); if (el) el.textContent = r.code;
+    } catch (e) { const el = $("#gate-code-n"); if (el) el.textContent = "—"; }
+  }
+  async function check() {
+    if (!$("#gate-code-n") || document.hidden) return;
+    if (!poll) return fresh();
+    try {
+      const r = await api("/api/auth/tv-code/check", { method: "POST", body: { poll } });
+      if (r.user) { stop(); start(r.user); }
+    } catch (e) { if (/ran out|410/.test(e.message)) { poll = null; fresh(); } }
+  }
+  function begin(show = false) {
+    if (!tvMode && !show) return;   // computers and phones: only when asked for
+    stop();
+    fresh();
+    timer = setInterval(check, 3000);
+  }
+  function stop() { clearInterval(timer); timer = null; poll = null; }
+  return { begin, stop };
+})();
+
+// "Sign in a TV" (Account): the code the TV shows -> what's asking -> confirm
+function linkPanel() {
+  return `<div class="panel"><h2 class="panel-h">Sign in a TV</h2>
+    <p class="muted small" style="margin-top:0">A TV showing a code on its sign-in screen: enter it here to sign it in as you.</p>
+    <form class="sb-row" id="link-form" autocomplete="off"><input class="field" id="link-code" placeholder="ABCD-EFGH" maxlength="12" autocapitalize="characters" spellcheck="false" style="max-width:220px">
+      <button class="btn accent" type="submit">Sign in the TV</button></form></div>`;
+}
+function wireLink() {
+  $("#link-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = $("#link-code").value.trim();
+    if (!code) return;
+    try {
+      const r = await api("/api/tv/link", { method: "POST", body: { code } });
+      if (!confirm(`Sign in "${r.device}" (asked ${r.asked < 60 ? "just now" : Math.round(r.asked / 60) + " min ago"}) as ${state.me.username}?`)) return;
+      await api("/api/tv/link", { method: "POST", body: { code, confirm: true } });
+      $("#link-code").value = "";
+      toast("Done: the TV signs in by itself in a moment", 4000);
+    } catch (er) { toast(er.message, 5000); }
+  });
+}
+
 // ------------------------------------------------------- Server stats (admins)
 // Who uses Encore TV now and on what, what's playing, how long videos take to start, and
 // problems (from the server and from players). Refreshed every 10 s while it's open.
@@ -1984,6 +2048,7 @@ async function renderAccount(tok) {
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${tvMode ? " (its Account page, on your phone or computer)" : state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
       <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin/stats">${svg("server")} Server stats</a><a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
       <button class="btn" id="acc-out">Sign out</button></div></div>
+    ${tvMode ? "" : linkPanel()}
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
@@ -1999,6 +2064,7 @@ async function renderAccount(tok) {
     ${sponsorPanel()}
     <p class="muted small">Encore TV ${APP_VERSION}</p>`;
   Updates.wire(() => route());
+  wireLink();
   $("#acc-out").onclick = signOut;
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };

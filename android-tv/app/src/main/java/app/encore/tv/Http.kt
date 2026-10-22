@@ -82,10 +82,10 @@ object Http {
     }
 
     /** Which Encore site is at this address: "tv", "music", or null when it isn't Encore at all. */
-    fun site(base: String): String? = try {
+    fun site(base: String, timeoutMs: Int = 10_000): String? = try {
         val conn = URL("$base/healthz").openConnection() as HttpURLConnection
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
+        conn.connectTimeout = timeoutMs
+        conn.readTimeout = timeoutMs
         try {
             val o = if (conn.responseCode == 200) JSONObject(conn.inputStream.bufferedReader().use { it.readText() }) else null
             if (o?.optBoolean("ok") == true) o.optString("site", "music") else null

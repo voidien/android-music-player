@@ -33,7 +33,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.30"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.31"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -819,7 +819,26 @@ SECURITY_HEADERS = {
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 }
 SESSION_COOKIE = "encore_session"
-PUBLIC_API = {"/api/auth/state", "/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
+PUBLIC_API = {"/api/auth/state", "/api/auth/login", "/api/auth/setup", "/api/auth/logout",
+              "/api/auth/tv-code", "/api/auth/tv-code/check"}
+
+
+# Signing a TV in with your phone (typing a password with a remote is no fun): the TV asks for a
+# short code and shows it; someone signed in enters it on their phone (Account → Sign in a TV)
+# and confirms; the TV, which asks every few seconds with a secret only it knows, then gets its
+# own session for that profile. Codes last 10 minutes and work once.
+TV_CODES, TV_CODES_LOCK = {}, threading.Lock()
+TV_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I
+TV_CODE_SECS = 600
+
+
+def _tv_code_clean(code):
+    return re.sub(r"[^A-Z0-9]", "", str(code or "").upper())[:16]
+
+
+def _tv_codes_prune(now):
+    for k in [k for k, v in TV_CODES.items() if now - v["at"] > TV_CODE_SECS]:
+        del TV_CODES[k]
 
 
 class HTTPError(Exception):
@@ -1140,6 +1159,55 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         LOGINS.succeeded(ip)
         ACCOUNTS.succeeded(account)
         self._start_session(row["id"], {"user": self.me(row)})
+
+    def api_auth_tv_code(self, qs):
+        """A TV asks for a code to show: {"code": "ABCD-EFGH", "poll": secret, "expires_in": 600}."""
+        self.read_body()
+        now = time.time()
+        with TV_CODES_LOCK:
+            _tv_codes_prune(now)
+            if len(TV_CODES) >= 200:
+                raise HTTPError(429, "too many TVs signing in at once, try again in a few minutes")
+            code = "".join(secrets.choice(TV_CODE_ALPHABET) for _ in range(8))
+            TV_CODES[code] = {"poll": secrets.token_urlsafe(24), "at": now, "uid": None,
+                              "device": tv.device_of(self.headers.get("User-Agent", ""))}
+            poll = TV_CODES[code]["poll"]
+        self.send_json({"code": f"{code[:4]}-{code[4:]}", "poll": poll, "expires_in": TV_CODE_SECS})
+
+    def api_auth_tv_code_check(self, qs):
+        """The TV asks whether its code was confirmed: {"poll"} -> {"waiting": true}, or signed in."""
+        poll = str(self.read_body().get("poll") or "")
+        now = time.time()
+        with TV_CODES_LOCK:
+            _tv_codes_prune(now)
+            code = next((k for k, v in TV_CODES.items() if poll and hmac.compare_digest(v["poll"], poll)), None)
+            uid = TV_CODES[code]["uid"] if code else None
+            if code and uid:
+                del TV_CODES[code]   # once
+        if not code:
+            raise HTTPError(410, "that code ran out: ask for a new one")
+        row = store.get_user(uid) if uid else None
+        if not row:
+            return self.send_json({"waiting": True})
+        log(f"{row['username']} signed in a TV with a code")
+        self._start_session(uid, {"user": self.me(row)})
+
+    def api_tv_link(self, qs):
+        """On the phone: {"code"} -> what's asking ({"device", "asked"}); {"code", "confirm": true} signs it in."""
+        body = self.read_body()
+        code = _tv_code_clean(body.get("code"))
+        if LOGINS.is_locked(self.client_ip()):
+            raise HTTPError(429, "too many wrong codes, try again later")
+        now = time.time()
+        with TV_CODES_LOCK:
+            _tv_codes_prune(now)
+            entry = TV_CODES.get(code)
+            if entry and body.get("confirm") is True:
+                entry["uid"] = self.uid
+        if not entry:
+            LOGINS.failed(self.client_ip())
+            raise LookupError("That code isn't right, or it ran out (codes last 10 minutes). Check the TV.")
+        self.send_json({"device": entry["device"], "asked": round(now - entry["at"]), "confirmed": entry["uid"] == self.uid})
 
     def api_auth_logout(self, qs):
         tok = self.token()
@@ -1762,6 +1830,9 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_update, A),
     ("DELETE", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_delete, A),
     ("GET", r"^/api/updates$", Handler.api_updates, False),
+    ("POST", r"^/api/auth/tv-code$", Handler.api_auth_tv_code, False),
+    ("POST", r"^/api/auth/tv-code/check$", Handler.api_auth_tv_code_check, False),
+    ("POST", r"^/api/tv/link$", Handler.api_tv_link, False),
     ("GET", r"^/api/admin/status$", Handler.api_admin_status, A),
     ("POST", r"^/api/admin/update-ytdlp$", Handler.api_admin_update, A),
     ("POST", r"^/api/admin/update-encore$", Handler.api_admin_update_encore, A),

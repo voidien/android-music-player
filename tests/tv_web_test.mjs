@@ -782,6 +782,24 @@ try {
   await shot(l, "layout-text");
   await lctx.close();
 
+  // --- a TV box with no keyboard: it shows a code, a signed-in phone enters it under Account
+  const kctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  await kctx.addInitScript(FAKE);
+  await kctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
+  const kb = await kctx.newPage();
+  await kb.goto(BASE + "/");
+  await kb.waitForFunction(() => /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(document.querySelector("#gate-code-n")?.textContent || ""));
+  const code = await kb.textContent("#gate-code-n");
+  ok(await kb.isVisible("#gate-code"), "TV sign-in: shows a code to enter on a phone");
+  await shot(kb, "tv-sign-in-code");
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector("#link-code");
+  await page.fill("#link-code", code.toLowerCase());
+  await page.click("#link-form button[type=submit]");
+  await kb.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
+  ok(true, "TV sign-in: the TV signs itself in once the phone confirms");
+  await kctx.close();
+
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {
   console.error(e);

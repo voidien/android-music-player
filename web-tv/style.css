@@ -513,3 +513,9 @@ body[data-layout="tv"] main::-webkit-scrollbar { display: none; }
 .stat-n { font-size: 2rem; font-weight: 800; line-height: 1.1; }
 .sb-row .warn { color: var(--accent); }
 .pill { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
+
+/* signing in with a code from your phone (the TV shows it) */
+.gate-code { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); text-align: center; }
+.gate-code h2 { font-size: 1.1rem; margin: 0 0 4px; }
+.code-big { font: 800 2.2rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; margin: 8px 0 2px; }
+.gate-code.first { margin: 4px 0 16px; padding: 0 0 14px; border-top: 0; border-bottom: 1px solid var(--line); }

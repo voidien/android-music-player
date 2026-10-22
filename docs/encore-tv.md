@@ -79,6 +79,13 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   starts loading again from the same spot when a playing video is stuck loading for 12 s, when the network
   changes while it loads, or on play after the network changed during a pause. The page reports those (and
   its own 15 s stalls) to Server stats.
+- **TV boxes with no keyboard (first run, signing in):** the app's setup screen asks every address on the
+  box's home network (/24) for `/healthz` on port 8082 (`Lan.kt`, 48 at a time, 0.7 s each) and shows each
+  Encore TV it finds as a button; the address box asks for the on-screen keyboard on OK. The sign-in page on
+  a TV shows a code first (`POST /api/auth/tv-code`, 8 letters, 10 minutes, in memory); someone signed in
+  enters it under Account → Sign in a TV (`POST /api/tv/link`: shows what's asking, then `confirm`), and the
+  TV, asking `/api/auth/tv-code/check` every 3 s, gets its own session. Wrong codes count as failed logins
+  (per address). Computers and phones get the code only when asked ("Sign in with a code from your phone").
 - **Server stats (admins, Account → Server stats, `#/admin/stats`):** `STATS` in tv.py, in memory since start:
   who's online (any `/api/tv/` call in the last 5 minutes) and on what (user agent → "Encore TV app" / "Chrome on
   Windows"…), what each is watching (plays, position saves, open relays), video starts with their lookup and
