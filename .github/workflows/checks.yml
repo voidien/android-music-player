@@ -1,5 +1,6 @@
-# Tests on every push: the server's test suites, and (off the publishing branches) an
-# Android build + lint that is NOT published to phones.
+# Tests on push, for the parts a push changed: the server's test suites, and (off the publishing
+# branches) an Android build + lint that is NOT published to phones. A commit already checked
+# green (a deploy pushing it to another branch) isn't checked again.
 name: Checks
 
 on:
@@ -12,9 +13,51 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read   # (plan: was this very commit already checked, on another branch)
 
 jobs:
+  # What this push needs (GitHub Actions minutes are limited): only the parts it changed, and
+  # nothing at all for a commit already checked green (a deploy pushes the tested commit again)
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      server: ${{ steps.p.outputs.server }}
+      android: ${{ steps.p.outputs.android }}
+      tv: ${{ steps.p.outputs.tv }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          done=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=5" --jq '.total_count' 2>/dev/null || echo 0)
+          if [ "${done:-0}" != "0" ]; then
+            echo "This commit was already checked green: nothing to do."
+            echo "server=false" >> "$GITHUB_OUTPUT"; echo "android=false" >> "$GITHUB_OUTPUT"; echo "tv=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # changed since the branch was last checked green (not just since the last push: a run a newer
+          # push cancelled didn't check its part)
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$base" "$GITHUB_SHA"; then
+            files=ALL   # a new branch, history rewritten, or nothing green yet: everything
+          else
+            files=$(git diff --name-only "$base" "$GITHUB_SHA")
+          fi
+          echo "$files"
+          has() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
+          has '^(server|web|web-tv|tests|tools|dist|docker|Dockerfile|requirements)|^\.github/workflows/checks\.yml$' && s=true || s=false
+          has '^android/|^\.github/workflows/checks\.yml$' && a=true || a=false
+          has '^android-tv/|^\.github/workflows/checks\.yml$' && t=true || t=false
+          echo "server=$s android=$a tv=$t"
+          { echo "server=$s"; echo "android=$a"; echo "tv=$t"; } >> "$GITHUB_OUTPUT"
+
   server:
+    needs: plan
+    if: needs.plan.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -57,7 +100,8 @@ jobs:
 
   android:
     # the publishing branches build in android.yml already
-    if: github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
+    needs: plan
+    if: needs.plan.outputs.android == 'true' && github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -83,8 +127,9 @@ jobs:
           if-no-files-found: ignore
 
   android-tv:
-    # Encore TV's app: built (unsigned) on every push to check it compiles; android-tv.yml publishes
-    if: github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
+    # Encore TV's app: built (unsigned) when it changed, to check it compiles; android-tv.yml publishes
+    needs: plan
+    if: needs.plan.outputs.tv == 'true' && github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
