@@ -1,0 +1,25 @@
+# Encore's build runner (tools/install-runner.sh starts it). Builds get a low CPU share, so
+# Encore itself (streaming, the pages) always comes first when both are busy.
+services:
+  runner:
+    build: .
+    container_name: encore-runner
+    restart: unless-stopped
+    environment:
+      REPO_URL: ${REPO_URL}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      RUNNER_NAME: ${RUNNER_NAME:-encore-server}
+    volumes:
+      - state:/opt/state
+      - work:/opt/runner/_work
+      - toolcache:/opt/hostedtoolcache
+      - gradle:/home/runner/.gradle
+      - cache:/home/runner/.cache
+    cpu_shares: 256
+    mem_limit: 6g
+volumes:
+  state:
+  work:
+  toolcache:
+  gradle:
+  cache:

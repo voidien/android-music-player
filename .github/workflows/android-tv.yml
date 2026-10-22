@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

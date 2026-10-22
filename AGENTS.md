@@ -112,9 +112,16 @@ node tests/tv_web_test.mjs                         # Encore TV page in Chromium 
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `.github/workflows/checks.yml` | every push | pyflakes + all tests above; on non-publishing branches also `assembleRelease` + `lintRelease` (lint report uploaded as an artifact, **not** published) |
+| `.github/workflows/checks.yml` | every push, **only the parts it changed** (a `plan` job diffs against the branch's last green commit; nothing at all for a commit already green, i.e. a deploy) | pyflakes + all tests above; on non-publishing branches also `assembleRelease` + `lintRelease` (lint report uploaded as an artifact, **not** published) |
 | `.github/workflows/android.yml` | push to `ccr-24ed2358-dv4y3a` (default/main) or `android-app`, when `android/**` or the workflow change (not `web/**`: the app loads its pages from the server) | builds the release APK and **publishes it to phones**: force-pushes it to the `android-apk` branch and the `android-latest` release |
 | `.github/workflows/android-tv.yml` | same branches, when `android-tv/**` or the workflow change | the Encore TV APK, signed with the `ENCORE_TV_KEYSTORE_B64` / `ENCORE_TV_KEYSTORE_PASSWORD` secrets (`tools/make_tv_key.sh`); publishes to `android-tv-apk` and `android-tv-latest`. Fails without the secrets |
+
+**Where jobs run:** GitHub's machines (whose free minutes are limited: 2,000 a month), or the owner's
+own server when the repository variable `ENCORE_RUNNER` is `self-hosted` (every job's `runs-on`
+reads it). `tools/install-runner.sh` sets that server up: a Docker container (`tools/runner/`:
+Ubuntu 24.04, Android SDK 35, Java 17, Python, Node, Chromium's libraries, ffmpeg, gh, GitHub's runner)
+with a low CPU share. Delete the variable to go back to GitHub's machines (e.g. the server's off).
+Minutes matter: push changes in batches when you can, and run the tests locally first.
 
 Both app workflows write `version.json` with `tools/apk_changes.py`: the first lines of the commits between
 published builds that touch the app's own code (`android/`, or `android-tv/`; page changes reach the apps

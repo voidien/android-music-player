@@ -19,7 +19,7 @@ jobs:
   # What this push needs (GitHub Actions minutes are limited): only the parts it changed, and
   # nothing at all for a commit already checked green (a deploy pushes the tested commit again)
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
     timeout-minutes: 5
     outputs:
       server: ${{ steps.p.outputs.server }}
@@ -58,7 +58,7 @@ jobs:
   server:
     needs: plan
     if: needs.plan.outputs.server == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +102,7 @@ jobs:
     # the publishing branches build in android.yml already
     needs: plan
     if: needs.plan.outputs.android == 'true' && github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -130,7 +130,7 @@ jobs:
     # Encore TV's app: built (unsigned) when it changed, to check it compiles; android-tv.yml publishes
     needs: plan
     if: needs.plan.outputs.tv == 'true' && github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
