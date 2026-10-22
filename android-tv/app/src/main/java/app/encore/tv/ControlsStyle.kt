@@ -173,9 +173,11 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         for (b in top) center?.addView(b)
         val size = gear?.layoutParams?.let { LinearLayout.LayoutParams(it.width, it.height) }
             ?: LinearLayout.LayoutParams(dp(48), dp(48))
-        for ((i, b) in added.withIndex()) basic?.addView(b, i, LinearLayout.LayoutParams(size))   // before the gear
-        basic?.addView(chaptersStd, added.size, LinearLayout.LayoutParams(size))
-        basic?.addView(moreStd, added.size + 1, LinearLayout.LayoutParams(size))
+        // the big controls' own buttons live in their row (in the controls only while big): kept out of
+        // Media3's row even hidden, or it counts them, thinks its buttons don't fit and shows its ">"
+        for (b in added) leftRow.addView(b, LinearLayout.LayoutParams(size))
+        basic?.addView(chaptersStd, 0, LinearLayout.LayoutParams(size))
+        basic?.addView(moreStd, 1, LinearLayout.LayoutParams(size))
         view.overlayFrameLayout?.addView(soundLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listOfNotNull(center, bottomBar, time, basic, bar, play, prev, next).forEach { saved[it] = copy(it.layoutParams) }
         centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !in top } } ?: emptyList()
@@ -352,7 +354,6 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             (basic?.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.gravity = Gravity.END or Gravity.CENTER_VERTICAL; basic.layoutParams = lp }
             // our buttons move to a row of their own at the left
             (bottomBar as? FrameLayout)?.let { bb ->
-                for (b in added) { (b.parent as? ViewGroup)?.removeView(b); leftRow.addView(b, LinearLayout.LayoutParams(b.layoutParams ?: LinearLayout.LayoutParams(dp(48), dp(48)))) }
                 if (leftRow.parent == null) bb.addView(leftRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START or Gravity.CENTER_VERTICAL))
             }
             basic?.addOnLayoutChangeListener(keepTime)
@@ -381,7 +382,6 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         } else {
             basic?.removeOnLayoutChangeListener(keepTime)
             (leftRow.parent as? ViewGroup)?.removeView(leftRow)
-            for ((i, b) in added.withIndex()) { leftRow.removeView(b); if (b.parent == null) basic?.addView(b, i, LinearLayout.LayoutParams(b.layoutParams ?: LinearLayout.LayoutParams(dp(48), dp(48)))) }
             for ((v, lp) in saved) v.layoutParams = copy(lp)
             bottomBar.background = barBg
             center.removeAllViews()
