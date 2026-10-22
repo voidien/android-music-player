@@ -515,8 +515,131 @@ LIVE_IDLE_SECS = float(os.environ.get("TV_LIVE_IDLE_HOURS", "2")) * 3600
 LAST_USE = [0.0]   # when someone last used Encore TV (any of its API calls)
 
 
-def note_use():
+def note_use(uid=None, ua=""):
     LAST_USE[0] = time.time()
+    if uid is not None:
+        STATS.seen(uid, device_of(ua))
+
+
+def device_of(ua):
+    """A short name for what someone uses: "Encore TV app (Android)", "Chrome on Windows"..."""
+    ua = ua or ""
+    if "EncoreTVAndroid" in ua:
+        return "Encore TV app"
+    browser = next((n for k, n in (("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if k in ua), "Browser")
+    system = next((n for k, n in (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"),
+                                  ("Mac OS X", "Mac"), ("CrOS", "ChromeOS"), ("Linux", "Linux")) if k in ua), "")
+    return f"{browser} on {system}" if system else browser
+
+
+class Stats:
+    """For the admin's Server stats page (in memory: since the server started). Who uses Encore TV
+    now and on what, what they're watching, video starts (how long YouTube and the manifest
+    took), and problems: from the server (a video that wouldn't start, a stream that broke) and
+    from players (they report errors, and whether they recovered by themselves)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.since = time.time()
+        self.people = {}   # profile id -> {"seen", "devices": {name: seen}, "video", "video_at", "pos", "streams"}
+        self.problems = collections.deque(maxlen=200)
+        self.starts = collections.deque(maxlen=100)
+        self.totals = collections.Counter()
+        self.cpu_mark = (time.time(), _cpu_seconds())
+
+    def _p(self, uid):
+        return self.people.setdefault(uid, {"seen": 0, "devices": {}, "video": None, "video_at": 0, "pos": None, "streams": 0})
+
+    def seen(self, uid, device):
+        with self.lock:
+            p = self._p(uid)
+            p["seen"] = time.time()
+            p["devices"][device] = time.time()
+            if len(p["devices"]) > 10:
+                p["devices"].pop(min(p["devices"], key=p["devices"].get))
+
+    def watching(self, uid, v, plan=None, pos=None):
+        with self.lock:
+            p = self._p(uid)
+            vid = (v or {}).get("id")
+            if plan is not None:
+                self.totals["plays"] += 1
+                p["quality"] = "live" if plan.get("live") else "server copy" if plan.get("local") else \
+                    f"{max(plan.get('heights') or [0]) or '?'}p {plan.get('codec', '')}{' HDR' if plan.get('hdr') else ''}".strip()
+            if vid:
+                if not p["video"] or p["video"]["id"] != vid:
+                    p["video"] = {"id": vid, "title": _s((v or {}).get("title"), 200), "channel": _s(((v or {}).get("channel") or {}).get("name"), 200)}
+                p["video_at"] = time.time()
+                if pos is not None:
+                    p["pos"] = pos
+
+    def relay(self, uid, vid, d):
+        with self.lock:
+            p = self._p(uid)
+            p["streams"] = max(0, p["streams"] + d)
+            if d > 0:
+                p["video_at"] = time.time()
+                self.totals["stream_requests"] += 1
+
+    def started(self, vid, title, lookup, manifest, codec, height):
+        with self.lock:
+            self.starts.appendleft({"at": time.time(), "video": vid, "title": _s(title, 200), "lookup": lookup,
+                                    "manifest": manifest, "codec": codec, "height": height})
+
+    def problem(self, kind, uid, vid, title, message, **extra):
+        with self.lock:
+            self.totals["problems"] += 1
+            self.problems.appendleft({"at": time.time(), "kind": kind, "user": uid, "video": vid, "title": title,
+                                      "message": message, **extra})
+
+    def snapshot(self, names):
+        now = time.time()
+        with self.lock:
+            online, watching = [], 0
+            for uid, p in self.people.items():
+                if now - p["seen"] > 300 and not p["streams"]:
+                    continue
+                active = now - p["video_at"] < 180 or p["streams"] > 0
+                watching += active
+                online.append({"user": names.get(uid, f"#{uid}"), "seen": p["seen"],
+                               "devices": sorted((d for d, t in p["devices"].items() if now - t < 300), key=lambda d: -p["devices"][d]),
+                               "watching": p["video"] if active else None, "pos": p["pos"] if active else None,
+                               "quality": p.get("quality") if active else None, "streams": p["streams"]})
+            starts = list(self.starts)
+            problems = [{**x, "user": names.get(x["user"], f"#{x['user']}")} for x in list(self.problems)[:60]]
+            totals = dict(self.totals)
+            t0, c0 = self.cpu_mark
+            c1 = _cpu_seconds()
+            cpu = round(100 * (c1 - c0) / max(1e-3, now - t0), 1)
+            self.cpu_mark = (now, c1)
+        recent = [x for x in starts if now - x["at"] < 86400]
+        med = lambda xs: round(sorted(xs)[len(xs) // 2], 2) if xs else None   # noqa: E731
+        return {"now": now, "since": self.since, "online": sorted(online, key=lambda x: -x["seen"]), "watching": watching,
+                "streams_open": sum(x["streams"] for x in online),
+                "starts": starts[:20], "start_median": {"lookup": med([x["lookup"] for x in recent]), "manifest": med([x["manifest"] for x in recent]),
+                                                         "count": len(recent)},
+                "problems": problems, "problems_24h": sum(1 for x in problems if now - x["at"] < 86400), "totals": totals,
+                "server": {"uptime": round(now - self.since), "memory_mb": _rss_mb(), "cpu_percent": cpu, "threads": threading.active_count()}}
+
+
+def _cpu_seconds():
+    try:
+        with open("/proc/self/stat") as f:
+            p = f.read().rsplit(")", 1)[1].split()
+        return (int(p[11]) + int(p[12])) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def _rss_mb():
+    try:
+        with open("/proc/self/status") as f:
+            return round(next(int(line.split()[1]) for line in f if line.startswith("VmRSS")) / 1024)
+    except (OSError, StopIteration, ValueError):
+        return None
+
+
+STATS = Stats()
 RECORD_MAX_SECS = float(os.environ.get("TV_RECORD_MAX_HOURS", "12")) * 3600
 MAX_RECORDINGS = 3
 
@@ -923,8 +1046,17 @@ class TVRoutes:
 
     def api_tv_play(self, qs, vid):
         app.need_video_id(vid)
+        try:
+            plan, s = self.play_for(qs, vid)
+        except Exception as e:
+            STATS.problem("start", self.uid, vid, None, str(e))
+            raise
+        STATS.watching(self.uid, (s or {}).get("details") or {"id": vid}, plan)
+        self.send_json(plan)
+
+    def play_for(self, qs, vid):
         if local_file(vid, self.user["is_admin"]):   # downloaded to the server: plays from disk, no YouTube lookup
-            return self.send_json({"type": "progressive", "url": f"/api/tv/file/{vid}", "audio": None, "heights": [], "local": True})
+            return {"type": "progressive", "url": f"/api/tv/file/{vid}", "audio": None, "heights": [], "local": True}, None
         s = streams(self.uid, vid)
         if s["details"].get("upcoming"):
             when = s["details"].get("starts")
@@ -932,7 +1064,7 @@ class TVRoutes:
         if s["details"].get("live"):
             if not s.get("hls"):
                 raise app.UpstreamError("YouTube didn't give a live stream Encore TV can play.")
-            return self.send_json({"type": "hls", "url": f"/api/tv/live/{vid}.m3u8", "live": True, "audio": None, "heights": []})
+            return {"type": "hls", "url": f"/api/tv/live/{vid}.m3u8", "live": True, "audio": None, "heights": []}, s
         caps = parse_caps(self.q1(qs, "caps"))
         t0 = time.time()
         picked = choose(s, *caps)
@@ -945,9 +1077,31 @@ class TVRoutes:
             # looked up a while ago and nothing playable now: once more, afresh
             s = streams(self.uid, vid, fresh=True)
             plan = play_plan(s, vid, *caps)
-        if fresh_plan:   # how long a video takes to start, on this server (the admin can read it in the log)
-            app.log(f"tv start {vid}: YouTube lookup {s.get('lookup_s', 0)}s, manifest {time.time() - t0:.2f}s")
-        self.send_json(plan)
+        if fresh_plan:   # how long a video takes to start, on this server (the log, and the admin's Server stats)
+            took = round(time.time() - t0, 2)
+            app.log(f"tv start {vid}: YouTube lookup {s.get('lookup_s', 0)}s, manifest {took}s")
+            STATS.started(vid, s["details"].get("title"), s.get("lookup_s", 0), took, plan.get("codec"), max(plan.get("heights") or [0]))
+        return plan, s
+
+    def api_tv_report(self, qs):
+        """A player says something went wrong: {"video": {...}, "message", "engine": web|app, "recovered": bool}."""
+        b = self.read_body()
+        v = b.get("video") if isinstance(b.get("video"), dict) else {}
+        vid = v.get("id") if isinstance(v.get("id"), str) and app.VIDEO_ID_RE.match(v.get("id")) else None
+        STATS.problem("player", self.uid, vid, _s(v.get("title"), 200) or None,
+                      _s(b.get("message"), 300) or "playback error",
+                      engine=_s(b.get("engine"), 10), recovered=bool(b.get("recovered")),
+                      device=device_of(self.headers.get("User-Agent", "")))
+        self.send_json({"ok": True})
+
+    def api_tv_admin_stats(self, qs):
+        names = {u["id"]: u["username"] for u in app.store.list_users()}
+        snap = STATS.snapshot(names)
+        snap["server"] = {**snap["server"], "version": app.APP_VERSION, "streams_all": app.ACTIVE_STREAMS[0],
+                          "ytdlp": tvp.ytdlp_version() if hasattr(tvp, "ytdlp_version") else None,
+                          "disk_free_gb": round(shutil.disk_usage(app.DATA_DIR).free / 1e9, 1),
+                          "live_checked": len(LIVE.status), "recording": len(RECORDER.active)}
+        self.send_json(snap)
 
     def api_tv_prefetch(self, qs, vid):
         """The page thinks this video is next (a tile you rest on, the next video near the end of
@@ -1055,7 +1209,16 @@ class TVRoutes:
                 raise LookupError("no such stream for this video")
             return f
         resolve()  # unknown itag: a clean 404 before anything is relayed
-        self.proxy_stream(resolve)
+        STATS.relay(uid, vid, 1)
+        try:
+            self.proxy_stream(resolve)
+        except (BrokenPipeError, ConnectionResetError):
+            raise   # the player let go (seeking, closing): normal
+        except Exception as e:
+            STATS.problem("stream", uid, vid, None, f"{type(e).__name__}: {e}"[:200])
+            raise
+        finally:
+            STATS.relay(uid, vid, -1)
 
     # -- library: the same lists as the music app's (store.py, app="tv")
     def api_tv_history(self, qs):
@@ -1218,6 +1381,7 @@ class TVRoutes:
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
             raise ValueError("pos and dur are seconds")
         app.store.set_position(self.uid, v, pos, dur)
+        STATS.watching(self.uid, v, None, pos)
         self.send_json({"ok": True})
 
     def api_tv_position_forget(self, qs, vid):
@@ -1536,6 +1700,8 @@ ROUTES = [
     ("GET", r"^/api/tv/playlist/([^/]+)$", TVRoutes.api_tv_playlist, False),
     ("GET", r"^/api/tv/watch/([^/]+)$", TVRoutes.api_tv_watch, False),
     ("POST", r"^/api/tv/prefetch/([^/]+)$", TVRoutes.api_tv_prefetch, False),
+    ("POST", r"^/api/tv/report$", TVRoutes.api_tv_report, False),
+    ("GET", r"^/api/tv/admin/stats$", TVRoutes.api_tv_admin_stats, True),
     ("GET", r"^/api/tv/related/([^/]+)$", TVRoutes.api_tv_related, False),
     ("GET", r"^/api/tv/storyboard/([^/]+)/(sb\d)/(\d{1,3})$", TVRoutes.api_tv_storyboard, False),
     ("GET", r"^/api/tv/play/([^/]+)$", TVRoutes.api_tv_play, False),

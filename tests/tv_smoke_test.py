@@ -317,6 +317,19 @@ def main():
         st.wait(lambda: any(j["job"] == bad and j["state"] == "error" for j in me.j("/api/tv/downloads")["jobs"]))
         check("failed download explained", any(j["job"] == bad and "isn't available" in j["error"] for j in me.j("/api/tv/downloads")["jobs"]))
         check("kid can't remove the admin's download", other.req("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")[0] == 403)
+
+        # --- Server stats (admins): who's on, what plays, video starts, problems
+        other.j("/api/tv/play/vvvvvvvvvv2")
+        other.j("/api/tv/report", method="POST", body={"video": {"id": "vvvvvvvvvv2", "title": "Second Video"}, "message": "Shaka Error 1001",
+                                                       "engine": "web", "recovered": True}, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/141.0"})
+        stats = me.j("/api/tv/admin/stats")
+        kid = next((o for o in stats["online"] if o["user"] == "kid"), None)
+        check("stats: who's on now, and what they watch", kid is not None and kid["watching"] and kid["watching"]["id"] == "vvvvvvvvvv2")
+        check("stats: video starts with their timings", stats["starts"] and {"lookup", "manifest"} <= set(stats["starts"][0]))
+        p = next((x for x in stats["problems"] if x["kind"] == "player"), None)
+        check("stats: a player's problem, who and whether it came right", p and p["user"] == "kid" and p["recovered"] is True and "1001" in p["message"])
+        check("stats: the server itself", stats["server"]["memory_mb"] and stats["server"]["version"] and "disk_free_gb" in stats["server"])
+        check("stats: admins only", other.req("/api/tv/admin/stats")[0] == 403)
         me.j("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")
         check("removed from the server", me.j("/api/tv/server-library/ids")["ids"] == {} and me.req("/api/tv/file/vvvvvvvvvv1")[0] == 404)
         check("plays from YouTube again", me.j("/api/tv/play/vvvvvvvvvv1")["type"] == "dash")

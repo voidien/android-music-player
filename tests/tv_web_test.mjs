@@ -342,6 +342,13 @@ try {
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 30000 });
   ok(replans === 2 && await page.isHidden("#stage-msg"), "a failing stream: looked up again by itself, and it plays");
   await ctx.unroute("**/api/tv/media/ffffffffff1/**");
+  // the admin's Server stats: who's on and what plays, and that error (it came right by itself)
+  await page.goto(BASE + "/#/admin/stats");
+  await page.waitForSelector(".stats-tiles");
+  const statsText = await page.textContent("#view");
+  ok(/viewer/.test(statsText) && /Player error/.test(statsText) && /came right by itself/.test(statsText) && /Video starts/.test(statsText),
+    "Server stats: who's on, the player's error (recovered), video starts");
+  await shot(page, "server-stats");
 
   // --- unavailable and live videos explain themselves
   await page.goto(BASE + "/#/watch/gggggggggg1");

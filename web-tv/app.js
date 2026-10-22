@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.28";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.29";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -775,10 +775,16 @@ const Player = (() => {
   // a playback error (links YouTube replaced, a stream it stopped sending): look it up again once
   // and carry on from the same spot; only a second failure is shown
   let retried = { id: null, at: 0 }, loading = false;
+  let lastGood = { id: null, t: 0 };   // where the video last was while playing (a failed player may forget)
   function failed(m) {
-    if (cur && !(retried.id === cur.id && Date.now() - retried.at < 60000)) {
+    const again = cur && !(retried.id === cur.id && Date.now() - retried.at < 60000);
+    // the admin's Server stats lists these (and whether they came right by themselves)
+    if (cur) api("/api/tv/report", { method: "POST", body: { video: { id: cur.id, title: cur.title }, message: String(m || "").slice(0, 300),
+      engine: E.native ? "app" : "web", recovered: !!again } }).catch(() => {});
+    if (again) {
       retried = { id: cur.id, at: Date.now() };
-      open(cur.id, { force: true, start: E.time || savedPos(cur.id) });
+      const at = E.time || (lastGood.id === cur.id ? lastGood.t : 0) || savedPos(cur.id);
+      open(cur.id, { force: true, start: at });
     } else message(m);
   }
   async function open(id, opts = {}) {
@@ -910,6 +916,7 @@ const Player = (() => {
   });
   let lastSave = 0;
   E.on("time", () => {
+    if (cur && E.time > 0) lastGood = { id: cur.id, t: E.time };
     Sponsor.tick(); Controls.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
     // 30 s before the end: get the next video ready, so autoplay starts it at once
@@ -1258,6 +1265,7 @@ function route() {
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/later") return done(renderLater(tok));
   if (path === "/admin/live") return done(renderAdminLive(tok));
+  if (path === "/admin/stats") return done(renderAdminStats(tok));
   if ((r = path.match(/^\/remote\/([^/]+)$/))) return done(renderRemote(tok, decodeURIComponent(r[1])));
   if (path === "/foryou") return done(renderForYou(tok, qs.get("fresh") === "1"));
   if (path === "/hidden") return done(renderHidden(tok));
@@ -1827,6 +1835,53 @@ function sponsorPanel() {
     <label class="sb-row"><span>Show them on the progress bar</span><input type="checkbox" data-sb="markers" ${sb.markers ? "checked" : ""}></label></div>`;
 }
 
+// ------------------------------------------------------- Server stats (admins)
+// Who uses Encore TV now and on what, what's playing, how long videos take to start, and
+// problems (from the server and from players). Refreshed every 10 s while it's open.
+let statsTimer = null;
+async function renderAdminStats(tok) {
+  clearInterval(statsTimer);
+  if (!state.me?.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
+  const ago = (t, now) => { const s = Math.max(0, Math.round(now - t)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
+  const dur = (s) => (s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} days`);
+  const KIND = { start: "Wouldn't start", stream: "Stream broke", player: "Player error" };
+  async function draw() {
+    let st;
+    try { st = await api("/api/tv/admin/stats"); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); return; }
+    if (stale(tok) || location.hash !== "#/admin/stats") return clearInterval(statsTimer);
+    const n = st.now, sv = st.server, med = st.start_median;
+    view.innerHTML = `<h1>Server stats</h1>
+      <div class="stats-tiles">
+        <div class="panel stat"><div class="stat-n">${st.online.length}</div><div class="muted small">online now</div></div>
+        <div class="panel stat"><div class="stat-n">${st.watching}</div><div class="muted small">watching</div></div>
+        <div class="panel stat"><div class="stat-n">${st.streams_open}</div><div class="muted small">video streams open</div></div>
+        <div class="panel stat"><div class="stat-n">${st.problems_24h}</div><div class="muted small">problems, last 24 h</div></div>
+      </div>
+      <div class="panel"><h2 class="panel-h">Now</h2>
+        ${st.online.length ? st.online.map((o) => `<div class="sb-row"><span><b>${esc(o.user)}</b> <span class="muted small">${esc(o.devices.join(", ") || "")}</span><br>
+          <span class="small">${o.watching ? `▶ ${esc(o.watching.title || o.watching.id)}${o.watching.channel ? ` <span class="muted">· ${esc(o.watching.channel)}</span>` : ""}${o.pos != null ? ` <span class="muted">· at ${fmtTime(o.pos)}</span>` : ""}${o.quality ? ` <span class="muted">· ${esc(o.quality)}</span>` : ""}` : '<span class="muted">browsing</span>'}</span></span>
+          <span class="muted small">${ago(o.seen, n)}</span></div>`).join("") : '<p class="muted small">Nobody right now.</p>'}</div>
+      <div class="panel"><h2 class="panel-h">Problems</h2>
+        ${st.problems.length ? st.problems.map((p) => `<div class="sb-row"><span><b>${esc(KIND[p.kind] || p.kind)}</b>${p.recovered ? ' <span class="pill">came right by itself</span>' : ""}
+          <span class="muted small">· ${esc(p.user)}${p.device ? ` · ${esc(p.device)}` : ""}${p.engine ? ` · ${p.engine === "app" ? "app player" : "page player"}` : ""}</span><br>
+          <span class="small">${p.video ? `<a href="#/watch/${enc(p.video)}">${esc(p.title || p.video)}</a>: ` : ""}${esc(p.message || "")}</span></span>
+          <span class="muted small">${ago(p.at, n)}</span></div>`).join("") : '<p class="muted small">None since the server started.</p>'}</div>
+      <div class="panel"><h2 class="panel-h">Video starts</h2>
+        <p class="muted small" style="margin-top:0">${med.count ? `Last 24 h: ${med.count} new starts, typically ${med.lookup}s asking YouTube + ${med.manifest}s for the stream.` : "None yet."} Replays and resumed videos start from memory and aren't listed.</p>
+        ${st.starts.slice(0, 10).map((x) => `<div class="sb-row"><span class="small"><a href="#/watch/${enc(x.video)}">${esc(x.title || x.video)}</a>
+          <span class="muted">· ${x.height ? `${x.height}p ` : ""}${esc(x.codec || "")}</span></span>
+          <span class="small ${x.lookup + x.manifest > 6 ? "warn" : "muted"}">${x.lookup}s + ${x.manifest}s · ${ago(x.at, n)}</span></div>`).join("")}</div>
+      <div class="panel"><h2 class="panel-h">Server</h2>
+        <div class="sb-row"><span>Encore ${esc(sv.version)}${sv.ytdlp ? ` · yt-dlp ${esc(sv.ytdlp)}` : ""}</span><span class="muted small">up ${dur(sv.uptime)}</span></div>
+        <div class="sb-row"><span>Memory ${sv.memory_mb ?? "?"} MB · CPU ${sv.cpu_percent}% · ${sv.threads} threads</span><span class="muted small">${sv.disk_free_gb} GB free</span></div>
+        <div class="sb-row"><span>Streams relayed now (music and TV): ${sv.streams_all}</span><span class="muted small">${sv.live_checked} channels checked for live · ${sv.recording} recording</span></div>
+        <p class="muted small">Since the server started: ${st.totals.plays || 0} video${st.totals.plays === 1 ? "" : "s"} played, ${st.totals.problems || 0} problem${st.totals.problems === 1 ? "" : "s"}. Kept in memory only.</p></div>`;
+  }
+  view.innerHTML = loading();
+  await draw();
+  statsTimer = setInterval(draw, 10000);
+}
+
 // ------------------------------------------------------- app & server updates
 // Account's "App & updates" box (the same in the music app): this app's version and the newest one
 // the server has (with what's new), the page's own version, and for admins the server's update
@@ -1913,7 +1968,7 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Profile</h2><div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="muted small">(admin)</span>' : ""}</div>
       <div class="muted small">${me.youtube ? `Signed in to YouTube as ${esc(me.youtube.name || "")}` : "Not signed in to YouTube (optional: fewer \"are you a bot\" checks, age-restricted videos)."}</div>
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${tvMode ? " (its Account page, on your phone or computer)" : state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
-      <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
+      <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin/stats">${svg("server")} Server stats</a><a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
       <button class="btn" id="acc-out">Sign out</button></div></div>
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>

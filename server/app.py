@@ -33,7 +33,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.28"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.29"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -888,6 +888,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         self.send_json({"error": msg}, status, extra)
 
     def read_body(self):
+        self._body_read = True
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -934,6 +935,19 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             raise HTTPError(415, "expected application/json")
 
     def dispatch(self, method):
+        self._body_read = False
+        try:
+            return self._dispatch(method)
+        finally:
+            # a request body nobody read would be taken for the start of the next request on this
+            # connection (seen as "HTTP 501"): close it instead
+            try:
+                if not self._body_read and int(self.headers.get("Content-Length") or 0) > 0:
+                    self.close_connection = True
+            except ValueError:
+                self.close_connection = True
+
+    def _dispatch(self, method):
         ip = self.client_ip()
         if self.path == "/healthz" and method in ("GET", "HEAD"):
             # asked from inside the container (tools/auto-update.sh): also say whether it's a good moment to update
@@ -957,6 +971,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                 if not self.user:
                     raise HTTPError(401, "sign in first")
                 self.uid = self.user["id"]
+                if path.startswith("/api/tv/"):
+                    tv.note_use(self.uid, self.headers.get("User-Agent", ""))   # (go-live checks while in use; Server stats)
             for m, pattern, fn, admin in ROUTES:
                 if m == method:
                     match = pattern.match(path)
