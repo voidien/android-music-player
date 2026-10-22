@@ -98,9 +98,8 @@ class MainActivity : Activity() {
             isFocusable = true
             setShowNextButton(true)
             setShowPreviousButton(true)
-            setFullscreenButtonClickListener { full ->
-                requestedOrientation = if (full) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
+            // by what's on screen (the phone may have been turned by hand): full screen -> upright, and back
+            setFullscreenButtonClickListener { _ -> toggleFullscreen() }
         }
         gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
         seek = SeekExtras(this, video) { player.controller }
@@ -154,6 +153,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        turning?.disable()
         if (NativeEvents.listener != null) NativeEvents.listener = null
         Sponsor.ui = null
         Sponsor.onSegments = null
@@ -391,8 +391,32 @@ class MainActivity : Activity() {
     }
 
     /** Video above the page (16:9), or filling the screen, or not there at all. */
+    /** The full-screen button (phones): turn the picture to the other way. It's held there until the
+     *  phone is really turned that way; then turning the phone works again as usual (auto-rotate). */
+    private var turning: android.view.OrientationEventListener? = null
+
+    private fun toggleFullscreen() {
+        if (isTV) return
+        val goFull = !fullscreen()
+        requestedOrientation = if (goFull) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        turning?.disable()
+        turning = object : android.view.OrientationEventListener(this) {
+            override fun onOrientationChanged(deg: Int) {
+                if (deg == ORIENTATION_UNKNOWN) return
+                val upright = deg < 25 || deg > 335
+                val sideways = deg in 65..115 || deg in 245..295
+                if ((goFull && sideways) || (!goFull && upright)) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    disable()
+                    turning = null
+                }
+            }
+        }.also { if (it.canDetectOrientation()) it.enable() else { turning = null } }
+    }
+
     private fun layoutViews() {
         val full = fullscreen()
+        if (!isTV) video.setFullscreenButtonState(full)   // (its icon: enter or leave full screen)
         val lp = video.layoutParams as LinearLayout.LayoutParams
         if (!videoShown) {
             video.visibility = View.GONE
