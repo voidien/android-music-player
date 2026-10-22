@@ -99,7 +99,8 @@ class MainActivity : Activity() {
             setShowNextButton(true)
             setShowPreviousButton(true)
             // by what's on screen (the phone may have been turned by hand): full screen -> upright, and back
-            setFullscreenButtonClickListener { _ -> toggleFullscreen() }
+            // (Media3 calls this also when the app sets the button's state: that's not a press)
+            setFullscreenButtonClickListener { _ -> if (!settingFullButton) toggleFullscreen() }
         }
         gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
         seek = SeekExtras(this, video) { player.controller }
@@ -394,6 +395,7 @@ class MainActivity : Activity() {
     /** The full-screen button (phones): turn the picture to the other way. It's held there until the
      *  phone is really turned that way; then turning the phone works again as usual (auto-rotate). */
     private var turning: android.view.OrientationEventListener? = null
+    private var settingFullButton = false
 
     private fun toggleFullscreen() {
         if (isTV) return
@@ -416,7 +418,10 @@ class MainActivity : Activity() {
 
     private fun layoutViews() {
         val full = fullscreen()
-        if (!isTV) video.setFullscreenButtonState(full)   // (its icon: enter or leave full screen)
+        if (!isTV) {   // (its icon: enter or leave full screen)
+            settingFullButton = true
+            try { video.setFullscreenButtonState(full) } finally { settingFullButton = false }
+        }
         val lp = video.layoutParams as LinearLayout.LayoutParams
         if (!videoShown) {
             video.visibility = View.GONE
