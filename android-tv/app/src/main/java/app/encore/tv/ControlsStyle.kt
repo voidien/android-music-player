@@ -245,6 +245,30 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         }
     }
 
+    // ---- the remote, big controls: top row ↓ the bar ↓ the bottom row (↓ again: Up next), and back up.
+    // Worked out here: a plain focus search from the top row can miss the bar and the row below it.
+    private fun inside(v: View?, parent: View?): Boolean {
+        var p: View? = v
+        while (p != null && parent != null) { if (p === parent) return true; p = p.parent as? View }
+        return false
+    }
+    private fun firstIn(row: ViewGroup?): View? = row?.let { r -> (0 until r.childCount).map { r.getChildAt(it) }.firstOrNull { it.visibility == View.VISIBLE && it.isFocusable && it.isEnabled } }
+    private val barOk get() = bar?.takeIf { it.isShown && it.isFocusable }
+
+    /** Where ↓ goes from [f] (null: off the bottom, Up next). Only for the big controls. */
+    fun below(f: View?): View? = when {
+        inside(f, center) -> barOk ?: firstIn(basic)
+        f === bar -> firstIn(basic)
+        else -> null
+    }
+
+    /** Where ↑ goes from [f] (null: leave it to the usual search). */
+    fun above(f: View?): View? = when {
+        inside(f, basic) -> barOk ?: play
+        f === bar -> play
+        else -> null
+    }
+
     /** Switch between the two (MainActivity: on every layout change and when the setting changes). */
     fun apply(on: Boolean) {
         if (controller == null || center == null || bottomBar == null || bar == null) return
@@ -267,7 +291,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             (bar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                 lp.gravity = Gravity.BOTTOM; lp.bottomMargin = barAt; lp.leftMargin = side - dp(10); lp.rightMargin = side - dp(10); bar.layoutParams = lp
             }
-            val rowAt = barAt + dp(30)
+            val rowAt = barAt + dp(38)
             (center.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                 lp.gravity = Gravity.BOTTOM or Gravity.START; lp.bottomMargin = rowAt; lp.leftMargin = side - dp(12); center.layoutParams = lp
             }
@@ -279,8 +303,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
                 v.setPadding(dp(10), dp(10), dp(10), dp(10))
             }
             for (b in top) b.layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(6) }
-            (info.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + dp(62); lp.leftMargin = side; lp.rightMargin = side; info.layoutParams = lp }
-            (clock.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + dp(14); lp.rightMargin = side; clock.layoutParams = lp }
+            (info.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + dp(84); lp.leftMargin = side; lp.rightMargin = side; info.layoutParams = lp }
+            (clock.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + dp(18); lp.rightMargin = side; clock.layoutParams = lp }
             info.visibility = View.VISIBLE
             clock.visibility = View.VISIBLE
             drawButtons()

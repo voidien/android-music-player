@@ -223,6 +223,7 @@ class MainActivity : Activity() {
     }
 
     private var holdSent = false
+    private var holdDown = false   // (↓ that moved the focus: its key-up doesn't open Up next too)
 
     /** Picture-in-picture: phones, and the TV boxes that have it. */
     fun canPip() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -277,8 +278,15 @@ class MainActivity : Activity() {
                 }
                 return true
             }
-            val bottom = video.findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)
             val f = currentFocus
+            if (style.big) {   // the big controls: rows in order (ControlsStyle)
+                val to = style.below(f)
+                if (event.action == KeyEvent.ACTION_DOWN && to != null) to.requestFocus()
+                else if (event.action == KeyEvent.ACTION_UP && to == null && !holdDown) openOverlay()
+                if (event.action == KeyEvent.ACTION_DOWN) holdDown = to != null
+                return true
+            }
+            val bottom = video.findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)
             if (inside(f, bottom)) {
                 if (event.action == KeyEvent.ACTION_UP) openOverlay()
                 return true
@@ -293,6 +301,13 @@ class MainActivity : Activity() {
                 }
             }
             return true
+        }
+        if (isTV && videoShown && !overlayShown && style.big && event.keyCode == KeyEvent.KEYCODE_DPAD_UP && video.isControllerFullyVisible) {
+            val to = style.above(currentFocus)
+            if (to != null) {
+                if (event.action == KeyEvent.ACTION_DOWN) to.requestFocus()
+                return true
+            }
         }
         // OK held on the page: its video menu. Some WebViews hold back OK's keydown until it's let go,
         // so the page may not see the hold itself; the rest of the press is kept from it (no click).
