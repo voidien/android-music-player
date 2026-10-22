@@ -108,6 +108,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private val top = listOf(chaptersB, repeat, shuffle, pip, screenOff, audioOnly, search)
     // the standard controls' own Chapters button (by the quality button)
     private val chaptersStd = button("Chapters", ICON_CHAPTERS, "chapters")
+    // ... and a More button: every option the big controls have, in a list (not all on screen)
+    private val moreStd = button("More options", ICON_MORE, "options")
     // the bottom row, before the captions and quality buttons
     private val channel = button("Channel", ICON_CHANNEL, "channel")
     private val like = button("Like", ICON_LIKE, "like")
@@ -164,6 +166,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             ?: LinearLayout.LayoutParams(dp(48), dp(48))
         for ((i, b) in added.withIndex()) basic?.addView(b, i, LinearLayout.LayoutParams(size))   // before the gear
         basic?.addView(chaptersStd, added.size, LinearLayout.LayoutParams(size))
+        basic?.addView(moreStd, added.size + 1, LinearLayout.LayoutParams(size))
         view.overlayFrameLayout?.addView(soundLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listOfNotNull(center, bottomBar, time, basic, bar, play, prev, next).forEach { saved[it] = copy(it.layoutParams) }
         centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !in top } } ?: emptyList()
@@ -186,11 +189,41 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         hasChannel = o.optBoolean("channel")
         shuffled = o.optBoolean("shuffle")
         live = o.optBoolean("live")
-        if (big) drawButtons()
+        drawButtons()
+    }
+
+    /** The standard controls' More list: what the big controls show as buttons. */
+    private fun options() {
+        val tv = activity.isTV
+        val page = activity.pageShown   // (a phone sideways: the page isn't on screen, so none of its parts)
+        val looping = activity.player.controller?.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE
+        val sound = activity.player.audioOnlyChosen
+        val items = listOfNotNull(
+            if (activity.seek.hasChapters) "Chapters" to "chapters" else null,
+            if (!live) (if (looping) "Repeat: on (turn off)" else "Repeat this video") to "repeat" else null,
+            if (tv || page) (if (shuffled) "Shuffle Up next: on (turn off)" else "Shuffle Up next") to "shuffle" else null,
+            if (activity.canPip()) "Picture-in-picture" to "pip" else null,
+            "Screen off (the sound plays on)" to "screenoff",
+            if (!live) (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly" else null,
+            if (hasChannel && (tv || page)) "Go to the channel" to "channel" else null,
+            (if (liked) "Liked (unlike)" else "Like") to "like",
+            (if (later) "In Watch later (remove)" else "Save to Watch later") to "later",
+            if (tv || page) "Save to playlist" to "playlist" else null,
+            if (tv || page) "Queue" to "queue" else null,
+            if (tv || page) "About this video" to "info" else null,
+            if (tv || page) "Comments" to "comments" else null,
+            if (tv) "Up next" to "upnext" else null,
+            if (tv || page) "Search" to "search" else null,
+        )
+        android.app.AlertDialog.Builder(activity)
+            .setTitle(title.text.toString().ifBlank { "This video" })
+            .setItems(items.map { it.first }.toTypedArray()) { d, i -> d.dismiss(); act(items[i].second) }
+            .show()
     }
 
     fun drawButtons() {
         chaptersStd.visibility = if (!big && activity.seek.hasChapters) View.VISIBLE else View.GONE
+        moreStd.visibility = if (!big && metaId != null) View.VISIBLE else View.GONE
         if (!big) return
         val accent = Color.parseColor("#FF4E5B")
         fun lit(b: ImageButton, on: Boolean) { (b.drawable as? PathIcon)?.color = if (on) accent else Color.WHITE; b.isActivated = on; b.invalidate() }
@@ -218,8 +251,10 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private fun act(what: String) {
         val page = { activity.toPage(JSONObject().put("type", "command").put("name", "action").put("what", what)) }
         when (what) {
+            "options" -> options()
             "upnext" -> activity.openOverlay()
-            "more", "playlist", "queue", "info", "comments" -> { activity.openOverlay(); page() }
+            // the panel over the video on TV boxes; on a phone the page (below the video) shows them
+            "more", "playlist", "queue", "info", "comments" -> { if (activity.isTV) activity.openOverlay(); page() }
             "repeat" -> activity.player.controller?.let { c ->
                 c.repeatMode = if (c.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) androidx.media3.common.Player.REPEAT_MODE_OFF
                 else androidx.media3.common.Player.REPEAT_MODE_ONE
@@ -288,20 +323,22 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         view.setShowRewindButton(!on)
         view.setShowFastForwardButton(!on)
         if (on) {
+            // a phone (sideways) has about 330 dp of height: rows closer together than on a TV
+            val tight = !activity.isTV
             val side = if (activity.isTV) dp(48) else dp(28)
-            val bb = dp(56)
-            val below = dp(14)
+            val bb = if (tight) dp(48) else dp(56)
+            val below = if (tight) dp(4) else dp(14)
             (bottomBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                 lp.height = bb; lp.bottomMargin = below; lp.leftMargin = side - dp(12); lp.rightMargin = side; bottomBar.layoutParams = lp
             }
             bottomBar.background = null
             (time?.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.gravity = Gravity.END or Gravity.CENTER_VERTICAL; time.layoutParams = lp }
             (basic?.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.gravity = Gravity.START or Gravity.CENTER_VERTICAL; basic.layoutParams = lp }
-            val barAt = below + bb
+            val barAt = below + bb - (if (tight) dp(8) else 0)
             (bar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                 lp.gravity = Gravity.BOTTOM; lp.bottomMargin = barAt; lp.leftMargin = side - dp(10); lp.rightMargin = side - dp(10); bar.layoutParams = lp
             }
-            val rowAt = barAt + dp(38)
+            val rowAt = barAt + (if (tight) dp(18) else dp(38))
             (center.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                 lp.gravity = Gravity.BOTTOM or Gravity.START; lp.bottomMargin = rowAt; lp.leftMargin = side - dp(12); center.layoutParams = lp
             }
@@ -313,8 +350,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
                 v.setPadding(dp(10), dp(10), dp(10), dp(10))
             }
             for (b in top) b.layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(6) }
-            (info.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + dp(84); lp.leftMargin = side; lp.rightMargin = side; info.layoutParams = lp }
-            (clock.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + dp(18); lp.rightMargin = side; clock.layoutParams = lp }
+            (info.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + (if (tight) dp(64) else dp(84)); lp.leftMargin = side; lp.rightMargin = side; info.layoutParams = lp }
+            (clock.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + (if (tight) dp(16) else dp(18)); lp.rightMargin = side; clock.layoutParams = lp }
             info.visibility = View.VISIBLE
             clock.visibility = View.VISIBLE
             drawButtons()

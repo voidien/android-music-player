@@ -114,6 +114,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Player controls everywhere (0.2.38):** the Standard controls (the app's and the browser's) have a
+  More button listing every option the Big ones show as buttons. The browser player has the same
+  Standard / Big choice (Account → Player, kept per device, `tv.ctlStyle`): Big applies in full
+  screen; menus and toasts move into the full-screen element while it's up. On a phone (app) the
+  panel-only buttons (Queue, About, Comments) scroll to those parts of the watch page instead, and
+  the Big layout is tighter (a phone sideways has ~330 dp of height).
 - **More player buttons (app, Big controls):** top row: play, previous, next, Repeat (this video,
   the player's repeat-one), Shuffle (Up next in a random order; the page's `Player.shuffle`, also a
   button by Up next on the watch page), Picture-in-picture (where the device has it), Screen off (black

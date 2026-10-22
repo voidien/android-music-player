@@ -547,3 +547,21 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .remote-bar { position: relative; }
 .remote-marks { position: absolute; left: 8px; right: 8px; top: 50%; height: 6px; margin-top: -3px; pointer-events: none; }
 .remote-marks i { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 2px; opacity: .9; }
+
+/* the page player's Big controls (Account → Player controls; in full screen): SmartTube-like */
+.ctl-binfo, .ctl-brow-wrap, .ctl-brow { display: none; }
+.pc.big { padding: 0 clamp(16px, 3vw, 48px) 14px; background: linear-gradient(transparent, rgba(0, 0, 0, .35) 35%, rgba(0, 0, 0, .8)); }
+.pc.big .ctl-row { display: none; }
+.pc.big .ctl-binfo { display: block; margin: 0 0 14px; text-shadow: 0 1px 4px #000; }
+.pc.big .ctl-binfo .t { font-size: clamp(1.3rem, 2.4vw, 2.2rem); font-weight: 300; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc.big .ctl-binfo .s { opacity: .9; margin-top: 4px; }
+.pc.big .ctl-brow-wrap { display: flex; align-items: center; gap: 8px; }
+.pc.big .ctl-brow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pc.big .ctl-brow .ctl-btn { width: 46px; height: 46px; }
+.pc.big .ctl-brow .ctl-btn svg { width: 26px; height: 26px; }
+.pc.big .ctl-brow .ctl-btn.on { color: var(--accent); }
+.pc.big #ctl-bbot { margin-top: 6px; }
+.pc.big .ctl-clock { margin-left: auto; opacity: .85; white-space: nowrap; }
+.pc.big .ctl-btime { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc.big .ctl-bar { margin: 8px 0 2px; }
+.stage.big-ctl .sb-skip { bottom: 230px; }   /* (above the big controls) */

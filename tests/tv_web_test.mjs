@@ -178,6 +178,32 @@ try {
   ok(true, "Captions: picking one turns it on");
   await page.hover("#stage video"); await page.click("#ctl-settings"); await page.click("#ctl-menu [data-cc='-1']");
   ok(await page.evaluate(() => !Player.engine.captions().some((c) => c.active)), "Captions: and off again");
+  // the standard controls' More (⋮): every option the big controls have, in a list
+  await page.hover("#stage video"); await page.click("#ctl-more");
+  await page.waitForSelector("#menu:not([hidden])");
+  const opts = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
+  ok(["Repeat this video", "Shuffle Up next", "Like", "Save to playlist", "About this video", "Comments", "Chapters"].every((t) => opts.some((o) => o.startsWith(t))),
+    "More on the player: every option (" + opts.join(" / ") + ")");
+  await page.click('#menu .menu-item:has-text("Repeat this video")');
+  ok(await page.evaluate(() => document.querySelector("#video").loop), "More → Repeat: the video loops");
+  await page.evaluate(() => { document.querySelector("#video").loop = false; });
+  // Big controls (Account, this device), in full screen
+  await page.evaluate(() => localStorage.setItem("tv.ctlStyle", JSON.stringify("big")));
+  await page.hover("#stage video"); await page.click("#ctl-full");
+  await page.waitForFunction(() => document.fullscreenElement && document.querySelector("#ctl").classList.contains("big"), null, { timeout: 5000 });
+  await page.mouse.move(300, 300); await page.mouse.move(320, 310);
+  await page.waitForFunction(() => document.querySelectorAll("#ctl-btop [data-big]").length >= 4 && document.querySelectorAll("#ctl-bbot [data-big]").length >= 5);
+  ok(await page.evaluate(() => /First Video|Second Video|Flaky|Muxed/.test(document.querySelector("#ctl-binfo .t").textContent) && !!document.querySelector("#ctl-clock").textContent &&
+    getComputedStyle(document.querySelector(".ctl-row")).display === "none"), "Big controls in full screen: title, a row of buttons, the bar, the rest, a clock");
+  await shot(page, "big-controls-web");
+  await page.click('#ctl-bbot [aria-label="Save to playlist"]');
+  await page.waitForSelector("#menu:not([hidden])");
+  ok(await page.evaluate(() => document.fullscreenElement.contains(document.querySelector("#menu"))), "Big controls: menus show in full screen too");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector("#ctl").classList.contains("big") && document.querySelector("#menu").parentNode === document.body);
+  await page.evaluate(() => localStorage.removeItem("tv.ctlStyle"));
+  ok(true, "out of full screen: the standard controls again");
   // browsing with the corner player, then back: the quality stays and nothing buffered is thrown away
   await page.evaluate(() => { document.querySelector("#video").pause(); const P = shaka.Player.prototype, orig = P.selectVariantTrack;
     window.__clears = 0; P.selectVariantTrack = function (t, clear) { if (clear) window.__clears++; return orig.apply(this, arguments); }; });

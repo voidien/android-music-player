@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.37";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.38";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -50,6 +50,14 @@ const ICONS = {
   theaterOff: '<rect x="5.5" y="7.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>',
   close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
   shuffle: '<path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>',
+  repeat: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/>',
+  repeatOne: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/>',
+  headphones: '<path d="M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1a7 7 0 0 1 14 0v1h-4v8h4c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z"/>',
+  chapters: '<path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/>',
+  info: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>',
+  comments: '<path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"/>',
+  queue: '<path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"/>',
+  cc: '<path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
   right: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/>',
@@ -100,6 +108,7 @@ async function api(path, opts = {}) {
 
 function toast(msg, ms = 2600, action = null) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  const host = document.fullscreenElement || document.body; if (t.parentNode !== host) host.append(t);
   if (action) {
     const b = document.createElement("button");
     b.className = "toast-act"; b.textContent = action.label;
@@ -277,6 +286,8 @@ const Menu = (() => {
     el.innerHTML = head + actions.map((a, i) => a.title
       ? `<div class="menu-title">${esc(a.title)}</div>`
       : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}</span></button>`).join("");
+    const host = document.fullscreenElement || document.body;   // (in full screen only that element shows)
+    if (bd.parentNode !== host) host.append(bd, el);
     el.hidden = false; bd.hidden = false; open = true;
     history.pushState({ menu: true }, "");
     el.querySelector(".menu-item")?.focus({ preventScroll: true });
@@ -756,6 +767,7 @@ const WebEngine = (() => {
       audioOnly = on;
     },
     get audioOnly() { return audioOnly; },
+    get hasAudio() { return !!plan?.audio; },   // (a sound-only stream to switch to)
     async stop() { video.pause(); audio.pause(); audio.removeAttribute("src"); if (sp) await sp.unload().catch(() => {}); else video.removeAttribute("src"); plan = null; },
     showVideo() { /* the <video> is part of the page */ },
   };
@@ -984,7 +996,8 @@ const Player = (() => {
   }
   function drawDock() {
     const th = $("#dock-thumb");   // the app plays the video itself: a picture of it in the corner
-    if (th) th.src = cur?.thumb ? img(cur.thumb, 544) : "";
+    // (only in the app, the page's own player shows the video itself; never in Text only)
+    if (th) { const want = E.native && cur?.thumb && document.body.dataset.layout !== "text" ? img(cur.thumb, 544) : ""; if (th.getAttribute("src") !== want) th.setAttribute("src", want); }
     $("#dock-title").textContent = cur?.title || "";
     $("#dock-sub").textContent = cur?.channel?.name || "";
     setIcon($("#dock-play"), E.paused ? "play" : "pause");
@@ -1046,7 +1059,12 @@ const Player = (() => {
       else if (w === "search") location.hash = "#/search";
       else if (w === "more") setTimeout(() => videoMenu(cur), 150);   // (over the panel the app just opened)
       else if (w === "playlist") setTimeout(() => pickPlaylist([cur]), 150);
-      else if (w === "queue" || w === "info" || w === "comments") setTimeout(() => Overlay.show(w), 50);
+      else if ((w === "queue" || w === "info" || w === "comments") && tvMode) setTimeout(() => Overlay.show(w), 50);
+      else if (w === "queue" || w === "info" || w === "comments") {   // a phone: the watch page's own parts, below the video
+        const el = $(w === "queue" ? "#w-queue:not(:empty), .w-side" : w === "info" ? ".w-desc" : "#w-comments");
+        if (el && "open" in el) el.open = true;
+        el?.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
       else if (w === "shuffle") { shuffle(!shuffled); Overlay.redrawUpNext(); }
     }   // TV: OK held down (told by the app)
     else if (name === "hdr") {   // the switch on the app's player: this device's setting, and this video again from here
@@ -1315,11 +1333,11 @@ const Controls = (() => {
     if (!on()) return;
     const was = ctl.hidden;
     ctl.hidden = false; stage.classList.add("ctl-on");
-    if (was) update();
+    if (was) { update(); drawBig(); }
     clearTimeout(hideT);
     hideT = setTimeout(() => { if (!E().paused && !dragging && !Quality.isOpen() && !ctl.matches(":focus-within, :hover")) hide(); else show(); }, 3000);
   }
-  function hide() { clearTimeout(hideT); ctl.hidden = true; stage.classList.remove("ctl-on"); prev.hidden = true; if (Quality.isOpen()) Quality.toggle(false); }
+  function hide() { clearTimeout(hideT); ctl.hidden = true; stage.classList.remove("ctl-on", "big-ctl"); prev.hidden = true; if (Quality.isOpen()) Quality.toggle(false); }
 
   // preview picture + chapter title for a time on the bar
   function level() {
@@ -1374,6 +1392,76 @@ const Controls = (() => {
     if (to != null) { E().time = to; flash(to); }
   }
   const toggle = () => (E().paused ? E().play() : E().pause());
+  // ---- every option, for the More list (standard controls) and the big controls' buttons
+  const ctlStyle = () => store.get("tv.ctlStyle", "standard");
+  const isBig = () => ctlStyle() === "big" && document.fullscreenElement === stage;
+  function chaptersMenu() {
+    if (chapters.length < 2) return;
+    Menu.show('<div class="menu-title">Chapters</div>', chapters.map((c) => ({ label: `${fmtTime(c.start)}  ${c.title}`, icon: "chapters", run: () => { E().time = c.start; flash(c.start); } })));
+  }
+  // parts of the watch page: out of full screen first
+  async function toPart(sel, open) {
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    const el = $(sel); if (!el) return;
+    if (open && "open" in el) el.open = true;
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  function options() {
+    const v = Player.current; if (!v) return [];
+    const vid = $("#video"), loop = vid.loop, live = E().live, ch = v.channel || {};
+    return [
+      { k: "play", top: true, icon: E().paused ? "play" : "pause", label: E().paused ? "Play" : "Pause", run: toggle, only: "big" },
+      { k: "next", top: true, icon: "next", label: "Next video", run: () => Player.next(), only: "big" },
+      chapters.length > 1 ? { k: "chapters", top: true, icon: "chapters", label: "Chapters", run: chaptersMenu } : null,
+      live ? null : { k: "repeat", top: true, icon: loop ? "repeatOne" : "repeat", on: loop, label: loop ? "Repeat: on (turn off)" : "Repeat this video",
+        run: () => { vid.loop = !vid.loop; toast(vid.loop ? "Repeating this video" : "Repeat off"); update(); } },
+      { k: "shuffle", top: true, icon: "shuffle", on: Player.shuffled, label: Player.shuffled ? "Shuffle Up next: on (turn off)" : "Shuffle Up next", run: () => Player.shuffle(!Player.shuffled) },
+      document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: "Picture-in-picture", run: () => $("#ctl-pip").click() } : null,
+      live || !E().hasAudio ? null : { k: "sound", top: true, icon: "headphones", on: E().audioOnly, label: E().audioOnly ? "Sound only: on (picture back)" : "Sound only",
+        run: () => { E().setAudioOnly(!E().audioOnly); toast(E().audioOnly ? "Sound only" : "Picture back on"); update(); } },
+      { k: "search", top: true, icon: "search", label: "Search", run: async () => { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); location.hash = "#/search"; } },
+      ch.id ? { k: "channel", icon: "user", label: "Go to the channel", run: async () => { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); location.hash = `#/channel/${enc(ch.id)}`; } } : null,
+      { k: "like", icon: state.likes.has(v.id) ? "heartOn" : "heart", on: state.likes.has(v.id), label: state.likes.has(v.id) ? "Liked (unlike)" : "Like", run: async () => { await setLike(v, !state.likes.has(v.id)); update(); } },
+      { k: "later", icon: "clock", on: state.later.has(v.id), label: state.later.has(v.id) ? "In Watch later (remove)" : "Save to Watch later", run: async () => { await setLater(v, !state.later.has(v.id)); update(); } },
+      { k: "playlist", icon: "plList", label: "Save to playlist", run: () => pickPlaylist([v]) },
+      { k: "queue", icon: "queue", label: "Queue and Up next", run: () => toPart("#w-queue:not(:empty), .w-side") },
+      { k: "info", icon: "info", label: "About this video", run: () => toPart(".w-desc", true) },
+      { k: "comments", icon: "comments", label: "Comments", run: () => toPart("#w-comments", true) },
+      (E().captions?.() || []).length ? { k: "cc", icon: "cc", label: "Captions", run: () => Quality.toggle(true) } : null,
+      { k: "settings", icon: "gear", label: "Quality and settings", run: () => Quality.toggle(), only: "big" },
+      { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
+    ].filter(Boolean);
+  }
+  function moreMenu() {
+    const v = Player.current; if (!v) return;
+    Menu.show(`<div class="menu-title">${esc(v.title)}</div>`, options().filter((o) => o.only !== "big").map((o) => ({ label: o.label, icon: o.icon, run: o.run })));
+  }
+  // Big controls (Account → Player controls, in full screen): the title and channel, a row of
+  // buttons, the bar, then a row with the rest, the time on the right and a clock, like SmartTube
+  const binfo = $("#ctl-binfo"), btop = $("#ctl-btop"), bbot = $("#ctl-bbot");
+  let bigActs = [];
+  function drawBig() {
+    const big = isBig();
+    ctl.classList.toggle("big", big);
+    stage.classList.toggle("big-ctl", big && !ctl.hidden);
+    if (!big) return;
+    const v = Player.current || {};
+    binfo.querySelector(".t").textContent = v.title || "";
+    binfo.querySelector(".s").textContent = [v.channel?.name, meta(v)].filter(Boolean).join(" • ");
+    $("#ctl-clock").textContent = new Date().toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    bigActs = options();
+    const btn = (o, i) => `<button class="ctl-btn${o.on ? " on" : ""}" data-big="${i}" aria-label="${esc(o.label)}" title="${esc(o.label)}">${svg(o.icon)}</button>`;
+    const focused = document.activeElement?.dataset?.big;
+    btop.innerHTML = bigActs.map((o, i) => (o.top ? btn(o, i) : "")).join("");
+    bbot.innerHTML = bigActs.map((o, i) => (o.top ? "" : btn(o, i))).join("") +
+      `<span class="ctl-gap"></span><span class="ctl-btime">${esc($("#ctl-time").textContent)}</span>`;
+    if (focused != null) ctl.querySelector(`[data-big="${focused}"]`)?.focus({ preventScroll: true });
+  }
+  ctl.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-big]"); if (!b) return;
+    bigActs[+b.dataset.big]?.run(); setTimeout(drawBig, 300);
+  });
+  setInterval(() => { if (!ctl.hidden && isBig()) drawBig(); }, 1000);
   function fullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else stage.requestFullscreen?.().catch(() => {});
@@ -1383,6 +1471,7 @@ const Controls = (() => {
   $("#ctl-prevch").onclick = () => chapter(-1);
   $("#ctl-nextch").onclick = () => chapter(1);
   $("#ctl-full").onclick = fullscreen;
+  $("#ctl-more").onclick = moreMenu;
   $("#ctl-theater").onclick = () => theater();
   $("#ctl-settings").onclick = () => Quality.toggle();
   $("#ctl-pip").onclick = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.()).catch?.(() => {});
@@ -1396,7 +1485,10 @@ const Controls = (() => {
   video.addEventListener("dblclick", fullscreen);
   stage.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") show(); });
   stage.addEventListener("touchstart", () => { if (ctl.hidden) show(); }, { passive: true });
-  document.addEventListener("fullscreenchange", () => { stage.classList.toggle("is-full", document.fullscreenElement === stage); update(); });
+  document.addEventListener("fullscreenchange", () => {
+    stage.classList.toggle("is-full", document.fullscreenElement === stage); update(); drawBig();
+    if (!document.fullscreenElement) for (const id of ["#sheet-backdrop", "#menu", "#toast"]) { const el = $(id); if (el && el.parentNode !== document.body) document.body.append(el); }
+  });
   bar.addEventListener("keydown", (e) => {
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") { seekBy(e.key === "ArrowLeft" ? -5 : 5); e.preventDefault(); e.stopPropagation(); }
   });
@@ -1415,6 +1507,7 @@ const Controls = (() => {
   });
   return {
     tick: update,
+    drawBig,
     reset() { drawnFor = null; dur = 0; hide(); },
     placed(onStage) { if (onStage) show(); else hide(); },
     show, marks: $("#ctl-marks"),
@@ -2222,6 +2315,9 @@ async function renderAccount(tok) {
     ${Caps.hdrCapable() ? `<div class="panel"><h2 class="panel-h">Picture</h2>
       <label class="sb-row"><span>HDR<br><span class="muted small">HDR10 versions of videos that have one: this screen and the app's decoder take them. Turn off if HDR looks dim or washed out. From the next video.</span></span>
       <input type="checkbox" id="acc-hdr" ${Caps.hdrOn() ? "checked" : ""}></label></div>` : ""}
+    ${!window.EncoreTVAndroid ? `<div class="panel"><h2 class="panel-h">Player</h2><label class="sb-row"><span>Player controls<br><span class="muted small">Big: the title, buttons and time next to the bar (like SmartTube), in full screen. Standard: the usual bar; More (⋮) has every option.</span></span>
+      <select id="acc-ctl-web" aria-label="Player controls">${[["standard", "Standard"], ["big", "Big, near the bar"]].map(([k, n]) =>
+        `<option value="${k}" ${store.get("tv.ctlStyle", "standard") === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>` : ""}
     ${window.EncoreTVAndroid?.setControlsStyle ? `<div class="panel"><h2 class="panel-h">Player</h2><label class="sb-row"><span>Player controls<br><span class="muted small">Big: the title, buttons and time next to the bar at the bottom (like SmartTube), while the video fills the screen.</span></span>
       <select id="acc-ctl" aria-label="Player controls">${[["standard", "Standard"], ["big", "Big, near the bar"]].map(([k, n]) =>
         `<option value="${k}" ${window.EncoreTVAndroid.controlsStyle() === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>` : ""}
@@ -2242,6 +2338,7 @@ async function renderAccount(tok) {
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
+  $("#acc-ctl-web")?.addEventListener("change", (e) => { store.set("tv.ctlStyle", e.target.value); Controls.drawBig(); toast("Saved on this device"); });
   $("#acc-ctl")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsStyle(e.target.value); toast("Saved"); });
   $("#acc-dim")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsDim(e.target.value); toast("Saved"); });
   $("#acc-tvoff")?.addEventListener("change", (e) => window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked));

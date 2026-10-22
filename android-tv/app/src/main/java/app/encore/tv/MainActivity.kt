@@ -211,6 +211,9 @@ class MainActivity : Activity() {
 
     lateinit var style: ControlsStyle
 
+    /** The page is on screen too (not a video filling a phone held sideways). */
+    val pageShown get() = isTV || !fullscreen()
+
     fun applyControlsStyle() = style.apply(fullscreen() && Prefs.controlsStyle(this) == "big")
 
     private fun inside(v: View?, parent: View?): Boolean {
