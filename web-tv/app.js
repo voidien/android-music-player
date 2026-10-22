@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.35";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.36";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -323,12 +323,24 @@ function videoMenu(v) {
     { label: "Save to playlist", icon: "plList", run: () => pickPlaylist([v]) },
     tvMode ? null : { label: "Play on your TV", icon: "cast", run: () => castMenu(v) },
     Positions.get(v.id) > 0 ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(v.id).catch((e) => toast(e.message)); route(); } } : null,
-    v.channel?.id ? { label: "Go to channel", icon: "user", run: () => { location.hash = `#/channel/${enc(v.channel.id)}`; } } : null,
+    { label: "Go to channel", icon: "user", run: async () => { const ch = await channelOf(v); if (ch) location.hash = `#/channel/${enc(ch.id)}`; } },
     { label: "Not interested", icon: "hide", run: () => hideThings({ video: v }, (x) => x.id === v.id, "We won't suggest that video again") },
-    v.channel?.id ? { label: `Don't recommend ${v.channel.name || "this channel"}`, icon: "hide",
-      run: () => hideThings({ channel: { id: v.channel.id, title: v.channel.name || v.channel.id } }, (x) => x.channel?.id === v.channel.id,
-        `No more suggestions from ${v.channel.name || "that channel"}`) } : null,
+    { label: `Don't recommend ${v.channel?.name || "this channel"}`, icon: "hide", run: async () => {
+      const ch = await channelOf(v); if (!ch) return;
+      hideThings({ channel: { id: ch.id, title: ch.name || ch.id } }, (x) => x.channel?.id === ch.id, `No more suggestions from ${ch.name || "that channel"}`);
+    } },
   ]);
+}
+// a video's channel: from the list it came in, or (some of YouTube's Up next items leave it out)
+// looked up from the video itself
+async function channelOf(v) {
+  if (v.channel?.id) return v.channel;
+  try {
+    const d = await api(`/api/tv/watch/${enc(v.id)}`);
+    if (d.channel?.id) { v.channel = { ...(v.channel || {}), ...d.channel }; return v.channel; }
+  } catch (e) { toast(e.message); return null; }
+  toast("YouTube didn't say which channel this is");
+  return null;
 }
 // "Not interested": out of For you, Up next and what picks are made from (the server keeps it);
 // its cards on screen go at once, with Undo

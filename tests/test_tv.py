@@ -187,6 +187,11 @@ def test_related_channel_name_as_plain_text():
     strip(resp)
     out = ytv.parse_related(ie, resp)
     assert out[0]["channel"]["name"] == "Rick Astley" and out[-1]["channel"]["name"]
+    # ... and its id from the avatar's link (when there is one)
+    lv = next(iter(ytv._find_all(resp, "lockupViewModel")))
+    lv["metadata"]["lockupMetadataViewModel"]["image"] = {"decoratedAvatarViewModel": {"rendererContext": {"commandContext": {"onTap": {
+        "innertubeCommand": {"browseEndpoint": {"browseId": RICK}}}}}}}
+    assert ytv.parse_related(ie, resp)[0]["channel"] == {"name": "Rick Astley", "id": RICK}
     assert ytv._lockup_channel({"metadata": {"lockupMetadataViewModel": {"metadata": {"contentMetadataViewModel": {
         "metadataRows": [{"metadataParts": [{"text": {"content": "182M views"}}]}, {"metadataParts": []}]}}}}}) == ""
 

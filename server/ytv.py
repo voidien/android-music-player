@@ -373,6 +373,16 @@ def _lockup_channel(x):
     return name.strip()[:200] if isinstance(name, str) and not re.search(r"\bviews?\b|\bwatching\b", name) else ""
 
 
+def _lockup_channel_id(x):
+    """The channel's id on an Up next item whose name isn't a link: the avatar's (or any) browse
+    link to a channel (UC...) in it."""
+    for e in _find_all(x, "browseEndpoint"):
+        b = e.get("browseId") if isinstance(e, dict) else None
+        if isinstance(b, str) and re.match(r"^UC[A-Za-z0-9_-]{22}$", b):
+            return b
+    return None
+
+
 def parse_related(ie, resp):
     """Related videos from YouTube's "next" response, read with yt-dlp's own item readers
     (ie = yt-dlp's YoutubeTab extractor), so layout changes get fixed upstream."""
@@ -388,6 +398,8 @@ def parse_related(ie, resp):
         c = norm_entry(e) if e else None
         if c and kind == "lvm" and c["type"] == "video" and not c["channel"]["name"]:
             c["channel"]["name"] = _lockup_channel(x)
+        if c and c["type"] == "video" and not c["channel"].get("id"):
+            c["channel"]["id"] = _lockup_channel_id(x)
         if c and c["id"] not in seen:
             seen.add(c["id"])
             out.append(c)
