@@ -514,6 +514,12 @@ try {
   await a.click("#upd-check");
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "checkForUpdate"));
   ok(true, "Account: Check asks the app");
+  // the app's player was stuck loading and started again by itself: the admin's Server stats hear about it
+  await a.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await a.waitForFunction(() => window.__fake.P.id === "vvvvvvvvvv1", null, { timeout: 15000 });
+  await a.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "stall", id: "vvvvvvvvvv1", why: "network changed" })));
+  await a.waitForFunction(async () => (await (await fetch("/api/tv/admin/stats")).json()).problems.some((p) => /Stalled \(network changed\)/.test(p.message) && p.recovered && p.engine === "app"), null, { timeout: 8000, polling: 500 });
+  ok(true, "app: a stall it recovered from is reported (Server stats)");
   ok(aproblems.length === 0, "no page errors in the app" + (aproblems.length ? ": " + aproblems.join(" | ") : ""));
 
   // --- a TV box: remote-control navigation

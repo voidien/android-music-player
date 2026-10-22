@@ -27,8 +27,10 @@ object Http {
     fun dataSourceFactory(): DataSource.Factory {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgent)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(60_000)
+            // a phone that changed networks leaves dead connections: notice in 20 s, not a minute
+            // (not less: the server's first answer can wait on a fresh YouTube lookup)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
             .setAllowCrossProtocolRedirects(true)
         return ResolvingDataSource.Factory(http) { spec ->
             val c = cookie(spec.uri.toString())

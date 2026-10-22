@@ -75,6 +75,10 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   `POST /api/tv/prefetch/<id>` looks a video up ahead (a tile focused ~1 s on a TV or pointed at ~0.5 s, and the
   next video 30 s before the end): one at a time per profile, 10 per 10 minutes. The server log has
   "tv start <id>: YouTube lookup Xs, manifest Ys" for every video's first plan.
+- **Dead connections (phones on the move):** the app's loads give up after 20 s (not 60) and `PlaybackService`
+  starts loading again from the same spot when a playing video is stuck loading for 12 s, when the network
+  changes while it loads, or on play after the network changed during a pause. The page reports those (and
+  its own 15 s stalls) to Server stats.
 - **Server stats (admins, Account → Server stats, `#/admin/stats`):** `STATS` in tv.py, in memory since start:
   who's online (any `/api/tv/` call in the last 5 minutes) and on what (user agent → "Encore TV app" / "Chrome on
   Windows"…), what each is watching (plays, position saves, open relays), video starts with their lookup and

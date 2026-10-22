@@ -7,6 +7,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.SystemClock
 import android.view.Display
 import android.os.Handler
 import android.os.Looper
@@ -74,8 +77,21 @@ class PlaybackService : MediaSessionService() {
             override fun onEvents(player: Player, events: Player.Events) {
                 main.removeCallbacks(sponsorTick)
                 main.post(sponsorTick)
+                if (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING) {
+                    main.removeCallbacks(stallCheck)
+                    main.postDelayed(stallCheck, 3_000)
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // pressed play after the phone changed networks while paused: fresh connections first
+                if (playWhenReady && networkChanged) {
+                    networkChanged = false
+                    nudge("network changed while paused")
+                }
             }
         })
+        runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(netCallback) }
         session = MediaSession.Builder(this, TVPlayer(exo))
             .setSessionActivity(open)
             .setCallback(Controllers())
@@ -87,6 +103,47 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    // ---- a connection that died (the phone changed networks, walked out of Wi-Fi, a weak signal):
+    // don't wait for it. Loads give up after 20 s (Http), and a video stuck loading for 12 s, or
+    // loading when the network changes, starts loading again from the same spot.
+    private var bufferingSince = 0L
+    private var lastNudge = 0L
+    private var networkChanged = false
+    private var firstNetwork = true
+
+    private val stallCheck = object : Runnable {
+        override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            if (!exo.playWhenReady || exo.playbackState != Player.STATE_BUFFERING) {
+                bufferingSince = 0L
+                return
+            }
+            if (bufferingSince == 0L) bufferingSince = now
+            if (now - bufferingSince > 12_000 && now - lastNudge > 20_000) nudge("stuck loading for ${(now - bufferingSince) / 1000} s")
+            main.postDelayed(this, 3_000)
+        }
+    }
+
+    /** Start loading again from where the video is (new connections; what's buffered is kept where it can be). */
+    private fun nudge(why: String) {
+        if (exo.currentMediaItem == null) return
+        lastNudge = SystemClock.elapsedRealtime()
+        bufferingSince = 0L
+        android.util.Log.i("EncoreTV", "reloading the stream: $why")
+        if (exo.isCurrentMediaItemLive) exo.seekToDefaultPosition() else exo.seekTo(exo.currentPosition)
+        NativeEvents.stall(exo.currentMediaItem?.mediaId, why)
+    }
+
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            main.post {
+                if (firstNetwork) { firstNetwork = false; return@post }   // (said once when registering)
+                if (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING) nudge("network changed")
+                else if (exo.currentMediaItem != null) networkChanged = true
+            }
+        }
+    }
 
     // ---- TV boxes: pause when the TV is switched off (no polling: Android tells us)
     private val isTV by lazy {
@@ -143,6 +200,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(netCallback) }
         if (watching) {
             runCatching { unregisterReceiver(offReceiver) }
             runCatching { (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }

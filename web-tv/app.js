@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.29";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.30";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -635,6 +635,8 @@ const WebEngine = (() => {
     el.addEventListener("ended", () => { if (el === media()) cb.ended?.(); });
     el.addEventListener("timeupdate", () => { if (el === media()) cb.time?.(); });
     for (const t of ["play", "pause", "playing", "waiting"]) el.addEventListener(t, () => { if (el === media()) cb.state?.(); });
+    el.addEventListener("waiting", () => { if (el === media()) cb.buffering?.(true); });
+    el.addEventListener("playing", () => { if (el === media()) cb.buffering?.(false); });
   }
   async function shakaPlayer() {
     if (sp) return sp;
@@ -667,6 +669,7 @@ const WebEngine = (() => {
     play: () => media().play().catch(() => {}),
     pause: () => media().pause(),
     get paused() { return media().paused; },
+    get buffering() { return media().readyState < 3 && !media().paused; },
     get time() { return media().currentTime || 0; },
     set time(v) { media().currentTime = v; },
     get duration() { return plan?.live ? 0 : media().duration || 0; },
@@ -713,6 +716,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
   window.__encoreTVNative = (json) => {
     let m; try { m = JSON.parse(json); } catch { return; }
     if (m.type === "state" && m.id === cur) {
+      if (!!m.buffering !== !!s.buffering) cb.buffering?.(!!m.buffering);
       const keepPos = Date.now() - seekAt < 800;
       s = { ...s, ...m, pos: keepPos ? s.pos : m.pos };
       cb.state?.(); cb.time?.();
@@ -721,6 +725,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "command") cb.command?.(m.name, m);
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
+    else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);   // stuck loading: the app started it again
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
   return {
@@ -739,6 +744,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     play: () => call("resume"),
     pause: () => call("pause"),
     get paused() { return !s.playing; },
+    get buffering() { return !!s.buffering; },
     get time() { return s.pos || 0; },
     set time(v) { s.pos = Math.max(0, v); seekAt = Date.now(); call("seek", Math.round(s.pos * 1000)); },
     get duration() { return s.live ? 0 : s.dur || 0; },
@@ -899,6 +905,14 @@ const Player = (() => {
   // a playback error (links YouTube replaced, a stream it stopped sending): look it up again once
   // and carry on from the same spot; only a second failure is shown
   E.on("error", (m) => { if (!loading) failed(m); });   // while loading, open() hears it
+  const report = (message, recovered) => cur && api("/api/tv/report", { method: "POST", body: { video: { id: cur.id, title: cur.title },
+    message, engine: E.native ? "app" : "web", recovered } }).catch(() => {});
+  E.on("stall", (why) => report(`Stalled (${why}); loading started again`, true));
+  let stuck = null;   // the page's own player: loading for 15 s while it should be playing
+  E.on("buffering", (on) => {
+    clearTimeout(stuck);
+    if (on) stuck = setTimeout(() => { if (E.buffering && !E.paused) report("Stalled: loading for 15 s", false); }, 15000);
+  });
   E.on("command", (name, cmd) => {
     if (name === "next") next();
     else if (name === "previous") { if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }

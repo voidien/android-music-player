@@ -19,4 +19,7 @@ object NativeEvents {
     fun emit(msg: JSONObject) = main.post { listener?.invoke(msg) }
 
     fun command(name: String) = emit(JSONObject().put("type", "command").put("name", name))
+
+    /** The player was stuck loading and started again (for the admin's Server stats). */
+    fun stall(id: String?, why: String) = emit(JSONObject().put("type", "stall").put("id", id ?: "").put("why", why))
 }
