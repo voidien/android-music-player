@@ -75,6 +75,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   `POST /api/tv/prefetch/<id>` looks a video up ahead (a tile focused ~1 s on a TV or pointed at ~0.5 s, and the
   next video 30 s before the end): one at a time per profile, 10 per 10 minutes. The server log has
   "tv start <id>: YouTube lookup Xs, manifest Ys" for every video's first plan.
+- **Server stats (admins, Account → Server stats, `#/admin/stats`):** `STATS` in tv.py, in memory since start:
+  who's online (any `/api/tv/` call in the last 5 minutes) and on what (user agent → "Encore TV app" / "Chrome on
+  Windows"…), what each is watching (plays, position saves, open relays), video starts with their lookup and
+  manifest times, problems (a video that wouldn't start, a relay that broke, and player errors the page reports
+  via `POST /api/tv/report`, with whether its automatic retry fixed it), and the server's memory, CPU, disk.
+  The page refreshes every 10 s while open.
 - **HDR10 and phone sizes:** YouTube's HDR10 copies (VP9 profile 2, AV1 10-bit) are families of their own
   (`vp9hdr`, `av1hdr`, with full codecs strings: yt-dlp's aren't usable, and CICP colour properties in the MPD),
   offered only when the app says so: `Decoders.kt` lists them when the screen takes HDR10 (`Display` HDR types; on a

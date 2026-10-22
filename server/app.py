@@ -32,7 +32,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.27"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.28"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -875,7 +875,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                     raise HTTPError(401, "sign in first")
                 self.uid = self.user["id"]
                 if path.startswith("/api/tv/"):
-                    tv.note_use()   # (followed channels' go-live checks run while Encore TV is in use)
+                    tv.note_use(self.uid, self.headers.get("User-Agent", ""))   # (go-live checks while in use; Server stats)
             for m, pattern, fn, admin in ROUTES:
                 if m == method:
                     match = pattern.match(path)

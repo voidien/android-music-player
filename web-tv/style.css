@@ -506,3 +506,10 @@ html.tv-layout body { padding-bottom: 0; }
 body[data-layout="tv"] main { position: fixed; top: 0; bottom: 0; left: var(--rail); right: 0; margin-left: 0;
   overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
 body[data-layout="tv"] main::-webkit-scrollbar { display: none; }
+
+/* Server stats (admins) */
+.stats-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.stats-tiles .panel + .panel { margin-top: 0; }
+.stat-n { font-size: 2rem; font-weight: 800; line-height: 1.1; }
+.sb-row .warn { color: var(--accent); }
+.pill { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
