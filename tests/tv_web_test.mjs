@@ -168,6 +168,16 @@ try {
   await page.hover("#stage video"); await page.click("#ctl-settings");
   await page.click("#ctl-menu .ctl-menu-item[data-speed='1']");
   ok(await page.evaluate(() => document.querySelector("#video").playbackRate === 1), "and Normal goes back");
+  // captions (YouTube's, from the manifest): off until picked in the same menu
+  await page.evaluate(() => { document.querySelector("#video").pause(); document.querySelector("#video").currentTime = 1; });
+  await page.hover("#stage video"); await page.click("#ctl-settings");
+  const ccs = await page.$$eval("#ctl-menu [data-cc]", (o) => o.map((x) => x.textContent.replace(/[✓\s]+/g, " ").trim()));
+  ok(ccs.join("|") === "Off|English|Spanish (auto-generated)", "Captions: off, then the video's captions (" + ccs.join("|") + ")");
+  await page.click("#ctl-menu [data-cc]:not([data-cc='-1'])");
+  await page.waitForFunction(() => Player.engine.captions().some((c) => c.active));
+  ok(true, "Captions: picking one turns it on");
+  await page.hover("#stage video"); await page.click("#ctl-settings"); await page.click("#ctl-menu [data-cc='-1']");
+  ok(await page.evaluate(() => !Player.engine.captions().some((c) => c.active)), "Captions: and off again");
   // browsing with the corner player, then back: the quality stays and nothing buffered is thrown away
   await page.evaluate(() => { document.querySelector("#video").pause(); const P = shaka.Player.prototype, orig = P.selectVariantTrack;
     window.__clears = 0; P.selectVariantTrack = function (t, clear) { if (clear) window.__clears++; return orig.apply(this, arguments); }; });
@@ -576,6 +586,10 @@ try {
   await tv.waitForSelector("#home-q");
   await tv.focus("#home-q"); await tv.keyboard.press("ArrowLeft");
   ok(await tv.evaluate(() => !!document.activeElement.closest(".side-nav")), "left from an empty search box goes to the side menu");
+  await tv.focus('.side-nav a[data-nav="library"]'); await tv.keyboard.press("ArrowDown");
+  ok(await tv.evaluate(() => document.activeElement.id === "avatar"), "down from the side menu's last item reaches Account (settings), not the videos");
+  await tv.keyboard.press("ArrowUp");
+  ok(await tv.evaluate(() => document.activeElement.dataset.nav === "library"), "and up goes back");
   await tv.focus('.side-nav a[href="#/search"]'); await tv.keyboard.press("Enter");
   await tv.waitForFunction(() => document.activeElement?.id === "page-q");
   ok(true, "picking Search in the side menu puts the focus in its search box");
@@ -635,7 +649,9 @@ try {
   await tv.keyboard.press("ArrowRight");
   ok(await tv.evaluate((h) => document.activeElement.matches("#tv-overlay a.vcard") && document.activeElement.getAttribute("href") !== h, firstTile), "TV overlay: right moves along Up next");
   await tv.keyboard.press("ArrowUp");
-  ok(await tv.evaluate(() => document.activeElement.closest(".tv-ov-actions") !== null), "TV overlay: up reaches the buttons (like, subscribe, Watch later, channel, more)");
+  ok(await tv.evaluate(() => document.activeElement.closest(".tv-ov-modes") !== null), "TV overlay: up reaches its views (Up next, Queue, About, Comments, Shuffle)");
+  await tv.keyboard.press("ArrowUp");
+  ok(await tv.evaluate(() => document.activeElement.closest(".tv-ov-actions") !== null), "TV overlay: up again reaches the buttons (like, subscribe, Watch later, channel, more)");
   await tv.keyboard.press("ArrowLeft"); await tv.keyboard.press("ArrowLeft"); await tv.keyboard.press("ArrowLeft"); await tv.keyboard.press("ArrowLeft");
   ok(await tv.evaluate(() => document.activeElement.dataset.ov === "like"), "TV overlay: left stays inside the panel");
   await tv.keyboard.press("Enter");
@@ -647,6 +663,14 @@ try {
   await tv.waitForFunction(() => !document.body.classList.contains("tv-overlay") && window.__fake.log.at(-1)[0] === "closeOverlay");
   ok(true, "TV overlay: up above the buttons goes back to the video (tells the app)");
   await overlay(true);
+  await tv.waitForSelector('#tv-overlay [data-ov="mode:comments"]');
+  await tv.click('#tv-overlay [data-ov="mode:comments"]');
+  await tv.waitForSelector("#tv-overlay .tv-ov-scroll .comment");
+  ok(await tv.evaluate(() => document.activeElement.matches(".comment") && !!document.querySelector('#tv-overlay [data-ov="cm-more"]')), "Comments in the panel: the focus on the first, more to load");
+  await tv.click('#tv-overlay [data-ov="cm-more"]');
+  await tv.waitForFunction(() => document.querySelectorAll("#tv-overlay .comment").length === 55);
+  ok(true, "Comments in the panel: More loads the rest");
+  await tv.click('#tv-overlay [data-ov="mode:upnext"]');
   await tv.waitForSelector('#tv-overlay [data-ov="more"]');
   await tv.focus('#tv-overlay [data-ov="more"]'); await tv.keyboard.press("Enter");
   await tv.waitForSelector("#menu:not([hidden])");
@@ -678,6 +702,32 @@ try {
   const rel = await (await tv.request.get(BASE + `/api/tv/related/${pick}`)).json();
   ok(hid.video.some((x) => x.id === unwanted) && !rel.items.some((x) => x.id === unwanted), "Not interested: gone from Up next, now and next time (and from For you)");
   await tv.request.post(BASE + "/api/tv/hidden", { data: { video: { id: unwanted }, on: false } });
+  // the app's buttons: About (description), Comments, Queue in the same panel; Shuffle for Up next
+  const act = (w) => tv.evaluate((x) => window.__encoreTVNative(JSON.stringify({ type: "command", name: "action", what: x })), w);
+  await act("info");
+  await tv.waitForFunction(() => document.querySelector('#tv-overlay [data-ov="mode:info"]')?.classList.contains("active") && document.activeElement?.closest?.(".tv-ov-scroll"));
+  ok(/About/.test(await tv.textContent("#tv-overlay .tv-ov-scroll")), "About: the description in the panel, the focus on it");
+  await act("comments");
+  await tv.waitForSelector("#tv-overlay .tv-ov-scroll .comment, #tv-overlay .tv-ov-scroll .tv-ov-note");
+  const hasCm = await tv.evaluate(() => !!document.querySelector("#tv-overlay .comment"));
+  ok(await tv.evaluate(() => !!document.activeElement.closest(".tv-ov-scroll")), "Comments: in the panel (" + (hasCm ? "comments" : "this one has none") + "), the focus on them");
+  if (hasCm && await tv.$('#tv-overlay [data-ov="cm-more"]')) {
+    const n = await tv.$$eval("#tv-overlay .comment", (c) => c.length);
+    await tv.click('#tv-overlay [data-ov="cm-more"]');
+    await tv.waitForFunction((k) => document.querySelectorAll("#tv-overlay .comment").length > k, n);
+    ok(true, "Comments: More loads the next ones");
+  }
+  await act("queue");
+  await tv.waitForFunction(() => document.querySelector('#tv-overlay [data-ov="mode:queue"]')?.classList.contains("active"));
+  ok(/Nothing queued|vcard/.test(await tv.innerHTML("#tv-overlay")), "Queue: what's queued (or how to queue)");
+  await tv.click('#tv-overlay [data-ov="mode:upnext"]');
+  const before = await tv.$$eval("#tv-overlay .tv-ov-row a.vcard", (a) => a.map((x) => x.getAttribute("href").split("?")[0]).join());
+  await act("shuffle");
+  await tv.waitForFunction(() => Player.shuffled && window.__fake.log.filter((l) => l[0] === "meta").at(-1)[1].shuffle === true);
+  const after = await tv.$$eval("#tv-overlay .tv-ov-row a.vcard", (a) => a.map((x) => x.getAttribute("href").split("?")[0]).join());
+  ok(before.split(",").sort().join() === after.split(",").sort().join(), "Shuffle: the same videos up next (in a random order), the app's button shows it");
+  await act("shuffle");
+  await tv.waitForFunction(() => !Player.shuffled);
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => !document.body.classList.contains("tv-overlay"));
   // Back to browse while it plays: the corner shows what's playing (a picture: the app draws the

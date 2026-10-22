@@ -300,6 +300,32 @@ def storyboard_levels(sbs):
     return sorted(pick.values(), key=lambda x: x["width"])
 
 
+def captions(info, most=12):
+    """YouTube's captions: every one written by a person, then the automatic ones in the video's
+    own language (and English, translated, when that isn't English). [{lang, name, auto, url}],
+    WebVTT; the addresses stay on the server (relayed by /api/tv/captions)."""
+    def vtt(fmts):
+        return next((f.get("url") for f in fmts or [] if isinstance(f, dict) and f.get("ext") == "vtt" and f.get("url")), None)
+    out, seen = [], set()
+    for lang, fmts in (info.get("subtitles") or {}).items():
+        url = vtt(fmts)
+        if url and lang != "live_chat" and lang not in seen:
+            seen.add(lang)
+            out.append({"lang": lang, "name": (fmts[0].get("name") if fmts else None) or lang, "auto": False, "url": url})
+    auto = info.get("automatic_captions") or {}
+    own = (info.get("language") or "").split("-")[0]
+    keys = [k for k in auto if k.endswith("-orig")] or ([own] if own in auto else [])
+    if own != "en" and "en" in auto and "en" not in seen:
+        keys.append("en")
+    for k in keys:
+        url, lang = vtt(auto.get(k)), k.removesuffix("-orig")
+        if url and lang not in seen:
+            seen.add(lang)
+            name = (auto[k][0].get("name") if auto[k] else None) or lang
+            out.append({"lang": lang, "name": f"{name} (auto-generated)" if "auto" not in name.lower() else name, "auto": True, "url": url})
+    return out[:most]
+
+
 def norm_watch(info):
     """yt-dlp's full info for one video -> (details for the page, streams for the server only)."""
     v = norm_video(info)
@@ -316,6 +342,8 @@ def norm_watch(info):
     }
     streams = pick_formats(info.get("formats"))
     streams["storyboards"] = storyboards(info.get("formats"))
+    streams["captions"] = captions(info)
+    details["captions"] = [{"lang": c["lang"], "name": c["name"], "auto": c["auto"]} for c in streams["captions"]]
     # live: YouTube's HLS master playlist (the server relays it, rewriting every address)
     hls = [f for f in info.get("formats") or [] if "m3u8" in (f.get("protocol") or "") and str(f.get("manifest_url") or "").startswith("https://")]
     streams["hls"] = hls[0]["manifest_url"] if hls and details.get("live") else None

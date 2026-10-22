@@ -33,7 +33,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.32"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.33"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -889,7 +889,7 @@ ACCOUNTS = LoginGuard(ACCOUNT_MAX_FAILS, "profile")
 PROXY_SLOTS = threading.BoundedSemaphore(MAX_PROXY_STREAMS)
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-       "img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; "
+       "img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; "
        "manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 SECURITY_HEADERS = {
     "Content-Security-Policy": CSP,

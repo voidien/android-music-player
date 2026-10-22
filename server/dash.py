@@ -4,7 +4,7 @@ YouTube's separate video and audio streams as one DASH manifest (MPD).
 Browsers (shaka-player) and Android (ExoPlayer) both play the manifest. Every byte still
 comes through the server's relay, so the manifest only holds server addresses.
 """
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 
 def mp4_ranges(head):
@@ -215,9 +215,10 @@ def _rep(r, url):
             f'      </Representation>\n')
 
 
-def build_mpd(duration, video, audio, url):
+def build_mpd(duration, video, audio, url, captions=()):
     """A static (on-demand) MPD. `video`/`audio` are format dicts with init/index ranges;
-    url(itag) gives each stream's address (relative to the manifest is fine)."""
+    url(itag) gives each stream's address (relative to the manifest is fine). `captions`:
+    [(lang, label, address)] of WebVTT files, offered as subtitles (off until picked)."""
     out = ['<?xml version="1.0" encoding="UTF-8"?>\n',
            '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" '
            f'type="static" minBufferTime="PT2S" mediaPresentationDuration="{_dur(duration)}">\n',
@@ -237,5 +238,11 @@ def build_mpd(duration, video, audio, url):
         out.append(f'    <AdaptationSet contentType="audio" mimeType={quoteattr(mime)}{la} subsegmentAlignment="true" startWithSAP="1">\n')
         out += [_rep(r, url) for r in audio]
         out.append('    </AdaptationSet>\n')
+    for i, (lang, label, addr) in enumerate(captions):
+        out.append(f'    <AdaptationSet contentType="text" mimeType="text/vtt" lang={quoteattr(lang or "und")}>\n'
+                   '      <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>\n'
+                   f'      <Label>{escape(label)}</Label>\n'
+                   f'      <Representation id="cc{i}" bandwidth="256"><BaseURL>{escape(addr)}</BaseURL></Representation>\n'
+                   '    </AdaptationSet>\n')
     out.append('  </Period>\n</MPD>\n')
     return "".join(out)

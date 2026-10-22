@@ -159,7 +159,7 @@ def main():
         check("manifest served", s == 200 and h["Content-Type"] == "application/dash+xml")
         mpd = ET.fromstring(b)
         reps = mpd.findall(".//d:Representation", NS)
-        check("manifest lists video ladder + audio", [r.get("id") for r in reps] == ["134", "136", "140"])
+        check("manifest lists video ladder + audio", [r.get("id") for r in reps] == ["134", "136", "140", "cc0", "cc1"])
         r0 = reps[0]
         check("manifest points at the relay", r0.find("d:BaseURL", NS).text == "/api/tv/media/vvvvvvvvvv1/134")
         sb = r0.find("d:SegmentBase", NS)
@@ -192,7 +192,7 @@ def main():
         check("VP9 box: VP9 up to 1080p60, Opus", p["codec"] == "vp9" and p["qualities"] == [
             {"height": 360, "fps": 30}, {"height": 720, "fps": 30}, {"height": 1080, "fps": 60}])
         reps = ET.fromstring(me.req(p["url"])[2]).findall(".//d:AdaptationSet", NS)
-        check("VP9 manifest: WebM video + Opus, index found", [a.get("mimeType") for a in reps] == ["video/webm", "audio/webm"] and
+        check("VP9 manifest: WebM video + Opus, index found", [a.get("mimeType") for a in reps] == ["video/webm", "audio/webm", "text/vtt", "text/vtt"] and
               [r.get("id") for r in reps[0].findall("d:Representation", NS)] == ["243", "247", "303"] and
               reps[0].find(".//d:SegmentBase", NS).get("indexRange") == "155-466")
         p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("vp9:720p30,av1:720p30,h264:1080p30"))
@@ -424,6 +424,17 @@ def main():
         me.j("/api/tv/admin/live", method="POST", body={"channel": {"id": CH}, "remove": True})
         check("admin: channel removed", me.j("/api/tv/admin/live")["channels"] == [])
         me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": CH}, "on": False})
+
+        # --- captions: listed with the video, in its manifest (off until picked), relayed from YouTube
+        w = me.j("/api/tv/watch/vvvvvvvvvv1")
+        check("captions listed (no YouTube addresses)", [c["lang"] for c in w["captions"]] == ["en", "es"] and "timedtext" not in str(w) and "/captions/" not in str(w))
+        plan = me.j("/api/tv/play/vvvvvvvvvv1")
+        mpd = me.req(plan["url"])[2].decode()
+        check("captions in the manifest", mpd.count('mimeType="text/vtt"') == 2 and "/api/tv/captions/vvvvvvvvvv1/1.vtt" in mpd)
+        s, h, b = me.req("/api/tv/captions/vvvvvvvvvv1/1.vtt")
+        check("captions relayed", s == 200 and h.get("Content-Type", "").startswith("text/vtt") and b"(es)" in b)
+        check("captions: unknown one", me.req("/api/tv/captions/vvvvvvvvvv1/7.vtt")[0] == 404)
+        check("captions need a session", anon.req("/api/tv/captions/vvvvvvvvvv1/0.vtt")[0] == 401)
 
         # --- fetching ahead of a SponsorBlock skip: the pieces after it wait in the server's memory
         mock = lambda p: json.loads(op.open(urllib.request.Request(f"http://127.0.0.1:{MEDIA}{p}", data=b"", method="POST"), timeout=10).read())  # noqa: E731

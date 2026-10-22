@@ -166,6 +166,9 @@ class H(BaseHTTPRequestHandler):
                 with open(os.environ["MOCK_IMG_FILE"], "rb") as f:
                     return self.send(200, f.read(), "image/png")
             return self.send(200, b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg")
+        m = re.match(r"^/captions/([A-Za-z0-9_-]{11})/([a-z]{2})\.vtt$", u.path)
+        if m:   # YouTube's captions (WebVTT)
+            return self.send(200, f"WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nCaptions for {m.group(1)} ({m.group(2)})\n".encode(), "text/vtt")
         if u.path.startswith("/hls/"):
             return self.send(*hls(u.path, self.headers.get("Host") or "127.0.0.1"))
         m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)

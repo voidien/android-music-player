@@ -103,7 +103,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
             .build()
         endedSent = null
         // the picture on (unless sound only is wanted): an older copy of this screen may have left it off
-        val off = audioOnlyAsked || hidden
+        val off = audioOnlyAsked || hidden || audioOnlyChosen
         if (c.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) != off) {
             c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, off).build()
         }
@@ -140,6 +140,16 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         c.trackSelectionParameters = b.build()
     }
 
+    /** Sound only, picked on the player (kept for the next videos too, until picked off again). */
+    var audioOnlyChosen = false
+        private set
+
+    fun chooseAudioOnly(on: Boolean) {
+        audioOnlyChosen = on
+        applyTracks()
+        report()
+    }
+
     fun setAudioOnly(on: Boolean) {
         audioOnlyAsked = on
         applyTracks()
@@ -148,7 +158,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
 
     /** With no picture wanted, turn the video track off so it isn't downloaded at all. */
     private fun applyTracks() = with { c ->
-        val off = audioOnlyAsked || hidden
+        val off = audioOnlyAsked || hidden || audioOnlyChosen
         if (c.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == off) return@with
         c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, off).build()
     }

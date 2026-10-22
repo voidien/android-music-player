@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.32";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.33";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -49,6 +49,7 @@ const ICONS = {
   theater: '<rect x="2.5" y="6.5" width="19" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>',
   theaterOff: '<rect x="5.5" y="7.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>',
   close: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>',
+  shuffle: '<path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
   right: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/>',
@@ -724,6 +725,14 @@ const WebEngine = (() => {
       const t = tracks.filter((x) => x.height === h).sort((a, b) => b.bandwidth - a.bandwidth)[0];
       if (t) { sp.configure({ abr: { enabled: false } }); sp.selectVariantTrack(t, fresh); }
     },
+    // captions (from the manifest; off until picked)
+    // (shaka 5: the selected text track is the one shown; none selected = off)
+    captions: () => { try { return sp ? sp.getTextTracks().map((t) => ({ id: t.id, label: t.label || t.language, active: !!t.active })) : []; } catch { return []; } },
+    setCaptions(id) {
+      if (!sp) return;
+      const t = sp.getTextTracks().find((x) => x.id === id);
+      try { sp.selectTextTrack(t || null); } catch (e) { console.warn("captions", e); }
+    },
     // phone screen off / app in the background: carry on with just the sound
     setAudioOnly(on) {
       if (on === audioOnly || !plan?.audio) return;
@@ -896,14 +905,29 @@ const Player = (() => {
     if ($("#stage-slot")) location.hash = `#/watch/${enc(id)}`;
     else open(id);
   }
-  function setRelated(items) { related = items; }
+  // Shuffle (Up next): the suggestions in a random order until it's turned off, then as they were
+  let shuffled = false, unshuffled = null;
+  const mix = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  function setRelated(items) { unshuffled = items; related = shuffled ? mix(items) : items; }
+  function shuffle(on) {
+    shuffled = on;
+    related = on ? mix(unshuffled || related) : (unshuffled || related);
+    toast(on ? "Shuffle on: Up next plays in a random order" : "Shuffle off");
+    tellApp();
+    if ($("#w-related") && related.length) drawRelatedHere();
+  }
+  function drawRelatedHere() {
+    const box = $("#w-related");
+    const up = queue.slice(qi + 1);
+    if (box) box.innerHTML = grid([...up, ...related.filter((x) => x.type === "video" && !up.some((q) => q.id === x.id))], { cls: "list" });
+  }
   // the app's big controls show the title, channel and the Like / Watch later buttons' state
   function tellApp() {
     const B = window.EncoreTVAndroid;
     if (!E.native || !cur || typeof B?.setVideoMeta !== "function") return;
     try {
       B.setVideoMeta(JSON.stringify({ id: cur.id, title: cur.title || "", sub: [cur.channel?.name, meta(cur)].filter(Boolean).join(" • "),
-        liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id }));
+        liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id, shuffle: shuffled, live: !!cur.live }));
     } catch { /* older app */ }
   }
   function forget(match) { related = related.filter((x) => !match(x)); }   // hidden: not played next either
@@ -975,6 +999,9 @@ const Player = (() => {
       else if (w === "channel" && cur.channel?.id) location.hash = `#/channel/${enc(cur.channel.id)}`;
       else if (w === "search") location.hash = "#/search";
       else if (w === "more") setTimeout(() => videoMenu(cur), 150);   // (over the panel the app just opened)
+      else if (w === "playlist") setTimeout(() => pickPlaylist([cur]), 150);
+      else if (w === "queue" || w === "info" || w === "comments") setTimeout(() => Overlay.show(w), 50);
+      else if (w === "shuffle") { shuffle(!shuffled); Overlay.redrawUpNext(); }
     }   // TV: OK held down (told by the app)
     else if (name === "hdr") {   // the switch on the app's player: this device's setting, and this video again from here
       Caps.setHdr(!!cmd?.on);
@@ -1006,7 +1033,7 @@ const Player = (() => {
     if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
     else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
   });
-  return { open, next, stop, place, park, setRelated, forget, tellApp, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
+  return { open, next, stop, place, park, setRelated, forget, tellApp, shuffle, related: () => related, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
 })();
 
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
@@ -1024,6 +1051,14 @@ const Quality = (() => {
     for (const el of [$("#video"), $("#audio")]) if (el) { el.defaultPlaybackRate = r; el.playbackRate = r; }
   }
   function setSpeed(r) { store.set(ukey("speed"), r); applySpeed(); }
+  // captions: the browser's player (the app's player has its own CC button)
+  const ccItems = () => {
+    const cc = Player.engine.captions?.() || [];
+    if (!cc.length) return "";
+    const on = cc.find((c) => c.active);
+    return `<div class="ctl-menu-h">Captions</div>` + [{ id: -1, label: "Off" }, ...cc].map((c) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${c.id === -1 ? !on : c.active}" data-cc="${c.id}">
+        <span class="ctl-check">${(c.id === -1 ? !on : c.active) ? "✓" : ""}</span>${esc(c.label)}</button>`).join("");
+  };
   const speedItems = () => (speedOk() ? `<div class="ctl-menu-h">Speed</div>` + SPEEDS.map((r) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${r === speed()}" data-speed="${r}">
         <span class="ctl-check">${r === speed() ? "✓" : ""}</span>${r === 1 ? "Normal" : `${r}×`}</button>`).join("") : "");
   function draw() {
@@ -1034,7 +1069,7 @@ const Quality = (() => {
     const btn = $("#ctl-settings");
     btn.hidden = false;   // always there; it says why when there's nothing to pick
     const menu = $("#ctl-menu");
-    if (!menu.hidden) menu.innerHTML = items(qs, w) + speedItems();
+    if (!menu.hidden) menu.innerHTML = items(qs, w) + ccItems() + speedItems();
     // the watch page's drop-down: only for older Android apps (newer ones have a quality button on their player)
     const el = $("#quality"); if (!el) return;
     el.hidden = !qs.length || !E.native || typeof window.EncoreTVAndroid?.qualityButton === "function";
@@ -1054,11 +1089,13 @@ const Quality = (() => {
     const menu = $("#ctl-menu");
     menu.hidden = !open;
     $("#ctl-settings").setAttribute("aria-expanded", String(open));
-    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()) + speedItems(); menu.querySelector('[aria-checked="true"]')?.focus(); }
+    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()) + ccItems() + speedItems(); menu.querySelector('[aria-checked="true"]')?.focus(); }
   }
   $("#ctl-menu").addEventListener("click", (e) => {
     const sp = e.target.closest("[data-speed]");
     if (sp) { setSpeed(+sp.dataset.speed); toggle(false); return; }
+    const c = e.target.closest("[data-cc]");
+    if (c) { Player.engine.setCaptions?.(+c.dataset.cc); toggle(false); toast(+c.dataset.cc < 0 ? "Captions off" : "Captions on"); return; }
     const b = e.target.closest("[data-q]"); if (!b) return;
     set(+b.dataset.q); toggle(false);
   });
@@ -1426,7 +1463,7 @@ async function renderWatch(tok, id, qs) {
   const fromList = Lists.get(+qs.get("l"));
   view.innerHTML = `<div class="watch">
     <div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div>
-    <aside class="w-side"><div id="w-queue"></div><h2 class="w-side-h">Up next</h2><div id="w-related">${loading()}</div></aside></div>`;
+    <aside class="w-side"><div id="w-queue"></div><h2 class="w-side-h">Up next <button class="chip small" id="w-shuffle" aria-pressed="${Player.shuffled}">${svg("shuffle")} Shuffle</button></h2><div id="w-related">${loading()}</div></aside></div>`;
   drawQueue();
   Player.place();
   let d;
@@ -1469,6 +1506,7 @@ async function renderWatch(tok, id, qs) {
   $("#w-dl").onclick = () => downloadMenu(d);
   $("#w-more").onclick = () => videoMenu(d);
   $("#w-cast")?.addEventListener("click", () => castMenu(d));
+  $("#w-shuffle").onclick = (e) => { Player.shuffle(!Player.shuffled); e.currentTarget.setAttribute("aria-pressed", Player.shuffled); };
   $("#w-autoplay").onchange = (e) => store.set(ukey("autoplay"), e.target.checked);
   $("#w-info").addEventListener("click", (e) => {
     const b = e.target.closest("[data-seek]");
@@ -1480,7 +1518,8 @@ async function renderWatch(tok, id, qs) {
     const r = await api(`/api/tv/related/${enc(id)}`);
     if (stale(tok)) return;
     Player.setRelated(r.items);
-    const items = upQueue.length ? [...upQueue, ...r.items.filter((x) => !upQueue.some((q) => q.id === x.id))] : r.items;
+    const rel = Player.related();
+    const items = upQueue.length ? [...upQueue, ...rel.filter((x) => !upQueue.some((q) => q.id === x.id))] : rel;
     $("#w-related").innerHTML = grid(items, { cls: "list", empty: "No related videos.", meta: {} });
   } catch (e) { if (!stale(tok)) $("#w-related").innerHTML = upQueue.length ? grid(upQueue, { cls: "list" }) : ""; }
 }
@@ -1541,7 +1580,7 @@ const Comments = (() => {
     });
     $("#cm-more button").addEventListener("click", () => load(true));
   }
-  return { attach };
+  return { attach, one };
 })();
 
 // links and timestamps in descriptions (text is escaped first; only http(s) links)
@@ -2158,7 +2197,9 @@ const SpatialNav = (() => {
     const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     let best = null, bestScore = Infinity;
     // up/down stay on the page while it has something that way (left/right reach the side menu)
-    const area = anywhere ? null : from.closest("#menu, #tv-overlay") || (dy ? from.closest("#view") : null);
+    // (and on the 10-foot layout's side rail: down from the menu reaches Account, at the rail's foot)
+    const area = anywhere ? null : from.closest("#menu, #tv-overlay") ||
+      (dy ? from.closest("#view") || (document.body.dataset.layout === "tv" ? from.closest("#topbar") : null) : null);
     const pool = area ? $$(SEL, area) : $$(SEL);
     for (const el of pool) {
       if (el === from || !visible(el) || el.closest("[hidden]")) continue;
@@ -2305,7 +2346,41 @@ const Overlay = (() => {
   el.id = "tv-overlay"; el.className = "tv-ov"; el.hidden = true;
   el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "About this video");
   document.body.append(el);
-  let open = false, seq = 0, items = null, moved = false;
+  let open = false, seq = 0, items = null, moved = false, mode = "upnext", cm = null;
+  const MODES = [["upnext", "Up next"], ["queue", "Queue"], ["info", "About"], ["comments", "Comments"]];
+  function section(v) {
+    if (mode === "queue") {
+      const { queue, qi } = Player.queueInfo();
+      const q = [...Queue.items, ...queue.slice(qi + 1)].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
+      return q.length ? grid(q.slice(0, 40), { cls: "tv-ov-row" }) : '<p class="tv-ov-note">Nothing queued. Hold OK on a video, then Add to queue or Play next.</p>';
+    }
+    if (mode === "info") {
+      const stats = [v.views != null ? `${n0(v.views)} views` : "", v.published ? new Date(v.published * 1000).toLocaleDateString() : "",
+        v.likes != null ? `${n0(v.likes)} likes` : "", v.subscribers != null ? `${n0(v.subscribers)} subscribers` : ""].filter(Boolean).join(" • ");
+      const paras = (v.description || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).slice(0, 60);
+      return `<div class="tv-ov-scroll">${stats ? `<p class="tv-ov-stats" tabindex="0">${esc(stats)}</p>` : ""}
+        ${paras.map((x) => `<p class="tv-ov-p" tabindex="0">${linkify(x).replace(/\n/g, "<br>")}</p>`).join("") || '<p class="tv-ov-note" tabindex="0">No description.</p>'}</div>`;
+    }
+    if (mode === "comments") {
+      if (v.live) return '<div class="tv-ov-scroll"><p class="tv-ov-note" tabindex="0">Live chat isn\'t shown in Encore TV yet.</p></div>';
+      if (!cm) return loading("Getting comments from YouTube…");
+      if (cm.error) return `<div class="tv-ov-scroll"><p class="tv-ov-note" tabindex="0">Comments didn't load: ${esc(cm.error)}</p></div>`;
+      return `<div class="tv-ov-scroll">${cm.items.map((c) => Comments.one(c).replace('<div class="comment">', '<div class="comment" tabindex="0">')).join("") ||
+        '<p class="tv-ov-note" tabindex="0">No comments (or they\'re turned off).</p>'}
+        ${cm.more ? '<button class="btn small" data-ov="cm-more">More comments</button>' : ""}</div>`;
+    }
+    return items == null ? loading() : items.length ? grid(items.slice(0, 20), { cls: "tv-ov-row" }) : '<p class="tv-ov-note">Nothing up next.</p>';
+  }
+  async function loadComments(v, more) {
+    const my = seq;
+    try {
+      const r = await api(`/api/tv/comments/${enc(v.id)}?page=${more ? cm.page + 1 : 1}`, { timeout: 60000 });
+      if (my !== seq) return;
+      cm = more ? { ...r, items: [...cm.items, ...r.items] } : r;
+      if (!r.items.length && r.error) cm.error = r.error;
+    } catch (e) { if (my !== seq) return; cm = { items: [], error: e.message }; }
+    if (open && mode === "comments") draw(v);
+  }
   function draw(v) {
     const keep = moved && document.activeElement && el.contains(document.activeElement)
       ? document.activeElement.dataset.ov || (document.activeElement.dataset.sub ? "sub" : null) : null;
@@ -2319,15 +2394,29 @@ const Overlay = (() => {
         ${ch.id ? `<button class="btn" data-ov="channel">${svg("user")} Channel</button>` : ""}
         <button class="btn" data-ov="more">${svg("more")} More</button>
       </div>
-      ${items == null ? `<div class="tv-ov-h">Up next</div>${loading()}` : items.length ? `<div class="tv-ov-h">Up next</div>${grid(items.slice(0, 20), { cls: "tv-ov-row" })}` : ""}`;
+      <div class="chips tv-ov-modes">${MODES.map(([k, n]) => `<button class="chip ${k === mode ? "active" : ""}" data-ov="mode:${k}">${n}${k === "upnext" && Player.shuffled ? " (shuffled)" : ""}</button>`).join("")}
+        ${mode === "upnext" ? `<button class="chip" data-ov="shuffle" aria-pressed="${Player.shuffled}">${svg("shuffle")} Shuffle</button>` : ""}</div>
+      ${section(v)}`;
     if (ch.id) wireSub(el, { id: ch.id, title: ch.name });
     const back = keep && (keep === "sub" ? el.querySelector("[data-sub]") : el.querySelector(`[data-ov="${keep}"]`));
-    (back || (moved ? null : el.querySelector(".tv-ov-row a.vcard")) || el.querySelector("[data-ov]"))?.focus({ preventScroll: true });
+    const first = mode === "upnext" || mode === "queue" ? el.querySelector(".tv-ov-row a.vcard") : el.querySelector(".tv-ov-scroll [tabindex], .tv-ov-scroll button");
+    (back || (moved ? null : first) || el.querySelector("[data-ov]"))?.focus({ preventScroll: true });
   }
-  async function show() {
+  // switch what the panel shows (the app's buttons: Queue, About, Comments)
+  function setMode(m) {
+    if (!MODES.some(([k]) => k === m)) return;
+    mode = m; moved = false;
+    const v = Player.current;
+    if (!open || !v) return;
+    if (m === "comments" && !cm && !v.live) loadComments(v, false);
+    draw(v);
+  }
+  async function show(m = "upnext") {
     const v = Player.current;
     if (!v) { try { window.EncoreTVAndroid?.closeOverlay?.(); } catch { /* old app */ } return; }
-    open = true; moved = false; items = null;
+    if (open) return setMode(m);
+    open = true; moved = false; items = null; cm = null; mode = MODES.some(([k]) => k === m) ? m : "upnext";
+    if (mode === "comments" && !v.live) loadComments(v, false);
     const my = ++seq;
     document.documentElement.classList.add("tv-overlay-on");
     document.body.classList.add("tv-overlay");
@@ -2340,7 +2429,8 @@ const Overlay = (() => {
       const r = await api(`/api/tv/related/${enc(v.id)}`);
       if (my !== seq) return;
       Player.setRelated(r.items);
-      items = [...first, ...r.items.filter((x) => x.type === "video" && !first.some((q) => q.id === x.id))];
+      const rel = Player.related().filter((x) => x.type === "video");   // (shuffled, if Shuffle is on)
+      items = [...first, ...rel.filter((x) => !first.some((q) => q.id === x.id))];
     } catch { if (my !== seq) return; items = first; }
     draw(v);
   }
@@ -2361,10 +2451,21 @@ const Overlay = (() => {
     else if (what === "later") { await setLater(v, !state.later.has(v.id)); if (open) draw(v); }
     else if (what === "channel") { hide(); location.hash = `#/channel/${enc(v.channel.id)}`; }
     else if (what === "more") videoMenu(v);
+    else if (what.startsWith("mode:")) setMode(what.slice(5));
+    else if (what === "shuffle") { Player.shuffle(!Player.shuffled); redrawUpNext(); }
+    else if (what === "cm-more") loadComments(v, true);
   });
+  function redrawUpNext() {
+    const v = Player.current;
+    if (!open || !v) return;
+    const { queue, qi } = Player.queueInfo();
+    const first = [...Queue.items, ...queue.slice(qi + 1)].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
+    items = [...first, ...Player.related().filter((x) => x.type === "video" && !first.some((q) => q.id === x.id))];
+    draw(v);
+  }
   // a video picked from Up next (or anything else that leaves): back to the video
   window.addEventListener("hashchange", () => hide());
-  return { show, hide, isOpen: () => open };
+  return { show, hide, setMode, redrawUpNext, isOpen: () => open };
 })();
 
 // the search boxes' mic button (in the Android app): Android's own speech prompt

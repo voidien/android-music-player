@@ -524,3 +524,17 @@ body[data-layout="tv"] main::-webkit-scrollbar { display: none; }
 .dock-thumb { display: none; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; cursor: pointer; }
 body.native[data-layout="tv"] .dock-thumb[src]:not([src=""]) { display: block; }
 body[data-layout="tv"] .dock .ctl:focus, body[data-layout="tv"] .dock-open:focus { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* the TV panel's other views: About (description), Comments, Queue */
+.tv-ov-modes { margin: 0 0 10px; }
+.tv-ov-modes .chip.active { background: #fff; color: #000; }
+.tv-ov-modes .chip svg { width: 16px; height: 16px; vertical-align: -3px; fill: currentColor; }
+.tv-ov-scroll { max-height: 44vh; overflow-y: auto; padding-right: 8px; scrollbar-width: none; }
+.tv-ov-scroll p, .tv-ov-scroll .comment { margin: 0 0 10px; border-radius: 10px; padding: 6px 10px; }
+.tv-ov-scroll :is(p, .comment):focus { outline: 3px solid var(--accent); background: rgba(0, 0, 0, .35); }
+.tv-ov-stats { color: rgba(255, 255, 255, .8); font-weight: 650; }
+.tv-ov-note { color: rgba(255, 255, 255, .8); }
+.tv-ov .comment { display: flex; gap: 10px; }
+.chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+.w-side-h .chip { margin-left: 8px; vertical-align: 2px; }
+.w-side-h .chip svg { width: 14px; height: 14px; vertical-align: -2px; fill: currentColor; }

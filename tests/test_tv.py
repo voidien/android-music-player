@@ -349,6 +349,21 @@ def test_media_pieces_from_the_index_on_real_youtube_files():
     assert dash.segments(head("315")[:600]) is None, "index not all there"
 
 
+def test_captions_people_first_then_automatic_in_its_language():
+    f = lambda u: [{"ext": "json3", "url": u + ".j"}, {"ext": "vtt", "url": u, "name": None}]  # noqa: E731
+    info = {"language": "es", "subtitles": {"en": [{"ext": "vtt", "url": "https://www.youtube.com/api/timedtext?en", "name": "English"}],
+                                            "live_chat": [{"ext": "json", "url": "x"}]},
+            "automatic_captions": {"es-orig": [{"ext": "vtt", "url": "https://www.youtube.com/api/timedtext?es", "name": "Spanish (Original)"}],
+                                   "es": f("https://www.youtube.com/api/timedtext?es2"), "en": f("https://www.youtube.com/api/timedtext?en2"),
+                                   "fr": f("https://www.youtube.com/api/timedtext?fr")}}
+    cc = ytv.captions(info)
+    assert [(c["lang"], c["auto"]) for c in cc] == [("en", False), ("es", True)], "English by a person; Spanish auto; no translations, no chat"
+    assert cc[1]["name"] == "Spanish (Original) (auto-generated)" and cc[1]["url"].endswith("?es")
+    assert ytv.captions({}) == []
+    mpd = dash.build_mpd(10, [], [], lambda i: i, [("en", "English & co", "/api/tv/captions/x/0.vtt")])
+    assert 'mimeType="text/vtt" lang="en"' in mpd and "<Label>English &amp; co</Label>" in mpd and "<BaseURL>/api/tv/captions/x/0.vtt</BaseURL>" in mpd
+
+
 def test_pick_formats_4k_ladders():
     s = ytv.pick_formats(fixture("watch_4k")["formats"])
     rungs = lambda k: [(f["itag"], f["height"], f["fps"]) for f in s[k]]  # noqa: E731

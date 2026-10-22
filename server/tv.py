@@ -22,6 +22,7 @@ import threading
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
 
 import dash
 import sponsorblock
@@ -529,7 +530,8 @@ def play_plan(s, vid, caps=None, opus=False):
         if not video and fam != "h264" and "h264" in (caps or {"h264": 1}):
             return play_plan(s, vid, {"h264": caps.get("h264", (4320, 60))} if caps else {}, opus)
         if video and audio:
-            s.setdefault("mpds", {})[key] = dash.build_mpd(s["duration"], video, audio, lambda itag: f"/api/tv/media/{vid}/{itag}")
+            cc = [(c["lang"], c["name"], f"/api/tv/captions/{vid}/{i}.vtt") for i, c in enumerate(s.get("captions") or [])]
+            s.setdefault("mpds", {})[key] = dash.build_mpd(s["duration"], video, audio, lambda itag: f"/api/tv/media/{vid}/{itag}", cc)
             plan = {"type": "dash", "url": f"/api/tv/manifest/{vid}.mpd?k={urllib.parse.quote(key)}",
                     "codec": fam.removesuffix("hdr"), "hdr": fam.endswith("hdr"),
                     "hdr_available": any(s.get(k) for k in ("vp9hdr", "av1hdr")),   # (for the player's HDR switch)
@@ -1064,6 +1066,30 @@ class TVRoutes:
         if hv or hc:
             items = [v for v in items if v.get("id") not in hv and (v.get("channel") or {}).get("id") not in hc]
         self.send_json({"items": items})
+
+    def api_tv_captions(self, qs, vid, n):
+        """One of the video's captions (WebVTT), relayed from YouTube; kept an hour."""
+        app.need_video_id(vid)
+        s = streams(self.uid, vid)
+        cc = s.get("captions") or []
+        if not n.isdigit() or int(n) >= len(cc):
+            raise LookupError("no such captions")
+        c = cc[int(n)]
+        body = app.CACHE.get(("tvcc", vid, c["lang"], c["auto"]))
+        if body is None:
+            req = urllib.request.Request(c["url"], headers={"User-Agent": app.USER_AGENT})
+            hosts = tuple(dict.fromkeys(app.STREAM_HOSTS + ("youtube.com",)))   # captions: www.youtube.com/api/timedtext
+            with app.open_url(req, hosts) as r:
+                body = r.read(4 << 20)
+            if not body.lstrip(b"\xef\xbb\xbf").startswith(b"WEBVTT"):
+                raise app.UpstreamError("YouTube didn't send these captions")
+            app.CACHE.put(("tvcc", vid, c["lang"], c["auto"]), body, 3600)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/vtt; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, max-age=3600")
+        self.end_headers()
+        self.wfile.write(body)
 
     def api_tv_segments(self, qs, vid):
         """SponsorBlock's segments for a video (sponsors, intros, the highlight...). What to do with
@@ -1777,6 +1803,7 @@ ROUTES = [
     ("GET", r"^/api/tv/watch/([^/]+)$", TVRoutes.api_tv_watch, False),
     ("POST", r"^/api/tv/prefetch/([^/]+)$", TVRoutes.api_tv_prefetch, False),
     ("POST", r"^/api/tv/warm/([^/]+)$", TVRoutes.api_tv_warm, False),
+    ("GET", r"^/api/tv/captions/([^/]+)/(\d{1,2})\.vtt$", TVRoutes.api_tv_captions, False),
     ("POST", r"^/api/tv/report$", TVRoutes.api_tv_report, False),
     ("GET", r"^/api/tv/admin/stats$", TVRoutes.api_tv_admin_stats, True),
     ("GET", r"^/api/tv/related/([^/]+)$", TVRoutes.api_tv_related, False),

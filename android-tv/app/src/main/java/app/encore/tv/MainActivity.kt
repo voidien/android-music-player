@@ -224,7 +224,46 @@ class MainActivity : Activity() {
 
     private var holdSent = false
 
+    /** Picture-in-picture: phones, and the TV boxes that have it. */
+    fun canPip() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    fun enterPip() {
+        if (!canPip() || !videoShown) return
+        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+            .onFailure { Toast.makeText(this, "This device doesn't do picture-in-picture", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** Screen off: black over everything while the sound plays on; any button or a tap brings it back. */
+    private var blackout: View? = null
+
+    fun screenOff(on: Boolean) {
+        if (on && blackout == null) {
+            val hint = TextView(this).apply {
+                text = "Screen off · press any button to turn it back on"
+                setTextColor(Color.parseColor("#66FFFFFF")); textSize = 16f; gravity = Gravity.CENTER
+            }
+            val v = FrameLayout(this).apply {
+                setBackgroundColor(Color.BLACK)
+                isClickable = true
+                setOnClickListener { screenOff(false) }
+                addView(hint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            hint.animate().alpha(0f).setStartDelay(3000).setDuration(800).start()
+            video.hideController()
+            root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            blackout = v
+        } else if (!on) {
+            blackout?.let { root.removeView(it) }
+            blackout = null
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (blackout != null && event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN &&
+            event.keyCode != KeyEvent.KEYCODE_VOLUME_MUTE) {
+            if (event.action == KeyEvent.ACTION_UP) screenOff(false)
+            return true
+        }
         val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
         // TV, while the video plays, like YouTube's app: Down shows the controls; Down goes on through
         // them (play buttons, seek bar, the settings button's row); Down from that bottom row slides up

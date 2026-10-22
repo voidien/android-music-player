@@ -129,7 +129,10 @@ def watch(vid, cookiefile=None):
                "hls": f"{MEDIA}/hls/{vid}/master.m3u8" if v.get("live") else None,
                "storyboards": {"sb1": {"width": 160, "height": 90, "cols": 5, "rows": 5, "interval": 2.0,
                                        "urls": [f"{MEDIA}/img/sb/{vid}/{n}.webp" for n in range(3)]}},
+               "captions": [{"lang": "en", "name": "English", "auto": False, "url": f"{MEDIA}/captions/{vid}/en.vtt"},
+                            {"lang": "es", "name": "Spanish (auto-generated)", "auto": True, "url": f"{MEDIA}/captions/{vid}/es.vtt"}],
                "expire": int(time.time()) + 6 * 3600, "duration": v["duration"]}
+    details["captions"] = [{k: c[k] for k in ("lang", "name", "auto")} for c in streams["captions"]]
     if vid == "ffffffffff1" and FLAKY["empty"] > 0:
         FLAKY["empty"] -= 1
         streams = {**{k: [] for k in ("video", "vp9", "av1", "vp9hdr", "av1hdr", "audio", "opus", "muxed")}, "hls": None, "storyboards": {}, "duration": v["duration"]}

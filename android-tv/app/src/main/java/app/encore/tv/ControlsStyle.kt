@@ -97,13 +97,32 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         setOnClickListener { act(what) }
     }
 
+    // the top row, after play / previous / next
+    private val repeat = button("Repeat this video", ICON_REPEAT, "repeat")
+    private val shuffle = button("Shuffle Up next", ICON_SHUFFLE, "shuffle")
+    private val pip = button("Picture in picture", ICON_PIP, "pip")
+    private val screenOff = button("Screen off (sound keeps playing)", ICON_SCREEN_OFF, "screenoff")
+    private val audioOnly = button("Sound only", ICON_AUDIO, "audioonly")
     private val search = button("Search", ICON_SEARCH, "search")
+    private val top = listOf(repeat, shuffle, pip, screenOff, audioOnly, search)
+    // the bottom row, before the captions and quality buttons
     private val channel = button("Channel", ICON_CHANNEL, "channel")
     private val like = button("Like", ICON_LIKE, "like")
     private val laterB = button("Watch later", ICON_LATER, "later")
+    private val playlist = button("Save to playlist", ICON_PLAYLIST, "playlist")
+    private val queue = button("Queue", ICON_QUEUE, "queue")
+    private val infoB = button("About this video", ICON_INFO, "info")
+    private val comments = button("Comments", ICON_COMMENTS, "comments")
     private val upNext = button("Up next", ICON_UPNEXT, "upnext")
     private val more = button("More", ICON_MORE, "more")
-    private val added = listOf(channel, like, laterB, upNext, more)
+    private val added = listOf(channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
+    // over the (black) picture while it's sound only
+    private val soundLabel = TextView(activity).apply {
+        text = "Sound only"
+        setTextColor(Color.parseColor("#B3FFFFFF")); textSize = 18f; gravity = Gravity.CENTER; visibility = View.GONE
+    }
+    private var shuffled = false
+    private var live = false
 
     private val main = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -118,12 +137,13 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             c.addView(info, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
             c.addView(clock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
         }
-        center?.addView(search)
+        for (b in top) center?.addView(b)
         val size = gear?.layoutParams?.let { LinearLayout.LayoutParams(it.width, it.height) }
             ?: LinearLayout.LayoutParams(dp(48), dp(48))
         for ((i, b) in added.withIndex()) basic?.addView(b, i, LinearLayout.LayoutParams(size))   // before the gear
+        view.overlayFrameLayout?.addView(soundLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listOfNotNull(center, bottomBar, time, basic, bar, play, prev, next).forEach { saved[it] = copy(it.layoutParams) }
-        centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !== search } } ?: emptyList()
+        centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !in top } } ?: emptyList()
     }
 
     private fun copy(lp: ViewGroup.LayoutParams): ViewGroup.LayoutParams = when (lp) {
@@ -141,29 +161,55 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         liked = o.optBoolean("liked")
         later = o.optBoolean("later")
         hasChannel = o.optBoolean("channel")
+        shuffled = o.optBoolean("shuffle")
+        live = o.optBoolean("live")
         if (big) drawButtons()
     }
 
-    private fun drawButtons() {
+    fun drawButtons() {
+        if (!big) return
         val accent = Color.parseColor("#FF4E5B")
-        (like.drawable as? PathIcon)?.color = if (liked) accent else Color.WHITE
-        (laterB.drawable as? PathIcon)?.color = if (later) accent else Color.WHITE
+        fun lit(b: ImageButton, on: Boolean) { (b.drawable as? PathIcon)?.color = if (on) accent else Color.WHITE; b.isActivated = on; b.invalidate() }
+        val looping = activity.player.controller?.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE
+        lit(like, liked); lit(laterB, later); lit(repeat, looping); lit(shuffle, shuffled); lit(audioOnly, activity.player.audioOnlyChosen)
+        (repeat.drawable as? PathIcon)?.setPath(if (looping) ICON_REPEAT_ONE else ICON_REPEAT)
         like.contentDescription = if (liked) "Liked" else "Like"
         laterB.contentDescription = if (later) "In Watch later" else "Watch later"
-        like.invalidate(); laterB.invalidate()
+        repeat.contentDescription = if (looping) "Repeat: on" else "Repeat this video"
+        shuffle.contentDescription = if (shuffled) "Shuffle: on" else "Shuffle Up next"
+        audioOnly.contentDescription = if (activity.player.audioOnlyChosen) "Sound only: on" else "Sound only"
         val tv = activity.isTV
-        channel.visibility = if (hasChannel) View.VISIBLE else View.GONE
-        like.visibility = View.VISIBLE
-        laterB.visibility = View.VISIBLE
-        upNext.visibility = if (tv) View.VISIBLE else View.GONE      // the panel over the video: TV boxes
-        more.visibility = if (tv) View.VISIBLE else View.GONE
-        search.visibility = if (tv) View.VISIBLE else View.GONE
+        fun show(b: View, on: Boolean) { b.visibility = if (on) View.VISIBLE else View.GONE }
+        show(channel, hasChannel)
+        show(like, true); show(laterB, true)
+        // the panel over the video (Up next, queue, info, comments, menus) is on TV boxes
+        for (b in listOf(playlist, queue, infoB, comments, upNext, more, search, shuffle)) show(b, tv)
+        show(repeat, !live)
+        show(pip, activity.canPip())
+        show(screenOff, true)
+        show(audioOnly, !live)
     }
 
     private fun act(what: String) {
+        val page = { activity.toPage(JSONObject().put("type", "command").put("name", "action").put("what", what)) }
         when (what) {
             "upnext" -> activity.openOverlay()
-            "more" -> { activity.openOverlay(); activity.toPage(JSONObject().put("type", "command").put("name", "action").put("what", "more")) }
+            "more", "playlist", "queue", "info", "comments" -> { activity.openOverlay(); page() }
+            "repeat" -> activity.player.controller?.let { c ->
+                c.repeatMode = if (c.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) androidx.media3.common.Player.REPEAT_MODE_OFF
+                else androidx.media3.common.Player.REPEAT_MODE_ONE
+                drawButtons()
+                android.widget.Toast.makeText(activity, if (c.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) "Repeating this video" else "Repeat off", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            "pip" -> activity.enterPip()
+            "screenoff" -> activity.screenOff(true)
+            "audioonly" -> {
+                activity.player.chooseAudioOnly(!activity.player.audioOnlyChosen)
+                soundLabel.visibility = if (activity.player.audioOnlyChosen) View.VISIBLE else View.GONE
+                drawButtons()
+                android.widget.Toast.makeText(activity, if (activity.player.audioOnlyChosen) "Sound only (the picture isn't downloaded)" else "Picture back on", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            "shuffle" -> { shuffled = !shuffled; drawButtons(); page() }
             else -> {
                 if (what == "like") liked = !liked
                 if (what == "later") later = !later
@@ -201,12 +247,12 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             }
             // play first, then previous and next (then search), each the size of the bottom row's
             center.removeAllViews()
-            for (v in listOfNotNull(play, prev, next, search) + centerOrder.filter { it !== play && it !== prev && it !== next }) center.addView(v)
+            for (v in listOfNotNull(play, prev, next) + top + centerOrder.filter { it !== play && it !== prev && it !== next }) center.addView(v)
             for (v in listOfNotNull(play, prev, next)) {
                 v.layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(6) }
                 v.setPadding(dp(10), dp(10), dp(10), dp(10))
             }
-            search.layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+            for (b in top) b.layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(6) }
             (info.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + dp(62); lp.leftMargin = side; lp.rightMargin = side; info.layoutParams = lp }
             (clock.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> lp.bottomMargin = rowAt + dp(14); lp.rightMargin = side; clock.layoutParams = lp }
             info.visibility = View.VISIBLE
@@ -218,12 +264,11 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             bottomBar.background = barBg
             center.removeAllViews()
             for (v in centerOrder) center.addView(v)
-            center.addView(search)
+            for (b in top) center.addView(b)
             for (v in listOfNotNull(play, prev, next)) v.setPadding(0, 0, 0, 0)
             info.visibility = View.GONE
             clock.visibility = View.GONE
-            search.visibility = View.GONE
-            for (b in added) b.visibility = View.GONE
+            for (b in top + added) b.visibility = View.GONE
             main.removeCallbacks(tick)
         }
         activity.applyDim()
@@ -237,7 +282,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
 
     /** A 24×24 icon from SVG path data, filled. */
     private class PathIcon(data: String) : Drawable() {
-        private val path: Path = PathParser.createPathFromPathData(data)
+        private var path: Path = PathParser.createPathFromPathData(data)
+        fun setPath(d: String) { path = PathParser.createPathFromPathData(d); invalidateSelf() }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
         var color: Int
             get() = paint.color
@@ -264,6 +310,16 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         const val ICON_LATER = "M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z"
         const val ICON_UPNEXT = "M4 10h12v2H4zm0-4h12v2H4zm0 8h8v2H4zm10 0v6l5-3z"
         const val ICON_MORE = "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"
+        const val ICON_REPEAT = "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"
+        const val ICON_REPEAT_ONE = "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"
+        const val ICON_SHUFFLE = "M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"
+        const val ICON_PIP = "M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"
+        const val ICON_SCREEN_OFF = "M1.41 1.69L0 3.1l1 1V16c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h.9l6 6 1.41-1.41L1.41 1.69zM3 16V6.1L12.9 16H3zM21 2H4.83l2 2H21v12h-.17l2 2H23V4c0-1.1-.9-2-2-2z"
+        const val ICON_AUDIO = "M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1a7 7 0 0 1 14 0v1h-4v8h4c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z"
+        const val ICON_PLAYLIST = "M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"
+        const val ICON_QUEUE = "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"
+        const val ICON_INFO = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
+        const val ICON_COMMENTS = "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"
         const val ICON_SEARCH = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
     }
 }

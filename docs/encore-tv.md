@@ -94,6 +94,17 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   time on the right and a clock. Media3's own views are moved, so the bar keeps chapters, SponsorBlock
   marks and previews. The page sends `setVideoMeta` and gets `command: action` back. "Darken the video
   under the controls": not at all / a little (default) / more.
+- **More player buttons (app, Big controls):** top row: play, previous, next, Repeat (this video,
+  the player's repeat-one), Shuffle (Up next in a random order; the page's `Player.shuffle`, also a
+  button by Up next on the watch page), Picture-in-picture (where the device has it), Screen off (black
+  over everything, sound on; any button brings it back), Sound only (`PlayerLink.chooseAudioOnly`: the
+  video track off, kept for the next videos), Search. Bottom row: channel, like, Watch later, Save to
+  playlist, Queue, About, Comments, Up next, more, captions (Media3's CC button), quality. Queue /
+  About / Comments are views of the TV panel (`Overlay.show(mode)`; tabs in it too). Live chat: not yet.
+- **Captions:** `ytv.captions` keeps YouTube's WebVTT addresses on the server (people's captions, then
+  the automatic ones in the video's language, and English); the manifest lists them as text
+  AdaptationSets (`/api/tv/captions/<id>/<n>.vtt`, relayed, kept an hour), so the app's CC button and
+  the browser player's gear (Captions) both offer them; off until picked.
 - **SponsorBlock skips without a stall:** 25 s before a segment it may skip (auto or button), the page asks
   `POST /api/tv/warm/<id> {t: end}`; the server reads that format's index (sidx or Cues: `dash.segments`,
   kept per file), and fetches the piece of the video and audio the profile is playing now that covers `t`
