@@ -252,20 +252,30 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         while (p != null && parent != null) { if (p === parent) return true; p = p.parent as? View }
         return false
     }
-    private fun firstIn(row: ViewGroup?): View? = row?.let { r -> (0 until r.childCount).map { r.getChildAt(it) }.firstOrNull { it.visibility == View.VISIBLE && it.isFocusable && it.isEnabled } }
     private val barOk get() = bar?.takeIf { it.isShown && it.isFocusable }
+
+    // the column you were in (the middle of the button you left a row from, on screen), so going
+    // through the bar lands on the button above or below it, not the row's first
+    private var column = -1
+
+    private fun midX(v: View): Int { val at = IntArray(2); v.getLocationOnScreen(at); return at[0] + v.width / 2 }
+
+    private fun nearestIn(row: ViewGroup?, x: Int): View? = row?.let { r ->
+        val buttons = (0 until r.childCount).map { r.getChildAt(it) }.filter { it.visibility == View.VISIBLE && it.isFocusable && it.isEnabled }
+        if (x < 0) buttons.firstOrNull() else buttons.minByOrNull { kotlin.math.abs(midX(it) - x) }
+    }
 
     /** Where ↓ goes from [f] (null: off the bottom, Up next). Only for the big controls. */
     fun below(f: View?): View? = when {
-        inside(f, center) -> barOk ?: firstIn(basic)
-        f === bar -> firstIn(basic)
+        inside(f, center) -> { column = midX(f!!); barOk ?: nearestIn(basic, column) }
+        f === bar -> nearestIn(basic, column)
         else -> null
     }
 
     /** Where ↑ goes from [f] (null: leave it to the usual search). */
     fun above(f: View?): View? = when {
-        inside(f, basic) -> barOk ?: play
-        f === bar -> play
+        inside(f, basic) -> { column = midX(f!!); barOk ?: nearestIn(center, column) }
+        f === bar -> nearestIn(center, column) ?: play
         else -> null
     }
 
