@@ -135,7 +135,26 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         }
     }
 
+    /** Media3's controls slide their rows out of sight (moved down, faded, the bar shrunk) as they
+     *  hide, and put them back as they show, by animating. With the big controls the animation is off,
+     *  and rows left moved out (by an earlier hide) would stay out of sight: while they show, put
+     *  every row where it belongs, each frame (cheap: a few numbers compared). */
+    private val keepRows = android.view.ViewTreeObserver.OnPreDrawListener {
+        if (big && controller?.visibility == View.VISIBLE) {
+            for (v in listOfNotNull(bottomBar, center, bar, basic, time)) {
+                if (v.translationY != 0f) v.translationY = 0f
+                if (v.translationX != 0f) v.translationX = 0f
+                if (v.alpha != 1f) v.alpha = 1f
+                if (v.scaleX != 1f) v.scaleX = 1f
+                if (v.scaleY != 1f) v.scaleY = 1f
+                if (v.visibility != View.VISIBLE) v.visibility = View.VISIBLE
+            }
+        }
+        true
+    }
+
     init {
+        controller?.viewTreeObserver?.addOnPreDrawListener(keepRows)
         controller?.let { c ->
             c.addView(info, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
             c.addView(clock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
