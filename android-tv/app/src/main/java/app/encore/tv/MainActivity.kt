@@ -105,6 +105,8 @@ class MainActivity : Activity() {
         gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
         seek = SeekExtras(this, video) { player.controller }
         QualityMenu(this, video) { player.controller }
+        style = ControlsStyle(this, video)
+        applyDim()
         sponsorViews()
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(video, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
@@ -199,16 +201,75 @@ class MainActivity : Activity() {
     }
 
     /** TV remote: while a Skip / Undo button shows (and the controls don't), OK presses it. */
+    /** How much the player's controls darken the video (Account page; "light" unless changed). */
+    fun applyDim() {
+        val a = when (Prefs.controlsDim(this)) { "off" -> 0; "normal" -> 0x99; else -> 0x38 }
+        val bg = video.findViewById<View>(androidx.media3.ui.R.id.exo_controls_background) ?: return
+        // the big controls darken from the bottom up (where they are), a little more there
+        bg.background = style.dimDrawable(if (style.big) minOf(255, a * 2 + (if (a > 0) 0x20 else 0)) else a)
+    }
+
+    lateinit var style: ControlsStyle
+
+    fun applyControlsStyle() = style.apply(fullscreen() && Prefs.controlsStyle(this) == "big")
+
+    private fun inside(v: View?, parent: View?): Boolean {
+        var p: View? = v
+        while (p != null && parent != null) {
+            if (p === parent) return true
+            p = p.parent as? View
+        }
+        return false
+    }
+
+    private var holdSent = false
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
-        // TV: Down while the video plays (its controls hidden) slides up the page's panel: the video's
-        // title, buttons (like, subscribe, channel...) and Up next, like YouTube's and SmartTube's
-        // (with the controls showing: from their bottom row, where Down has nowhere else to go)
-        if (isTV && videoShown && !overlayShown && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
-            (!video.isControllerFullyVisible || currentFocus?.focusSearch(View.FOCUS_DOWN) == null)
-        ) {
-            if (event.action == KeyEvent.ACTION_UP) openOverlay()
+        // TV, while the video plays, like YouTube's app: Down shows the controls; Down goes on through
+        // them (play buttons, seek bar, the settings button's row); Down from that bottom row slides up
+        // the page's panel (the video's title, buttons and Up next). The settings button is told
+        // apart by hand: a plain focus search from the seek bar can miss it and find nothing.
+        if (isTV && videoShown && !overlayShown && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (!video.isControllerFullyVisible) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    video.showController()
+                    video.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
+                }
+                return true
+            }
+            val bottom = video.findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)
+            val f = currentFocus
+            if (inside(f, bottom)) {
+                if (event.action == KeyEvent.ACTION_UP) openOverlay()
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val next = f?.focusSearch(View.FOCUS_DOWN)?.takeIf { inside(it, video) && it !== f }
+                val gear = video.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.takeIf { it.isShown }
+                when {
+                    next != null -> next.requestFocus()
+                    gear != null -> gear.requestFocus()
+                    else -> openOverlay()
+                }
+            }
             return true
+        }
+        // OK held on the page: its video menu. Some WebViews hold back OK's keydown until it's let go,
+        // so the page may not see the hold itself; the rest of the press is kept from it (no click).
+        if (ok && web != null && currentFocus === web && !(videoShown && fullscreen() && !overlayShown)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) holdSent = false
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount >= 1) {
+                if (!holdSent && event.eventTime - event.downTime >= 500) {
+                    holdSent = true
+                    toPage(JSONObject().put("type", "command").put("name", "hold"))
+                }
+                if (holdSent) return true
+            }
+            if (event.action == KeyEvent.ACTION_UP && holdSent) {
+                holdSent = false
+                return true
+            }
         }
         if (ok && offer != null && videoShown && !overlayShown && fullscreen() && !video.isControllerFullyVisible) {
             if (event.action == KeyEvent.ACTION_UP) pressOffer()
@@ -290,6 +351,7 @@ class MainActivity : Activity() {
         }
         video.layoutParams = lp
         video.useController = !inPip()
+        applyControlsStyle()
         if (!full) gestures.resetBrightness()
         web?.visibility = if (full && !overlayShown) View.GONE else View.VISIBLE
         // over the video, the page is see-through: only its panel shows

@@ -519,3 +519,8 @@ body[data-layout="tv"] main::-webkit-scrollbar { display: none; }
 .gate-code h2 { font-size: 1.1rem; margin: 0 0 4px; }
 .code-big { font: 800 2.2rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; margin: 8px 0 2px; }
 .gate-code.first { margin: 4px 0 16px; padding: 0 0 14px; border-top: 0; border-bottom: 1px solid var(--line); }
+
+/* the corner player in the app (it plays the video itself, behind the page): a picture of it, which opens it */
+.dock-thumb { display: none; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; cursor: pointer; }
+body.native[data-layout="tv"] .dock-thumb[src]:not([src=""]) { display: block; }
+body[data-layout="tv"] .dock .ctl:focus, body[data-layout="tv"] .dock-open:focus { outline: 3px solid var(--accent); outline-offset: -3px; }

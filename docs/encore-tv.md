@@ -79,6 +79,21 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   starts loading again from the same spot when a playing video is stuck loading for 12 s, when the network
   changes while it loads, or on play after the network changed during a pause. The page reports those (and
   its own 15 s stalls) to Server stats.
+- **Watching on a TV with the remote (app):** Down shows the controls, goes on through them (a plain
+  focus search can miss the settings button: MainActivity picks it by hand), and from their bottom row
+  opens the panel (Up next). Holding OK on a video opens its menu (Play next, queue, Watch later,
+  playlist, channel, Not interested, Don't recommend the channel); the app tells the page when OK is
+  held (`command: hold`), as some WebViews keep OK's keydown back. Not interested / Don't recommend
+  (`/api/tv/hidden`) also leave Up next (`/api/tv/related` filters them) and what For you is built from.
+  Browsing while it plays: the corner shows the video's picture (the app draws the video itself),
+  Down past the page reaches it, and the side menu has "Playing". Right from the side menu goes to the
+  page's first videos (the search box first only on Search).
+- **Player controls (app, Account → Player):** "Standard" (Media3's) or "Big, near the bar"
+  (SmartTube-like, `ControlsStyle.kt`, while the video fills the screen): title and channel line,
+  play / previous / next / search, the bar, then channel, like, Watch later, Up next, more and quality,
+  time on the right and a clock. Media3's own views are moved, so the bar keeps chapters, SponsorBlock
+  marks and previews. The page sends `setVideoMeta` and gets `command: action` back. "Darken the video
+  under the controls": not at all / a little (default) / more.
 - **SponsorBlock skips without a stall:** 25 s before a segment it may skip (auto or button), the page asks
   `POST /api/tv/warm/<id> {t: end}`; the server reads that format's index (sidx or Cues: `dash.segments`,
   kept per file), and fetches the piece of the video and audio the profile is playing now that covers `t`

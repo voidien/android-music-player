@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.31";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.32";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -310,6 +310,7 @@ async function setLater(v, on) {
     on ? state.later.add(v.id) : state.later.delete(v.id);
     toast(on ? "Saved to Watch later" : "Removed from Watch later");
   } catch (e) { toast(e.message); }
+  Player.tellApp();
 }
 function videoMenu(v) {
   const head = `<div class="menu-head"><img src="${img(v.thumb, 120)}" alt=""><div><div class="t-title">${esc(v.title)}</div><div class="t-sub">${esc(v.channel?.name || "")}</div></div></div>`;
@@ -322,7 +323,24 @@ function videoMenu(v) {
     tvMode ? null : { label: "Play on your TV", icon: "cast", run: () => castMenu(v) },
     Positions.get(v.id) > 0 ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(v.id).catch((e) => toast(e.message)); route(); } } : null,
     v.channel?.id ? { label: "Go to channel", icon: "user", run: () => { location.hash = `#/channel/${enc(v.channel.id)}`; } } : null,
+    { label: "Not interested", icon: "hide", run: () => hideThings({ video: v }, (x) => x.id === v.id, "We won't suggest that video again") },
+    v.channel?.id ? { label: `Don't recommend ${v.channel.name || "this channel"}`, icon: "hide",
+      run: () => hideThings({ channel: { id: v.channel.id, title: v.channel.name || v.channel.id } }, (x) => x.channel?.id === v.channel.id,
+        `No more suggestions from ${v.channel.name || "that channel"}`) } : null,
   ]);
+}
+// "Not interested": out of For you, Up next and what picks are made from (the server keeps it);
+// its cards on screen go at once, with Undo
+async function hideThings(body, match, msg) {
+  try { await api("/api/tv/hidden", { method: "POST", body }); } catch (e) { toast(e.message); return; }
+  const gone = [...document.querySelectorAll("a.vcard")].filter((a) => { const x = cardVideo(a); return x && match(x); })
+    .map((a) => a.closest(".rec") || a);
+  gone.forEach((el) => { el.hidden = true; });
+  Player.forget(match);
+  toast(msg, 6000, { label: "Undo", run: async () => {
+    try { await api("/api/tv/hidden", { method: "POST", body: { ...body, on: false } }); gone.forEach((el) => { el.hidden = false; }); }
+    catch (e) { toast(e.message); }
+  } });
 }
 // which video a card is (cards carry the list they came from: ?l=)
 function cardVideo(a) {
@@ -349,6 +367,7 @@ async function setLike(v, liked) {
     liked ? state.likes.add(v.id) : state.likes.delete(v.id);
     toast(liked ? "Added to liked videos" : "Removed from liked videos");
   } catch (e) { toast(e.message); }
+  Player.tellApp();
 }
 // subscriptions: Encore's own list (encore: true) and, when signed in, YouTube's (youtube: true)
 async function setSub(c, on) {
@@ -825,6 +844,7 @@ const Player = (() => {
     if (d.channel?.name) for (const l of Lists.values()) for (const x of l.items) if (x.id === id && !x.channel?.name) x.channel = d.channel;
     place();
     drawDock();
+    tellApp();
     mediaSession();
     try {
       const plan = await planP;
@@ -851,6 +871,7 @@ const Player = (() => {
     if (slot) { if (stage.parentNode !== slot) slot.appendChild(stage); }
     else if (stage.parentNode !== dock) dock.prepend(stage);
     dock.hidden = !!slot || !cur;
+    $("#nav-now").hidden = !!slot || !cur;   // side menu: back to what's playing
     E.showVideo?.(!!slot);
     Controls.placed(!!slot && !!cur);
     document.body.classList.toggle("has-dock", !dock.hidden);
@@ -876,6 +897,16 @@ const Player = (() => {
     else open(id);
   }
   function setRelated(items) { related = items; }
+  // the app's big controls show the title, channel and the Like / Watch later buttons' state
+  function tellApp() {
+    const B = window.EncoreTVAndroid;
+    if (!E.native || !cur || typeof B?.setVideoMeta !== "function") return;
+    try {
+      B.setVideoMeta(JSON.stringify({ id: cur.id, title: cur.title || "", sub: [cur.channel?.name, meta(cur)].filter(Boolean).join(" • "),
+        liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id }));
+    } catch { /* older app */ }
+  }
+  function forget(match) { related = related.filter((x) => !match(x)); }   // hidden: not played next either
   // what next() would play (for looking it up before this one ends)
   function upNext() {
     if (Queue.items[0]) return Queue.items[0];
@@ -883,6 +914,8 @@ const Player = (() => {
     return related.find((v) => v.type === "video" && !played.has(v.id) && !v.live) || null;
   }
   function drawDock() {
+    const th = $("#dock-thumb");   // the app plays the video itself: a picture of it in the corner
+    if (th) th.src = cur?.thumb ? img(cur.thumb, 544) : "";
     $("#dock-title").textContent = cur?.title || "";
     $("#dock-sub").textContent = cur?.channel?.name || "";
     setIcon($("#dock-play"), E.paused ? "play" : "pause");
@@ -903,6 +936,7 @@ const Player = (() => {
     await E.stop();
     cur = null; queue = []; qi = -1;
     dock.hidden = true; document.body.classList.remove("has-dock");
+    $("#nav-now").hidden = true;
   }
   E.on("ended", () => {
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
@@ -933,6 +967,15 @@ const Player = (() => {
       else history.back();
     }
     else if (name === "overlay") { if (cmd?.on) Overlay.show(); else Overlay.hide(false); }   // TV: Down while watching
+    else if (name === "hold") SpatialNav.held(true);
+    else if (name === "action" && cur) {   // the buttons on the app's big controls
+      const w = cmd?.what;
+      if (w === "like") setLike(cur, !state.likes.has(cur.id));
+      else if (w === "later") setLater(cur, !state.later.has(cur.id));
+      else if (w === "channel" && cur.channel?.id) location.hash = `#/channel/${enc(cur.channel.id)}`;
+      else if (w === "search") location.hash = "#/search";
+      else if (w === "more") setTimeout(() => videoMenu(cur), 150);   // (over the panel the app just opened)
+    }   // TV: OK held down (told by the app)
     else if (name === "hdr") {   // the switch on the app's player: this device's setting, and this video again from here
       Caps.setHdr(!!cmd?.on);
       toast(cmd?.on ? "HDR on" : "HDR off");
@@ -953,6 +996,8 @@ const Player = (() => {
   $("#dock-next").onclick = next;
   $("#dock-close").onclick = stop;
   $("#dock-open").onclick = () => { if (cur) location.hash = `#/watch/${enc(cur.id)}`; };
+  $("#dock-thumb").onclick = () => $("#dock-open").click();
+  $("#nav-now").onclick = (e) => { e.preventDefault(); $("#dock-open").click(); };
   window.addEventListener("pagehide", () => savePos(true));
   document.addEventListener("visibilitychange", () => { if (document.hidden) savePos(true); });
   // phones and tablets pause videos in the background: switch to sound only, and back
@@ -961,7 +1006,7 @@ const Player = (() => {
     if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
     else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
   });
-  return { open, next, stop, place, park, setRelated, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
+  return { open, next, stop, place, park, setRelated, forget, tellApp, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
 })();
 
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
@@ -2066,6 +2111,12 @@ async function renderAccount(tok) {
     ${Caps.hdrCapable() ? `<div class="panel"><h2 class="panel-h">Picture</h2>
       <label class="sb-row"><span>HDR<br><span class="muted small">HDR10 versions of videos that have one: this screen and the app's decoder take them. Turn off if HDR looks dim or washed out. From the next video.</span></span>
       <input type="checkbox" id="acc-hdr" ${Caps.hdrOn() ? "checked" : ""}></label></div>` : ""}
+    ${window.EncoreTVAndroid?.setControlsStyle ? `<div class="panel"><h2 class="panel-h">Player</h2><label class="sb-row"><span>Player controls<br><span class="muted small">Big: the title, buttons and time next to the bar at the bottom (like SmartTube), while the video fills the screen.</span></span>
+      <select id="acc-ctl" aria-label="Player controls">${[["standard", "Standard"], ["big", "Big, near the bar"]].map(([k, n]) =>
+        `<option value="${k}" ${window.EncoreTVAndroid.controlsStyle() === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>` : ""}
+    ${window.EncoreTVAndroid?.setControlsDim ? `<div class="panel"><label class="sb-row"><span>Darken the video under the player's controls</span>
+      <select id="acc-dim" aria-label="Darken the video under the player's controls">${[["off", "Not at all"], ["light", "A little"], ["normal", "More (easier to read)"]].map(([k, n]) =>
+        `<option value="${k}" ${window.EncoreTVAndroid.controlsDim() === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>` : ""}
     ${window.EncoreTVAndroid?.pauseWhenTvOff && tvMode ? `<div class="panel"><label class="sb-row"><span>Pause when the TV is switched off</span>
       <input type="checkbox" id="acc-tvoff" ${window.EncoreTVAndroid.pauseWhenTvOff() ? "checked" : ""}></label></div>` : ""}
     <div class="panel"><h2 class="panel-h">Play from your phone</h2>
@@ -2080,6 +2131,8 @@ async function renderAccount(tok) {
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
+  $("#acc-ctl")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsStyle(e.target.value); toast("Saved"); });
+  $("#acc-dim")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsDim(e.target.value); toast("Saved"); });
   $("#acc-tvoff")?.addEventListener("change", (e) => window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked));
   $("#acc-hdr")?.addEventListener("change", (e) => { Caps.setHdr(e.target.checked); toast(e.target.checked ? "HDR on (from the next video)" : "HDR off (from the next video)"); });
   view.querySelectorAll("[data-sb]").forEach((el) => el.addEventListener("change", async () => {
@@ -2123,9 +2176,25 @@ const SpatialNav = (() => {
   }
   // at the top of the page, up goes on to the top bar
   const pickOutside = (from, dir) => pick(from, dir, true);
+  // where to land on a page: where you were, else its first video (Live now, Continue watching...);
+  // the search box first only on the Search page
+  function landing() {
+    let again = null;
+    try { const k = places.get(location.hash); again = k && $(`#view ${k}`); } catch { /* an odd address */ }
+    if (again && visible(again) && (!again.matches("input") || location.hash.startsWith("#/search"))) return again;
+    const firsts = location.hash.startsWith("#/search") ? ["#view input[type=search]", "#view .grid a"] : ["#view .grid a", "#view .chip", "#view input[type=search]"];
+    for (const q of firsts) { const el = $$(q).find(visible); if (el) return el; }
+    return $$(SEL, $("#view")).find((el) => visible(el) && !el.closest("[hidden]")) || null;   // else the first thing on it
+  }
   function move(key) {
     const cur = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
-    const next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] < 0 ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
+    // from the side menu, right goes into the page (not the search box at the top)
+    if (cur?.closest(".side-nav, .brand") && key === "ArrowRight") {
+      const el = landing();
+      if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" }); return true; }
+    }
+    // past the top or the bottom of the page: on to the top bar, or the corner player
+    const next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
     if (!next) {
       if (key === "ArrowUp" && Overlay.isOpen() && !Menu.isOpen()) { Overlay.hide(true); return true; }   // above its top: back to the video
       return false;
@@ -2152,15 +2221,28 @@ const SpatialNav = (() => {
   function okDown(e, a) {
     e.preventDefault();
     if (press) return;   // the key repeating while it's held
-    press = { a, held: false, timer: setTimeout(() => { press.held = true; const v = cardVideo(a); if (v && !Menu.isOpen()) videoMenu(v); }, 550) };
+    press = { a, held: false, timer: setTimeout(held, 550) };
+  }
+  // held long enough: timed here, or the app saw OK held (some WebViews hold back its keydown).
+  // Once: the app's word and the timer can both come.
+  function held(fromApp = false) {
+    const a = press?.a || document.activeElement?.closest?.("a.vcard");
+    const was = press?.held;
+    if (press) { clearTimeout(press.timer); press.held = true; }
+    if (fromApp) press = null;   // the app keeps the rest of the press (its keyup) to itself
+    if (was) return;
+    const v = a && cardVideo(a);
+    if (v && !Menu.isOpen()) videoMenu(v);
   }
   document.addEventListener("keyup", (e) => {
     if (e.key !== "Enter" || !press) return;
     const p = press; press = null; clearTimeout(p.timer);
     if (!p.held && p.a.isConnected) p.a.click();
   });
+  let lastKey = 0;
   function onKey(e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    lastKey = Date.now();
     const t = e.target;
     if (e.key === "Enter" && t.matches?.("a.vcard") && !Menu.isOpen()) return okDown(e, t);
     if (e.key === "Enter" && !e.repeat && !Menu.isOpen()) {
@@ -2191,14 +2273,13 @@ const SpatialNav = (() => {
   function settle() {
     const into = intoPage; intoPage = false;
     const a = document.activeElement;
-    if (!into && a && a !== document.body && a.isConnected && visible(a) && (a.closest("#view") || !places.has(location.hash))) {
+    // (rows that come in late don't pull the focus back from the side menu you just moved to)
+    const justMoved = Date.now() - lastKey < 3000 && a?.closest?.(".side-nav, .topbar, #dock");
+    if (!into && a && a !== document.body && a.isConnected && visible(a) && (a.closest("#view") || justMoved || !places.has(location.hash))) {
       if (a.closest("#view")) a.scrollIntoView({ block: "nearest", inline: "nearest" });
       return;
     }
-    let again = null;
-    try { const k = places.get(location.hash); again = k && $(`#view ${k}`); } catch { /* an odd address */ }
-    const el = again && visible(again) ? again
-      : $("#view input[type=search], #view .grid a, #view a[href], #view button, #view input") || (into ? null : $("#top-q"));
+    const el = landing() || (into ? null : $("#top-q"));
     if (!el) return;
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: "center", inline: "nearest" });
@@ -2212,7 +2293,7 @@ const SpatialNav = (() => {
     });
     document.addEventListener("click", (e) => { if (e.target.closest?.(".side-nav a, .brand")) intoPage = true; }, true);
   }
-  return { on: tvMode, settle, move };
+  return { on: tvMode, settle, move, held };
 })();
 
 // ----------------------------------------------- TV: the panel over a playing video

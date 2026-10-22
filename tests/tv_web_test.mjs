@@ -531,6 +531,9 @@ try {
     // a newer app: tells its hardware decoders, takes chapters/preview pictures, has voice search
     b.decoders = () => "vp9:1080p60,h264:1080p60,opus";
     b.setVideoInfo = (j) => window.__fake.log.push(["info", JSON.parse(j)]);
+    b.controlsStyle = () => window.__ctl || "standard"; b.setControlsStyle = (v) => { window.__ctl = v; window.__fake.log.push(["ctl", v]); };
+    b.setVideoMeta = (j) => window.__fake.log.push(["meta", JSON.parse(j)]);
+    b.controlsDim = () => window.__dim || "light"; b.setControlsDim = (v) => { window.__dim = v; window.__fake.log.push(["dim", v]); };
     b.voiceSearch = () => { window.__fake.log.push(["voice"]); setTimeout(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "search", text: "lofi beats" })), 50); };
   });
   const tv = await tctx.newPage();
@@ -581,9 +584,9 @@ try {
   await tv.waitForSelector(".upd-panel");
   await tv.waitForFunction(() => document.activeElement?.closest?.("#view"));
   const reached = new Set();
-  for (let i = 0; i < 30; i++) { reached.add(await tv.evaluate(() => document.activeElement.id || document.activeElement.dataset.sb || "")); await tv.keyboard.press("ArrowDown"); }
+  for (let i = 0; i < 40; i++) { reached.add(await tv.evaluate(() => document.activeElement.id || document.activeElement.dataset.sb || "")); await tv.keyboard.press("ArrowDown"); }
   ok(["upd-check", "acc-out", "acc-layout", "acc-screen", "acc-screen-name", "sponsor", "poi_highlight", "markers"].every((k) => reached.has(k)) &&
-    await tv.evaluate(() => document.body.dataset.layout === "tv"), "TV Account: down reaches every setting in turn, and arrows never change a drop-down");
+    await tv.evaluate(() => document.body.dataset.layout === "tv"), "TV Account: down reaches every setting in turn (" + [...reached].join(",") + "), and arrows never change a drop-down");
   await tv.focus("#acc-layout");
   await tv.keyboard.press("Enter");
   await tv.waitForSelector("#menu:not([hidden]) .menu-item");
@@ -595,6 +598,12 @@ try {
   await tv.keyboard.press("Enter");
   ok(await tv.evaluate((w) => document.querySelector("#acc-screen").checked === !w, was), "TV Account: OK ticks a checkbox");
   await tv.keyboard.press("Enter");
+  ok(await tv.inputValue("#acc-dim") === "light", "TV Account: how much the controls darken the video (a little, by default)");
+  await tv.selectOption("#acc-dim", "off");
+  ok(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "dim" && l[1] === "off")), "TV Account: the app is told");
+  ok(await tv.inputValue("#acc-ctl") === "standard", "TV Account: Player controls, its own setting (standard by default)");
+  await tv.selectOption("#acc-ctl", "big");
+  ok(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "ctl" && l[1] === "big")), "TV Account: big controls, the app is told");
 
   await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");   // (one that isn't saved on the server, so it streams)
   await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 });
@@ -603,6 +612,14 @@ try {
   await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "info" && l[1].id === "vvvvvvvvvv1"));
   const info = await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "info" && l[1].id === "vvvvvvvvvv1")[1]);
   ok(info.chapters.length === 2 && info.storyboards[0].level === "sb1", "newer app: gets the chapters and preview pictures for its time bar");
+  await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "meta" && l[1].id === "vvvvvvvvvv1"));
+  const m0 = await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "meta" && l[1].id === "vvvvvvvvvv1").at(-1)[1]);
+  ok(m0.title === "First Video" && /Fake Channel/.test(m0.sub) && m0.channel === true, "big controls: the app gets the title and channel line");
+  await tv.evaluate((l) => window.__encoreTVNative(JSON.stringify({ type: "command", name: "action", what: "like" })), m0.liked);
+  await tv.waitForFunction((was) => { const m = window.__fake.log.filter((l) => l[0] === "meta").at(-1)[1]; return m.liked === !was; }, m0.liked);
+  ok(true, "big controls: Like on the app's player likes it (and the button shows it)");
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "action", what: "like" })));
+  await tv.waitForFunction((was) => window.__fake.log.filter((l) => l[0] === "meta").at(-1)[1].liked === was, m0.liked);
 
   // while watching on the TV: Down (the app) slides up the panel over the video, YouTube/SmartTube style
   const overlay = (on) => tv.evaluate((o) => window.__encoreTVNative(JSON.stringify({ type: "command", name: "overlay", on: o })), on);
@@ -645,6 +662,39 @@ try {
   await tv.keyboard.press("Enter");
   await tv.waitForFunction((id) => window.__fake.log.some((l) => l[0] === "play" && l[1].id === id), pick, { timeout: 15000 });
   ok(await tv.evaluate(() => !document.body.classList.contains("tv-overlay")), "TV overlay: picking from Up next plays it, back to the video");
+  // holding OK on an Up next video (the app says so: some WebViews don't pass the hold on): its menu
+  await tv.waitForFunction((id) => location.hash.startsWith(`#/watch/${id}`), pick);
+  await overlay(true);
+  await tv.waitForFunction(() => document.activeElement?.matches?.("#tv-overlay .tv-ov-row a.vcard"));
+  const unwanted = await tv.evaluate(() => document.activeElement.getAttribute("href").match(/#\/watch\/([^?]+)/)[1]);
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "hold" })));
+  await tv.waitForSelector("#menu:not([hidden])");
+  const items = await tv.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
+  ok(["Not interested", "Go to channel"].every((t) => items.includes(t)) && items.some((t) => /Watch later/.test(t)) && items.some((t) => t.startsWith("Don't recommend")),
+    "TV overlay: holding OK on Up next: its menu (channel, Not interested, Don't recommend the channel, Watch later...) " + items.join("/"));
+  await tv.click('#menu .menu-item:has-text("Not interested")');
+  await tv.waitForFunction((id) => ![...document.querySelectorAll("#tv-overlay a.vcard")].some((a) => !a.hidden && a.getAttribute("href").startsWith(`#/watch/${id}`)), unwanted);
+  const hid = await (await tv.request.get(BASE + "/api/tv/hidden")).json();
+  const rel = await (await tv.request.get(BASE + `/api/tv/related/${pick}`)).json();
+  ok(hid.video.some((x) => x.id === unwanted) && !rel.items.some((x) => x.id === unwanted), "Not interested: gone from Up next, now and next time (and from For you)");
+  await tv.request.post(BASE + "/api/tv/hidden", { data: { video: { id: unwanted }, on: false } });
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+  await tv.waitForFunction(() => !document.body.classList.contains("tv-overlay"));
+  // Back to browse while it plays: the corner shows what's playing (a picture: the app draws the
+  // video itself), and the side menu has a way back to it
+  await tv.evaluate(() => { location.hash = "#/"; });
+  await tv.waitForSelector("#home-more .grid .vcard");
+  await tv.waitForFunction(() => !document.querySelector("#nav-now").hidden && document.querySelector("#dock-thumb").offsetWidth > 0, null, { timeout: 5000 }).catch(() => {});
+  ok(await tv.evaluate(() => !document.querySelector("#nav-now").hidden && document.querySelector("#dock-thumb").offsetWidth > 0), "browsing while it plays: a picture of the video in the corner, and Playing in the side menu");
+  await tv.focus('.side-nav a[data-nav="home"]'); await tv.keyboard.press("ArrowRight");
+  ok(await tv.evaluate(() => !!document.activeElement.closest("#view .grid")), "right from the side menu goes to the page's first videos, not its search box");
+  await tv.evaluate(() => { const c = [...document.querySelectorAll("#view a.vcard")].at(-1); c.focus(); c.scrollIntoView({ block: "center" }); });
+  await tv.keyboard.press("ArrowDown");
+  ok(await tv.evaluate(() => !!document.activeElement.closest("#dock")), "down past the bottom of the page reaches the corner player");
+  await shot(tv, "tv-browse-playing");
+  await tv.focus("#nav-now"); await tv.keyboard.press("Enter");
+  await tv.waitForFunction((id) => location.hash.startsWith(`#/watch/${id}`) && window.__fake.P.shown === true, pick);
+  ok(true, "Playing in the side menu: back to the video");
 
   await tv.goto(BASE + "/#/");
   await tv.waitForSelector(".grid .vcard");

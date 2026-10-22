@@ -14,4 +14,14 @@ object Prefs {
     fun pauseWhenTvOff(c: Context): Boolean = sp(c).getBoolean("pause_tv_off", true)
 
     fun setPauseWhenTvOff(c: Context, on: Boolean) = sp(c).edit().putBoolean("pause_tv_off", on).apply()
+
+    /** How much the player's controls darken the video: "off", "light" (the default) or "normal". */
+    fun controlsDim(c: Context): String = sp(c).getString("controls_dim", "light") ?: "light"
+
+    fun setControlsDim(c: Context, v: String) = sp(c).edit().putString("controls_dim", v).apply()
+
+    /** The player's controls: "standard" (Media3's) or "big" (SmartTube-style, near the bar). */
+    fun controlsStyle(c: Context): String = sp(c).getString("controls_style", "standard") ?: "standard"
+
+    fun setControlsStyle(c: Context, v: String) = sp(c).edit().putString("controls_style", v).apply()
 }

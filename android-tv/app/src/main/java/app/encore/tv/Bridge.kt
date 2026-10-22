@@ -93,6 +93,34 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setPauseWhenTvOff(on: Boolean) = ui { Prefs.setPauseWhenTvOff(activity, on) }
 
+    /** How much the player's controls darken the video (Account page): off, light, normal. */
+    @JavascriptInterface
+    fun controlsDim(): String = Prefs.controlsDim(activity)
+
+    @JavascriptInterface
+    fun setControlsDim(v: String) = ui {
+        if (v in listOf("off", "light", "normal")) {
+            Prefs.setControlsDim(activity, v)
+            activity.applyDim()
+        }
+    }
+
+    /** The player's controls: standard, or big (SmartTube-style) while the video fills the screen. */
+    @JavascriptInterface
+    fun controlsStyle(): String = Prefs.controlsStyle(activity)
+
+    @JavascriptInterface
+    fun setControlsStyle(v: String) = ui {
+        if (v == "standard" || v == "big") {
+            Prefs.setControlsStyle(activity, v)
+            activity.applyControlsStyle()
+        }
+    }
+
+    /** What the big controls show about the video: {id, title, sub, liked, later, channel}. */
+    @JavascriptInterface
+    fun setVideoMeta(json: String) = ui { activity.style.meta(JSONObject(json)) }
+
     /** Casting: what this device is called (the phone's list of screens). */
     @JavascriptInterface
     fun deviceName(): String = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)

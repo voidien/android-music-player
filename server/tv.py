@@ -1059,6 +1059,10 @@ class TVRoutes:
             items = cached(("tvrel", vid), 3600, tvp.related, vid, cookiefile=self.tv_cookie())
         except app.UpstreamError as e:   # nice to have: the video still plays without it
             return self.send_json({"items": [], "error": str(e)})
+        hid = app.store.hidden(self.uid)   # "Not interested" / "Don't recommend": not in Up next either
+        hv, hc = {h["id"] for h in hid["video"]}, {h["id"] for h in hid["channel"]}
+        if hv or hc:
+            items = [v for v in items if v.get("id") not in hv and (v.get("channel") or {}).get("id") not in hc]
         self.send_json({"items": items})
 
     def api_tv_segments(self, qs, vid):
@@ -1702,7 +1706,11 @@ class TVRoutes:
 
     def build_recommendations(self):
         uid = self.uid
-        seeds = seeds_of(app.store.history(uid, limit=200, app="tv"), app.store.likes(uid, app="tv"))
+        hid = app.store.hidden(uid)   # hidden videos and channels don't lead to more of the same
+        hv, hc = {h["id"] for h in hid["video"]}, {h["id"] for h in hid["channel"]}
+        ok = lambda v: v["id"] not in hv and (v.get("channel") or {}).get("id") not in hc  # noqa: E731
+        seeds = seeds_of([v for v in app.store.history(uid, limit=200, app="tv") if ok(v)],
+                         [v for v in app.store.likes(uid, app="tv") if ok(v)])
         related_of, lock = {}, threading.Lock()
         slots = threading.BoundedSemaphore(6)
         cf = self.tv_cookie()
@@ -1743,6 +1751,7 @@ class TVRoutes:
             app.store.set_hidden(self.uid, "channel", c["id"], c["title"], on)
         else:
             raise ValueError("say which video or channel")
+        swr_drop(("tvrecs", self.uid))   # For you is worked out again without it
         self.send_json(app.store.hidden(self.uid))
 
     def api_tv_android_latest(self, qs):
