@@ -101,7 +101,11 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   A TV remembers what it was doing when a phone first casts to it, and goes back to it (same video,
   same spot, paused if it was) when casting stops. The remote's bar shows SponsorBlock's parts in
   their colours. In the Android app, the phone's notification and lock screen drive the TV while
-  casting (`CastRemote.kt`: a second media session, its own notification; buttons go to the page).
+  casting (`CastRemote.kt`: the media session's player is swapped for one standing for the TV, so
+  it's the same notification as for a video on the phone; buttons go to the page; the video player
+  comes back when casting ends or the phone plays something). A TV already playing something: the
+  phone can take over its controls (`hello`: the TV starts reporting, nothing restarts), or pause it
+  (`hold`: remembered, it comes back after) and put something else on.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
 - **More player buttons (app, Big controls):** top row: play, previous, next, Repeat (this video,

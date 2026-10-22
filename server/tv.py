@@ -938,7 +938,7 @@ def clean_state(st):
     return out
 
 
-CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume")
+CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold")
 
 
 def clean_command(c):

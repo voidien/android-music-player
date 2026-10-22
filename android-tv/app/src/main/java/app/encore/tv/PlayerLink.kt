@@ -83,6 +83,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
 
     /** A video from the page: {id, kind: dash|hls|progressive, live, url, audio, title, channel, art, duration, startMs}. */
     fun play(o: JSONObject) = with { c ->
+        PlaybackService.instance?.takeIf { it.casting }?.castState(null)   // playing here again: the video player back first
         val kind = o.optString("kind")
         val dash = kind == "dash"
         val live = o.optBoolean("live")
@@ -184,6 +185,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         main.removeCallbacks(ticker)
         val c = controller ?: return
         val item = c.currentMediaItem ?: return
+        if (item.mediaId == "cast") return   // (casting: the session stands for the TV, not this phone's video)
         send(
             JSONObject()
                 .put("type", "state")

@@ -809,6 +809,9 @@ try {
   await phone.waitForSelector("#menu:not([hidden])", { timeout: 10000 });
   ok(/Living room TV · Playing: Flaky Video/.test(await phone.textContent("#menu")), "cast: each screen says what it's playing (" + (await phone.textContent("#menu")).trim() + ")");
   await phone.click("#menu .menu-item >> text=Living room TV");
+  await phone.waitForFunction(() => /is playing “Flaky Video”/.test(document.querySelector("#menu .menu-title")?.textContent || ""), null, { timeout: 5000 });
+  ok(/Keep it, and control it/.test(await phone.textContent("#menu")), "cast: the TV's playing something else: play this instead, or keep it and control it");
+  await phone.click("#menu .menu-item >> text=instead");
   await phone.waitForFunction(() => location.hash.startsWith("#/remote/"), null, { timeout: 10000 });
   ok(/Living room TV/.test(await phone.textContent(".remote")), "cast: the phone finds the TV (same profile) and opens the remote");
   await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 10000 });
@@ -843,10 +846,28 @@ try {
   await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").length === 2 && location.hash.startsWith("#/watch/ffffffffff1"), null, { timeout: 10000 });
   const backAt = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").at(-1)[1].startMs);
   ok(backAt >= 2000, "the TV goes back to what it was playing, from where it was (" + backAt + " ms)");
-  // casting first: pick the TV at the top, then the video you open plays there
+  // the TV is playing its own video: take over its controls (nothing restarts)
+  const tvPlays = () => tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length);
+  const playsBefore = await tvPlays();
   await phone.click("#top-cast");
   await phone.waitForSelector("#menu:not([hidden])");
   await phone.click("#menu .menu-item >> text=Living room TV");
+  await phone.waitForFunction(() => /is playing/.test(document.querySelector("#menu .menu-title")?.textContent || ""), null, { timeout: 5000 });
+  await phone.click("#menu .menu-item >> text=Take over");
+  await phone.waitForFunction(() => location.hash.startsWith("#/remote/") && document.querySelector("#r-title")?.textContent === "Flaky Video" && Cast.state.playing === true, null, { timeout: 10000 });
+  await phone.click("#r-play");
+  await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause", null, { timeout: 10000 });
+  ok(await tvPlays() === playsBefore, "take over: the phone controls what the TV was already playing (nothing restarts)");
+  await phone.click("#r-play");
+  await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "resume", null, { timeout: 10000 });
+  await phone.evaluate(() => { Cast.end(); location.hash = "#/"; });   // (leaving the remote, the TV carries on)
+  // casting first: pick the TV at the top, then the video you open plays there (the TV's own pauses, and comes back after)
+  await phone.click("#top-cast");
+  await phone.waitForSelector("#menu:not([hidden])");
+  await phone.click("#menu .menu-item >> text=Living room TV");
+  await phone.waitForFunction(() => /is playing/.test(document.querySelector("#menu .menu-title")?.textContent || ""), null, { timeout: 5000 });
+  await phone.click("#menu .menu-item >> text=Pause it");
+  await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause", null, { timeout: 10000 });
   await phone.waitForSelector("#castbar:not([hidden])");
   ok(/Casting to Living room TV/.test(await phone.textContent("#castbar")), "cast first: the bar says where videos will play");
   await phone.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv2"; });

@@ -92,7 +92,8 @@ class PlaybackService : MediaSessionService() {
             }
         })
         runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(netCallback) }
-        session = MediaSession.Builder(this, TVPlayer(exo))
+        tvPlayer = TVPlayer(exo)
+        session = MediaSession.Builder(this, tvPlayer)
             .setSessionActivity(open)
             .setCallback(Controllers())
             .build()
@@ -105,20 +106,21 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
-    // ---- casting to a TV: its own session, so the notification and lock screen drive the TV
+    // ---- casting to a TV: the session's player is swapped for one that stands for the TV, so the
+    // notification and lock screen (the very same ones as for a video here) show and drive the TV.
+    // The phone plays nothing meanwhile (the page stopped it); the video player comes back after.
     private val castRemote by lazy { CastRemote() }
-    private var castSession: MediaSession? = null
+    private lateinit var tvPlayer: Player
+    val casting get() = session?.player === castRemote
 
     fun castState(o: org.json.JSONObject?) {
+        val s = session ?: return
         castRemote.set(o)
-        if (o != null && castSession == null) {
-            castSession = MediaSession.Builder(this, castRemote).setId("cast")
-                .setSessionActivity(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-                .build().also { addSession(it) }
-        } else if (o == null) {
-            castSession?.let { removeSession(it); it.release() }
-            castSession = null
+        if (o != null && s.player !== castRemote) {
+            exo.pause()
+            s.player = castRemote
+        } else if (o == null && s.player === castRemote) {
+            s.player = tvPlayer
         }
     }
 
@@ -218,18 +220,14 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         instance = null
-        castSession?.let { removeSession(it); it.release() }
-        castSession = null
         main.removeCallbacksAndMessages(null)
         runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(netCallback) }
         if (watching) {
             runCatching { unregisterReceiver(offReceiver) }
             runCatching { (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }
         }
-        session?.run {
-            player.release()
-            release()
-        }
+        session?.release()
+        exo.release()   // (the session may be standing for a TV just now: the video player is released either way)
         session = null
         super.onDestroy()
     }

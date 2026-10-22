@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.34";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.35";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -2534,7 +2534,11 @@ const Screen = (() => {
       await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
       location.hash = `#/watch/${enc(c.video.id)}`;
       toast("Playing from your phone");
-    } else if (c.cmd === "pause") E.pause();
+    } else if (c.cmd === "hold") {   // a phone's about to put something else on: remember this, pause it
+      if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
+      E.pause();
+    } else if (c.cmd === "hello") { /* a phone took over the controls: it now hears where this is (drive) */ }
+    else if (c.cmd === "pause") E.pause();
     else if (c.cmd === "resume") E.play();
     else if (c.cmd === "seek") E.time = c.at != null ? c.at : Math.max(0, E.time + (c.by || 0));
     else if (c.cmd === "next") Player.next();
@@ -2575,6 +2579,21 @@ async function pickScreen(title = "Play on") {
     const off = setInterval(() => { if (!Menu.isOpen()) { clearInterval(off); setTimeout(() => { if (!picked) done(null); }, 50); } }, 200);
   });
 }
+// the TV is playing something already: control that, or put something else on
+function choose(title, items) {
+  return new Promise((done) => {
+    let picked = null;
+    Menu.show(`<div class="menu-title">${esc(title)}</div>`, items.map((x) => ({ ...x, run: () => { picked = x.value; done(x.value); } })));
+    const off = setInterval(() => { if (!Menu.isOpen()) { clearInterval(off); setTimeout(() => { if (!picked) done(null); }, 50); } }, 200);
+  });
+}
+// just the remote for what it's playing (it starts telling this phone where it is)
+async function takeOver(sc) {
+  await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "hello" } });
+  if (Player.current) await Player.stop();
+  Cast.start(sc, { video: sc.now?.video, pos: sc.now?.pos || 0, playing: !!sc.now?.playing });
+  location.hash = `#/remote/${enc(sc.id)}`;
+}
 async function castTo(sc, v, at, queue = Queue.items) {
   await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "play", video: v, at: at || 0, queue } });
   if (Player.current) await Player.stop();   // playing on the TV now ("Continue here" brings it back)
@@ -2584,6 +2603,13 @@ async function castMenu(v) {
   const sc = await pickScreen();
   if (!sc) return;
   try {
+    if (sc.now?.video && sc.now.video.id !== v.id) {
+      const how = await choose(`${sc.name} is playing “${sc.now.video.title}”`, [
+        { label: `Play “${v.title}” there instead`, icon: "cast", value: "play" },
+        { label: "Keep it, and control it from here", icon: "play", value: "control" }]);
+      if (!how) return;
+      if (how === "control") return takeOver(sc);
+    }
     await castTo(sc, v, Player.current?.id === v.id ? Math.floor(Player.engine.time || 0) : Positions.get(v.id));
     location.hash = `#/remote/${enc(sc.id)}`;
   } catch (e) { toast(e.message); }
@@ -2593,6 +2619,15 @@ async function castFirst() {
   if (Cast.screen) { location.hash = `#/remote/${enc(Cast.screen.id)}`; return; }
   const sc = await pickScreen("Cast to");
   if (!sc) return;
+  if (sc.now?.video) {
+    const how = await choose(`${sc.name} is playing “${sc.now.video.title}”`, [
+      { label: "Take over: control it from here", icon: "play", value: "control" },
+      { label: "Pause it and pick another video", icon: "cast", value: "new" }]);
+    if (!how) return;
+    if (how === "control") return takeOver(sc).catch((e) => toast(e.message));
+    // (it comes back to it when casting ends)
+    await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "hold" } }).catch(() => {});
+  }
   Cast.start(sc, {});
   toast(`Casting to ${sc.name}: the videos you open now play there`, 4500);
 }
@@ -2605,6 +2640,7 @@ const Cast = (() => {
   let sc = null, st = {}, es = null;
   const subs = new Set();
   function draw() {
+    tellApp();   // (the app's notification: what's on the TV, or gone when casting ends)
     const on = !!sc && !location.hash.startsWith("#/remote/");
     $("#castbar").hidden = !on;
     document.body.classList.toggle("has-cast", on);
@@ -2612,7 +2648,6 @@ const Cast = (() => {
     $("#cast-title").textContent = st.video?.title || `Casting to ${sc.name}`;
     $("#cast-sub").textContent = st.video ? `Playing on ${sc.name}` : "Pick a video to play there";
     $("#top-cast")?.classList.toggle("on", !!sc);
-    tellApp();
     setIcon($("#cast-play"), st.playing ? "pause" : "play");
   }
   function listen() {
@@ -2620,7 +2655,10 @@ const Cast = (() => {
     es = new EventSource(`/api/tv/screens/${enc(sc.id)}/watch`);
     es.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === "state") { st = m; draw(); subs.forEach((f) => f(st)); }
+      if (m.type === "state") {
+        if (!m.video && st.video) return;   // (a screen not reporting yet: keep what's known)
+        st = m; draw(); subs.forEach((f) => f(st));
+      }
       else if (m.type === "gone") { toast("The screen went away"); end(); }
     };
   }
