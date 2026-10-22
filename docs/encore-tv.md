@@ -114,6 +114,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **How captions look (0.2.39, Account → Captions, per device, `tv.cc`):** where (bottom middle by
+  default, top middle, or where the video's file puts them: YouTube's often say the left edge),
+  size, font, text colour, outline (none, outline, drop shadow, raised, depressed) and its colour,
+  background colour and opacity, with a preview. The page's player: `#video::cue` CSS and each cue
+  re-placed as it shows (`CC`); the app's: `setCaptionStyle` → `CaptionLook.kt` (Media3's
+  CaptionStyleCompat; each set of cues re-placed right after the player view draws it).
 - **Player controls everywhere (0.2.38):** the Standard controls (the app's and the browser's) have a
   More button listing every option the Big ones show as buttons. The browser player has the same
   Standard / Big choice (Account → Player, kept per device, `tv.ctlStyle`): Big applies in full

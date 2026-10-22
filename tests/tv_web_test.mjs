@@ -176,6 +176,9 @@ try {
   await page.click("#ctl-menu [data-cc]:not([data-cc='-1'])");
   await page.waitForFunction(() => Player.engine.captions().some((c) => c.active));
   ok(true, "Captions: picking one turns it on");
+  await page.waitForFunction(() => [...document.querySelector("#video").textTracks].some((t) => [...(t.activeCues || [])].some((c) => c.__placed === "bottom" && c.align === "center")), null, { timeout: 10000 });
+  ok(await page.evaluate(() => /#video::cue \{[^}]*color: #FFFFFF/.test(document.querySelector("#cc-style").textContent)),
+    "Captions: placed at the bottom in the middle (not where YouTube's file puts them), in the chosen style");
   await page.hover("#stage video"); await page.click("#ctl-settings"); await page.click("#ctl-menu [data-cc='-1']");
   ok(await page.evaluate(() => !Player.engine.captions().some((c) => c.active)), "Captions: and off again");
   // the standard controls' More (⋮): every option the big controls have, in a list
@@ -569,6 +572,7 @@ try {
     b.setVideoInfo = (j) => window.__fake.log.push(["info", JSON.parse(j)]);
     b.controlsStyle = () => window.__ctl || "standard"; b.setControlsStyle = (v) => { window.__ctl = v; window.__fake.log.push(["ctl", v]); };
     b.setVideoMeta = (j) => window.__fake.log.push(["meta", JSON.parse(j)]);
+    b.setCaptionStyle = (j) => window.__fake.log.push(["cc", JSON.parse(j)]);
     b.controlsDim = () => window.__dim || "light"; b.setControlsDim = (v) => { window.__dim = v; window.__fake.log.push(["dim", v]); };
     b.voiceSearch = () => { window.__fake.log.push(["voice"]); setTimeout(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "search", text: "lofi beats" })), 50); };
   });
@@ -638,6 +642,11 @@ try {
   await tv.keyboard.press("Enter");
   ok(await tv.evaluate((w) => document.querySelector("#acc-screen").checked === !w, was), "TV Account: OK ticks a checkbox");
   await tv.keyboard.press("Enter");
+  await tv.selectOption('[data-cc="color"]', "#FFFF00");
+  await tv.selectOption('[data-cc="pos"]', "top");
+  ok(await tv.evaluate(() => { const c = window.__fake.log.filter((l) => l[0] === "cc").at(-1)?.[1]; return c?.color === "#FFFF00" && c?.pos === "top"; }) &&
+    /rgb\(255, 255, 0\)/.test(await tv.$eval("#cc-sample", (e) => getComputedStyle(e).color)), "TV Account: Captions (where, colours, font, outline, background): the preview and the app follow");
+  await shot(tv, "tv-account-captions");
   ok(await tv.inputValue("#acc-dim") === "light", "TV Account: how much the controls darken the video (a little, by default)");
   await tv.selectOption("#acc-dim", "off");
   ok(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "dim" && l[1] === "off")), "TV Account: the app is told");
@@ -897,8 +906,9 @@ try {
   await phone.click("#r-play");
   await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause", null, { timeout: 10000 });
   ok(await tvPlays() === playsBefore, "take over: the phone controls what the TV was already playing (nothing restarts)");
+  await phone.waitForFunction(() => Cast.state.playing === false, null, { timeout: 10000 });   // (the TV's own report of it)
   await phone.click("#r-play");
-  await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "resume", null, { timeout: 10000 });
+  await tvp.waitForFunction(() => window.__fake.log.some((l, i, a) => l[0] === "resume" && a.slice(0, i).some((x) => x[0] === "pause")), null, { timeout: 15000 });
   await phone.evaluate(() => { Cast.end(); location.hash = "#/"; });   // (leaving the remote, the TV carries on)
   // casting first: pick the TV at the top, then the video you open plays there (the TV's own pauses, and comes back after)
   await phone.click("#top-cast");

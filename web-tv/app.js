@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.38";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.39";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -1183,6 +1183,83 @@ const Quality = (() => {
   return { draw, toggle, set, setSpeed, isOpen: () => !$("#ctl-menu").hidden };
 })();
 
+// ------------------------------------------------------------ captions: how they look
+// Per device (Account → Captions): where they sit, size, font, colours, outline, background.
+// YouTube's caption files place each line (often at the left edge): by default they're put at
+// the bottom, in the middle. The page's player styles them with ::cue and moves each cue as it
+// shows; the app's player is handed the same choice (CaptionLook.kt).
+const CC = (() => {
+  const KEY = "tv.cc";
+  const DEF = { pos: "bottom", size: 1, font: "default", color: "#FFFFFF", edge: "none", edgeColor: "#000000", bg: "#000000", bgOpacity: 0.6 };
+  const COLORS = [["#FFFFFF", "White"], ["#FFFF00", "Yellow"], ["#00FF00", "Green"], ["#00FFFF", "Cyan"], ["#0000FF", "Blue"], ["#FF00FF", "Magenta"], ["#FF0000", "Red"], ["#000000", "Black"]];
+  const FONTS = [["default", "Default"], ["sans", "Sans serif"], ["serif", "Serif"], ["mono", "Monospace"], ["casual", "Casual"], ["cursive", "Cursive"], ["smallcaps", "Small capitals"], ["condensed", "Condensed"], ["bold", "Bold"]];
+  const CSSFONT = { default: "inherit", sans: "Roboto, Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", mono: "'Roboto Mono', 'Courier New', monospace",
+    casual: "'Comic Sans MS', 'Comic Neue', casual, cursive", cursive: "'Brush Script MT', cursive", smallcaps: "Roboto, Arial, sans-serif", condensed: "'Roboto Condensed', 'Arial Narrow', sans-serif", bold: "Roboto, Arial, sans-serif" };
+  const get = () => ({ ...DEF, ...(store.get(KEY, {}) || {}) });
+  const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255}, ${a})`; };
+  function shadow(c) {
+    const e = c.edgeColor;
+    return { outline: `-1px -1px 0 ${e}, 1px -1px 0 ${e}, -1px 1px 0 ${e}, 1px 1px 0 ${e}, 0 0 2px ${e}`, shadow: `2px 2px 3px ${e}`,
+      raised: `-1px -1px 0 rgba(255,255,255,.35), 1px 1px 0 ${e}`, depressed: `1px 1px 0 rgba(255,255,255,.35), -1px -1px 0 ${e}` }[c.edge] || "none";
+  }
+  function css(c = get()) {
+    return `color: ${c.color}; background-color: ${rgba(c.bg, c.bgOpacity)}; font-family: ${CSSFONT[c.font] || "inherit"};
+      font-size: ${Math.round(c.size * 100)}%; text-shadow: ${shadow(c)}; ${c.font === "smallcaps" ? "font-variant: small-caps;" : ""} ${c.font === "bold" ? "font-weight: 700;" : ""}`;
+  }
+  function apply() {
+    const c = get();
+    let st = $("#cc-style");
+    if (!st) { st = document.createElement("style"); st.id = "cc-style"; document.head.append(st); }
+    st.textContent = `#video::cue { ${css(c)} }`;
+    try { window.EncoreTVAndroid?.setCaptionStyle?.(JSON.stringify(c)); } catch { /* older app */ }
+  }
+  // each cue as it shows: the chosen place (the page's own player)
+  function place(cue) {
+    const pos = get().pos;
+    if (pos === "video" || !cue || cue.__placed === pos) return;
+    try {
+      cue.snapToLines = true; cue.align = "center"; cue.position = "auto"; cue.size = 100;
+      cue.line = pos === "top" ? 1 : "auto";
+      cue.__placed = pos;
+    } catch { /* not a VTTCue */ }
+  }
+  const watch = (t) => { if (t.__ccWatched) return; t.__ccWatched = true; t.addEventListener("cuechange", () => { for (const c of t.activeCues || []) place(c); }); };
+  const video = $("#video");
+  video.textTracks.addEventListener("addtrack", (e) => watch(e.track));
+  for (const t of video.textTracks) watch(t);
+  // Account → Captions
+  const sel = (k, opts, v) => `<select data-cc="${k}" aria-label="${k}">${opts.map(([val, n]) => `<option value="${val}" ${String(v) === String(val) ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+  function panel() {
+    const c = get();
+    const row = (label, html) => `<label class="sb-row"><span>${label}</span>${html}</label>`;
+    return `<div class="panel" id="acc-cc"><h2 class="panel-h">Captions</h2>
+      <p class="muted small" style="margin-top:0">On this device. Turn captions on from the player (CC, or the gear on a computer).</p>
+      <div class="cc-preview"><span id="cc-sample" style="${css(c)}">This is how captions look</span></div>
+      ${row("Where", sel("pos", [["bottom", "Bottom, in the middle"], ["top", "Top, in the middle"], ["video", "Where the video puts them"]], c.pos))}
+      ${row("Size", sel("size", [[0.75, "Small"], [1, "Normal"], [1.25, "Large"], [1.5, "Larger"], [2, "Huge"]], c.size))}
+      ${row("Font", sel("font", FONTS, c.font))}
+      ${row("Text colour", sel("color", COLORS, c.color))}
+      ${row("Outline", sel("edge", [["none", "None"], ["outline", "Outline"], ["shadow", "Drop shadow"], ["raised", "Raised"], ["depressed", "Depressed"]], c.edge))}
+      ${row("Outline colour", sel("edgeColor", COLORS, c.edgeColor))}
+      ${row("Background", sel("bg", COLORS, c.bg))}
+      ${row("Background opacity", sel("bgOpacity", [[0, "None"], [0.25, "25%"], [0.5, "50%"], [0.6, "60%"], [0.75, "75%"], [1, "Solid"]], c.bgOpacity))}
+      <div class="actions"><button class="btn small" id="cc-reset">Back to the defaults</button></div></div>`;
+  }
+  function wire() {
+    const box = $("#acc-cc"); if (!box) return;
+    box.addEventListener("change", (e) => {
+      const k = e.target.dataset.cc; if (!k) return;
+      const c = get();
+      c[k] = k === "size" || k === "bgOpacity" ? +e.target.value : e.target.value;
+      store.set(KEY, c); apply();
+      for (const t of video.textTracks) for (const q of t.cues || []) q.__placed = null;
+      $("#cc-sample").setAttribute("style", css(c));
+    });
+    $("#cc-reset").onclick = () => { store.set(KEY, {}); apply(); route(); toast("Captions: the defaults again"); };
+  }
+  return { apply, panel, wire, get };
+})();
+
 // ------------------------------------------------------------ SponsorBlock
 // Sponsors, intros, reminders... from SponsorBlock (asked by the server). Each kind is skipped by
 // itself (with an Undo), gets a Skip button, or is left alone: the profile's choice (Account page).
@@ -2332,10 +2409,12 @@ async function renderAccount(tok) {
       <p class="muted small">Phones signed in to this profile can send videos to this device while Encore TV is open on it (Cast button on a video).</p>
       <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
       <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label></div>
+    ${CC.panel()}
     ${sponsorPanel()}
     <p class="muted small">Encore TV ${APP_VERSION}</p>`;
   Updates.wire(() => route());
   wireLink();
+  CC.wire();
   $("#acc-out").onclick = signOut;
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
@@ -2955,6 +3034,7 @@ const Layout = (() => {
 
 // ------------------------------------------------------------------- boot
 Layout.apply();
+CC.apply();
 document.body.classList.toggle("native", !!NativeEngine);
 if ("serviceWorker" in navigator && !window.EncoreTVAndroid) {
   const had = !!navigator.serviceWorker.controller;

@@ -20,6 +20,11 @@ object Prefs {
 
     fun setControlsDim(c: Context, v: String) = sp(c).edit().putString("controls_dim", v).apply()
 
+    /** How captions look (Account → Captions): the page's JSON, or "" (the defaults). */
+    fun captionStyle(c: Context): String = sp(c).getString("caption_style", "") ?: ""
+
+    fun setCaptionStyle(c: Context, v: String) = sp(c).edit().putString("caption_style", v).apply()
+
     /** The player's controls: "standard" (Media3's) or "big" (SmartTube-style, near the bar). */
     fun controlsStyle(c: Context): String = sp(c).getString("controls_style", "standard") ?: "standard"
 

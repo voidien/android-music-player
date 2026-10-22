@@ -106,6 +106,8 @@ class MainActivity : Activity() {
         seek = SeekExtras(this, video) { player.controller }
         QualityMenu(this, video) { player.controller }
         style = ControlsStyle(this, video)
+        captions = CaptionLook(video)
+        captions.set(Prefs.captionStyle(this).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() })
         applyDim()
         sponsorViews()
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -116,6 +118,7 @@ class MainActivity : Activity() {
             c.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) = keepAwake()
             })
+            c.addListener(captions.listener)
         }
         player.connect()
         NativeEvents.listener = { toPage(it) }
@@ -211,6 +214,7 @@ class MainActivity : Activity() {
     }
 
     lateinit var style: ControlsStyle
+    lateinit var captions: CaptionLook
 
     /** The page is on screen too (not a video filling a phone held sideways). */
     val pageShown get() = isTV || !fullscreen()
