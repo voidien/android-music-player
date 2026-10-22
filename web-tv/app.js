@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.39";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.40";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -792,7 +792,8 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
     else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);
-    else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));   // the notification, while casting   // stuck loading: the app started it again
+    else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));
+    else if (m.type === "ccpos" && typeof m.x === "number" && typeof m.y === "number") CC.fromApp(m.x, m.y);   // moved on the app's player   // the notification, while casting   // stuck loading: the app started it again
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
   return {
@@ -1059,6 +1060,7 @@ const Player = (() => {
       else if (w === "search") location.hash = "#/search";
       else if (w === "more") setTimeout(() => videoMenu(cur), 150);   // (over the panel the app just opened)
       else if (w === "playlist") setTimeout(() => pickPlaylist([cur]), 150);
+      else if (w === "ccstyle") setTimeout(() => CC.styleSheet(), 200);   // the app's CC → Caption style…
       else if ((w === "queue" || w === "info" || w === "comments") && tvMode) setTimeout(() => Overlay.show(w), 50);
       else if (w === "queue" || w === "info" || w === "comments") {   // a phone: the watch page's own parts, below the video
         const el = $(w === "queue" ? "#w-queue:not(:empty), .w-side" : w === "info" ? ".w-desc" : "#w-comments");
@@ -1129,14 +1131,7 @@ const Quality = (() => {
     for (const el of [$("#video"), $("#audio")]) if (el) { el.defaultPlaybackRate = r; el.playbackRate = r; }
   }
   function setSpeed(r) { store.set(ukey("speed"), r); applySpeed(); }
-  // captions: the browser's player (the app's player has its own CC button)
-  const ccItems = () => {
-    const cc = Player.engine.captions?.() || [];
-    if (!cc.length) return "";
-    const on = cc.find((c) => c.active);
-    return `<div class="ctl-menu-h">Captions</div>` + [{ id: -1, label: "Off" }, ...cc].map((c) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${c.id === -1 ? !on : c.active}" data-cc="${c.id}">
-        <span class="ctl-check">${(c.id === -1 ? !on : c.active) ? "✓" : ""}</span>${esc(c.label)}</button>`).join("");
-  };
+
   const speedItems = () => (speedOk() ? `<div class="ctl-menu-h">Speed</div>` + SPEEDS.map((r) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${r === speed()}" data-speed="${r}">
         <span class="ctl-check">${r === speed() ? "✓" : ""}</span>${r === 1 ? "Normal" : `${r}×`}</button>`).join("") : "");
   function draw() {
@@ -1147,7 +1142,7 @@ const Quality = (() => {
     const btn = $("#ctl-settings");
     btn.hidden = false;   // always there; it says why when there's nothing to pick
     const menu = $("#ctl-menu");
-    if (!menu.hidden) menu.innerHTML = items(qs, w) + ccItems() + speedItems();
+    if (!menu.hidden) menu.innerHTML = items(qs, w) + speedItems();
     // the watch page's drop-down: only for older Android apps (newer ones have a quality button on their player)
     const el = $("#quality"); if (!el) return;
     el.hidden = !qs.length || !E.native || typeof window.EncoreTVAndroid?.qualityButton === "function";
@@ -1167,13 +1162,11 @@ const Quality = (() => {
     const menu = $("#ctl-menu");
     menu.hidden = !open;
     $("#ctl-settings").setAttribute("aria-expanded", String(open));
-    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()) + ccItems() + speedItems(); menu.querySelector('[aria-checked="true"]')?.focus(); }
+    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()) + speedItems(); menu.querySelector('[aria-checked="true"]')?.focus(); }
   }
   $("#ctl-menu").addEventListener("click", (e) => {
     const sp = e.target.closest("[data-speed]");
     if (sp) { setSpeed(+sp.dataset.speed); toggle(false); return; }
-    const c = e.target.closest("[data-cc]");
-    if (c) { Player.engine.setCaptions?.(+c.dataset.cc); toggle(false); toast(+c.dataset.cc < 0 ? "Captions off" : "Captions on"); return; }
     const b = e.target.closest("[data-q]"); if (!b) return;
     set(+b.dataset.q); toggle(false);
   });
@@ -1215,27 +1208,91 @@ const CC = (() => {
   }
   // each cue as it shows: the chosen place (the page's own player)
   function place(cue) {
-    const pos = get().pos;
-    if (pos === "video" || !cue || cue.__placed === pos) return;
+    const c = get(), pos = c.pos, key = pos === "custom" ? `custom:${c.x},${c.y}` : pos;
+    if (pos === "video" || !cue || cue.__placed === key) return;
     try {
-      cue.snapToLines = true; cue.align = "center"; cue.position = "auto"; cue.size = 100;
-      cue.line = pos === "top" ? 1 : "auto";
-      cue.__placed = pos;
+      cue.align = "center"; cue.size = 100;
+      if (pos === "custom") {   // dragged there: the middle of the caption at x, y (fractions of the picture)
+        cue.snapToLines = false; cue.line = Math.round(c.y * 100); cue.lineAlign = "center";
+        cue.position = Math.round(c.x * 100); cue.positionAlign = "center"; cue.size = 80;
+      } else { cue.snapToLines = true; cue.position = "auto"; cue.line = pos === "top" ? 1 : "auto"; }
+      cue.__placed = key;
     } catch { /* not a VTTCue */ }
   }
+  const replace = () => { for (const t of video.textTracks) for (const q of t.cues || []) q.__placed = null; for (const t of video.textTracks) for (const q of t.activeCues || []) place(q); };
+  // the CC button (both players): which captions, their look, and moving them
+  function menu() {
+    const E = Player.engine, list = E.captions?.() || [], on = list.find((c) => c.active);
+    if (E.native) return;   // (the app's own CC button does this: CaptionLook.kt)
+    Menu.show('<div class="menu-title">Captions</div>', [
+      { label: "Off", icon: on ? "blank" : "check", run: () => { E.setCaptions(-1); setTimeout(() => Controls.tick(), 50); } },
+      ...list.map((c) => ({ label: c.label, icon: c.active ? "check" : "blank", run: () => { E.setCaptions(c.id); setTimeout(() => Controls.tick(), 50); } })),
+      { title: " " },
+      { label: "Caption style…", icon: "gear", run: () => styleSheet() },
+      { label: "Move captions…", icon: "chapters", run: () => move() },
+    ]);
+  }
+  // the style, right there in the player (the same as Account → Captions)
+  function styleSheet() {
+    Menu.show(`<div class="menu-title">Caption style</div><div class="cc-sheet">${panel(true)}</div>`, [{ label: "Done", icon: "check", run: () => {} }]);
+    wire();
+  }
+  // Move captions: a sample caption over the picture, dragged (or moved with the arrows), kept with OK
+  function move() {
+    const stage = $("#stage");
+    if (!stage || !$("#stage-slot")?.contains(stage) && !document.fullscreenElement) { toast("Open the video first"); return; }
+    const c = get(), box = document.createElement("div");
+    box.className = "cc-move"; box.tabIndex = 0;
+    box.innerHTML = `<span class="cc-move-cap" style="${css(c)}">Drag the captions where you want them</span>
+      <div class="cc-move-bar"><button class="btn small" data-m="center">Middle</button><button class="btn small" data-m="cancel">Cancel</button><button class="btn small accent" data-m="ok">OK</button></div>`;
+    stage.append(box);
+    const cap = box.querySelector(".cc-move-cap");
+    let x = c.pos === "custom" ? c.x : 0.5, y = c.pos === "custom" ? c.y : (c.pos === "top" ? 0.1 : 0.85);
+    const draw = () => { cap.style.left = `${x * 100}%`; cap.style.top = `${y * 100}%`; };
+    draw();
+    const clamp = (v) => Math.max(0.04, Math.min(0.96, v));
+    const done = (keep) => {
+      box.remove(); document.removeEventListener("keydown", keys, true);
+      if (keep) { store.set(KEY, { ...get(), pos: "custom", x: +x.toFixed(3), y: +y.toFixed(3) }); apply(); replace(); toast("Captions: kept there (Account → Captions to change)"); }
+    };
+    let drag = null;
+    cap.addEventListener("pointerdown", (e) => { drag = { id: e.pointerId }; cap.setPointerCapture(e.pointerId); e.preventDefault(); });
+    cap.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const r = stage.getBoundingClientRect();
+      x = clamp((e.clientX - r.left) / r.width); y = clamp((e.clientY - r.top) / r.height); draw();
+    });
+    cap.addEventListener("pointerup", () => { drag = null; });
+    box.addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (!b) return;
+      if (b.dataset.m === "center") { x = 0.5; draw(); } else done(b.dataset.m === "ok"); });
+    // the remote and the keyboard: arrows move it, OK keeps it, Back / Escape leaves it as it was
+    function keys(e) {
+      const step = e.shiftKey ? 0.1 : 0.03, k = e.key;
+      if (k === "ArrowLeft") x = clamp(x - step); else if (k === "ArrowRight") x = clamp(x + step);
+      else if (k === "ArrowUp") y = clamp(y - step); else if (k === "ArrowDown") y = clamp(y + step);
+      else if (k === "Enter" && !e.target.closest?.(".cc-move-bar")) done(true);
+      else if (k === "Escape" || k === "Backspace") done(false);
+      else return;
+      draw(); e.preventDefault(); e.stopPropagation();
+    }
+    document.addEventListener("keydown", keys, true);
+    box.focus({ preventScroll: true });
+  }
+  // the app moved them (its own Move captions): keep it here too, so Account shows it
+  function fromApp(x, y) { store.set(KEY, { ...get(), pos: "custom", x, y }); apply(); }
   const watch = (t) => { if (t.__ccWatched) return; t.__ccWatched = true; t.addEventListener("cuechange", () => { for (const c of t.activeCues || []) place(c); }); };
   const video = $("#video");
   video.textTracks.addEventListener("addtrack", (e) => watch(e.track));
   for (const t of video.textTracks) watch(t);
   // Account → Captions
   const sel = (k, opts, v) => `<select data-cc="${k}" aria-label="${k}">${opts.map(([val, n]) => `<option value="${val}" ${String(v) === String(val) ? "selected" : ""}>${n}</option>`).join("")}</select>`;
-  function panel() {
+  function panel(inPlayer = false) {
     const c = get();
     const row = (label, html) => `<label class="sb-row"><span>${label}</span>${html}</label>`;
     return `<div class="panel" id="acc-cc"><h2 class="panel-h">Captions</h2>
-      <p class="muted small" style="margin-top:0">On this device. Turn captions on from the player (CC, or the gear on a computer).</p>
+      ${inPlayer ? "" : '<p class="muted small" style="margin-top:0">On this device. Turn captions on, or move them by dragging, from the player\'s CC button.</p>'}
       <div class="cc-preview"><span id="cc-sample" style="${css(c)}">This is how captions look</span></div>
-      ${row("Where", sel("pos", [["bottom", "Bottom, in the middle"], ["top", "Top, in the middle"], ["video", "Where the video puts them"]], c.pos))}
+      ${row("Where", sel("pos", [["bottom", "Bottom, in the middle"], ["top", "Top, in the middle"], ...(c.pos === "custom" ? [["custom", "Where you moved them"]] : []), ["video", "Where the video puts them"]], c.pos))}
       ${row("Size", sel("size", [[0.75, "Small"], [1, "Normal"], [1.25, "Large"], [1.5, "Larger"], [2, "Huge"]], c.size))}
       ${row("Font", sel("font", FONTS, c.font))}
       ${row("Text colour", sel("color", COLORS, c.color))}
@@ -1251,13 +1308,15 @@ const CC = (() => {
       const k = e.target.dataset.cc; if (!k) return;
       const c = get();
       c[k] = k === "size" || k === "bgOpacity" ? +e.target.value : e.target.value;
-      store.set(KEY, c); apply();
-      for (const t of video.textTracks) for (const q of t.cues || []) q.__placed = null;
+      store.set(KEY, c); apply(); replace();
       $("#cc-sample").setAttribute("style", css(c));
     });
-    $("#cc-reset").onclick = () => { store.set(KEY, {}); apply(); route(); toast("Captions: the defaults again"); };
+    $("#cc-reset").onclick = () => {
+      store.set(KEY, {}); apply(); replace(); toast("Captions: the defaults again");
+      if (box.closest("#menu")) Menu.close(); else route();
+    };
   }
-  return { apply, panel, wire, get };
+  return { apply, panel, wire, get, menu, styleSheet, move, fromApp };
 })();
 
 // ------------------------------------------------------------ SponsorBlock
@@ -1405,6 +1464,9 @@ const Controls = (() => {
     $("#ctl-play").setAttribute("aria-label", E().paused ? "Play" : "Pause");
     setIcon($("#ctl-mute"), video.muted || !video.volume ? "muted" : "volume");
     setIcon($("#ctl-full"), document.fullscreenElement ? "unfull" : "full");
+    const cc = E().captions?.() || [];
+    $("#ctl-cc").hidden = !cc.length;
+    $("#ctl-cc").classList.toggle("on", cc.some((c) => c.active));
   }
   function show() {
     if (!on()) return;
@@ -1504,7 +1566,7 @@ const Controls = (() => {
       { k: "queue", icon: "queue", label: "Queue and Up next", run: () => toPart("#w-queue:not(:empty), .w-side") },
       { k: "info", icon: "info", label: "About this video", run: () => toPart(".w-desc", true) },
       { k: "comments", icon: "comments", label: "Comments", run: () => toPart("#w-comments", true) },
-      (E().captions?.() || []).length ? { k: "cc", icon: "cc", label: "Captions", run: () => Quality.toggle(true) } : null,
+      (E().captions?.() || []).length ? { k: "cc", icon: "cc", on: (E().captions?.() || []).some((c) => c.active), label: "Captions", run: () => CC.menu() } : null,
       { k: "settings", icon: "gear", label: "Quality and settings", run: () => Quality.toggle(), only: "big" },
       { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
     ].filter(Boolean);
@@ -1551,6 +1613,7 @@ const Controls = (() => {
   $("#ctl-nextch").onclick = () => chapter(1);
   $("#ctl-full").onclick = fullscreen;
   $("#ctl-more").onclick = moreMenu;
+  $("#ctl-cc").onclick = () => CC.menu();
   $("#ctl-theater").onclick = () => theater();
   $("#ctl-settings").onclick = () => Quality.toggle();
   $("#ctl-pip").onclick = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.()).catch?.(() => {});

@@ -106,7 +106,7 @@ class MainActivity : Activity() {
         seek = SeekExtras(this, video) { player.controller }
         QualityMenu(this, video) { player.controller }
         style = ControlsStyle(this, video)
-        captions = CaptionLook(video)
+        captions = CaptionLook(this, video)
         captions.set(Prefs.captionStyle(this).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() })
         applyDim()
         sponsorViews()
@@ -216,6 +216,12 @@ class MainActivity : Activity() {
     lateinit var style: ControlsStyle
     lateinit var captions: CaptionLook
 
+    /** CC → Caption style…: the page's style settings (over the video on a TV; below it on a phone). */
+    fun openCaptionStyle() {
+        if (isTV) openOverlay() else if (!pageShown) toggleFullscreen()
+        toPage(JSONObject().put("type", "command").put("name", "action").put("what", "ccstyle"))
+    }
+
     /** The page is on screen too (not a video filling a phone held sideways). */
     val pageShown get() = isTV || !fullscreen()
 
@@ -268,6 +274,7 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (captions.onKey(event)) return true   // moving the captions (CC → Move captions)
         if (blackout != null && event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN &&
             event.keyCode != KeyEvent.KEYCODE_VOLUME_MUTE) {
             if (event.action == KeyEvent.ACTION_UP) screenOff(false)

@@ -114,6 +114,11 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **The CC button (0.2.40):** both players' CC button opens its own list (not Media3's, not the gear
+  any more): Off, the video's captions, Caption style… (the same settings as Account, in the player;
+  over the video on a TV, below it on a phone) and Move captions… (a sample caption over the picture:
+  drag it, or move it with the remote's arrows; OK keeps it: `pos: custom` with `x`, `y`, the
+  caption's middle as fractions of the picture; the app tells the page `ccpos`).
 - **How captions look (0.2.39, Account → Captions, per device, `tv.cc`):** where (bottom middle by
   default, top middle, or where the video's file puts them: YouTube's often say the left edge),
   size, font, text colour, outline (none, outline, drop shadow, raised, depressed) and its colour,

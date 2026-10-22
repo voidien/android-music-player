@@ -168,18 +168,51 @@ try {
   await page.hover("#stage video"); await page.click("#ctl-settings");
   await page.click("#ctl-menu .ctl-menu-item[data-speed='1']");
   ok(await page.evaluate(() => document.querySelector("#video").playbackRate === 1), "and Normal goes back");
-  // captions (YouTube's, from the manifest): off until picked in the same menu
+  // captions (YouTube's, from the manifest): the player's own CC button (not the gear any more)
   await page.evaluate(() => { document.querySelector("#video").pause(); document.querySelector("#video").currentTime = 1; });
   await page.hover("#stage video"); await page.click("#ctl-settings");
-  const ccs = await page.$$eval("#ctl-menu [data-cc]", (o) => o.map((x) => x.textContent.replace(/[✓\s]+/g, " ").trim()));
-  ok(ccs.join("|") === "Off|English|Spanish (auto-generated)", "Captions: off, then the video's captions (" + ccs.join("|") + ")");
-  await page.click("#ctl-menu [data-cc]:not([data-cc='-1'])");
+  ok(!/Captions/.test(await page.textContent("#ctl-menu")), "Captions: no longer in the gear menu");
+  await page.click("#ctl-settings");
+  await page.hover("#stage video"); await page.click("#ctl-cc");
+  await page.waitForSelector("#menu:not([hidden])");
+  const ccs = await page.$$eval("#menu .menu-item", (o) => o.map((x) => x.textContent.trim()));
+  ok(ccs.join("|") === "Off|English|Spanish (auto-generated)|Caption style…|Move captions…", "CC button: off, the video's captions, Caption style, Move captions (" + ccs.join("|") + ")");
+  await page.click('#menu .menu-item:has-text("English")');
   await page.waitForFunction(() => Player.engine.captions().some((c) => c.active));
-  ok(true, "Captions: picking one turns it on");
+  await page.waitForFunction(() => document.querySelector("#ctl-cc").classList.contains("on"), null, { timeout: 5000 });
+  ok(true, "Captions: picking one turns it on (the CC button lit)");
   await page.waitForFunction(() => [...document.querySelector("#video").textTracks].some((t) => [...(t.activeCues || [])].some((c) => c.__placed === "bottom" && c.align === "center")), null, { timeout: 10000 });
   ok(await page.evaluate(() => /#video::cue \{[^}]*color: #FFFFFF/.test(document.querySelector("#cc-style").textContent)),
     "Captions: placed at the bottom in the middle (not where YouTube's file puts them), in the chosen style");
-  await page.hover("#stage video"); await page.click("#ctl-settings"); await page.click("#ctl-menu [data-cc='-1']");
+  // Caption style… right in the player
+  await page.hover("#stage video"); await page.click("#ctl-cc");
+  await page.click('#menu .menu-item:has-text("Caption style")');
+  await page.waitForSelector('#menu [data-cc="color"]');
+  await page.selectOption('#menu [data-cc="color"]', "#00FFFF");
+  ok(await page.evaluate(() => /color: #00FFFF/.test(document.querySelector("#cc-style").textContent)), "CC → Caption style: changed from the player, at once");
+  await page.click('#menu .menu-item:has-text("Done")');
+  // Move captions: drag the sample, OK keeps it there
+  await page.hover("#stage video"); await page.click("#ctl-cc");
+  await page.click('#menu .menu-item:has-text("Move captions")');
+  await page.waitForSelector(".cc-move .cc-move-cap");
+  const st = await page.$eval("#stage", (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  const cap = await page.$eval(".cc-move-cap", (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.move(cap.x, cap.y); await page.mouse.down();
+  await page.mouse.move(st.x + st.w * 0.3, st.y + st.h * 0.2, { steps: 5 }); await page.mouse.up();
+  await page.click('.cc-move [data-m="ok"]');
+  const placed = await page.evaluate(() => JSON.parse(localStorage.getItem("tv.cc")));
+  ok(placed.pos === "custom" && Math.abs(placed.x - 0.3) < 0.05 && Math.abs(placed.y - 0.2) < 0.05, "Move captions: dragged there and kept (" + JSON.stringify(placed) + ")");
+  await page.waitForFunction(() => [...document.querySelector("#video").textTracks].some((t) => [...(t.activeCues || [])].some((c) => String(c.__placed).startsWith("custom") && c.snapToLines === false && Math.abs(c.line - 20) <= 1)), null, { timeout: 5000 });
+  ok(true, "Move captions: the captions show where they were dragged");
+  // the arrows (the remote): move it, Escape leaves it as it was
+  await page.hover("#stage video"); await page.click("#ctl-cc");
+  await page.click('#menu .menu-item:has-text("Move captions")');
+  await page.waitForSelector(".cc-move");
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("Escape");
+  ok(await page.evaluate(() => !document.querySelector(".cc-move") && JSON.parse(localStorage.getItem("tv.cc")).y === 0.2), "Move captions: Escape leaves them where they were");
+  await page.evaluate(() => localStorage.removeItem("tv.cc"));
+  await page.evaluate(() => CC.apply());
+  await page.hover("#stage video"); await page.click("#ctl-cc"); await page.click('#menu .menu-item:has-text("Off")');
   ok(await page.evaluate(() => !Player.engine.captions().some((c) => c.active)), "Captions: and off again");
   // the standard controls' More (⋮): every option the big controls have, in a list
   await page.hover("#stage video"); await page.click("#ctl-more");
@@ -742,6 +775,12 @@ try {
   await act("info");
   await tv.waitForFunction(() => document.querySelector('#tv-overlay [data-ov="mode:info"]')?.classList.contains("active") && document.activeElement?.closest?.(".tv-ov-scroll"));
   ok(/About/.test(await tv.textContent("#tv-overlay .tv-ov-scroll")), "About: the description in the panel, the focus on it");
+  await act("ccstyle");
+  await tv.waitForSelector('#menu:not([hidden]) [data-cc="size"]');
+  ok(true, "the app's CC → Caption style: the style settings over the video");
+  await tv.keyboard.press("Escape");
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "ccpos", x: 0.4, y: 0.3 })));
+  ok(await tv.evaluate(() => { const c = JSON.parse(localStorage.getItem("tv.cc")); return c.pos === "custom" && c.x === 0.4 && c.y === 0.3; }), "the app's Move captions: kept on the page too (Account shows it)");
   await act("comments");
   await tv.waitForSelector("#tv-overlay .tv-ov-scroll .comment, #tv-overlay .tv-ov-scroll .tv-ov-note");
   const hasCm = await tv.evaluate(() => !!document.querySelector("#tv-overlay .comment"));
