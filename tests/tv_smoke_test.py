@@ -436,6 +436,10 @@ def main():
         seen = []
         st.wait(lambda: seen.extend(mock("/ranges")) or "bytes=40850-80851" in seen and "bytes=80852-120855" in seen, 10)
         check("warm: the piece at that time and the next one fetched", "bytes=40850-80851" in seen and "bytes=80852-120855" in seen)
+        quiet = 0
+        while quiet < 3:   # (its audio's pieces may still be on their way: wait until all is fetched)
+            _time.sleep(0.3)
+            quiet = quiet + 1 if not mock("/ranges") else 0
         s, _, b = me.req("/api/tv/media/vvvvvvvvvv1/136", headers={"Range": "bytes=40850-80851"})
         s2, _, whole = me.req("/api/tv/media/vvvvvvvvvv1/136", headers={"Range": "bytes=0-120855"})
         check("warm: the jump is answered from memory, the same bytes", s == 206 and b == whole[40850:80852] and len(b) == 40002)
