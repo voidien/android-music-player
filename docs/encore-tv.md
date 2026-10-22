@@ -87,7 +87,7 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   even while it is still arriving, then carries on from YouTube. 6 a minute per profile.
 - **TV boxes with no keyboard (first run, signing in):** the app's setup screen asks every address on the
   box's home network (/24) for `/healthz` on port 8082 (`Lan.kt`, 48 at a time, 0.7 s each) and shows each
-  Encore TV it finds as a button; the address box asks for the on-screen keyboard on OK. The sign-in page on
+  Encore TV it finds as a button. Many TV boxes never bring up their keyboard on this screen, so on TVs it has its own keys (a-z, 0-9, `.-:/`, `https://`, `encore-tv.`, `.ts.net`, `.com`, ⌫), driven with the remote. The sign-in page on
   a TV shows a code first (`POST /api/auth/tv-code`, 8 letters, 10 minutes, in memory); someone signed in
   enters it under Account → Sign in a TV (`POST /api/tv/link`: shows what's asking, then `confirm`), and the
   TV, asking `/api/auth/tv-code/check` every 3 s, gets its own session. Wrong codes count as failed logins
