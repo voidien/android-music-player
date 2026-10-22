@@ -572,6 +572,23 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 
 /* the CC button lit while captions are on; Move captions; the style sheet in a menu */
 #ctl-cc.on { color: var(--accent); }
+/* captions: drawn by the page (CC in app.js), not by the browser, so their look works everywhere */
+#video::-webkit-media-text-track-container { display: none !important; }
+#video::cue { color: transparent; background: transparent; text-shadow: none; }   /* (browsers without the line above) */
+.cc-layer { position: absolute; left: 0; right: 0; bottom: 7%; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 0 4%; pointer-events: none; transition: bottom .15s ease; }
+.cc-layer[hidden], .dock .cc-layer { display: none; }
+.cc-layer .cc-line { width: fit-content; max-width: 100%; padding: .08em .35em; line-height: 1.3; white-space: pre-line; text-align: center; overflow-wrap: anywhere; }
+.cc-layer.pos-top { top: 6%; bottom: auto; }
+.cc-layer.pos-custom { right: auto; bottom: auto; width: max-content; max-width: 90%; padding: 0; transform: translate(-50%, -50%); }
+.stage.ctl-on .cc-layer:is(.pos-bottom, .pos-video) { bottom: 84px; }
+.stage.big-ctl .cc-layer:is(.pos-bottom, .pos-video) { bottom: 230px; }
+/* the pop-out window (Pop in app.js): only the player, filling it */
+.pop-body { margin: 0; background: #000; overflow: hidden; }
+.pop-body .stage { position: fixed; inset: 0; }
+.pop-body #ctl-full, .pop-body #ctl-theater { display: none; }
+.stage-slot.popped { display: grid; place-content: center; cursor: pointer; }
+.stage-slot.popped::before { content: "Playing in the pop-out window · click to bring it back"; color: #ccc; padding: 20px; text-align: center; }
 .cc-move { position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, .25); outline: 2px dashed rgba(255, 255, 255, .6); outline-offset: -6px; }
 .cc-move-cap { position: absolute; transform: translate(-50%, -50%); padding: 4px 10px; cursor: grab; touch-action: none; user-select: none; white-space: nowrap; font-size: 1.2rem; outline: 2px solid var(--accent); }
 .cc-move-bar { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; gap: 8px; }

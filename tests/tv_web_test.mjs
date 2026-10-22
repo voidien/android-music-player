@@ -85,7 +85,7 @@ const FAKE = () => {
 let browser;
 try {
   for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + "/api/auth/state")).ok) break; } catch { /* starting */ } await sleep(200); }
-  browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+  browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--enable-features=DocumentPictureInPictureAPI"] });   // (the pop-out: on in Chrome itself)
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await ctx.newPage();
   const playUrls = [];
@@ -181,15 +181,16 @@ try {
   await page.waitForFunction(() => Player.engine.captions().some((c) => c.active));
   await page.waitForFunction(() => document.querySelector("#ctl-cc").classList.contains("on"), null, { timeout: 5000 });
   ok(true, "Captions: picking one turns it on (the CC button lit)");
-  await page.waitForFunction(() => [...document.querySelector("#video").textTracks].some((t) => [...(t.activeCues || [])].some((c) => c.__placed === "bottom" && c.align === "center")), null, { timeout: 10000 });
-  ok(await page.evaluate(() => /#video::cue \{[^}]*color: #FFFFFF/.test(document.querySelector("#cc-style").textContent)),
+  await page.waitForFunction(() => { const l = document.querySelector("#cc-layer .cc-line"); return l && /Captions for/.test(l.textContent) && l.closest(".pos-bottom"); }, null, { timeout: 10000 });
+  ok(await page.evaluate(() => { const l = document.querySelector("#cc-layer .cc-line"), r = l.getBoundingClientRect(), s = document.querySelector("#stage").getBoundingClientRect();
+    return getComputedStyle(l).color === "rgb(255, 255, 255)" && Math.abs((r.left + r.right) / 2 - (s.left + s.right) / 2) < 4 && r.bottom > s.top + s.height * 0.6; }),
     "Captions: placed at the bottom in the middle (not where YouTube's file puts them), in the chosen style");
   // Caption style… right in the player
   await page.hover("#stage video"); await page.click("#ctl-cc");
   await page.click('#menu .menu-item:has-text("Caption style")');
   await page.waitForSelector('#menu [data-cc="color"]');
   await page.selectOption('#menu [data-cc="color"]', "#00FFFF");
-  ok(await page.evaluate(() => /color: #00FFFF/.test(document.querySelector("#cc-style").textContent)), "CC → Caption style: changed from the player, at once");
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector("#cc-layer .cc-line")).color === "rgb(0, 255, 255)"), "CC → Caption style: changed from the player, at once (the captions on screen)");
   await page.click('#menu .menu-item:has-text("Done")');
   // Move captions: drag the sample, OK keeps it there
   await page.hover("#stage video"); await page.click("#ctl-cc");
@@ -202,7 +203,9 @@ try {
   await page.click('.cc-move [data-m="ok"]');
   const placed = await page.evaluate(() => JSON.parse(localStorage.getItem("tv.cc")));
   ok(placed.pos === "custom" && Math.abs(placed.x - 0.3) < 0.05 && Math.abs(placed.y - 0.2) < 0.05, "Move captions: dragged there and kept (" + JSON.stringify(placed) + ")");
-  await page.waitForFunction(() => [...document.querySelector("#video").textTracks].some((t) => [...(t.activeCues || [])].some((c) => String(c.__placed).startsWith("custom") && c.snapToLines === false && Math.abs(c.line - 20) <= 1)), null, { timeout: 5000 });
+  await page.waitForFunction(() => { const l = document.querySelector("#cc-layer.pos-custom .cc-line"); if (!l) return false;
+    const r = l.getBoundingClientRect(), s = document.querySelector("#stage").getBoundingClientRect();
+    return Math.abs((r.left + r.right) / 2 - (s.left + s.width * 0.3)) < s.width * 0.05 && Math.abs((r.top + r.bottom) / 2 - (s.top + s.height * 0.2)) < s.height * 0.05; }, null, { timeout: 5000 });
   ok(true, "Move captions: the captions show where they were dragged");
   // the arrows (the remote): move it, Escape leaves it as it was
   await page.hover("#stage video"); await page.click("#ctl-cc");
@@ -212,6 +215,16 @@ try {
   ok(await page.evaluate(() => !document.querySelector(".cc-move") && JSON.parse(localStorage.getItem("tv.cc")).y === 0.2), "Move captions: Escape leaves them where they were");
   await page.evaluate(() => localStorage.removeItem("tv.cc"));
   await page.evaluate(() => CC.apply());
+  // the pop-out window (Chrome, Edge): the whole player, captions and controls with it, and back
+  const [pop] = await Promise.all([ctx.waitForEvent("page"), (async () => { await page.hover("#stage video"); await page.click("#ctl-pip"); })()]);
+  await page.waitForFunction(() => Pop.active && popDoc.body.contains(document.querySelector("#stage") || popDoc.querySelector("#stage")));
+  await pop.waitForFunction(() => /Captions for/.test(document.querySelector("#cc-layer .cc-line")?.textContent || ""), null, { timeout: 5000 });
+  ok(await pop.evaluate(() => getComputedStyle(document.body).margin === "0px" && getComputedStyle(document.querySelector("#cc-layer .cc-line")).color === "rgb(255, 255, 255)"
+    && !!document.querySelector("#ctl-play")), "Pop out: the player in its own window, with its captions (styled) and controls");
+  ok(await page.evaluate(() => document.querySelector("#stage-slot").classList.contains("popped")), "Pop out: the page says where the video went");
+  await page.click("#stage-slot");
+  await page.waitForFunction(() => !Pop.active && !!document.querySelector("#stage-slot #stage"), null, { timeout: 5000 });
+  ok(true, "Pop out: clicking the page brings the player back");
   await page.hover("#stage video"); await page.click("#ctl-cc"); await page.click('#menu .menu-item:has-text("Off")');
   ok(await page.evaluate(() => !Player.engine.captions().some((c) => c.active)), "Captions: and off again");
   // the standard controls' More (⋮): every option the big controls have, in a list

@@ -114,6 +114,17 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Captions drawn by the page (0.2.41):** the browser player draws captions itself (`#cc-layer`
+  over the video, from the showing text track's active cues), not the browser: `::cue` styling is
+  patchy across browsers and doesn't reach a pop-out window. The browser's own drawing is hidden
+  (`::-webkit-media-text-track-container`, transparent `::cue` elsewhere). The size follows the
+  picture's height (4.5 % at Normal); bottom captions move up over the controls.
+- **Pop-out window (0.2.41, Chrome and Edge on computers):** the player's picture-in-picture button
+  moves the whole `#stage` (video, captions, controls) into a Document Picture-in-Picture window
+  (`Pop`); the page's styles are copied in as rules, keys are passed on to the page, `$` also looks
+  in that window, and menus and toasts open there. The watch page says where the video went (a
+  click brings it back), browsing leaves it there, stopping closes it. Other browsers: their own
+  picture-in-picture (only the video).
 - **The CC button (0.2.40):** both players' CC button opens its own list (not Media3's, not the gear
   any more): Off, the video's captions, Caption style… (the same settings as Account, in the player;
   over the video on a TV, below it on a phone) and Move captions… (a sample caption over the picture:
@@ -122,8 +133,7 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
 - **How captions look (0.2.39, Account → Captions, per device, `tv.cc`):** where (bottom middle by
   default, top middle, or where the video's file puts them: YouTube's often say the left edge),
   size, font, text colour, outline (none, outline, drop shadow, raised, depressed) and its colour,
-  background colour and opacity, with a preview. The page's player: `#video::cue` CSS and each cue
-  re-placed as it shows (`CC`); the app's: `setCaptionStyle` → `CaptionLook.kt` (Media3's
+  background colour and opacity, with a preview. The page's player: drawn by the page (0.2.41, above); the app's: `setCaptionStyle` → `CaptionLook.kt` (Media3's
   CaptionStyleCompat; each set of cues re-placed right after the player view draws it).
 - **Player controls everywhere (0.2.38):** the Standard controls (the app's and the browser's) have a
   More button listing every option the Big ones show as buttons. The browser player has the same

@@ -2,11 +2,72 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.40";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.41";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
+const $ = (s, el = document) => el.querySelector(s) || (el === document && popDoc ? popDoc.querySelector(s) : null);
+const $$ = (s, el = document) => [...el.querySelectorAll(s), ...(el === document && popDoc ? popDoc.querySelectorAll(s) : [])];
+
+// ------------------------------------------------------------ the pop-out window (computers)
+// Chrome and Edge (Document Picture-in-Picture): the whole player, the video with its captions and
+// controls, goes into a small window that stays on top of everything; closing it brings it back.
+// Other browsers get their own picture-in-picture (only the video, without the page's captions).
+const Pop = (() => {
+  let win = null;
+  const can = () => !!window.documentPictureInPicture && !Player.engine.native;
+  const active = () => !!popDoc;
+  // the page's look, copied over (again when the captions' style changes)
+  function styles() {
+    if (!popDoc) return;
+    popDoc.head.querySelectorAll("[data-copied]").forEach((n) => n.remove());
+    for (const sh of document.styleSheets) {   // the rules themselves: they apply at once, nothing to load
+      const c = popDoc.createElement("style"); c.dataset.copied = "1";
+      try { c.textContent = [...sh.cssRules].map((r) => r.cssText).join("\n"); } catch { continue; }
+      popDoc.head.append(c);
+    }
+  }
+  function back() {   // its sheets and messages go back into the page
+    for (const id of ["#sheet-backdrop", "#menu", "#toast"]) { const el = popDoc?.querySelector(id); if (el) document.body.append(el); }
+  }
+  async function open() {
+    const stage = $("#stage"), w0 = stage.getBoundingClientRect().width || 480;
+    const width = Math.round(Math.max(320, Math.min(560, w0)));
+    const w = await window.documentPictureInPicture.requestWindow({ width, height: Math.round(width * 9 / 16) });
+    win = w;
+    const d = w.document;
+    for (const a of document.documentElement.attributes) d.documentElement.setAttribute(a.name, a.value);
+    d.title = Player.current?.title || "Encore TV";
+    d.body.className = "pop-body";
+    if (document.body.dataset.layout) d.body.dataset.layout = document.body.dataset.layout;
+    popDoc = d;
+    styles();
+    const playing = !Player.engine.paused;
+    d.body.append(stage);
+    if (playing) Player.engine.play();
+    // the keyboard works in the little window too (space, arrows, j/l, Escape...)
+    d.addEventListener("keydown", (e) => {
+      const ev = new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, cancelable: true });
+      if (e.target.closest?.("input, textarea, select")) return;
+      document.dispatchEvent(ev);
+      if (ev.defaultPrevented) e.preventDefault();
+    });
+    w.addEventListener("resize", () => CC.draw());
+    w.addEventListener("pagehide", () => {
+      const was = !Player.engine.paused;
+      back();
+      popDoc = null; win = null;
+      Player.place();
+      if (was) Player.engine.play();
+      Controls.tick(); CC.draw();
+    });
+    Player.place();
+    Controls.show();
+  }
+  function close() { if (win) win.close(); else if (popDoc) { popDoc = null; Player.place(); } }
+  const toggle = () => (win ? Promise.resolve(close()) : open());
+  return { can, styles, open, close, toggle, host: () => (popDoc && popDoc.body.contains($("#stage")) ? popDoc.body : null), get active() { return active(); } };
+})();
 const view = $("#view");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const enc = encodeURIComponent;
@@ -108,7 +169,7 @@ async function api(path, opts = {}) {
 
 function toast(msg, ms = 2600, action = null) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
-  const host = document.fullscreenElement || document.body; if (t.parentNode !== host) host.append(t);
+  const host = document.fullscreenElement || Pop.host() || document.body; if (t.parentNode !== host) host.append(t);
   if (action) {
     const b = document.createElement("button");
     b.className = "toast-act"; b.textContent = action.label;
@@ -286,7 +347,7 @@ const Menu = (() => {
     el.innerHTML = head + actions.map((a, i) => a.title
       ? `<div class="menu-title">${esc(a.title)}</div>`
       : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}</span></button>`).join("");
-    const host = document.fullscreenElement || document.body;   // (in full screen only that element shows)
+    const host = document.fullscreenElement || Pop.host() || document.body;   // (in full screen, or the pop-out, only that shows)
     if (bd.parentNode !== host) host.append(bd, el);
     el.hidden = false; bd.hidden = false; open = true;
     history.pushState({ menu: true }, "");
@@ -934,19 +995,22 @@ const Player = (() => {
   }
   // the video sits in the watch page's slot, or in the corner while you browse elsewhere
   function place() {
-    const slot = $("#stage-slot");
-    if (slot) { if (stage.parentNode !== slot) slot.appendChild(stage); }
+    const slot = $("#stage-slot"), popped = Pop.active;
+    if (popped && !cur) return Pop.close();   // stopped: the pop-out closes (and calls this again)
+    if (slot) { slot.classList.toggle("popped", popped); slot.onclick = popped ? () => Pop.close() : null; }
+    if (popped) { /* the player stays in the pop-out window */ }
+    else if (slot) { if (stage.parentNode !== slot) slot.appendChild(stage); }
     else if (stage.parentNode !== dock) dock.prepend(stage);
-    dock.hidden = !!slot || !cur;
+    dock.hidden = !!slot || !cur || popped;
     $("#nav-now").hidden = !!slot || !cur;   // side menu: back to what's playing
     E.showVideo?.(!!slot);
-    Controls.placed(!!slot && !!cur);
+    Controls.placed((!!slot || popped) && !!cur);
     document.body.classList.toggle("has-dock", !dock.hidden);
   }
   // before a page is redrawn: take the video out of it first, in the same step, or the browser
   // sees it leave the page and pauses it
   function park(watching) {
-    if (stage.parentNode !== dock) dock.prepend(stage);
+    if (stage.parentNode !== dock && !Pop.active) dock.prepend(stage);
     if (!watching) E.showVideo?.(false);   // leaving the watch page: the app's video view goes at once
   }
   function next() {
@@ -1199,27 +1263,46 @@ const CC = (() => {
     return `color: ${c.color}; background-color: ${rgba(c.bg, c.bgOpacity)}; font-family: ${CSSFONT[c.font] || "inherit"};
       font-size: ${Math.round(c.size * 100)}%; text-shadow: ${shadow(c)}; ${c.font === "smallcaps" ? "font-variant: small-caps;" : ""} ${c.font === "bold" ? "font-weight: 700;" : ""}`;
   }
+  // The captions are drawn by the page (#cc-layer over the video), not by the browser: the look
+  // then works in every browser and in the pop-out window, and they move up over the controls.
+  // (The browser's own drawing is hidden in style.css; the text tracks still say what to show.)
   function apply() {
     const c = get();
     let st = $("#cc-style");
     if (!st) { st = document.createElement("style"); st.id = "cc-style"; document.head.append(st); }
-    st.textContent = `#video::cue { ${css(c)} }`;
+    st.textContent = `.cc-layer .cc-line { ${css(c)} font-size: calc(var(--cc-px, 18px) * ${c.size}); }`;
+    Pop.styles();
     try { window.EncoreTVAndroid?.setCaptionStyle?.(JSON.stringify(c)); } catch { /* older app */ }
+    draw();
   }
-  // each cue as it shows: the chosen place (the page's own player)
-  function place(cue) {
-    const c = get(), pos = c.pos, key = pos === "custom" ? `custom:${c.x},${c.y}` : pos;
-    if (pos === "video" || !cue || cue.__placed === key) return;
-    try {
-      cue.align = "center"; cue.size = 100;
-      if (pos === "custom") {   // dragged there: the middle of the caption at x, y (fractions of the picture)
-        cue.snapToLines = false; cue.line = Math.round(c.y * 100); cue.lineAlign = "center";
-        cue.position = Math.round(c.x * 100); cue.positionAlign = "center"; cue.size = 80;
-      } else { cue.snapToLines = true; cue.position = "auto"; cue.line = pos === "top" ? 1 : "auto"; }
-      cue.__placed = key;
-    } catch { /* not a VTTCue */ }
+  const video = $("#video"), layer = $("#cc-layer");
+  // what to show now: the cues of the track that's on (the player shows one at a time)
+  function draw() {
+    if (!layer) return;
+    sizer();
+    const c = get(), cues = [];
+    for (const t of video.textTracks) if (t.mode === "showing") for (const q of t.activeCues || []) cues.push(q);
+    layer.className = `cc-layer pos-${c.pos}`;
+    layer.style.left = layer.style.top = "";
+    if (c.pos === "custom") { layer.style.left = `${c.x * 100}%`; layer.style.top = `${c.y * 100}%`; }
+    layer.replaceChildren(...cues.map((q) => {
+      const line = document.createElement("div");
+      line.className = "cc-line";
+      try { line.append(q.getCueAsHTML()); } catch { line.textContent = q.text || ""; }   // (VTT's own tags: italics, words as they're said)
+      if (c.pos === "video") {   // where the caption file says, as near as the page can
+        const start = q.align === "start" || q.align === "left", end = q.align === "end" || q.align === "right";
+        line.style.alignSelf = start ? "flex-start" : end ? "flex-end" : "center";
+        line.style.textAlign = start ? "left" : end ? "right" : "center";
+        if (start && typeof q.position === "number") line.style.marginLeft = `${q.position}%`;
+      }
+      return line;
+    }));
+    layer.hidden = !cues.length;
   }
-  const replace = () => { for (const t of video.textTracks) for (const q of t.cues || []) q.__placed = null; for (const t of video.textTracks) for (const q of t.activeCues || []) place(q); };
+  // the size follows the picture: about YouTube's at size Normal
+  function sizer() { const h = layer?.parentNode?.clientHeight || 0; if (h) layer.style.setProperty("--cc-px", `${Math.max(12, Math.round(h * 0.045))}px`); }
+  if (layer && window.ResizeObserver) new ResizeObserver(sizer).observe(layer.parentNode);   // (and on each caption: the pop-out is another window)
+  const replace = () => draw();
   // the CC button (both players): which captions, their look, and moving them
   function menu() {
     const E = Player.engine, list = E.captions?.() || [], on = list.find((c) => c.active);
@@ -1240,7 +1323,7 @@ const CC = (() => {
   // Move captions: a sample caption over the picture, dragged (or moved with the arrows), kept with OK
   function move() {
     const stage = $("#stage");
-    if (!stage || !$("#stage-slot")?.contains(stage) && !document.fullscreenElement) { toast("Open the video first"); return; }
+    if (!stage || !$("#stage-slot")?.contains(stage) && !document.fullscreenElement && !Pop.active) { toast("Open the video first"); return; }
     const c = get(), box = document.createElement("div");
     box.className = "cc-move"; box.tabIndex = 0;
     box.innerHTML = `<span class="cc-move-cap" style="${css(c)}">Drag the captions where you want them</span>
@@ -1280,9 +1363,9 @@ const CC = (() => {
   }
   // the app moved them (its own Move captions): keep it here too, so Account shows it
   function fromApp(x, y) { store.set(KEY, { ...get(), pos: "custom", x, y }); apply(); }
-  const watch = (t) => { if (t.__ccWatched) return; t.__ccWatched = true; t.addEventListener("cuechange", () => { for (const c of t.activeCues || []) place(c); }); };
-  const video = $("#video");
+  const watch = (t) => { if (t.__ccWatched) return; t.__ccWatched = true; t.addEventListener("cuechange", draw); };
   video.textTracks.addEventListener("addtrack", (e) => watch(e.track));
+  video.textTracks.addEventListener("change", draw);   // turned on or off
   for (const t of video.textTracks) watch(t);
   // Account → Captions
   const sel = (k, opts, v) => `<select data-cc="${k}" aria-label="${k}">${opts.map(([val, n]) => `<option value="${val}" ${String(v) === String(val) ? "selected" : ""}>${n}</option>`).join("")}</select>`;
@@ -1316,7 +1399,7 @@ const CC = (() => {
       if (box.closest("#menu")) Menu.close(); else route();
     };
   }
-  return { apply, panel, wire, get, menu, styleSheet, move, fromApp };
+  return { apply, panel, wire, get, menu, styleSheet, move, fromApp, draw };
 })();
 
 // ------------------------------------------------------------ SponsorBlock
@@ -1411,7 +1494,7 @@ const Controls = (() => {
   const knob = $("#ctl-knob"), prev = $("#ctl-preview"), thumb = $("#ctl-thumb");
   const E = () => Player.engine;
   let chapters = [], hideT = null, dragging = false, drawnFor = null, dur = 0;
-  const on = () => !Player.engine.native && !!$("#stage-slot") && !!Player.current;
+  const on = () => !Player.engine.native && (!!$("#stage-slot") || Pop.active) && !!Player.current;
   setIcon($("#ctl-prevch"), "prevch"); setIcon($("#ctl-nextch"), "next"); setIcon($("#ctl-pip"), "pip"); setIcon($("#ctl-settings"), "gear");
   // theater mode: the video across the whole width, Up next below (remembered on this device)
   const theater = (on = !document.body.classList.contains("theater")) => {
@@ -1498,7 +1581,7 @@ const Controls = (() => {
     }
     $("#ctl-ptitle").textContent = c?.title || "";
     $("#ctl-ptime").textContent = E().live ? `−${fmtTime(Math.max(0, win().b - t))}` : fmtTime(t);
-    const z = Layout.zoom, w = prev.offsetWidth, sr = stage.getBoundingClientRect();   // client px -> CSS px under zoom
+    const z = Pop.active ? 1 : Layout.zoom, w = prev.offsetWidth, sr = stage.getBoundingClientRect();   // client px -> CSS px under zoom
     prev.style.left = `${Math.max(4, Math.min(sr.width / z - w - 4, (x - sr.left) / z - w / 2))}px`;
   }
   const timeAt = (clientX) => { const r = bar.getBoundingClientRect(); return win().a + Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * dur; };
@@ -1555,7 +1638,7 @@ const Controls = (() => {
       live ? null : { k: "repeat", top: true, icon: loop ? "repeatOne" : "repeat", on: loop, label: loop ? "Repeat: on (turn off)" : "Repeat this video",
         run: () => { vid.loop = !vid.loop; toast(vid.loop ? "Repeating this video" : "Repeat off"); update(); } },
       { k: "shuffle", top: true, icon: "shuffle", on: Player.shuffled, label: Player.shuffled ? "Shuffle Up next: on (turn off)" : "Shuffle Up next", run: () => Player.shuffle(!Player.shuffled) },
-      document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: "Picture-in-picture", run: () => $("#ctl-pip").click() } : null,
+      Pop.can() || document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: Pop.active ? "Back into the page" : "Pop out the player", run: () => $("#ctl-pip").click() } : null,
       live || !E().hasAudio ? null : { k: "sound", top: true, icon: "headphones", on: E().audioOnly, label: E().audioOnly ? "Sound only: on (picture back)" : "Sound only",
         run: () => { E().setAudioOnly(!E().audioOnly); toast(E().audioOnly ? "Sound only" : "Picture back on"); update(); } },
       { k: "search", top: true, icon: "search", label: "Search", run: async () => { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); location.hash = "#/search"; } },
@@ -1616,8 +1699,9 @@ const Controls = (() => {
   $("#ctl-cc").onclick = () => CC.menu();
   $("#ctl-theater").onclick = () => theater();
   $("#ctl-settings").onclick = () => Quality.toggle();
-  $("#ctl-pip").onclick = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.()).catch?.(() => {});
-  $("#ctl-pip").hidden = !document.pictureInPictureEnabled;
+  // pop out: the whole player (Chrome, Edge), or the browser's own picture-in-picture (just the video)
+  $("#ctl-pip").onclick = () => (Pop.can() ? Pop.toggle() : (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.()))?.catch?.((e) => toast(e.message || "Couldn't pop it out"));
+  $("#ctl-pip").hidden = !Pop.can() && !document.pictureInPictureEnabled;
   $("#ctl-mute").onclick = () => { video.muted = !video.muted; update(); };
   vol.oninput = () => { video.volume = +vol.value; video.muted = false; store.set("tv.volume", video.volume); update(); };
   video.addEventListener("click", () => {
