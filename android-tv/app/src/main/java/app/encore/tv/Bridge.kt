@@ -121,6 +121,13 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setVideoMeta(json: String) = ui { activity.style.meta(JSONObject(json)) }
 
+    /** Casting to a TV from this phone: what's on there (for the notification), or "null" when it ends. */
+    @JavascriptInterface
+    fun castState(json: String) = ui {
+        val o = if (json == "null") null else JSONObject(json)
+        PlaybackService.instance?.castState(o)
+    }
+
     /** Casting: what this device is called (the phone's list of screens). */
     @JavascriptInterface
     fun deviceName(): String = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)

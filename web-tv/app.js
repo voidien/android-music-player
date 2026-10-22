@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.33";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.34";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 const $ = (s, el = document) => el.querySelector(s);
@@ -512,6 +512,8 @@ async function start(user) {
   route();
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
   Cast.resume();    // this phone was playing on a TV
+  $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
+  $("#top-cast").onclick = castFirst;
   Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
 }
 async function signOut() {
@@ -765,7 +767,8 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "command") cb.command?.(m.name, m);
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
-    else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);   // stuck loading: the app started it again
+    else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);
+    else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));   // the notification, while casting   // stuck loading: the app started it again
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
   return {
@@ -959,6 +962,7 @@ const Player = (() => {
     loadSeq++;
     await E.stop();
     cur = null; queue = []; qi = -1;
+    beat(true);
     dock.hidden = true; document.body.classList.remove("has-dock");
     $("#nav-now").hidden = true;
   }
@@ -968,7 +972,7 @@ const Player = (() => {
   });
   let wasPlaying = false;
   E.on("state", () => {
-    drawDock(); Controls.tick();
+    drawDock(); Controls.tick(); beat();
     if (wasPlaying && E.paused) savePos(true);   // paused: tell the server where
     wasPlaying = !E.paused;
   });
@@ -1010,8 +1014,22 @@ const Player = (() => {
     }
     else if (name === "search" && cmd?.text) location.hash = `#/search?q=${enc(cmd.text)}`;   // voice search (remote's mic)
   });
+  // what this device plays, for Server stats and (screens) the phones' list: every 30 s while a
+  // video is open, and at once when it changes (another video, playing / paused)
+  let beatAt = 0, beatKey = "";
+  function beat(stopped = false) {
+    const key = stopped ? "stop" : `${cur?.id}|${E.paused}`;
+    if (!stopped && (!cur || (key === beatKey && Date.now() - beatAt < 30000))) return;
+    if (stopped && beatKey === "stop") return;
+    beatAt = Date.now(); beatKey = key;
+    api("/api/tv/playing", { method: "POST", keepalive: true, body: stopped ? { device: Screen.id(), stopped: true }
+      : { device: Screen.id(), video: { id: cur.id, title: cur.title, channel: { name: cur.channel?.name || "" }, thumb: cur.thumb || "" },
+        pos: Math.floor(E.time || 0), playing: !E.paused } }).catch(() => {});
+  }
+  setInterval(() => beat(), 30000);
   let lastSave = 0;
   E.on("time", () => {
+    beat();
     if (cur && E.time > 0) lastGood = { id: cur.id, t: E.time };
     Sponsor.tick(); Controls.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
@@ -1461,6 +1479,17 @@ async function renderSearch(tok, q, f) {
 
 async function renderWatch(tok, id, qs) {
   const fromList = Lists.get(+qs.get("l"));
+  if (Cast.screen && !tvMode && qs.get("here") !== "1") {   // casting: it plays on the screen
+    view.innerHTML = loading(`Sending to ${Cast.screen.name}…`);
+    try {
+      const v = fromList?.items.find((x) => x.id === id) || await api(`/api/tv/watch/${enc(id)}`);
+      if (stale(tok)) return;
+      const rest = fromList ? fromList.items.slice(fromList.items.findIndex((x) => x.id === id) + 1) : [];
+      await castTo(Cast.screen, v, Positions.get(id), [...Queue.items, ...rest].slice(0, 50));
+      location.replace(`#/remote/${enc(Cast.screen.id)}`);
+    } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+    return;
+  }
   view.innerHTML = `<div class="watch">
     <div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div>
     <aside class="w-side"><div id="w-queue"></div><h2 class="w-side-h">Up next <button class="chip small" id="w-shuffle" aria-pressed="${Player.shuffled}">${svg("shuffle")} Shuffle</button></h2><div id="w-related">${loading()}</div></aside></div>`;
@@ -2026,13 +2055,14 @@ async function renderAdminStats(tok) {
     view.innerHTML = `<h1>Server stats</h1>
       <div class="stats-tiles">
         <div class="panel stat"><div class="stat-n">${st.online.length}</div><div class="muted small">online now</div></div>
-        <div class="panel stat"><div class="stat-n">${st.watching}</div><div class="muted small">watching</div></div>
+        <div class="panel stat"><div class="stat-n">${st.watching}</div><div class="muted small">watching now${st.paused ? ` <span class="muted">(+${st.paused} paused)</span>` : ""}</div></div>
         <div class="panel stat"><div class="stat-n">${st.streams_open}</div><div class="muted small">video streams open</div></div>
         <div class="panel stat"><div class="stat-n">${st.problems_24h}</div><div class="muted small">problems, last 24 h</div></div>
       </div>
       <div class="panel"><h2 class="panel-h">Now</h2>
         ${st.online.length ? st.online.map((o) => `<div class="sb-row"><span><b>${esc(o.user)}</b> <span class="muted small">${esc(o.devices.join(", ") || "")}</span><br>
-          <span class="small">${o.watching ? `▶ ${esc(o.watching.title || o.watching.id)}${o.watching.channel ? ` <span class="muted">· ${esc(o.watching.channel)}</span>` : ""}${o.pos != null ? ` <span class="muted">· at ${fmtTime(o.pos)}</span>` : ""}${o.quality ? ` <span class="muted">· ${esc(o.quality)}</span>` : ""}` : '<span class="muted">browsing</span>'}</span></span>
+          ${(o.players || []).map((x) => `<span class="small">${x.playing ? "▶" : "⏸"} ${esc(x.video.title || x.video.id)}${x.video.channel ? ` <span class="muted">· ${esc(x.video.channel)}</span>` : ""}${x.pos != null ? ` <span class="muted">· at ${fmtTime(x.pos)}</span>` : ""} <span class="muted">· ${esc(x.device)}</span></span><br>`).join("")}
+          <span class="small">${(o.players || []).length ? "" : o.watching ? `▶ ${esc(o.watching.title || o.watching.id)}${o.watching.channel ? ` <span class="muted">· ${esc(o.watching.channel)}</span>` : ""}${o.pos != null ? ` <span class="muted">· at ${fmtTime(o.pos)}</span>` : ""}${o.quality ? ` <span class="muted">· ${esc(o.quality)}</span>` : ""}` : '<span class="muted">browsing</span>'}</span></span>
           <span class="muted small">${ago(o.seen, n)}</span></div>`).join("") : '<p class="muted small">Nobody right now.</p>'}</div>
       <div class="panel"><h2 class="panel-h">Problems</h2>
         ${st.problems.length ? st.problems.map((p) => `<div class="sb-row"><span><b>${esc(KIND[p.kind] || p.kind)}</b>${p.recovered ? ' <span class="pill">came right by itself</span>' : ""}
@@ -2477,7 +2507,7 @@ document.addEventListener("click", (e) => { if (e.target.closest?.("[data-voice]
 // while a phone is driving it (every 5 s, for 10 minutes after the last command).
 const Screen = (() => {
   const B = window.EncoreTVAndroid;
-  let es = null, driven = 0, timer = null;
+  let es = null, driven = 0, timer = null, before = null;   // before: what it was doing when a phone cast to it
   const id = () => { let v = store.get("tv.screenId", ""); if (!/^[A-Za-z0-9_-]{8,40}$/.test(v)) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join(""); store.set("tv.screenId", v); } return v; };
   const defName = () => { try { return B?.deviceName?.() || (tvMode ? "TV" : "Encore TV"); } catch { return "Encore TV"; } };
   const name = () => store.get("tv.screenName", "") || defName();
@@ -2500,6 +2530,7 @@ const Screen = (() => {
     const E = Player.engine;
     drive();
     if (c.cmd === "play") {
+      if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
       await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
       location.hash = `#/watch/${enc(c.video.id)}`;
       toast("Playing from your phone");
@@ -2508,7 +2539,16 @@ const Screen = (() => {
     else if (c.cmd === "seek") E.time = c.at != null ? c.at : Math.max(0, E.time + (c.by || 0));
     else if (c.cmd === "next") Player.next();
     else if (c.cmd === "previous") E.time = 0;
-    else if (c.cmd === "stop") { await Player.stop(); driven = 0; }
+    else if (c.cmd === "stop") {
+      await Player.stop(); driven = 0;
+      const b = before; before = null;   // casting's over: back to what it was doing
+      if (b?.id) {
+        await Player.open(b.id, { start: b.t, force: true });
+        location.hash = `#/watch/${enc(b.id)}`;
+        if (!b.playing) setTimeout(() => Player.engine.pause(), 300);
+        toast("Casting ended: back to what was on");
+      } else if (b) location.hash = b.hash && !b.hash.startsWith("#/watch/") ? b.hash : "#/";
+    }
     else if (c.cmd === "volume") setVolume(c.level != null ? c.level : volume() + (c.by || 0));
   }
   function start() {
@@ -2521,22 +2561,40 @@ const Screen = (() => {
   return { start, stop, id, name, enabled, setEnabled(on) { store.set("tv.screen", !!on); start(); }, setName(n) { store.set("tv.screenName", n.slice(0, 60)); start(); } };
 })();
 
-// The phone side: pick a screen, send the video (where you are, and your queue), then the remote.
-async function castMenu(v) {
+// The phone side: pick a screen (each says what it's playing), send the video (where you are, and
+// your queue), then the remote. Or pick the screen first (the cast button at the top): then the
+// next video you open plays there.
+async function pickScreen(title = "Play on") {
   let screens = [];
-  try { screens = (await api("/api/tv/screens")).screens.filter((x) => x.id !== Screen.id()); } catch (e) { return toast(e.message); }
-  if (!screens.length) return toast("No screen found. Open Encore TV on your TV (same profile), then try again.", 4500);
-  const go = async (sc) => {
-    const E = Player.engine;
-    try {
-      await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "play", video: v, at: Player.current?.id === v.id ? Math.floor(E.time || 0) : Positions.get(v.id), queue: Queue.items } });
-      if (Player.current) await Player.stop();   // playing on the TV now ("Continue here" brings it back)
-      Cast.start(sc);
-      location.hash = `#/remote/${enc(sc.id)}`;
-    } catch (e) { toast(e.message); }
-  };
-  if (screens.length === 1) return go(screens[0]);
-  Menu.show('<div class="menu-title">Play on</div>', screens.map((sc) => ({ label: sc.name, icon: "cast", run: () => go(sc) })));
+  try { screens = (await api("/api/tv/screens")).screens.filter((x) => x.id !== Screen.id()); } catch (e) { toast(e.message); return null; }
+  if (!screens.length) { toast("No screen found. Open Encore TV on your TV (same profile), then try again.", 4500); return null; }
+  const what = (sc) => sc.now?.video ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.video.title}` : "Nothing playing";
+  return new Promise((done) => {
+    let picked = null;
+    Menu.show(`<div class="menu-title">${esc(title)}</div>`, screens.map((sc) => ({ label: `${sc.name} · ${what(sc)}`, icon: "cast", run: () => { picked = sc; done(sc); } })));
+    const off = setInterval(() => { if (!Menu.isOpen()) { clearInterval(off); setTimeout(() => { if (!picked) done(null); }, 50); } }, 200);
+  });
+}
+async function castTo(sc, v, at, queue = Queue.items) {
+  await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "play", video: v, at: at || 0, queue } });
+  if (Player.current) await Player.stop();   // playing on the TV now ("Continue here" brings it back)
+  Cast.start(sc);
+}
+async function castMenu(v) {
+  const sc = await pickScreen();
+  if (!sc) return;
+  try {
+    await castTo(sc, v, Player.current?.id === v.id ? Math.floor(Player.engine.time || 0) : Positions.get(v.id));
+    location.hash = `#/remote/${enc(sc.id)}`;
+  } catch (e) { toast(e.message); }
+}
+// the cast button at the top: pick the screen before the video (or, while casting, its remote)
+async function castFirst() {
+  if (Cast.screen) { location.hash = `#/remote/${enc(Cast.screen.id)}`; return; }
+  const sc = await pickScreen("Cast to");
+  if (!sc) return;
+  Cast.start(sc, {});
+  toast(`Casting to ${sc.name}: the videos you open now play there`, 4500);
 }
 
 // ------------------------------------------------------------ casting
@@ -2551,8 +2609,10 @@ const Cast = (() => {
     $("#castbar").hidden = !on;
     document.body.classList.toggle("has-cast", on);
     if (!sc) return;
-    $("#cast-title").textContent = st.video?.title || "Casting";
-    $("#cast-sub").textContent = `Playing on ${sc.name}`;
+    $("#cast-title").textContent = st.video?.title || `Casting to ${sc.name}`;
+    $("#cast-sub").textContent = st.video ? `Playing on ${sc.name}` : "Pick a video to play there";
+    $("#top-cast")?.classList.toggle("on", !!sc);
+    tellApp();
     setIcon($("#cast-play"), st.playing ? "pause" : "play");
   }
   function listen() {
@@ -2574,6 +2634,7 @@ const Cast = (() => {
     es?.close(); es = null; sc = null; st = {};
     store.del(KEY);
     draw(); subs.forEach((f) => f(null));
+    $("#top-cast")?.classList.remove("on");
   }
   // after a reload or the app reopening: still casting there?
   async function resume() {
@@ -2581,10 +2642,26 @@ const Cast = (() => {
     if (!saved?.id || sc) return;
     try {
       const found = (await api("/api/tv/screens")).screens.find((x) => x.id === saved.id);
-      if (found?.state?.video) start(found, found.state); else store.del(KEY);
+      if (found) start(found, found.state || {}); else store.del(KEY);
     } catch { /* offline: try again next time */ }
   }
   const cmd = (body) => sc && api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body }).catch((e) => toast(e.message));
+  // the Android app's notification (and lock screen) drives the TV too: it's told what's on
+  function tellApp() {
+    const B = window.EncoreTVAndroid;
+    if (typeof B?.castState !== "function") return;
+    try {
+      B.castState(sc && st.video ? JSON.stringify({ screen: sc.name, title: st.video.title || "", channel: st.video.channel?.name || "",
+        art: st.video.thumb ? new URL(img(st.video.thumb, 544), location.href).href : "", playing: !!st.playing,
+        pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000), live: !!st.live }) : "null");
+    } catch { /* older app */ }
+  }
+  window.addEventListener("encore-cast", (e) => {   // from the notification's buttons
+    const c = e.detail?.cmd; if (!sc || !c) return;
+    if (c === "pause" || c === "resume") { st.playing = c === "resume"; draw(); cmd({ cmd: c }); }
+    else if (c === "seek") cmd({ cmd: "seek", at: Math.max(0, (e.detail.at || 0) / 1000) });
+    else if (c === "next" || c === "previous" || c === "stop") { cmd({ cmd: c }); if (c === "stop") end(); }
+  });
   $("#cast-open").onclick = () => { if (sc) location.hash = `#/remote/${enc(sc.id)}`; };
   $("#cast-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
   $("#cast-stop").onclick = async () => { await cmd({ cmd: "stop" }); end(); };
@@ -2605,7 +2682,7 @@ async function renderRemote(tok, sid) {
     <p class="muted small">${svg("cast")} Playing on <b>${esc(sc.name)}</b></p>
     <div class="remote-art"><img id="r-art" alt=""></div>
     <h1 id="r-title" class="w-title"></h1><div id="r-sub" class="muted"></div>
-    <input id="r-seek" type="range" min="0" max="100" value="0" aria-label="Seek" class="remote-seek">
+    <div class="remote-bar"><input id="r-seek" type="range" min="0" max="100" value="0" aria-label="Seek" class="remote-seek"><div id="r-marks" class="remote-marks"></div></div>
     <div class="remote-time"><span id="r-pos">0:00</span><span id="r-dur">0:00</span></div>
     <div class="remote-row">
       <button class="ctl-btn big" id="r-back" aria-label="Back 10 seconds">−10</button>
@@ -2619,9 +2696,26 @@ async function renderRemote(tok, sid) {
       <button class="btn" id="r-volup" aria-label="Volume up">${svg("volume")} +</button>
     </div>
     <div class="remote-row"><button class="btn" id="r-here">Continue here</button><button class="btn danger" id="r-stop">Stop casting</button></div></div>`;
-  let dragging = false;
+  let dragging = false, marksFor = null, marks = [];
+  // SponsorBlock on the remote's bar, in its colours (the kinds this profile skips or offers)
+  async function loadMarks(id) {
+    marksFor = id; marks = [];
+    try {
+      const p = { ...SB_DEFAULTS, ...(state.me?.settings?.sponsorblock || {}) };
+      const items = (await api(`/api/tv/segments/${enc(id)}`)).items || [];
+      if (marksFor !== id) return;
+      marks = p.markers === false ? [] : items.filter((x) => (p[x.category] || "off") !== "off");
+    } catch { /* none */ }
+    drawMarks();
+  }
+  function drawMarks() {
+    const box = $("#r-marks"); if (!box) return;
+    const d = st.dur || 0;
+    box.innerHTML = d && !st.live ? marks.map((x) => `<i style="left:${(x.start / d) * 100}%;width:${x.start === x.end ? 0.8 : ((x.end - x.start) / d) * 100}%;background:${SB[x.category]?.[1] || "#fff"}" title="${esc(SB[x.category]?.[0] || x.category)}"></i>`).join("") : "";
+  }
   const draw = () => {
     const v = st.video || {};
+    if (v.id && v.id !== marksFor) loadMarks(v.id); else drawMarks();
     $("#r-title").textContent = v.title || "Nothing playing yet";
     $("#r-sub").textContent = v.channel?.name || "";
     const art = $("#r-art"); if (v.thumb && art.dataset.src !== v.thumb) { art.dataset.src = v.thumb; art.src = img(v.thumb, 544); }
@@ -2648,7 +2742,7 @@ async function renderRemote(tok, sid) {
     const v = st.video, at = Math.floor(st.pos || 0);
     await cmd({ cmd: "stop" });
     Cast.end();
-    if (v) { await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}`; }
+    if (v) { await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}?here=1`; }
   };
 }
 

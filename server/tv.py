@@ -591,6 +591,18 @@ class Stats:
         self.starts = collections.deque(maxlen=100)
         self.totals = collections.Counter()
         self.cpu_mark = (time.time(), _cpu_seconds())
+        self.players = {}   # (profile, device id) -> {"device", "video", "pos", "playing", "at"}: what each device's player says
+
+    def heartbeat(self, uid, did, device, v, pos, playing, stopped=False):
+        """A device's player: what it plays, where, playing or paused (every 30 s, and on each change)."""
+        with self.lock:
+            key = (uid, did)
+            if stopped or not v:
+                self.players.pop(key, None)
+                return
+            self.players[key] = {"device": device, "video": v, "pos": pos, "playing": bool(playing), "at": time.time()}
+            if len(self.players) > 500:
+                self.players.pop(min(self.players, key=lambda k: self.players[k]["at"]))
 
     def _p(self, uid):
         return self.people.setdefault(uid, {"seen": 0, "devices": {}, "video": None, "video_at": 0, "pos": None, "streams": 0})
@@ -640,16 +652,26 @@ class Stats:
     def snapshot(self, names):
         now = time.time()
         with self.lock:
-            online, watching = [], 0
+            # watching = a device whose player said "playing" in the last 75 s (it says so every 30 s);
+            # paused ones are listed apart. Older pages that don't say: their stream requests count.
+            for k in [k for k, x in self.players.items() if now - x["at"] > 75]:
+                del self.players[k]
+            by_uid = collections.defaultdict(list)
+            for (uid, _), x in self.players.items():
+                by_uid[uid].append(x)
+            online, watching, paused = [], 0, 0
             for uid, p in self.people.items():
-                if now - p["seen"] > 300 and not p["streams"]:
+                if now - p["seen"] > 300 and not p["streams"] and uid not in by_uid:
                     continue
-                active = now - p["video_at"] < 180 or p["streams"] > 0
-                watching += active
-                online.append({"user": names.get(uid, f"#{uid}"), "seen": p["seen"],
+                players = sorted(by_uid.get(uid, []), key=lambda x: (not x["playing"], x["device"]))
+                old = not players and (now - p["video_at"] < 90 or p["streams"] > 0)
+                watching += sum(x["playing"] for x in players) + old
+                paused += sum(not x["playing"] for x in players)
+                online.append({"user": names.get(uid, f"#{uid}"), "seen": max([p["seen"]] + [x["at"] for x in players]),
                                "devices": sorted((d for d, t in p["devices"].items() if now - t < 300), key=lambda d: -p["devices"][d]),
-                               "watching": p["video"] if active else None, "pos": p["pos"] if active else None,
-                               "quality": p.get("quality") if active else None, "streams": p["streams"]})
+                               "players": [{"device": x["device"], "video": x["video"], "pos": x["pos"], "playing": x["playing"]} for x in players],
+                               "watching": p["video"] if old else None, "pos": p["pos"] if old else None,
+                               "quality": p.get("quality") if (old or players) else None, "streams": p["streams"]})
             starts = list(self.starts)
             problems = [{**x, "user": names.get(x["user"], f"#{x['user']}")} for x in list(self.problems)[:60]]
             totals = dict(self.totals)
@@ -659,7 +681,7 @@ class Stats:
             self.cpu_mark = (now, c1)
         recent = [x for x in starts if now - x["at"] < 86400]
         med = lambda xs: round(sorted(xs)[len(xs) // 2], 2) if xs else None   # noqa: E731
-        return {"now": now, "since": self.since, "online": sorted(online, key=lambda x: -x["seen"]), "watching": watching,
+        return {"now": now, "since": self.since, "online": sorted(online, key=lambda x: -x["seen"]), "watching": watching, "paused": paused,
                 "streams_open": sum(x["streams"] for x in online),
                 "starts": starts[:20], "start_median": {"lookup": med([x["lookup"] for x in recent]), "manifest": med([x["manifest"] for x in recent]),
                                                          "count": len(recent)},
@@ -877,12 +899,21 @@ class Screens:
 
     def mine(self, uid):
         with self.lock:
-            return [{"id": k, "name": v["name"], "since": v["since"], "state": v["state"]}
+            return [{"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now")}
                     for k, v in self.screens.items() if v["uid"] == uid and v["conn"]]
+
+    def now_playing(self, uid, sid, now):
+        """What a screen plays by itself (its heartbeat), for the phones' list of screens."""
+        with self.lock:
+            sc = self.screens.get(sid)
+            if sc and sc["uid"] == uid:
+                sc["now"] = now and {**now, "at": time.time()}
 
     def command(self, uid, sid, cmd):
         with self.lock:
             sc = self.get(uid, sid)
+            if cmd.get("cmd") == "stop":
+                sc["state"] = {}   # nothing cast on it any more (a remote opened later doesn't show the old video)
             sc["commands"] = (sc["commands"] + [cmd])[-20:]
             sc["gen"] += 1
             self.lock.notify_all()
@@ -1155,6 +1186,24 @@ class TVRoutes:
             app.log(f"tv start {vid}: YouTube lookup {s.get('lookup_s', 0)}s, manifest {took}s")
             STATS.started(vid, s["details"].get("title"), s.get("lookup_s", 0), took, plan.get("codec"), max(plan.get("heights") or [0]))
         return plan, s
+
+    def api_tv_playing(self, qs):
+        """A device's player, every 30 s while a video is open and on each change: {"device": id,
+        "video": {id, title, channel}, "pos", "playing"} or {"device", "stopped": true}. For Server
+        stats (who's watching now), and, when the device is a screen, what it shows on phones."""
+        b = self.read_body()
+        did = b.get("device") if isinstance(b.get("device"), str) and SCREEN_RE.match(b.get("device")) else None
+        if not did:
+            raise ValueError("device: its id")
+        v = b.get("video") if isinstance(b.get("video"), dict) else None
+        vid = v and v.get("id") if v and isinstance(v.get("id"), str) and app.VIDEO_ID_RE.match(v.get("id")) else None
+        video = {"id": vid, "title": _s(v.get("title"), 200), "channel": _s(((v.get("channel") or {}) if isinstance(v.get("channel"), dict) else {}).get("name"), 200),
+                 "thumb": _s(v.get("thumb"), 500)} if vid else None
+        pos = b.get("pos") if isinstance(b.get("pos"), (int, float)) and b.get("pos") >= 0 else None
+        STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
+                        stopped=b.get("stopped") is True)
+        SCREENS.now_playing(self.uid, did, None if b.get("stopped") is True else video and {"video": video, "pos": pos, "playing": b.get("playing") is True})
+        self.send_json({"ok": True})
 
     def api_tv_report(self, qs):
         """A player says something went wrong: {"video": {...}, "message", "engine": web|app, "recovered": bool}."""
@@ -1803,6 +1852,7 @@ ROUTES = [
     ("GET", r"^/api/tv/watch/([^/]+)$", TVRoutes.api_tv_watch, False),
     ("POST", r"^/api/tv/prefetch/([^/]+)$", TVRoutes.api_tv_prefetch, False),
     ("POST", r"^/api/tv/warm/([^/]+)$", TVRoutes.api_tv_warm, False),
+    ("POST", r"^/api/tv/playing$", TVRoutes.api_tv_playing, False),
     ("GET", r"^/api/tv/captions/([^/]+)/(\d{1,2})\.vtt$", TVRoutes.api_tv_captions, False),
     ("POST", r"^/api/tv/report$", TVRoutes.api_tv_report, False),
     ("GET", r"^/api/tv/admin/stats$", TVRoutes.api_tv_admin_stats, True),

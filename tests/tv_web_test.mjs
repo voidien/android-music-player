@@ -794,8 +794,10 @@ try {
     window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Living room TV";
     b.volume = () => 30; b.setVolume = (l) => window.__fake.log.push(["volume", l]); });
   const tvp = await cctx.newPage();
-  await tvp.goto(BASE + "/#/");
-  await tvp.waitForSelector(".grid .vcard, #home-more h2, #home-more .empty");
+  await tvp.goto(BASE + "/#/watch/ffffffffff1");   // the TV is playing something of its own
+  await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "ffffffffff1"), null, { timeout: 15000 });
+  await tvp.waitForFunction(() => Player.engine.time >= 2.2);
+  await tvp.evaluate(() => { window.__fake.P.hold = true; });   // (stops its clock: it stays there)
   const pctx = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
   const phone = await pctx.newPage();
   await phone.goto(BASE + "/#/watch/vvvvvvvvvv1");
@@ -804,14 +806,17 @@ try {
   ok(await phone.evaluate(() => document.documentElement.scrollWidth <= 401 && innerWidth === 400), "phone watch page: nothing wider than the screen");
   await phone.click("#w-cast");
   // (the earlier TV page may still be listed for a few seconds: the server notices it's gone at its next ping)
-  await phone.waitForFunction(() => location.hash.startsWith("#/remote/") || !document.querySelector("#menu").hidden, null, { timeout: 10000 });
-  if (!(await phone.evaluate(() => location.hash.startsWith("#/remote/")))) await phone.click("#menu .menu-item >> text=Living room TV");
+  await phone.waitForSelector("#menu:not([hidden])", { timeout: 10000 });
+  ok(/Living room TV · Playing: Flaky Video/.test(await phone.textContent("#menu")), "cast: each screen says what it's playing (" + (await phone.textContent("#menu")).trim() + ")");
+  await phone.click("#menu .menu-item >> text=Living room TV");
   await phone.waitForFunction(() => location.hash.startsWith("#/remote/"), null, { timeout: 10000 });
   ok(/Living room TV/.test(await phone.textContent(".remote")), "cast: the phone finds the TV (same profile) and opens the remote");
   await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 10000 });
   ok(await phone.evaluate(() => document.querySelector("#video").paused && document.querySelector("#dock").hidden), "cast: the TV plays it, the phone stops");
   await phone.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Video", null, { timeout: 10000 });
   ok(true, "remote: shows what the TV is playing");
+  await phone.waitForSelector("#r-marks i", { timeout: 10000 });
+  ok(await phone.$$eval("#r-marks i", (m) => m.length >= 2 && m.some((x) => /0, 212, 0|#00d400/i.test(x.style.background))), "remote: SponsorBlock's parts on its bar, in their colours");
   await shot(phone, "remote");
   await phone.click("#r-play");
   await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause" || window.__fake.log.some((l) => l[0] === "pause"), null, { timeout: 10000 });
@@ -831,10 +836,26 @@ try {
   await phone.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Video", null, { timeout: 10000 });
   ok(true, "cast bar: opens the remote again");
   await phone.click("#r-stop");
-  await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "stop", null, { timeout: 10000 });
+  await tvp.waitForFunction(() => { const l = window.__fake.log, i = l.findLastIndex((x) => x[0] === "play" && x[1].id === "vvvvvvvvvv1"); return l.slice(i).some((x) => x[0] === "stop"); }, null, { timeout: 10000 });
   ok(true, "remote: stop casting");
   await phone.waitForFunction(() => !location.hash.startsWith("#/remote/"));
   ok(await phone.isHidden("#castbar"), "cast bar: gone after stopping");
+  await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").length === 2 && location.hash.startsWith("#/watch/ffffffffff1"), null, { timeout: 10000 });
+  const backAt = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").at(-1)[1].startMs);
+  ok(backAt >= 2000, "the TV goes back to what it was playing, from where it was (" + backAt + " ms)");
+  // casting first: pick the TV at the top, then the video you open plays there
+  await phone.click("#top-cast");
+  await phone.waitForSelector("#menu:not([hidden])");
+  await phone.click("#menu .menu-item >> text=Living room TV");
+  await phone.waitForSelector("#castbar:not([hidden])");
+  ok(/Casting to Living room TV/.test(await phone.textContent("#castbar")), "cast first: the bar says where videos will play");
+  await phone.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv2"; });
+  await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv2"), null, { timeout: 10000 });
+  await phone.waitForFunction(() => location.hash.startsWith("#/remote/"));
+  ok(await phone.evaluate(() => document.querySelector("#video").paused), "cast first: the video opened plays on the TV, the phone shows its remote");
+  await phone.click("#r-stop");
+  await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").length === 3, null, { timeout: 10000 });
+  ok(true, "and stopping again: the TV is back on its own video");
   await cctx.close(); await pctx.close();
 
   // --- layouts picked by hand (per device): 10-foot on a big screen scales up; App on a wide one

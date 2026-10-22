@@ -94,6 +94,16 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   time on the right and a clock. Media3's own views are moved, so the bar keeps chapters, SponsorBlock
   marks and previews. The page sends `setVideoMeta` and gets `command: action` back. "Darken the video
   under the controls": not at all / a little (default) / more.
+- **Casting, more (0.2.34):** every device's player says what it plays (`POST /api/tv/playing`, every
+  30 s and on each change); screens' entries carry it (`now`), so "Play on" lists each TV with what it's
+  playing. The cast button at the top (phones, computers) picks a TV first: while casting, any video
+  opened is sent there (the watch page sends it and opens the remote; "Continue here" plays here).
+  A TV remembers what it was doing when a phone first casts to it, and goes back to it (same video,
+  same spot, paused if it was) when casting stops. The remote's bar shows SponsorBlock's parts in
+  their colours. In the Android app, the phone's notification and lock screen drive the TV while
+  casting (`CastRemote.kt`: a second media session, its own notification; buttons go to the page).
+- **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
+  so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
 - **More player buttons (app, Big controls):** top row: play, previous, next, Repeat (this video,
   the player's repeat-one), Shuffle (Up next in a random order; the page's `Player.shuffle`, also a
   button by Up next on the watch page), Picture-in-picture (where the device has it), Screen off (black

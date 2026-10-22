@@ -330,6 +330,21 @@ def main():
         check("stats: a player's problem, who and whether it came right", p and p["user"] == "kid" and p["recovered"] is True and "1001" in p["message"])
         check("stats: the server itself", stats["server"]["memory_mb"] and stats["server"]["version"] and "disk_free_gb" in stats["server"])
         check("stats: admins only", other.req("/api/tv/admin/stats")[0] == 403)
+        # players say what they play (every 30 s, and on each change): watching now counts devices
+        hb = lambda c, did, vid, playing, ua: c.j("/api/tv/playing", method="POST", headers={"User-Agent": ua}, body={  # noqa: E731
+            "device": did, "video": {"id": vid, "title": "T " + vid, "channel": {"name": "C"}}, "pos": 42, "playing": playing})
+        hb(other, "kidphone00001", "vvvvvvvvvv2", True, "Mozilla/5.0 (Linux; Android 14; Pixel 6) EncoreTV/1.0")
+        hb(other, "kidtablet0001", "mmmmmmmmmm1", True, "Mozilla/5.0 (Linux; Android 13; SM-X200) EncoreTV/1.0")
+        hb(me, "livingroomtv1", "vvvvvvvvvv1", False, "Mozilla/5.0 (Linux; Android 12; onn. 4K Streaming Box) EncoreTV/1.0")
+        stats = me.j("/api/tv/admin/stats")
+        kid = next(o for o in stats["online"] if o["user"] == "kid")
+        check("stats: watching now = devices playing (two of one profile), paused apart",
+              stats["watching"] == 2 and stats["paused"] == 1 and len(kid["players"]) == 2 and all(x["playing"] for x in kid["players"]))
+        other.j("/api/tv/playing", method="POST", body={"device": "kidtablet0001", "stopped": True})
+        check("stats: a device that stops leaves at once", me.j("/api/tv/admin/stats")["watching"] == 1)
+        check("playing: needs its device id", other.req("/api/tv/playing", method="POST", body={"video": {"id": "vvvvvvvvvv2"}})[0] == 400)
+        other.j("/api/tv/playing", method="POST", body={"device": "kidphone00001", "stopped": True})
+        me.j("/api/tv/playing", method="POST", body={"device": "livingroomtv1", "stopped": True})
         me.j("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")
         check("removed from the server", me.j("/api/tv/server-library/ids")["ids"] == {} and me.req("/api/tv/file/vvvvvvvvvv1")[0] == 404)
         check("plays from YouTube again", me.j("/api/tv/play/vvvvvvvvvv1")["type"] == "dash")

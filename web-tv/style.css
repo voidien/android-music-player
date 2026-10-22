@@ -538,3 +538,12 @@ body[data-layout="tv"] .dock .ctl:focus, body[data-layout="tv"] .dock-open:focus
 .chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
 .w-side-h .chip { margin-left: 8px; vertical-align: 2px; }
 .w-side-h .chip svg { width: 14px; height: 14px; vertical-align: -2px; fill: currentColor; }
+
+/* casting: the cast button at the top (lit while casting), SponsorBlock on the remote's bar */
+.top-cast { margin-left: 8px; }
+body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-layout="app"] .top-cast { margin-left: auto; }
+.top-cast + .avatar { margin-left: 8px; }
+.top-cast.on { color: var(--accent); }
+.remote-bar { position: relative; }
+.remote-marks { position: absolute; left: 8px; right: 8px; top: 50%; height: 6px; margin-top: -3px; pointer-events: none; }
+.remote-marks i { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 2px; opacity: .9; }

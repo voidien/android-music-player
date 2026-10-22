@@ -96,6 +96,7 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(open)
             .setCallback(Controllers())
             .build()
+        instance = this
         watchTvPower()
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
@@ -103,6 +104,23 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    // ---- casting to a TV: its own session, so the notification and lock screen drive the TV
+    private val castRemote by lazy { CastRemote() }
+    private var castSession: MediaSession? = null
+
+    fun castState(o: org.json.JSONObject?) {
+        castRemote.set(o)
+        if (o != null && castSession == null) {
+            castSession = MediaSession.Builder(this, castRemote).setId("cast")
+                .setSessionActivity(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .build().also { addSession(it) }
+        } else if (o == null) {
+            castSession?.let { removeSession(it); it.release() }
+            castSession = null
+        }
+    }
 
     // ---- a connection that died (the phone changed networks, walked out of Wi-Fi, a weak signal):
     // don't wait for it. Loads give up after 20 s (Http), and a video stuck loading for 12 s, or
@@ -199,6 +217,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        instance = null
+        castSession?.let { removeSession(it); it.release() }
+        castSession = null
         main.removeCallbacksAndMessages(null)
         runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(netCallback) }
         if (watching) {
@@ -245,6 +266,12 @@ class PlaybackService : MediaSessionService() {
         private fun isSystemApp(pkg: String) = runCatching {
             (packageManager.getApplicationInfo(pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
         }.getOrDefault(false)
+    }
+
+    companion object {
+        /** The running service (MainActivity's Bridge tells it about casting). Main thread only. */
+        var instance: PlaybackService? = null
+            private set
     }
 
     private class TVPlayer(player: Player) : ForwardingPlayer(player) {
