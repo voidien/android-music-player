@@ -1,6 +1,6 @@
 # Encore: toolchain and working notes for AI agents
 
-Read this before changing anything. Facts below were checked on 2026-10-22 (Encore 0.2.42).
+Read this before changing anything. Facts below were checked on 2026-10-22 (Encore 0.2.43).
 
 ## Working with the owner
 

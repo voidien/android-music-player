@@ -527,6 +527,7 @@ body[data-layout="tv"] .dock .ctl:focus, body[data-layout="tv"] .dock-open:focus
 
 /* the TV panel's other views: About (description), Comments, Queue */
 .tv-ov-modes { margin: 0 0 10px; }
+.tv-ov-sec { min-height: 186px; }   /* the row's height, kept while it loads (no jump) */
 .tv-ov-modes .chip.active { background: #fff; color: #000; }
 .tv-ov-modes .chip svg { width: 16px; height: 16px; vertical-align: -3px; fill: currentColor; }
 .tv-ov-scroll { max-height: 44vh; overflow-y: auto; padding-right: 8px; scrollbar-width: none; }

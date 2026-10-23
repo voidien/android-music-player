@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.42";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.43";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1024,13 +1024,16 @@ const Player = (() => {
   }
   // follow the video: if the watch page is open, show the next one there too
   function go(id) {
-    if ($("#stage-slot")) location.hash = `#/watch/${enc(id)}`;
+    if ($("#stage-slot")) toWatch(id);
     else open(id);
   }
   // Shuffle (Up next): the suggestions in a random order until it's turned off, then as they were
   let shuffled = false, unshuffled = null;
   const mix = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  function setRelated(items) { unshuffled = items; related = shuffled ? mix(items) : items; }
+  function setRelated(items) {
+    if (unshuffled && items.length === unshuffled.length && items.every((x, i) => x.id === unshuffled[i].id)) return;   // (the same list: keep its order)
+    unshuffled = items; related = shuffled ? mix(items) : items;
+  }
   function shuffle(on) {
     shuffled = on;
     related = on ? mix(unshuffled || related) : (unshuffled || related);
@@ -1739,6 +1742,21 @@ const Controls = (() => {
     show, marks: $("#ctl-marks"),
   };
 })();
+
+// TV and the Android app: a video opened from another video's page takes that page's place in the
+// history, so Back goes home (or wherever you came from), not back through every video watched.
+// (Browsers on computers and phones keep the usual history: Back, the video before.)
+const replaceWatch = () => tvMode || !!window.EncoreTVAndroid;
+function toWatch(id) {
+  const h = `#/watch/${enc(id)}`;
+  if (replaceWatch() && location.hash.startsWith("#/watch/")) location.replace(h); else location.hash = h;
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.('a[href^="#/watch/"]');
+  if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || !replaceWatch() || !location.hash.startsWith("#/watch/")) return;
+  e.preventDefault();
+  location.replace(a.getAttribute("href"));
+});
 
 // ----------------------------------------------------------------- router
 let routeTok = 0;
@@ -2793,7 +2811,7 @@ const Overlay = (() => {
       </div>
       <div class="chips tv-ov-modes">${MODES.map(([k, n]) => `<button class="chip ${k === mode ? "active" : ""}" data-ov="mode:${k}">${n}${k === "upnext" && Player.shuffled ? " (shuffled)" : ""}</button>`).join("")}
         ${mode === "upnext" ? `<button class="chip" data-ov="shuffle" aria-pressed="${Player.shuffled}">${svg("shuffle")} Shuffle</button>` : ""}</div>
-      ${section(v)}`;
+      <div class="tv-ov-sec">${section(v)}</div>`;
     if (ch.id) wireSub(el, { id: ch.id, title: ch.name });
     const back = keep && (keep === "sub" ? el.querySelector("[data-sub]") : el.querySelector(`[data-ov="${keep}"]`));
     const first = mode === "upnext" || mode === "queue" ? el.querySelector(".tv-ov-row a.vcard") : el.querySelector(".tv-ov-scroll [tabindex], .tv-ov-scroll button");
@@ -2812,24 +2830,30 @@ const Overlay = (() => {
     const v = Player.current;
     if (!v) { try { window.EncoreTVAndroid?.closeOverlay?.(); } catch { /* old app */ } return; }
     if (open) return setMode(m);
-    open = true; moved = false; items = null; cm = null; mode = MODES.some(([k]) => k === m) ? m : "upnext";
+    open = true; moved = false; cm = null; mode = MODES.some(([k]) => k === m) ? m : "upnext";
     if (mode === "comments" && !v.live) loadComments(v, false);
     const my = ++seq;
     document.documentElement.classList.add("tv-overlay-on");
     document.body.classList.add("tv-overlay");
-    el.hidden = false;
-    draw(v);
-    // Up next: your queue first, then what the video's page suggests (asked once per video)
+    // Up next: your queue first, then what the video's page suggests. What the watch page already
+    // has is shown at once (one drawing: the row doesn't come up twice); it's asked again only
+    // when there's nothing yet, or quietly, redrawn only if it changed and you haven't moved
     const { queue, qi } = Player.queueInfo();
     const first = [...Queue.items, ...queue.slice(qi + 1)].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
+    const upNext = () => { const rel = Player.related().filter((x) => x.type === "video" && x.id !== v.id); return [...first, ...rel.filter((x) => !first.some((q) => q.id === x.id))]; };
+    const known = upNext();
+    items = Player.related().length ? known : null;
+    el.hidden = false;
+    draw(v);
     try {
       const r = await api(`/api/tv/related/${enc(v.id)}`);
       if (my !== seq) return;
       Player.setRelated(r.items);
-      const rel = Player.related().filter((x) => x.type === "video");   // (shuffled, if Shuffle is on)
-      items = [...first, ...rel.filter((x) => !first.some((q) => q.id === x.id))];
-    } catch { if (my !== seq) return; items = first; }
-    draw(v);
+    } catch { if (my !== seq) return; }
+    const now = upNext(), same = items && now.map((x) => x.id).join() === items.map((x) => x.id).join();
+    if (same || (items && moved)) return;
+    items = now;
+    if (mode === "upnext" || mode === "queue") draw(v);
   }
   function hide(tellApp = true) {
     if (!open) return;
@@ -2899,7 +2923,7 @@ const Screen = (() => {
     if (c.cmd === "play") {
       if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
       await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
-      location.hash = `#/watch/${enc(c.video.id)}`;
+      toWatch(c.video.id);
       toast("Playing from your phone");
     } else if (c.cmd === "hold") {   // a phone's about to put something else on: remember this, pause it
       if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };

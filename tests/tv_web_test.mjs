@@ -761,12 +761,17 @@ try {
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => !document.body.classList.contains("tv-overlay"));
   ok(await tv.evaluate(() => location.hash.startsWith("#/watch/vvvvvvvvvv1")), "TV overlay: then Back closes the panel, still watching");
+  await tv.evaluate(() => { window.__ovDraws = 0; new MutationObserver(() => window.__ovDraws++).observe(document.querySelector("#tv-overlay"), { childList: true }); });
   await overlay(true);
   await tv.waitForFunction(() => document.activeElement?.matches?.("#tv-overlay .tv-ov-row a.vcard"));
+  await sleep(1200);
+  ok(await tv.evaluate(() => window.__ovDraws === 1), "TV overlay: Up next comes up once (drawn once, not a placeholder and then the row)");
   const pick = await tv.evaluate(() => document.activeElement.getAttribute("href").match(/#\/watch\/([^?]+)/)[1]);
+  const hist = await tv.evaluate(() => history.length);
   await tv.keyboard.press("Enter");
   await tv.waitForFunction((id) => window.__fake.log.some((l) => l[0] === "play" && l[1].id === id), pick, { timeout: 15000 });
   ok(await tv.evaluate(() => !document.body.classList.contains("tv-overlay")), "TV overlay: picking from Up next plays it, back to the video");
+  ok(await tv.evaluate((h) => history.length === h, hist), "TV: the next video takes the last one's place, so Back goes home, not to the video before");
   // holding OK on an Up next video (the app says so: some WebViews don't pass the hold on): its menu
   await tv.waitForFunction((id) => location.hash.startsWith(`#/watch/${id}`), pick);
   await overlay(true);

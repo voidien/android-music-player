@@ -114,6 +114,14 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Back on TV (0.2.43):** on TV boxes and in the app, a video opened from another video's page
+  (Up next, autoplay, a cast) replaces it in the history (`toWatch`, and a click handler for
+  `#/watch/` links), so Back leaves to where you came from instead of going through every video.
+  Browsers elsewhere keep the usual history.
+- **Up next panel drawn once (0.2.43):** the panel shows the Up next the watch page already has at
+  once (the row's height kept by `.tv-ov-sec`), asks again quietly and redraws only if the list
+  changed and you haven't moved; the same list again keeps its shuffled order. The app hides its
+  controls without their slide-out animation as the panel comes up.
 - **Staying the TV's remote (0.2.42):** a screen only reports what it plays for 10 minutes after
   a phone's last command, so the phone sends `hello` when its watch stream opens, every 4 minutes,
   and when it comes back to the foreground: the remote never drifts (paused or resumed on the TV

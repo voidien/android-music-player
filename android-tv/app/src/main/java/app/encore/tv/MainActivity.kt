@@ -361,7 +361,10 @@ class MainActivity : Activity() {
     fun openOverlay() {
         if (!isTV || !videoShown || overlayShown || web == null) return
         overlayShown = true
+        // at once, not sliding away while the panel comes up (two things moving looked like a glitch)
+        video.setControllerAnimationEnabled(false)
         video.hideController()
+        video.setControllerAnimationEnabled(!style.big)   // (the big controls never animate)
         layoutViews()
         web?.let { w -> w.post { w.requestFocus() } }   // once it's on screen
         toPage(JSONObject().put("type", "command").put("name", "overlay").put("on", true))
