@@ -72,6 +72,8 @@ jobs:
           echo "signing key OK"
 
       - uses: android-actions/setup-android@v3   # the Android SDK: already on GitHub's machines, installed once on your own runner
+        with:
+          packages: platform-tools   # (its default also asks for "tools", which newer SDKs no longer have)
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build the APK

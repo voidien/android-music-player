@@ -130,7 +130,7 @@ async function main() {
 
   // saving to the phone
   await page.evaluate((t) => Device.save([t]), alb.tracks[0]);
-  await sleep(500);
+  await page.waitForFunction((id) => window.__fake.log.some((l) => l[0] === "cache" && l[2] === id) && Device.has(id), ids[0], { timeout: 15000 }).catch(() => {});   // (a busy machine is slower)
   log = await page.evaluate(() => window.__fake.log);
   ok(log.some((l) => l[0] === "cache" && l[2] === ids[0]) && await page.evaluate((id) => Device.has(id), ids[0]), "save to this device goes into the app's storage");
 
