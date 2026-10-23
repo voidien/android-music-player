@@ -12,6 +12,9 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
   radio ("Up next" fills with similar songs), play next / add to queue, shuffle, repeat.
 - **Save whole albums**: the heart on an album page keeps it in Library → Saved albums (and in
   your YouTube library too, when likes sync there).
+- **Cast to another device**: send songs to any other device signed in to your profile (a TV box,
+  a computer, another phone) and use your phone as its remote, like Encore TV does; the Android app
+  can also cast to a Chromecast.
 - **On a TV box too**: the Android app installs on Android TV / Google TV like Encore TV does: a
   10-foot layout, the remote's arrows and OK, and a code on screen to sign in from your phone.
 - **Passkeys and an app lock**: sign in with your fingerprint, face or screen lock instead of a

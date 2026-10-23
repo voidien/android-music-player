@@ -168,6 +168,17 @@ def main():
         check("byte range relayed", s == 206 and h["Content-Range"].startswith("bytes 740-847/") and b[4:8] == b"sidx")
         s, h, b = me.req("/api/tv/media/vvvvvvvvvv1/140")
         check("whole stream relayed", s == 200 and int(h["Content-Length"]) == len(b) > 100_000 and h["Content-Type"] == "audio/mp4")
+        # --- casting a video: the manifest and pieces come through the signed link, no cookie
+        cl = me.j("/api/cast/link", method="POST", body={"id": "vvvvvvvvvv1", "kind": "video"})
+        check("cast link: a DASH manifest under a signed address", cl["mime"] == "application/dash+xml" and "/api/cast/" in cl["url"] and cl["url"].split("?")[0].endswith("/tv/manifest.mpd"))
+        cpath = cl["url"].split(str(TV), 1)[1]
+        cs, ch, cb = anon.req(cpath, headers={"Origin": "https://www.gstatic.com"})
+        check("cast manifest: no cookie, CORS, relay addresses re-pointed, no subtitles",
+              cs == 200 and ch["Access-Control-Allow-Origin"] == "*" and b"/api/tv/media/" not in cb and b"/tv/media/134" in cb and b"text/vtt" not in cb)
+        prefix = cpath.split("/tv/")[0]
+        check("cast: a piece of the video comes through it", anon.req(prefix + "/tv/media/134", headers={"Range": "bytes=740-847"})[0] == 206)
+        check("cast: another video isn't reachable with it", anon.req(prefix.replace(".vvvvvvvvvv1.", ".wwwwwwwwwww.") + "/tv/media/134")[0] == 403)
+        check("cast: live streams aren't offered yet", me.req("/api/cast/link", "POST", {"id": "lllllllll01", "kind": "video"})[0] in (400, 404, 502))
         check("HEAD on a stream", me.req("/api/tv/media/vvvvvvvvvv1/136", method="HEAD")[0] == 200)
         check("unknown stream", me.req("/api/tv/media/vvvvvvvvvv1/999")[0] == 404)
         check("bad stream id", me.req("/api/tv/media/vvvvvvvvvv1/a%2Fb")[0] in (400, 404))
@@ -531,6 +542,32 @@ def main():
         check("remote: seek forward", c["cmd"] == "seek" and c["by"] == 10)
         check("a screen that isn't open", me.req("/api/tv/screens/kitchenscreen1/command", method="POST", body={"cmd": "pause"})[0] == 404)
         check("screens need a session", anon.req("/api/tv/screens")[0] == 401)
+
+        # --- the same casting for the music app: its own screens, songs instead of videos
+        song = {"id": "aaaaaaaaaaa", "title": "First Song", "artists": [{"name": "Fake Band", "id": None}], "duration": 200}
+        song2 = {"id": "bbbbbbbbbbb", "title": "Second Song", "artists": [{"name": "Fake Band", "id": None}], "duration": 180}
+        mu_events = _q.Queue()
+        _th.Thread(target=listen, args=(tvc, "/api/screens/events?id=kitchenmusic123&name=Kitchen", mu_events), daemon=True).start()
+        check("music screen says hello", mu_events.get(timeout=10)["type"] == "hello")
+        check("the phone sees the music screen, in the music list only",
+              [x["name"] for x in me.j("/api/screens")["screens"]] == ["Kitchen"] and "kitchenmusic123" not in [x["id"] for x in me.j("/api/tv/screens")["screens"]])
+        check("and the TV list has no music screens", [x["id"] for x in me.j("/api/tv/screens")["screens"]] == ["livingroom1234"])
+        check("others can't drive it", other.req("/api/screens/kitchenmusic123/command", method="POST", body={"cmd": "pause"})[0] == 404)
+        me.j("/api/screens/kitchenmusic123/command", method="POST", body={"cmd": "play", "track": song, "at": 12, "queue": [song, song2]})
+        c = mu_events.get(timeout=10)
+        check("music cast: the screen gets the song, where to start and the queue", c["cmd"] == "play" and c["track"]["id"] == "aaaaaaaaaaa" and c["at"] == 12
+              and [x["id"] for x in c["queue"]] == ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+        check("a video isn't a song", me.req("/api/screens/kitchenmusic123/command", method="POST", body={"cmd": "play", "video": v1})[0] == 400)
+        mu_remote = _q.Queue()
+        _th.Thread(target=listen, args=(me, "/api/screens/kitchenmusic123/watch", mu_remote), daemon=True).start()
+        mu_remote.get(timeout=10)
+        tvc.j("/api/screens/kitchenmusic123/state", method="POST", body={"track": song, "pos": 20.5, "dur": 200, "playing": True, "volume": 70, "repeat": "all", "shuffle": True})
+        mst = mu_remote.get(timeout=10)
+        while mst.get("pos") != 20.5:
+            mst = mu_remote.get(timeout=10)
+        check("the music remote hears the song, its place and modes", mst["track"]["title"] == "First Song" and mst["playing"] and mst["repeat"] == "all" and mst["shuffle"])
+        tvc.j("/api/screens/kitchenmusic123/now", method="POST", body={"track": song2, "pos": 3, "playing": True})
+        check("what a music screen plays by itself shows in the list", me.j("/api/screens")["screens"][0]["now"]["track"]["id"] == "bbbbbbbbbbb")
 
         # --- Encore TV's Android app updates from the server (none uploaded yet here)
         check("no TV app yet", me.j("/api/tv/android/latest")["versionCode"] == 0 and me.req("/api/tv/android/apk")[0] == 404)

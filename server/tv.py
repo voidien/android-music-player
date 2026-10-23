@@ -547,6 +547,22 @@ def play_plan(s, vid, caps=None, opus=False):
     return plan
 
 
+def cast_plan(handler, vid, prefix):
+    """How a Chromecast plays this video: {"url", "mime", "duration", "live"} with its links under `prefix`
+    (a signed /api/cast/... address). H.264 up to 1080p with AAC: what every Chromecast plays."""
+    plan, s = handler.play_for({"caps": ["h264:1080p60"]}, vid)
+    if plan.get("type") == "hls":
+        raise ValueError("Live streams can't be cast yet")
+    dur = ((s or {}).get("details") or {}).get("duration") or (s or {}).get("duration") or 0
+    url = plan["url"]
+    if plan["type"] == "dash":
+        q = url.split("?", 1)[1] if "?" in url else ""
+        return {"url": f"{prefix}/tv/manifest.mpd" + (f"?{q}" if q else ""), "mime": "application/dash+xml", "duration": dur}
+    if url.startswith("/api/tv/file/"):
+        return {"url": f"{prefix}/tv/file", "mime": "video/mp4", "duration": dur}
+    return {"url": f"{prefix}/tv/media/{url.rsplit('/', 1)[-1]}", "mime": "video/mp4", "duration": dur}
+
+
 # ------------------------------------------------- go-live checks and live recording
 # Server-side only: devices never poll. Channels an admin records are looked at every
 # TV_LIVE_WATCH_MIN minutes (their Live tab, one light request), around the clock; channels an
@@ -871,6 +887,10 @@ RECORDER = Recorder()
 # Only the same profile's devices see and drive it. The TV reports what it's playing only while
 # it's being driven; a phone's remote listens only while it's open.
 SCREEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
+
+
+def app_clean_track(t):
+    return app.clean_track(t)   # (the music app's own: songs, for the music app's screens)
 MAX_SCREENS = 8          # per profile
 MAX_LISTENERS = 24       # event streams open at once, all profiles
 MAX_PROFILE_LISTENERS = 10   # of those, one profile's (its screens and remotes), so it can't use them all
@@ -907,10 +927,11 @@ class Screens:
             raise LookupError("that screen isn't open (open Encore TV on it)")
         return sc
 
-    def mine(self, uid):
+    def mine(self, uid, app="tv"):
+        """The profile's open screens of one app (Encore TV's, or the music app's)."""
         with self.lock:
             return [{"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now")}
-                    for k, v in self.screens.items() if v["uid"] == uid and v["conn"]]
+                    for k, v in self.screens.items() if v["uid"] == uid and v["conn"] and v.get("app", "tv") == app]
 
     def now_playing(self, uid, sid, now):
         """What a screen plays by itself (its heartbeat), for the phones' list of screens."""
@@ -939,26 +960,40 @@ class Screens:
 SCREENS = Screens()
 
 
-def clean_state(st):
+def clean_state(st, app="tv"):
     st = st if isinstance(st, dict) else {}
     num = lambda k, top=10 ** 6: st.get(k) if isinstance(st.get(k), (int, float)) and not isinstance(st.get(k), bool) and 0 <= st.get(k) < top else 0  # noqa: E731
     out = {"pos": num("pos"), "dur": num("dur"), "playing": bool(st.get("playing")), "volume": num("volume", 101), "live": bool(st.get("live"))}
-    if st.get("video"):
+    if app == "music":   # songs: what's playing, and where in its queue
+        if st.get("track"):
+            out["track"] = app_clean_track(st["track"])
+        out["repeat"] = st.get("repeat") if st.get("repeat") in ("off", "all", "one") else "off"
+        out["shuffle"] = bool(st.get("shuffle"))
+    elif st.get("video"):
         out["video"] = clean_video(st["video"])
     return out
 
 
-CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold")
+CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat")
 
 
-def clean_command(c):
+def clean_command(c, app="tv"):
     if not isinstance(c, dict) or c.get("cmd") not in CAST_COMMANDS:
         raise ValueError("unknown command")
     out = {"cmd": c["cmd"]}
     if c["cmd"] == "play":
-        out["video"] = clean_video(c.get("video"))
         q = c.get("queue") if isinstance(c.get("queue"), list) else []
-        out["queue"] = [clean_video(v) for v in q[:200]]
+        if app == "music":   # the songs, from the one to play first
+            out["track"] = app_clean_track(c.get("track"))
+            out["queue"] = [app_clean_track(t) for t in q[:300]]
+            out["shuffle"] = bool(c.get("shuffle"))
+        else:
+            out["video"] = clean_video(c.get("video"))
+            out["queue"] = [clean_video(v) for v in q[:200]]
+    if c["cmd"] == "shuffle":
+        out["on"] = bool(c.get("on"))
+    if c["cmd"] == "repeat":
+        out["mode"] = c.get("mode") if c.get("mode") in ("off", "all", "one") else "off"
     for k, lo, hi in (("at", 0, 10 ** 6), ("by", -3600, 3600), ("level", 0, 100)):
         v = c.get(k)
         if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
@@ -1300,6 +1335,10 @@ class TVRoutes:
             mpd = next(iter(s["mpds"].values()))
         if not mpd:
             raise LookupError("no manifest for this video")
+        cast = getattr(self, "_cast", None)
+        if cast and isinstance(cast, str):   # a Chromecast: the pieces come through its own signed link (and no subtitles)
+            mpd = re.sub(r'    <AdaptationSet contentType="text".*?</AdaptationSet>\n', "", mpd, flags=re.S)
+            mpd = mpd.replace(f"/api/tv/media/{vid}/", f"{cast}/tv/media/")
         body = mpd.encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/dash+xml")
@@ -1625,8 +1664,12 @@ class TVRoutes:
         self.send_json({"ok": True})
 
     # -- casting (see Screens)
+    def screens_app(self):
+        """Which app's screens a request is about: Encore TV's (/api/tv/screens...) or the music app's (/api/screens...)."""
+        return "tv" if self.path.startswith("/api/tv/") else "music"
+
     def api_tv_screens(self, qs):
-        self.send_json({"screens": SCREENS.mine(self.uid)})
+        self.send_json({"screens": SCREENS.mine(self.uid, self.screens_app())})
 
     def sse(self):
         self.send_response(200)
@@ -1659,7 +1702,7 @@ class TVRoutes:
             if prev:
                 prev["conn"] = 0   # its old connection (and any remote watching it) end and reconnect
             SCREENS.screens[sid] = sc = {"uid": uid, "name": name, "since": time.time(), "seen": time.time(), "commands": [],
-                                         "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1}
+                                         "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1, "app": self.screens_app()}
             SCREENS.lock.notify_all()   # an older connection for this screen ends itself
         try:
             self.sse()
@@ -1686,12 +1729,20 @@ class TVRoutes:
                 SCREENS.lock.notify_all()
 
     def api_tv_screen_command(self, qs, sid):
-        SCREENS.command(self.uid, sid, clean_command(self.read_body()))
+        SCREENS.command(self.uid, sid, clean_command(self.read_body(), self.screens_app()))
         self.send_json({"ok": True})
 
     def api_tv_screen_state(self, qs, sid):
         """The screen says what it's playing (only while it's being driven)."""
-        SCREENS.report(self.uid, sid, clean_state(self.read_body()))
+        SCREENS.report(self.uid, sid, clean_state(self.read_body(), self.screens_app()))
+        self.send_json({"ok": True})
+
+    def api_screen_now(self, qs, sid):
+        """The music app's screen says what it plays by itself (for the phones' list of screens)."""
+        b = self.read_body()
+        t = b.get("track") if isinstance(b.get("track"), dict) and not b.get("stopped") else None
+        SCREENS.now_playing(self.uid, sid, t and {"track": app_clean_track(t), "pos": b.get("pos") if isinstance(b.get("pos"), (int, float)) else 0,
+                                                  "playing": b.get("playing") is True})
         self.send_json({"ok": True})
 
     def api_tv_screen_watch(self, qs, sid):
@@ -1914,6 +1965,12 @@ ROUTES = [
     ("DELETE", r"^/api/tv/server-library/([^/]+)$", TVRoutes.api_tv_server_library_delete, False),
     ("GET", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
     ("HEAD", r"^/api/tv/file/([^/]+)$", TVRoutes.api_tv_file, False),
+    ("GET", r"^/api/screens$", TVRoutes.api_tv_screens, False),
+    ("GET", r"^/api/screens/events$", TVRoutes.api_tv_screen_events, False),
+    ("POST", r"^/api/screens/([A-Za-z0-9_-]{8,40})/command$", TVRoutes.api_tv_screen_command, False),
+    ("POST", r"^/api/screens/([A-Za-z0-9_-]{8,40})/state$", TVRoutes.api_tv_screen_state, False),
+    ("POST", r"^/api/screens/([A-Za-z0-9_-]{8,40})/now$", TVRoutes.api_screen_now, False),
+    ("GET", r"^/api/screens/([A-Za-z0-9_-]{8,40})/watch$", TVRoutes.api_tv_screen_watch, False),
     ("GET", r"^/api/tv/screens$", TVRoutes.api_tv_screens, False),
     ("GET", r"^/api/tv/screens/events$", TVRoutes.api_tv_screen_events, False),
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/command$", TVRoutes.api_tv_screen_command, False),

@@ -4,11 +4,11 @@
 //  - Serves songs saved to this device from Cache Storage, including the byte-range
 //    requests audio players make when seeking.
 //  - Remembers album/artist/playlist pages and cover art so browsing works offline.
-const VERSION = "0.2.48";   // must match APP_VERSION in app.js / server/app.py
+const VERSION = "0.2.49";   // must match APP_VERSION in app.js / server/app.py
 const SHELL = `en-shell-${VERSION}`;
 const AUDIO = "en-audio";   // device-saved songs (never expired automatically)
 const DATA = "en-data";     // last-seen pages + cover art (cleared on sign-out)
-const SHELL_FILES = ["/", "/app.js", "/style.css", "/theme.js", "/passkey.js", "/logo.svg",
+const SHELL_FILES = ["/", "/app.js", "/style.css", "/theme.js", "/passkey.js", "/cast.js", "/logo.svg",
   "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable.png"];
 
 self.addEventListener("install", (e) => {

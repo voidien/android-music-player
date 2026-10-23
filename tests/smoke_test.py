@@ -186,6 +186,23 @@ def main():
         assert kid.req("/api/stream/aaaaaaaaaaa", headers={"Range": "bytes=999999999-"})[0] == 416
         st, h, _ = kid.req("/api/stream/aaaaaaaaaaa?q=m4a")
         assert st == 200 and h["Content-Type"] == "audio/mp4"
+        # --- casting: a signed link a Chromecast (no cookie) can use for this one song
+        link = kid.j("/api/cast/link", method="POST", body={"id": "aaaaaaaaaaa", "kind": "audio"})
+        assert link["url"].startswith("http://127.0.0.1:") and "/api/cast/" in link["url"] and link["mime"] == "audio/mp4", link
+        cpath = link["url"].split(str(APP), 1)[1]
+        st, h, body = anon.req(cpath, headers={"Origin": "https://www.gstatic.com"})
+        assert st == 200 and body == want and h["Access-Control-Allow-Origin"] == "*" and h["Cross-Origin-Resource-Policy"] == "cross-origin", (st, h)
+        st, h, body = anon.req(cpath, headers={"Range": "bytes=1000-1999"})
+        assert st == 206 and body == want[1000:2000]
+        assert anon.req(cpath, "OPTIONS")[0] == 204 and anon.req("/api/likes", "OPTIONS")[0] in (401, 405)
+        bad = cpath[:-12] + "AAAAAAAA" + cpath[-4:] if False else cpath.replace(cpath.split("/")[3].split(".")[3], "A" * 22)
+        assert anon.req(bad)[0] == 403, "a wrong signature"
+        other = cpath.replace(".aaaaaaaaaaa.", ".bbbbbbbbbbb.")
+        assert anon.req(other)[0] == 403, "another song's link"
+        assert anon.req(cpath.replace("/audio.m4a", "/tv/file"))[0] in (404, 400), "nothing else is reachable"
+        assert "Access-Control-Allow-Origin" not in anon.req("/api/auth/state")[1], "only cast links are open to other sites"
+        assert anon.req("/api/cast/link", "POST", {"id": "aaaaaaaaaaa", "kind": "audio"})[0] == 401
+        print("✓ casting: a signed link plays one song without a cookie (CORS, ranges), nothing else")
         st, _, b = kid.req("/api/stream/eeeeeeeeeee")
         assert st == 502 and b"isn't available" in b
         # an expired upstream URL gets resolved again, transparently

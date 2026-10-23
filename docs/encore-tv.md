@@ -114,6 +114,23 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Casting in the music app (0.2.49):** two ways, both from the Cast button on the player (and
+  "Play on a screen…" in a song's menu).
+  *Screens*, the same as Encore TV's, no Chromecast: a device signed in to the profile with Account →
+  "Use this device as a screen" (on by default on a TV box) listens (`/api/screens/events`, the same
+  `Screens` registry, tagged `app: music` so each app lists only its own); a phone sends it a song and
+  the queue from there (`castToScreen`), the screen plays them by itself, reports where it is every 5 s
+  while driven, and the phone becomes its remote (a bar on every page, `#/remote/<id>`: seek,
+  previous/next, shuffle, repeat, volume, Continue here, Reconnect; the staying-in-touch rules of
+  0.2.42 apply). A screen that was playing something goes back to it afterwards.
+  *Chromecast*, in the Android apps only (the page talks to the app through `window.Encore*.cast*`,
+  `cast.js`): the audio goes as a signed link (`/api/cast/link`, below) and the page's `AudioOut`
+  wrapper around the player makes the Chromecast look like the audio element, so the seek bar, Next and
+  the queue work as always. Browsers aren't offered it (no Google script is loaded into the page).
+  *Signed cast links*: `/api/cast/<profile>.<video>.<expires>.<signature>/...` (8 h, one song or
+  video of one profile, per process): no cookie, CORS and `Cross-Origin-Resource-Policy: cross-origin`
+  for the Chromecast, the audio, or an Encore TV manifest (H.264 ≤ 1080p, AAC, no subtitles) and its
+  pieces re-pointed through the same prefix. Live streams can't be cast yet.
 - **Encore (music) on a TV box (0.2.48):** the music app has the TV app's launcher entry (leanback
   category and banner), its setup screen (servers found on the home network, port 8080, as buttons,
   and an on-screen keyboard for the remote) and `isTV()` in its bridge. The music page then runs

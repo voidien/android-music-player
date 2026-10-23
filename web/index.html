@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/theme.js"></script>
 <script src="/passkey.js"></script>
+<script src="/cast.js"></script>
 </head>
 <body>
 <div id="gate" class="gate" hidden></div>
@@ -65,6 +66,7 @@
       <span id="p-dur" class="p-time">0:00</span>
     </div>
     <div class="p-vol">
+      <button id="p-cast" class="ctl small" aria-label="Cast to a Chromecast" title="Cast to a Chromecast" data-icon="cast" hidden></button>
       <button id="p-mute" class="ctl small" aria-label="Mute" title="Mute (M)" data-icon="vol"></button>
       <input id="vol" type="range" min="0" max="100" value="100" aria-label="Volume" title="Volume (↑/↓)">
     </div>
@@ -73,11 +75,21 @@
   <audio id="audio" preload="auto"></audio>
 </footer>
 
+<div id="castbar" class="player castbar" hidden>
+  <div class="player-row">
+    <button id="cast-open" class="p-open" aria-label="Open the remote"><span class="p-meta"><span id="cast-title" class="p-title"></span><span id="cast-sub" class="p-show"></span></span></button>
+    <span></span>
+    <span></span>
+    <button id="cast-play" class="ctl" aria-label="Play or pause on the screen" data-icon="pause"></button>
+    <button id="cast-stop" class="ctl" aria-label="Stop casting" data-icon="close"></button>
+  </div>
+</div>
 <div id="np" class="np" hidden role="dialog" aria-modal="true" aria-label="Now playing">
   <div class="np-top" id="np-grab">
     <button id="np-close" class="ctl" aria-label="Close the player" data-icon="down"></button>
     <div class="np-label"><span>Now playing</span><span id="np-count" class="np-count"></span></div>
     <div class="np-top-right">
+      <button id="np-cast" class="ctl" aria-label="Cast to a Chromecast" data-icon="cast" hidden></button>
       <span class="sleep-wrap"><button id="np-sleep-btn" class="ctl sleep-btn" aria-label="Sleep timer" data-icon="moon"></button><span id="np-sleep-left" class="sleep-left" aria-live="polite"></span></span>
       <button id="np-more" class="ctl" aria-label="More options" data-icon="more"></button>
     </div>

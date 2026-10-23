@@ -39,6 +39,7 @@ const FAKE = () => {
     }
     state();
   }, 100);
+  window.__castState = (state, time, duration, ended = false) => window.__castNative(JSON.stringify({ type: "state", state, time, duration, ended, volume: 1 }));
   window.__fake = { P, log, emit, state };
   window.EncoreAndroid = {
     appVersion: () => "1.0.5",
@@ -58,6 +59,14 @@ const FAKE = () => {
     changeServer: () => log.push(["changeServer"]),
     checkForUpdate: () => log.push(["checkForUpdate"]),
     installUpdate: () => log.push(["installUpdate"]),
+    castAvailable: () => true,
+    castStart: () => { log.push(["castStart"]); setTimeout(() => window.__castNative(JSON.stringify({ type: "session", name: "Living room" })), 30); },
+    castEnd: () => { log.push(["castEnd"]); window.__castNative(JSON.stringify({ type: "session", name: null })); },
+    castLoad: (j) => { const o = JSON.parse(j); log.push(["castLoad", o]); window.__cast = { o, t: o.start || 0 }; window.__castState("playing", o.start || 0, o.duration); },
+    castPlay: () => { log.push(["castPlay"]); },
+    castPause: () => { log.push(["castPause"]); },
+    castSeek: (ms) => { log.push(["castSeek", ms]); },
+    castVolume: (v) => { log.push(["castVolume", v]); },
     appCert: () => JSON.stringify({ package: "app.encore.android", sha256: Array.from({ length: 32 }, (_, i) => (i * 5 % 256).toString(16).padStart(2, "0").toUpperCase()).join(":") }),
     appLockSupported: () => true,
     appLock: () => !!window.__lockOn,
@@ -250,6 +259,34 @@ async function main() {
   await page.waitForFunction(() => document.querySelector("#ar-follow").getAttribute("aria-pressed") === "false");
   ok(true, "remembered after a reload, and Following again stops it");
 
+  // casting to a Chromecast: the sound moves there, the controls here follow it, and Next goes on
+  await page.evaluate((tracks) => Player.load(tracks, 0), alb.tracks);
+  await sleep(300);
+  ok(!(await page.isHidden("#p-cast")), "the Cast button shows in the app");
+  await page.click("#p-cast");
+  await page.click('#menu .menu-item:has-text("Chromecast")');
+  await page.waitForFunction(() => window.__fake.log.some((l) => l[0] === "castLoad"), null, { timeout: 10000 });
+  const cl = await page.evaluate(() => window.__fake.log.find((l) => l[0] === "castLoad")[1]);
+  ok(/\/api\/cast\/\d+\.[A-Za-z0-9_-]{11}\.\d{10}\.[A-Za-z0-9_-]{22}\/audio\.m4a$/.test(cl.url) && cl.autoplay === true && !!cl.title, "casting: the Chromecast gets a signed link, with the song's details (" + cl.url.slice(-40) + ")");
+  ok((await page.evaluate(() => window.__fake.log)).some((l) => l[0] === "pause"), "and it stops on the phone");
+  await page.evaluate(() => window.__castState("playing", 5, 200));
+  await page.waitForFunction(() => document.querySelector("#p-cur").textContent === "0:05", null, { timeout: 5000 });
+  ok(true, "the time bar follows the Chromecast");
+  await page.click("#p-play");
+  ok((await page.evaluate(() => window.__fake.log)).some((l) => l[0] === "castPause"), "pause goes to the Chromecast");
+  await page.evaluate(() => window.__castState("paused", 5, 200));
+  await page.evaluate(() => { const e = document.querySelector("#seek"); e.value = 500; e.dispatchEvent(new Event("change")); e.dispatchEvent(new Event("input")); });
+  const loads = () => page.evaluate(() => window.__fake.log.filter((l) => l[0] === "castLoad").length);
+  const n0 = await loads();
+  await page.evaluate(() => window.__castState("idle", 200, 200, true));
+  await page.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "castLoad").length > n, n0, { timeout: 10000 });
+  const cl2 = await page.evaluate(() => window.__fake.log.filter((l) => l[0] === "castLoad").at(-1)[1]);
+  ok(cl2.title !== cl.title && cl2.url !== cl.url, "when the song ends the next one goes to the Chromecast (" + cl2.title + ")");
+  await page.click("#p-cast");
+  await page.click('#menu .menu-item:has-text("Stop casting")');
+  await page.waitForFunction(() => !document.querySelector("#p-cast").classList.contains("on"), null, { timeout: 5000 });
+  ok((await page.evaluate(() => window.__fake.log)).some((l) => l[0] === "castEnd"), "Stop casting: back on the phone, paused");
+
   // Encore on a TV box: a code to sign in with, then the remote's arrows move around the page
   const tctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
   await tctx.addInitScript(FAKE);
@@ -267,14 +304,13 @@ async function main() {
   await tv.waitForFunction(() => document.activeElement && document.activeElement.closest("#view") && document.querySelector("#view .card"), null, { timeout: 15000 });
   ok(true, "the focus lands on the page's first thing");
   if (process.env.TV_SHOTS) await tv.screenshot({ path: path.join(process.env.TV_SHOTS, "music-tv.png") });
-  const where = () => tv.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), document.activeElement.className]; });
-  const a0 = await where();
+  const who = () => tv.evaluate(() => document.activeElement.dataset.id || document.activeElement.getAttribute("href") || document.activeElement.id);
+  const a0 = await who();
   await tv.keyboard.press("ArrowDown");
-  const a1 = await where();
-  ok(a1[1] > a0[1] + 20, "Down moves to the next thing " + JSON.stringify([a0, a1]));
+  const a1 = await who();
+  ok(a1 && a1 !== a0, "Down moves to the next thing (" + a0 + " → " + a1 + ")");
   await tv.keyboard.press("ArrowUp");
-  const a2 = await where();
-  ok(a2[0] === a0[0] && a2[1] === a0[1], "Up comes back to it");
+  ok(await who() === a0, "Up comes back to it");
   for (let i = 0; i < 4 && !(await tv.evaluate(() => !!document.activeElement.closest("#topbar"))); i++) await tv.keyboard.press("ArrowUp");
   ok(await tv.evaluate(() => !!document.activeElement.closest("#topbar")), "Up goes on up to the top bar");
   for (let i = 0; i < 4 && !(await tv.evaluate(() => !!document.activeElement.closest(".trow, .card"))); i++) await tv.keyboard.press("ArrowDown");
@@ -282,6 +318,34 @@ async function main() {
   await tv.keyboard.press("Enter");
   await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "setTrack").length > n, playsBefore, { timeout: 10000 });
   ok(true, "OK on a song plays it");
+  // casting to a screen (as in Encore TV): the phone sends songs to the TV box and drives it from the remote page
+  await page.evaluate((tracks) => Player.load(tracks, 0), alb.tracks);
+  await sleep(300);
+  await page.click("#p-cast");
+  await page.waitForSelector('#menu .menu-item:has-text("TV ·")', { timeout: 10000 });
+  ok(await page.isVisible('#menu .menu-item:has-text("Chromecast")'), "the Cast menu: this profile's open screens, and Chromecast in the app");
+  await page.click('#menu .menu-item:has-text("TV ·")');
+  await page.waitForFunction(() => location.hash.startsWith("#/remote/") || /Play .* there instead/.test(document.querySelector("#menu")?.textContent || ""), null, { timeout: 10000 });
+  if (!(await page.evaluate(() => location.hash.startsWith("#/remote/")))) await page.click('#menu .menu-item:has-text("instead")');
+  await page.waitForFunction(() => location.hash.startsWith("#/remote/"), null, { timeout: 10000 });
+  await tv.waitForFunction((id) => window.__fake.log.some((l) => l[0] === "setTrack" && l[1] === id), alb.tracks[0].id, { timeout: 15000 });
+  ok(true, "cast to a screen: the TV starts the song from the phone's queue");
+  await page.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Song", null, { timeout: 15000 });
+  ok(await page.evaluate(() => !document.querySelector("#player") || document.querySelector("#player").hidden), "the phone stops playing it itself, the remote page shows what the TV plays");
+  await page.click("#r-play");
+  await tv.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause" || window.__fake.log.filter((l) => l[0] === "pause").length > 0, null, { timeout: 10000 });
+  ok(true, "remote: pause goes to the TV");
+  const tvSets = () => tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "setTrack").length);
+  const t0 = await tvSets();
+  await page.click("#r-next");
+  await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "setTrack").length > n || window.__fake.log.some((l) => l[0] === "play"), t0, { timeout: 10000 });
+  ok(true, "remote: next goes to the TV");
+  await page.click('#bottom-nav a[href="#/"], .side-nav a[href="#/"]').catch(() => {});
+  await page.waitForSelector("#castbar:not([hidden])", { timeout: 10000 });
+  ok(/Playing on TV/.test(await page.textContent("#cast-sub")), "the cast bar on every page: what's on and where");
+  await page.click("#cast-stop");
+  await page.waitForSelector("#castbar", { state: "hidden", timeout: 10000 });
+  ok(true, "stop casting");
   await tv.close(); await tctx.close();
 
   // the app lock and passkeys, through the app

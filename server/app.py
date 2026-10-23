@@ -34,7 +34,7 @@ import webauthn  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.48"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.49"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -980,6 +980,25 @@ PUBLIC_API = {"/api/auth/state", "/api/auth/login", "/api/auth/setup", "/api/aut
               "/api/auth/tv-code", "/api/auth/tv-code/check", "/api/passkey/login/options", "/api/passkey/login/finish"}
 APP_PACKAGES = ("app.encore.android", "app.encore.tv")   # the Android apps that may use this server's passkeys
 
+# Casting to a Chromecast: the Chromecast fetches the sound or picture from this server itself, with
+# no cookie, so a signed link carries the right: /api/cast/<profile>.<video>.<expires>.<signature>/...
+# It works for one video (or song) of one profile, for 8 hours (a long film), and dies with a restart.
+# Nothing else about the profile is reachable with it, and YouTube's own links stay on the server.
+CAST_KEY = secrets.token_bytes(32)
+CAST_SECS = 8 * 3600
+CAST_RE = re.compile(r"^/api/cast/(\d{1,9})\.([A-Za-z0-9_-]{11})\.(\d{10})\.([A-Za-z0-9_-]{22})(/.*)$")
+CAST_TV_RE = re.compile(r"^/tv/(manifest\.mpd|file|media/([A-Za-z0-9_-]{1,12})|captions/(\d{1,2})\.vtt)$")
+
+
+def cast_sign(uid, vid, exp):
+    return webauthn.b64u(hmac.new(CAST_KEY, f"{uid}.{vid}.{exp}".encode(), hashlib.sha256).digest()[:16])
+
+
+def cast_prefix(uid, vid):
+    exp = int(time.time()) + CAST_SECS
+    return f"/api/cast/{uid}.{vid}.{exp}.{cast_sign(uid, vid, exp)}"
+
+
 # Passkeys: each step starts with a random challenge, kept here for 5 minutes and used once.
 PASSKEY_CHALLENGES, PASSKEY_LOCK = {}, threading.Lock()
 PASSKEY_SECS = 300
@@ -1034,8 +1053,16 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             log(self.client_ip(), fmt % args)
 
     def end_headers(self):
+        cast = getattr(self, "_cast", None)
         for k, v in SECURITY_HEADERS.items():
+            if cast and k == "Cross-Origin-Resource-Policy":
+                continue   # (the Chromecast is another site)
             self.send_header(k, v)
+        if cast:
+            self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Range, Content-Type")
+            self.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
         super().end_headers()
 
     def client_ip(self):
@@ -1117,6 +1144,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         self._body_read = False
+        self._cast = None   # (set only for a cast link: this connection may carry other requests next)
         try:
             return self._dispatch(method)
         finally:
@@ -1142,9 +1170,12 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             if "\x00" in path:
                 raise ValueError("bad path")
             qs = urllib.parse.parse_qs(url.query)
-            cost = 0.1 if path.startswith(("/api/img", "/api/stream/", "/api/tv/media/", "/api/tv/file/")) else 1.0
+            cost = 0.1 if path.startswith(("/api/img", "/api/stream/", "/api/tv/media/", "/api/tv/file/", "/api/cast/")) else 1.0
             if path.startswith("/api/") and not RATE.allow(ip, cost):
                 raise HTTPError(429, "slow down")
+            cast = CAST_RE.match(path)
+            if cast:
+                return self.cast_request(method, qs, *cast.groups())
             self.check_same_origin(method)
             self.user = None
             if path.startswith("/api/") and path not in PUBLIC_API:
@@ -1213,7 +1244,10 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def _unsupported(self):
         self._safe_error(405, "method not allowed")
 
-    do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _unsupported
+    def do_OPTIONS(self):
+        self.dispatch("OPTIONS")   # (only a cast link answers: the Chromecast's preflight)
+
+    do_PATCH = do_TRACE = do_CONNECT = _unsupported
 
     # -- static
     def serve_static(self, path):
@@ -1323,6 +1357,58 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         LOGINS.succeeded(ip)
         ACCOUNTS.succeeded(account)
         self._start_session(row["id"], {"user": self.me(row)})
+
+    # ------------------------------------------------------- casting
+    def public_base(self):
+        """The address a Chromecast should use to reach this server: the one this page was opened at."""
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").strip().lower()
+        if not re.match(r"^[a-z0-9.-]+(:\d{1,5})?$", host):
+            raise ValueError("casting needs a normal address")
+        return ("https://" if self.secure_request() else "http://") + host
+
+    def api_cast_link(self, qs):
+        """{"id", "kind": "audio" | "video"} -> {"url", "mime"}: a link a Chromecast can play this song or video from."""
+        body = self.read_body()
+        vid, kind = need_video_id(body.get("id")), body.get("kind")
+        if kind == "audio":
+            files = {f["fmt"]: f for f in store.download_files(vid) if os.path.exists(f["path"])}
+            fmt = next((f for f in ("m4a", "mp3", "opus") if f in files), "m4a")   # (what api_stream serves for q=m4a)
+            mime = mimetypes.guess_type(files[fmt]["path"])[0] if fmt in files else "audio/mp4"
+            return self.send_json({"url": self.public_base() + cast_prefix(self.uid, vid) + "/audio.m4a", "mime": mime or "audio/mp4"})
+        if kind == "video" and self.site == "tv":
+            return self.send_json(tv.cast_plan(self, vid, self.public_base() + cast_prefix(self.uid, vid)))
+        raise ValueError("can't cast that")
+
+    def cast_request(self, method, qs, uid, vid, exp, sig, rest):
+        """What a Chromecast asks for with a link from api_cast_link."""
+        self._cast = True
+        if method == "OPTIONS":
+            self.send_response(204)
+            self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if method not in ("GET", "HEAD"):
+            raise HTTPError(405, "not allowed")
+        if int(exp) < time.time() or not hmac.compare_digest(sig, cast_sign(uid, vid, exp)):
+            raise HTTPError(403, "this cast link has expired: cast it again")
+        row = store.get_user(int(uid))
+        if not row:
+            raise HTTPError(403, "this cast link has expired: cast it again")
+        self.user, self.uid = row, row["id"]
+        self._cast = f"/api/cast/{uid}.{vid}.{exp}.{sig}"
+        if rest == "/audio.m4a":
+            return self.api_stream({"q": ["m4a"]}, vid)
+        m = CAST_TV_RE.match(rest)
+        if not m:
+            raise LookupError("not found")
+        what = m.group(1)
+        if what == "manifest.mpd":
+            return self.api_tv_manifest(qs, vid)
+        if what == "file":
+            return self.api_tv_file(qs, vid)
+        if what.startswith("media/"):
+            return self.api_tv_media(qs, vid, m.group(2))
+        return self.api_tv_captions(qs, vid, m.group(3))
 
     # ------------------------------------------------------- passkeys
     def passkey_site(self):
@@ -2166,6 +2252,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_update, A),
     ("DELETE", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_delete, A),
     ("GET", r"^/api/updates$", Handler.api_updates, False),
+    ("POST", r"^/api/cast/link$", Handler.api_cast_link, False),
     ("POST", r"^/api/passkey/register/options$", Handler.api_passkey_register_options, False),
     ("POST", r"^/api/passkey/register/finish$", Handler.api_passkey_register_finish, False),
     ("POST", r"^/api/passkey/login/options$", Handler.api_passkey_login_options, False),
