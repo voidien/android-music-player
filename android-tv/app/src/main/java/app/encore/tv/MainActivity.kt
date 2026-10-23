@@ -100,8 +100,9 @@ class MainActivity : Activity() {
             setShowPreviousButton(true)
             // by what's on screen (the phone may have been turned by hand): full screen -> upright, and back
             // (Media3 calls this also when the app sets the button's state: that's not a press)
-            setFullscreenButtonClickListener { _ -> if (!settingFullButton) toggleFullscreen() }
         }
+        // phones and tablets only: a TV always shows the video full screen (no listener: no button)
+        if (!isTV) video.setFullscreenButtonClickListener { _ -> if (!settingFullButton) toggleFullscreen() }
         gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
         seek = SeekExtras(this, video) { player.controller }
         QualityMenu(this, video) { player.controller }
