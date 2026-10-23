@@ -19,7 +19,7 @@ jobs:
   # What this push needs (GitHub Actions minutes are limited): only the parts it changed, and
   # nothing at all for a commit already checked green (a deploy pushes the tested commit again)
   plan:
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
     timeout-minutes: 5
     outputs:
       server: ${{ steps.p.outputs.server }}
@@ -58,7 +58,7 @@ jobs:
   server:
     needs: plan
     if: needs.plan.outputs.server == 'true'
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -72,7 +72,9 @@ jobs:
         run: |
           pip install "ytmusicapi==1.12.3" "yt-dlp==2026.8.19" pytest pyflakes
           mkdir -p "$RUNNER_TEMP/node" && cd "$RUNNER_TEMP/node" && npm init -y >/dev/null && npm i playwright@1.56.1 >/dev/null
-          npx playwright install --with-deps chromium
+          # Chromium's system libraries need sudo: on your own runner without it, install them once
+          # by hand (sudo npx playwright@1.56.1 install-deps chromium)
+          if sudo -n true 2>/dev/null; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
       - name: Lint (pyflakes)
         run: python -m pyflakes server/ tests/
       - name: The installer holds this code (servers install from it)
@@ -95,14 +97,15 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/native_bridge_test.mjs
       - name: Encore TV web test (video page in Chromium)
         run: |
-          command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
+          command -v ffmpeg >/dev/null || { sudo -n true 2>/dev/null && sudo apt-get update -q && sudo apt-get install -y -q ffmpeg; } \
+            || { echo "::error::ffmpeg is missing on this runner: install it once (sudo apt install ffmpeg)"; exit 1; }
           NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/tv_web_test.mjs
 
   android:
     # the publishing branches build in android.yml already
     needs: plan
     if: needs.plan.outputs.android == 'true' && github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -110,6 +113,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: android-actions/setup-android@v3   # the Android SDK: already on GitHub's machines, installed once on your own runner
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
         working-directory: android
@@ -130,7 +134,7 @@ jobs:
     # Encore TV's app: built (unsigned) when it changed, to check it compiles; android-tv.yml publishes
     needs: plan
     if: needs.plan.outputs.tv == 'true' && github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -138,6 +142,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: android-actions/setup-android@v3   # the Android SDK: already on GitHub's machines, installed once on your own runner
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
         working-directory: android-tv

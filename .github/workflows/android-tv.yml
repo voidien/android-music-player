@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when set (tools/install-runner.sh)
+    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +71,7 @@ jobs:
           fi
           echo "signing key OK"
 
+      - uses: android-actions/setup-android@v3   # the Android SDK: already on GitHub's machines, installed once on your own runner
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build the APK
