@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.43";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.44";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -636,8 +636,26 @@ const Search = (() => {
     });
     list.addEventListener("mousedown", (e) => e.preventDefault());
     list.addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) go(b.dataset.s); });
-    input.addEventListener("blur", () => setTimeout(hide, 150));
-    input.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+    // it goes when the focus leaves both the box and the list (not when it moves onto a suggestion)
+    const away = () => setTimeout(() => { if (document.activeElement !== input && !list.contains(document.activeElement)) hide(); }, 150);
+    input.addEventListener("blur", away);
+    list.addEventListener("focusout", away);
+    // the TV remote (and the keyboard): Down into the suggestions, Up/Down along them, Up from the
+    // first back to the box (kept here: the page's own arrow moves would jump past the list)
+    const items = () => [...list.querySelectorAll("[data-s]")];
+    const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") hide();
+      else if (e.key === "ArrowDown" && !list.hidden && items().length) { stop(e); items()[0].focus({ preventScroll: true }); }
+    });
+    list.addEventListener("keydown", (e) => {
+      const all = items(), i = all.indexOf(document.activeElement);
+      if (i < 0) return;
+      if (e.key === "ArrowDown") { stop(e); all[i + 1]?.focus({ preventScroll: true }); }
+      else if (e.key === "ArrowUp") { stop(e); (all[i - 1] || input).focus({ preventScroll: true }); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowRight") stop(e);
+      else if (e.key === "Escape") { stop(e); input.focus({ preventScroll: true }); hide(); }
+    });
     formEl.addEventListener("submit", (e) => { e.preventDefault(); go(input.value); });
     function go(q) {
       q = q.trim(); if (!q) return;

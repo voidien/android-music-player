@@ -669,6 +669,19 @@ try {
   await tv.focus('.side-nav a[href="#/search"]'); await tv.keyboard.press("Enter");
   await tv.waitForFunction(() => document.activeElement?.id === "page-q");
   ok(true, "picking Search in the side menu puts the focus in its search box");
+  // the suggestions with the remote: Down into them (they stay), along them, Up back to the box, OK searches
+  await tv.keyboard.type("cats");
+  await tv.waitForSelector("#page-sugg:not([hidden]) [data-s]");
+  await tv.keyboard.press("ArrowDown");
+  await tv.waitForTimeout(300);
+  ok(await tv.evaluate(() => document.activeElement?.dataset.s === "cats one" && !document.querySelector("#page-sugg").hidden), "search on TV: Down goes into the suggestions, and they stay");
+  await tv.keyboard.press("ArrowDown");
+  ok(await tv.evaluate(() => document.activeElement?.dataset.s === "cats two"), "search on TV: Down again, the next suggestion");
+  await tv.keyboard.press("ArrowUp"); await tv.keyboard.press("ArrowUp");
+  ok(await tv.evaluate(() => document.activeElement?.id === "page-q"), "search on TV: Up from the first goes back to the box");
+  await tv.keyboard.press("ArrowDown"); await tv.keyboard.press("ArrowDown"); await tv.keyboard.press("Enter");
+  await tv.waitForFunction(() => decodeURIComponent(location.hash).includes("q=cats two"));
+  ok(true, "search on TV: OK on a suggestion searches for it");
   // Account with the remote: every control in turn, drop-downs and checkboxes work with OK
   await tv.goto(BASE + "/#/account");
   await tv.waitForSelector(".upd-panel");
