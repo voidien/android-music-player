@@ -876,6 +876,9 @@ MAX_LISTENERS = 24       # event streams open at once, all profiles
 MAX_PROFILE_LISTENERS = 10   # of those, one profile's (its screens and remotes), so it can't use them all
 
 
+SCREEN_GRACE = float(os.environ.get("TV_SCREEN_GRACE", "30"))   # s a remote waits for its screen to reconnect
+
+
 class Screens:
     def __init__(self):
         self.lock = threading.Condition()
@@ -1697,12 +1700,23 @@ class TVRoutes:
         with SCREENS.lock:
             sc = SCREENS.get(uid, sid)
             SCREENS.open_stream(uid)
+        def back():   # the same screen, connected again (a new record replaces the old one)
+            n = SCREENS.screens.get(sid)
+            return n if n is not None and n is not sc and n["uid"] == uid and n["conn"] else None
         try:
             self.sse()
             gen = -1
             while True:
                 with SCREENS.lock:
                     SCREENS.lock.wait_for(lambda: sc["gen"] != gen or not sc["conn"], timeout=20)
+                    if not sc["conn"]:
+                        # the screen's connection dropped or was replaced (a network blip, the page
+                        # reconnecting): follow it when it's back, so the phone stays its remote
+                        SCREENS.lock.wait_for(back, timeout=SCREEN_GRACE)
+                        n = back()
+                        if n is not None:
+                            sc, gen = n, -1
+                            continue
                     gone, changed, gen, state = not sc["conn"], sc["gen"] != gen, sc["gen"], dict(sc["state"])
                 if gone:
                     self.sse_send({"type": "gone"})

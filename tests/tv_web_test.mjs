@@ -938,6 +938,22 @@ try {
   await phone.waitForFunction(() => location.hash.startsWith("#/remote/") && document.querySelector("#castbar").hidden);
   await phone.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Video", null, { timeout: 10000 });
   ok(true, "cast bar: opens the remote again");
+  // the TV's line to the server drops and comes back, then it's paused on the TV itself: the phone
+  // stays its remote and follows; Reconnect gets back in touch without touching what's on
+  const playsNow = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length);
+  await tvp.evaluate(() => Screen.start());
+  await sleep(1500);
+  ok(await phone.evaluate(() => !!Cast.screen && location.hash.startsWith("#/remote/")), "cast: the TV reconnecting doesn't end casting on the phone");
+  await tvp.evaluate(() => Player.engine.play());
+  await phone.waitForFunction(() => Cast.state.playing === true, null, { timeout: 15000 });
+  await tvp.evaluate(() => Player.engine.pause());
+  await phone.waitForFunction(() => Cast.state.playing === false, null, { timeout: 15000 });
+  ok(true, "cast: resumed and paused on the TV itself, and the phone's remote follows");
+  await phone.click("#r-sync");
+  await phone.waitForFunction(() => /Back in touch with Living room TV/.test(document.querySelector("#toast").textContent), null, { timeout: 10000 });
+  ok(await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length) === playsNow && await phone.evaluate(() => document.querySelector("#r-title").textContent === "First Video"),
+    "remote: Reconnect gets back in touch with the TV, and what's on isn't interrupted");
+  await tvp.evaluate(() => Player.engine.play());
   await phone.click("#r-stop");
   await tvp.waitForFunction(() => { const l = window.__fake.log, i = l.findLastIndex((x) => x[0] === "play" && x[1].id === "vvvvvvvvvv1"); return l.slice(i).some((x) => x[0] === "stop"); }, null, { timeout: 10000 });
   ok(true, "remote: stop casting");

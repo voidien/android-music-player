@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.41";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.42";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3005,6 +3005,7 @@ async function castFirst() {
 const Cast = (() => {
   const KEY = "tv.cast";
   let sc = null, st = {}, es = null, armed = false;   // armed: a TV picked first, no video sent to it yet
+  let lost = 0, retryT = null;   // lost: when the line to the screen went (0: it's fine)
   const subs = new Set();
   function draw() {
     tellApp();   // (the app's notification: what's on the TV, or gone when casting ends)
@@ -3013,22 +3014,55 @@ const Cast = (() => {
     document.body.classList.toggle("has-cast", on);
     if (!sc) return;
     $("#cast-title").textContent = st.video?.title || `Casting to ${sc.name}`;
-    $("#cast-sub").textContent = st.video ? `Playing on ${sc.name}` : "Pick a video to play there";
+    $("#cast-sub").textContent = lost ? `Reconnecting to ${sc.name}…` : st.video ? `Playing on ${sc.name}` : "Pick a video to play there";
     $("#top-cast")?.classList.toggle("on", !!sc);
     setIcon($("#cast-play"), st.playing ? "pause" : "play");
   }
+  // what the screen plays, as it changes. It only says while a phone drives it, so "hello" on
+  // every (re)connect and every few minutes: the remote never drifts, and what's on keeps playing.
   function listen() {
     es?.close();
-    es = new EventSource(`/api/tv/screens/${enc(sc.id)}/watch`);
-    es.onmessage = (e) => {
+    clearTimeout(retryT);
+    const my = es = new EventSource(`/api/tv/screens/${enc(sc.id)}/watch`);
+    my.onopen = () => { setLost(false); hello(); };
+    my.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === "state") {
+        setLost(false);
         if (!m.video && st.video) return;   // (a screen not reporting yet: keep what's known)
         if (armed) return;   // (what it had on before: not what you're casting)
         st = m; draw(); subs.forEach((f) => f(st));
       }
-      else if (m.type === "gone") { toast("The screen went away"); end(); }
+      else if (m.type === "gone") reconnect();
     };
+    my.onerror = () => { if (my === es && my.readyState === EventSource.CLOSED) reconnect(); };   // (otherwise it retries by itself)
+  }
+  const hello = () => { if (sc && !armed) api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body: { cmd: "hello" } }).catch(() => {}); };
+  setInterval(hello, 240000);
+  // the line to the screen broke: find it again (it may be reconnecting itself), for up to 2 minutes
+  async function reconnect(now = false) {
+    if (!sc) return;
+    es?.close(); es = null;
+    setLost(true);
+    clearTimeout(retryT);
+    let found = null;
+    try { found = (await api("/api/tv/screens")).screens.find((x) => x.id === sc?.id); } catch { /* offline for now */ }
+    if (!sc) return;
+    if (found) { sc.name = found.name; listen(); return; }
+    if (!now && Date.now() - lost > 120000) { toast(`${sc.name} went away`); end(); return; }
+    retryT = setTimeout(reconnect, 5000);
+  }
+  // back to the screen by hand (the remote's Reconnect): what it's playing goes on undisturbed
+  async function refresh() {
+    if (!sc) return;
+    setLost(true);
+    await reconnect(true);
+    for (let i = 0; i < 20 && lost; i++) await new Promise((r) => setTimeout(r, 200));   // (until it answers)
+  }
+  function setLost(on) {
+    if (!!lost === on) return;
+    lost = on ? Date.now() : 0;
+    draw(); subs.forEach((f) => f(st));
   }
   function start(screen, state, arm = false) {
     if (sc?.id === screen.id && es) { if (!arm) armed = false; return; }
@@ -3038,7 +3072,7 @@ const Cast = (() => {
     listen(); draw();
   }
   function end() {
-    es?.close(); es = null; sc = null; st = {}; armed = false;
+    es?.close(); es = null; sc = null; st = {}; armed = false; lost = 0; clearTimeout(retryT);
     store.del(KEY);
     draw(); subs.forEach((f) => f(null));
     $("#top-cast")?.classList.remove("on");
@@ -3073,7 +3107,9 @@ const Cast = (() => {
   $("#cast-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
   $("#cast-stop").onclick = async () => { await cmd({ cmd: "stop" }); end(); };
   window.addEventListener("hashchange", draw);
-  return { start, end, resume, cmd, draw, get screen() { return sc; }, get state() { return st; }, on: (f) => { subs.add(f); return () => subs.delete(f); } };
+  // the phone woke up or came back to the app: still in touch with the screen?
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && sc) { if (!es || es.readyState === EventSource.CLOSED) reconnect(); else hello(); } });
+  return { start, end, resume, cmd, draw, refresh, hello, get lost() { return !!lost; }, get screen() { return sc; }, get state() { return st; }, on: (f) => { subs.add(f); return () => subs.delete(f); } };
 })();
 
 let remoteOff = null;
@@ -3102,7 +3138,8 @@ async function renderRemote(tok, sid) {
       <span id="r-vol" class="muted small"></span>
       <button class="btn" id="r-volup" aria-label="Volume up">${svg("volume")} +</button>
     </div>
-    <div class="remote-row"><button class="btn" id="r-here">Continue here</button><button class="btn danger" id="r-stop">Stop casting</button></div></div>`;
+    <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button><button class="btn danger" id="r-stop">Stop casting</button></div>
+    <p id="r-lost" class="muted small" hidden></p></div>`;
   let dragging = false, marksFor = null, marks = [];
   // SponsorBlock on the remote's bar, in its colours (the kinds this profile skips or offers)
   async function loadMarks(id) {
@@ -3131,10 +3168,13 @@ async function renderRemote(tok, sid) {
     $("#r-seek").hidden = !!st.live;
     $("#r-play").innerHTML = svg(st.playing ? "pause" : "play");
     $("#r-vol").textContent = st.volume != null ? `Volume ${Math.round(st.volume)}` : "";
+    const lost = $("#r-lost"); lost.hidden = !Cast.lost; lost.textContent = Cast.lost ? `Reconnecting to ${sc.name}… (what's on keeps playing)` : "";
   };
   draw();
   remoteOff?.();
   remoteOff = Cast.on((s) => { if (!$("#r-title")) return remoteOff?.(); if (s) { st = s; draw(); } });
+  Cast.hello();
+  $("#r-sync").onclick = async () => { await Cast.refresh(); draw(); toast(Cast.lost ? `Can't reach ${sc.name} yet: still trying` : `Back in touch with ${sc.name}`); };
   $("#r-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
   $("#r-back").onclick = () => cmd({ cmd: "seek", by: -10 });
   $("#r-fwd").onclick = () => cmd({ cmd: "seek", by: 10 });

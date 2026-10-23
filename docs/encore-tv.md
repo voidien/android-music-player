@@ -114,6 +114,14 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Staying the TV's remote (0.2.42):** a screen only reports what it plays for 10 minutes after
+  a phone's last command, so the phone sends `hello` when its watch stream opens, every 4 minutes,
+  and when it comes back to the foreground: the remote never drifts (paused or resumed on the TV
+  itself shows on the phone). When the screen's connection drops or is replaced (a network blip,
+  the page reconnecting), the server's watch stream follows the new one for up to
+  `TV_SCREEN_GRACE` (30 s) instead of saying "gone"; the phone then keeps looking for 2 minutes
+  ("Reconnecting to …" on the cast bar and remote) before casting ends. The remote's Reconnect
+  button does the same by hand; nothing on the TV is touched.
 - **Captions drawn by the page (0.2.41):** the browser player draws captions itself (`#cc-layer`
   over the video, from the showing text track's active cues), not the browser: `::cue` styling is
   patchy across browsers and doesn't reach a pop-out window. The browser's own drawing is hidden
