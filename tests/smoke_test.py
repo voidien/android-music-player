@@ -126,6 +126,19 @@ def main():
         st, _, b = kid.req("/api/album/MPREb_brokenpage")
         assert st == 502 and b"changed how this page looks" in b and b"musicCarousel" not in b and b"twoColumn" not in b, b
         print("✓ home, search, suggestions, album, artist (+ full album list), playlist, radio, lyrics, changed pages")
+        # following an artist: listed, their new releases (this year and last only), and unfollowing
+        band = {"id": "UCfakeartist0000000000001", "name": "Fake Band", "thumb": None}
+        assert kid.j("/api/follows")["artists"] == []
+        assert kid.j("/api/follows/new")["items"] == []
+        kid.j("/api/follows", method="POST", body={"artist": band, "on": True})
+        assert [a["id"] for a in kid.j("/api/follows")["artists"]] == [band["id"]]
+        new = kid.j("/api/follows/new")["items"]
+        assert [x["title"] for x in new] == ["New Single"] and new[0]["type"] == "album" and "Fake Band" in new[0]["subtitle"], new
+        assert admin.j("/api/follows")["artists"] == []   # per profile
+        kid.j("/api/follows", 400, method="POST", body={"artist": {"id": "../etc", "name": "x"}, "on": True})
+        kid.j("/api/follows", method="POST", body={"artist": band, "on": False})
+        assert kid.j("/api/follows")["artists"] == [] and kid.j("/api/follows/new")["items"] == []
+        print("✓ follow an artist: listed, new releases from them, per profile, unfollow")
 
         # --- the Android app's updates come from the server (tools/update.sh drops them in data/android)
         assert kid.j("/api/android/latest")["versionCode"] == 0 and kid.req("/api/android/apk")[0] == 404

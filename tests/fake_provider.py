@@ -97,7 +97,10 @@ def artist(cid, auth=None):
     return {"id": cid, "name": "Fake Band", "thumb": THUMB, "subscribers": "1K", "monthly": None, "description": "",
             "songs": SONGS[:3], "songsPlaylist": None, "albums": [ALBUM_CARD], "albumsParams": "PARAMS",
             "albumsBrowse": ALBUMS_BROWSE,
-            "singles": [], "singlesParams": None, "singlesBrowse": None, "videos": [], "related": [],
+            "singles": [{"type": "album", "id": "MPREb_fakesingle1", "title": "New Single", "subtitle": "Single", "thumb": THUMB,
+                         "year": str(time.localtime().tm_year)},
+                        {"type": "album", "id": "MPREb_fakesingle0", "title": "Old Single", "subtitle": "Single", "thumb": THUMB, "year": "2019"}],
+            "singlesParams": None, "singlesBrowse": None, "videos": [], "related": [],
             "radioId": None, "shuffleId": None}
 
 

@@ -224,6 +224,26 @@ async function main() {
   await page.waitForFunction(async (n) => (await (await fetch("/api/downloads")).json()).jobs.length > n, jobsBefore, { timeout: 8000 });
   ok(true, "a failed download has Retry, and it queues the song again");
 
+  // follow an artist: the button, Library's list, and their new music on Home
+  await page.evaluate(() => { location.hash = "#/artist/UCfakeartist0000000000001"; });
+  await page.waitForSelector("#ar-follow");
+  ok(/Follow/.test(await page.textContent("#ar-follow")) && await page.getAttribute("#ar-follow", "aria-pressed") === "false", "artist page: a Follow button");
+  await page.click("#ar-follow");
+  await page.waitForFunction(() => document.querySelector("#ar-follow").getAttribute("aria-pressed") === "true" && /Following/.test(document.querySelector("#ar-follow").textContent));
+  ok(true, "Follow: the button says Following");
+  await page.evaluate(() => { location.hash = "#/library"; });
+  await page.waitForFunction(() => /Artists you follow/.test(document.querySelector("#view").textContent) && !!document.querySelector('#view a.card.round[href="#/artist/UCfakeartist0000000000001"]'));
+  ok(true, "Library: the artists you follow");
+  await page.evaluate(() => { location.hash = "#/"; });
+  await page.waitForFunction(() => /New from artists you follow/.test(document.querySelector("#home-follow")?.textContent || "") && /New Single/.test(document.querySelector("#home-follow").textContent) && !/Old Single/.test(document.querySelector("#home-follow").textContent), null, { timeout: 15000 });
+  ok(true, "Home: new music from the artists you follow (not old releases)");
+  await page.reload();
+  await page.evaluate(() => { location.hash = "#/artist/UCfakeartist0000000000001"; });
+  await page.waitForFunction(() => document.querySelector("#ar-follow")?.getAttribute("aria-pressed") === "true");
+  await page.click("#ar-follow");
+  await page.waitForFunction(() => document.querySelector("#ar-follow").getAttribute("aria-pressed") === "false");
+  ok(true, "remembered after a reload, and Following again stops it");
+
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");
 }

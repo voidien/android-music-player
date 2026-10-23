@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.44";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.45";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -66,6 +66,8 @@ const ICONS = {
   edit: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16z"/>',
   arrowUp: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 19V5M6 11l6-6 6 6"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
+  follow: '<circle cx="10" cy="8.5" r="3.8" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3.5 19.5c.8-3.4 3.4-5.2 6.5-5.2 1.3 0 2.5.3 3.5.9M18.5 13v6M15.5 16h6"/>',
+  following: '<circle cx="10" cy="8.5" r="3.8" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3.5 19.5c.8-3.4 3.4-5.2 6.5-5.2 1.3 0 2.5.3 3.5.9M15.3 16.6l2 2 3.6-4"/>',
   right: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/>',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -180,6 +182,7 @@ const state = {
   server: {},       // videoId -> format, songs downloaded to the server
   playlists: [],    // this profile's own playlists
   youtube: null,    // signed-in YouTube library (playlists)
+  follows: new Map(),   // artist id -> {id, name, thumb}: the artists this profile follows
 };
 const settings = () => state.me?.settings || {};
 // ------------------------------------------------------------- Android app
@@ -304,8 +307,18 @@ const streamKind = () => { const q = settings().stream_quality; return q === "op
 const streamUrl = (id) => `/api/stream/${enc(id)}?q=${streamKind()}`;
 
 async function refreshMine() {
-  const [l, s, p] = await Promise.all([api("/api/likes/ids"), api("/api/server-library/ids"), api("/api/playlists")]);
+  const [l, s, p, f] = await Promise.all([api("/api/likes/ids"), api("/api/server-library/ids"), api("/api/playlists"),
+    api("/api/follows").catch(() => null)]);   // (an older server: no follows)
   state.likes = new Set(l.ids); state.server = s.ids; state.playlists = p.playlists;
+  if (f) state.follows = new Map(f.artists.map((a) => [a.id, a]));
+}
+// follow an artist (or stop): Library lists them, Home shows what they put out
+async function setFollow(a, on) {
+  try {
+    await api("/api/follows", { method: "POST", body: { artist: { id: a.id, name: a.name, thumb: a.thumb }, on } });
+    if (on) state.follows = new Map([[a.id, { id: a.id, name: a.name, thumb: a.thumb }], ...state.follows]); else state.follows.delete(a.id);
+    toast(on ? `Following ${a.name}: their new music shows on Home` : `Stopped following ${a.name}`);
+  } catch (e) { toast(e.message); }
 }
 
 // lists of tracks shown on screen, so a tap can play "this list from here"
@@ -834,7 +847,13 @@ async function renderHome(tok) {
     const hello = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
     view.innerHTML = `<h1>${hello}, ${esc(state.me.username)}</h1>
       ${state.me.youtube ? "" : '<div class="muted small">Tip: sign in to YouTube on the <a href="#/account">Account page</a> for your own recommendations and library.</div>'}
+      <div id="home-follow"></div>
       ${sections.map((s) => shelf(s.title, s.items)).join("") || '<div class="empty">Nothing here yet. Try searching for something.</div>'}`;
+    // new albums and singles from the artists you follow, at the top (asked apart: it takes a moment)
+    if (state.follows.size) api("/api/follows/new").then(({ items }) => {
+      const box = !stale(tok) && $("#home-follow");
+      if (box && items.length) box.innerHTML = shelf("New from artists you follow", items, { more: '<a class="btn ghost small" href="#/library">Following</a>' });
+    }).catch(() => {});
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
@@ -962,6 +981,7 @@ async function renderArtist(tok, id) {
           <div class="actions">
             ${a.shuffleId ? `<button class="btn primary" id="ar-shuffle">${svg("shuffle")} Shuffle</button>` : ""}
             ${a.radioId ? `<button class="btn" id="ar-radio">${svg("radio")} Radio</button>` : ""}
+            <button class="btn" id="ar-follow" aria-pressed="false"></button>
           </div></div></div>
       ${a.songs.length ? `<div class="shelf-head"><h2>Songs</h2>${a.songsPlaylist ? `<a class="btn ghost small" href="#/playlist/${enc(a.songsPlaylist)}">Show all</a>` : ""}</div>
         <div class="tracks">${a.songs.map((t, i) => trackRow(t, i, list)).join("")}</div>` : ""}
@@ -975,6 +995,10 @@ async function renderArtist(tok, id) {
     };
     $("#ar-shuffle")?.addEventListener("click", () => radio(a.shuffleId, false));
     $("#ar-radio")?.addEventListener("click", () => radio(a.radioId, false));
+    const fb = $("#ar-follow");
+    const drawFollow = () => { const on = state.follows.has(id); fb.innerHTML = `${svg(on ? "following" : "follow")} ${on ? "Following" : "Follow"}`; fb.setAttribute("aria-pressed", String(on)); fb.classList.toggle("on", on); };
+    drawFollow();
+    fb.onclick = async () => { fb.disabled = true; await setFollow({ id, name: a.name, thumb: a.thumb }, !state.follows.has(id)); fb.disabled = false; drawFollow(); };
     Player.highlight();
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
@@ -1066,6 +1090,7 @@ async function renderLibrary(tok) {
         ${item("#/device", ico("phone"), "On this device", `${songs(Device.list().length)}, play offline`)}
         ${item("#/history", ico("history"), "History", "Recently played")}
       </div>
+      ${state.follows.size ? `<h2>Artists you follow</h2><div class="card-grid">${[...state.follows.values()].map((a) => card({ type: "artist", id: a.id, title: a.name, subtitle: "Artist", thumb: a.thumb }, 0, 0)).join("")}</div>` : ""}
       <h2>Your playlists</h2>
       <div class="lib-grid">${state.playlists.map((p) => item(`#/mine/${p.id}`, p.thumb ? `<img class="li-art" loading="lazy" src="${img(p.thumb, 120)}" alt="">` : ico("library"), p.name, songs(p.count))).join("") ||
         '<div class="muted small">No playlists yet. Use “Add to playlist” on any song, or “Save a copy” on a YouTube playlist.</div>'}</div>

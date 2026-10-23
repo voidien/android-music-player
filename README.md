@@ -10,6 +10,8 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
 - **Like YouTube Music**: Home with Quick picks and recommendations, search with suggestions
   and filters (songs, videos, albums, artists, playlists), album / artist / playlist pages,
   radio ("Up next" fills with similar songs), play next / add to queue, shuffle, repeat.
+- **Follow artists**: a Follow button on every artist page; Library lists who you follow, and
+  Home shows their new albums and singles (this year's and last year's) at the top.
 - **Profiles**: everyone gets their own likes, playlists, history, queue and settings.
   The **first person to sign in becomes the admin**; only the admin can add profiles.
   There's no sign-up page.

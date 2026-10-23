@@ -177,6 +177,10 @@ CREATE TABLE IF NOT EXISTS tv_subscriptions (
 MIGRATIONS = [
     ("CREATE INDEX IF NOT EXISTS pl_user ON playlists(user_id, updated)", "DROP INDEX IF EXISTS pl_user"),
     ("CREATE INDEX IF NOT EXISTS tv_pl_user ON tv_playlists(user_id, updated)", "DROP INDEX IF EXISTS tv_pl_user"),
+    # Encore (music): artists a profile follows
+    ("CREATE TABLE IF NOT EXISTS follows (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "artist_id TEXT NOT NULL, artist TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY (user_id, artist_id))",
+     "DROP TABLE IF EXISTS follows"),
 ]
 
 
@@ -594,6 +598,31 @@ def storage_by_profile():
             d = out.setdefault(r[0], {"songs": 0, "songs_bytes": 0, "videos": 0, "videos_bytes": 0})
             d[kind], d[kind + "_bytes"] = r[1], r[2]
     return out
+
+
+# ------------------------------------------------- Encore (music): followed artists
+MAX_FOLLOWS = 1000
+
+
+def follows(uid):
+    """The artists this profile follows, newest first: [{id, name, thumb}]."""
+    return [json.loads(r["artist"]) for r in conn().execute(
+        "SELECT artist FROM follows WHERE user_id=? ORDER BY created DESC", (uid,))]
+
+
+def set_follow(uid, artist, on):
+    if not on:
+        _tx("DELETE FROM follows WHERE user_id=? AND artist_id=?", (uid, artist["id"]))
+        return
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")  # count and add as one step
+        have = c.execute("SELECT COUNT(*) FROM follows WHERE user_id=?", (uid,)).fetchone()[0]
+        known = c.execute("SELECT 1 FROM follows WHERE user_id=? AND artist_id=?", (uid, artist["id"])).fetchone()
+        if have >= MAX_FOLLOWS and not known:
+            raise ValueError(f"you can follow up to {MAX_FOLLOWS} artists")
+        c.execute("INSERT OR REPLACE INTO follows (user_id, artist_id, artist, created) VALUES (?,?,?,?)",
+                  (uid, artist["id"], json.dumps(artist), time.time()))
 
 
 # ------------------------------------------------- Encore TV subscriptions

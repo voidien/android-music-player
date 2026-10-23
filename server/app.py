@@ -33,7 +33,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.44"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.45"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -271,6 +271,57 @@ def open_url(req, hosts, timeout=TIMEOUT):
 
 def _s(v, n=300):
     return v[:n] if isinstance(v, str) else ""
+
+
+def clean_artist(a):
+    """An artist to follow, from the page: {id, name, thumb}."""
+    if not isinstance(a, dict):
+        raise ValueError("bad artist")
+    aid = need_browse_id(a.get("id"))
+    thumb = a.get("thumb")
+    if not (isinstance(thumb, str) and len(thumb) < 2000 and allowed_host(thumb, IMG_HOSTS)):
+        thumb = None
+    return {"id": aid, "name": _s(a.get("name"), 200) or "Artist", "thumb": thumb}
+
+
+FOLLOW_NEW_ARTISTS = 40   # the most recently followed artists looked at for "New from artists you follow"
+
+
+def follow_releases(artists, get):
+    """The newest albums and singles of these artists, newest year first (YouTube gives years, not
+    dates; within a year, an artist's page lists the newest first): this year's and last year's,
+    up to 3 an artist, 30 in all. `get(id)` gives an artist page (yt.artist)."""
+    this = time.localtime().tm_year
+    found = {}
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        pages = list(pool.map(lambda a: (a, _try(get, a["id"])), artists[:FOLLOW_NEW_ARTISTS]))
+    out = []
+    for order, (a, page) in enumerate(pages):
+        if not page:
+            continue
+        mine = []
+        for c in (page.get("singles") or []) + (page.get("albums") or []):
+            try:
+                year = int(str(c.get("year") or "")[:4])
+            except ValueError:
+                continue
+            if year >= this - 1 and c.get("id") not in found:
+                mine.append({**c, "type": "album", "subtitle": " • ".join(x for x in (page.get("name") or a["name"], str(year)) if x),
+                             "_k": (-year, order, len(mine))})
+        mine.sort(key=lambda c: c["_k"])
+        for c in mine[:3]:
+            found[c["id"]] = True
+            out.append(c)
+    out.sort(key=lambda c: c["_k"])
+    return [{k: v for k, v in c.items() if k != "_k"} for c in out[:30]]
+
+
+def _try(fn, *a):
+    try:
+        return fn(*a)
+    except Exception as e:
+        log("artist page for New releases failed:", repr(e)[:160])
+        return None
 
 
 def clean_track(t):
@@ -1637,6 +1688,28 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             background(sync)
         self.send_json({"ok": True, "liked": liked})
 
+    # ---------------------------------------------------------- followed artists
+    def api_follows(self, qs):
+        self.send_json({"artists": store.follows(self.uid)})
+
+    def api_follow_set(self, qs):
+        body = self.read_body()
+        artist, on = clean_artist(body.get("artist")), bool(body.get("on"))
+        store.set_follow(self.uid, artist, on)
+        self.send_json({"ok": True, "on": on})
+
+    def api_follow_new(self, qs):
+        """New albums and singles from the artists this profile follows (for Home)."""
+        artists = store.follows(self.uid)
+        if not artists:
+            return self.send_json({"items": []})
+        key = ("follownew", self.uid, tuple(a["id"] for a in artists[:FOLLOW_NEW_ARTISTS]))   # (a new list: asked again)
+        items = CACHE.get(key)
+        if items is None:
+            akey, auth = self.akey(), self.auth()
+            items = CACHE.put(key, follow_releases(artists, lambda aid: cached(("artist", akey, aid), 1800, yt.artist, aid, auth=auth)), 1800)
+        self.send_json({"items": items})
+
     def api_history(self, qs):
         self.send_json({"tracks": store.history(self.uid)})
 
@@ -1900,6 +1973,9 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/likes$", Handler.api_likes, False),
     ("GET", r"^/api/likes/ids$", Handler.api_like_ids, False),
     ("POST", r"^/api/likes$", Handler.api_like_set, False),
+    ("GET", r"^/api/follows$", Handler.api_follows, False),
+    ("POST", r"^/api/follows$", Handler.api_follow_set, False),
+    ("GET", r"^/api/follows/new$", Handler.api_follow_new, False),
     ("GET", r"^/api/history$", Handler.api_history, False),
     ("POST", r"^/api/history$", Handler.api_history_add, False),
     ("DELETE", r"^/api/history$", Handler.api_history_clear, False),
