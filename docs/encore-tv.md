@@ -114,6 +114,14 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Encore (music) on a TV box (0.2.48):** the music app has the TV app's launcher entry (leanback
+  category and banner), its setup screen (servers found on the home network, port 8080, as buttons,
+  and an on-screen keyboard for the remote) and `isTV()` in its bridge. The music page then runs
+  `TvBox`: 960 × 540 scaled to the screen, arrow keys move to the nearest thing (the same rule as
+  Encore TV's `SpatialNav`; a menu or the full-screen player keeps the arrows to itself; on a slider
+  left/right change it), OK opens, the player's own arrow shortcuts (volume, seeking) are off, and
+  the sign-in shows a code to enter on a phone (Account → Sign in a TV, the same server calls as Encore
+  TV). Media keys reach the player through the app's media session. Not tried on a real TV box.
 - **Passkeys (0.2.47):** WebAuthn in `server/webauthn.py` (standard library only: CBOR, ES256 and RS256
   checks; `tests/test_webauthn.py` checks it against the `cryptography` package). One passkey per
   device and address (`rp id` = the page's host, so music and Encore TV have their own). Sign-in

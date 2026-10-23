@@ -12,6 +12,8 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
   radio ("Up next" fills with similar songs), play next / add to queue, shuffle, repeat.
 - **Save whole albums**: the heart on an album page keeps it in Library → Saved albums (and in
   your YouTube library too, when likes sync there).
+- **On a TV box too**: the Android app installs on Android TV / Google TV like Encore TV does: a
+  10-foot layout, the remote's arrows and OK, and a code on screen to sign in from your phone.
 - **Passkeys and an app lock**: sign in with your fingerprint, face or screen lock instead of a
   password (Account → Passkeys, in the browser and in both Android apps; the password still works).
   The Android apps can also ask for it each time they open (Account → App lock).

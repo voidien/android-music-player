@@ -54,10 +54,10 @@ object Http {
     }
 
     /** Is there an Encore server at this address? */
-    fun isEncore(base: String): Boolean = try {
+    fun isEncore(base: String, timeoutMs: Int = 10_000): Boolean = try {
         val conn = URL("$base/healthz").openConnection() as HttpURLConnection
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
+        conn.connectTimeout = timeoutMs
+        conn.readTimeout = timeoutMs
         try {
             conn.responseCode == 200 && JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optBoolean("ok")
         } finally {

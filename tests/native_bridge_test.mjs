@@ -250,6 +250,40 @@ async function main() {
   await page.waitForFunction(() => document.querySelector("#ar-follow").getAttribute("aria-pressed") === "false");
   ok(true, "remembered after a reload, and Following again stops it");
 
+  // Encore on a TV box: a code to sign in with, then the remote's arrows move around the page
+  const tctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  await tctx.addInitScript(FAKE);
+  await tctx.addInitScript(() => { window.EncoreAndroid.isTV = () => true; });
+  const tv = await tctx.newPage();
+  await tv.goto(BASE + "/");
+  await tv.waitForSelector("#gate-code-n");
+  await tv.waitForFunction(() => /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(document.querySelector("#gate-code-n").textContent));
+  ok(!(await tv.$("#gate-pk")) && await tv.evaluate(() => document.body.classList.contains("tvmode")), "TV box: the sign-in shows a code (no passkey button), the page is in TV mode");
+  const code = await tv.textContent("#gate-code-n");
+  const link = await fetch(`${BASE}/api/tv/link`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie.join("=") }, body: JSON.stringify({ code, confirm: true }) });
+  ok(link.status === 200, "a phone enters the code (Account → Sign in a TV)");
+  await tv.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
+  ok(true, "the TV signs in by itself");
+  await tv.waitForFunction(() => document.activeElement && document.activeElement.closest("#view") && document.querySelector("#view .card"), null, { timeout: 15000 });
+  ok(true, "the focus lands on the page's first thing");
+  if (process.env.TV_SHOTS) await tv.screenshot({ path: path.join(process.env.TV_SHOTS, "music-tv.png") });
+  const where = () => tv.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), document.activeElement.className]; });
+  const a0 = await where();
+  await tv.keyboard.press("ArrowDown");
+  const a1 = await where();
+  ok(a1[1] > a0[1] + 20, "Down moves to the next thing " + JSON.stringify([a0, a1]));
+  await tv.keyboard.press("ArrowUp");
+  const a2 = await where();
+  ok(a2[0] === a0[0] && a2[1] === a0[1], "Up comes back to it");
+  for (let i = 0; i < 4 && !(await tv.evaluate(() => !!document.activeElement.closest("#topbar"))); i++) await tv.keyboard.press("ArrowUp");
+  ok(await tv.evaluate(() => !!document.activeElement.closest("#topbar")), "Up goes on up to the top bar");
+  for (let i = 0; i < 4 && !(await tv.evaluate(() => !!document.activeElement.closest(".trow, .card"))); i++) await tv.keyboard.press("ArrowDown");
+  const playsBefore = await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "setTrack").length);
+  await tv.keyboard.press("Enter");
+  await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "setTrack").length > n, playsBefore, { timeout: 10000 });
+  ok(true, "OK on a song plays it");
+  await tv.close(); await tctx.close();
+
   // the app lock and passkeys, through the app
   await page.evaluate(() => { location.hash = "#/account"; });
   await page.waitForSelector("#acc-lock");

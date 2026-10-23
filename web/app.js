@@ -1,9 +1,12 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.47";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.48";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// A TV box: the Android app says so, or the browser has no mouse or touch (arrow keys and OK only)
+const tvMode = (() => { try { return !!window.EncoreAndroid?.isTV?.(); } catch { return false; } })() ||
+  matchMedia("(hover: none) and (pointer: none)").matches;
 const view = $("#view");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const enc = encodeURIComponent;
@@ -723,6 +726,125 @@ window.addEventListener("online", () => Net.verify().then(updateOnline));
 window.addEventListener("offline", updateOnline);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !Net.ok()) Net.verify(); });
 
+// ------------------------------------------------------- Encore on a TV box
+// Drawn for 960 × 540 and scaled to the screen; the remote's arrow keys move between things (the
+// nearest one that way), OK opens it. Signing in: a code shown here, entered on a phone.
+const TvBox = (() => {
+  const SEL = "a[href], button:not([disabled]), input:not([type=hidden]), select, summary, [tabindex='0']";
+  const DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+  const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
+  let intoPage = false;
+  function zoom() {
+    const z = Math.max(1, Math.min(4, innerHeight / 540));
+    document.documentElement.style.zoom = z === 1 ? "" : String(z);
+  }
+  // the best target: in the right direction, close along it, and lined up across it (Android's own rule)
+  function pick(from, [dx, dy]) {
+    const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    const area = from.closest("#menu, #np");   // a menu (or the full-screen player) keeps the arrows to itself
+    let best = null, bestScore = Infinity;
+    for (const el of area ? $$(SEL, area) : $$(SEL)) {
+      if (el === from || !visible(el) || el.closest("[hidden]") || (!area && el.closest("#menu, #np"))) continue;
+      const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      const along = dx ? (bx - ax) * dx : (by - ay) * dy;
+      const edge = dx ? (dx > 0 ? b.left - a.right : a.left - b.right) : (dy > 0 ? b.top - a.bottom : a.top - b.bottom);
+      if (along <= 0 || edge < -Math.min(a.width, a.height) / 2) continue;
+      const across = dx ? Math.abs(by - ay) : Math.abs(bx - ax);
+      const near = Math.max(edge, 0), score = 13 * near * near + across * across;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    return best;
+  }
+  function go(el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" }); }
+  function onKey(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || !DIRS[e.key]) return;
+    const t = e.target;
+    // in a text box left/right move the cursor (until its ends); on a slider they change it
+    if (t.matches?.("input[type=range]") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
+    if (t.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      let atEnd = true;
+      try { atEnd = t.selectionStart === t.selectionEnd && (e.key === "ArrowLeft" ? t.selectionStart === 0 : t.selectionEnd === t.value.length); } catch { /* no caret */ }
+      if (!atEnd) return;
+    }
+    const cur = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    const next = cur ? pick(cur, DIRS[e.key]) : $$(SEL).find((el) => visible(el) && !el.closest("[hidden]"));
+    e.stopPropagation();   // (the player's own arrow keys: volume, seeking)
+    if (next) { go(next); e.preventDefault(); } else if (!t.matches?.("select")) e.preventDefault();
+  }
+  // a page just drawn: the focus goes onto it (after a menu item was picked, or at the start)
+  function settle() {
+    const a = document.activeElement;
+    if (!intoPage && a && a !== document.body) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      let el = null;   // songs and albums first, then buttons and fields, then anything
+      for (const q of ["#view .card, #view .trow, #view .lib-item", "#view .btn, #view input, #view select", "#view a"]) {
+        el = $$(q).find((x) => visible(x) && !x.closest("[hidden]")); if (el) break;
+      }
+      if (el || ++tries > 20) { clearInterval(t); if (el && (intoPage || !document.activeElement || document.activeElement === document.body)) go(el); intoPage = false; }
+    }, 150);
+  }
+  if (tvMode) {
+    document.body.classList.add("tvmode");
+    zoom(); addEventListener("resize", zoom);
+    document.addEventListener("keydown", onKey, true);
+    addEventListener("hashchange", settle);
+    document.addEventListener("click", (e) => { if (e.target.closest?.(".side-nav a, .brand")) intoPage = true; }, true);
+  }
+  return { settle };
+})();
+
+// ------------------------------------------------------- signing a TV in with your phone
+// The sign-in page asks the server for a code and shows it; someone signed in enters it on their
+// phone (Account → Sign in a TV). The page asks every 3 s, only while it's on screen.
+const TvCode = (() => {
+  let poll = null, timer = null;
+  async function fresh() {
+    try {
+      const r = await api("/api/auth/tv-code", { method: "POST", body: {} });
+      poll = r.poll;
+      const el = $("#gate-code-n"); if (el) el.textContent = r.code;
+    } catch { const el = $("#gate-code-n"); if (el) el.textContent = "—"; }
+  }
+  async function check() {
+    if (!$("#gate-code-n") || document.hidden) return;
+    if (!poll) return fresh();
+    try {
+      const r = await api("/api/auth/tv-code/check", { method: "POST", body: { poll } });
+      if (r.user) { stop(); start(r.user); }
+    } catch (e) { if (/ran out|410/.test(e.message)) { poll = null; fresh(); } }
+  }
+  function begin(show = false) {
+    if (!tvMode && !show) return;   // computers and phones: only when asked for
+    stop(); fresh();
+    timer = setInterval(check, 3000);
+  }
+  function stop() { clearInterval(timer); timer = null; poll = null; }
+  return { begin, stop };
+})();
+
+// "Sign in a TV" (Account): the code the TV shows -> what's asking -> confirm
+function linkPanel() {
+  return `<div class="panel"><h2 class="panel-h">Sign in a TV</h2>
+    <p class="muted small" style="margin-top:0">A TV showing a code on its sign-in screen: enter it here to sign it in as you.</p>
+    <form class="sb-row" id="link-form" autocomplete="off"><input class="field" id="link-code" placeholder="ABCD-EFGH" maxlength="12" autocapitalize="characters" spellcheck="false" style="max-width:220px">
+      <button class="btn accent" type="submit">Sign in the TV</button></form></div>`;
+}
+function wireLink() {
+  $("#link-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = $("#link-code").value.trim();
+    if (!code) return;
+    try {
+      const r = await api("/api/tv/link", { method: "POST", body: { code } });
+      if (!confirm(`Sign in "${r.device}" (asked ${r.asked < 60 ? "just now" : Math.round(r.asked / 60) + " min ago"}) as ${state.me.username}?`)) return;
+      await api("/api/tv/link", { method: "POST", body: { code, confirm: true } });
+      $("#link-code").value = "";
+      toast("Done: the TV signs in by itself in a moment", 4000);
+    } catch (er) { toast(er.message, 5000); }
+  });
+}
+
 // ------------------------------------------------------------- sign in
 const Gate = (() => {
   const gate = $("#gate");
@@ -736,20 +858,26 @@ const Gate = (() => {
   function form(kind, setupCode) {
     app(false);
     const setup = kind === "setup";
+    const tvCodeBox = setup || !tvMode ? "" : `<div class="gate-code first" id="gate-code">
+        <h2>Sign in with your phone</h2>
+        <p class="muted small">On a phone or computer signed in to Encore, open Account → <b>Sign in a TV</b>, and enter:</p>
+        <div class="code-big" id="gate-code-n">…</div><p class="muted small">Or type your profile name and password below.</p></div>`;
     gate.innerHTML = `<form class="gate-box" id="gate-form" autocomplete="on">
       ${logo}<h1>${setup ? "Welcome to Encore" : "Who's listening?"}</h1>
+      ${tvCodeBox}
       <p class="muted">${setup ? "Create the first profile. It becomes the admin, and can add profiles for everyone else." : "Sign in to your profile."}</p>
       ${setup && setupCode ? '<label>Setup code (run: docker compose logs encore)<input class="field" name="code" required autocomplete="one-time-code"></label>' : ""}
       <label>Profile name<input class="field" name="username" required maxlength="32" autocomplete="username" autocapitalize="none"></label>
       <label>Password<input class="field" type="password" name="password" required minlength="${setup ? 8 : 1}" autocomplete="${setup ? "new-password" : "current-password"}"></label>
       ${setup ? '<label>Password again<input class="field" type="password" name="password2" required minlength="8" autocomplete="new-password"></label>' : ""}
       <button class="btn accent" type="submit">${setup ? "Create admin profile" : "Sign in"}</button>
-      ${!setup && window.Passkey?.supported() && !(typeof tvMode !== "undefined" && tvMode) ? `<button class="btn" type="button" id="gate-pk">Sign in with a passkey</button>` : ""}
+      ${!setup && window.Passkey?.supported() && !tvMode ? `<button class="btn" type="button" id="gate-pk">Sign in with a passkey</button>` : ""}
       <div class="err" id="gate-err" role="alert"></div>
       ${setup ? "" : '<p class="muted small">No profile yet? Ask whoever runs this server to make you one.</p>'}
     </form>`;
     const f = $("#gate-form");
-    f.querySelector("input").focus();
+    if (!setup) TvCode.begin();
+    if (!tvMode) f.querySelector("input").focus();   // (on a TV, no keyboard pops up by itself)
     $("#gate-pk")?.addEventListener("click", async () => {
       $("#gate-err").textContent = "";
       try { start((await Passkey.signIn(api)).user); } catch (er) { $("#gate-err").textContent = er.message; }
@@ -761,6 +889,7 @@ const Gate = (() => {
       f.querySelector("button").disabled = true;
       try {
         const r = await api(setup ? "/api/auth/setup" : "/api/auth/login", { method: "POST", body: d });
+        TvCode.stop();
         start(r.user);
       } catch (er) { $("#gate-err").textContent = er.message; f.querySelector("button").disabled = false; }
     };
@@ -805,6 +934,7 @@ async function start(user, offline = false) {
   Player.restore();
   updateOnline();
   route();
+  if (tvMode) TvBox.settle();   // (the remote: the focus onto the first thing)
   if (!offline) Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
   if (!offline) registerAppCert(user);
 }
@@ -1372,6 +1502,7 @@ async function renderAccount(tok) {
       <p class="muted small">Your password and YouTube sign-in are shared with Encore TV.</p></div>
     ${passkeyPanel()}
     ${appLockPanel()}
+    ${tvMode ? "" : linkPanel()}
 
     <div class="panel"><h2 class="panel-h">YouTube account</h2>
     ${yt ? `<div style="display:flex;align-items:center;gap:12px">
@@ -1451,6 +1582,7 @@ async function renderAccount(tok) {
   renderAppearance($("#appearance"));
   wirePasskeys();
   wireAppLock();
+  wireLink();
   const est = await navigator.storage?.estimate?.().catch(() => null);
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   if (stale(tok)) return;
@@ -2130,6 +2262,7 @@ const Player = (() => {
     if (e.target.matches("input:not([type=range]), select, textarea") || el.hidden || e.ctrlKey || e.metaKey || e.altKey || Menu.isOpen()) return;
     if (e.target.matches("button, a, .trow, .card") && (e.key === " " || e.key === "Enter")) return;
     const k = e.key;
+    if (tvMode && k.startsWith("Arrow")) return;   // (a TV: the arrows move around)
     if (k === " " || k === "k") { e.preventDefault(); togglePlay(); }
     else if (k === "ArrowRight" && isFinite(audio.duration)) { e.preventDefault(); seekTo(Math.min(audio.duration - 0.5, audio.currentTime + 10)); }
     else if (k === "ArrowLeft") { e.preventDefault(); seekTo(audio.currentTime - 10); }

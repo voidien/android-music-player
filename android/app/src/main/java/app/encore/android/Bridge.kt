@@ -27,6 +27,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
 
+    /** Running on a TV box: the page draws for a remote control (arrow keys, 10-foot size). */
+    @JavascriptInterface
+    fun isTV(): Boolean = activity.isTV
+
     /** This app's signing certificate (package + SHA-256), for the server's /.well-known/assetlinks.json. */
     @JavascriptInterface
     fun appCert(): String = runCatching {

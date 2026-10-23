@@ -14,6 +14,7 @@ import android.os.Environment
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
@@ -166,12 +167,12 @@ class MainActivity : Activity() {
         if (w != null && w.canGoBack()) w.goBack() else moveTaskToBack(true)
     }
 
-    /** A message for the web page (see window.__encoreNative in app.js). */
     /** The passkey sheet's answer, back to the page (passkey.js). */
     fun passkeyDone(id: String, result: JSONObject) {
         web?.evaluateJavascript("window.__passkeyDone&&window.__passkeyDone(${JSONObject.quote(id)},${JSONObject.quote(result.toString())})", null)
     }
 
+    /** A message for the web page (see window.__encoreNative in app.js). */
     fun toPage(msg: JSONObject) {
         web?.evaluateJavascript("window.__encoreNative&&window.__encoreNative(${JSONObject.quote(msg.toString())})", null)
     }
@@ -186,7 +187,7 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(28), dp(28), dp(28), dp(28))
+            if (isTV) setPadding(dp(48), dp(16), dp(48), dp(16)) else setPadding(dp(28), dp(28), dp(28), dp(28))
         }
         fun text(s: String, size: Float, color: String) = TextView(this).apply {
             text = s
@@ -194,8 +195,16 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor(color))
             setPadding(0, 0, 0, dp(12))
         }
-        box.addView(text("Encore", 32f, "#F1F1F3"))
-        box.addView(text("Enter your Encore server's address, the one you open in Chrome (for example https://encore.your-tailnet.ts.net).", 15f, "#A8A8B0"))
+        box.addView(text("Encore", if (isTV) 24f else 32f, "#F1F1F3"))
+        // a TV box: the servers found on the home network are buttons (no keyboard to type with)
+        val lanNote = text("Looking for Encore on your home network…", 15f, "#A8A8B0")
+        val lanList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (isTV) {
+            box.addView(lanNote)
+            box.addView(lanList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        box.addView(text(if (isTV) "Or type your Encore server's address with the keys below (the one you open in Chrome), then Connect."
+            else "Enter your Encore server's address, the one you open in Chrome (for example https://encore.your-tailnet.ts.net).", 15f, "#A8A8B0"))
         val field = EditText(this).apply {
             setText(Prefs.server(this@MainActivity) ?: "https://")
             setTextColor(Color.parseColor("#F1F1F3"))
@@ -205,13 +214,65 @@ class MainActivity : Activity() {
             imeOptions = EditorInfo.IME_ACTION_GO
             isSingleLine = true
         }
+        // phones: the system keyboard. TV boxes: many don't bring one up here, so the screen has its
+        // own, driven with the remote (keys below), and the system one stays out of the way.
+        if (isTV) {
+            field.showSoftInputOnFocus = false
+            field.isFocusable = false
+        }
+        field.setSelection(field.text.length)
         box.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        var firstKey: View? = null
+        if (isTV) {
+            fun type(t: String) {
+                val e = field.text
+                val at = field.selectionStart.coerceIn(0, e.length)
+                e.insert(at, t)
+                field.setSelection((at + t.length).coerceAtMost(e.length))
+            }
+            fun back() {
+                val at = field.selectionStart.coerceIn(0, field.text.length)
+                if (at > 0) field.text.delete(at - 1, at)
+            }
+            val rows = listOf("1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm.:/")
+            val keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
+            fun key(row: LinearLayout, label: String, weight: Float, run: () -> Unit): Button {
+                val b = Button(this).apply {
+                    text = label
+                    isAllCaps = false
+                    textSize = 16f
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(0, dp(6), 0, dp(6))
+                    setOnClickListener { run() }
+                }
+                row.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight))
+                return b
+            }
+            for (r in rows) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (c in r) {
+                    val b = key(row, c.toString(), 1f) { type(c.toString()) }
+                    if (firstKey == null) firstKey = b
+                }
+                keys.addView(row)
+            }
+            val extra = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            key(extra, "https://", 2f) { type("https://") }
+            key(extra, "encore.", 2f) { type("encore.") }
+            key(extra, ".ts.net", 2f) { type(".ts.net") }
+            key(extra, ".com", 1.5f) { type(".com") }
+            key(extra, "⌫", 1.2f) { back() }
+            key(extra, "Clear", 1.3f) { field.setText("") }
+            keys.addView(extra)
+            box.addView(keys, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         val status = text(error ?: "", 14f, "#FF6B76")
         val go = Button(this).apply { text = "Connect" }
         box.addView(go, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         box.addView(status)
-        val connect = {
-            var url = field.text.toString().trim().trimEnd('/')
+        val connect = { typed: String ->
+            var url = typed.trim().trimEnd('/')
             if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
             go.isEnabled = false
             status.setTextColor(Color.parseColor("#A8A8B0"))
@@ -225,14 +286,34 @@ class MainActivity : Activity() {
                         showWeb(url)
                     } else {
                         status.setTextColor(Color.parseColor("#FF6B76"))
-                        status.text = "Couldn't find Encore at $url. Check the address, and that this phone can reach it (Tailscale on, or the same Wi-Fi)."
+                        status.text = "Couldn't find Encore at $url. Check the address, and that this ${if (isTV) "device" else "phone"} can reach it (Tailscale on, or the same Wi-Fi)."
                     }
                 }
             }
         }
-        go.setOnClickListener { connect() }
-        field.setOnEditorActionListener { _, _, _ -> connect(); true }
-        root.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        go.setOnClickListener { connect(field.text.toString()) }
+        field.setOnEditorActionListener { _, _, _ -> connect(field.text.toString()); true }
+        // in a scroll view: on a small screen, moving down to Connect scrolls it into view
+        val scroll = android.widget.ScrollView(this).apply { isFillViewport = true; addView(box) }
+        root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (isTV) (firstKey ?: field).requestFocus()
+        if (isTV) thread {
+            val found = Lan.scan(this)
+            runOnUiThread {
+                if (box.parent == null || !box.isAttachedToWindow) return@runOnUiThread
+                lanNote.text = if (found.isEmpty()) "" else "Found on your home network, choose it:"
+                lanNote.visibility = if (found.isEmpty()) View.GONE else View.VISIBLE
+                found.forEachIndexed { i, url ->
+                    val b = Button(this).apply {
+                        text = url.removePrefix("http://")
+                        textSize = 18f
+                        setOnClickListener { connect(url) }
+                    }
+                    lanList.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+                    if (i == 0 && field.text.toString().trim().let { it.isEmpty() || it == "https://" }) b.requestFocus()
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- the app itself
@@ -275,7 +356,7 @@ class MainActivity : Activity() {
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame && view.copyBackForwardList().size <= 1) {
-                    showSetup("Couldn't open $server (${error.description}). Is the server running and reachable from this phone?")
+                    showSetup("Couldn't open $server (${error.description}). Is the server running and reachable from this ${if (isTV) "device" else "phone"}?")
                 }
             }
         }
@@ -297,6 +378,7 @@ class MainActivity : Activity() {
         }
         root.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         web = w
+        if (isTV) w.requestFocus()   // (the remote's arrows go to the page)
         w.loadUrl(server)
         Updater.maybeCheck(this)
         root.requestApplyInsets()
