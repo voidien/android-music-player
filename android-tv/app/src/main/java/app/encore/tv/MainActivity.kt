@@ -155,6 +155,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (web != null) Updater.maybeCheck(this)
+        // auto-rotate was turned on meanwhile: a turn the button held goes back to following the phone
+        if (!isTV && turning == null && autoRotate() && requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     override fun onDestroy() {
@@ -407,19 +411,31 @@ class MainActivity : Activity() {
     }
 
     /** Video above the page (16:9), or filling the screen, or not there at all. */
-    /** The full-screen button (phones): turn the picture to the other way. It's held there until the
-     *  phone is really turned that way; then turning the phone works again as usual (auto-rotate). */
+    /** The full-screen button (phones): turn the picture to the other way. With auto-rotate on, it's
+     *  held there until the phone is really turned that way; then turning the phone works as usual
+     *  again. With auto-rotate off it stays held (letting go would mean "upright", the phone's
+     *  setting): the button, or Back, is then the way in and out. */
     private var turning: android.view.OrientationEventListener? = null
     private var settingFullButton = false
 
+    /** The phone's own Auto-rotate setting (quick settings). */
+    private fun autoRotate() = runCatching {
+        android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION) == 1
+    }.getOrDefault(true)
+
     private fun toggleFullscreen() {
         if (isTV) return
-        val goFull = !fullscreen()
+        setFullscreen(!fullscreen())
+    }
+
+    private fun setFullscreen(goFull: Boolean) {
         requestedOrientation = if (goFull) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         turning?.disable()
+        turning = null
+        if (!autoRotate()) return   // held until the button (or Back) says otherwise
         turning = object : android.view.OrientationEventListener(this) {
             override fun onOrientationChanged(deg: Int) {
-                if (deg == ORIENTATION_UNKNOWN) return
+                if (deg == ORIENTATION_UNKNOWN || !autoRotate()) return
                 val upright = deg < 25 || deg > 335
                 val sideways = deg in 65..115 || deg in 245..295
                 if ((goFull && sideways) || (!goFull && upright)) {
@@ -502,7 +518,7 @@ class MainActivity : Activity() {
             overlayShown -> toPage(JSONObject().put("type", "command").put("name", "back"))
             // TV: the video fills the screen, so Back first leaves it (the page goes back too)
             videoShown && isTV -> toPage(JSONObject().put("type", "command").put("name", "back"))
-            videoShown && fullscreen() -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            videoShown && fullscreen() -> setFullscreen(false)
             w != null && w.canGoBack() -> w.goBack()
             else -> moveTaskToBack(true)
         }
