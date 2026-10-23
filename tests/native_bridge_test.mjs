@@ -244,6 +244,21 @@ async function main() {
   await page.waitForFunction(() => document.querySelector("#ar-follow").getAttribute("aria-pressed") === "false");
   ok(true, "remembered after a reload, and Following again stops it");
 
+  // a whole album's heart: saved, in Library → Saved albums, and out again
+  await page.evaluate(() => { location.hash = "#/album/MPREb_fakealbum1"; });
+  await page.waitForSelector("#a-like");
+  await page.click("#a-like");
+  await page.waitForFunction(() => document.querySelector("#a-like").getAttribute("aria-pressed") === "true");
+  await page.evaluate(() => { location.hash = "#/library"; });
+  await page.waitForFunction(() => /Saved albums/.test(document.querySelector("#view").textContent) && !!document.querySelector('#view a.card[href="#/album/MPREb_fakealbum1"]'));
+  ok(true, "album: its heart saves the whole album, listed in Library");
+  await page.reload();
+  await page.evaluate(() => { location.hash = "#/album/MPREb_fakealbum1"; });
+  await page.waitForFunction(() => document.querySelector("#a-like")?.getAttribute("aria-pressed") === "true");
+  await page.click("#a-like");
+  await page.waitForFunction(() => document.querySelector("#a-like").getAttribute("aria-pressed") === "false");
+  ok(true, "album: still saved after a reload, and its heart again takes it out");
+
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");
 }

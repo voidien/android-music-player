@@ -114,6 +114,9 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Themes (0.2.46):** Account → Appearance has Encore's themes (`theme.js`, a copy of web/'s) and,
+  off TVs, three colours of your own. Encore TV has its own address, so its choice is its own
+  (kept per device, `theme` in localStorage); on a TV remote only the themes (no colour pickers).
 - **Search suggestions with the remote (0.2.44):** Down from a search box goes into its suggestions
   (handled by `Search`, before `SpatialNav`, which would jump past the list), Up/Down along them,
   Up from the first back to the box; the list only closes when the focus leaves both.

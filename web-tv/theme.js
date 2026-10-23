@@ -1,5 +1,5 @@
 "use strict";
-// Copied from Encore's web/theme.js (same themes, same saved choice: both pages share one origin).
+// Copied from Encore's web/theme.js (the same themes; Encore TV has its own address, so its own saved choice).
 // Theme engine. Loaded in <head> so the saved theme applies before first paint.
 // A theme is three colors (background, accent, secondary); everything else
 // (cards, borders, text, contrast on buttons) is derived so any combo stays readable.

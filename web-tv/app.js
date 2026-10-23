@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.45";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.46";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2574,6 +2574,7 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
+    <div class="panel"><h2 class="panel-h">Appearance</h2><p class="muted small" style="margin-top:0">Encore's themes, on this device.</p><div id="appearance"></div></div>
     ${Caps.hdrCapable() ? `<div class="panel"><h2 class="panel-h">Picture</h2>
       <label class="sb-row"><span>HDR<br><span class="muted small">HDR10 versions of videos that have one: this screen and the app's decoder take them. Turn off if HDR looks dim or washed out. From the next video.</span></span>
       <input type="checkbox" id="acc-hdr" ${Caps.hdrOn() ? "checked" : ""}></label></div>` : ""}
@@ -2598,6 +2599,7 @@ async function renderAccount(tok) {
   Updates.wire(() => route());
   wireLink();
   CC.wire();
+  renderAppearance($("#appearance"));
   $("#acc-out").onclick = signOut;
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
@@ -2614,6 +2616,42 @@ async function renderAccount(tok) {
     catch (e) { toast(e.message); }
   }));
   if (stale(tok)) return;
+}
+
+// Account → Appearance: Encore's themes (theme.js, copied from web/), or three colours of your own.
+// (Like web/app.js's. On a TV remote only the themes: colour pickers need a pointer.)
+function renderAppearance(el) {
+  if (!el || !window.Theme) return;
+  const cur = Theme.load();
+  const swatch = (t) => `<span class="swatch"><i style="background:${esc(t.bg)}"></i><i style="background:${esc(t.accent)}"></i><i style="background:${esc(t.accent2)}"></i></span>`;
+  const isPreset = (t) => Theme.PRESETS.find((p) => p.bg === t.bg && p.accent === t.accent && p.accent2 === t.accent2);
+  const active = isPreset(cur)?.id || "custom";
+  el.innerHTML = `
+    <div class="theme-grid">
+      ${Theme.PRESETS.map((t) => `<button class="theme-opt ${active === t.id ? "active" : ""}" data-theme="${esc(t.id)}" aria-pressed="${active === t.id}">${swatch(t)}<span>${esc(t.name)}</span></button>`).join("")}
+      ${tvMode && active !== "custom" ? "" : `<button class="theme-opt ${active === "custom" ? "active" : ""}" data-theme="custom" aria-pressed="${active === "custom"}">${swatch(cur)}<span>Custom</span></button>`}
+    </div>
+    ${tvMode ? "" : `<div class="color-row">
+      <label>Background <input type="color" id="c-bg" value="${esc(cur.bg)}"></label>
+      <label>Accent <input type="color" id="c-accent" value="${esc(cur.accent)}"></label>
+      <label>Secondary <input type="color" id="c-accent2" value="${esc(cur.accent2)}"></label>
+      <button class="btn small" id="c-reset">Reset</button>
+    </div>`}`;
+  el.querySelector(".theme-grid").onclick = (e) => {
+    const b = e.target.closest("[data-theme]"); if (!b) return;
+    if (b.dataset.theme === "custom") { $("#c-bg")?.click(); return; }
+    Theme.save({ ...Theme.PRESETS.find((p) => p.id === b.dataset.theme) });
+    renderAppearance(el);
+    el.querySelector(`[data-theme="${CSS.escape(b.dataset.theme)}"]`)?.focus({ preventScroll: true });   // (the remote stays where it was)
+  };
+  if (tvMode) return;
+  const live = () => {
+    const t = { id: "custom", name: "Custom", bg: $("#c-bg").value, accent: $("#c-accent").value, accent2: $("#c-accent2").value };
+    Theme.save(t);
+    el.querySelectorAll(".theme-opt").forEach((o) => o.classList.toggle("active", o.dataset.theme === (isPreset(t)?.id || "custom")));
+  };
+  for (const id of ["c-bg", "c-accent", "c-accent2"]) $("#" + id).addEventListener("input", live);
+  $("#c-reset").onclick = () => { Theme.save({ ...Theme.PRESETS[0] }); renderAppearance(el); };
 }
 
 // ------------------------------------------------------- TV remote (D-pad)

@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.45";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.46";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -183,6 +183,7 @@ const state = {
   playlists: [],    // this profile's own playlists
   youtube: null,    // signed-in YouTube library (playlists)
   follows: new Map(),   // artist id -> {id, name, thumb}: the artists this profile follows
+  albums: new Map(),    // album id -> {id, title, artists, thumb, year}: whole albums this profile saved (their heart)
 };
 const settings = () => state.me?.settings || {};
 // ------------------------------------------------------------- Android app
@@ -307,10 +308,20 @@ const streamKind = () => { const q = settings().stream_quality; return q === "op
 const streamUrl = (id) => `/api/stream/${enc(id)}?q=${streamKind()}`;
 
 async function refreshMine() {
-  const [l, s, p, f] = await Promise.all([api("/api/likes/ids"), api("/api/server-library/ids"), api("/api/playlists"),
-    api("/api/follows").catch(() => null)]);   // (an older server: no follows)
+  const [l, s, p, f, sa] = await Promise.all([api("/api/likes/ids"), api("/api/server-library/ids"), api("/api/playlists"),
+    api("/api/follows").catch(() => null), api("/api/albums/saved").catch(() => null)]);   // (an older server: neither)
   state.likes = new Set(l.ids); state.server = s.ids; state.playlists = p.playlists;
   if (f) state.follows = new Map(f.artists.map((a) => [a.id, a]));
+  if (sa) state.albums = new Map(sa.albums.map((a) => [a.id, a]));
+}
+// a whole album's heart: Library → Saved albums (and the YouTube library, when likes sync there)
+async function setAlbumSaved(a, on) {
+  const keep = { id: a.id, title: a.title, artists: a.artists || [], thumb: a.thumb, year: a.year || "", type: a.type || "Album", playlistId: a.playlistId || null };
+  try {
+    await api("/api/albums/saved", { method: "POST", body: { album: keep, on } });
+    if (on) state.albums = new Map([[a.id, keep], ...state.albums]); else state.albums.delete(a.id);
+    toast(on ? "Saved to your library" : "Removed from your library");
+  } catch (e) { toast(e.message); }
 }
 // follow an artist (or stop): Library lists them, Home shows what they put out
 async function setFollow(a, on) {
@@ -953,6 +964,7 @@ async function renderAlbum(tok, id) {
           <div class="actions">
             <button class="btn primary" id="a-play">${svg("play")} Play</button>
             <button class="btn" id="a-shuffle">${svg("shuffle")} Shuffle</button>
+            <button class="icon-btn" id="a-like" aria-pressed="false"></button>
             <button class="icon-btn" id="a-more" aria-label="More options">${svg("more")}</button>
           </div></div></div>
       <div class="tracks">${a.tracks.map((t, i) => trackRow(t, i, list, { numbered: true, album: false })).join("")}</div>
@@ -960,6 +972,11 @@ async function renderAlbum(tok, id) {
     $("#a-play").onclick = () => Player.load(a.tracks, 0, { radio: settings().autoplay !== false });
     $("#a-shuffle").onclick = () => Player.load(a.tracks, Math.floor(Math.random() * a.tracks.length), { shuffle: true });
     $("#a-more").onclick = () => openListMenu(a.title, a.tracks);
+    const heart = $("#a-like");
+    const drawHeart = () => { const on = state.albums.has(id); heart.innerHTML = svg(on ? "heartOn" : "heart"); heart.classList.toggle("on", on);
+      heart.setAttribute("aria-pressed", String(on)); heart.setAttribute("aria-label", on ? "Remove the album from your library" : "Save the album to your library"); };
+    drawHeart();
+    heart.onclick = async () => { heart.disabled = true; await setAlbumSaved({ ...a, id }, !state.albums.has(id)); heart.disabled = false; drawHeart(); };
     Player.highlight();
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
@@ -1090,6 +1107,8 @@ async function renderLibrary(tok) {
         ${item("#/device", ico("phone"), "On this device", `${songs(Device.list().length)}, play offline`)}
         ${item("#/history", ico("history"), "History", "Recently played")}
       </div>
+      ${state.albums.size ? `<h2>Saved albums</h2><div class="card-grid">${[...state.albums.values()].map((a) => card({ type: "album", id: a.id, title: a.title, thumb: a.thumb,
+        subtitle: [a.type || "Album", (a.artists || []).map((x) => x.name).join(", "), a.year].filter(Boolean).join(" • ") }, 0, 0)).join("")}</div>` : ""}
       ${state.follows.size ? `<h2>Artists you follow</h2><div class="card-grid">${[...state.follows.values()].map((a) => card({ type: "artist", id: a.id, title: a.name, subtitle: "Artist", thumb: a.thumb }, 0, 0)).join("")}</div>` : ""}
       <h2>Your playlists</h2>
       <div class="lib-grid">${state.playlists.map((p) => item(`#/mine/${p.id}`, p.thumb ? `<img class="li-art" loading="lazy" src="${img(p.thumb, 120)}" alt="">` : ico("library"), p.name, songs(p.count))).join("") ||

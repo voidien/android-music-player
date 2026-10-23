@@ -181,6 +181,10 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS follows (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "artist_id TEXT NOT NULL, artist TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY (user_id, artist_id))",
      "DROP TABLE IF EXISTS follows"),
+    # Encore (music): whole albums a profile saved (the album's heart)
+    ("CREATE TABLE IF NOT EXISTS saved_albums (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "album_id TEXT NOT NULL, album TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY (user_id, album_id))",
+     "DROP TABLE IF EXISTS saved_albums"),
 ]
 
 
@@ -623,6 +627,31 @@ def set_follow(uid, artist, on):
             raise ValueError(f"you can follow up to {MAX_FOLLOWS} artists")
         c.execute("INSERT OR REPLACE INTO follows (user_id, artist_id, artist, created) VALUES (?,?,?,?)",
                   (uid, artist["id"], json.dumps(artist), time.time()))
+
+
+# ------------------------------------------------- Encore (music): saved albums
+MAX_SAVED_ALBUMS = 2000
+
+
+def saved_albums(uid):
+    """The albums this profile saved, newest first: [{id, title, artists, thumb, year, playlistId}]."""
+    return [json.loads(r["album"]) for r in conn().execute(
+        "SELECT album FROM saved_albums WHERE user_id=? ORDER BY created DESC", (uid,))]
+
+
+def set_album_saved(uid, album, on):
+    if not on:
+        _tx("DELETE FROM saved_albums WHERE user_id=? AND album_id=?", (uid, album["id"]))
+        return
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        have = c.execute("SELECT COUNT(*) FROM saved_albums WHERE user_id=?", (uid,)).fetchone()[0]
+        known = c.execute("SELECT 1 FROM saved_albums WHERE user_id=? AND album_id=?", (uid, album["id"])).fetchone()
+        if have >= MAX_SAVED_ALBUMS and not known:
+            raise ValueError(f"you can save up to {MAX_SAVED_ALBUMS} albums")
+        c.execute("INSERT OR REPLACE INTO saved_albums (user_id, album_id, album, created) VALUES (?,?,?,?)",
+                  (uid, album["id"], json.dumps(album), time.time()))
 
 
 # ------------------------------------------------- Encore TV subscriptions

@@ -145,6 +145,10 @@ def rate(auth, vid, like):
     RATED.append((vid, like))
 
 
+def rate_album(auth, playlist_id, like):
+    RATED.append((playlist_id, like))
+
+
 def stream_info(vid, kind="opus", cookiefile=None):
     CALLS["stream_info"] += 1
     if vid in UNAVAILABLE or vid not in BY_ID:

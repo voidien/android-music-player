@@ -33,7 +33,7 @@ import sponsorblock  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.45"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.46"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -282,6 +282,25 @@ def clean_artist(a):
     if not (isinstance(thumb, str) and len(thumb) < 2000 and allowed_host(thumb, IMG_HOSTS)):
         thumb = None
     return {"id": aid, "name": _s(a.get("name"), 200) or "Artist", "thumb": thumb}
+
+
+def clean_album(a):
+    """A whole album to save, from the page: {id, title, artists, thumb, year, playlistId}."""
+    if not isinstance(a, dict):
+        raise ValueError("bad album")
+    aid = need_browse_id(a.get("id"))
+    artists = []
+    for x in (a.get("artists") or [])[:10]:
+        if isinstance(x, dict) and _s(x.get("name")):
+            xid = x.get("id")
+            artists.append({"name": _s(x["name"], 200), "id": xid if isinstance(xid, str) and BROWSE_ID_RE.match(xid) else None})
+    thumb = a.get("thumb")
+    if not (isinstance(thumb, str) and len(thumb) < 2000 and allowed_host(thumb, IMG_HOSTS)):
+        thumb = None
+    pid = a.get("playlistId")
+    return {"id": aid, "title": _s(a.get("title"), 300) or "Album", "artists": artists, "thumb": thumb,
+            "year": _s(str(a.get("year") or ""), 10), "type": _s(a.get("type"), 30) or "Album",
+            "playlistId": pid if isinstance(pid, str) and BROWSE_ID_RE.match(pid) else None}
 
 
 FOLLOW_NEW_ARTISTS = 40   # the most recently followed artists looked at for "New from artists you follow"
@@ -1688,6 +1707,24 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             background(sync)
         self.send_json({"ok": True, "liked": liked})
 
+    # ---------------------------------------------------------- saved albums
+    def api_albums_saved(self, qs):
+        self.send_json({"albums": store.saved_albums(self.uid)})
+
+    def api_album_save(self, qs):
+        body = self.read_body()
+        album, on = clean_album(body.get("album")), bool(body.get("on"))
+        store.set_album_saved(self.uid, album, on)
+        auth = self.auth()
+        if auth and album["playlistId"] and user_settings(self.user)["sync_likes"]:   # (like songs' hearts)
+            def sync():
+                try:
+                    yt.rate_album(auth, album["playlistId"], on)
+                except Exception as e:
+                    log("album sync to YouTube failed:", repr(e)[:200])
+            background(sync)
+        self.send_json({"ok": True, "on": on})
+
     # ---------------------------------------------------------- followed artists
     def api_follows(self, qs):
         self.send_json({"artists": store.follows(self.uid)})
@@ -1973,6 +2010,8 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/likes$", Handler.api_likes, False),
     ("GET", r"^/api/likes/ids$", Handler.api_like_ids, False),
     ("POST", r"^/api/likes$", Handler.api_like_set, False),
+    ("GET", r"^/api/albums/saved$", Handler.api_albums_saved, False),
+    ("POST", r"^/api/albums/saved$", Handler.api_album_save, False),
     ("GET", r"^/api/follows$", Handler.api_follows, False),
     ("POST", r"^/api/follows$", Handler.api_follow_set, False),
     ("GET", r"^/api/follows/new$", Handler.api_follow_new, False),

@@ -687,13 +687,20 @@ try {
   await tv.waitForSelector(".upd-panel");
   await tv.waitForFunction(() => document.activeElement?.closest?.("#view"));
   const reached = new Set();
-  for (let i = 0; i < 40; i++) { reached.add(await tv.evaluate(() => document.activeElement.id || document.activeElement.dataset.sb || "")); await tv.keyboard.press("ArrowDown"); }
+  for (let i = 0; i < 70; i++) { reached.add(await tv.evaluate(() => document.activeElement.id || document.activeElement.dataset.sb || document.activeElement.dataset.theme || "")); await tv.keyboard.press("ArrowDown"); }
   ok(["upd-check", "acc-out", "acc-layout", "acc-screen", "acc-screen-name", "sponsor", "poi_highlight", "markers"].every((k) => reached.has(k)) &&
     await tv.evaluate(() => document.body.dataset.layout === "tv"), "TV Account: down reaches every setting in turn (" + [...reached].join(",") + "), and arrows never change a drop-down");
   await tv.focus("#acc-layout");
   await tv.keyboard.press("Enter");
   await tv.waitForSelector("#menu:not([hidden]) .menu-item");
   ok(/10-foot/.test(await tv.textContent("#menu")), "TV Account: OK on a drop-down opens a list to pick from");
+  ok(["encore", "midnight", "ember", "swamp", "violet", "ocean", "daylight", "paper"].some((k) => reached.has(k)) && !(await tv.$("#c-bg")), "TV Account → Appearance: the themes, reached with the remote (no colour pickers on a TV)");
+  await tv.keyboard.press("Escape");
+  await tv.focus('#appearance [data-theme="ocean"]'); await tv.keyboard.press("Enter");
+  ok(await tv.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() === "#0b1418" && document.activeElement?.dataset.theme === "ocean"
+    && JSON.parse(localStorage.getItem("theme")).id === "ocean"), "Appearance: OK picks a theme, at once and kept (the focus stays on it)");
+  await tv.evaluate(() => Theme.save({ ...Theme.PRESETS[0] }));
+  await tv.focus("#acc-layout");
   await shot(tv, "tv-account-picker");
   await tv.keyboard.press("Escape");
   await tv.focus("#acc-screen");

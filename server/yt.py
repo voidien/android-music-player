@@ -554,6 +554,12 @@ def rate(auth, video_id, like):
     _call(auth, "rate_song", video_id, LikeStatus.LIKE if like else LikeStatus.INDIFFERENT)
 
 
+def rate_album(auth, playlist_id, like):
+    """An album into (or out of) the YouTube library: its audio playlist, liked."""
+    from ytmusicapi.models.content.enums import LikeStatus
+    _call(auth, "rate_playlist", playlist_id, LikeStatus.LIKE if like else LikeStatus.INDIFFERENT)
+
+
 # ------------------------------------------------------------- yt-dlp side
 class _QuietLogger:  # errors are reported (once, cleanly) by the caller instead
     def debug(self, msg):

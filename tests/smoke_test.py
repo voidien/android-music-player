@@ -139,6 +139,18 @@ def main():
         kid.j("/api/follows", method="POST", body={"artist": band, "on": False})
         assert kid.j("/api/follows")["artists"] == [] and kid.j("/api/follows/new")["items"] == []
         print("✓ follow an artist: listed, new releases from them, per profile, unfollow")
+        # a whole album's heart: saved, listed, per profile, and taken out again
+        alb = {"id": "MPREb_fakealbum1", "title": "Fake Album", "artists": [{"name": "Fake Band", "id": "UCfakeartist0000000000001"}],
+               "thumb": None, "year": "2026", "playlistId": "OLAK5uy_fakealbumlist1"}
+        assert kid.j("/api/albums/saved")["albums"] == []
+        kid.j("/api/albums/saved", method="POST", body={"album": alb, "on": True})
+        got = kid.j("/api/albums/saved")["albums"]
+        assert [a["id"] for a in got] == ["MPREb_fakealbum1"] and got[0]["artists"][0]["name"] == "Fake Band", got
+        assert admin.j("/api/albums/saved")["albums"] == []
+        kid.j("/api/albums/saved", 400, method="POST", body={"album": {"id": "bad id!"}, "on": True})
+        kid.j("/api/albums/saved", method="POST", body={"album": alb, "on": False})
+        assert kid.j("/api/albums/saved")["albums"] == []
+        print("✓ save a whole album: listed, per profile, unsaved")
 
         # --- the Android app's updates come from the server (tools/update.sh drops them in data/android)
         assert kid.j("/api/android/latest")["versionCode"] == 0 and kid.req("/api/android/apk")[0] == 404
