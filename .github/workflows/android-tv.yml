@@ -11,6 +11,11 @@ on:
     branches: [ccr-24ed2358-dv4y3a, android-app]
     paths: ["android-tv/**", ".github/workflows/android-tv.yml"]   # the app loads its pages from the server: page changes need no app update
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Build and publish even if the app's own code hasn't changed"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,7 +34,20 @@ jobs:
         with:
           fetch-depth: 0   # the whole history: what changed since the last published build
 
+      # first: has the app's own code (android-tv/) changed since the published build? If not, stop
+      # here (its pages come from the server: page changes need no new app)
+      - name: Anything new for the app?
+        run: |
+          git fetch -q origin android-tv-apk || true
+          last=$(git show origin/android-tv-apk:version.json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("commit") or "")' 2>/dev/null || true)
+          if [ "${{ inputs.force }}" = "true" ]; then echo "Asked to build anyway."
+          elif [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null && [ -z "$(git log --no-merges --format=%H "$last..HEAD" -- android-tv)" ]; then
+            echo "Nothing in android-tv/ changed since the published build ($last): no build."
+            echo "NOTHING_NEW=true" >> "$GITHUB_ENV"
+          else echo "The app changed since ${last:-the last build}: building."; fi
+
       - name: Signing key
+        if: env.NOTHING_NEW != 'true'
         env:
           KEY_B64: ${{ secrets.ENCORE_TV_KEYSTORE_B64 }}
           KEY_PASSWORD: ${{ secrets.ENCORE_TV_KEYSTORE_PASSWORD }}
@@ -55,11 +73,13 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
+        if: env.NOTHING_NEW != 'true'
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Check the signing key opens
+        if: env.NOTHING_NEW != 'true'
         run: |
           if ! keytool -list -keystore "$ENCORE_TV_KEYSTORE" -storepass "$ENCORE_TV_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
             echo "::error::ENCORE_TV_KEYSTORE_PASSWORD doesn't open the key in ENCORE_TV_KEYSTORE_B64 (wrong password, or the two secrets come from different keys)"
@@ -72,11 +92,14 @@ jobs:
           echo "signing key OK"
 
       - uses: android-actions/setup-android@v3   # the Android SDK: already on GitHub's machines, installed once on your own runner
+        if: env.NOTHING_NEW != 'true'
         with:
           packages: platform-tools   # (its default also asks for "tools", which newer SDKs no longer have)
       - uses: gradle/actions/setup-gradle@v4
+        if: env.NOTHING_NEW != 'true'
 
       - name: Build the APK
+        if: env.NOTHING_NEW != 'true'
         timeout-minutes: 20
         working-directory: android-tv
         run: |
@@ -86,11 +109,13 @@ jobs:
           rm -f "$RUNNER_TEMP/encoretv.jks"
 
       - uses: actions/upload-artifact@v4
+        if: env.NOTHING_NEW != 'true'
         with:
           name: EncoreTV-apk
           path: EncoreTV.apk
 
       - name: Publish for Encore servers (android-tv-apk branch)
+        if: env.NOTHING_NEW != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -113,7 +138,7 @@ jobs:
           git push -fq "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" android-tv-apk
 
       - name: Publish the release
-        if: env.SKIP_PUBLISH != 'true'
+        if: env.SKIP_PUBLISH != 'true' && env.NOTHING_NEW != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

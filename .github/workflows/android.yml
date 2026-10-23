@@ -6,6 +6,11 @@ on:
     branches: [ccr-24ed2358-dv4y3a, android-app]
     paths: ["android/**", ".github/workflows/android.yml"]   # the app loads its pages from the server: page changes need no app update
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Build and publish even if the app's own code hasn't changed"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,17 +29,33 @@ jobs:
         with:
           fetch-depth: 0   # the whole history: what changed since the last published build
 
+      # first: has the app's own code (android/) changed since the published build? If not, stop
+      # here (its pages come from the server: page changes need no new app)
+      - name: Anything new for the app?
+        run: |
+          git fetch -q origin android-apk || true
+          last=$(git show origin/android-apk:version.json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("commit") or "")' 2>/dev/null || true)
+          if [ "${{ inputs.force }}" = "true" ]; then echo "Asked to build anyway."
+          elif [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null && [ -z "$(git log --no-merges --format=%H "$last..HEAD" -- android)" ]; then
+            echo "Nothing in android/ changed since the published build ($last): no build."
+            echo "NOTHING_NEW=true" >> "$GITHUB_ENV"
+          else echo "The app changed since ${last:-the last build}: building."; fi
+
       - uses: actions/setup-java@v4
+        if: env.NOTHING_NEW != 'true'
         with:
           distribution: temurin
           java-version: "17"
 
       - uses: android-actions/setup-android@v3   # the Android SDK: already on GitHub's machines, installed once on your own runner
+        if: env.NOTHING_NEW != 'true'
         with:
           packages: platform-tools   # (its default also asks for "tools", which newer SDKs no longer have)
       - uses: gradle/actions/setup-gradle@v4
+        if: env.NOTHING_NEW != 'true'
 
       - name: Build the APK
+        if: env.NOTHING_NEW != 'true'
         timeout-minutes: 20
         working-directory: android
         run: |
@@ -43,12 +64,14 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Encore.apk"
 
       - uses: actions/upload-artifact@v4
+        if: env.NOTHING_NEW != 'true'
         with:
           name: Encore-apk
           path: Encore.apk
 
       # Encore servers hand the app to phones; tools/update.sh fetches it from this branch
       - name: Publish for Encore servers (android-apk branch)
+        if: env.NOTHING_NEW != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -71,7 +94,7 @@ jobs:
           git push -fq "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" android-apk
 
       - name: Publish the release
-        if: env.SKIP_PUBLISH != 'true'
+        if: env.SKIP_PUBLISH != 'true' && env.NOTHING_NEW != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
