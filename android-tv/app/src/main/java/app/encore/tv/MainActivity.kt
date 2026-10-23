@@ -77,6 +77,9 @@ class MainActivity : Activity() {
 
     /** The fingerprint / face / screen-lock cover (Account → App lock); not on a TV box. */
     lateinit var appLock: AppLock
+
+    /** Casting to a Chromecast (the page's Cast button). */
+    val chromecast by lazy { Chromecast(this) { web?.evaluateJavascript(it, null) } }
     private var videoShown = false
     /** This video's HDR from the page: {available, on} (the player gear's HDR switch). */
     var videoHdr: JSONObject? = null

@@ -64,6 +64,8 @@ dependencies {
     implementation("androidx.media3:media3-datasource:$media3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("com.google.android.gms:play-services-cast-framework:21.5.0")   // Chromecast
+    implementation("androidx.mediarouter:mediarouter:1.7.0")
     implementation("androidx.credentials:credentials:1.3.0")   // passkeys (Android's own sheet)
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")   // ... before Android 14
     implementation("com.google.guava:guava:33.3.1-android")

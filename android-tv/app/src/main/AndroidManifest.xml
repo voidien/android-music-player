@@ -45,6 +45,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Chromecast: Google's Cast framework finds its settings here -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="app.encore.tv.CastOptionsProvider" />
+
         <service
             android:name=".PlaybackService"
             android:exported="true"

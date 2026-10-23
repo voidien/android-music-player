@@ -64,6 +64,9 @@ class MainActivity : Activity() {
     /** The fingerprint / face / screen-lock cover (Account → App lock). */
     lateinit var appLock: AppLock
 
+    /** Casting to a Chromecast (the page's Cast button). */
+    val chromecast by lazy { Chromecast(this) { web?.evaluateJavascript(it, null) } }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0F0F10")) }

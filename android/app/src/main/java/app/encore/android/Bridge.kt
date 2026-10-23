@@ -31,6 +31,31 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun isTV(): Boolean = activity.isTV
 
+    /** Chromecast (Chromecast.kt): the page's cast.js drives these; the answers come through window.__castNative. */
+    @JavascriptInterface
+    fun castAvailable(): Boolean = activity.chromecast.available()
+
+    @JavascriptInterface
+    fun castStart() = ui { activity.chromecast.start() }
+
+    @JavascriptInterface
+    fun castEnd() = ui { activity.chromecast.end() }
+
+    @JavascriptInterface
+    fun castLoad(json: String) = ui { activity.chromecast.load(json) }
+
+    @JavascriptInterface
+    fun castPlay() = ui { activity.chromecast.play() }
+
+    @JavascriptInterface
+    fun castPause() = ui { activity.chromecast.pause() }
+
+    @JavascriptInterface
+    fun castSeek(ms: Long) = ui { activity.chromecast.seek(ms) }
+
+    @JavascriptInterface
+    fun castVolume(v: Double) = ui { activity.chromecast.volume(v) }
+
     /** This app's signing certificate (package + SHA-256), for the server's /.well-known/assetlinks.json. */
     @JavascriptInterface
     fun appCert(): String = runCatching {
