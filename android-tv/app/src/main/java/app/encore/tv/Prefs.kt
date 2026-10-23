@@ -6,6 +6,11 @@ import android.content.Context
 object Prefs {
     private fun sp(c: Context) = c.getSharedPreferences("encoretv", Context.MODE_PRIVATE)
 
+    /** The app lock (AppLock.kt): off unless the person turned it on. */
+    fun appLock(c: Context): Boolean = sp(c).getBoolean("appLock", false)
+
+    fun setAppLock(c: Context, on: Boolean) = sp(c).edit().putBoolean("appLock", on).apply()
+
     fun server(c: Context): String? = sp(c).getString("server", null)
 
     fun setServer(c: Context, url: String?) = sp(c).edit().putString("server", url).apply()

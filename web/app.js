@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.46";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.47";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -744,11 +744,16 @@ const Gate = (() => {
       <label>Password<input class="field" type="password" name="password" required minlength="${setup ? 8 : 1}" autocomplete="${setup ? "new-password" : "current-password"}"></label>
       ${setup ? '<label>Password again<input class="field" type="password" name="password2" required minlength="8" autocomplete="new-password"></label>' : ""}
       <button class="btn accent" type="submit">${setup ? "Create admin profile" : "Sign in"}</button>
+      ${!setup && window.Passkey?.supported() && !(typeof tvMode !== "undefined" && tvMode) ? `<button class="btn" type="button" id="gate-pk">Sign in with a passkey</button>` : ""}
       <div class="err" id="gate-err" role="alert"></div>
       ${setup ? "" : '<p class="muted small">No profile yet? Ask whoever runs this server to make you one.</p>'}
     </form>`;
     const f = $("#gate-form");
     f.querySelector("input").focus();
+    $("#gate-pk")?.addEventListener("click", async () => {
+      $("#gate-err").textContent = "";
+      try { start((await Passkey.signIn(api)).user); } catch (er) { $("#gate-err").textContent = er.message; }
+    });
     f.onsubmit = async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(f));
@@ -801,6 +806,7 @@ async function start(user, offline = false) {
   updateOnline();
   route();
   if (!offline) Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
+  if (!offline) registerAppCert(user);
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
@@ -1299,6 +1305,54 @@ const Updates = (() => {
   return { load, badge, panel, wire };
 })();
 
+// The Android apps: an admin signing in tells the server the app's certificate, so Android lets the
+// app use this server's passkeys (the server publishes it at /.well-known/assetlinks.json)
+async function registerAppCert(user) {
+  const B = window.EncoreAndroid || window.EncoreTVAndroid;
+  if (!user?.is_admin || typeof B?.appCert !== "function") return;
+  const c = B.appCert();
+  if (!c || store.get("appCert", "") === c) return;
+  try { await api("/api/passkey/app-cert", { method: "POST", body: JSON.parse(c) }); store.set("appCert", c); } catch { /* next time */ }
+}
+// Account → App lock (the Android apps): fingerprint, face or screen lock when the app opens
+function appLockPanel() {
+  const B = window.EncoreAndroid || window.EncoreTVAndroid;
+  if (!B?.appLockSupported?.()) return "";
+  return `<div class="panel"><h2 class="panel-h">App lock</h2><label class="sb-row"><span>Ask for fingerprint, face or screen lock<br><span class="muted small">When Encore opens, and when you come back to it after half a minute away. Playback carries on.</span></span>
+    <input type="checkbox" id="acc-lock" ${B.appLock() ? "checked" : ""}></label></div>`;
+}
+function wireAppLock() {
+  const box = $("#acc-lock"); if (!box) return;
+  const B = window.EncoreAndroid || window.EncoreTVAndroid;
+  window.__appLockDone = (on, err) => { box.checked = !!on; box.disabled = false; toast(err || (on ? "App lock is on" : "App lock is off")); };
+  box.onchange = () => { box.disabled = true; B.setAppLock(box.checked); };
+}
+
+// Account → Passkeys: sign in with a fingerprint, face or PIN (passkey.js)
+function passkeyPanel() {
+  if (!window.Passkey?.supported()) return "";
+  return `<div class="panel" id="acc-pk"><h2 class="panel-h">Passkeys</h2>
+    <p class="muted small" style="margin-top:0">Sign in with your fingerprint, face or screen lock instead of a password. Each device keeps its own passkey; your password still works.</p>
+    <div id="pk-list" class="muted small">Loading…</div>
+    <div class="actions"><button class="btn" id="pk-add">Add a passkey on this device</button></div></div>`;
+}
+async function wirePasskeys() {
+  const box = $("#pk-list"); if (!box) return;
+  const when = (t) => (t ? new Date(t * 1000).toLocaleDateString() : "never used");
+  const draw = (list) => {
+    box.innerHTML = list.length ? list.map((p) => `<div class="sb-row"><span>${esc(p.name)}<br><span class="muted small">${p.site === "tv" ? "Encore TV" : "Encore"} · added ${esc(when(p.created))} · ${esc(when(p.last_used))}</span></span>
+      <button class="btn small danger" data-pk-del="${p.id}">Remove</button></div>`).join("") : "No passkeys yet.";
+  };
+  try { draw((await Passkey.list(api)).passkeys); } catch (e) { box.textContent = e.message; }
+  box.onclick = async (e) => {
+    const b = e.target.closest("[data-pk-del]"); if (!b || !confirm("Remove this passkey?")) return;
+    try { draw((await Passkey.remove(api, b.dataset.pkDel)).passkeys); toast("Passkey removed"); } catch (er) { toast(er.message); }
+  };
+  $("#pk-add").onclick = async () => {
+    try { draw((await Passkey.register(api)).passkeys); toast("Passkey added: next time, sign in with it"); } catch (er) { toast(er.message); }
+  };
+}
+
 async function renderAccount(tok) {
   const me = state.me, s = me.settings, yt = me.youtube;
   await Updates.load(true);
@@ -1316,6 +1370,8 @@ async function renderAccount(tok) {
         ${me.is_admin ? `<a class="btn" href="#/admin">Manage profiles &amp; server</a>` : ""}
       </div>
       <p class="muted small">Your password and YouTube sign-in are shared with Encore TV.</p></div>
+    ${passkeyPanel()}
+    ${appLockPanel()}
 
     <div class="panel"><h2 class="panel-h">YouTube account</h2>
     ${yt ? `<div style="display:flex;align-items:center;gap:12px">
@@ -1393,6 +1449,8 @@ async function renderAccount(tok) {
     try { state.me = await api("/api/me/youtube", { method: "DELETE" }); drawAvatar(); state.youtube = null; route(); } catch (e) { toast(e.message); }
   });
   renderAppearance($("#appearance"));
+  wirePasskeys();
+  wireAppLock();
   const est = await navigator.storage?.estimate?.().catch(() => null);
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   if (stale(tok)) return;

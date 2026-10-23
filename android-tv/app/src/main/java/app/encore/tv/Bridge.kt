@@ -25,6 +25,34 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
 
+    /** This app's signing certificate (package + SHA-256), for the server's /.well-known/assetlinks.json. */
+    @JavascriptInterface
+    fun appCert(): String = runCatching {
+        val pm = activity.packageManager
+        val sig = if (android.os.Build.VERSION.SDK_INT >= 28)
+            pm.getPackageInfo(activity.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners?.firstOrNull()
+        else @Suppress("DEPRECATION") pm.getPackageInfo(activity.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures?.firstOrNull()
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(sig!!.toByteArray()).joinToString(":") { "%02X".format(it) }
+        JSONObject().put("package", activity.packageName).put("sha256", sha).toString()
+    }.getOrDefault("")
+
+    /** Passkeys through Android's own sheet (passkey.js); the answer comes back through window.__passkeyDone. */
+    @JavascriptInterface
+    fun passkeyCreate(id: String, optionsJson: String) = ui { Passkeys.create(activity, optionsJson) { activity.passkeyDone(id, it) } }
+
+    @JavascriptInterface
+    fun passkeyGet(id: String, optionsJson: String) = ui { Passkeys.get(activity, optionsJson) { activity.passkeyDone(id, it) } }
+
+    /** The app lock (AppLock.kt): offered when the phone has a screen lock. */
+    @JavascriptInterface
+    fun appLockSupported(): Boolean = activity.appLock.available()
+
+    @JavascriptInterface
+    fun appLock(): Boolean = activity.appLock.enabled()
+
+    @JavascriptInterface
+    fun setAppLock(on: Boolean) = ui { activity.appLock.set(on) }
+
     /** A TV box (no touch screen): the page turns on remote-control navigation. */
     @JavascriptInterface
     fun isTV(): Boolean = activity.isTV

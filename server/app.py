@@ -30,10 +30,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sponsorblock  # noqa: E402
+import webauthn  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.46"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.47"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -976,7 +977,12 @@ SECURITY_HEADERS = {
 }
 SESSION_COOKIE = "encore_session"
 PUBLIC_API = {"/api/auth/state", "/api/auth/login", "/api/auth/setup", "/api/auth/logout",
-              "/api/auth/tv-code", "/api/auth/tv-code/check"}
+              "/api/auth/tv-code", "/api/auth/tv-code/check", "/api/passkey/login/options", "/api/passkey/login/finish"}
+APP_PACKAGES = ("app.encore.android", "app.encore.tv")   # the Android apps that may use this server's passkeys
+
+# Passkeys: each step starts with a random challenge, kept here for 5 minutes and used once.
+PASSKEY_CHALLENGES, PASSKEY_LOCK = {}, threading.Lock()
+PASSKEY_SECS = 300
 
 
 # Signing a TV in with your phone (typing a password with a remote is no fun): the TV asks for a
@@ -1155,6 +1161,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                         if admin and not self.user["is_admin"]:
                             raise HTTPError(403, "admins only")
                         return fn(self, qs, *match.groups())
+            if method in ("GET", "HEAD") and path == "/.well-known/assetlinks.json":
+                return self.serve_assetlinks()
             if method in ("GET", "HEAD") and not path.startswith("/api/"):
                 return self.serve_static(path)
             self.send_error_json(404 if method in ("GET", "HEAD") else 405, "not found")
@@ -1315,6 +1323,125 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         LOGINS.succeeded(ip)
         ACCOUNTS.succeeded(account)
         self._start_session(row["id"], {"user": self.me(row)})
+
+    # ------------------------------------------------------- passkeys
+    def passkey_site(self):
+        """This page's address as the browser sees it: (rp id, the origins to accept)."""
+        hosts = [h.strip().lower() for h in (self.headers.get("X-Forwarded-Host") or "", self.headers.get("Host") or "") if h.strip()]
+        if not hosts or not all(re.match(r"^[a-z0-9.-]+(:\d{1,5})?$", h) for h in hosts):
+            raise ValueError("passkeys need a normal address")
+        rp = hosts[0].split(":")[0]
+        # an Android app asks Android's own sheet, whose answer names the app by its certificate
+        origins = {"android:apk-key-hash:" + webauthn.b64u(bytes.fromhex(sha.replace(":", ""))) for _pkg, sha in store.app_certs()}
+        for h in hosts:
+            origins.add("https://" + h)
+            if h.split(":")[0] in ("localhost", "127.0.0.1"):
+                origins.add("http://" + h)   # (trying it on this computer)
+        return rp, origins
+
+    def passkey_challenge(self, kind, uid=None):
+        now = time.time()
+        with PASSKEY_LOCK:
+            for k in [k for k, v in PASSKEY_CHALLENGES.items() if now - v["at"] > PASSKEY_SECS]:
+                del PASSKEY_CHALLENGES[k]
+            if len(PASSKEY_CHALLENGES) >= 500:
+                raise HTTPError(429, "too many sign-ins at once, try again in a moment")
+            ch = webauthn.b64u(secrets.token_bytes(32))
+            PASSKEY_CHALLENGES[ch] = {"kind": kind, "uid": uid, "at": now}
+        return ch
+
+    def passkey_take(self, challenge, kind, uid=None):
+        with PASSKEY_LOCK:
+            c = PASSKEY_CHALLENGES.pop(str(challenge or ""), None)
+        if not c or c["kind"] != kind or c["uid"] != uid or time.time() - c["at"] > PASSKEY_SECS:
+            raise HTTPError(400, "that took too long: try again")
+
+    def api_passkey_register_options(self, qs):
+        self.read_body()
+        rp, _ = self.passkey_site()
+        return self.send_json({
+            "challenge": self.passkey_challenge("register", self.uid),
+            "rp": {"id": rp, "name": "Encore TV" if self.site == "tv" else "Encore"},
+            "user": {"id": webauthn.b64u(f"encore-{self.uid}".encode()), "name": self.user["username"], "displayName": self.user["username"]},
+            "pubKeyCredParams": [{"type": "public-key", "alg": a} for a in webauthn.ALGS],
+            "excludeCredentials": [{"type": "public-key", "id": c} for c in store.passkey_ids(self.uid, rp)],
+            "authenticatorSelection": {"residentKey": "required", "requireResidentKey": True, "userVerification": "required"},
+            "attestation": "none", "timeout": 120000,
+            "name": tv.device_of(self.headers.get("User-Agent", "")),
+        })
+
+    def api_passkey_register_finish(self, qs):
+        body = self.read_body()
+        rp, origins = self.passkey_site()
+        resp = body.get("response") if isinstance(body.get("response"), dict) else {}
+        self.passkey_take(body.get("challenge"), "register", self.uid)
+        try:
+            cred_id, key_raw, alg, count = webauthn.check_registration(resp, body.get("challenge"), origins, rp)
+        except webauthn.WebAuthnError as e:
+            raise ValueError(str(e))
+        if resp.get("id") and resp.get("id") != webauthn.b64u(cred_id):
+            raise ValueError("the passkey's id doesn't match")
+        name = " ".join(str(body.get("name") or "").split())[:60] or tv.device_of(self.headers.get("User-Agent", ""))
+        store.add_passkey(self.uid, webauthn.b64u(cred_id), webauthn.b64u(key_raw), alg, count, name, self.site or "music", rp)
+        log(f"{self.user['username']} added a passkey ({name})")
+        self.send_json({"ok": True, "passkeys": store.passkeys(self.uid)})
+
+    def api_passkeys(self, qs):
+        self.send_json({"passkeys": store.passkeys(self.uid)})
+
+    def api_passkey_delete(self, qs, pid):
+        if not store.delete_passkey(self.uid, int(pid)):
+            raise LookupError("no such passkey")
+        self.send_json({"ok": True, "passkeys": store.passkeys(self.uid)})
+
+    def api_passkey_login_options(self, qs):
+        self.read_body()
+        if LOGINS.is_locked(self.client_ip()):
+            raise HTTPError(429, "too many failed sign-ins, try again later")
+        rp, _ = self.passkey_site()
+        self.send_json({"challenge": self.passkey_challenge("login"), "rpId": rp, "allowCredentials": [],
+                        "userVerification": "required", "timeout": 120000})
+
+    def api_passkey_login_finish(self, qs):
+        ip = self.client_ip()
+        if LOGINS.is_locked(ip):
+            raise HTTPError(429, "too many failed sign-ins, try again later")
+        body = self.read_body()
+        rp, origins = self.passkey_site()
+        resp = body.get("response") if isinstance(body.get("response"), dict) else {}
+        self.passkey_take(body.get("challenge"), "login")
+        row = store.passkey_by_cred(str(resp.get("id") or "")[:400])
+        try:
+            if not row or row["rp_id"] != rp:
+                raise webauthn.WebAuthnError("this passkey isn't registered here")
+            count = webauthn.check_assertion(resp, body.get("challenge"), origins, rp, webauthn.unb64u(row["pubkey"]))
+            if (count or row["sign_count"]) and count <= row["sign_count"]:
+                raise webauthn.WebAuthnError("this passkey looks copied: it was used again with an old counter")
+        except webauthn.WebAuthnError as e:
+            LOGINS.failed(ip)
+            raise HTTPError(403, "that passkey didn't work: " + str(e))   # (not 401: the page would take it for "signed out")
+        LOGINS.succeeded(ip)
+        user = store.get_user(row["user_id"])
+        store.passkey_used(row["id"], count)
+        log(f"{user['username']} signed in with a passkey")
+        self._start_session(user["id"], {"user": self.me(user)})
+
+    def api_passkey_app_cert(self, qs):
+        """An Android app tells the server its signing certificate (admins only), so Android lets it
+        use this server's passkeys: the server publishes them at /.well-known/assetlinks.json."""
+        body = self.read_body()
+        pkg, sha = str(body.get("package") or ""), str(body.get("sha256") or "").upper()
+        if pkg not in APP_PACKAGES or not re.match(r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$", sha):
+            raise ValueError("not an Encore app certificate")
+        store.add_app_cert(pkg, sha)
+        self.send_json({"ok": True})
+
+    def serve_assetlinks(self):
+        by = {}
+        for pkg, sha in store.app_certs():
+            by.setdefault(pkg, []).append(sha)
+        self.send_json([{"relation": ["delegate_permission/common.get_login_creds"],
+                         "target": {"namespace": "android_app", "package_name": p, "sha256_cert_fingerprints": c}} for p, c in by.items()])
 
     def api_auth_tv_code(self, qs):
         """A TV asks for a code to show: {"code": "ABCD-EFGH", "poll": secret, "expires_in": 600}."""
@@ -2039,6 +2166,13 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_update, A),
     ("DELETE", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_delete, A),
     ("GET", r"^/api/updates$", Handler.api_updates, False),
+    ("POST", r"^/api/passkey/register/options$", Handler.api_passkey_register_options, False),
+    ("POST", r"^/api/passkey/register/finish$", Handler.api_passkey_register_finish, False),
+    ("POST", r"^/api/passkey/login/options$", Handler.api_passkey_login_options, False),
+    ("POST", r"^/api/passkey/login/finish$", Handler.api_passkey_login_finish, False),
+    ("POST", r"^/api/passkey/app-cert$", Handler.api_passkey_app_cert, A),
+    ("GET", r"^/api/passkeys$", Handler.api_passkeys, False),
+    ("DELETE", r"^/api/passkeys/(\d{1,9})$", Handler.api_passkey_delete, False),
     ("POST", r"^/api/auth/tv-code$", Handler.api_auth_tv_code, False),
     ("POST", r"^/api/auth/tv-code/check$", Handler.api_auth_tv_code_check, False),
     ("POST", r"^/api/tv/link$", Handler.api_tv_link, False),

@@ -58,6 +58,12 @@ const FAKE = () => {
     changeServer: () => log.push(["changeServer"]),
     checkForUpdate: () => log.push(["checkForUpdate"]),
     installUpdate: () => log.push(["installUpdate"]),
+    appCert: () => JSON.stringify({ package: "app.encore.android", sha256: Array.from({ length: 32 }, (_, i) => (i * 5 % 256).toString(16).padStart(2, "0").toUpperCase()).join(":") }),
+    appLockSupported: () => true,
+    appLock: () => !!window.__lockOn,
+    setAppLock: (on) => { log.push(["setAppLock", on]); setTimeout(() => { window.__lockOn = on; window.__appLockDone(on); }, 20); },
+    passkeyCreate: (id, json) => { log.push(["passkeyCreate", JSON.parse(json).rp.id]); setTimeout(() => window.__passkeyDone(id, JSON.stringify({ error: "Cancelled" })), 20); },
+    passkeyGet: (id, json) => { log.push(["passkeyGet", JSON.parse(json).rpId]); setTimeout(() => window.__passkeyDone(id, JSON.stringify({ error: "No passkey for Encore on this device" })), 20); },
     visualizer: (on) => {
       log.push(["visualizer", on]);
       clearInterval(window.__vizTimer);
@@ -243,6 +249,19 @@ async function main() {
   await page.click("#ar-follow");
   await page.waitForFunction(() => document.querySelector("#ar-follow").getAttribute("aria-pressed") === "false");
   ok(true, "remembered after a reload, and Following again stops it");
+
+  // the app lock and passkeys, through the app
+  await page.evaluate(() => { location.hash = "#/account"; });
+  await page.waitForSelector("#acc-lock");
+  ok(!(await page.isChecked("#acc-lock")), "Account: the app lock switch, off");
+  await page.click("#acc-lock");
+  await page.waitForFunction(() => document.querySelector("#acc-lock").checked && !document.querySelector("#acc-lock").disabled);
+  ok((await page.evaluate(() => window.__fake.log)).some((l) => l[0] === "setAppLock" && l[1] === true), "App lock: the switch asks the app (which asks for your fingerprint first)");
+  await page.click("#pk-add");
+  await page.waitForFunction(() => /Cancelled/.test(document.querySelector("#toast").textContent));
+  ok((await page.evaluate(() => window.__fake.log)).some((l) => l[0] === "passkeyCreate" && l[1] === "127.0.0.1"), "Passkeys in the app: the page asks Android's sheet, and shows its answer");
+  const links = await (await fetch(`${BASE}/.well-known/assetlinks.json`)).json();
+  ok(links.some((l) => l.target.package_name === "app.encore.android"), "an admin signing in tells the server the app's certificate (assetlinks.json)");
 
   // a whole album's heart: saved, in Library → Saved albums, and out again
   await page.evaluate(() => { location.hash = "#/album/MPREb_fakealbum1"; });

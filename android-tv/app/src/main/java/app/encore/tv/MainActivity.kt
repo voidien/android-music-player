@@ -74,6 +74,9 @@ class MainActivity : Activity() {
     private lateinit var skipButton: TextView
     private var offer: Sponsor.Offer? = null
     private var web: WebView? = null
+
+    /** The fingerprint / face / screen-lock cover (Account → App lock); not on a TV box. */
+    lateinit var appLock: AppLock
     private var videoShown = false
     /** This video's HDR from the page: {available, on} (the player gear's HDR switch). */
     var videoHdr: JSONObject? = null
@@ -87,6 +90,7 @@ class MainActivity : Activity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0F0F10")) }
         setContentView(root)
+        appLock = AppLock(this, root, !isTV) { web?.evaluateJavascript(it, null) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             if (fullscreen()) v.setPadding(0, 0, 0, 0) else v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -136,10 +140,12 @@ class MainActivity : Activity() {
         super.onStart()
         player.hidden = false
         reattachVideo()   // (setting the same player again would do nothing: the surface wouldn't be set again)
+        appLock.onStart()
     }
 
     /** Out of sight (and not in picture-in-picture): sound only, so no video is downloaded for nothing. */
     override fun onStop() {
+        appLock.onStop()
         if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode) {
             player.hidden = true
             video.player = null
@@ -525,6 +531,11 @@ class MainActivity : Activity() {
     }
 
     /** A message for the web page (see window.__encoreTVNative in web-tv/app.js). */
+    /** The passkey sheet's answer, back to the page (passkey.js). */
+    fun passkeyDone(id: String, result: JSONObject) {
+        web?.evaluateJavascript("window.__passkeyDone&&window.__passkeyDone(${JSONObject.quote(id)},${JSONObject.quote(result.toString())})", null)
+    }
+
     fun toPage(msg: JSONObject) {
         if (msg.optString("type") == "state") {
             lastSnapshot = JSONObject().put("id", msg.optString("id")).put("pos", msg.optDouble("pos"))
@@ -556,6 +567,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (appLock.onResult(requestCode, resultCode)) return
         if (requestCode != VOICE || resultCode != RESULT_OK) return
         val text = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
         if (!text.isNullOrEmpty()) toPage(JSONObject().put("type", "command").put("name", "search").put("text", text.take(200)))

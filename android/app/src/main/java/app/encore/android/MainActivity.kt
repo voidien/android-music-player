@@ -57,10 +57,17 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var web: WebView? = null
 
+    /** A TV box (Android TV / Google TV): remote control, no touch. */
+    val isTV by lazy { (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION }
+
+    /** The fingerprint / face / screen-lock cover (Account → App lock). */
+    lateinit var appLock: AppLock
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0F0F10")) }
         setContentView(root)
+        appLock = AppLock(this, root, !isTV) { web?.evaluateJavascript(it, null) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -81,11 +88,19 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         player.visible = true
+        appLock.onStart()
     }
 
     override fun onStop() {
         player.visible = false
+        appLock.onStop()
         super.onStop()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        appLock.onResult(requestCode, resultCode)
     }
 
     override fun onPause() {
@@ -152,6 +167,11 @@ class MainActivity : Activity() {
     }
 
     /** A message for the web page (see window.__encoreNative in app.js). */
+    /** The passkey sheet's answer, back to the page (passkey.js). */
+    fun passkeyDone(id: String, result: JSONObject) {
+        web?.evaluateJavascript("window.__passkeyDone&&window.__passkeyDone(${JSONObject.quote(id)},${JSONObject.quote(result.toString())})", null)
+    }
+
     fun toPage(msg: JSONObject) {
         web?.evaluateJavascript("window.__encoreNative&&window.__encoreNative(${JSONObject.quote(msg.toString())})", null)
     }

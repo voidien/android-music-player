@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.46";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.47";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -546,11 +546,16 @@ const Gate = (() => {
       <label>Password<input class="field" type="password" name="password" required minlength="${setup ? 8 : 1}" autocomplete="${setup ? "new-password" : "current-password"}"></label>
       ${setup ? '<label>Password again<input class="field" type="password" name="password2" required minlength="8" autocomplete="new-password"></label>' : ""}
       <button class="btn accent" type="submit">${setup ? "Create admin profile" : "Sign in"}</button>
+      ${!setup && !tvMode && window.Passkey?.supported() ? `<button class="btn" type="button" id="gate-pk">Sign in with a passkey</button>` : ""}
       <div class="err" id="gate-err" role="alert"></div>
       ${setup ? "" : '<p class="muted small">No profile yet? Ask whoever runs this server to make you one.</p>'}
       ${setup || tvMode ? "" : '<button type="button" class="btn ghost small" id="gate-code-show">Sign in with a code from your phone</button>'}
     </form>`;
     const f = $("#gate-form");
+    $("#gate-pk")?.addEventListener("click", async () => {
+      $("#gate-err").textContent = "";
+      try { const r = await Passkey.signIn(api); TvCode.stop(); start(r.user); } catch (er) { $("#gate-err").textContent = er.message; }
+    });
     if (!setup) TvCode.begin();
     $("#gate-code-show")?.addEventListener("click", (e) => {
       e.target.hidden = true; const box = $("#gate-code"); box.hidden = false; f.append(box); TvCode.begin(true);
@@ -599,6 +604,7 @@ async function start(user) {
   $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
   $("#top-cast").onclick = castFirst;
   Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
+  registerAppCert(user);
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
@@ -2559,6 +2565,54 @@ const Updates = (() => {
   return { load, badge, panel, wire };
 })();
 
+// The Android apps: an admin signing in tells the server the app's certificate, so Android lets the
+// app use this server's passkeys (the server publishes it at /.well-known/assetlinks.json)
+async function registerAppCert(user) {
+  const B = window.EncoreAndroid || window.EncoreTVAndroid;
+  if (!user?.is_admin || typeof B?.appCert !== "function") return;
+  const c = B.appCert();
+  if (!c || store.get("appCert", "") === c) return;
+  try { await api("/api/passkey/app-cert", { method: "POST", body: JSON.parse(c) }); store.set("appCert", c); } catch { /* next time */ }
+}
+// Account → App lock (the Android apps): fingerprint, face or screen lock when the app opens
+function appLockPanel() {
+  const B = window.EncoreAndroid || window.EncoreTVAndroid;
+  if (!B?.appLockSupported?.()) return "";
+  return `<div class="panel"><h2 class="panel-h">App lock</h2><label class="sb-row"><span>Ask for fingerprint, face or screen lock<br><span class="muted small">When Encore opens, and when you come back to it after half a minute away. Playback carries on.</span></span>
+    <input type="checkbox" id="acc-lock" ${B.appLock() ? "checked" : ""}></label></div>`;
+}
+function wireAppLock() {
+  const box = $("#acc-lock"); if (!box) return;
+  const B = window.EncoreAndroid || window.EncoreTVAndroid;
+  window.__appLockDone = (on, err) => { box.checked = !!on; box.disabled = false; toast(err || (on ? "App lock is on" : "App lock is off")); };
+  box.onchange = () => { box.disabled = true; B.setAppLock(box.checked); };
+}
+
+// Account → Passkeys: sign in with a fingerprint, face or PIN (passkey.js)
+function passkeyPanel() {
+  if (!window.Passkey?.supported()) return "";
+  return `<div class="panel" id="acc-pk"><h2 class="panel-h">Passkeys</h2>
+    <p class="muted small" style="margin-top:0">Sign in with your fingerprint, face or screen lock instead of a password. Each device keeps its own passkey; your password still works.</p>
+    <div id="pk-list" class="muted small">Loading…</div>
+    <div class="actions"><button class="btn" id="pk-add">Add a passkey on this device</button></div></div>`;
+}
+async function wirePasskeys() {
+  const box = $("#pk-list"); if (!box) return;
+  const when = (t) => (t ? new Date(t * 1000).toLocaleDateString() : "never used");
+  const draw = (list) => {
+    box.innerHTML = list.length ? list.map((p) => `<div class="sb-row"><span>${esc(p.name)}<br><span class="muted small">${p.site === "tv" ? "Encore TV" : "Encore"} · added ${esc(when(p.created))} · ${esc(when(p.last_used))}</span></span>
+      <button class="btn small danger" data-pk-del="${p.id}">Remove</button></div>`).join("") : "No passkeys yet.";
+  };
+  try { draw((await Passkey.list(api)).passkeys); } catch (e) { box.textContent = e.message; }
+  box.onclick = async (e) => {
+    const b = e.target.closest("[data-pk-del]"); if (!b || !confirm("Remove this passkey?")) return;
+    try { draw((await Passkey.remove(api, b.dataset.pkDel)).passkeys); toast("Passkey removed"); } catch (er) { toast(er.message); }
+  };
+  $("#pk-add").onclick = async () => {
+    try { draw((await Passkey.register(api)).passkeys); toast("Passkey added: next time, sign in with it"); } catch (er) { toast(er.message); }
+  };
+}
+
 async function renderAccount(tok) {
   const me = state.me;
   await Updates.load(true);
@@ -2571,6 +2625,8 @@ async function renderAccount(tok) {
       <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin/stats">${svg("server")} Server stats</a><a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
       <button class="btn" id="acc-out">Sign out</button></div></div>
     ${tvMode ? "" : linkPanel()}
+    ${tvMode ? "" : passkeyPanel()}
+    ${appLockPanel()}
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
@@ -2600,6 +2656,8 @@ async function renderAccount(tok) {
   wireLink();
   CC.wire();
   renderAppearance($("#appearance"));
+  wirePasskeys();
+  wireAppLock();
   $("#acc-out").onclick = signOut;
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };

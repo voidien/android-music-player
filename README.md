@@ -12,6 +12,9 @@ browser without Tailscale installed (or keep it tailnet-only, see below). Instal
   radio ("Up next" fills with similar songs), play next / add to queue, shuffle, repeat.
 - **Save whole albums**: the heart on an album page keeps it in Library → Saved albums (and in
   your YouTube library too, when likes sync there).
+- **Passkeys and an app lock**: sign in with your fingerprint, face or screen lock instead of a
+  password (Account → Passkeys, in the browser and in both Android apps; the password still works).
+  The Android apps can also ask for it each time they open (Account → App lock).
 - **Follow artists**: a Follow button on every artist page; Library lists who you follow, and
   Home shows their new albums and singles (this year's and last year's) at the top.
 - **Profiles**: everyone gets their own likes, playlists, history, queue and settings.

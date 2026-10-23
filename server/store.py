@@ -185,6 +185,16 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS saved_albums (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "album_id TEXT NOT NULL, album TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY (user_id, album_id))",
      "DROP TABLE IF EXISTS saved_albums"),
+    # passkeys (sign in with a fingerprint, face or PIN): the public half of each key
+    ("CREATE TABLE IF NOT EXISTS passkeys (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+     "user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, cred_id TEXT NOT NULL UNIQUE, "
+     "pubkey TEXT NOT NULL, alg INTEGER NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, "
+     "site TEXT NOT NULL, rp_id TEXT NOT NULL, created REAL NOT NULL, last_used REAL)",
+     "DROP TABLE IF EXISTS passkeys"),
+    # the Android apps' signing certificates, so Android lets them use the passkeys (assetlinks.json)
+    ("CREATE TABLE IF NOT EXISTS app_certs (package TEXT NOT NULL, sha256 TEXT NOT NULL, created REAL NOT NULL, "
+     "PRIMARY KEY (package, sha256))",
+     "DROP TABLE IF EXISTS app_certs"),
 ]
 
 
@@ -627,6 +637,58 @@ def set_follow(uid, artist, on):
             raise ValueError(f"you can follow up to {MAX_FOLLOWS} artists")
         c.execute("INSERT OR REPLACE INTO follows (user_id, artist_id, artist, created) VALUES (?,?,?,?)",
                   (uid, artist["id"], json.dumps(artist), time.time()))
+
+
+# ------------------------------------------------- passkeys
+MAX_PASSKEYS = 20
+
+
+def passkeys(uid):
+    return [{"id": r["id"], "name": r["name"], "site": r["site"], "created": r["created"], "last_used": r["last_used"]}
+            for r in conn().execute("SELECT * FROM passkeys WHERE user_id=? ORDER BY created", (uid,))]
+
+
+def passkey_ids(uid, rp_id):
+    """Credential ids this profile registered for this address (so a device doesn't register twice)."""
+    return [r[0] for r in conn().execute("SELECT cred_id FROM passkeys WHERE user_id=? AND rp_id=?", (uid, rp_id))]
+
+
+def add_passkey(uid, cred_id, pubkey, alg, count, name, site, rp_id):
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT COUNT(*) FROM passkeys WHERE user_id=?", (uid,)).fetchone()[0] >= MAX_PASSKEYS:
+            raise ValueError(f"up to {MAX_PASSKEYS} passkeys per profile")
+        try:
+            c.execute("INSERT INTO passkeys (user_id, cred_id, pubkey, alg, sign_count, name, site, rp_id, created) VALUES (?,?,?,?,?,?,?,?,?)",
+                      (uid, cred_id, pubkey, alg, count, name[:60], site, rp_id, time.time()))
+        except sqlite3.IntegrityError:
+            raise ValueError("this passkey is already registered")
+
+
+def passkey_by_cred(cred_id):
+    return conn().execute("SELECT * FROM passkeys WHERE cred_id=?", (cred_id,)).fetchone()
+
+
+def passkey_used(pid, count):
+    _tx("UPDATE passkeys SET sign_count=?, last_used=? WHERE id=?", (count, time.time(), pid))
+
+
+def delete_passkey(uid, pid):
+    return _tx("DELETE FROM passkeys WHERE user_id=? AND id=?", (uid, pid)).rowcount > 0
+
+
+def app_certs():
+    return [(r["package"], r["sha256"]) for r in conn().execute("SELECT package, sha256 FROM app_certs ORDER BY created")]
+
+
+def add_app_cert(package, sha256):
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT COUNT(*) FROM app_certs").fetchone()[0] >= 20:
+            raise ValueError("too many app certificates")
+        c.execute("INSERT OR IGNORE INTO app_certs (package, sha256, created) VALUES (?,?,?)", (package, sha256, time.time()))
 
 
 # ------------------------------------------------- Encore (music): saved albums

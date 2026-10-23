@@ -114,6 +114,20 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Passkeys (0.2.47):** WebAuthn in `server/webauthn.py` (standard library only: CBOR, ES256 and RS256
+  checks; `tests/test_webauthn.py` checks it against the `cryptography` package). One passkey per
+  device and address (`rp id` = the page's host, so music and Encore TV have their own). Sign-in
+  uses discoverable credentials, user verification is required, a counter that goes back means
+  "copied" and is refused, a failed one answers 403 (a 401 would make the page think it was signed
+  out). Android apps use Credential Manager (`Passkeys.kt`) through the bridge (`passkeyCreate`
+  / `passkeyGet`, answers by `window.__passkeyDone`); Android checks the app against the
+  server's `/.well-known/assetlinks.json`, which lists the certificates admins' apps report
+  (`/api/passkey/app-cert`, table `app_certs`), and the answer's origin is
+  `android:apk-key-hash:...` of that certificate. Untried on a real phone: Android caches the
+  assetlinks file, so the first passkey can take a few minutes after the first admin sign-in.
+- **App lock (0.2.47):** `AppLock.kt` in both apps: a cover and the system's prompt (fingerprint,
+  face or screen lock) at start and after 30 s away; off by default, not on TV boxes, and turning
+  it on is tried first. Playback carries on under the cover.
 - **Themes (0.2.46):** Account → Appearance has Encore's themes (`theme.js`, a copy of web/'s) and,
   off TVs, three colours of your own. Encore TV has its own address, so its choice is its own
   (kept per device, `theme` in localStorage); on a TV remote only the themes (no colour pickers).

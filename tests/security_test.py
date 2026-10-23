@@ -77,7 +77,7 @@ def main():
         src = open(os.path.join(ROOT, "server", "app.py")).read()
         paths = set()
         for m, p in re.findall(r'\("(GET|POST|DELETE|HEAD)", r"\^(/api/[^"]+)\$"', src):
-            if p.startswith("/api/auth/"):
+            if p.startswith("/api/auth/") or p in ("/api/passkey/login/options", "/api/passkey/login/finish"):   # (the sign-in steps themselves)
                 continue
             concrete = re.sub(r"\(\\d\+\)", "1", re.sub(r"\(\[\^/\]\+\)|\(\.\+\)", "aaaaaaaaaaa", p))
             paths.add((m, concrete))
