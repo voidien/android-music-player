@@ -320,6 +320,23 @@ class MainActivity : Activity() {
             }
             return true
         }
+        // the same with the video full screen and its controls hidden: pause or play, and a word on screen
+        // (pausing would otherwise bring the controls up, and the focus with them)
+        if (isTV && videoShown && !overlayShown && fullscreen() && !video.isControllerFullyVisible && (event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+                event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || event.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) player.controller?.let {
+                val play = when (event.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> true
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> false
+                    else -> !it.playWhenReady
+                }
+                video.setControllerAutoShow(false)
+                if (play) it.play() else it.pause()
+                video.postDelayed({ video.setControllerAutoShow(!overlayShown) }, 600)
+                Toast.makeText(this, if (play) "Playing" else "Paused", Toast.LENGTH_SHORT).show()
+            }
+            return true
+        }
         val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
         // TV, while the video plays, like YouTube's app: Down shows the controls; Down goes on through
         // them (play buttons, seek bar, the settings button's row); Down from that bottom row slides up

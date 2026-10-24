@@ -1162,14 +1162,23 @@ try {
       const seen = new Set([0]), q = [0];
       while (q.length) for (const t of Object.values(edges[q.shift()])) if (!seen.has(t)) { seen.add(t); q.push(t); }
       const label = (n) => (n.getAttribute("aria-label") || n.textContent || n.id || n.tagName).trim().replace(/\s+/g, " ").slice(0, 40);
+      // Down never goes up the screen, and Up never down (a jump the wrong way is what feels broken)
+      const cy = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
+      const wrong = [];
+      for (const [i, e] of edges.entries()) {
+        if (e.ArrowDown != null && cy(nodes[e.ArrowDown]) < cy(nodes[i]) - 1 && nodes[i].closest("#view") && nodes[e.ArrowDown].closest("#view")) wrong.push("down " + label(nodes[i]) + " -> " + label(nodes[e.ArrowDown]));
+        if (e.ArrowUp != null && cy(nodes[e.ArrowUp]) > cy(nodes[i]) + 1 && nodes[i].closest("#view") && nodes[e.ArrowUp].closest("#view")) wrong.push("up " + label(nodes[i]) + " -> " + label(nodes[e.ArrowUp]));
+      }
       const inView = nodes.map((n, i) => (n.closest("#view") ? i : -1)).filter((i) => i >= 0);
       const map = inView.map((i) => `${label(nodes[i])} [${Object.entries(edges[i]).map(([k, t]) => k[5] + ":" + label(nodes[t])).join(" | ")}]`);
-      return { hash, total: nodes.length, inView: inView.length, lost: nodes.filter((_, i) => !seen.has(i)).map(label), map };
+      return { hash, total: nodes.length, wrong, inView: inView.length, lost: nodes.filter((_, i) => !seen.has(i)).map(label), map };
     }, hash);
   };
   for (const h of ["#/admin/stats", "#/admin/live", "#/account"]) {
     const r = await reach(h);
+    await shot(auditPg, "nav-" + h.replace(/\W+/g, "-"));
     if (process.env.NAVMAP) console.log(r.map.join("\n"));
+    ok(r.wrong.length === 0, `remote: on ${h} Up and Down always go the way they say` + (r.wrong.length ? ": " + r.wrong.join("; ") : ""));
     ok(r.inView > 0 && r.lost.length === 0, `remote: every control on ${h} can be reached with the arrows (${r.inView} in the page${r.lost.length ? ", not: " + r.lost.join(", ") : ""})`);
   }
   await auditPg.goto(BASE + "/#/admin/stats");
