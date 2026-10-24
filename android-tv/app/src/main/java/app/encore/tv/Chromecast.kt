@@ -106,7 +106,8 @@ class Chromecast(private val activity: Activity, private val js: (String) -> Uni
     /** The system's device chooser; the session arrives as an event. */
     fun start() {
         val c = context() ?: return send(JSONObject().put("type", "error").put("message", "Casting needs Google Play services"))
-        MediaRouteChooserDialog(activity).apply { routeSelector = c.mergedSelector }.show()
+        val selector = c.mergedSelector ?: return send(JSONObject().put("type", "error").put("message", "No Chromecast search is available"))
+        MediaRouteChooserDialog(activity).apply { routeSelector = selector }.show()
     }
 
     fun end() { ctx?.sessionManager?.endCurrentSession(true) }

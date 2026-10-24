@@ -79,7 +79,16 @@ const FAKE = () => {
     changeServer: () => log.push(["changeServer"]),
     setSegments: (j) => sb.push(JSON.parse(j)),
     closeOverlay: () => log.push(["closeOverlay"]),
+    castAvailable: () => true,
+    castStart: () => { log.push(["castStart"]); setTimeout(() => window.__castNative(JSON.stringify({ type: "session", name: "Bedroom Chromecast" })), 30); },
+    castEnd: () => { log.push(["castEnd"]); window.__castNative(JSON.stringify({ type: "session", name: null })); },
+    castLoad: (j) => { const o = JSON.parse(j); log.push(["castLoad", o]); window.__castState("playing", o.start || 0, o.duration); },
+    castPlay: () => log.push(["castPlay"]),
+    castPause: () => log.push(["castPause"]),
+    castSeek: (ms) => log.push(["castSeek", ms]),
+    castVolume: (v) => log.push(["castVolume", v]),
   };
+  window.__castState = (state, time, duration, ended = false) => window.__castNative(JSON.stringify({ type: "state", state, time, duration, ended, volume: 0.5 }));
 };
 
 let browser;
@@ -911,6 +920,39 @@ try {
   await nh.goto(BASE + "/#/account"); await nh.waitForSelector("#acc-layout");
   ok(!(await nh.$("#acc-hdr")), "HDR: no switch where the app doesn't say HDR works");
   await nctx.close();
+
+  // --- cast to a Chromecast (the app on a phone): the page runs the list, the remote page drives it
+  const ccx = await browser.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
+  await ccx.addInitScript(FAKE);
+  const cc = await ccx.newPage();
+  cc.on("pageerror", (e) => console.log("CC PAGE ERROR:", e.message));
+  await cc.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await cc.waitForSelector("#w-cast", { timeout: 20000 });
+  await cc.evaluate(() => Queue.add({ id: "ffffffffff1", title: "Flaky Video", channel: { name: "Fake Channel" }, duration: 6, thumb: "" }));
+  await cc.click("#w-cast");
+  await cc.click('#menu .menu-item:has-text("Chromecast")');
+  await cc.waitForFunction(() => window.__fake.log.some((l) => l[0] === "castLoad"), null, { timeout: 15000 });
+  const cv = await cc.evaluate(() => window.__fake.log.find((l) => l[0] === "castLoad")[1]);
+  ok(/\/api\/cast\/\d+\.vvvvvvvvvv1\.\d{10}\.[A-Za-z0-9_-]{22}\/tv\/manifest\.mpd/.test(cv.url) && cv.mime === "application/dash+xml" && cv.video === true && cv.title === "First Video",
+    "Chromecast: the video goes as a signed manifest link, with its title (" + cv.url.slice(-60) + ")");
+  await cc.waitForFunction(() => location.hash === "#/remote/chromecast", null, { timeout: 10000 }).catch(async () => { throw new Error("hash is " + await cc.evaluate(() => location.hash)); });
+  await cc.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Video", null, { timeout: 10000 }).catch(async () => { throw new Error("remote shows: " + await cc.evaluate(() => "title=" + document.querySelector("#r-title")?.textContent + " state=" + JSON.stringify(Cast.state).slice(0,200) + " | hash=" + location.hash + " | castbar hidden=" + document.querySelector("#castbar").hidden)); });
+  ok(await cc.evaluate(() => window.__fake.log.some((l) => l[0] === "stop")), "the phone's own player stops, the remote page shows the Chromecast's video");
+  await cc.evaluate(() => window.__castState("playing", 4, 120));
+  await cc.waitForFunction(() => document.querySelector("#r-pos").textContent === "0:04" && document.querySelector("#r-vol").textContent === "Volume 50", null, { timeout: 5000 });
+  ok(true, "the remote follows the Chromecast (time, volume)");
+  await cc.click("#r-play");
+  ok((await cc.evaluate(() => window.__fake.log)).some((l) => l[0] === "castPause"), "pause goes to the Chromecast");
+  await cc.evaluate(() => window.__castState("paused", 4, 120));
+  const ccLoads = () => cc.evaluate(() => window.__fake.log.filter((l) => l[0] === "castLoad").length);
+  const n1 = await ccLoads();
+  await cc.evaluate(() => window.__castState("idle", 120, 120, true));
+  await cc.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "castLoad").length > n, n1, { timeout: 10000 });
+  ok((await cc.evaluate(() => window.__fake.log.filter((l) => l[0] === "castLoad").at(-1)[1].title)) === "Flaky Video", "when the video ends the next in the queue goes on");
+  await cc.click("#r-stop");
+  await cc.waitForFunction(() => document.querySelector("#castbar").hidden, null, { timeout: 10000 });
+  ok((await cc.evaluate(() => window.__fake.log)).some((l) => l[0] === "castEnd"), "Stop casting ends the Chromecast session");
+  await ccx.close();
 
   // --- cast: a phone sends the video to the TV (same profile), then drives it from a remote
   const cctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });

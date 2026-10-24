@@ -3076,11 +3076,14 @@ const Screen = (() => {
 async function pickScreen(title = "Play on") {
   let screens = [];
   try { screens = (await api("/api/tv/screens")).screens.filter((x) => x.id !== Screen.id()); } catch (e) { toast(e.message); return null; }
-  if (!screens.length) { toast("No screen found. Open Encore TV on your TV (same profile), then try again.", 4500); return null; }
+  const chromecast = CastBackend.available() && !tvMode;   // (the Android app on a phone: Google's Cast framework)
+  if (!screens.length && !chromecast) { toast("No screen found. Open Encore TV on your TV (same profile), then try again.", 4500); return null; }
   const what = (sc) => sc.now?.video ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.video.title}` : "Nothing playing";
   return new Promise((done) => {
     let picked = null;
-    Menu.show(`<div class="menu-title">${esc(title)}</div>`, screens.map((sc) => ({ label: `${sc.name} · ${what(sc)}`, icon: "cast", run: () => { picked = sc; done(sc); } })));
+    Menu.show(`<div class="menu-title">${esc(title)}</div>`, [
+      ...screens.map((sc) => ({ label: `${sc.name} · ${what(sc)}`, icon: "cast", run: () => { picked = sc; done(sc); } })),
+      chromecast ? { label: "Chromecast…", icon: "cast", run: () => { picked = true; done(ChromeRun.screen()); } } : null]);
     const off = setInterval(() => { if (!Menu.isOpen()) { clearInterval(off); setTimeout(() => { if (!picked) done(null); }, 50); } }, 200);
   });
 }
@@ -3100,6 +3103,13 @@ async function takeOver(sc) {
   location.hash = `#/remote/${enc(sc.id)}`;
 }
 async function castTo(sc, v, at, queue = Queue.items) {
+  if (sc.chromecast) {   // the page runs the list itself
+    await ChromeRun.connect();
+    Cast.start(sc);   // (first: it shows what the Chromecast says as it starts)
+    await ChromeRun.play([v, ...queue.filter((x) => x.id !== v.id)], 0, at || 0);
+    if (Player.current) await Player.stop();
+    return;
+  }
   await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "play", video: v, at: at || 0, queue } });
   if (Player.current) await Player.stop();   // playing on the TV now ("Continue here" brings it back)
   Cast.start(sc);
@@ -3108,7 +3118,7 @@ async function castMenu(v) {
   const sc = await pickScreen();
   if (!sc) return;
   try {
-    if (sc.now?.video && sc.now.video.id !== v.id) {
+    if (!sc.chromecast && sc.now?.video && sc.now.video.id !== v.id) {
       const how = await choose(`${sc.name} is playing “${sc.now.video.title}”`, [
         { label: `Play “${v.title}” there instead`, icon: "cast", value: "play" },
         { label: "Keep it, and control it from here", icon: "play", value: "control" }]);
@@ -3124,6 +3134,12 @@ async function castFirst() {
   if (Cast.screen) { location.hash = `#/remote/${enc(Cast.screen.id)}`; return; }
   const sc = await pickScreen("Cast to");
   if (!sc) return;
+  if (sc.chromecast) {   // armed: the next video you open plays there
+    try { await ChromeRun.connect(); } catch (e) { toast(e.message); return; }
+    Cast.start(sc, {}, true);
+    toast(`Casting to ${sc.name}: the videos you open now play there`, 4500);
+    return;
+  }
   if (sc.now?.video) {
     const how = await choose(`${sc.name} is playing “${sc.now.video.title}”`, [
       { label: "Take over: control it from here", icon: "play", value: "control" },
@@ -3136,6 +3152,63 @@ async function castFirst() {
   Cast.start(sc, {}, true);
   toast(`Casting to ${sc.name}: the videos you open now play there`, 4500);
 }
+
+// A Chromecast as a "screen" (the Android app on a phone): the page runs the list. It sends each
+// video as a signed link (/api/cast/link), hears where the Chromecast is, and moves on to the next
+// video when one ends, so the remote page, the bar and the queue work as for a TV running Encore TV.
+// (The page has to stay open for that: the Chromecast finishes the current video without it.)
+const ChromeRun = (() => {
+  let list = [], i = 0, name = null, waiting = null;
+  const screen = () => ({ id: "chromecast", name: name || "Chromecast", chromecast: true, state: {} });
+  const st = (m, v = list[i]) => ({ video: v, pos: m.time || 0, dur: m.duration || v?.duration || 0, playing: m.state === "playing" || m.state === "buffering",
+    volume: Math.round((m.volume ?? 1) * 100), live: false });
+  async function loadCurrent(at = 0) {
+    const v = list[i];
+    if (!v) return;
+    try {
+      const link = await api("/api/cast/link", { method: "POST", body: { id: v.id, kind: "video" } });
+      await CastBackend.load({ url: link.url, mime: link.mime, title: v.title, artist: v.channel?.name || "", image: v.thumb || "",
+        duration: link.duration || v.duration || 0, start: at, autoplay: true, video: true });
+      Cast.push({ video: v, pos: at, dur: link.duration || v.duration || 0, playing: true, volume: Cast.state.volume ?? 100, live: false });
+      api("/api/tv/history", { method: "POST", body: { video: v } }).catch(() => {});
+    } catch (e) { toast(e.message, 5000); }
+  }
+  CastBackend.on((m) => {
+    if (m.type === "session") {
+      name = m.name;
+      if (m.name) { waiting?.(m.name); waiting = null; }
+      else if (Cast.screen?.chromecast) { Cast.end(); toast("Stopped casting"); }
+    } else if (m.type === "error") toast(m.message || "The Chromecast couldn't play that", 5000);
+    else if (m.type === "state" && Cast.screen?.chromecast) {
+      if (m.ended) {
+        if (i + 1 < list.length) { i++; loadCurrent(0); } else { Cast.push({ ...Cast.state, playing: false }); toast("That's the end of the list"); }
+      } else if (m.state !== "idle") Cast.push(st(m));
+    }
+  });
+  return {
+    screen,
+    // the chooser, then the session (resolves when the Chromecast is connected)
+    connect() {
+      if (name) return Promise.resolve(name);
+      return new Promise((resolve, reject) => {
+        waiting = resolve;
+        CastBackend.start().catch(reject);
+        setTimeout(() => { if (waiting === resolve) { waiting = null; reject(new Error("No Chromecast chosen")); } }, 90000);
+      });
+    },
+    async play(videos, index, at) { list = videos; i = index; await loadCurrent(at); },
+    async cmd(c) {
+      if (c.cmd === "pause") CastBackend.pause();
+      else if (c.cmd === "resume") CastBackend.play();
+      else if (c.cmd === "seek") CastBackend.seek(c.at != null ? c.at : Math.max(0, (Cast.state.pos || 0) + (c.by || 0)));
+      else if (c.cmd === "next") { if (i + 1 < list.length) { i++; await loadCurrent(0); } else toast("That's the end of the list"); }
+      else if (c.cmd === "previous") { if ((Cast.state.pos || 0) < 5 && i > 0) i--; await loadCurrent(0); }
+      else if (c.cmd === "volume") CastBackend.volume(Math.max(0, Math.min(100, c.level != null ? c.level : (Cast.state.volume ?? 100) + (c.by || 0))) / 100);
+      else if (c.cmd === "stop") { CastBackend.end(); name = null; }
+    },
+    stop() { CastBackend.end(); name = null; list = []; },
+  };
+})();
 
 // ------------------------------------------------------------ casting
 // While you're playing on a TV, a bar on every page (like the corner player) says what's on and
@@ -3161,6 +3234,7 @@ const Cast = (() => {
   function listen() {
     es?.close();
     clearTimeout(retryT);
+    if (sc.chromecast) return;   // (the Chromecast tells ChromeRun, which tells push)
     const my = es = new EventSource(`/api/tv/screens/${enc(sc.id)}/watch`);
     my.onopen = () => { setLost(false); hello(); };
     my.onmessage = (e) => {
@@ -3175,11 +3249,11 @@ const Cast = (() => {
     };
     my.onerror = () => { if (my === es && my.readyState === EventSource.CLOSED) reconnect(); };   // (otherwise it retries by itself)
   }
-  const hello = () => { if (sc && !armed) api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body: { cmd: "hello" } }).catch(() => {}); };
+  const hello = () => { if (sc && !sc.chromecast && !armed) api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body: { cmd: "hello" } }).catch(() => {}); };
   setInterval(hello, 240000);
   // the line to the screen broke: find it again (it may be reconnecting itself), for up to 2 minutes
   async function reconnect(now = false) {
-    if (!sc) return;
+    if (!sc || sc.chromecast) return;
     es?.close(); es = null;
     setLost(true);
     clearTimeout(retryT);
@@ -3192,7 +3266,7 @@ const Cast = (() => {
   }
   // back to the screen by hand (the remote's Reconnect): what it's playing goes on undisturbed
   async function refresh() {
-    if (!sc) return;
+    if (!sc || sc.chromecast) return;
     setLost(true);
     await reconnect(true);
     for (let i = 0; i < 20 && lost; i++) await new Promise((r) => setTimeout(r, 200));   // (until it answers)
@@ -3203,13 +3277,14 @@ const Cast = (() => {
     draw(); subs.forEach((f) => f(st));
   }
   function start(screen, state, arm = false) {
-    if (sc?.id === screen.id && es) { if (!arm) armed = false; return; }
+    if (sc?.id === screen.id && (es || sc.chromecast)) { if (!arm) armed = false; return; }
     armed = arm;
-    sc = { id: screen.id, name: screen.name }; st = state || {};
-    store.set(KEY, sc);
+    sc = { id: screen.id, name: screen.name, ...(screen.chromecast ? { chromecast: true } : {}) }; st = state || {};
+    if (!sc.chromecast) store.set(KEY, sc);   // (a Chromecast session can't be picked up again after a restart)
     listen(); draw();
   }
   function end() {
+    if (sc?.chromecast) ChromeRun.stop();
     es?.close(); es = null; sc = null; st = {}; armed = false; lost = 0; clearTimeout(retryT);
     store.del(KEY);
     draw(); subs.forEach((f) => f(null));
@@ -3224,7 +3299,9 @@ const Cast = (() => {
       if (found) start(found, found.state || {}); else store.del(KEY);
     } catch { /* offline: try again next time */ }
   }
-  const cmd = (body) => sc && api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body }).catch((e) => toast(e.message));
+  const cmd = (body) => sc && Promise.resolve(sc.chromecast ? ChromeRun.cmd(body) : api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body })).catch((e) => toast(e.message));
+  // what the Chromecast says (ChromeRun): shown like a screen's state
+  function push(next) { if (sc?.chromecast) { st = next; draw(); subs.forEach((f) => f(st)); } }
   // the Android app's notification (and lock screen) drives the TV too: it's told what's on
   function tellApp() {
     const B = window.EncoreTVAndroid;
@@ -3247,13 +3324,13 @@ const Cast = (() => {
   window.addEventListener("hashchange", draw);
   // the phone woke up or came back to the app: still in touch with the screen?
   document.addEventListener("visibilitychange", () => { if (!document.hidden && sc) { if (!es || es.readyState === EventSource.CLOSED) reconnect(); else hello(); } });
-  return { start, end, resume, cmd, draw, refresh, hello, get lost() { return !!lost; }, get screen() { return sc; }, get state() { return st; }, on: (f) => { subs.add(f); return () => subs.delete(f); } };
+  return { start, end, resume, cmd, draw, refresh, hello, push, get lost() { return !!lost; }, get screen() { return sc; }, get state() { return st; }, on: (f) => { subs.add(f); return () => subs.delete(f); } };
 })();
 
 let remoteOff = null;
 async function renderRemote(tok, sid) {
   let sc;
-  try { sc = (await api("/api/tv/screens")).screens.find((x) => x.id === sid); } catch (e) { view.innerHTML = failed(e); return; }
+  try { sc = sid === "chromecast" ? (Cast.screen?.chromecast ? Cast.screen : null) : (await api("/api/tv/screens")).screens.find((x) => x.id === sid); } catch (e) { view.innerHTML = failed(e); return; }
   if (stale(tok)) return;
   if (!sc) { view.innerHTML = '<div class="empty">That screen isn\'t open any more. Open Encore TV on it, then cast again.</div>'; return; }
   Cast.start(sc, sc.state);
