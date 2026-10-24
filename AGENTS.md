@@ -122,6 +122,9 @@ node tests/passkey_test.mjs                        # passkeys in Chromium with a
 own server when the repository variable `ENCORE_RUNNER` is `self-hosted` (every job's `runs-on`
 reads it). `tools/install-runner.sh` sets that server up: a Docker container (`tools/runner/`:
 Ubuntu 24.04, Android SDK 35, Java 17, Python, Node, Chromium's libraries, ffmpeg, gh, GitHub's runner)
+(On the machine that also runs Encore it is held back so builds don't stall videos: at most
+`RUNNER_CPUS` cores (2), the lowest CPU and disk priority, `RUNNER_MEM` (4g) with no swap, Gradle
+at 2 workers and 2 GB. Better still: install it on another machine.)
 with a low CPU share. Delete the variable to go back to GitHub's machines (e.g. the server's off).
 Minutes matter: push changes in batches when you can, and run the tests locally first.
 

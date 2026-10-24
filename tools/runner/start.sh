@@ -12,4 +12,15 @@ if [ ! -f .runner ]; then
     --name "${RUNNER_NAME:-encore-server}" --labels "self-hosted,encore" --work /opt/runner/_work
   for f in .runner .credentials .credentials_rsaparams; do cp "$f" /opt/state/; done
 fi
-exec ./run.sh
+# Gradle (the Android builds) takes every core and gigabytes by default: keep it modest, so builds
+# on a machine that also runs Encore don't make its videos stall
+mkdir -p /home/runner/.gradle
+cat > /home/runner/.gradle/gradle.properties <<PROPS
+org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m
+org.gradle.workers.max=${RUNNER_WORKERS:-2}
+kotlin.daemon.jvmargs=-Xmx1g
+org.gradle.daemon=false
+PROPS
+# lowest CPU and disk priority for everything it starts
+if command -v ionice >/dev/null; then exec ionice -c3 nice -n 19 ./run.sh; fi
+exec nice -n 19 ./run.sh

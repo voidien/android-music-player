@@ -15,8 +15,13 @@ services:
       - toolcache:/opt/hostedtoolcache
       - gradle:/home/runner/.gradle
       - cache:/home/runner/.cache
-    cpu_shares: 256
-    mem_limit: 6g
+    # a build must not starve Encore on the same machine (video stalls): at most RUNNER_CPUS cores
+    # (default 2), the lowest CPU and disk priority, no swapping, and Gradle kept small (start.sh)
+    cpus: ${RUNNER_CPUS:-2}
+    cpu_shares: 64
+    blkio_weight: 50
+    mem_limit: ${RUNNER_MEM:-4g}
+    memswap_limit: ${RUNNER_MEM:-4g}
 volumes:
   state:
   work:
