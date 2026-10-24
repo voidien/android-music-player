@@ -185,6 +185,9 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
         controller?.viewTreeObserver?.addOnPreDrawListener(follow)
         view.addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         timeBar?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> bars.invalidate() }
+        // left/right on the focused bar: a fixed 10 s a press (Media3's default is a twentieth of the video,
+        // minutes on a long one, which felt like jumping by chapters)
+        (timeBar as? androidx.media3.ui.DefaultTimeBar)?.setKeyTimeIncrement(10_000L)
         (timeBar as? TimeBar)?.addListener(object : TimeBar.OnScrubListener {
             override fun onScrubStart(timeBar: TimeBar, position: Long) = show(position)
             override fun onScrubMove(timeBar: TimeBar, position: Long) = show(position)
