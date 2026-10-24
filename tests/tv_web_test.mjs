@@ -82,6 +82,7 @@ const FAKE = () => {
     backWanted: (on) => log.push(["backWanted", on]),
     castAvailable: () => true,
     castStart: () => { log.push(["castStart"]); setTimeout(() => window.__castNative(JSON.stringify({ type: "session", name: "Bedroom Chromecast" })), 30); },
+    castLeave: () => { log.push(["castLeave"]); window.__castNative(JSON.stringify({ type: "session", name: null })); },
     castEnd: () => { log.push(["castEnd"]); window.__castNative(JSON.stringify({ type: "session", name: null })); },
     castLoad: (j) => { const o = JSON.parse(j); log.push(["castLoad", o]); window.__castState("playing", o.start || 0, o.duration); },
     castQueueAdd: (j) => log.push(["castQueueAdd", JSON.parse(j)]),
@@ -995,6 +996,20 @@ try {
   await cc.waitForFunction(() => document.querySelector("#castbar").hidden, null, { timeout: 10000 });
   ok((await cc.evaluate(() => window.__fake.log)).some((l) => l[0] === "castEnd"), "Stop casting ends the Chromecast session");
   await ccx.close();
+  // Leave it playing: the phone lets go of the Chromecast without stopping it
+  const lx = await browser.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
+  await lx.addInitScript(FAKE);
+  const lp = await lx.newPage();
+  await lp.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await lp.waitForSelector("#w-cast", { timeout: 20000 });
+  await lp.click("#w-cast");
+  await lp.click('#menu .menu-item:has-text("Chromecast")');
+  await lp.waitForFunction(() => location.hash === "#/remote/chromecast", null, { timeout: 15000 });
+  await lp.click("#r-leave");
+  await lp.waitForFunction(() => document.querySelector("#castbar").hidden && !location.hash.startsWith("#/remote/"), null, { timeout: 10000 });
+  const lg = await lp.evaluate(() => window.__fake.log.map((l) => l[0]));
+  ok(!lg.includes("castEnd") && !lg.includes("castPause"), "Leave it playing: the phone is free, the Chromecast isn't stopped");
+  await lx.close();
 
   // --- cast: a phone sends the video to the TV (same profile), then drives it from a remote
   const cctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
@@ -1063,6 +1078,7 @@ try {
   ok(await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length) === playsNow && await phone.evaluate(() => document.querySelector("#r-title").textContent === "First Video"),
     "remote: Reconnect gets back in touch with the TV, and what's on isn't interrupted");
   await tvp.evaluate(() => Player.engine.play());
+  ok(await phone.isVisible("#r-leave"), "remote: a Leave it playing button next to Stop casting");
   await phone.click("#r-stop");
   await tvp.waitForFunction(() => { const l = window.__fake.log, i = l.findLastIndex((x) => x[0] === "play" && x[1].id === "vvvvvvvvvv1"); return l.slice(i).some((x) => x[0] === "stop"); }, null, { timeout: 10000 });
   ok(true, "remote: stop casting");

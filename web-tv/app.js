@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.58";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.59";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3345,6 +3345,7 @@ const ChromeRun = (() => {
       else if (c.cmd === "stop") { name = null; CastBackend.end(); }
     },
     stop() { const had = name; name = null; list = []; queued = []; segs = []; if (had) CastBackend.end(); },
+    leave() { const had = name; name = null; list = []; queued = []; segs = []; if (had) CastBackend.leave(); },
   };
 })();
 
@@ -3421,8 +3422,9 @@ const Cast = (() => {
     if (!sc.chromecast) store.set(KEY, sc);   // (a Chromecast session can't be picked up again after a restart)
     listen(); draw();
   }
-  function end() {
-    if (sc?.chromecast) ChromeRun.stop();
+  // leave: the phone lets go, and what's on keeps playing there (the TV carries on by itself)
+  function end(leave = false) {
+    if (sc?.chromecast) leave ? ChromeRun.leave() : ChromeRun.stop();
     es?.close(); es = null; sc = null; st = {}; armed = false; lost = 0; clearTimeout(retryT);
     store.del(KEY);
     draw(); subs.forEach((f) => f(null));
@@ -3492,7 +3494,8 @@ async function renderRemote(tok, sid) {
       <button class="btn" id="r-volup" aria-label="Volume up">${svg("volume")} +</button>
       ${sc.chromecast && CastBackend.queueable() ? `<button class="btn" id="r-cc" aria-label="Subtitles">${svg("cc")} Subtitles</button>` : ""}
     </div>
-    <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button><button class="btn danger" id="r-stop">Stop casting</button></div>
+    <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button></div>
+    <div class="remote-row"><button class="btn" id="r-leave" aria-label="Disconnect this phone; the video keeps playing on the screen">Leave it playing</button><button class="btn danger" id="r-stop">Stop casting</button></div>
     <p id="r-lost" class="muted small" hidden></p></div>`;
   let dragging = false, marksFor = null, marks = [];
   // SponsorBlock on the remote's bar, in its colours (the kinds this profile skips or offers)
@@ -3545,6 +3548,7 @@ async function renderRemote(tok, sid) {
       { label: "Off", icon: ChromeRun.captionsOn ? "blank" : "check", run: () => ChromeRun.setCaptions(0) },
       ...list.map((c) => ({ label: c.name || c.lang, icon: ChromeRun.captionsOn === c.id ? "check" : "blank", run: () => ChromeRun.setCaptions(c.id) }))]);
   };
+  $("#r-leave").onclick = () => { Cast.end(true); history.back(); toast(`Disconnected: it keeps playing on ${sc.name}`, 4000); };
   $("#r-stop").onclick = async () => { await cmd({ cmd: "stop" }); Cast.end(); history.back(); };
   $("#r-here").onclick = async () => {
     const v = st.video, at = Math.floor(st.pos || 0);

@@ -39,6 +39,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun castEnd() = ui { activity.chromecast.end() }
 
+    /** Disconnect this phone from the Chromecast without stopping what it plays. */
+    @JavascriptInterface
+    fun castLeave() = ui { activity.chromecast.leave() }
+
     @JavascriptInterface
     fun castLoad(json: String) = ui { activity.chromecast.load(json) }
 

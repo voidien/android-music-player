@@ -114,6 +114,9 @@ class Chromecast(private val activity: Activity, private val js: (String) -> Uni
 
     fun end() { ctx?.sessionManager?.endCurrentSession(true) }
 
+    /** Let go of the Chromecast but leave its video playing. */
+    fun leave() { ctx?.sessionManager?.endCurrentSession(false) }
+
     /** One video or song as the Chromecast takes it: its address, look, and subtitles (WebVTT tracks). */
     private fun info(o: JSONObject): MediaInfo {
         val md = MediaMetadata(if (o.optBoolean("video")) MediaMetadata.MEDIA_TYPE_MOVIE else MediaMetadata.MEDIA_TYPE_MUSIC_TRACK)

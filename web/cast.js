@@ -28,6 +28,7 @@ window.CastBackend = (() => {
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     async start() { bridge().castStart(); },
     async end() { bridge().castEnd(); },
+    async leave() { (bridge().castLeave || bridge().castEnd).call(bridge()); },   // let go, the Chromecast keeps playing (older apps: stops it)
     async load(o) { bridge().castLoad(JSON.stringify(o)); },
     queueAdd(o) { bridge().castQueueAdd?.(JSON.stringify(o)); },       // one more on the end of the Chromecast's own queue
     captions(id) { bridge().castCaptions?.(id | 0); },                 // a track id from the link's captions; 0: none
