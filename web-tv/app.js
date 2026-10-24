@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.54";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.55";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1994,7 +1994,7 @@ document.addEventListener("tv-queue", drawQueue);
 // read-only comments: fetched only when you open them, so videos start just as fast
 const Comments = (() => {
   let vid = null, sort = "top", page = 0, busy = false;
-  const one = (c) => `<div class="comment">
+  const one = (c, tv) => `<div class="comment"${tv ? ` tabindex="0" data-ov="reply" data-cid="${esc(c.id)}"` : ""}>
       ${c.thumb ? `<img class="cm-avatar" loading="lazy" src="${img(c.thumb, 60)}" alt="">` : `<span class="cm-avatar">${esc((c.author || "?").replace("@", "").slice(0, 1).toUpperCase())}</span>`}
       <div class="cm-body"><div class="cm-head">
         ${c.author_id ? `<a href="#/channel/${enc(c.author_id)}" class="${c.uploader ? "cm-up" : ""}">${esc(c.author)}</a>` : `<span class="${c.uploader ? "cm-up" : ""}">${esc(c.author)}</span>`}
@@ -2913,7 +2913,7 @@ const Overlay = (() => {
       if (v.live) return '<div class="tv-ov-scroll"><p class="tv-ov-note" tabindex="0">Live chat isn\'t shown in Encore TV yet.</p></div>';
       if (!cm) return loading("Getting comments from YouTube…");
       if (cm.error) return `<div class="tv-ov-scroll"><p class="tv-ov-note" tabindex="0">Comments didn't load: ${esc(cm.error)}</p></div>`;
-      return `<div class="tv-ov-scroll">${cm.items.map((c) => Comments.one(c).replace('<div class="comment">', '<div class="comment" tabindex="0">')).join("") ||
+      return `<div class="tv-ov-scroll">${cm.items.map((c) => Comments.one(c, true)).join("") ||
         '<p class="tv-ov-note" tabindex="0">No comments (or they\'re turned off).</p>'}
         ${cm.more ? '<button class="btn small" data-ov="cm-more">More comments</button>' : ""}</div>`;
     }
@@ -3004,6 +3004,10 @@ const Overlay = (() => {
     if (tellApp) { try { window.EncoreTVAndroid?.closeOverlay?.(); } catch { /* old app */ } }
   }
   el.addEventListener("keydown", () => { moved = true; });
+  // Comments on the right of the video: Left goes back to it
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" && el.classList.contains("side") && !e.target.closest?.("input, textarea")) { hide(); e.preventDefault(); e.stopPropagation(); }
+  }, true);
   el.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-ov]"), v = Player.current;
     if (!b || !v) return;
@@ -3015,7 +3019,24 @@ const Overlay = (() => {
     else if (what.startsWith("mode:")) setMode(what.slice(5));
     else if (what === "shuffle") { Player.shuffle(!Player.shuffled); redrawUpNext(); }
     else if (what === "cm-more") loadComments(v, true);
+    else if (what === "reply") toggleReplies(b, v);
   });
+  // OK on a comment: its replies open under it (again: they close)
+  async function toggleReplies(b, v) {
+    const next = b.nextElementSibling;
+    if (next?.classList.contains("cm-replies")) { next.remove(); return; }
+    const box = document.createElement("div");
+    box.className = "cm-replies";
+    box.innerHTML = '<p class="tv-ov-note" tabindex="0">Getting replies…</p>';
+    b.after(box);
+    const idx = cm ? cm.items.findIndex((c) => c.id === b.dataset.cid) : 0, my = seq;
+    try {
+      const r = await api(`/api/tv/replies/${enc(v.id)}?parent=${enc(b.dataset.cid)}&page=${Math.floor(Math.max(0, idx) / 40) + 1}`, { timeout: 90000 });
+      if (my !== seq || !box.isConnected) return;
+      box.innerHTML = r.items.length ? r.items.map((c) => Comments.one(c, false).replace('<div class="comment">', '<div class="comment" tabindex="0">')).join("")
+        : `<p class="tv-ov-note" tabindex="0">${esc(r.error || "No replies.")}</p>`;
+    } catch (e) { if (my === seq && box.isConnected) box.innerHTML = `<p class="tv-ov-note" tabindex="0">Replies didn't load: ${esc(e.message)}</p>`; }
+  }
   function redrawUpNext() {
     const v = Player.current;
     if (!open || !v) return;

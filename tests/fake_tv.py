@@ -202,6 +202,12 @@ def comments(vid, sort="top", page=1, cookiefile=None):
     return {"items": items[n - 40:n], "count": len(COMMENTS), "sort": sort, "page": page, "more": len(items) > n}
 
 
+def replies(vid, sort="top", page=1, cookiefile=None):
+    if vid == "vvvvvvvvvv2":
+        raise ProviderError("couldn't read the comments")
+    return {"c1": [{**COMMENTS[5], "id": f"c1.r{i}", "text": f"Reply {i}"} for i in range(3)]}
+
+
 def recommended(cookiefile):
     _auth_check(cookiefile)
     if not cookiefile:

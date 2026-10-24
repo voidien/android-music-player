@@ -143,6 +143,9 @@ def test_comments(monkeypatch):
     ytv.comments("dQw4w9WgXcQ", page=3)
     assert seen["extractor_args"]["youtube"]["max_comments"][0] == "120" and seen["extractor_args"]["youtube"]["comment_sort"] == ["top"]
     assert ytv.comments("dQw4w9WgXcQ", page=99)["page"] == 10, "at most 400 comments"
+    r = ytv.replies("dQw4w9WgXcQ", page=2)
+    assert seen["extractor_args"]["youtube"]["max_comments"] == ["880", "80", "800", "10"]
+    assert list(r) == ["UgxTop1"] and r["UgxTop1"][0]["id"] and "parent" not in str(r["UgxTop1"][0].keys())
 
 
 def test_bad_ids_rejected():

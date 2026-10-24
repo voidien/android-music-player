@@ -539,6 +539,9 @@ body[data-layout="tv"] .dock .ctl:focus, body[data-layout="tv"] .dock-open:focus
 .tv-ov-scroll { max-height: 44vh; overflow-y: auto; padding-right: 8px; scrollbar-width: none; }
 .tv-ov-scroll p, .tv-ov-scroll .comment { margin: 0 0 10px; border-radius: 10px; padding: 6px 10px; }
 .tv-ov-scroll :is(p, .comment):focus { outline: 3px solid var(--accent); background: rgba(0, 0, 0, .35); }
+.tv-ov .cm-replies { margin: -4px 0 10px 28px; padding-left: 10px; border-left: 2px solid rgba(255, 255, 255, .25); }
+.tv-ov .cm-replies .comment { margin-bottom: 4px; }
+.tv-ov .comment[data-cid] { cursor: pointer; }
 .tv-ov-stats { color: rgba(255, 255, 255, .8); font-weight: 650; }
 .tv-ov-note { color: rgba(255, 255, 255, .8); }
 .tv-ov .comment { display: flex; gap: 10px; }

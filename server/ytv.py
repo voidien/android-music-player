@@ -727,9 +727,9 @@ COMMENTS_PAGE = 40
 MAX_COMMENTS = 400
 
 
-def norm_comment(c):
-    """One of yt-dlp's comments (top level only) -> {id, text, author, ...}, or None."""
-    if not isinstance(c, dict) or c.get("parent") not in (None, "root") or not isinstance(c.get("id"), str):
+def norm_comment(c, reply=False):
+    """One of yt-dlp's comments (top level only, or only a reply) -> {id, text, author, ...}, or None."""
+    if not isinstance(c, dict) or (c.get("parent") not in (None, "root")) != reply or not isinstance(c.get("id"), str):
         return None
     return {"id": c["id"][:100], "text": (c.get("text") or "")[:5000], "author": (c.get("author") or "")[:200],
             "author_id": _channel_id(c.get("author_id")), "thumb": best_thumb([{"url": c["author_thumbnail"]}]) if c.get("author_thumbnail") else None,
@@ -753,6 +753,31 @@ def comments(vid, sort="top", page=1, cookiefile=None):
     every = [c for c in (norm_comment(x) for x in info.get("comments") or []) if c]
     return {"items": every[n - COMMENTS_PAGE:n], "count": _int(info.get("comment_count")), "sort": sort,
             "page": page, "more": len(every) >= n and n < MAX_COMMENTS}
+
+
+REPLY_CAP = 10   # replies kept for each comment
+
+
+def replies(vid, sort="top", page=1, cookiefile=None):
+    """The replies (up to 10 each) to the comments of one page of comments -> {comment id: [replies]}.
+    yt-dlp can't ask for one comment's replies, so one fetch gets them for the whole page."""
+    if not VIDEO_ID_RE.match(vid):
+        raise ValueError("bad video id")
+    sort = "new" if sort == "new" else "top"
+    page = max(1, min(int(page or 1), MAX_COMMENTS // COMMENTS_PAGE))
+    n = page * COMMENTS_PAGE
+    opts = _opts(cookiefile)
+    opts["getcomments"] = True
+    opts["extractor_args"]["youtube"] = {**opts["extractor_args"].get("youtube", {}),
+                                         "max_comments": [str(n + n * REPLY_CAP), str(n), str(n * REPLY_CAP), str(REPLY_CAP)],
+                                         "comment_sort": [sort]}
+    info = _extract(f"https://www.youtube.com/watch?v={vid}", opts)
+    out = {}
+    for x in info.get("comments") or []:
+        r = norm_comment(x, reply=True)
+        if r and isinstance(x.get("parent"), str) and len(out.get(x["parent"], [])) < REPLY_CAP:
+            out.setdefault(x["parent"][:100], []).append(r)
+    return out
 
 
 DOWNLOAD_HEIGHTS = (360, 480, 720, 1080)

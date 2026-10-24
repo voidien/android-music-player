@@ -1193,6 +1193,21 @@ class TVRoutes:
         except app.UpstreamError as e:   # like related videos: nice to have, the video plays without them
             self.send_json({"items": [], "error": str(e), "sort": sort, "page": page, "more": False})
 
+    def api_tv_replies(self, qs, vid):
+        """?parent=<comment id> &sort=top|new &page=1..10 (the page of comments that comment is on)."""
+        app.need_video_id(vid)
+        parent = self.q1(qs, "parent", "")
+        if not re.fullmatch(r"[\w.-]{1,100}", parent):
+            raise ValueError("bad comment id")
+        sort = "new" if self.q1(qs, "sort") == "new" else "top"
+        page = self.q1(qs, "page", "1")
+        page = min(int(page), 10) if page.isdigit() and int(page) > 0 else 1
+        try:
+            every = cached(("tvreplies", vid, sort, page), 600, tvp.replies, vid, sort, page, cookiefile=self.tv_cookie())
+            self.send_json({"items": every.get(parent, [])})
+        except app.UpstreamError as e:
+            self.send_json({"items": [], "error": str(e)})
+
     def api_tv_play(self, qs, vid):
         app.need_video_id(vid)
         try:
@@ -1932,6 +1947,7 @@ ROUTES = [
     ("GET", r"^/api/tv/storyboard/([^/]+)/(sb\d)/(\d{1,3})$", TVRoutes.api_tv_storyboard, False),
     ("GET", r"^/api/tv/play/([^/]+)$", TVRoutes.api_tv_play, False),
     ("GET", r"^/api/tv/comments/([^/]+)$", TVRoutes.api_tv_comments, False),
+    ("GET", r"^/api/tv/replies/([^/]+)$", TVRoutes.api_tv_replies, False),
     ("GET", r"^/api/tv/segments/([^/]+)$", TVRoutes.api_tv_segments, False),
     ("GET", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),
     ("HEAD", r"^/api/tv/manifest/([^/]+)\.mpd$", TVRoutes.api_tv_manifest, False),

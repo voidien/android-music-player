@@ -93,6 +93,8 @@ def main():
         check("related", [x["id"] for x in me.j("/api/tv/related/vvvvvvvvvv1")["items"]][:2] == ["vvvvvvvvvv2", "mmmmmmmmmm1"])
         cm = me.j("/api/tv/comments/vvvvvvvvvv1")
         check("comments: first 40, top first, pinned on top", len(cm["items"]) == 40 and cm["items"][0]["pinned"] and cm["more"] and cm["count"] == 55)
+        rp = me.j("/api/tv/replies/vvvvvvvvvv1?parent=c1&page=1")["items"]
+        check("comment replies: those of one comment", [r["text"] for r in rp] == ["Reply 0", "Reply 1", "Reply 2"] and not me.j("/api/tv/replies/vvvvvvvvvv1?parent=c2")["items"])
         check("comments: more", len(me.j("/api/tv/comments/vvvvvvvvvv1?page=2")["items"]) == 15)
 
         # --- SponsorBlock (asked by hash prefix; the other video sharing it is left out)
