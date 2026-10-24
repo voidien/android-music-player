@@ -126,7 +126,7 @@ Ubuntu 24.04, Android SDK 35, Java 17, Python, Node, Chromium's libraries, ffmpe
 `RUNNER_CPUS` cores (2), the lowest CPU and disk priority, `RUNNER_MEM` (4g) with no swap, Gradle
 at 2 workers and 2 GB. Better still: install it on another machine.)
 with a low CPU share. Delete the variable to go back to GitHub's machines (e.g. the server's off).
-A runner for another repository (Gizz Tapes Home) on the same machine: `RUNNER_PROJECT=gizz RUNNER_REPO=https://github.com/voidien/gizz-tapes-home sudo -E sh tools/install-runner.sh <code>`
+A runner for another repository (Gizz Tapes Home) on the same machine: `sudo env RUNNER_PROJECT=gizz RUNNER_REPO=https://github.com/voidien/gizz-tapes-home sh tools/install-runner.sh <code>`
 (own container `gizz-runner`, volumes and `.env.gizz`; the image layers are shared); its repository variable is `GIZZ_RUNNER`.
 Minutes matter: push changes in batches when you can, and run the tests locally first.
 

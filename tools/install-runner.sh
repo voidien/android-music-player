@@ -9,8 +9,8 @@
 #
 # A runner for another repository of yours on this same machine (its own container, name and
 # settings; the build image is shared, so it costs little extra disk):
-#   sudo RUNNER_PROJECT=gizz RUNNER_REPO=https://github.com/you/gizz-tapes-home sh tools/install-runner.sh <code>
-#   sudo RUNNER_PROJECT=gizz sh tools/install-runner.sh --remove
+#   sudo env RUNNER_PROJECT=gizz RUNNER_REPO=https://github.com/you/gizz-tapes-home sh tools/install-runner.sh <code>
+#   sudo env RUNNER_PROJECT=gizz sh tools/install-runner.sh --remove
 #   docker logs -f gizz-runner
 #
 # The code: on GitHub, open the repository → Settings → Actions → Runners → "New self-hosted
