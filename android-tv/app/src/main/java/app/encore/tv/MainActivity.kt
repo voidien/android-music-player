@@ -389,6 +389,15 @@ class MainActivity : Activity() {
 
     private fun inPip() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
 
+    private var overlaySide = false
+
+    /** The page's panel is on the right (36 % of the width): the video takes the rest, never covered or stretched. */
+    fun setOverlaySide(on: Boolean) {
+        if (overlaySide == on) return
+        overlaySide = on
+        if (overlayShown || !on) layoutViews()
+    }
+
     fun openOverlay() {
         if (!isTV || !videoShown || overlayShown || web == null) return
         overlayShown = true
@@ -405,6 +414,7 @@ class MainActivity : Activity() {
     fun closeOverlay(fromPage: Boolean) {
         if (!overlayShown) return
         overlayShown = false
+        overlaySide = false
         layoutViews()
         if (videoShown) video.requestFocus()
         if (!fromPage) toPage(JSONObject().put("type", "command").put("name", "overlay").put("on", false))
@@ -494,6 +504,7 @@ class MainActivity : Activity() {
             }
         }
         video.layoutParams = lp
+        column.setPadding(0, 0, if (isTV && overlayShown && overlaySide) resources.displayMetrics.widthPixels * 36 / 100 else 0, 0)
         video.useController = !inPip()
         applyControlsStyle()
         if (!full) gestures.resetBrightness()

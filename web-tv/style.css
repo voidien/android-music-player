@@ -488,6 +488,10 @@ html.tv-overlay-on, body.tv-overlay { background: transparent !important; }
 body.tv-overlay > :not(#tv-overlay):not(#menu):not(#sheet-backdrop):not(#toast) { visibility: hidden !important; }
 .tv-ov { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; color: #fff; padding: 140px 40px 22px;
   background: linear-gradient(to top, rgba(0, 0, 0, .95) 0%, rgba(0, 0, 0, .88) 58%, rgba(0, 0, 0, 0) 100%); }
+.tv-ov.side { left: auto; width: 36vw; top: 0; padding: 28px 26px 22px; background: #0F0F10; display: flex; flex-direction: column; box-sizing: border-box; }
+.tv-ov.side .tv-ov-title { max-width: 100%; }
+.tv-ov.side .tv-ov-sec { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tv-ov.side .tv-ov-scroll { max-height: none; flex: 1; min-height: 0; }
 .tv-ov-title { font-size: 1.45rem; font-weight: 750; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 80%; }
 .tv-ov-sub { color: rgba(255, 255, 255, .75); margin: 4px 0 12px; }
 .tv-ov-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }

@@ -219,6 +219,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun checkForUpdate() = ui { Updater.check(activity, manual = true) }
 
+    /** TV: the page's panel sits to the right of the video (Comments): the video shrinks to what's left, its shape kept. */
+    @JavascriptInterface
+    fun overlaySide(on: Boolean) = ui { activity.setOverlaySide(on) }
+
     /** TV: the page closed its panel over the video (a video picked, Up at the top, the channel opened). */
     @JavascriptInterface
     fun closeOverlay() = ui { activity.closeOverlay(fromPage = true) }

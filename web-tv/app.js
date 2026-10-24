@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.52";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.53";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2929,7 +2929,14 @@ const Overlay = (() => {
     } catch (e) { if (my !== seq) return; cm = { items: [], error: e.message }; }
     if (open && mode === "comments") draw(v);
   }
+  // Comments sit to the right of the video (the app shrinks the video to the rest, its shape kept)
+  function side() {
+    const on = open && mode === "comments";
+    el.classList.toggle("side", on);
+    if (side.was !== on) { side.was = on; try { window.EncoreTVAndroid?.overlaySide?.(on); } catch { /* old app */ } }
+  }
   function draw(v) {
+    side();
     const keep = moved && document.activeElement && el.contains(document.activeElement)
       ? document.activeElement.dataset.ov || (document.activeElement.dataset.sub ? "sub" : null) : null;
     const liked = state.likes.has(v.id), later = state.later.has(v.id), ch = v.channel || {};
@@ -2990,7 +2997,7 @@ const Overlay = (() => {
   }
   function hide(tellApp = true) {
     if (!open) return;
-    open = false; seq++;
+    open = false; seq++; side();
     el.hidden = true; el.innerHTML = "";
     document.documentElement.classList.remove("tv-overlay-on");
     document.body.classList.remove("tv-overlay");
