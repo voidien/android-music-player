@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.55";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.56";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2474,6 +2474,7 @@ async function renderAdminStats(tok) {
     try { st = await api("/api/tv/admin/stats"); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); return; }
     if (stale(tok) || location.hash !== "#/admin/stats") return clearInterval(statsTimer);
     const n = st.now, sv = st.server, med = st.start_median;
+    const at = view.contains(document.activeElement) ? $$("#view [tabindex='0']").indexOf(document.activeElement) : -1;   // (kept over the refresh)
     view.innerHTML = `<h1>Server stats</h1>
       <div class="stats-tiles">
         <div class="panel stat"><div class="stat-n">${st.online.length}</div><div class="muted small">online now</div></div>
@@ -2501,6 +2502,9 @@ async function renderAdminStats(tok) {
         <div class="sb-row"><span>Memory ${sv.memory_mb ?? "?"} MB · CPU ${sv.cpu_percent}% · ${sv.threads} threads</span><span class="muted small">${sv.disk_free_gb} GB free</span></div>
         <div class="sb-row"><span>Streams relayed now (music and TV): ${sv.streams_all}</span><span class="muted small">${sv.live_checked} channels checked for live · ${sv.recording} recording</span></div>
         <p class="muted small">Since the server started: ${st.totals.plays || 0} video${st.totals.plays === 1 ? "" : "s"} played, ${st.totals.problems || 0} problem${st.totals.problems === 1 ? "" : "s"}. Kept in memory only.</p></div>`;
+    // nothing here to press: each tile and row can be reached with the remote, to scroll through them
+    view.querySelectorAll(".stat, .sb-row, .panel > p").forEach((e) => { if (!e.querySelector("a")) e.tabIndex = 0; });   // (a row with a link: the link is the stop)
+    if (at >= 0) $$("#view [tabindex='0']")[at]?.focus({ preventScroll: true });
   }
   view.innerHTML = loading();
   await draw();
@@ -2741,8 +2745,11 @@ const SpatialNav = (() => {
   const DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
   // the best target: in the right direction, close along it, and lined up across it
-  function pick(from, [dx, dy], anywhere = false) {
+  function pick(from, [dx, dy], anywhere = false, loose = false) {
     const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    // on a page, left and right stay on the row you're on (not a control far above or below that
+    // happens to be to the side); with nothing there, left goes on to the side menu
+    const band = dx && !anywhere && !loose && !!from.closest("#view");
     let best = null, bestScore = Infinity;
     // up/down stay on the page while it has something that way (left/right reach the side menu)
     // (and on the 10-foot layout's side rail: down from the menu reaches Account, at the rail's foot)
@@ -2751,7 +2758,9 @@ const SpatialNav = (() => {
     const pool = area ? $$(SEL, area) : $$(SEL);
     for (const el of pool) {
       if (el === from || !visible(el) || el.closest("[hidden]")) continue;
-      const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      const b = el.getBoundingClientRect();
+      if (band && (!(b.top < a.bottom && b.bottom > a.top) || !el.closest("#view"))) continue;
+      const bx = b.left + b.width / 2, by = b.top + b.height / 2;
       const along = dx ? (bx - ax) * dx : (by - ay) * dy;
       const edge = dx ? (dx > 0 ? b.left - a.right : a.left - b.right) : (dy > 0 ? b.top - a.bottom : a.top - b.bottom);
       if (along <= 0 || edge < -Math.min(a.width, a.height) / 2) continue;
@@ -2760,6 +2769,15 @@ const SpatialNav = (() => {
       const near = Math.max(edge, 0);
       const score = 13 * near * near + across * across;
       if (score < bestScore) { bestScore = score; best = el; }
+    }
+    if (!best && band && dx < 0) {   // the side menu: the item nearest this row
+      let d = Infinity;
+      for (const el of $$(SEL, $(".side-nav") || document.body)) {
+        if (!el.closest(".side-nav") || !visible(el)) continue;
+        const r = el.getBoundingClientRect(), gap = Math.abs(r.top + r.height / 2 - ay);
+        if (gap < d) { d = gap; best = el; }
+      }
+      if (!best) return pick(from, [dx, dy], anywhere, true);
     }
     return best;
   }

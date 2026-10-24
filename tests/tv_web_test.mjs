@@ -1139,6 +1139,50 @@ try {
   await shot(l, "layout-text");
   await lctx.close();
 
+  // --- the remote on the admin and settings pages: every control can be reached with the arrows
+  const auditCtx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await page.context().storageState() });
+  await auditCtx.addInitScript(FAKE);
+  await auditCtx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
+  const auditPg = await auditCtx.newPage();
+  const reach = async (hash) => {
+    await auditPg.goto(BASE + "/" + hash);
+    await auditPg.waitForSelector("#view h1, #view .panel", { timeout: 15000 });
+    await sleep(800);
+    return auditPg.evaluate(async (hash) => {
+      const SEL = "a[href], button:not([disabled]), input:not([type=hidden]), select, summary, [tabindex='0']";
+      const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden]"); };
+      const all = () => [...document.querySelectorAll(SEL)].filter(vis);
+      const nodes = all(), idx = new Map(nodes.map((n, i) => [n, i])), edges = nodes.map(() => ({}));
+      for (const [i, n] of nodes.entries()) for (const k of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
+        n.focus({ preventScroll: true });
+        document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+        const to = idx.get(document.activeElement);
+        if (to != null && to !== i) edges[i][k] = to;
+      }
+      const seen = new Set([0]), q = [0];
+      while (q.length) for (const t of Object.values(edges[q.shift()])) if (!seen.has(t)) { seen.add(t); q.push(t); }
+      const label = (n) => (n.getAttribute("aria-label") || n.textContent || n.id || n.tagName).trim().replace(/\s+/g, " ").slice(0, 40);
+      const inView = nodes.map((n, i) => (n.closest("#view") ? i : -1)).filter((i) => i >= 0);
+      const map = inView.map((i) => `${label(nodes[i])} [${Object.entries(edges[i]).map(([k, t]) => k[5] + ":" + label(nodes[t])).join(" | ")}]`);
+      return { hash, total: nodes.length, inView: inView.length, lost: nodes.filter((_, i) => !seen.has(i)).map(label), map };
+    }, hash);
+  };
+  for (const h of ["#/admin/stats", "#/admin/live", "#/account"]) {
+    const r = await reach(h);
+    if (process.env.NAVMAP) console.log(r.map.join("\n"));
+    ok(r.inView > 0 && r.lost.length === 0, `remote: every control on ${h} can be reached with the arrows (${r.inView} in the page${r.lost.length ? ", not: " + r.lost.join(", ") : ""})`);
+  }
+  await auditPg.goto(BASE + "/#/admin/stats");
+  await auditPg.waitForSelector("#view .stats-tiles .stat");
+  await auditPg.focus("#view .stats-tiles .stat");
+  await auditPg.keyboard.press("ArrowLeft");
+  ok(await auditPg.evaluate(() => !!document.activeElement.closest(".side-nav")), "remote: Left from the stats goes to the side menu");
+  await auditPg.keyboard.press("ArrowRight");
+  const landed = await auditPg.evaluate(() => document.activeElement.closest("#view") ? "" : document.activeElement.outerHTML.slice(0, 160));
+  ok(!landed, "remote: and Right goes back into the stats " + landed);
+  await auditCtx.close();
+
+
   // --- a TV box with no keyboard: it shows a code, a signed-in phone enters it under Account
   const kctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
   await kctx.addInitScript(FAKE);
