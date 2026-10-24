@@ -3,7 +3,7 @@
 services:
   runner:
     build: .
-    container_name: encore-runner
+    container_name: ${RUNNER_CONTAINER:-encore-runner}
     restart: unless-stopped
     environment:
       REPO_URL: ${REPO_URL}
