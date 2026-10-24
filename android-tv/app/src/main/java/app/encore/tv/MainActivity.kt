@@ -86,6 +86,10 @@ class MainActivity : Activity() {
 
     /** TV: the page's panel over the playing video (Down while watching; Back or Up closes it). */
     private var overlayShown = false
+
+    /** The page wants the Back key first (its search suggestions are open): set by the page, cleared on each page load. */
+    @Volatile
+    var pageWantsBack = false
     val isTV by lazy { (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -523,6 +527,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         val w = web
         when {
+            pageWantsBack -> toPage(JSONObject().put("type", "command").put("name", "back"))
             // the page closes its own menu first, then the panel (it calls closeOverlay)
             overlayShown -> toPage(JSONObject().put("type", "command").put("name", "back"))
             // TV: the video fills the screen, so Back first leaves it (the page goes back too)
@@ -757,6 +762,7 @@ class MainActivity : Activity() {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                pageWantsBack = false
                 val u = Uri.parse(url ?: "")
                 pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority
             }

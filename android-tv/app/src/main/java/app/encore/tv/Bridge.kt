@@ -25,6 +25,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
 
+    /** The page has something Back should close first (the search suggestions): Back goes to it, not out of the app. */
+    @JavascriptInterface
+    fun backWanted(on: Boolean) { activity.pageWantsBack = on }
+
     /** Chromecast (Chromecast.kt): the page's cast.js drives these; the answers come through window.__castNative. */
     @JavascriptInterface
     fun castAvailable(): Boolean = activity.chromecast.available()

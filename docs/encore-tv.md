@@ -114,6 +114,11 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Back closes the search suggestions (0.2.51):** while a suggestion list is open the page tells the
+  app (`backWanted(true)`), and the app sends Back to the page instead of going back or leaving; the
+  page closes the list and moves the focus onto the results (`Search.back`). The app clears the flag
+  on each page load, and the page clears it when Back finds nothing to close, so Back can't get stuck.
+  Needs the app update (the page part alone does nothing in older apps).
 - **Chromecast in Encore TV (0.2.50):** the phone app lists a Chromecast beside the screens (Cast
   button on a video, and the top Cast button to pick it first). The page runs the list (`ChromeRun`):
   each video goes as a signed manifest link (`/api/cast/link`, `kind: video`: H.264 up to 1080p, AAC),

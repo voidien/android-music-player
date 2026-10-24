@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.50";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.51";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -623,9 +623,17 @@ function drawAvatar() {
 
 // --------------------------------------------------------- search box (from web/app.js)
 const Search = (() => {
+  // the suggestion lists that are open: the app is told, so its Back button comes to the page (to close
+  // the list) instead of leaving the app
+  const open = new Set();
+  const tell = () => { try { window.EncoreTVAndroid?.backWanted?.(open.size > 0); } catch { /* older app */ } };
   function attach(input, list, formEl) {
     let t = null, seq = 0;
     const hide = () => { list.hidden = true; };
+    new MutationObserver(() => {
+      if (list.hidden) open.delete(list); else open.add(list);
+      tell();
+    }).observe(list, { attributes: true, attributeFilter: ["hidden"] });
     input.addEventListener("input", () => {
       clearTimeout(t);
       const q = input.value.trim();
@@ -669,7 +677,16 @@ const Search = (() => {
       location.hash = `#/search?q=${enc(q)}`;
     }
   }
-  return { attach };
+  // Back (the remote): close the open suggestions and move out of the search; true if there were some
+  function back() {
+    if (!open.size) return false;
+    for (const l of [...open]) l.hidden = true;
+    if (document.activeElement?.closest?.(".sugg, .top-search, form")) document.activeElement.blur();
+    const first = $$("#view a.vcard, #view .chip, #view a").find((x) => x.getBoundingClientRect().width > 0);
+    (first || document.body).focus?.({ preventScroll: true });
+    return true;
+  }
+  return { attach, back };
 })();
 Search.attach($("#top-q"), $("#top-sugg"), $("#top-search"));
 
@@ -1138,6 +1155,8 @@ const Player = (() => {
     if (name === "next") next();
     else if (name === "previous") { if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }
     else if (name === "back") {   // TV remote's Back while the video fills the screen (or its panel shows)
+      if (Search.back()) return;   // (suggestions open: just close them)
+      if (!Overlay.isOpen()) { try { window.EncoreTVAndroid?.backWanted?.(false); } catch { /* older app */ } }
       if (Overlay.isOpen()) { if (Menu.isOpen()) Menu.close(); else Overlay.hide(true); }
       else history.back();
     }

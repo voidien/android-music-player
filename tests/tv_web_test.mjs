@@ -79,6 +79,7 @@ const FAKE = () => {
     changeServer: () => log.push(["changeServer"]),
     setSegments: (j) => sb.push(JSON.parse(j)),
     closeOverlay: () => log.push(["closeOverlay"]),
+    backWanted: (on) => log.push(["backWanted", on]),
     castAvailable: () => true,
     castStart: () => { log.push(["castStart"]); setTimeout(() => window.__castNative(JSON.stringify({ type: "session", name: "Bedroom Chromecast" })), 30); },
     castEnd: () => { log.push(["castEnd"]); window.__castNative(JSON.stringify({ type: "session", name: null })); },
@@ -688,6 +689,17 @@ try {
   ok(await tv.evaluate(() => document.activeElement?.dataset.s === "cats two"), "search on TV: Down again, the next suggestion");
   await tv.keyboard.press("ArrowUp"); await tv.keyboard.press("ArrowUp");
   ok(await tv.evaluate(() => document.activeElement?.id === "page-q"), "search on TV: Up from the first goes back to the box");
+  // Back with the suggestions open closes them (the app hands Back to the page), it doesn't leave
+  const lastWanted = () => tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "backWanted").at(-1)?.[1]);
+  await tv.keyboard.press("ArrowDown");
+  ok(await tv.evaluate(() => !document.querySelector("#page-sugg").hidden) && await lastWanted() === true, "search on TV: with suggestions open the app is told Back is the page's");
+  const hashBefore = await tv.evaluate(() => location.hash);
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+  await tv.waitForFunction(() => document.querySelector("#page-sugg").hidden);
+  ok(await lastWanted() === false && await tv.evaluate((h) => location.hash === h && !document.activeElement?.closest?.(".sugg"), hashBefore), "search on TV: Back closes the suggestions and stays on the page (not the app)");
+  await tv.focus("#page-q");
+  await tv.keyboard.type("x"); await tv.keyboard.press("Backspace");
+  await tv.waitForSelector("#page-sugg:not([hidden]) [data-s]");
   await tv.keyboard.press("ArrowDown"); await tv.keyboard.press("ArrowDown"); await tv.keyboard.press("Enter");
   await tv.waitForFunction(() => decodeURIComponent(location.hash).includes("q=cats two"));
   ok(true, "search on TV: OK on a suggestion searches for it");
