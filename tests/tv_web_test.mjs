@@ -84,12 +84,14 @@ const FAKE = () => {
     castStart: () => { log.push(["castStart"]); setTimeout(() => window.__castNative(JSON.stringify({ type: "session", name: "Bedroom Chromecast" })), 30); },
     castEnd: () => { log.push(["castEnd"]); window.__castNative(JSON.stringify({ type: "session", name: null })); },
     castLoad: (j) => { const o = JSON.parse(j); log.push(["castLoad", o]); window.__castState("playing", o.start || 0, o.duration); },
+    castQueueAdd: (j) => log.push(["castQueueAdd", JSON.parse(j)]),
+    castCaptions: (id) => log.push(["castCaptions", id]),
     castPlay: () => log.push(["castPlay"]),
     castPause: () => log.push(["castPause"]),
     castSeek: (ms) => log.push(["castSeek", ms]),
     castVolume: (v) => log.push(["castVolume", v]),
   };
-  window.__castState = (state, time, duration, ended = false) => window.__castNative(JSON.stringify({ type: "state", state, time, duration, ended, volume: 0.5 }));
+  window.__castState = (state, time, duration, ended = false, url = undefined) => window.__castNative(JSON.stringify({ type: "state", state, time, duration, ended, volume: 0.5, url }));
 };
 
 let browser;
@@ -956,7 +958,7 @@ try {
   const ccx = await browser.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
   await ccx.addInitScript(FAKE);
   const cc = await ccx.newPage();
-  cc.on("pageerror", (e) => console.log("CC PAGE ERROR:", e.message));
+  cc.on("pageerror", (e) => console.log("CC PAGE ERROR:", e.message, (e.stack || "").split("\n").slice(0, 8).join(" <- ")));
   await cc.goto(BASE + "/#/watch/vvvvvvvvvv1");
   await cc.waitForSelector("#w-cast", { timeout: 20000 });
   await cc.evaluate(() => Queue.add({ id: "ffffffffff1", title: "Flaky Video", channel: { name: "Fake Channel" }, duration: 6, thumb: "" }));
@@ -976,10 +978,19 @@ try {
   ok((await cc.evaluate(() => window.__fake.log)).some((l) => l[0] === "castPause"), "pause goes to the Chromecast");
   await cc.evaluate(() => window.__castState("paused", 4, 120));
   const ccLoads = () => cc.evaluate(() => window.__fake.log.filter((l) => l[0] === "castLoad").length);
+  // subtitles and the Chromecast's own queue (the app closed: it moves on by itself)
+  ok(cv.captions?.length === 2 && cv.captions[0].lang === "en" && /\/tv\/captions\/0\.vtt$/.test(cv.captions[0].url), "Chromecast: the link's subtitles go with the video");
+  ok(cv.next?.length === 1 && cv.next[0].title === "Flaky Video", "Chromecast: the next video in the queue goes to it too, so it moves on by itself");
+  await cc.click("#r-cc");
+  await cc.click('#menu .menu-item:has-text("English")');
+  ok(await cc.evaluate((id) => window.__fake.log.some((l) => l[0] === "castCaptions" && l[1] === id), cv.captions[0].id), "Chromecast: Subtitles picks a track");
   const n1 = await ccLoads();
-  await cc.evaluate(() => window.__castState("idle", 120, 120, true));
-  await cc.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "castLoad").length > n, n1, { timeout: 10000 });
-  ok((await cc.evaluate(() => window.__fake.log.filter((l) => l[0] === "castLoad").at(-1)[1].title)) === "Flaky Video", "when the video ends the next in the queue goes on");
+  await cc.evaluate((u) => window.__castState("playing", 0, 6, false, u), cv.next[0].url);
+  await cc.waitForFunction(() => document.querySelector("#r-title")?.textContent === "Flaky Video", null, { timeout: 10000 });
+  ok(await ccLoads() === n1, "Chromecast: when it moves on by itself, the remote follows (nothing sent again)");
+  await cc.evaluate(() => window.__castState("idle", 6, 6, true));
+  await cc.waitForFunction(() => /end of the list/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 10000 });
+  ok(await ccLoads() === n1, "Chromecast: and the end of the list is the end");
   await cc.click("#r-stop");
   await cc.waitForFunction(() => document.querySelector("#castbar").hidden, null, { timeout: 10000 });
   ok((await cc.evaluate(() => window.__fake.log)).some((l) => l[0] === "castEnd"), "Stop casting ends the Chromecast session");

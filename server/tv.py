@@ -555,12 +555,15 @@ def cast_plan(handler, vid, prefix):
         raise ValueError("Live streams can't be cast yet")
     dur = ((s or {}).get("details") or {}).get("duration") or (s or {}).get("duration") or 0
     url = plan["url"]
+    # the video's subtitles, as WebVTT under the same signed address (the Chromecast shows the one picked)
+    cc = [{"id": i + 1, "lang": c["lang"], "name": c["name"], "url": f"{prefix}/tv/captions/{i}.vtt"}
+          for i, c in enumerate((s or {}).get("captions") or [])][:12]
     if plan["type"] == "dash":
         q = url.split("?", 1)[1] if "?" in url else ""
-        return {"url": f"{prefix}/tv/manifest.mpd" + (f"?{q}" if q else ""), "mime": "application/dash+xml", "duration": dur}
+        return {"url": f"{prefix}/tv/manifest.mpd" + (f"?{q}" if q else ""), "mime": "application/dash+xml", "duration": dur, "captions": cc}
     if url.startswith("/api/tv/file/"):
-        return {"url": f"{prefix}/tv/file", "mime": "video/mp4", "duration": dur}
-    return {"url": f"{prefix}/tv/media/{url.rsplit('/', 1)[-1]}", "mime": "video/mp4", "duration": dur}
+        return {"url": f"{prefix}/tv/file", "mime": "video/mp4", "duration": dur, "captions": cc}
+    return {"url": f"{prefix}/tv/media/{url.rsplit('/', 1)[-1]}", "mime": "video/mp4", "duration": dur, "captions": cc}
 
 
 # ------------------------------------------------- go-live checks and live recording

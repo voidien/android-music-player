@@ -6,6 +6,7 @@
 //   CastBackend.start()       the app's device chooser (the session arrives as an event)
 //   CastBackend.end()         stop casting (the Chromecast stops too)
 //   CastBackend.load({url, mime, title, artist, album, image, duration, start, autoplay, video})
+//   CastBackend.queueAdd({...as load}) / captions(trackId|0) / queueable()   (the TV app: its own queue, and subtitles)
 //   CastBackend.play() / pause() / seek(seconds) / volume(0..1)
 //   CastBackend.on(fn)        fn({type: "session", name|null}) and
 //                             fn({type: "state", state: playing|paused|buffering|idle, time, duration, ended, volume})
@@ -28,6 +29,9 @@ window.CastBackend = (() => {
     async start() { bridge().castStart(); },
     async end() { bridge().castEnd(); },
     async load(o) { bridge().castLoad(JSON.stringify(o)); },
+    queueAdd(o) { bridge().castQueueAdd?.(JSON.stringify(o)); },       // one more on the end of the Chromecast's own queue
+    captions(id) { bridge().castCaptions?.(id | 0); },                 // a track id from the link's captions; 0: none
+    queueable: () => typeof bridge()?.castQueueAdd === "function",
     play() { bridge().castPlay(); },
     pause() { bridge().castPause(); },
     seek(s) { bridge().castSeek(Math.round(s * 1000)); },

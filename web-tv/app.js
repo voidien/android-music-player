@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.57";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.58";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1527,7 +1527,13 @@ const Sponsor = (() => {
       btn.onclick = () => { undone.add(show.seg.id); btn.hidden = true; E().time = show.to; };
     }
   }
-  return { load, tick, clear };
+  // the segments this profile skips by itself, for a video on a Chromecast (ChromeRun does the skipping)
+  async function castSegments(vid) {
+    const p = prefs();
+    try { return ((await api(`/api/tv/segments/${enc(vid)}`)).items || []).filter((x) => p[x.category] === "auto" && x.category !== "poi_highlight" && x.end > x.start)
+      .map((x) => ({ ...x, label: SB[x.category]?.[0] || x.category })); } catch { return []; }
+  }
+  return { load, tick, clear, castSegments };
 })();
 
 // --------------------------------------------------- the page's own player controls
@@ -3234,31 +3240,84 @@ async function castFirst() {
 // video when one ends, so the remote page, the bar and the queue work as for a TV running Encore TV.
 // (The page has to stay open for that: the Chromecast finishes the current video without it.)
 const ChromeRun = (() => {
-  let list = [], i = 0, name = null, waiting = null;
+  // list: what's being played, i: where in it. The Chromecast gets the next few as its own queue (when the
+  // app can: it then moves on with the app closed); queued: [{idx, url}] in the order it has them.
+  let list = [], i = 0, name = null, waiting = null, captions = [], queued = [], segs = [], undone = new Set(), capOn = 0;
+  const AHEAD = 3;
   const screen = () => ({ id: "chromecast", name: name || "Chromecast", chromecast: true, state: {} });
   const st = (m, v = list[i]) => ({ video: v, pos: m.time || 0, dur: m.duration || v?.duration || 0, playing: m.state === "playing" || m.state === "buffering",
     volume: Math.round((m.volume ?? 1) * 100), live: false });
+  const item = (v, link, start) => ({ url: link.url, mime: link.mime, title: v.title, artist: v.channel?.name || "", image: v.thumb || "",
+    duration: link.duration || v.duration || 0, start, autoplay: true, video: true, captions: link.captions || [] });
+  const linkOf = (v) => api("/api/cast/link", { method: "POST", body: { id: v.id, kind: "video" } });
+  // a new video is on (started here, or the Chromecast moved on by itself): subtitles, SponsorBlock, history
+  async function started(v, link) {
+    captions = link?.captions || []; capOn = 0; undone = new Set(); segs = [];
+    api("/api/tv/history", { method: "POST", body: { video: v } }).catch(() => {});
+    const mine = v.id;
+    const s = await Sponsor.castSegments(mine);
+    if (list[i]?.id === mine) segs = s;
+  }
+  // keep a few videos queued on the Chromecast after the one that's on (videos that can't be cast, live ones, are passed over)
+  async function topUp() {
+    if (!CastBackend.queueable()) return;
+    let last = queued.length ? queued[queued.length - 1].idx : i;
+    while (queued.length - 1 < AHEAD && last + 1 < list.length) {
+      const idx = ++last, v = list[idx];
+      if (v.live || v.upcoming) continue;
+      try { const link = await linkOf(v); queued.push({ idx, url: link.url, captions: link.captions || [] }); CastBackend.queueAdd(item(v, link, 0)); } catch { /* passed over */ }
+    }
+  }
   async function loadCurrent(at = 0) {
     const v = list[i];
     if (!v) return;
     try {
-      const link = await api("/api/cast/link", { method: "POST", body: { id: v.id, kind: "video" } });
-      await CastBackend.load({ url: link.url, mime: link.mime, title: v.title, artist: v.channel?.name || "", image: v.thumb || "",
-        duration: link.duration || v.duration || 0, start: at, autoplay: true, video: true });
+      const link = await linkOf(v);
+      queued = [{ idx: i, url: link.url, captions: link.captions || [] }];
+      const next = [];
+      if (CastBackend.queueable()) {
+        let idx = i;
+        while (next.length < AHEAD && idx + 1 < list.length) {
+          const w = list[++idx];
+          if (w.live || w.upcoming) continue;
+          try { const l = await linkOf(w); next.push(item(w, l, 0)); queued.push({ idx, url: l.url, captions: l.captions || [] }); } catch { /* passed over */ }
+        }
+      }
+      await CastBackend.load({ ...item(v, link, at), ...(next.length ? { next } : {}) });
       Cast.push({ video: v, pos: at, dur: link.duration || v.duration || 0, playing: true, volume: Cast.state.volume ?? 100, live: false });
-      api("/api/tv/history", { method: "POST", body: { video: v } }).catch(() => {});
+      started(v, link);
     } catch (e) { toast(e.message, 5000); }
+  }
+  // SponsorBlock: a segment this profile skips by itself is jumped over (Undo goes back)
+  function skip(t) {
+    for (const x of segs) {
+      if (undone.has(x.id) || t < x.start || t >= x.end - 0.3) continue;
+      CastBackend.seek(x.end);
+      toast(`Skipped ${x.label.toLowerCase()}`, 4000, { label: "Undo", run: () => { undone.add(x.id); CastBackend.seek(x.start); } });
+      return;
+    }
   }
   CastBackend.on((m) => {
     if (m.type === "session") {
+      const had = name;   // (none when this page ended it itself: nothing more to do)
       name = m.name;
       if (m.name) { waiting?.(m.name); waiting = null; }
-      else if (Cast.screen?.chromecast) { Cast.end(); toast("Stopped casting"); }
+      else if (had && Cast.screen?.chromecast) { Cast.end(); toast("Stopped casting"); }
     } else if (m.type === "error") toast(m.message || "The Chromecast couldn't play that", 5000);
     else if (m.type === "state" && Cast.screen?.chromecast) {
+      // the Chromecast moved on to the next queued video by itself
+      const at = m.url ? queued.find((q) => q.url === m.url) : null;
+      if (at && at.idx !== i) {
+        i = at.idx;
+        Cast.push({ video: list[i], pos: 0, dur: m.duration || list[i].duration || 0, playing: true, volume: Cast.state.volume ?? 100, live: false });
+        queued = queued.filter((q) => q.idx >= i);
+        started(list[i], { captions: at.captions });
+        topUp();
+        return;
+      }
       if (m.ended) {
         if (i + 1 < list.length) { i++; loadCurrent(0); } else { Cast.push({ ...Cast.state, playing: false }); toast("That's the end of the list"); }
-      } else if (m.state !== "idle") Cast.push(st(m));
+      } else if (m.state !== "idle") { Cast.push(st(m)); if (m.state === "playing") skip(m.time || 0); }
     }
   });
   return {
@@ -3273,6 +3332,9 @@ const ChromeRun = (() => {
       });
     },
     async play(videos, index, at) { list = videos; i = index; await loadCurrent(at); },
+    // the subtitles on offer for what's on, and the one showing (0: none)
+    captions: () => captions, get captionsOn() { return capOn; },
+    setCaptions(id) { capOn = id; CastBackend.captions(id); },
     async cmd(c) {
       if (c.cmd === "pause") CastBackend.pause();
       else if (c.cmd === "resume") CastBackend.play();
@@ -3280,9 +3342,9 @@ const ChromeRun = (() => {
       else if (c.cmd === "next") { if (i + 1 < list.length) { i++; await loadCurrent(0); } else toast("That's the end of the list"); }
       else if (c.cmd === "previous") { if ((Cast.state.pos || 0) < 5 && i > 0) i--; await loadCurrent(0); }
       else if (c.cmd === "volume") CastBackend.volume(Math.max(0, Math.min(100, c.level != null ? c.level : (Cast.state.volume ?? 100) + (c.by || 0))) / 100);
-      else if (c.cmd === "stop") { CastBackend.end(); name = null; }
+      else if (c.cmd === "stop") { name = null; CastBackend.end(); }
     },
-    stop() { CastBackend.end(); name = null; list = []; },
+    stop() { const had = name; name = null; list = []; queued = []; segs = []; if (had) CastBackend.end(); },
   };
 })();
 
@@ -3428,6 +3490,7 @@ async function renderRemote(tok, sid) {
       <button class="btn" id="r-voldn" aria-label="Volume down">${svg("volume")} −</button>
       <span id="r-vol" class="muted small"></span>
       <button class="btn" id="r-volup" aria-label="Volume up">${svg("volume")} +</button>
+      ${sc.chromecast && CastBackend.queueable() ? `<button class="btn" id="r-cc" aria-label="Subtitles">${svg("cc")} Subtitles</button>` : ""}
     </div>
     <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button><button class="btn danger" id="r-stop">Stop casting</button></div>
     <p id="r-lost" class="muted small" hidden></p></div>`;
@@ -3475,6 +3538,13 @@ async function renderRemote(tok, sid) {
   const seek = $("#r-seek");
   seek.oninput = () => { dragging = true; $("#r-pos").textContent = fmtTime(+seek.value); };
   seek.onchange = () => { dragging = false; cmd({ cmd: "seek", at: +seek.value }); };
+  if ($("#r-cc")) $("#r-cc").onclick = () => {
+    const list = ChromeRun.captions();
+    if (!list.length) return toast("This video has no subtitles");
+    Menu.show('<div class="menu-title">Subtitles on the Chromecast</div>', [
+      { label: "Off", icon: ChromeRun.captionsOn ? "blank" : "check", run: () => ChromeRun.setCaptions(0) },
+      ...list.map((c) => ({ label: c.name || c.lang, icon: ChromeRun.captionsOn === c.id ? "check" : "blank", run: () => ChromeRun.setCaptions(c.id) }))]);
+  };
   $("#r-stop").onclick = async () => { await cmd({ cmd: "stop" }); Cast.end(); history.back(); };
   $("#r-here").onclick = async () => {
     const v = st.video, at = Math.floor(st.pos || 0);

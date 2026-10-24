@@ -6,6 +6,8 @@ import android.net.Uri
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.MediaQueueItem
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.CastContext
@@ -67,7 +69,7 @@ class Chromecast(private val activity: Activity, private val js: (String) -> Uni
         val ended = c.playerState == MediaStatus.PLAYER_STATE_IDLE && c.idleReason == MediaStatus.IDLE_REASON_FINISHED
         send(JSONObject().put("type", "state").put("state", st).put("time", c.approximateStreamPosition / 1000.0)
             .put("duration", (c.streamDuration.takeIf { it > 0 } ?: 0L) / 1000.0).put("ended", ended)
-            .put("volume", session?.volume ?: 1.0))
+            .put("volume", session?.volume ?: 1.0).put("url", c.mediaInfo?.contentId ?: ""))   // (url: which of the queued videos is on)
     }
 
     private val listener = object : SessionManagerListener<CastSession> {
@@ -112,24 +114,48 @@ class Chromecast(private val activity: Activity, private val js: (String) -> Uni
 
     fun end() { ctx?.sessionManager?.endCurrentSession(true) }
 
-    /** {url, mime, title, artist, album, image, duration (s), start (s), autoplay, video} */
-    fun load(json: String) {
-        val o = JSONObject(json)
-        val c = client ?: return send(JSONObject().put("type", "error").put("message", "Not casting"))
+    /** One video or song as the Chromecast takes it: its address, look, and subtitles (WebVTT tracks). */
+    private fun info(o: JSONObject): MediaInfo {
         val md = MediaMetadata(if (o.optBoolean("video")) MediaMetadata.MEDIA_TYPE_MOVIE else MediaMetadata.MEDIA_TYPE_MUSIC_TRACK)
         md.putString(MediaMetadata.KEY_TITLE, o.optString("title"))
         if (o.optBoolean("video")) md.putString(MediaMetadata.KEY_SUBTITLE, o.optString("artist"))
         else { md.putString(MediaMetadata.KEY_ARTIST, o.optString("artist")); md.putString(MediaMetadata.KEY_ALBUM_TITLE, o.optString("album")) }
         o.optString("image").takeIf { it.startsWith("http") }?.let { md.addImage(WebImage(Uri.parse(it))) }
-        val info = MediaInfo.Builder(o.getString("url")).setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+        val cc = o.optJSONArray("captions")
+        val tracks = (0 until (cc?.length() ?: 0)).mapNotNull { i -> cc?.optJSONObject(i)?.let { t ->
+            MediaTrack.Builder(t.getLong("id"), MediaTrack.TYPE_TEXT).setContentId(t.getString("url")).setContentType("text/vtt")
+                .setSubtype(MediaTrack.SUBTYPE_SUBTITLES).setName(t.optString("name")).setLanguage(t.optString("lang")).build() } }
+        return MediaInfo.Builder(o.getString("url")).setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(o.optString("mime", "audio/mp4")).setMetadata(md)
-            .apply { if (o.optDouble("duration", 0.0) > 0) setStreamDuration((o.getDouble("duration") * 1000).toLong()) }.build()
-        val req = MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(o.optBoolean("autoplay", true))
-            .setCurrentTime((o.optDouble("start", 0.0) * 1000).toLong()).build()
-        c.load(req).setResultCallback { r ->
+            .apply { if (o.optDouble("duration", 0.0) > 0) setStreamDuration((o.getDouble("duration") * 1000).toLong()); if (tracks.isNotEmpty()) setMediaTracks(tracks) }.build()
+    }
+
+    private fun item(o: JSONObject) = MediaQueueItem.Builder(info(o)).setAutoplay(true).setPreloadTime(20.0).build()
+
+    /** {url, mime, title, artist, album, image, duration (s), start (s), autoplay, video, captions: [{id, lang, name, url}],
+     *   next: [the same, without start: what follows, so the Chromecast moves on by itself]} */
+    fun load(json: String) {
+        val o = JSONObject(json)
+        val c = client ?: return send(JSONObject().put("type", "error").put("message", "Not casting"))
+        val next = o.optJSONArray("next")
+        val done = { r: RemoteMediaClient.MediaChannelResult ->
             if (!r.status.isSuccess) send(JSONObject().put("type", "error").put("message", "The Chromecast couldn't play that (${r.status.statusMessage ?: r.status.statusCode})"))
         }
+        if (next != null && next.length() > 0) {
+            val items = listOf(item(o)) + (0 until next.length()).map { item(next.getJSONObject(it)) }
+            c.queueLoad(items.toTypedArray(), 0, MediaStatus.REPEAT_MODE_REPEAT_OFF, (o.optDouble("start", 0.0) * 1000).toLong(), null).setResultCallback { done(it) }
+            return
+        }
+        val req = MediaLoadRequestData.Builder().setMediaInfo(info(o)).setAutoplay(o.optBoolean("autoplay", true))
+            .setCurrentTime((o.optDouble("start", 0.0) * 1000).toLong()).build()
+        c.load(req).setResultCallback { done(it) }
     }
+
+    /** Another video on the end of the queue. */
+    fun queueAdd(json: String) { client?.queueAppendItem(item(JSONObject(json)), null) }
+
+    /** Subtitles: a track id from the loaded video's captions, or 0 for none. */
+    fun captions(id: Long) { client?.setActiveMediaTracks(if (id > 0) longArrayOf(id) else longArrayOf()) }
 
     fun play() { client?.play() }
     fun pause() { client?.pause() }

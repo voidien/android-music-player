@@ -51,6 +51,14 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun castSeek(ms: Long) = ui { activity.chromecast.seek(ms) }
 
+    /** One more video on the end of the Chromecast's queue (it moves on by itself, with the app closed). */
+    @JavascriptInterface
+    fun castQueueAdd(json: String) = ui { activity.chromecast.queueAdd(json) }
+
+    /** The subtitles to show on the Chromecast: a track id from the link's captions, 0 for none. */
+    @JavascriptInterface
+    fun castCaptions(id: Int) = ui { activity.chromecast.captions(id.toLong()) }
+
     @JavascriptInterface
     fun castVolume(v: Double) = ui { activity.chromecast.volume(v) }
 

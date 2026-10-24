@@ -265,15 +265,17 @@ panel: long-press OK to like (a heart that fills in), replies paged under the co
 tested against live YouTube from the build machine, so it needs trying on the TV and the fake provider
 only covers the plumbing.
 
-### Chromecast limits to lift (future: needs a Chromecast to try)
-Built and compiled, never tried on a real Chromecast (the owner has none). Known limits, and how to lift them:
-- the app must stay open for the queue to move on: send the next few videos as a Cast queue
-  (`RemoteMediaClient.queueLoad` with signed `/api/cast/` links for each), and have the receiver's
-  "now playing item" change come back to the page as an event so its screen follows;
-- no subtitles: a signed cast link for the captions (WebVTT, with the same CORS header) and `MediaTrack`s on the item;
-- no SponsorBlock: the page seeks past a segment when the Chromecast's time enters one (works while the app is open);
-- live streams can't be cast.
-Without a device to try it on, this would be written blind; do it once there's one to test on.
+### Chromecast limits (lifted in Encore 0.2.58, written without a Chromecast to try them on)
+The owner has no Chromecast, so none of this has run on a real one; it is covered by the fake bridge in
+`tests/tv_web_test.mjs` and compiles. If something misbehaves on a real device, start here:
+- the queue: Encore TV's app sends the video plus the next 3 as a Cast queue (`queueLoad`, signed `/api/cast/` links),
+  tops it up as it moves on (`queueAppendItem`), and the page follows the Chromecast's own "now playing"
+  (the `url` in its state events). The app can be closed and the Chromecast still moves on;
+- subtitles: the cast link lists the video's captions (signed WebVTT, CORS) and the app sets them as text tracks;
+  the remote page's Subtitles button picks one (off by default);
+- SponsorBlock: segments set to skip automatically are jumped over by the page (while the app is open, as it
+  watches the Chromecast's time); Undo goes back;
+- still not: live streams, and the music app's Chromecast queue (it still needs the app open to move on).
 
 ## Answers (2026-10-20)
 1. Live recordings: **admins only** for now.

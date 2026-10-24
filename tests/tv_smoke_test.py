@@ -175,9 +175,13 @@ def main():
         check("cast link: a DASH manifest under a signed address", cl["mime"] == "application/dash+xml" and "/api/cast/" in cl["url"] and cl["url"].split("?")[0].endswith("/tv/manifest.mpd"))
         cpath = cl["url"].split(str(TV), 1)[1]
         cs, ch, cb = anon.req(cpath, headers={"Origin": "https://www.gstatic.com"})
+        check("cast link: the video's subtitles come with it, under the same signed address",
+              [c["lang"] for c in cl["captions"]] == ["en", "es"] and all(c["url"].startswith(cl["url"].split("/tv/")[0] + "/tv/captions/") for c in cl["captions"]))
         check("cast manifest: no cookie, CORS, relay addresses re-pointed, no subtitles",
               cs == 200 and ch["Access-Control-Allow-Origin"] == "*" and b"/api/tv/media/" not in cb and b"/tv/media/134" in cb and b"text/vtt" not in cb)
         prefix = cpath.split("/tv/")[0]
+        vs, vh, vb = anon.req(prefix + "/tv/captions/0.vtt", headers={"Origin": "https://www.gstatic.com"})
+        check("cast: a subtitle file comes through it (WebVTT, CORS, no cookie)", vs == 200 and vb.startswith(b"WEBVTT") and vh["Access-Control-Allow-Origin"] == "*")
         check("cast: a piece of the video comes through it", anon.req(prefix + "/tv/media/134", headers={"Range": "bytes=740-847"})[0] == 206)
         check("cast: another video isn't reachable with it", anon.req(prefix.replace(".vvvvvvvvvv1.", ".wwwwwwwwwww.") + "/tv/media/134")[0] == 403)
         check("cast: live streams aren't offered yet", me.req("/api/cast/link", "POST", {"id": "lllllllll01", "kind": "video"})[0] in (400, 404, 502))
