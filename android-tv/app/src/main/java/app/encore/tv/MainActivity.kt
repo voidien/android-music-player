@@ -305,6 +305,19 @@ class MainActivity : Activity() {
             if (event.action == KeyEvent.ACTION_UP) screenOff(false)
             return true
         }
+        // the remote's play/pause key while the page's panel is up (comments, Up next...): it pauses or plays the
+        // video, and doesn't bring up the controls or take the focus off the panel
+        if (isTV && videoShown && overlayShown && (event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+                event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || event.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) player.controller?.let {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> it.play()
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> it.pause()
+                    else -> if (it.playWhenReady) it.pause() else it.play()
+                }
+            }
+            return true
+        }
         val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
         // TV, while the video plays, like YouTube's app: Down shows the controls; Down goes on through
         // them (play buttons, seek bar, the settings button's row); Down from that bottom row slides up
