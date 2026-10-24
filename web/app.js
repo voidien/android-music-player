@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.56";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.57";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -1262,7 +1262,7 @@ const Gate = (() => {
     state.version = st.version;
     state.tvUrl = st.tv_url || null;
     if (st.version && st.version !== APP_VERSION) Updater.check(true);   // the server is newer than this copy of the app
-    if (st.user) start(st.user);
+    if (st.user) { window.SiteLock?.arm(api); start(st.user); }
     else form(st.setup_needed ? "setup" : "login", st.setup_code);
   }
   function signedOut() {
@@ -1821,7 +1821,9 @@ function passkeyPanel() {
   return `<div class="panel" id="acc-pk"><h2 class="panel-h">Passkeys</h2>
     <p class="muted small" style="margin-top:0">Sign in with your fingerprint, face or screen lock instead of a password. Each device keeps its own passkey; your password still works.</p>
     <div id="pk-list" class="muted small">Loading…</div>
-    <div class="actions"><button class="btn" id="pk-add">Add a passkey on this device</button></div></div>`;
+    <div class="actions"><button class="btn" id="pk-add">Add a passkey on this device</button></div>
+    ${window.SiteLock?.supported() ? `<label class="sb-row"><span>Lock this site on this device<br><span class="muted small">Ask for your passkey when it opens, and when you come back after a few minutes away.</span></span>
+      <input type="checkbox" id="pk-lock" ${SiteLock.enabled() ? "checked" : ""}></label>` : ""}</div>`;
 }
 async function wirePasskeys() {
   const box = $("#pk-list"); if (!box) return;
@@ -1834,6 +1836,15 @@ async function wirePasskeys() {
   box.onclick = async (e) => {
     const b = e.target.closest("[data-pk-del]"); if (!b || !confirm("Remove this passkey?")) return;
     try { draw((await Passkey.remove(api, b.dataset.pkDel)).passkeys); toast("Passkey removed"); } catch (er) { toast(er.message); }
+  };
+  const lockBox = $("#pk-lock");
+  if (lockBox) lockBox.onchange = async () => {
+    lockBox.disabled = true;
+    try {
+      if (lockBox.checked) { await SiteLock.turnOn(api); toast("Locked from now on"); }
+      else { SiteLock.set(false); toast("Lock is off"); }
+    } catch (er) { lockBox.checked = false; toast(er.message); }
+    lockBox.disabled = false;
   };
   $("#pk-add").onclick = async () => {
     try { draw((await Passkey.register(api)).passkeys); toast("Passkey added: next time, sign in with it"); } catch (er) { toast(er.message); }

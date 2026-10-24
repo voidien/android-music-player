@@ -55,6 +55,22 @@ async function main() {
   ok(/Chrome|Browser/.test(await page.textContent("#pk-list")), "adding one: it's listed (named after this device)");
   ok((await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length === 1, "the device holds the key");
 
+  // the site lock: on in Account, then the page is covered after a reload until the passkey unlocks it
+  await page.check("#pk-lock");
+  await page.waitForFunction(() => localStorage.getItem("encore.siteLock") === "1");
+  ok(true, "Account: Lock this site turns on (after proving the passkey works)");
+  await page.reload();
+  await page.waitForSelector(".site-lock");
+  ok(await page.isVisible("#site-unlock"), "reloading: the page is locked");
+  await page.click("#site-unlock");
+  await page.waitForFunction(() => !document.querySelector(".site-lock"));
+  ok(true, "the passkey unlocks it");
+  await page.evaluate(() => { location.hash = "#/account"; });
+  await page.waitForSelector("#pk-lock");
+  await page.uncheck("#pk-lock");
+  await page.waitForFunction(() => localStorage.getItem("encore.siteLock") === null);
+  ok(true, "Lock this site turns off");
+
   // sign out, sign in with it
   await page.click("#acc-out");
   await page.waitForSelector("#gate-pk");

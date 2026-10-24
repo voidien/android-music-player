@@ -265,6 +265,16 @@ panel: long-press OK to like (a heart that fills in), replies paged under the co
 tested against live YouTube from the build machine, so it needs trying on the TV and the fake provider
 only covers the plumbing.
 
+### Chromecast limits to lift (future: needs a Chromecast to try)
+Built and compiled, never tried on a real Chromecast (the owner has none). Known limits, and how to lift them:
+- the app must stay open for the queue to move on: send the next few videos as a Cast queue
+  (`RemoteMediaClient.queueLoad` with signed `/api/cast/` links for each), and have the receiver's
+  "now playing item" change come back to the page as an event so its screen follows;
+- no subtitles: a signed cast link for the captions (WebVTT, with the same CORS header) and `MediaTrack`s on the item;
+- no SponsorBlock: the page seeks past a segment when the Chromecast's time enters one (works while the app is open);
+- live streams can't be cast.
+Without a device to try it on, this would be written blind; do it once there's one to test on.
+
 ## Answers (2026-10-20)
 1. Live recordings: **admins only** for now.
 2. Cast: **the TV app has to be open** (no background connection).
