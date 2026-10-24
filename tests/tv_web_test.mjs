@@ -366,6 +366,10 @@ try {
   await page.reload();
   await page.waitForFunction(() => [...document.querySelectorAll("#home-more h2")].some((h) => h.textContent === "Continue watching"));
   ok(await page.$eval("#home-more .grid .watched", (b) => b.style.width) === "50%", "home: continue watching from another device, with how far you got");
+  await page.click("#home-more .grid .vcard");
+  await page.waitForSelector("#stage-slot");
+  await page.waitForFunction(() => Player.current?.id === "vvvvvvvvvv1");
+  ok(await page.evaluate(() => Player.queueInfo().queue.length) === 0, "a Continue watching video doesn't carry its row as a queue (Up next is what's like it)");
   await page.goto(BASE + "/#/library");
   await page.waitForSelector("#lib-pl .vcard");
   ok((await page.textContent("#lib-pl")).includes("Watch later"), "library: your playlist");

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.51";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.52";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1861,7 +1861,7 @@ async function renderHome(tok) {
     const sh = { shelf: true };
     $("#home-more").innerHTML =
       (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live, sh)}` : "") +
-      (cont.length ? `<h2>Continue watching</h2>${grid(cont, sh)}` : "") +
+      (cont.length ? `<h2>Continue watching</h2>${grid(cont, { ...sh, meta: { single: true } })}` : "") +   // (a video from here plays on to what's like it, not the rest of this row)
       (ln.upcoming.length ? `<h2>Coming up live</h2>${grid(ln.upcoming.slice(0, 8), sh)}` : "") +
       `<div id="home-feed">${loading()}</div>`;
     if (SpatialNav.on) SpatialNav.settle();
@@ -1900,7 +1900,7 @@ async function renderSearch(tok, q, f) {
 }
 
 async function renderWatch(tok, id, qs) {
-  const fromList = Lists.get(+qs.get("l"));
+  const found = Lists.get(+qs.get("l")), fromList = found?.single ? null : found;   // (Continue watching: one video, then suggestions)
   if (Cast.screen && !tvMode && qs.get("here") !== "1") {   // casting: it plays on the screen
     view.innerHTML = loading(`Sending to ${Cast.screen.name}…`);
     try {
