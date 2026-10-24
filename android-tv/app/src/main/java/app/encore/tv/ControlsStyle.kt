@@ -325,6 +325,9 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         else -> null
     }
 
+    /** The row of buttons under the bar (where Up from the page's panel lands), in the column you left it from. */
+    fun bottomRow(): View? = nearestBottom(column)
+
     /** Where ↑ goes from [f] (null: leave it to the usual search). */
     fun above(f: View?): View? = when {
         inside(f, bottomBar) -> { column = midX(f!!); barOk ?: nearestIn(center, column) }

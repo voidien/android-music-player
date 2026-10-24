@@ -120,7 +120,7 @@ class MainActivity : Activity() {
         if (isTV) video.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             if (v == View.VISIBLE) video.post {
                 val bar = video.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
-                if (videoShown && !overlayShown && bar != null && bar.isShown && bar.isFocusable && !inside(currentFocus, bar)) bar.requestFocus()
+                if (!fromPanel && videoShown && !overlayShown && bar != null && bar.isShown && bar.isFocusable && !inside(currentFocus, bar)) bar.requestFocus()
             }
         })
         QualityMenu(this, video) { player.controller }
@@ -390,6 +390,7 @@ class MainActivity : Activity() {
     private fun inPip() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
 
     private var overlaySide = false
+    private var fromPanel = false   // the controls were just brought back from the page's panel: they open on the buttons, not the bar
 
     /** The page's panel is on the right (36 % of the width): the video takes the rest, never covered or stretched. */
     fun setOverlaySide(on: Boolean) {
@@ -416,7 +417,19 @@ class MainActivity : Activity() {
         overlayShown = false
         overlaySide = false
         layoutViews()
-        if (videoShown) video.requestFocus()
+        if (videoShown) {
+            video.requestFocus()
+            if (isTV) {   // Up from the panel: the controls, on the row of buttons under the timeline
+                fromPanel = true
+                video.showController()
+                video.post {
+                    val row = if (style.big) style.bottomRow()
+                        else video.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.takeIf { it.isShown && it.isFocusable }
+                    (row ?: video.findViewById<View>(androidx.media3.ui.R.id.exo_progress))?.requestFocus()
+                    fromPanel = false
+                }
+            }
+        }
         if (!fromPage) toPage(JSONObject().put("type", "command").put("name", "overlay").put("on", false))
     }
 
