@@ -116,6 +116,13 @@ class MainActivity : Activity() {
         if (!isTV) video.setFullscreenButtonClickListener { _ -> if (!settingFullButton) toggleFullscreen() }
         gestures = VideoGestures(this, video, { player.controller }, ::fullscreen)
         seek = SeekExtras(this, video) { player.controller }
+        // on a TV the controls open on the timeline (Media3 starts on play/pause)
+        if (isTV) video.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
+            if (v == View.VISIBLE) video.post {
+                val bar = video.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
+                if (videoShown && !overlayShown && bar != null && bar.isShown && bar.isFocusable && !inside(currentFocus, bar)) bar.requestFocus()
+            }
+        })
         QualityMenu(this, video) { player.controller }
         style = ControlsStyle(this, video)
         captions = CaptionLook(this, video)
@@ -307,7 +314,8 @@ class MainActivity : Activity() {
             if (!video.isControllerFullyVisible) {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                     video.showController()
-                    video.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
+                    video.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.takeIf { it.isFocusable }?.requestFocus()
+                        ?: video.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
                 }
                 return true
             }
@@ -341,6 +349,12 @@ class MainActivity : Activity() {
                 if (event.action == KeyEvent.ACTION_DOWN) to.requestFocus()
                 return true
             }
+        }
+        // OK on the timeline pauses or plays (then Up or Down moves on from there)
+        if (ok && isTV && videoShown && !overlayShown && video.isControllerFullyVisible &&
+            currentFocus === video.findViewById<View>(androidx.media3.ui.R.id.exo_progress)) {
+            if (event.action == KeyEvent.ACTION_UP) player.controller?.let { if (it.playWhenReady) it.pause() else it.play() }
+            return true
         }
         // OK held on the page: its video menu. Some WebViews hold back OK's keydown until it's let go,
         // so the page may not see the hold itself; the rest of the press is kept from it (no click).
