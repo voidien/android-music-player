@@ -118,7 +118,9 @@ class MainActivity : Activity() {
         seek = SeekExtras(this, video) { player.controller }
         // on a TV the controls open on the timeline (Media3 starts on play/pause)
         if (isTV) video.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
-            if (v == View.VISIBLE) video.post {
+            if (v == View.VISIBLE && overlayShown) {   // (pausing brings the controls up by itself: not over the page's panel)
+                video.post { video.hideController(); web?.requestFocus() }
+            } else if (v == View.VISIBLE) video.post {
                 val bar = video.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
                 if (!fromPanel && videoShown && !overlayShown && bar != null && bar.isShown && bar.isFocusable && !inside(currentFocus, bar)) bar.requestFocus()
             }
@@ -416,6 +418,7 @@ class MainActivity : Activity() {
         if (!isTV || !videoShown || overlayShown || web == null) return
         overlayShown = true
         // at once, not sliding away while the panel comes up (two things moving looked like a glitch)
+        video.setControllerAutoShow(false)   // pausing must not bring the controls (and their focus) up over the panel
         video.setControllerAnimationEnabled(false)
         video.hideController()
         video.setControllerAnimationEnabled(!style.big)   // (the big controls never animate)
@@ -429,6 +432,7 @@ class MainActivity : Activity() {
         if (!overlayShown) return
         overlayShown = false
         overlaySide = false
+        video.setControllerAutoShow(true)
         layoutViews()
         if (videoShown) {
             video.requestFocus()
@@ -464,6 +468,7 @@ class MainActivity : Activity() {
         videoShown = on
         if (!on && overlayShown) {
             overlayShown = false
+            video.setControllerAutoShow(true)
             toPage(JSONObject().put("type", "command").put("name", "overlay").put("on", false))
         }
         layoutViews()
@@ -640,6 +645,7 @@ class MainActivity : Activity() {
     fun showSetup(error: String?) {
         web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         overlayShown = false
+        video.setControllerAutoShow(true)
         web = null
         pageTrusted = false
         showVideo(false)
