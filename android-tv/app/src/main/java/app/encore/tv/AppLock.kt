@@ -30,6 +30,7 @@ class AppLock(private val activity: Activity, private val root: FrameLayout, pri
 
     private fun secure() = (activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
     fun available() = allowed && secure()
+    fun covering() = cover != null
     fun enabled() = available() && Prefs.appLock(activity)
 
     fun onStart() {

@@ -301,6 +301,9 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // browsing the page: the keys are the page's. If something took the focus off it (the player's controls can,
+        // when a pause brings them up), give it back, or the arrows move nothing and only Back works
+        if (isTV && !videoShown && !overlayShown && !appLock.covering()) web?.let { w -> if (w.isShown && currentFocus !== w) w.requestFocus() }
         if (captions.onKey(event)) return true   // moving the captions (CC → Move captions)
         if (blackout != null && event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN &&
             event.keyCode != KeyEvent.KEYCODE_VOLUME_MUTE) {
@@ -320,9 +323,11 @@ class MainActivity : Activity() {
             }
             return true
         }
-        // the same with the video full screen and its controls hidden: pause or play, and a word on screen
-        // (pausing would otherwise bring the controls up, and the focus with them)
-        if (isTV && videoShown && !overlayShown && fullscreen() && !video.isControllerFullyVisible && (event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+        // the same with the video full screen and its controls hidden, or while you browse with it playing in the
+        // background: pause or play, and a word on screen (pausing would otherwise bring the player's controls up,
+        // and the focus with them, and the arrows would have nothing to move)
+        val browsing = !videoShown && player.controller?.currentMediaItem != null
+        if (isTV && !overlayShown && (browsing || (videoShown && fullscreen() && !video.isControllerFullyVisible)) && (event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
                 event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || event.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) player.controller?.let {
                 val play = when (event.keyCode) {
@@ -483,6 +488,7 @@ class MainActivity : Activity() {
         if (on && !videoShown) video.post { reattachVideo() }
         if (videoShown == on) return
         videoShown = on
+        video.setControllerAutoShow(on && !overlayShown)   // (not on screen: a pause must not bring its controls up and take the focus)
         if (!on && overlayShown) {
             overlayShown = false
             video.setControllerAutoShow(true)
