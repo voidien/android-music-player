@@ -246,6 +246,25 @@ HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); "Still watching?";
 captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;
 casting from the official YouTube phone app (its "Link with TV code" protocol is undocumented).
 
+### Comments: replies per comment, and liking comments (future, decided to leave for now)
+Today (Encore 0.2.55) OK on a comment opens its replies (up to 10), and comments can't be liked.
+yt-dlp can't ask for one comment's replies, so the server fetches the replies of a whole page of 40
+comments at once (slow the first time, then cached), and it doesn't give the token a like needs.
+SmartTube (yuliskov/SmartTube, `CommentsController`; yuliskov/MediaServiceCore, `youtubeapi/comments`)
+talks to YouTube's InnerTube API itself instead:
+- comments: `POST /youtubei/v1/next` with a continuation key; each comment carries its own "nested
+  comments key", so a comment's replies are one request, paged the same way as the comments;
+- like / unlike / dislike: `POST /youtubei/v1/comment/perform_comment_action` with the like params that
+  came with that comment (signed-in request); the screen updates at once, and an error is shown
+  without undoing it;
+- on the TV: a dialog next to the video (the video shrinks into the rest, as Encore TV's side panel
+  does), OK on a comment opens its replies in a nested dialog, long-press OK likes it.
+To do it here: a server-side client for `next` and `perform_comment_action` (with the cookie, in
+`server/ytv.py`), keeping each comment's reply key and like params with the comment; then Encore TV's
+panel: long-press OK to like (a heart that fills in), replies paged under the comment. It can't be
+tested against live YouTube from the build machine, so it needs trying on the TV and the fake provider
+only covers the plumbing.
+
 ## Answers (2026-10-20)
 1. Live recordings: **admins only** for now.
 2. Cast: **the TV app has to be open** (no background connection).
