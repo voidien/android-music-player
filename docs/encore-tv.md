@@ -114,6 +114,16 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   videos back to back in the TV page, tests' fake app) showed no growth in nodes, listeners or lists.
 - **Server stats "watching now":** devices whose player said "playing" in the last 75 s (per device,
   so two on one profile count two), "paused" apart; older pages fall back to their stream requests.
+- **Chromecast in Encore TV (0.2.50):** the phone app lists a Chromecast beside the screens (Cast
+  button on a video, and the top Cast button to pick it first). The page runs the list (`ChromeRun`):
+  each video goes as a signed manifest link (`/api/cast/link`, `kind: video`: H.264 up to 1080p, AAC),
+  the Chromecast's position comes back once a second, and when a video ends the next one in your queue
+  starts; the remote page, cast bar, Continue here and Stop casting work as for a screen. The page must
+  stay open (the app in the background may not move on to the next video), there are no subtitles or
+  SponsorBlock skipping on the Chromecast, and live streams can't be cast. The Android side is
+  `Chromecast.kt` (Google's Cast framework, the Default Media Receiver, a device chooser dialog;
+  needs Google Play services). Untried on a real Chromecast: only the page logic is tested (with a
+  fake app) and the Kotlin compiled.
 - **Casting in the music app (0.2.49):** two ways, both from the Cast button on the player (and
   "Play on a screen…" in a song's menu).
   *Screens*, the same as Encore TV's, no Chromecast: a device signed in to the profile with Account →
