@@ -614,3 +614,4 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .color-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
 .color-row label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .9rem; }
 .color-row input[type=color] { width: 44px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
+#cc-reset { width: 100%; }   /* a full-width button: Down from the field above reaches it */
