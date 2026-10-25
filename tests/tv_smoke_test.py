@@ -475,8 +475,8 @@ def main():
         check("a stopped recording isn't started again", a["active"] == [])
         check("stop: nothing to stop", me.req("/api/tv/admin/live/stop", method="POST", body={"video": "lllllllll01"})[0] == 404)
         check("recordings: admins only for now", "lllllllll01" in me.j("/api/tv/server-library/ids")["ids"]
-              and "lllllllll01" not in other.j("/api/tv/server-library/ids")["ids"]
-              and not any(i["id"] == "lllllllll01" for i in other.j("/api/tv/server-library")["items"]))
+              and "lllllllll01" not in other.j("/api/tv/server-library/ids")["ids"])
+        check("the server's download list is for admins", other.req("/api/tv/server-library")[0] == 403 and me.req("/api/tv/server-library")[0] == 200)
         check("a recording plays for the admin", me.req("/api/tv/file/lllllllll01")[0] == 200 and other.req("/api/tv/file/lllllllll01")[0] == 404)
         check("others still get the live stream", other.j("/api/tv/play/lllllllll01")["type"] == "hls")
         me.j("/api/tv/admin/live", method="POST", body={"channel": {"id": CH}, "remove": True})

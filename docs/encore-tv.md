@@ -382,3 +382,10 @@ connected (`Cast.screen`), `Player.load`, `playNext` and `addToQueue` send what 
 (`castLoad` / `castEnqueue`: the `play` command, now with `radio`, and a new `enqueue` command, songs only) instead of
 playing here; the screen's own calls pass `local: true`. The remote page's little cast icon had no size and filled the
 screen: `.remote p svg` is 18px. Test: `tests/music_cast_test.mjs` (two Chromium windows).
+
+## Downloads are for admins (0.2.63)
+
+On Encore TV only admins see **Library → Downloads** and what's on the server: the link, the page, the "On server" label on
+the watch page's download button, and `GET /api/tv/server-library` (403 for others). Other profiles still have **Save to this
+device** in the download menu (it saves while Encore TV stays open: there's no page for them to pick it up from later, so
+a file nobody fetched is just deleted after 2 hours) and everything still plays from the server's copies.

@@ -1914,8 +1914,10 @@ class TVRoutes:
                         extra={"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{urllib.parse.quote(name)}"})
 
     def api_tv_server_library(self, qs):
-        usage = shutil.disk_usage(app.DATA_DIR)
         admin = self.user["is_admin"]
+        if not admin:
+            raise PermissionError("the server's downloads are for admins")
+        usage = shutil.disk_usage(app.DATA_DIR)
         self.send_json({"items": [d for d in app.store.downloads(app="tv") if admin or not is_recording(d["fmt"])], "size": app.store.library_size(app="tv"),
                         "disk": {"total": usage.total, "free": usage.free}})
 

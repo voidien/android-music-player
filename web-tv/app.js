@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.62";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.63";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -524,7 +524,8 @@ async function saveToDevice(v, quality) {
   try {
     const { jobs } = await api("/api/tv/downloads", { method: "POST", body: { videos: [v], quality, to: "device" } });
     if (!jobs[0]) { toast("Couldn't start that"); return; }
-    toast("Getting it ready on the server: it saves to this device when it's done (progress: Library → Downloads)", 6000);
+    toast(state.me?.is_admin ? "Getting it ready on the server: it saves to this device when it's done (progress: Library → Downloads)"
+      : "Getting it ready: it saves to this device when it's done. Keep Encore TV open until then.", 6000);
     watchExport(jobs[0]);
   } catch (e) { toast(e.message); }
 }
@@ -1872,7 +1873,10 @@ function route() {
   if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
   if (path === "/history") return done(renderSimple(tok, "History", "/api/tv/history", "Videos you watch show here.", true));
   if (path === "/subscriptions") return done(renderSubscriptions(tok));
-  if (path === "/downloads") return done(renderDownloads(tok));
+  if (path === "/downloads") {   // (what's on the server, and its download queue: admins only)
+    if (!state.me?.is_admin) { view.innerHTML = '<div class="empty">Downloads are for admins.</div>'; return; }
+    return done(renderDownloads(tok));
+  }
   if ((r = path.match(/^\/mine\/(\d+)$/))) return done(renderMine(tok, +r[1]));
   if (path === "/account") return done(renderAccount(tok));
   view.innerHTML = `<div class="empty">Page not found. <a href="#/">Go home</a></div>`;
@@ -1973,7 +1977,7 @@ async function renderWatch(tok, id, qs) {
       <span class="w-actions">
         <button class="btn" id="w-like" aria-pressed="${state.likes.has(d.id)}">${svg(state.likes.has(d.id) ? "heartOn" : "heart")} Like</button>
         <button class="btn" id="w-save">${svg("plList")} Save</button>
-        <button class="btn" id="w-dl" aria-label="Download">${svg("download")}${state.server[d.id] ? " On server" : ""}</button>
+        <button class="btn" id="w-dl" aria-label="Download">${svg("download")}${state.server[d.id] && state.me?.is_admin ? " On server" : ""}</button>
         ${tvMode ? "" : `<button class="btn" id="w-cast" aria-label="Play on your TV">${svg("cast")}</button>`}
         <button class="btn" id="w-more" aria-label="More: queue, Watch later">${svg("more")}</button>
         <select id="quality" class="field select" aria-label="Quality" hidden></select>
@@ -2217,7 +2221,7 @@ async function renderLibrary(tok) {
       <a class="btn" href="#/later">${svg("clock")} Watch later <span class="muted">${state.later.size}</span></a>
       <a class="btn" href="#/liked">${svg("heart")} Liked videos</a>
       <a class="btn" href="#/history">${svg("history")} History</a>
-      <a class="btn" href="#/downloads">${svg("download")} Downloads</a>
+      ${state.me?.is_admin ? `<a class="btn" href="#/downloads">${svg("download")} Downloads</a>` : ""}
     </div>
     <div class="shelf-head"><h2>Your playlists</h2><button class="btn small" id="lib-new">New playlist</button></div>
     <div id="lib-pl">${loading()}</div>`;
