@@ -3,6 +3,27 @@
 Things the owner asked for or agreed to, in the order they came up. Nothing here is built. Each says what it needs, so it can be
 picked up later. (Ideas the code review found are in `feature-ideas.md`; Gizz Tapes Home has its own `docs/upcoming.md`.)
 
+## To look into: the cast notification goes stale (asked 2026-10-25)
+
+While casting to a screen from the Android app (Encore, and the same code in Encore TV):
+1. Pause **on the TV itself** and the lock-screen notification doesn't change to "paused".
+2. Press pause **on the lock screen**, then press play **on the TV**: the notification still says paused.
+
+Not investigated yet. What's known, to start from:
+- The notification follows a stand-in player (`CastRemote.kt`) that only knows what the **page** tells it (`Cast.tellApp()` in
+  `web-shared/screens.js` → `EncoreAndroid.castState` / `EncoreTVAndroid.castState`). It changes when the page's `Cast.draw()` runs.
+- The page learns what the screen does from the screen's event stream (`/api/screens/<id>/watch`), and the screen only reports its state
+  every 5 s while a phone is driving it (`Screen.report`), and when the phone sends a command. A pause on the TV itself is reported at
+  the next 5 s report, not at once.
+- With the phone locked, Android throttles the **WebView** (timers and event streams), so the page may not receive the TV's reports at
+  all: the likeliest cause of the stale notification. The same would explain case 2 (the TV's "playing" never reaches the page).
+- Ideas: (a) the screen reports at once when its player pauses/plays (cheap, helps even with the page awake); (b) the service itself
+  listens to the watch stream natively (OkHttp/HttpURLConnection + the session cookie, `Http.cookie`) and updates `CastRemote` without
+  the page; (c) keep the page alive while casting (a foreground-service wake lock is already held by the media session, but the
+  WebView's own throttling needs checking); (d) ask the screen's state when the app returns to the foreground or the notification is touched.
+- To test: a real phone and TV (can't be checked from the sandbox). The page side can be tested with the fake bridge
+  (`native_bridge_test.mjs`: a screen that pauses by itself, and the `castState` log).
+
 ## Encore TV: "Up next" skips videos already watched (asked 2026-10-25)
 
 In the watch page's **Up next** I keep seeing videos I've already watched. They shouldn't show up: Up next (the list and what plays
