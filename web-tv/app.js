@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.60";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.61";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -394,7 +394,7 @@ function videoMenu(v) {
       : { label: "Save to Watch later", icon: "clock", run: () => setLater(v, true) },
     { label: "Save to playlist", icon: "plList", run: () => pickPlaylist([v]) },
     tvMode ? null : { label: "Play on your TV", icon: "cast", run: () => castMenu(v) },
-    state.server[v.id] ? { label: "Remove from the server", icon: "trash", danger: true, run: () => removeFromServer(v) } : null,
+    state.server[v.id] && state.me?.is_admin ? { label: "Remove from the server", icon: "trash", danger: true, run: () => removeFromServer(v) } : null,
     Positions.get(v.id) > 0 ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(v.id).catch((e) => toast(e.message)); route(); } } : null,
     { label: "Go to channel", icon: "user", run: async () => { const ch = await channelOf(v); if (ch) location.hash = `#/channel/${enc(ch.id)}`; } },
     { label: "Not interested", icon: "hide", run: () => hideThings({ video: v }, (x) => x.id === v.id, "We won't suggest that video again") },
@@ -497,18 +497,20 @@ function pickPlaylist(videos) {
     } })),
   ]);
 }
-// downloads: to this device as a file (the server makes it for you and forgets it), or kept on your server
+// downloads: to this device as a file (the server makes it for you and forgets it: everyone), or kept on the server (admins)
 function downloadMenu(v) {
-  const on = state.server[v.id];
+  const on = state.server[v.id], admin = !!state.me?.is_admin;
   Menu.show(`<div class="menu-title">${esc(v.title)}</div>`, [
     ...(on ? [
       { label: "Save the server's copy to this device", icon: "phone", run: () => { location.href = `/api/tv/file/${enc(v.id)}?dl=1`; } },
-      { label: `Remove from the server (${on}p)`, icon: "trash", danger: true, run: () => removeFromServer(v) },
+      admin ? { label: `Remove from the server (${on}p)`, icon: "trash", danger: true, run: () => removeFromServer(v) } : null,
     ] : []),
-    { title: "Save to this device (not kept on the server), in" },
+    { title: on ? "Save a new copy to this device, in" : "Save to this device, in" },
     ...["1080", "720", "480", "360"].map((q) => ({ label: `${q}p`, icon: "phone", run: () => saveToDevice(v, q) })),
-    { title: on ? "Download to the server again, in" : "Keep on the server, in" },
-    ...["1080", "720", "480", "360"].map((q) => ({ label: `${q}p`, icon: "server", run: () => downloadToServer([v], q) })),
+    ...(admin ? [
+      { title: on ? "Download to the server again, in" : "Keep on the server (admins), in" },
+      ...["1080", "720", "480", "360"].map((q) => ({ label: `${q}p`, icon: "server", run: () => downloadToServer([v], q) })),
+    ] : []),
   ]);
 }
 async function removeFromServer(v) {
@@ -2323,12 +2325,13 @@ async function renderDownloads(tok) {
     $("#d-ready").innerHTML = ready.length ? `<h2>Ready to save to this device</h2><p class="muted small">Made for you on the server and not kept there: save it now (it's deleted from the server soon after).</p>
       ${ready.map((j) => `<div class="job"><span class="v-title">${esc(j.track.title)}</span><span class="muted small">${esc(j.fmt)}p · ${fmtBytes(j.size)}</span>
         <button class="btn small primary" data-save="${j.job}">${svg("phone")} Save</button> <button class="btn small" data-discard="${j.job}">Discard</button></div>`).join("")}` : "";
-    $("#d-lib").innerHTML = `<h2>On your server</h2><p class="muted small">${lib.items.length} video${lib.items.length === 1 ? "" : "s"}, ${fmtBytes(lib.size)} (${fmtBytes(lib.disk.free)} free). They play from the server, even when YouTube can't be reached.</p>
-      ${lib.items.length ? `<div class="job"><span class="v-title muted small">Free up space</span><button class="btn small danger" data-rmall>${svg("trash")} Remove all ${lib.items.length}</button></div>` : '<div class="empty">Nothing is kept on the server. Use the download button on a video.</div>'}
+    const admin = !!state.me?.is_admin;
+    $("#d-lib").innerHTML = `<h2>On the server</h2><p class="muted small">${lib.items.length} video${lib.items.length === 1 ? "" : "s"}, ${fmtBytes(lib.size)} (${fmtBytes(lib.disk.free)} free). They play from the server, even when YouTube can't be reached.${admin ? "" : " Only an admin keeps videos here; Save puts a copy on this device."}</p>
+      ${lib.items.length ? (admin ? `<div class="job"><span class="v-title muted small">Free up space</span><button class="btn small danger" data-rmall>${svg("trash")} Remove all ${lib.items.length}</button></div>` : "") : `<div class="empty">Nothing is kept on the server.${admin ? " Use the download button on a video." : ""}</div>`}
       ${lib.items.map((v) => `<div class="job"><a class="v-title" href="#/watch/${enc(v.id)}">${esc(v.title)}</a>
         <span class="muted small">${esc(v.channel?.name || "")} · ${esc(v.fmt)}${/^\d+$/.test(v.fmt) ? "p" : ""} · ${fmtBytes(v.size)}</span>
         <a class="btn small" href="/api/tv/file/${enc(v.id)}?dl=1" download>${svg("phone")} Save</a>
-        <button class="btn small danger" data-rm="${esc(v.id)}">${svg("trash")} Remove</button></div>`).join("")}`;
+        ${admin ? `<button class="btn small danger" data-rm="${esc(v.id)}">${svg("trash")} Remove</button>` : ""}</div>`).join("")}`;
     state.server = Object.fromEntries(lib.items.map((v) => [v.id, v.fmt]));
     view._dl = lib.items;
     return jobs.some((j) => j.state === "queued" || j.state === "running");
@@ -2362,9 +2365,9 @@ async function renderDownloads(tok) {
 
 // --- For you: YouTube's picks (signed in) mixed with picks from what you watch here
 function recCard(v, list) {
+  // (Not interested / Don't recommend are in the card's own menu: long-press OK, the menu key, or right-click)
   return `<div class="rec" data-rec="${esc(v.id)}">${vcard(v, list)}
-    <div class="rec-why muted small">${esc(v.why || "")}</div>
-    <button class="icon-btn rec-x" data-recmenu="${esc(v.id)}" aria-label="Not interested in ${esc(v.title)}">${svg("more")}</button></div>`;
+    <div class="rec-why muted small">${esc(v.why || "")}</div></div>`;
 }
 async function renderForYou(tok, fresh = false) {
   view.innerHTML = `<div class="shelf-head"><h1>For you</h1>
@@ -2392,27 +2395,6 @@ async function renderForYou(tok, fresh = false) {
   $("#fy-list").innerHTML = note + `<div class="grid" id="fy-grid"></div><div class="more-row" id="fy-more"><button class="btn">Show more</button></div>`;
   $("#fy-more button").onclick = more;
   more();
-  $("#fy-grid").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-recmenu]"); if (!b) return;
-    e.preventDefault();
-    const v = items.find((x) => x.id === b.dataset.recmenu); if (!v) return;
-    const ch = v.channel || {};
-    Menu.show(`<div class="menu-title">${esc(v.title)}</div>`, [
-      { label: "Not interested", icon: "hide", run: () => hide({ video: v }, [v.id], "We won't suggest that video again") },
-      ch.id ? { label: `Don't recommend ${ch.name || "this channel"}`, icon: "hide",
-        run: () => hide({ channel: { id: ch.id, title: ch.name || ch.id } }, items.filter((x) => x.channel?.id === ch.id).map((x) => x.id), `No more from ${ch.name || "that channel"}`) } : null,
-    ]);
-  });
-  async function hide(body, ids, msg) {
-    try { await api("/api/tv/hidden", { method: "POST", body }); }
-    catch (e) { toast(e.message); return; }
-    const gone = ids.map((id) => $(`#fy-grid [data-rec="${CSS.escape(id)}"]`)).filter(Boolean);
-    gone.forEach((el) => { el.hidden = true; });
-    toast(msg, 6000, { label: "Undo", run: async () => {
-      try { await api("/api/tv/hidden", { method: "POST", body: { ...body, on: false } }); gone.forEach((el) => { el.hidden = false; }); }
-      catch (e) { toast(e.message); }
-    } });
-  }
 }
 
 async function renderHidden(tok) {

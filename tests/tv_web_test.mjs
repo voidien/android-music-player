@@ -415,7 +415,7 @@ try {
   await page.waitForSelector("#w-dl");
   await page.click("#w-dl");
   const labels = await page.$$eval("#menu .menu-title, #menu .menu-item", (els) => els.map((e) => e.textContent.trim()));
-  ok(labels.some((t) => t.startsWith("Save to this device (not kept on the server)")), "the download menu offers saving to this device without the server keeping it");
+  ok(labels.some((t) => t.startsWith("Save to this device, in")) && labels.some((t) => t.startsWith("Keep on the server (admins)")), "the download menu offers saving to this device, and (to an admin) keeping it on the server");
   const [dl] = await Promise.all([
     page.waitForEvent("download", { timeout: 30000 }),
     page.click("#menu .menu-item >> text=360p >> nth=0"),
@@ -434,15 +434,16 @@ try {
   await page.waitForSelector("#fy-grid .rec");
   ok((await page.textContent("#fy-grid")).includes("Old Muxed Video") && (await page.textContent("#fy-grid")).includes("Because you watched"), "For you: a pick, saying why");
   ok(!(await page.textContent("#fy-grid")).includes("Second Video"), "For you: leaves out what you've watched");
+  ok(await page.evaluate(() => !document.querySelector("#fy-grid [data-recmenu], #fy-grid .rec-x")), "For you: no menu button on each card (it would be in the remote's way); right-click or long-press opens the menu");
   await shot(page, "foryou");
-  await page.click('#fy-grid [data-recmenu="mmmmmmmmmm1"]');
+  await page.click('#fy-grid [data-rec="mmmmmmmmmm1"] a.vcard', { button: "right" });
   await page.click("#menu .menu-item >> text=Not interested");
   await page.waitForSelector('#fy-grid [data-rec="mmmmmmmmmm1"][hidden]', { state: "attached" });
   ok(true, "Not interested hides it");
   await page.click("#toast .toast-act");
   await page.waitForSelector('#fy-grid [data-rec="mmmmmmmmmm1"]:not([hidden])');
   ok(true, "Undo brings it back");
-  await page.click('#fy-grid [data-recmenu="mmmmmmmmmm1"]');
+  await page.click('#fy-grid [data-rec="mmmmmmmmmm1"] a.vcard', { button: "right" });
   await page.click("#menu .menu-item >> text=Don't recommend");
   await page.waitForSelector('#fy-grid [data-rec="mmmmmmmmmm1"][hidden]', { state: "attached" });
   await page.goto(BASE + "/#/hidden");

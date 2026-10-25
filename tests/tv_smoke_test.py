@@ -334,6 +334,14 @@ def main():
         st.wait(lambda: any(j["job"] == bad and j["state"] == "error" for j in me.j("/api/tv/downloads")["jobs"]))
         check("failed download explained", any(j["job"] == bad and "isn't available" in j["error"] for j in me.j("/api/tv/downloads")["jobs"]))
         check("kid can't remove the admin's download", other.req("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")[0] == 403)
+        check("keeping videos on the server is for admins", other.req("/api/tv/downloads", method="POST", body={"videos": [v2], "quality": "360"})[0] == 403
+              and me.j("/api/tv/server-library/ids")["ids"].get("vvvvvvvvvv2") is None)
+        kx = other.j("/api/tv/downloads", method="POST", body={"videos": [v2], "quality": "360", "to": "device"})["jobs"]
+        check("but saving to a device is for everyone", len(kx) == 1 and kx[0])
+        st.wait(lambda: any(j.get("device") and j["ready"] for j in other.j("/api/tv/downloads")["jobs"]))
+        s, h, b = other.req(f"/api/tv/export/{kx[0]}")
+        check("and the kid gets the file", s == 200 and len(b) > 1000 and me.req(f"/api/tv/export/{kx[0]}")[0] == 200)   # (an admin may fetch anyone's)
+        check("the kid can throw it away", other.req(f"/api/tv/downloads/{kx[0]}", method="DELETE")[0] == 200)
 
         # --- a video for this device to save as a file: temporary, never put in the server's library
         ex = me.j("/api/tv/downloads", method="POST", body={"videos": [v2], "quality": "360", "to": "device"})["jobs"]

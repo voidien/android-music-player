@@ -1871,7 +1871,9 @@ class TVRoutes:
         videos = videos_list(body, "videos", most=500)
         if not videos:
             raise ValueError("videos must be a non-empty list")
-        if body.get("to") == "device":   # for this device to save as a file: temporary, not kept on the server
+        if body.get("to") != "device" and not self.user["is_admin"]:
+            raise PermissionError("only an admin can keep videos on the server: use Save to this device")
+        if body.get("to") == "device":   # for this device to save as a file: temporary, not kept on the server (everyone may)
             if len(videos) > MAX_EXPORTS:
                 raise ValueError(f"up to {MAX_EXPORTS} videos at a time to a device")
             return self.send_json({"jobs": [app.DOWNLOADER.enqueue(self.uid, v, q, app="tvx") for v in videos]})

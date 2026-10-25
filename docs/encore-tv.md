@@ -356,6 +356,11 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 
 ## Save to this device without keeping it on the server, and removing from the server (0.2.60)
 
+- **Who may do what (0.2.61):** keeping a video on the server (`POST /api/tv/downloads` without `to: "device"`) is for
+  **admins only** (403 for others); saving to a device is for every profile; removing from the server is for admins (a
+  profile may still remove videos it downloaded before this rule). Everyone sees what's on the server and can play it or
+  save its copy. For you's per-card ⋯ button is gone (Not interested / Don't recommend are in the card's long-press /
+  right-click / menu-key menu, which the remote's scrolling no longer trips over).
 - **Save to this device (not kept on the server):** the download menu (the watch page's download button) lists
   qualities for it first. `POST /api/tv/downloads {videos, quality, to: "device"}` queues the video in the same
   download queue as an `app="tvx"` job (so progress, limits and cancel are shared), but `tv.run_download` writes it
