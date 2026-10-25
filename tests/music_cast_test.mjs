@@ -80,7 +80,7 @@ async function main() {
 
   await ph.click("#r-stop");
   await tv.waitForFunction(() => document.querySelector("#player").hidden, null, { timeout: 8000 });
-  await ph.waitForFunction(() => document.querySelector("#castbar").hidden, null, { timeout: 5000 });
+  await ph.waitForFunction(() => !Cast.screen && document.querySelector("#castbar").hidden, null, { timeout: 5000 });   // (the bar is hidden on the remote page even while connected)
   ok(true, "Stop casting ends it on the screen and here");
   // not casting any more: a song plays here again
   await ph.evaluate((tracks) => Player.load(tracks, 0), alb.tracks);
