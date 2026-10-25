@@ -34,7 +34,7 @@ import webauthn  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.59"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.60"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -675,7 +675,8 @@ class Downloader:
             threading.Thread(target=self._worker, daemon=True).start()
 
     def enqueue(self, uid, track, fmt, app=""):
-        """app="" is a song for the music app; app="tv" a video for Encore TV (see tv.run_download)."""
+        """app="" is a song for the music app; app="tv" a video for Encore TV (see tv.run_download);
+        app="tvx" a video made for one device to save as a file, never kept in the library (tv.run_download too)."""
         with self.lock:
             same = self.active_keys.get((app, track["id"], fmt))
             if same in self.jobs and self.jobs[same]["state"] in ("queued", "running"):
@@ -685,7 +686,7 @@ class Downloader:
                 raise ValueError("download queue is full")
             if self.per_uid[uid] >= MAX_JOBS_PER_PROFILE:
                 raise ValueError(f"you have {MAX_JOBS_PER_PROFILE} downloads waiting; let some finish first")
-            if any(f["fmt"] == fmt and os.path.exists(f["path"]) for f in store.download_files(track["id"], app)):
+            if app != "tvx" and any(f["fmt"] == fmt and os.path.exists(f["path"]) for f in store.download_files(track["id"], app)):
                 return None  # already on the server
             self.seq += 1
             self.jobs[self.seq] = {"job": self.seq, "app": app, "id": track["id"], "fmt": fmt, "track": track, "uid": uid,
@@ -712,7 +713,7 @@ class Downloader:
             for k in [k for k, j in self.jobs.items()
                       if j["state"] in ("done", "error", "cancelled") and now - j.get("finished", now) > 3600]:
                 del self.jobs[k]
-            return sorted(({k: v for k, v in j.items() if k not in ("uid", "watchers")} | {"mine": j["uid"] == uid}
+            return sorted(({k: v for k, v in j.items() if k not in ("uid", "watchers", "file")} | {"mine": j["uid"] == uid}
                            for j in self.jobs.values() if j["app"] == app and (is_admin or uid in j["watchers"])),
                           key=lambda j: j["job"])
 
@@ -762,7 +763,7 @@ class Downloader:
     def _run(self, j):
         if shutil.disk_usage(LIB_DIR).free < MIN_FREE_GB * 1024 ** 3:
             raise RuntimeError(f"stopped: less than {MIN_FREE_GB:g} GB free on the server")
-        if j["app"] == "tv":
+        if j["app"] in ("tv", "tvx"):
             return tv.run_download(j)
         t = j["track"]
         artist = ", ".join(a["name"] for a in t["artists"][:2])

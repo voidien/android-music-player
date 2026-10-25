@@ -335,6 +335,22 @@ def main():
         check("failed download explained", any(j["job"] == bad and "isn't available" in j["error"] for j in me.j("/api/tv/downloads")["jobs"]))
         check("kid can't remove the admin's download", other.req("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")[0] == 403)
 
+        # --- a video for this device to save as a file: temporary, never put in the server's library
+        ex = me.j("/api/tv/downloads", method="POST", body={"videos": [v2], "quality": "360", "to": "device"})["jobs"]
+        check("a video for a device is queued", len(ex) == 1 and ex[0])
+        st.wait(lambda: any(j.get("device") and j["ready"] for j in me.j("/api/tv/downloads")["jobs"]))
+        check("it is ready to save, and not in the server's library",
+              me.j("/api/tv/server-library/ids")["ids"].get("vvvvvvvvvv2") is None and [x["id"] for x in me.j("/api/tv/server-library")["items"]] == ["vvvvvvvvvv1"])
+        s, h, b = me.req(f"/api/tv/export/{ex[0]}")
+        check("it comes as a file to save", s == 200 and len(b) > 1000 and 'filename="Second Video (360p).mp4"' in h["Content-Disposition"] and h["Cache-Control"] == "no-store")
+        s, h, b = me.req(f"/api/tv/export/{ex[0]}", headers={"Range": "bytes=0-99"})
+        check("(with byte ranges, so a download can resume)", s == 206 and len(b) == 100)
+        check("nobody else's file", other.req(f"/api/tv/export/{ex[0]}")[0] == 404 and all(not j.get("device") for j in other.j("/api/tv/downloads")["jobs"]))
+        check("the job list never shows the server's file path", all("file" not in j for j in me.j("/api/tv/downloads")["jobs"]))
+        check("too many at once refused", me.req("/api/tv/downloads", method="POST", body={"videos": [v1] * 6, "quality": "360", "to": "device"})[0] == 400)
+        check("throwing it away", me.req(f"/api/tv/downloads/{ex[0]}", method="DELETE")[0] == 200 and me.req(f"/api/tv/export/{ex[0]}")[0] == 404)
+        check("(and it left no file)", not os.listdir(os.path.join(data, "export")))
+
         # --- Server stats (admins): who's on, what plays, video starts, problems
         other.j("/api/tv/play/vvvvvvvvvv2")
         other.j("/api/tv/report", method="POST", body={"video": {"id": "vvvvvvvvvv2", "title": "Second Video"}, "message": "Shaka Error 1001",

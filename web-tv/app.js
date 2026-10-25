@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.59";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.60";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -394,6 +394,7 @@ function videoMenu(v) {
       : { label: "Save to Watch later", icon: "clock", run: () => setLater(v, true) },
     { label: "Save to playlist", icon: "plList", run: () => pickPlaylist([v]) },
     tvMode ? null : { label: "Play on your TV", icon: "cast", run: () => castMenu(v) },
+    state.server[v.id] ? { label: "Remove from the server", icon: "trash", danger: true, run: () => removeFromServer(v) } : null,
     Positions.get(v.id) > 0 ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(v.id).catch((e) => toast(e.message)); route(); } } : null,
     { label: "Go to channel", icon: "user", run: async () => { const ch = await channelOf(v); if (ch) location.hash = `#/channel/${enc(ch.id)}`; } },
     { label: "Not interested", icon: "hide", run: () => hideThings({ video: v }, (x) => x.id === v.id, "We won't suggest that video again") },
@@ -496,20 +497,52 @@ function pickPlaylist(videos) {
     } })),
   ]);
 }
-// downloads: to your server (any quality), then from there to this device as a file
+// downloads: to this device as a file (the server makes it for you and forgets it), or kept on your server
 function downloadMenu(v) {
   const on = state.server[v.id];
   Menu.show(`<div class="menu-title">${esc(v.title)}</div>`, [
     ...(on ? [
-      { label: "Save the file to this device", icon: "phone", run: () => { location.href = `/api/tv/file/${enc(v.id)}?dl=1`; } },
-      { label: `Remove from the server (${on}p)`, icon: "trash", danger: true, run: async () => {
-        try { await api(`/api/tv/server-library/${enc(v.id)}`, { method: "DELETE" }); delete state.server[v.id]; toast("Removed from the server"); }
-        catch (e) { toast(e.message); }
-      } },
+      { label: "Save the server's copy to this device", icon: "phone", run: () => { location.href = `/api/tv/file/${enc(v.id)}?dl=1`; } },
+      { label: `Remove from the server (${on}p)`, icon: "trash", danger: true, run: () => removeFromServer(v) },
     ] : []),
-    { title: on ? "Download again, in" : "Download to the server, in" },
+    { title: "Save to this device (not kept on the server), in" },
+    ...["1080", "720", "480", "360"].map((q) => ({ label: `${q}p`, icon: "phone", run: () => saveToDevice(v, q) })),
+    { title: on ? "Download to the server again, in" : "Keep on the server, in" },
     ...["1080", "720", "480", "360"].map((q) => ({ label: `${q}p`, icon: "server", run: () => downloadToServer([v], q) })),
   ]);
+}
+async function removeFromServer(v) {
+  try { await api(`/api/tv/server-library/${enc(v.id)}`, { method: "DELETE" }); delete state.server[v.id]; toast("Removed from the server"); return true; }
+  catch (e) { toast(e.message); return false; }
+}
+// Save to this device, without it being kept on the server: the server fetches it into a temporary file,
+// this device saves that as a file (Downloads), and the server deletes its copy.
+const exportWatch = new Set();
+async function saveToDevice(v, quality) {
+  try {
+    const { jobs } = await api("/api/tv/downloads", { method: "POST", body: { videos: [v], quality, to: "device" } });
+    if (!jobs[0]) { toast("Couldn't start that"); return; }
+    toast("Getting it ready on the server: it saves to this device when it's done (progress: Library → Downloads)", 6000);
+    watchExport(jobs[0]);
+  } catch (e) { toast(e.message); }
+}
+// while the page is open, save the file the moment it's ready (otherwise it waits on Library → Downloads)
+async function watchExport(id) {
+  if (exportWatch.has(id)) return;
+  exportWatch.add(id);
+  try {
+    for (let i = 0; i < 600; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const j = (await api("/api/tv/downloads")).jobs.find((x) => x.device && x.job === id);
+      if (!j || j.state === "cancelled") return;
+      if (j.state === "error") { toast(`Couldn't get “${j.track.title}”: ${j.error || "failed"}`, 6000); return; }
+      if (j.ready) { saveExport(j); return; }
+    }
+  } catch { /* the page still has Library → Downloads */ } finally { exportWatch.delete(id); }
+}
+function saveExport(j) {
+  toast(`Saving “${j.track.title}” to this device…`, 4000);
+  location.href = `/api/tv/export/${j.job}`;
 }
 async function downloadToServer(videos, quality) {
   try {
@@ -2278,23 +2311,50 @@ const fmtBytes = (n) => {
   return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${u[i]}`;
 };
 async function renderDownloads(tok) {
-  view.innerHTML = `<h1>Downloads</h1><div id="d-jobs"></div><div id="d-lib">${loading()}</div>`;
+  view.innerHTML = `<h1>Downloads</h1><div id="d-jobs"></div><div id="d-ready"></div><div id="d-lib">${loading()}</div>`;
   async function draw() {
     const [{ jobs }, lib] = await Promise.all([api("/api/tv/downloads"), api("/api/tv/server-library")]);
     if (stale(tok)) return false;
-    const busy = jobs.filter((j) => j.state === "queued" || j.state === "running" || j.state === "error");
-    $("#d-jobs").innerHTML = busy.length ? `<h2>In progress</h2>${busy.map((j) => `<div class="job"><span class="v-title">${esc(j.track.title)}</span>
+    const busy = jobs.filter((j) => !j.ready && (j.state === "queued" || j.state === "running" || j.state === "error"));
+    const ready = jobs.filter((j) => j.device && j.ready);
+    $("#d-jobs").innerHTML = busy.length ? `<h2>In progress</h2>${busy.map((j) => `<div class="job"><span class="v-title">${esc(j.track.title)}${j.device ? ' <span class="muted small">(for this device)</span>' : ""}</span>
         <span class="muted small">${j.state === "error" ? esc(j.error || "failed") : j.state === "queued" ? "waiting" : `${fmtBytes(j.done_bytes)}${j.total_bytes ? " of " + fmtBytes(j.total_bytes) : ""}`}</span>
         ${j.state === "error" ? "" : `<button class="btn small" data-cancel="${j.job}">Cancel</button>`}</div>`).join("")}` : "";
+    $("#d-ready").innerHTML = ready.length ? `<h2>Ready to save to this device</h2><p class="muted small">Made for you on the server and not kept there: save it now (it's deleted from the server soon after).</p>
+      ${ready.map((j) => `<div class="job"><span class="v-title">${esc(j.track.title)}</span><span class="muted small">${esc(j.fmt)}p · ${fmtBytes(j.size)}</span>
+        <button class="btn small primary" data-save="${j.job}">${svg("phone")} Save</button> <button class="btn small" data-discard="${j.job}">Discard</button></div>`).join("")}` : "";
     $("#d-lib").innerHTML = `<h2>On your server</h2><p class="muted small">${lib.items.length} video${lib.items.length === 1 ? "" : "s"}, ${fmtBytes(lib.size)} (${fmtBytes(lib.disk.free)} free). They play from the server, even when YouTube can't be reached.</p>
-      ${grid(lib.items, { cls: "list", empty: "Nothing downloaded yet. Use the download button on a video." })}`;
+      ${lib.items.length ? `<div class="job"><span class="v-title muted small">Free up space</span><button class="btn small danger" data-rmall>${svg("trash")} Remove all ${lib.items.length}</button></div>` : '<div class="empty">Nothing is kept on the server. Use the download button on a video.</div>'}
+      ${lib.items.map((v) => `<div class="job"><a class="v-title" href="#/watch/${enc(v.id)}">${esc(v.title)}</a>
+        <span class="muted small">${esc(v.channel?.name || "")} · ${esc(v.fmt)}${/^\d+$/.test(v.fmt) ? "p" : ""} · ${fmtBytes(v.size)}</span>
+        <a class="btn small" href="/api/tv/file/${enc(v.id)}?dl=1" download>${svg("phone")} Save</a>
+        <button class="btn small danger" data-rm="${esc(v.id)}">${svg("trash")} Remove</button></div>`).join("")}`;
     state.server = Object.fromEntries(lib.items.map((v) => [v.id, v.fmt]));
+    view._dl = lib.items;
     return jobs.some((j) => j.state === "queued" || j.state === "running");
   }
-  view.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-cancel]"); if (!b) return;
-    try { await api(`/api/tv/downloads/${b.dataset.cancel}`, { method: "DELETE" }); draw(); } catch (er) { toast(er.message); }
-  });
+  view._dlOff?.();
+  const onClick = async (e) => {
+    const c = e.target.closest("[data-cancel]"), sv = e.target.closest("[data-save]"), dc = e.target.closest("[data-discard]"),
+      rm = e.target.closest("[data-rm]"), all = e.target.closest("[data-rmall]");
+    if (!(c || sv || dc || rm || all)) return;
+    try {
+      if (c) await api(`/api/tv/downloads/${c.dataset.cancel}`, { method: "DELETE" });
+      else if (sv) { saveExport({ job: sv.dataset.save, track: { title: sv.closest(".job").querySelector(".v-title").textContent } }); return; }
+      else if (dc) await api(`/api/tv/downloads/${dc.dataset.discard}`, { method: "DELETE" });
+      else if (rm) { if (!(await removeFromServer({ id: rm.dataset.rm }))) return; }
+      else if (all) {
+        const n = (view._dl || []).length;
+        if (!confirm(`Remove all ${n} video${n === 1 ? "" : "s"} from the server? They can be downloaded again.`)) return;
+        let failed = 0;
+        for (const v of view._dl || []) { try { await api(`/api/tv/server-library/${enc(v.id)}`, { method: "DELETE" }); } catch { failed++; } }
+        toast(failed ? `Removed what it could (${failed} not yours to remove)` : "Removed from the server");
+      }
+      draw();
+    } catch (er) { toast(er.message); }
+  };
+  view.addEventListener("click", onClick);
+  view._dlOff = () => { view.removeEventListener("click", onClick); view._dlOff = null; };
   try {
     while (await draw()) { await new Promise((r) => setTimeout(r, 2000)); if (stale(tok)) return; }
   } catch (e) { if (!stale(tok)) $("#d-lib").innerHTML = failed(e); }

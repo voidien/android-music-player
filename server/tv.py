@@ -73,23 +73,74 @@ def tv_url(host):
 
 
 def setup(app_module):
-    global app, tvp, TV_LIB_DIR
+    global app, tvp, TV_LIB_DIR, EXPORT_DIR
     app = app_module
     tvp = importlib.import_module(os.environ.get("TV_PROVIDER_MODULE", "ytv"))
     TV_LIB_DIR = os.path.join(app.DATA_DIR, "videos")
     os.makedirs(TV_LIB_DIR, exist_ok=True)
+    # videos made for a device to save as a file (never in the library): whatever a restart finds here is leftover
+    EXPORT_DIR = os.path.join(app.DATA_DIR, "export")
+    shutil.rmtree(EXPORT_DIR, ignore_errors=True)
+    os.makedirs(EXPORT_DIR, exist_ok=True)
+    threading.Thread(target=export_janitor, daemon=True).start()
     if os.environ.get("TV_LIVE_CHECK", "1") != "0":   # go-live checks (tests run them by hand)
         threading.Thread(target=LIVE.loop, daemon=True).start()
 
 
 # -------------------------------------------------------------- downloads
+EXPORT_READY_SECS = 2 * 3600      # a video made for a device waits this long to be saved
+EXPORT_AFTER_SAVE_SECS = 15 * 60  # ... and is deleted this long after it was fetched (a download may retry)
+MAX_EXPORTS = 5                   # videos asked for at once, per request
+
+
+def export_janitor():
+    """Videos made for a device to save are temporary: they go once fetched (after a grace period) or when nobody came."""
+    while True:
+        time.sleep(300)
+        try:
+            now = time.time()
+            with app.DOWNLOADER.lock:
+                exports = [j for j in app.DOWNLOADER.jobs.values() if j["app"] == "tvx" and j.get("file")]
+            for j in exports:
+                if now > j["expires"] or (j.get("served") and now > j["served"] + EXPORT_AFTER_SAVE_SECS):
+                    drop_export(j, "it wasn't saved in time: ask again")
+            keep = {os.path.realpath(j["file"]) for j in exports if j.get("file")}
+            for name in os.listdir(EXPORT_DIR):   # leftovers (cancelled or failed downloads)
+                p = os.path.realpath(os.path.join(EXPORT_DIR, name))
+                if p not in keep and now - os.path.getmtime(p) > 3 * 3600:
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+        except Exception as e:
+            app.log("export cleanup:", repr(e)[:200])
+
+
+def drop_export(j, why=None):
+    """Delete a temporary video made for a device (and say why, if it was never saved)."""
+    f, j["file"] = j.get("file"), None
+    if f:
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+    if why and j["state"] == "done" and not j.get("served"):
+        j["state"], j["error"] = "error", why
+
+
 def run_download(j):
     """One video for the server's library: called by app.Downloader's workers (shared queue,
-    limits and progress with the music app's downloads)."""
+    limits and progress with the music app's downloads). A job with app "tvx" is made for one
+    device to save as a file: it goes into a temporary folder and never into the library."""
     v = j["track"]
-    folder = os.path.join(TV_LIB_DIR, app.safe_part(v["channel"]["name"] or "Unknown channel", 60))
-    os.makedirs(folder, exist_ok=True)
-    base = os.path.join(folder, f"{app.safe_part(v['title'])} [{v['id']}] {j['fmt']}p")
+    to_device = j["app"] == "tvx"
+    if to_device:
+        folder = EXPORT_DIR
+        base = os.path.join(folder, f"{j['job']}-{app.safe_part(v['title'], 80)} {j['fmt']}p")
+    else:
+        folder = os.path.join(TV_LIB_DIR, app.safe_part(v["channel"]["name"] or "Unknown channel", 60))
+        os.makedirs(folder, exist_ok=True)
+        base = os.path.join(folder, f"{app.safe_part(v['title'])} [{v['id']}] {j['fmt']}p")
 
     def progress(done, total):
         j["done_bytes"], j["total_bytes"] = done, total
@@ -105,13 +156,16 @@ def run_download(j):
             pass
         return
     real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(TV_LIB_DIR) + os.sep):
+    if not real.startswith(os.path.realpath(EXPORT_DIR if to_device else TV_LIB_DIR) + os.sep):
         raise RuntimeError("download landed outside the library")
     for leftover in (base + ".webp", base + ".jpg", base + ".png"):  # thumbnails already embedded
         if os.path.exists(leftover) and leftover != real:
             os.remove(leftover)
     size = os.path.getsize(real)
     j["done_bytes"] = j["total_bytes"] = size
+    if to_device:   # ready to be fetched once (the device saves it as a file); the janitor deletes it later
+        j["file"], j["expires"], j["size"] = real, time.time() + EXPORT_READY_SECS, size
+        return
     app.store.add_download(v["id"], j["fmt"], real, size, v, uid, app="tv")
 
 
@@ -1803,7 +1857,11 @@ class TVRoutes:
 
     # -- downloads to the server (the music app's queue, app="tv")
     def api_tv_downloads(self, qs):
-        self.send_json({"jobs": app.DOWNLOADER.status(self.uid, self.user["is_admin"], app="tv")})
+        admin = self.user["is_admin"]
+        # the server's own downloads, then the videos made for a device to save ("device": true; "ready" once fetchable)
+        mine = [{**j, "device": True, "ready": j["state"] == "done" and bool((app.DOWNLOADER.jobs.get(j["job"]) or {}).get("file"))}
+                for j in app.DOWNLOADER.status(self.uid, admin, app="tvx")]
+        self.send_json({"jobs": app.DOWNLOADER.status(self.uid, admin, app="tv") + mine})
 
     def api_tv_downloads_add(self, qs):
         body = self.read_body()
@@ -1813,11 +1871,39 @@ class TVRoutes:
         videos = videos_list(body, "videos", most=500)
         if not videos:
             raise ValueError("videos must be a non-empty list")
+        if body.get("to") == "device":   # for this device to save as a file: temporary, not kept on the server
+            if len(videos) > MAX_EXPORTS:
+                raise ValueError(f"up to {MAX_EXPORTS} videos at a time to a device")
+            return self.send_json({"jobs": [app.DOWNLOADER.enqueue(self.uid, v, q, app="tvx") for v in videos]})
         self.send_json({"jobs": [app.DOWNLOADER.enqueue(self.uid, v, q, app="tv") for v in videos]})
 
     def api_tv_downloads_cancel(self, qs, job_id):
-        app.DOWNLOADER.cancel(int(job_id), self.uid, self.user["is_admin"])
+        """Cancel a download, or (a video made for a device) throw away the one that's waiting to be saved."""
+        job_id = int(job_id)
+        j = app.DOWNLOADER.jobs.get(job_id)
+        if j and j["app"] == "tvx" and j["state"] == "done" and (self.user["is_admin"] or j["uid"] == self.uid):
+            drop_export(j)
+            with app.DOWNLOADER.lock:
+                app.DOWNLOADER.jobs.pop(job_id, None)
+            return self.send_json({"ok": True})
+        app.DOWNLOADER.cancel(job_id, self.uid, self.user["is_admin"])
         self.send_json({"ok": True})
+
+    def api_tv_export(self, qs, job_id):
+        """A video made for this device (POST /api/tv/downloads with to=device), as a file to save."""
+        j = app.DOWNLOADER.jobs.get(int(job_id))
+        if not j or j["app"] != "tvx" or not (self.user["is_admin"] or self.uid in j["watchers"]):
+            raise LookupError("nothing to save here (ask again)")
+        if j["state"] in ("queued", "running"):
+            raise LookupError("it isn't ready yet")
+        f = j.get("file")
+        if not f or not os.path.exists(f):
+            raise LookupError("it wasn't saved in time: ask again")
+        j["served"] = time.time()
+        name = app.safe_part(j["track"].get("title"), 150) + f" ({j['fmt']}p).mp4"
+        ascii_name = name.encode("ascii", "replace").decode().replace("?", "_").replace('"', "'")
+        self.serve_file(f, cache="no-store", ctype="video/mp4",
+                        extra={"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{urllib.parse.quote(name)}"})
 
     def api_tv_server_library(self, qs):
         usage = shutil.disk_usage(app.DATA_DIR)
@@ -1979,6 +2065,7 @@ ROUTES = [
     ("GET", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads, False),
     ("POST", r"^/api/tv/downloads$", TVRoutes.api_tv_downloads_add, False),
     ("DELETE", r"^/api/tv/downloads/(\d{1,9})$", TVRoutes.api_tv_downloads_cancel, False),
+    ("GET", r"^/api/tv/export/(\d{1,9})$", TVRoutes.api_tv_export, False),
     ("GET", r"^/api/tv/server-library$", TVRoutes.api_tv_server_library, False),
     ("GET", r"^/api/tv/server-library/ids$", TVRoutes.api_tv_server_library_ids, False),
     ("DELETE", r"^/api/tv/server-library/([^/]+)$", TVRoutes.api_tv_server_library_delete, False),

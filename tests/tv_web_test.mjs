@@ -403,12 +403,31 @@ try {
   await page.goto(BASE + "/#/watch/vvvvvvvvvv2");
   await page.waitForSelector("#w-dl");
   await page.click("#w-dl");
-  await page.click("#menu .menu-item >> text=360p");
+  await page.click("#menu .menu-item >> text=360p >> nth=-1");   // (the last 360p: "keep on the server"; the first saves to this device)
   await page.waitForSelector("#toast:not([hidden]) >> text=Downloading to the server");
   await page.goto(BASE + "/#/downloads");
   await page.waitForFunction(() => document.querySelector("#d-lib")?.textContent.includes("Second Video"), null, { timeout: 20000 });
   ok(true, "downloads page shows the video on the server");
   ok(await page.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv2").then((r) => r.json()).then((p) => p.local === true)), "and it now plays from the server's copy");
+
+  // --- save to this device without keeping it on the server (the server makes a temporary file), and remove from the server
+  await page.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await page.waitForSelector("#w-dl");
+  await page.click("#w-dl");
+  const labels = await page.$$eval("#menu .menu-title, #menu .menu-item", (els) => els.map((e) => e.textContent.trim()));
+  ok(labels.some((t) => t.startsWith("Save to this device (not kept on the server)")), "the download menu offers saving to this device without the server keeping it");
+  const [dl] = await Promise.all([
+    page.waitForEvent("download", { timeout: 30000 }),
+    page.click("#menu .menu-item >> text=360p >> nth=0"),
+  ]);
+  ok(/First Video \(360p\)\.mp4$/.test(dl.suggestedFilename()), `it arrives as a file on this device: ${dl.suggestedFilename()}`);
+  ok(await page.evaluate(() => fetch("/api/tv/server-library/ids").then((r) => r.json()).then((j) => j.ids.vvvvvvvvvv1 === undefined)), "and it was not put in the server's library");
+  await page.goto(BASE + "/#/downloads");
+  await page.waitForSelector('#d-lib [data-rm="vvvvvvvvvv2"]');
+  ok(true, "Library → Downloads lists the server's videos, each with Remove");
+  await page.click('#d-lib [data-rm="vvvvvvvvvv2"]');
+  await page.waitForFunction(() => !document.querySelector('#d-lib [data-rm="vvvvvvvvvv2"]'));
+  ok(await page.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv2").then((r) => r.json()).then((p) => p.local !== true)), "Remove deletes it from the server");
 
   // --- For you: picks from what you watched, with "not interested" and undo
   await page.goto(BASE + "/#/foryou?fresh=1");

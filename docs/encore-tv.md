@@ -347,8 +347,24 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 - HDR (VP9.2, AV1 HDR10) on HDR TVs.
 - Later ideas (`docs/encore-tv-plan.md`): HDR, "Still watching?", auto frame rate, captions, Return YouTube Dislike /
   DeArrow, Android TV home-screen rows, Google TV global search.
-- Saving videos inside the app for offline (Media3 download of the DASH streams); today a video is
-  saved to the server, and from there as a file.
+- Saving videos inside the app for offline (Media3 download of the DASH streams); today a video can be
+  saved to this device as a file without the server keeping it (0.2.60, below), but it isn't playable offline
+  inside the app.
 - Writing, replying to or liking comments (comments are read-only: top or newest, 40 at a time, up to 400). Captions. Submitting or voting on SponsorBlock segments.
 - Playlists stop at 200 items (channels load more 60 at a time, up to 3000).
 - Unsubscribing from a YouTube-followed channel from inside Encore TV.
+
+## Save to this device without keeping it on the server, and removing from the server (0.2.60)
+
+- **Save to this device (not kept on the server):** the download menu (the watch page's download button) lists
+  qualities for it first. `POST /api/tv/downloads {videos, quality, to: "device"}` queues the video in the same
+  download queue as an `app="tvx"` job (so progress, limits and cancel are shared), but `tv.run_download` writes it
+  to `data/export/` and **never adds it to the library**. When it's done the job is `ready`; the page (while open) fetches
+  `GET /api/tv/export/<job>` (an attachment: the browser saves it, the Android app's `DownloadListener` puts it in
+  Downloads/Encore TV; byte ranges work so a download can resume). Otherwise Library → Downloads → "Ready to save to this
+  device" has Save and Discard. Only the profile that asked (or an admin) can fetch it; `DELETE /api/tv/downloads/<job>` discards it.
+- **Temporary:** `export_janitor` deletes a file 15 minutes after it was fetched, or 2 hours after it was ready if nobody came,
+  and leftovers older than 3 hours; a restart empties `data/export/`. Up to 5 videos per request.
+- **Remove from the server:** Library → Downloads lists every video on the server with its size, **Save** and **Remove**, and
+  "Remove all"; the video menu (the ⋯ on a card) and the download menu also have "Remove from the server". The server side
+  is `DELETE /api/tv/server-library/<id>` (a profile removes its own; an admin anyone's).
