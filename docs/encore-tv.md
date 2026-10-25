@@ -94,6 +94,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   queue) is never left out. A "Hide watched" switch (on by default; per profile, kept on this device) sits by Shuffle, and a note
   under the list says how many are hidden, with Show. Not done: opening a video from the History page leaves its own list's
   watched videos out too (turn the switch off there).
+- **The > button was greyed out on the app's player controls (fixed in the app, needs a device check):** the native player is a
+  `ForwardingPlayer` (`TVPlayer`) that adds next/previous to its available commands, because the queue is the page's. But the
+  wrapped ExoPlayer tells its listeners *its own* commands whenever they change, and with one video loaded it has no next item, so
+  the session (and through it the controls, a `MediaController`) heard "no next" and greyed the button, while previous stayed
+  (a single item can always seek back). `TVPlayer` now re-announces its own commands after the wrapped player's (a listener kept
+  last on the wrapped player). Not testable from the cloud (no SDK, no device): CI compiles it, the owner checks that > is lit.
 - **Shuffle (Up next) mixes the list you started from too (0.2.67):** before, only the suggestions were mixed, while the row you
   started from (shown first, and played first) stayed in order, so Shuffle looked like it did nothing. `queueOrder` keeps the
   first order to put back when it's turned off.

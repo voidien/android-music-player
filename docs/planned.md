@@ -24,16 +24,6 @@ Not investigated yet. What's known, to start from:
 - To test: a real phone and TV (can't be checked from the sandbox). The page side can be tested with the fake bridge
   (`native_bridge_test.mjs`: a screen that pauses by itself, and the `castState` log).
 
-## To look into: the ">" (next) button on the TV app's player controls (reported 2026-10-25)
-
-On the TV the owner "cannot hit >" on the player controls to go to the next Up next video. Not investigated on a device yet.
-What's known: the button is Media3's `exo_next`, rearranged by `ControlsStyle.kt` (big controls: play, previous, next, then ours).
-The service's player answers `COMMAND_SEEK_TO_NEXT` and sends the page `command: next` (`PlaybackService.goNext`, only while
-the page is open: `NativeEvents.pageOpen`); the page runs `Player.next()` (web-tv/app.js, `E.on("command")`), which works in
-the web tests. Since 0.2.67 `next()` also skips videos already seen, and says "Everything suggested has been watched" when none
-is left. Questions for the owner: is it that the remote's focus can't land on ">" (D-pad order in the top row), or it takes
-focus and pressing OK does nothing, or the button is missing/greyed? Does the media key (next track) on the remote work?
-
 ## Shared code between Encore and Encore TV: stages 3 and 4 (agreed 2026-10-25)
 
 Stages 1 and 2 are done (see `encore-tv.md`: `web-shared/` holds `theme.js`, `passkey.js`, `cast.js` and `screens.js`, the one

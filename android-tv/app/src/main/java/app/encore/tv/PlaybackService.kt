@@ -296,6 +296,29 @@ class PlaybackService : MediaSessionService() {
 
         override fun isCommandAvailable(command: Int) = command in extra || super.isCommandAvailable(command)
 
+        // Listeners (the session, and through it the player's controls) are told the wrapped player's own commands when they
+        // change, and with one video loaded that has no "next": the > button went grey. So after those, they hear ours too.
+        // This listener is kept the last one on the wrapped player, so it has the final word.
+        private val heard = mutableListOf<Player.Listener>()
+        private val ourCommands = object : Player.Listener {
+            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                val ours = this@TVPlayer.getAvailableCommands()
+                for (l in heard.toList()) l.onAvailableCommandsChanged(ours)
+            }
+        }
+
+        override fun addListener(listener: Player.Listener) {
+            super.addListener(listener)
+            heard.add(listener)
+            wrappedPlayer.removeListener(ourCommands)
+            wrappedPlayer.addListener(ourCommands)
+        }
+
+        override fun removeListener(listener: Player.Listener) {
+            heard.remove(listener)
+            super.removeListener(listener)
+        }
+
         override fun seekToNext() = goNext()
         override fun seekToNextMediaItem() = goNext()
 
