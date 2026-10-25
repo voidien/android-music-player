@@ -558,6 +558,11 @@ def history(uid, limit=200, app=""):
         f"SELECT track, played FROM {_t('history', app)} WHERE user_id=? ORDER BY played DESC LIMIT ?", (uid, limit))]
 
 
+def history_ids(uid, app=""):
+    """Every video this profile has started (the last HISTORY_KEEP plays)."""
+    return {r["video_id"] for r in conn().execute(f"SELECT DISTINCT video_id FROM {_t('history', app)} WHERE user_id=?", (uid,))}
+
+
 def clear_history(uid, app=""):
     _tx(f"DELETE FROM {_t('history', app)} WHERE user_id=?", (uid,))
 

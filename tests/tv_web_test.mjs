@@ -283,6 +283,16 @@ try {
   await page.waitForSelector("#w-related .vcard");
   await shot(page, "watch");
   ok(await page.$$eval("#w-related .vcard", (a) => a.length) >= 2, "up next list");
+  // --- Up next leaves out what was watched, with a switch and a note
+  const upIds = () => page.$$eval("#w-related .vcard", (a) => a.map((x) => x.getAttribute("href").split("/")[2].split("?")[0]));
+  ok((await upIds()).includes("mmmmmmmmmm1") && !(await page.$("#w-related .up-hidden")), "Up next: nothing hidden while nothing was watched");
+  await page.evaluate(() => { Seen.add("mmmmmmmmmm1"); Player.drawRelatedHere(); });   // (what counts as seen is the server's rule: tv_smoke_test.py)
+  ok(!(await upIds()).includes("mmmmmmmmmm1") && /1 watched video hidden/.test(await page.textContent("#w-related .up-hidden")), "Up next: a watched video is left out, and the note says so");
+  ok(await page.evaluate(() => Player.related().every((x) => x.id !== "mmmmmmmmmm1")), "Up next: the player's own list leaves it out too (autoplay won't pick it)");
+  await page.click("#w-related [data-showw]");
+  ok((await upIds()).includes("mmmmmmmmmm1") && !(await page.$("#w-related .up-hidden")) && await page.getAttribute("#w-hidew", "aria-pressed") === "false", "Up next: Show brings them back and turns the switch off");
+  await page.click("#w-hidew");
+  ok(!(await upIds()).includes("mmmmmmmmmm1") && await page.getAttribute("#w-hidew", "aria-pressed") === "true", "Up next: the Hide watched switch hides them again");
   ok(await page.isHidden("#dock"), "no corner player on the watch page");
   ok(await page.$$eval("#cm-list .comment", (c) => c.length) === 0, "comments wait until you open them");
   await page.click("#w-comments summary");
@@ -594,6 +604,8 @@ try {
   await actx.addInitScript(FAKE);
   // start videos from the beginning (the browser part above left a saved position behind)
   await actx.addInitScript(() => { try { localStorage.removeItem("tv.u1:pos"); } catch { /* fine */ } });
+  // (what these parts play next is a video the earlier parts already played: Up next would leave it out; "Hide watched" has its own tests)
+  await actx.addInitScript(() => { try { localStorage.setItem("tv.u1:hideWatched", "false"); } catch { /* fine */ } });
   const a = await actx.newPage();
   for (const id of ["vvvvvvvvvv1", "vvvvvvvvvv2"]) await a.request.delete(`${BASE}/api/tv/positions/${id}`, { headers: { Origin: BASE } });   // and on the server
   const aproblems = [];
@@ -659,6 +671,7 @@ try {
     b.controlsDim = () => window.__dim || "light"; b.setControlsDim = (v) => { window.__dim = v; window.__fake.log.push(["dim", v]); };
     b.voiceSearch = () => { window.__fake.log.push(["voice"]); setTimeout(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "search", text: "lofi beats" })), 50); };
   });
+  await tctx.addInitScript(() => { try { localStorage.setItem("tv.u1:hideWatched", "false"); } catch { /* fine */ } });
   const tv = await tctx.newPage();
   await tv.goto(BASE + "/#/search?q=cats");
   await tv.waitForSelector("#results .vcard");
@@ -897,12 +910,28 @@ try {
   ok(/Nothing queued|vcard/.test(await tv.innerHTML("#tv-overlay")), "Queue: what's queued (or how to queue)");
   await tv.click('#tv-overlay [data-ov="mode:upnext"]');
   const before = await tv.$$eval("#tv-overlay .tv-ov-row a.vcard", (a) => a.map((x) => x.getAttribute("href").split("?")[0]).join());
+  await tv.evaluate(() => { window.__rnd = Math.random; Math.random = () => 0; });   // (a fixed "random": every shuffle moves things)
   await act("shuffle");
   await tv.waitForFunction(() => Player.shuffled && window.__fake.log.filter((l) => l[0] === "meta").at(-1)[1].shuffle === true);
   const after = await tv.$$eval("#tv-overlay .tv-ov-row a.vcard", (a) => a.map((x) => x.getAttribute("href").split("?")[0]).join());
   ok(before.split(",").sort().join() === after.split(",").sort().join(), "Shuffle: the same videos up next (in a random order), the app's button shows it");
+  ok(before.split(",").length < 2 || before !== after, "Shuffle: the order up next really changes (the list you started from too, not only the suggestions)");
   await act("shuffle");
   await tv.waitForFunction(() => !Player.shuffled);
+  const restored = await tv.waitForFunction((b) => [...document.querySelectorAll("#tv-overlay .tv-ov-row a.vcard")].map((x) => x.getAttribute("href").split("?")[0]).join() === b, before, { timeout: 4000 }).then(() => true, () => false);
+  ok(restored, "Shuffle off: Up next is back in its first order");
+  await tv.evaluate(() => { Math.random = window.__rnd; });
+  // the panel's own Hide watched switch, note and Show
+  await tv.evaluate(() => {   // (what the earlier parts played counts as seen already; one more if there is one)
+    Player.setHideWatched(true);
+    const c = [...Player.ahead(), ...Player.related()].find((x) => x.type === "video" && !x.live && x.id !== Player.current.id);
+    if (c) Seen.add(c.id);
+    Overlay.redrawUpNext();
+  });
+  ok(await tv.evaluate(() => !!document.querySelector('#tv-overlay [data-ov="showw"]') && !!document.querySelector('#tv-overlay [data-ov="hidew"]')), "TV panel: a watched video is left out of Up next, with a note, Show and a Hide watched switch");
+  await tv.click('#tv-overlay [data-ov="showw"]');
+  ok(await tv.evaluate(() => !document.querySelector('#tv-overlay [data-ov="showw"]') && !Player.hideWatched), "TV panel: Show brings them back");
+  await tv.evaluate(async () => { Player.setHideWatched(true); await Seen.load(); Overlay.redrawUpNext(); });
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => !document.body.classList.contains("tv-overlay"));
   // Back to browse while it plays: the corner shows what's playing (a picture: the app draws the

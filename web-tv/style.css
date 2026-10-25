@@ -617,3 +617,4 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 /* the site lock (passkey.js): the page is covered until it's unlocked */
 .site-lock { position: fixed; inset: 0; z-index: 9999; background: var(--bg, #0f0f10); display: grid; place-items: center; text-align: center; padding: 24px; }
 .site-lock-box { max-width: 320px; display: grid; gap: 14px; }
+.up-hidden { margin: 8px 0 0; }

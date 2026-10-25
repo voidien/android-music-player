@@ -24,29 +24,15 @@ Not investigated yet. What's known, to start from:
 - To test: a real phone and TV (can't be checked from the sandbox). The page side can be tested with the fake bridge
   (`native_bridge_test.mjs`: a screen that pauses by itself, and the `castState` log).
 
-## Encore TV: "Up next" skips videos already watched (asked 2026-10-25)
+## To look into: the ">" (next) button on the TV app's player controls (reported 2026-10-25)
 
-In the watch page's **Up next** I keep seeing videos I've already watched. They shouldn't show up: Up next (the list and what plays
-after the current video) should only go through videos not seen yet.
-
-**Where it comes from.**
-- `GET /api/tv/related/<id>` (`api_tv_related` in `server/tv.py`) fetches YouTube's related videos (cached an hour, per video) and already
-  drops what the profile hid ("Not interested" / "Don't recommend": `store.hidden`). The same place can drop watched videos.
-- On the page (`web-tv/app.js`, the `Player` section): `related` is the list, `played` (a Set) is this session's already-played ids,
-  `Player.next` picks `related.find(v => !played.has(v.id) && !v.live)`, and `drawRelatedHere` draws the list.
-- "Watched" is already known: `store.history(uid, app="tv")` (the server; what "For you" uses: `watched = {v["id"] for v in history}`),
-  and where you stopped is in `Positions` (per profile, per device).
-
-**Plan.**
-1. Server: in `api_tv_related`, also drop videos in the profile's history (one cached set per request, like `hidden`). Nothing
-   changes in the cache key: the filter runs after the cached fetch, per profile.
-2. Page: make `Player.next`, the Up next list and autoplay treat anything in this device's `Positions` as seen too (the history
-   may not have it yet), and the page's own `played` set as now.
-3. Decide with the owner: what counts as "watched" (any history entry, or only watched past ~90%?); and what to show when everything
-   related has been seen (an empty list with a short note, or fall back to the unwatched-first order with watched ones at the end).
-4. A "Show watched too" switch (per device, Account → Player) if wanted, so nothing is hidden for good.
-5. Tests: `tv_smoke_test.py` (related with a watched video in history is left out; another profile still sees it) and `tv_web_test.mjs`
-   (Up next and autoplay skip it).
+On the TV the owner "cannot hit >" on the player controls to go to the next Up next video. Not investigated on a device yet.
+What's known: the button is Media3's `exo_next`, rearranged by `ControlsStyle.kt` (big controls: play, previous, next, then ours).
+The service's player answers `COMMAND_SEEK_TO_NEXT` and sends the page `command: next` (`PlaybackService.goNext`, only while
+the page is open: `NativeEvents.pageOpen`); the page runs `Player.next()` (web-tv/app.js, `E.on("command")`), which works in
+the web tests. Since 0.2.67 `next()` also skips videos already seen, and says "Everything suggested has been watched" when none
+is left. Questions for the owner: is it that the remote's focus can't land on ">" (D-pad order in the top row), or it takes
+focus and pressing OK does nothing, or the button is missing/greyed? Does the media key (next track) on the remote work?
 
 ## Shared code between Encore and Encore TV: stages 3 and 4 (agreed 2026-10-25)
 

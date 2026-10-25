@@ -430,6 +430,27 @@ def main():
         check("removed from continue watching", me.j("/api/tv/positions")["positions"] == {})
         check("bad position refused", me.req("/api/tv/positions", method="POST", body={"video": v1, "pos": "x", "dur": 3})[0] == 400)
         check("positions are per profile", other.j("/api/tv/positions")["positions"] == {})
+        # --- Up next marks what was seen (the page leaves it out): watched to 85% or more, or started and not in progress any more
+        def seen(c):
+            return {x["id"]: bool(x.get("watched")) for x in c.j("/api/tv/related/vvvvvvvvvv1")["items"]}
+        me.j("/api/tv/history", method="DELETE")
+        v2 = me.j("/api/tv/watch/vvvvvvvvvv2"); m1 = me.j("/api/tv/watch/mmmmmmmmmm1")
+        check("Up next: nothing is marked while nothing was watched", not any(seen(me).values()) and "vvvvvvvvvv2" in seen(me))
+        me.j("/api/tv/history", method="POST", body={"video": v2})
+        check("Up next: started and nothing kept (finished, or left early) counts as seen", seen(me)["vvvvvvvvvv2"] is True)
+        me.j("/api/tv/history", method="POST", body={"video": m1})
+        me.j("/api/tv/positions", method="POST", body={"video": m1, "pos": 250, "dur": 300})
+        check("Up next: 83% watched is still in progress, not seen", seen(me)["mmmmmmmmmm1"] is False)
+        me.j("/api/tv/positions", method="POST", body={"video": m1, "pos": 260, "dur": 300})
+        check("Up next: 87% watched counts as seen", seen(me)["mmmmmmmmmm1"] is True)
+        me.j("/api/tv/history", method="DELETE")
+        me.j("/api/tv/positions", method="POST", body={"video": m1, "pos": 270, "dur": 300})
+        check("Up next: 90% watched counts as seen even if the history was cleared", seen(me)["mmmmmmmmmm1"] is True)
+        check("seen: the list for any video list (the same rule)", me.j("/api/tv/seen")["ids"] == ["mmmmmmmmmm1"] and other.j("/api/tv/seen")["ids"] == [] and anon.req("/api/tv/seen")[0] == 401)
+        check("Up next: someone else's views don't count", not any(seen(other).values()))
+        me.j("/api/tv/positions/mmmmmmmmmm1", method="DELETE")
+        check("Up next: after Remove from Continue watching it isn't marked (nothing kept)", not any(seen(me).values()))
+
         v2 = me.j("/api/tv/watch/vvvvvvvvvv2")
         q = me.j("/api/tv/queue", method="POST", body={"items": [v2, v1]})["items"]
         check("queue kept on the server, in order", [x["id"] for x in q] == ["vvvvvvvvvv2", "vvvvvvvvvv1"] and [x["id"] for x in me.j("/api/tv/queue")["items"]] == ["vvvvvvvvvv2", "vvvvvvvvvv1"])

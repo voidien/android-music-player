@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.66";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.67";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -227,7 +227,7 @@ const state = { me: null, likes: new Set(), subs: new Map(), playlists: [], serv
 async function refreshMine() {
   // the profile too: a YouTube sign-in made on the music site meanwhile shows up here
   const [me, l, s, p, d, wl] = await Promise.all([api("/api/me"), api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists"),
-    api("/api/tv/server-library/ids"), api("/api/tv/later?mine=1"), Positions.load(), Queue.load()]);
+    api("/api/tv/server-library/ids"), api("/api/tv/later?mine=1"), Positions.load(), Queue.load(), Seen.load()]);
   state.me = me; drawAvatar();
   state.later = new Set(wl.items.map((v) => v.id));
   state.likes = new Set(l.ids); state.subs = new Map(s.channels.map((c) => [c.id, c])); state.playlists = p.playlists; state.server = d.ids;
@@ -275,6 +275,13 @@ const Positions = (() => {
 })();
 const savedPositions = () => Positions.all();
 
+// What this profile has seen (watched to 85%+, or finished): Up next leaves those out, in whatever list it comes from.
+// The server keeps the rule (/api/tv/seen); this is asked again when a watch page or the TV panel opens.
+const Seen = (() => {
+  let ids = new Set();
+  return { has: (id) => ids.has(id), add: (id) => ids.add(id), load: async () => { try { ids = new Set((await api("/api/tv/seen")).ids); } catch { /* keep what we had */ } } };
+})();
+
 // The queue (Play next / Add to queue), kept on the server so it survives reloads and devices.
 const Queue = (() => {
   let items = [], t = null;
@@ -305,6 +312,9 @@ function regList(items, meta = {}) {
   if (Lists.size > 80) Lists.delete(Lists.keys().next().value);
   return id;
 }
+
+// under an Up next list that left watched videos out: how many, and a button to bring them back
+const hiddenNote = (n, attr = "data-showw") => n ? `<p class="muted small up-hidden">${n} watched video${n === 1 ? "" : "s"} hidden <button class="chip small" ${attr}>Show</button></p>` : "";
 
 function vcard(v, list) {
   const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -1033,8 +1043,8 @@ const Player = (() => {
     if (cur?.id === id && !opts.force) { place(); return cur; }
     savePos();
     const my = ++loadSeq;
-    if (opts.queue) { queue = opts.queue; qi = Math.max(0, queue.findIndex((v) => v.id === id)); }
-    else if (!queue.some((v) => v.id === id)) { queue = []; qi = -1; }
+    if (opts.queue) { queue = opts.queue; queueOrder = null; qi = Math.max(0, queue.findIndex((v) => v.id === id)); if (shuffled) shuffleAhead(); }
+    else if (!queue.some((v) => v.id === id)) { queue = []; queueOrder = null; qi = -1; }
     else qi = queue.findIndex((v) => v.id === id);
     played.add(id);
     message(null);
@@ -1094,34 +1104,49 @@ const Player = (() => {
     savePos();
     const q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
     if (q) return go(q.id);
-    if (qi >= 0 && qi < queue.length - 1) return go(queue[qi + 1].id);
-    const r = related.find((v) => v.type === "video" && !played.has(v.id) && !v.live);
+    const a = ahead()[0];
+    if (qi >= 0 && a) return go(a.id);
+    const r = related.find((v) => v.type === "video" && !played.has(v.id) && !v.live && !seenHidden(v));
     if (r) return go(r.id);
-    toast("That's the end of the list");
+    toast(hiddenCount() ? "Everything suggested has been watched (Up next has a switch to show those)" : "That's the end of the list");
   }
   // follow the video: if the watch page is open, show the next one there too
   function go(id) {
     if ($("#stage-slot")) toWatch(id);
     else open(id);
   }
-  // Shuffle (Up next): the suggestions in a random order until it's turned off, then as they were
-  let shuffled = false, unshuffled = null;
+  // Shuffle (Up next): the list you started from (after this video) and the suggestions in a random order until it's turned
+  // off, then as they were
+  let shuffled = false, unshuffled = null, queueOrder = null;   // queueOrder: the list as it was, while it's mixed
   const mix = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   function setRelated(items) {
-    if (unshuffled && items.length === unshuffled.length && items.every((x, i) => x.id === unshuffled[i].id)) return;   // (the same list: keep its order)
+    if (unshuffled && items.length === unshuffled.length && items.every((x, i) => x.id === unshuffled[i].id)) {   // (the same list: keep its order, take what's new about each: watched...)
+      const fresh = new Map(items.map((x) => [x.id, x]));
+      unshuffled = items; related = related.map((x) => fresh.get(x.id) || x);
+      return;
+    }
     unshuffled = items; related = shuffled ? mix(items) : items;
+  }
+  function shuffleAhead() { if (qi >= 0 && queue.length - qi > 2) { queueOrder = queue; queue = [...queue.slice(0, qi + 1), ...mix(queue.slice(qi + 1))]; } }
+  function unshuffleAhead() {
+    if (!queueOrder) return;
+    const at = queueOrder.findIndex((v) => v.id === cur?.id);
+    queue = queueOrder; queueOrder = null; if (at >= 0) qi = at;
   }
   function shuffle(on) {
     shuffled = on;
     related = on ? mix(unshuffled || related) : (unshuffled || related);
+    if (on) shuffleAhead(); else unshuffleAhead();
     toast(on ? "Shuffle on: Up next plays in a random order" : "Shuffle off");
     tellApp();
     if ($("#w-related") && related.length) drawRelatedHere();
   }
   function drawRelatedHere() {
     const box = $("#w-related");
-    const up = queue.slice(qi + 1);
-    if (box) box.innerHTML = grid([...up, ...related.filter((x) => x.type === "video" && !up.some((q) => q.id === x.id))], { cls: "list" });
+    const up = ahead(), n = hiddenCount();
+    const sw = $("#w-hidew"); if (sw) sw.setAttribute("aria-pressed", hideWatched());
+    if (box) box.innerHTML = grid([...up, ...visibleRelated().filter((x) => x.type === "video" && !up.some((q) => q.id === x.id))],
+        { cls: "list", empty: n ? "Everything suggested has been watched." : "No related videos.", meta: {} }) + hiddenNote(n);
   }
   // the app's big controls show the title, channel and the Like / Watch later buttons' state
   function tellApp() {
@@ -1133,11 +1158,21 @@ const Player = (() => {
     } catch { /* older app */ }
   }
   function forget(match) { related = related.filter((x) => !match(x)); }   // hidden: not played next either
+  // Up next leaves out what you've seen (the switch is per profile on this device): the server marks the ones watched to 85% or
+  // more (or finished); this device may know better (a video just watched here), and so does this session's own list
+  const hideWatched = () => store.get(ukey("hideWatched"), true);
+  const seen = (v) => !!v.watched || played.has(v.id) || Seen.has(v.id) || (v.duration > 0 && Positions.get(v.id) >= 0.85 * v.duration);
+  const seenHidden = (v) => hideWatched() && v.type === "video" && !v.live && seen(v);
+  const visibleRelated = () => related.filter((x) => !seenHidden(x));
+  // the list you started from, after this video, without what you've seen (what you queued yourself is never left out: that's Queue)
+  const ahead = () => queue.slice(qi + 1).filter((x) => !seenHidden(x));
+  const hiddenCount = () => { const all = [...queue.slice(qi + 1), ...related]; return all.filter((x, i) => seenHidden(x) && all.findIndex((y) => y.id === x.id) === i).length; };
+  function setHideWatched(on) { store.set(ukey("hideWatched"), on); if ($("#w-related")) drawRelatedHere(); }
   // what next() would play (for looking it up before this one ends)
   function upNext() {
     if (Queue.items[0]) return Queue.items[0];
-    if (qi >= 0 && qi < queue.length - 1) return queue[qi + 1];
-    return related.find((v) => v.type === "video" && !played.has(v.id) && !v.live) || null;
+    if (qi >= 0 && ahead()[0]) return ahead()[0];
+    return related.find((v) => v.type === "video" && !played.has(v.id) && !v.live && !seenHidden(v)) || null;
   }
   function drawDock() {
     const th = $("#dock-thumb");   // the app plays the video itself: a picture of it in the corner
@@ -1161,7 +1196,7 @@ const Player = (() => {
     Sponsor.clear();
     loadSeq++;
     await E.stop();
-    cur = null; queue = []; qi = -1;
+    cur = null; queue = []; queueOrder = null; qi = -1;
     beat(true);
     dock.hidden = true; document.body.classList.remove("has-dock");
     $("#nav-now").hidden = true;
@@ -1259,7 +1294,7 @@ const Player = (() => {
     if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
     else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
   });
-  return { open, next, stop, place, park, setRelated, forget, tellApp, shuffle, related: () => related, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
+  return { open, next, stop, place, park, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
 })();
 
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
@@ -1959,7 +1994,7 @@ async function renderWatch(tok, id, qs) {
   }
   view.innerHTML = `<div class="watch">
     <div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div>
-    <aside class="w-side"><div id="w-queue"></div><h2 class="w-side-h">Up next <button class="chip small" id="w-shuffle" aria-pressed="${Player.shuffled}">${svg("shuffle")} Shuffle</button></h2><div id="w-related">${loading()}</div></aside></div>`;
+    <aside class="w-side"><div id="w-queue"></div><h2 class="w-side-h">Up next <button class="chip small" id="w-shuffle" aria-pressed="${Player.shuffled}">${svg("shuffle")} Shuffle</button> <button class="chip small" id="w-hidew" aria-pressed="${Player.hideWatched}" title="Leave videos you've watched out of Up next">Hide watched</button></h2><div id="w-related">${loading()}</div></aside></div>`;
   drawQueue();
   Player.place();
   let d;
@@ -2003,6 +2038,8 @@ async function renderWatch(tok, id, qs) {
   $("#w-more").onclick = () => videoMenu(d);
   $("#w-cast")?.addEventListener("click", () => castMenu(d));
   $("#w-shuffle").onclick = (e) => { Player.shuffle(!Player.shuffled); e.currentTarget.setAttribute("aria-pressed", Player.shuffled); };
+  $("#w-hidew").onclick = () => Player.setHideWatched(!Player.hideWatched);
+  $("#w-related").addEventListener("click", (e) => { if (e.target.closest("[data-showw]")) Player.setHideWatched(false); });
   $("#w-autoplay").onchange = (e) => store.set(ukey("autoplay"), e.target.checked);
   $("#w-info").addEventListener("click", (e) => {
     const b = e.target.closest("[data-seek]");
@@ -2011,12 +2048,10 @@ async function renderWatch(tok, id, qs) {
   const { queue, qi } = Player.queueInfo();
   const upQueue = queue.slice(qi + 1);
   try {
-    const r = await api(`/api/tv/related/${enc(id)}`);
+    const [r] = await Promise.all([api(`/api/tv/related/${enc(id)}`), Seen.load()]);
     if (stale(tok)) return;
     Player.setRelated(r.items);
-    const rel = Player.related();
-    const items = upQueue.length ? [...upQueue, ...rel.filter((x) => !upQueue.some((q) => q.id === x.id))] : rel;
-    $("#w-related").innerHTML = grid(items, { cls: "list", empty: "No related videos.", meta: {} });
+    Player.drawRelatedHere();
   } catch (e) { if (!stale(tok)) $("#w-related").innerHTML = upQueue.length ? grid(upQueue, { cls: "list" }) : ""; }
 }
 
@@ -2998,7 +3033,9 @@ const Overlay = (() => {
         '<p class="tv-ov-note" tabindex="0">No comments (or they\'re turned off).</p>'}
         ${cm.more ? '<button class="btn small" data-ov="cm-more">More comments</button>' : ""}</div>`;
     }
-    return items == null ? loading() : items.length ? grid(items.slice(0, 20), { cls: "tv-ov-row" }) : '<p class="tv-ov-note">Nothing up next.</p>';
+    const n = Player.hiddenCount();
+    return items == null ? loading() : (items.length ? grid(items.slice(0, 20), { cls: "tv-ov-row" }) : `<p class="tv-ov-note">${n ? "Everything suggested has been watched." : "Nothing up next."}</p>`) +
+      hiddenNote(n, 'data-ov="showw"');
   }
   async function loadComments(v, more) {
     const my = seq;
@@ -3031,7 +3068,8 @@ const Overlay = (() => {
         <button class="btn" data-ov="more">${svg("more")} More</button>
       </div>
       <div class="chips tv-ov-modes">${MODES.map(([k, n]) => `<button class="chip ${k === mode ? "active" : ""}" data-ov="mode:${k}">${n}${k === "upnext" && Player.shuffled ? " (shuffled)" : ""}</button>`).join("")}
-        ${mode === "upnext" ? `<button class="chip" data-ov="shuffle" aria-pressed="${Player.shuffled}">${svg("shuffle")} Shuffle</button>` : ""}</div>
+        ${mode === "upnext" ? `<button class="chip" data-ov="shuffle" aria-pressed="${Player.shuffled}">${svg("shuffle")} Shuffle</button>
+        <button class="chip" data-ov="hidew" aria-pressed="${Player.hideWatched}">Hide watched</button>` : ""}</div>
       <div class="tv-ov-sec">${section(v)}</div>`;
     if (ch.id) wireSub(el, { id: ch.id, title: ch.name });
     const back = keep && (keep === "sub" ? el.querySelector("[data-sub]") : el.querySelector(`[data-ov="${keep}"]`));
@@ -3059,15 +3097,14 @@ const Overlay = (() => {
     // Up next: your queue first, then what the video's page suggests. What the watch page already
     // has is shown at once (one drawing: the row doesn't come up twice); it's asked again only
     // when there's nothing yet, or quietly, redrawn only if it changed and you haven't moved
-    const { queue, qi } = Player.queueInfo();
-    const first = [...Queue.items, ...queue.slice(qi + 1)].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
+    const first = [...Queue.items, ...Player.ahead()].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
     const upNext = () => { const rel = Player.related().filter((x) => x.type === "video" && x.id !== v.id); return [...first, ...rel.filter((x) => !first.some((q) => q.id === x.id))]; };
     const known = upNext();
     items = Player.related().length ? known : null;
     el.hidden = false;
     draw(v);
     try {
-      const r = await api(`/api/tv/related/${enc(v.id)}`);
+      const [r] = await Promise.all([api(`/api/tv/related/${enc(v.id)}`), Seen.load()]);
       if (my !== seq) return;
       Player.setRelated(r.items);
     } catch { if (my !== seq) return; }
@@ -3099,6 +3136,8 @@ const Overlay = (() => {
     else if (what === "more") videoMenu(v);
     else if (what.startsWith("mode:")) setMode(what.slice(5));
     else if (what === "shuffle") { Player.shuffle(!Player.shuffled); redrawUpNext(); }
+    else if (what === "hidew") { Player.setHideWatched(!Player.hideWatched); redrawUpNext(); }
+    else if (what === "showw") { Player.setHideWatched(false); redrawUpNext(); }
     else if (what === "cm-more") loadComments(v, true);
     else if (what === "reply") toggleReplies(b, v);
   });
@@ -3121,8 +3160,7 @@ const Overlay = (() => {
   function redrawUpNext() {
     const v = Player.current;
     if (!open || !v) return;
-    const { queue, qi } = Player.queueInfo();
-    const first = [...Queue.items, ...queue.slice(qi + 1)].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
+    const first = [...Queue.items, ...Player.ahead()].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
     items = [...first, ...Player.related().filter((x) => x.type === "video" && !first.some((q) => q.id === x.id))];
     draw(v);
   }

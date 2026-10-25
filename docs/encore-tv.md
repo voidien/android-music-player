@@ -85,6 +85,18 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   playlist, channel, Not interested, Don't recommend the channel); the app tells the page when OK is
   held (`command: hold`), as some WebViews keep OK's keydown back. Not interested / Don't recommend
   (`/api/tv/hidden`) also leave Up next (`/api/tv/related` filters them) and what For you is built from.
+- **Up next leaves out what you've seen (0.2.67):** a video counts as seen when it was watched to **85%** or more, or was started and
+  isn't in progress any more (finished, or left within the first 30 s: `tv_positions` keeps only 30 s .. the last 20 s, so those
+  are known only from the history). One rule, `seen_ids()` in `tv.py`: `/api/tv/seen` gives the ids, and `/api/tv/related` marks its
+  items `"watched": true` (copies: the cached lists are shared between profiles). The page (`Player.related/ahead`, the `Seen` set,
+  loaded at start and again when a watch page or the TV panel opens) leaves them out of **every** part of Up next: the suggestions
+  and the list you started from (a For you row, a channel), also for what plays next. What you queued yourself (Play next, Add to
+  queue) is never left out. A "Hide watched" switch (on by default; per profile, kept on this device) sits by Shuffle, and a note
+  under the list says how many are hidden, with Show. Not done: opening a video from the History page leaves its own list's
+  watched videos out too (turn the switch off there).
+- **Shuffle (Up next) mixes the list you started from too (0.2.67):** before, only the suggestions were mixed, while the row you
+  started from (shown first, and played first) stayed in order, so Shuffle looked like it did nothing. `queueOrder` keeps the
+  first order to put back when it's turned off.
   Browsing while it plays: the corner shows the video's picture (the app draws the video itself),
   Down past the page reaches it, and the side menu has "Playing". Right from the side menu goes to the
   page's first videos (the search box first only on Search).

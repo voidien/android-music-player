@@ -1124,6 +1124,25 @@ def fetch_playlist(url):
 
 
 # ----------------------------------------------------------------- routes
+WATCHED_AT = 0.85   # a video this much watched (or finished) counts as seen: Up next can leave it out
+
+
+def seen_ids(uid):
+    """The videos this profile has seen: watched to WATCHED_AT or more (where it stopped is kept only while it's in progress), or
+    started and then finished or left within the first 30 s (nothing kept then: those are in the history only)."""
+    started = app.store.history_ids(uid, app="tv")
+    stopped = app.store.positions(uid)
+    deep = {vid for vid, p in stopped.items() if p["dur"] > 0 and p["pos"] >= WATCHED_AT * p["dur"]}
+    return deep | {vid for vid in started if vid not in stopped}
+
+
+def mark_watched(uid, items):
+    """The items, each with "watched": true when this profile has seen it. Not changed in place: the lists are shared between
+    profiles (cached)."""
+    seen = seen_ids(uid)
+    return [{**v, "watched": True} if v.get("id") in seen else v for v in items]
+
+
 class TVRoutes:
     """Mixed into app.Handler, so these run with the same session, limits and helpers."""
 
@@ -1206,7 +1225,7 @@ class TVRoutes:
         hv, hc = {h["id"] for h in hid["video"]}, {h["id"] for h in hid["channel"]}
         if hv or hc:
             items = [v for v in items if v.get("id") not in hv and (v.get("channel") or {}).get("id") not in hc]
-        self.send_json({"items": items})
+        self.send_json({"items": mark_watched(self.uid, items)})
 
     def api_tv_captions(self, qs, vid, n):
         """One of the video's captions (WebVTT), relayed from YouTube; kept an hour."""
@@ -1498,6 +1517,10 @@ class TVRoutes:
     # -- library: the same lists as the music app's (store.py, app="tv")
     def api_tv_history(self, qs):
         self.send_json({"items": app.store.history(self.uid, app="tv")})
+
+    def api_tv_seen(self, qs):
+        """What the profile has seen (for Up next to leave out, in any list: a row you started from, the suggestions)."""
+        self.send_json({"ids": sorted(seen_ids(self.uid))})
 
     def api_tv_history_add(self, qs):
         app.store.add_history(self.uid, clean_video(self.read_body().get("video")), app="tv")
@@ -2077,6 +2100,7 @@ ROUTES = [
     ("GET", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
     ("HEAD", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
     ("GET", r"^/api/tv/history$", TVRoutes.api_tv_history, False),
+    ("GET", r"^/api/tv/seen$", TVRoutes.api_tv_seen, False),
     ("POST", r"^/api/tv/history$", TVRoutes.api_tv_history_add, False),
     ("DELETE", r"^/api/tv/history$", TVRoutes.api_tv_history_clear, False),
     ("GET", r"^/api/tv/likes$", TVRoutes.api_tv_likes, False),
