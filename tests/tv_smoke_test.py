@@ -626,6 +626,15 @@ def main():
         tvc.j("/api/screens/kitchenmusic123/now", method="POST", body={"track": song2, "pos": 3, "playing": True})
         check("what a music screen plays by itself shows in the list", me.j("/api/screens")["screens"][0]["now"]["track"]["id"] == "bbbbbbbbbbb")
 
+        # --- app links: both sites publish which apps may open their links (once an admin's app has reported its certificate)
+        fp = ":".join(["AB"] * 32)
+        me.j("/api/passkey/app-cert", method="POST", body={"package": "app.encore.tv", "sha256": fp})
+        for who, label in ((me, "music"), (tvc, "TV")):
+            al = who.j("/.well-known/assetlinks.json")
+            check(f"app links: the {label} site says Encore TV may open its links",
+                  any(x["target"]["package_name"] == "app.encore.tv" and fp in x["target"]["sha256_cert_fingerprints"]
+                      and "delegate_permission/common.handle_all_urls" in x["relation"] for x in al))
+
         # --- Encore TV's Android app updates from the server (none uploaded yet here)
         check("no TV app yet", me.j("/api/tv/android/latest")["versionCode"] == 0 and me.req("/api/tv/android/apk")[0] == 404)
         os.makedirs(os.path.join(data, "android-tv"))

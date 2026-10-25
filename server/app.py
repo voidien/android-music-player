@@ -34,7 +34,7 @@ import webauthn  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.69"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.70"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1549,7 +1549,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         by = {}
         for pkg, sha in store.app_certs():
             by.setdefault(pkg, []).append(sha)
-        self.send_json([{"relation": ["delegate_permission/common.get_login_creds"],
+        self.send_json([{"relation": ["delegate_permission/common.get_login_creds", "delegate_permission/common.handle_all_urls"],
                          "target": {"namespace": "android_app", "package_name": p, "sha256_cert_fingerprints": c}} for p, c in by.items()])
 
     def api_auth_tv_code(self, qs):

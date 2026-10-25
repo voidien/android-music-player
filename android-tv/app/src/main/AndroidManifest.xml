@@ -73,6 +73,16 @@
                 <data android:pathPrefix="/user/" />
                 <data android:pathPrefix="/results" />
             </intent-filter>
+            <!-- Links to this server's own site (app-links.txt): Share > Encore link, then tapped, opens in the app. autoVerify: Android
+                 checks https://<host>/.well-known/assetlinks.json (published by the server once an admin has signed in on the app). If it
+                 can't (the site isn't reachable from the internet), turn it on in Settings > Apps > Encore TV > Open by default -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${appLinkHost1}" />
+                <data android:scheme="https" android:host="${appLinkHost2}" />
+            </intent-filter>
             <!-- Share > Encore TV (from YouTube, a browser, Discord...): a shared link opens in the app -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -62,6 +62,12 @@ The Android app is a shell: the screens are the server's web page, loaded from t
   Changing the key is a user decision: it needs one manual reinstall on every phone.
 - `versionCode` = GitHub Actions run number. Local builds are versionCode 1.
 
+## Web addresses the apps open
+
+`android-tv/app/app-links.txt` and `android/app/app-links.txt`: the host names of the owner's Encore TV and Encore sites (one per line,
+two at most). Gradle puts them in the manifest as verified app links, so Share's "Encore TV link" opens in the app. A new site name
+(or tailnet) needs the file edited and a new APK. They are host names, not secrets.
+
 ## Version numbers (must stay in sync)
 
 `APP_VERSION` appears in five places: `server/app.py`, `web/app.js`, `web/sw.js`, `web-tv/app.js`,

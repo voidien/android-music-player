@@ -204,13 +204,23 @@ class MainActivity : Activity() {
 
     private fun startUrl(server: String): String {
         val link = linkIn(intent) ?: return "$server/"
+        if (ownSite(link, server)) return link   // an Encore link (what Share makes): the page opens at it as it is
         return server.trimEnd('/') + "/#/open?u=" + Uri.encode(link)
+    }
+
+    /** A link to this server's own site. */
+    private fun ownSite(link: String, server: String): Boolean {
+        val u = Uri.parse(link)
+        val s = Uri.parse(server)
+        return u.scheme == s.scheme && u.authority.equals(s.authority, ignoreCase = true)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         val link = linkIn(intent) ?: return
+        val server = Prefs.server(this)
+        if (server != null && ownSite(link, server)) { web?.loadUrl(link); return }
         web?.evaluateJavascript("location.hash = '#/open?u=' + encodeURIComponent(" + JSONObject.quote(link) + ")", null)
     }
 

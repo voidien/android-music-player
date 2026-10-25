@@ -94,6 +94,16 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   queue) is never left out. A "Hide watched" switch (on by default; per profile, kept on this device) sits by Shuffle, and a note
   under the list says how many are hidden, with Show. Not done: opening a video from the History page leaves its own list's
   watched videos out too (turn the switch off there).
+- **The apps open their own site's links (0.2.70):** a link made by Share ("Encore TV link", `https://<your TV site>/#/watch/<id>`) now
+  opens in the app. The manifest can only name addresses known at build time, so each app has **`app/app-links.txt`** (one host
+  name per line, two at most; here `encore-tv.van-buri.ts.net` for Encore TV and `encore.van-buri.ts.net` for Encore): Gradle
+  writes them into an `autoVerify` intent filter (`manifestPlaceholders appLinkHost1/2`; none: `app-links.invalid`). The server's
+  `/.well-known/assetlinks.json` (both sites) now carries `delegate_permission/common.handle_all_urls` next to the passkey
+  relation for each app whose certificate an admin's app has reported (`/api/passkey/app-cert`), which is what Android checks.
+  `MainActivity.ownSite`: a link whose scheme and host are the app's own server opens the page at it as it is (a link to anything
+  else goes through `#/open` as before). Android must be able to fetch the assetlinks file from the internet to verify, so
+  **tailnet-only sites aren't verified**: turn on Settings > Apps > Encore TV > Open by default > the link, once. If your site
+  name changes, edit `app-links.txt` and build again.
 - **Share a video (0.2.69):** a Share button on the watch page and "Share…" in the long-press menu (not on TV boxes: nothing
   there to share to). It opens a sheet: **YouTube link** (`https://youtu.be/<id>`), **Encore TV link** (`<this site>/#/watch/<id>`:
   opens for anyone with an account on the server, who signs in first), and, when that video is playing past 5 s, both again

@@ -1,0 +1,3 @@
+# The web addresses Encore TV opens (one host name per line, two at most, no https://). A link to one of these
+# (Share > Encore TV link, then tapped in a chat or a browser) opens in the app. Your Encore TV site's address:
+encore-tv.van-buri.ts.net

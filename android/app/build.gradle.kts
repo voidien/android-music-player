@@ -6,6 +6,11 @@ plugins {
 // Each GitHub Actions build gets a higher version number, so Android installs it as an update.
 val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
+// The web addresses this app opens (app-links.txt: one host name per line): written into the manifest as app links, which
+// Android verifies against the server's /.well-known/assetlinks.json (the app's certificate is published there once an
+// admin has signed in on the app). Two at most; none: a placeholder that never resolves.
+val linkHosts = file("app-links.txt").takeIf { it.exists() }?.readLines()?.map { it.substringBefore('#').trim() }?.filter { it.isNotEmpty() }.orEmpty()
+
 android {
     namespace = "app.encore.android"
     compileSdk = 35
@@ -16,6 +21,8 @@ android {
         targetSdk = 35
         versionCode = build
         versionName = "1.0.$build"
+        manifestPlaceholders["appLinkHost1"] = linkHosts.getOrElse(0) { "app-links.invalid" }
+        manifestPlaceholders["appLinkHost2"] = linkHosts.getOrElse(1) { linkHosts.getOrElse(0) { "app-links.invalid" } }
     }
 
     signingConfigs {
