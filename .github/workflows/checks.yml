@@ -95,6 +95,8 @@ jobs:
         run: python tests/audit_extra_test.py
       - name: Android bridge test (web app in Chromium)
         run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/native_bridge_test.mjs
+      - name: Music casting test (start casting first, in Chromium)
+        run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/music_cast_test.mjs
       - name: Passkey test (both pages in Chromium with a virtual fingerprint reader)
         run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/passkey_test.mjs
       - name: Encore TV web test (video page in Chromium)

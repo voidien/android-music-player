@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.61";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.62";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -972,11 +972,12 @@ const Screen = (() => {
       if (!before) before = Player.info();
       const list = c.queue?.length ? c.queue : [c.track];
       const at = Math.max(0, list.findIndex((t) => t.id === c.track.id));
-      Player.load(list, at, { shuffle: !!c.shuffle });
+      Player.load(list, at, { shuffle: !!c.shuffle, radio: !!c.radio, local: true });
       if (c.at > 1) Player.seekWhenReady(c.at);
       toast(`Playing from your phone: ${c.track.title}`);
     } else if (c.cmd === "hold") { if (!before) before = Player.info(); Player.pause(); }
     else if (c.cmd === "hello") { /* a phone took over the controls: it now hears where this is (drive) */ }
+    else if (c.cmd === "enqueue") { const l = c.tracks || []; if (c.next) Player.playNext(l, true); else Player.addToQueue(l, false, true); toast(c.next ? "Playing next, from another device" : "Added to the queue, from another device"); }
     else if (c.cmd === "pause") Player.pause();
     else if (c.cmd === "resume") Player.resume();
     else if (c.cmd === "seek") Player.seek(c.at != null ? c.at : Math.max(0, Player.info().pos + (c.by || 0)));
@@ -989,7 +990,7 @@ const Screen = (() => {
       Player.stop(); driven = 0;
       const b = before; before = null;   // casting's over: back to what it was playing
       if (b?.track) {
-        Player.load(b.queue, Math.max(0, b.idx), {});
+        Player.load(b.queue, Math.max(0, b.idx), { local: true });
         if (b.pos > 1) Player.seekWhenReady(b.pos);
         if (!b.playing) setTimeout(() => Player.pause(), 400);
         toast("Casting ended: back to what was on");
@@ -1048,6 +1049,42 @@ async function castToScreen(sc, tracks, from) {
   Cast.start(sc);
   location.hash = `#/remote/${enc(sc.id)}`;
 }
+// Connected to a screen with nothing sent yet (the top bar's Cast button): whatever is played or queued
+// from any page goes to the screen instead of this device.
+function castLoad(items, start, opt = {}) {
+  const sc = Cast.screen, t = items[start] || items[0];
+  screenCmd(sc, { cmd: "play", track: t, at: 0, queue: items.slice(start, start + 300), shuffle: opt.shuffle !== undefined ? !!opt.shuffle : Player.info().shuffle, radio: !!opt.radio })
+    .then(() => toast(`Playing on ${sc.name}: ${t.title}`)).catch((e) => toast(e.message));
+}
+function castEnqueue(tracks, next) {
+  const sc = Cast.screen;
+  screenCmd(sc, { cmd: "enqueue", next, tracks: tracks.slice(0, 100) })
+    .then(() => toast(next ? `Playing next on ${sc.name}` : `Added to the queue on ${sc.name}`)).catch((e) => toast(e.message));
+}
+// the top bar's Cast button: connected already, it opens the remote; with a song playing it sends it; otherwise it
+// just connects, and you pick what to play (from any page)
+async function castFirst() {
+  if (Cast.screen) { location.hash = `#/remote/${enc(Cast.screen.id)}`; return; }
+  const i = Player.info();
+  if (i.queue.length) { castMenu(i.queue, Math.max(0, i.idx)); return; }
+  const sc = await pickScreen("Cast to");
+  if (!sc) return;
+  if (sc === "chromecast") { CastBackend.start().catch((e) => toast(e.message)); return; }
+  if (sc.now?.track) {
+    const how = await chooseOne(`${sc.name} is playing “${sc.now.track.title}”`, [
+      { label: "Take over: control it from here", icon: "play", value: "control" },
+      { label: "Pause it and pick something else", icon: "cast", value: "new" }]);
+    if (!how) return;
+    if (how === "control") return takeOverScreen(sc);
+    await screenCmd(sc, { cmd: "hold" }).catch(() => {});   // (it goes back to it when casting ends)
+  }
+  Cast.start(sc, sc.state || {});
+  screenCmd(sc, { cmd: "hello" }).catch(() => {});
+  toast(`Casting to ${sc.name}: now pick something to play there`, 5000);
+}
+const topCast = $("#top-cast");
+if (topCast) { topCast.hidden = !!tvMode; topCast.onclick = castFirst; }
+
 // "Play on…": the songs (from where you are in them) to a screen or a Chromecast
 async function castMenu(tracks, from = 0) {
   if (!tracks?.length) { toast("Play a song first"); return; }
@@ -2233,6 +2270,7 @@ const Player = (() => {
   }
   function load(items, start = 0, opt = {}) {
     if (!items.length) return;
+    if (!opt.local && Cast.screen) { castLoad(items, start, opt); return; }   // casting to a screen: what you pick plays there
     if (keepAlive()) Viz.start();
     queue = items.slice(); idx = Math.max(0, Math.min(start, queue.length - 1));
     if (opt.shuffle !== undefined && opt.shuffle !== shuffle) { shuffle = opt.shuffle; store.set("shuffle", shuffle); syncModes(); }
@@ -2296,14 +2334,16 @@ const Player = (() => {
       if (fresh.length) addToQueue(fresh, true);
     } catch { /* try again on the next song */ } finally { radioBusy = false; }
   }
-  function addToQueue(tracks, quiet = false) {
-    if (!queue.length) { load(tracks, 0); return; }
+  function addToQueue(tracks, quiet = false, local = false) {
+    if (!quiet && !local && Cast.screen) { castEnqueue(tracks, false); return; }
+    if (!queue.length) { load(tracks, 0, { local }); return; }
     for (const t of tracks) { queue.push({ ...t }); order.push(queue.length - 1); }
     renderQueue(); savePos(true); nativeUpcoming();
     if (!quiet) updateUpNext();
   }
-  function playNext(tracks) {
-    if (!queue.length) { load(tracks, 0); return; }
+  function playNext(tracks, local = false) {
+    if (!local && Cast.screen) { castEnqueue(tracks, true); return; }
+    if (!queue.length) { load(tracks, 0, { local }); return; }
     const pos = order.indexOf(idx);
     const added = tracks.map((t) => { queue.push({ ...t }); return queue.length - 1; });
     order.splice(pos + 1, 0, ...added);

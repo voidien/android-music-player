@@ -1031,7 +1031,7 @@ def clean_state(st, app="tv"):
     return out
 
 
-CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat")
+CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue")
 
 
 def clean_command(c, app="tv"):
@@ -1044,9 +1044,15 @@ def clean_command(c, app="tv"):
             out["track"] = app_clean_track(c.get("track"))
             out["queue"] = [app_clean_track(t) for t in q[:300]]
             out["shuffle"] = bool(c.get("shuffle"))
+            out["radio"] = bool(c.get("radio"))   # a song on its own: the screen adds songs like it
         else:
             out["video"] = clean_video(c.get("video"))
             out["queue"] = [clean_video(v) for v in q[:200]]
+    if c["cmd"] == "enqueue":   # "play next" / "add to queue" from the remote (songs only)
+        if app != "music":
+            raise ValueError("unknown command")
+        out["next"] = bool(c.get("next"))
+        out["tracks"] = [app_clean_track(t) for t in (c.get("tracks") if isinstance(c.get("tracks"), list) else [])[:100]]
     if c["cmd"] == "shuffle":
         out["on"] = bool(c.get("on"))
     if c["cmd"] == "repeat":

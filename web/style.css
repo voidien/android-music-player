@@ -466,3 +466,11 @@ body.tvmode .trow:focus { background: var(--card); }
 /* the site lock (passkey.js): the page is covered until it's unlocked */
 .site-lock { position: fixed; inset: 0; z-index: 9999; background: var(--bg, #0f0f10); display: grid; place-items: center; text-align: center; padding: 24px; }
 .site-lock-box { max-width: 320px; display: grid; gap: 14px; }
+
+/* the cast button at the top, and the little icon on the remote page */
+.top-cast { margin-left: 8px; }
+@media (max-width: 899px) { .top-cast { margin-left: auto; } }
+.top-cast + .avatar { margin-left: 8px; }
+.top-cast.on { color: var(--accent); }
+.top-cast[hidden] { display: none; }
+.remote p svg { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; }

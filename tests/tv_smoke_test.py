@@ -588,6 +588,12 @@ def main():
         check("music cast: the screen gets the song, where to start and the queue", c["cmd"] == "play" and c["track"]["id"] == "aaaaaaaaaaa" and c["at"] == 12
               and [x["id"] for x in c["queue"]] == ["aaaaaaaaaaa", "bbbbbbbbbbb"])
         check("a video isn't a song", me.req("/api/screens/kitchenmusic123/command", method="POST", body={"cmd": "play", "video": v1})[0] == 400)
+        me.j("/api/screens/kitchenmusic123/command", method="POST", body={"cmd": "enqueue", "next": True, "tracks": [song2, {**song2, "junk": "x"}]})
+        c = mu_events.get(timeout=10)
+        check("music cast: a remote can queue songs on the screen", c["cmd"] == "enqueue" and c["next"] is True and [x["id"] for x in c["tracks"]] == ["bbbbbbbbbbb", "bbbbbbbbbbb"])
+        me.j("/api/screens/kitchenmusic123/command", method="POST", body={"cmd": "play", "track": song, "queue": [song], "radio": True})
+        check("a single song can ask for songs like it (radio)", mu_events.get(timeout=10)["radio"] is True)
+        check("videos have no queue command", me.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "enqueue", "tracks": []})[0] == 400)
         mu_remote = _q.Queue()
         _th.Thread(target=listen, args=(me, "/api/screens/kitchenmusic123/watch", mu_remote), daemon=True).start()
         mu_remote.get(timeout=10)

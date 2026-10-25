@@ -373,3 +373,12 @@ AV1/Opus clips made by ffmpeg, plus a pretend Android bridge and TV remote).
 - **Remove from the server:** Library → Downloads lists every video on the server with its size, **Save** and **Remove**, and
   "Remove all"; the video menu (the ⋯ on a card) and the download menu also have "Remove from the server". The server side
   is `DELETE /api/tv/server-library/<id>` (a profile removes its own; an admin anyone's).
+
+## Encore (music): start casting first, and the remote page (0.2.62)
+
+The music app follows the same convention as Gizz Tapes and Encore TV: a **Cast button in the top bar** connects to a
+screen *before* anything plays (`castFirst` in `web/app.js`). With a song already playing it sends it there instead. Once
+connected (`Cast.screen`), `Player.load`, `playNext` and `addToQueue` send what you pick to the screen
+(`castLoad` / `castEnqueue`: the `play` command, now with `radio`, and a new `enqueue` command, songs only) instead of
+playing here; the screen's own calls pass `local: true`. The remote page's little cast icon had no size and filled the
+screen: `.remote p svg` is 18px. Test: `tests/music_cast_test.mjs` (two Chromium windows).

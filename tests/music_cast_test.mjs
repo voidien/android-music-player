@@ -1,0 +1,93 @@
+// Encore (music): casting to another screen, start-casting-first. Two browser windows on one server:
+// one set as a screen, the other its remote (a Cast button in the top bar; what you play goes to the screen).
+//   node tests/music_cast_test.mjs        (needs Playwright; starts its own server)
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(path.join(process.env.NODE_PATH || "/opt/node-tools/node_modules", "playwright"))); }
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const MEDIA = 9288, APP = 8288, BASE = `http://127.0.0.1:${APP}`;
+const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), BIND: "127.0.0.1",
+  PROVIDER_MODULE: "fake_provider", TV_PORT: "0", MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, STREAM_HOSTS: "127.0.0.1",
+  IMG_HOSTS: "googleusercontent.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", RATE_PER_SEC: "1000", RATE_BURST: "100000" };
+for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
+const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
+  spawn("python3", [path.join(ROOT, "server/app.py")], { env, stdio: "inherit" })];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ok = (cond, msg) => { if (!cond) throw new Error("FAILED: " + msg); console.log("✓ " + msg); };
+
+let browser;
+async function main() {
+  for (let k = 0; k < 50; k++) { try { await fetch(`${BASE}/api/auth/state`); break; } catch { await sleep(200); } }
+  const r = await fetch(`${BASE}/api/auth/setup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "Dad", password: "correct horse" }) });
+  const cookie = r.headers.get("set-cookie").split(";")[0].split("=");
+  const get = async (p) => (await fetch(BASE + p, { headers: { Cookie: cookie.join("=") } })).json();
+  const alb = await get("/api/album/MPREb_fakealbum1");
+  const radio = await get("/api/radio?id=aaaaaaaaaaa");
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
+  const errs = [];
+
+  // the screen: any device with "use this device as a screen" on
+  const sctx = await browser.newContext();
+  await sctx.addCookies([{ name: cookie[0], value: cookie[1], url: BASE }]);
+  await sctx.addInitScript(() => { localStorage.setItem("screenOn", "true"); localStorage.setItem("screenName", JSON.stringify("Test TV")); localStorage.setItem("screenId", JSON.stringify("testscreen02")); });
+  const tv = await sctx.newPage();
+  tv.on("pageerror", (e) => errs.push("tv: " + e.message));
+  await tv.goto(BASE);
+  for (let k = 0; k < 50; k++) { if ((await get("/api/screens")).screens.some((s) => s.name === "Test TV")) break; await sleep(200); }
+  ok((await get("/api/screens")).screens.some((s) => s.name === "Test TV"), "a device set as a screen shows up in the list");
+
+  const pctx = await browser.newContext({ viewport: { width: 430, height: 900 } });
+  await pctx.addCookies([{ name: cookie[0], value: cookie[1], url: BASE }]);
+  const ph = await pctx.newPage();
+  ph.on("pageerror", (e) => errs.push("phone: " + e.message));
+  await ph.goto(BASE);
+  await ph.waitForFunction(() => typeof state !== "undefined" && state.me);
+
+  // start casting first (nothing is playing), then pick what to play
+  ok(await ph.isVisible("#top-cast"), "the Cast button is in the top bar");
+  await ph.click("#top-cast");
+  await ph.waitForSelector("#menu:not([hidden]) .menu-item");
+  await ph.click('#menu .menu-item:has-text("Test TV")');
+  await ph.waitForSelector("#castbar:not([hidden])");
+  ok((await ph.textContent("#cast-sub")).includes("Pick a song"), "the Cast button connects to a screen with nothing playing");
+  await ph.evaluate((tracks) => Player.load(tracks, 0), alb.tracks);
+  await tv.waitForFunction((t) => document.querySelector("#p-title")?.textContent === t, alb.tracks[0].title, { timeout: 15000 });
+  ok(await ph.evaluate(() => document.querySelector("#player").hidden), "then what you play goes to the screen, not this phone");
+  const before = await tv.evaluate(() => Player.info().queue.length);
+  ok(before === alb.tracks.length, `with the whole list as its queue (${before})`);
+  await ph.evaluate((t) => Player.addToQueue([t]), radio.tracks[1]);
+  await tv.waitForFunction((n) => Player.info().queue.length === n + 1, before, { timeout: 8000 });
+  ok(true, "Add to queue goes to the screen's queue");
+  await ph.evaluate((t) => Player.playNext([t]), radio.tracks[2]);
+  await tv.waitForFunction((n) => Player.info().queue.length === n + 2, before, { timeout: 8000 });
+  ok(true, "and so does Play next");
+
+  // the remote page: the cast icon is a small one (it was drawn at the page's full width)
+  await ph.evaluate(() => { location.hash = "#/remote/testscreen02"; });
+  await ph.waitForSelector(".remote p svg");
+  const w = await ph.evaluate(() => document.querySelector(".remote p svg").getBoundingClientRect().width);
+  ok(w > 0 && w <= 30, `the remote's cast icon is small (${Math.round(w)}px)`);
+  await ph.waitForFunction((t) => document.querySelector("#r-title")?.textContent === t, alb.tracks[0].title, { timeout: 10000 });
+  ok(true, "and it shows what the screen is playing");
+
+  await ph.click("#r-stop");
+  await tv.waitForFunction(() => document.querySelector("#player").hidden, null, { timeout: 8000 });
+  await ph.waitForFunction(() => document.querySelector("#castbar").hidden, null, { timeout: 5000 });
+  ok(true, "Stop casting ends it on the screen and here");
+  // not casting any more: a song plays here again
+  await ph.evaluate((tracks) => Player.load(tracks, 0), alb.tracks);
+  await ph.waitForFunction(() => !document.querySelector("#player").hidden, null, { timeout: 5000 });
+  ok(true, "and songs play on this phone again");
+
+  ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
+}
+main().then(() => { console.log("\nALL MUSIC CAST TESTS PASSED"); }).catch((e) => { console.error(e); process.exitCode = 1; })
+  .finally(async () => { await browser?.close().catch(() => {}); procs.forEach((p) => p.kill()); });
