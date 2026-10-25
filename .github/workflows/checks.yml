@@ -49,7 +49,7 @@ jobs:
           fi
           echo "$files"
           has() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
-          has '^(server|web|web-tv|tests|tools|dist|docker|Dockerfile|requirements)|^\.github/workflows/checks\.yml$' && s=true || s=false
+          has '^(server|web|web-shared|web-tv|tests|tools|dist|docker|Dockerfile|requirements)|^\.github/workflows/checks\.yml$' && s=true || s=false
           has '^android/|^\.github/workflows/checks\.yml$' && a=true || a=false
           has '^android-tv/|^\.github/workflows/checks\.yml$' && t=true || t=false
           echo "server=$s android=$a tv=$t"

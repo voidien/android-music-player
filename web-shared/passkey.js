@@ -1,6 +1,6 @@
 "use strict";
 // Passkeys: sign in with a fingerprint, face or PIN instead of a password (WebAuthn).
-// Both pages use this (web-tv/passkey.js is a copy). Each call is given the page's `api`.
+// Both pages use this (web-shared/: one copy for Encore and Encore TV). Each call is given the page's `api`.
 // In the Android apps the system's passkey sheet is asked through the app (window.Encore*.passkey*)
 // when the web view can't do it itself.
 window.Passkey = (() => {

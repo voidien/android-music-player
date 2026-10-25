@@ -17,6 +17,7 @@ A self-hosted YouTube Music player, and **Encore TV**, a YouTube video client, o
 |---|---|---|
 | Server (both apps) | `server/` | Python 3.12, stdlib HTTP server (`app.py`), SQLite (`store.py`), YouTube Music via `yt.py` |
 | Encore TV server parts | `server/tv.py`, `ytv.py`, `dash.py` | `/api/tv/*` and Encore TV's page; YouTube video via `ytv.py` (yt-dlp); DASH manifests |
+| Files both pages use | `web-shared/` (`theme.js`, `passkey.js`, `cast.js`; served at `/shared/` on both sites by `serve_shared`) | One copy: edit it once |
 | Web app (also the Android UI) | `web/` | Plain JS, no build step, no framework. `sw.js` is a service worker |
 | Encore TV web page | `web-tv/` (served at `/` on Encore TV's own address: port 8082, Tailscale name `encore-tv`) | Plain JS like `web/`; shaka-player vendored in `web-tv/vendor/` |
 | Android app | `android/` | Kotlin. A WebView showing the server's page, plus a native Media3 player service |

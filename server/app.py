@@ -34,11 +34,12 @@ import webauthn  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.64"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.65"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
 WEB_DIR = os.path.abspath(os.environ.get("WEB_DIR", os.path.join(os.path.dirname(__file__), "..", "web")))
+SHARED_DIR = os.path.abspath(os.environ.get("WEB_SHARED_DIR", os.path.join(os.path.dirname(__file__), "..", "web-shared")))   # what both pages use
 PORT = int(os.environ.get("PORT", "8080"))
 # Encore TV's own site (its own Tailscale name, encore-tv, proxies here). 0 turns it off.
 TV_PORT = int(os.environ.get("TV_PORT", "8082"))
@@ -1252,6 +1253,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
 
     # -- static
     def serve_static(self, path):
+        if path.startswith("/shared/"):
+            return self.serve_shared(path)
         if self.site == "tv":
             return self.serve_tv_static(path)
         if path in ("", "/"):
@@ -1259,6 +1262,13 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         full = os.path.abspath(os.path.join(WEB_DIR, path.lstrip("/")))
         if not full.startswith(WEB_DIR + os.sep) or not os.path.isfile(full):
             full = os.path.join(WEB_DIR, "index.html")  # SPA fallback
+        self.serve_file(full, cache="no-cache")
+
+    def serve_shared(self, path):
+        """Files both pages use (web-shared/, at /shared/ on both sites): no page fallback, a missing one is a 404."""
+        full = os.path.abspath(os.path.join(SHARED_DIR, path[len("/shared/"):]))
+        if not full.startswith(SHARED_DIR + os.sep) or not os.path.isfile(full):
+            raise LookupError("not found")
         self.serve_file(full, cache="no-cache")
 
     def serve_file(self, full, cache="public, max-age=86400", ctype=None, extra=None):

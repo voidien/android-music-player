@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.64";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.65";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2762,7 +2762,7 @@ async function renderAccount(tok) {
   if (stale(tok)) return;
 }
 
-// Account → Appearance: Encore's themes (theme.js, copied from web/), or three colours of your own.
+// Account → Appearance: Encore's themes (web-shared/theme.js), or three colours of your own.
 // (Like web/app.js's. On a TV remote only the themes: colour pickers need a pointer.)
 function renderAppearance(el) {
   if (!el || !window.Theme) return;

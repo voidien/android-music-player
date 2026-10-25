@@ -1,5 +1,5 @@
 "use strict";
-// Casting to a Chromecast, in the Android apps. Both pages use this (web-tv/cast.js is a copy). The
+// Casting to a Chromecast, in the Android apps. Both pages use this (web-shared/: one copy for Encore and Encore TV). The
 // app does the casting itself (Google's Cast framework, window.Encore*.cast*); this is the page's line
 // to it. The pages decide what to play (a signed link from /api/cast/link) and show the controls.
 //   CastBackend.available()   is this the app, with casting?
