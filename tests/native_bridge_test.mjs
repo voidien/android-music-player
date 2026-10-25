@@ -390,6 +390,21 @@ async function main() {
   await page.waitForFunction(() => document.querySelector("#a-like").getAttribute("aria-pressed") === "false");
   ok(true, "album: still saved after a reload, and its heart again takes it out");
 
+  // a link another app hands over (the app loads #/open?u=...): a music link opens its page or plays the song
+  const open = async (u) => { await page.evaluate((x) => { location.hash = "#/open?u=" + encodeURIComponent(x); }, u); };
+  await open("https://music.youtube.com/browse/MPREb_fakealbum1");
+  await page.waitForFunction(() => location.hash === "#/album/MPREb_fakealbum1");
+  ok(true, "a music album link opens the album");
+  await open("https://music.youtube.com/playlist?list=PLfakeyoutubeplaylist");
+  await page.waitForFunction(() => location.hash === "#/playlist/PLfakeyoutubeplaylist");
+  ok(true, "a music playlist link opens the playlist");
+  await open("https://example.com/watch?v=aaaaaaaaaaa");
+  await page.waitForFunction(() => location.hash === "#/" && /isn't a link/.test(document.querySelector("#toast")?.textContent || ""));
+  ok(true, "another site's link is refused, with a message");
+  await open("https://music.youtube.com/watch?v=bbbbbbbbbbb&si=share");
+  await page.waitForFunction(() => Player.info().track?.id === "bbbbbbbbbbb", null, { timeout: 15000 });
+  ok(true, "a music song link plays the song");
+
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");
 }

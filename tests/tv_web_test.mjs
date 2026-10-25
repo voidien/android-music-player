@@ -336,6 +336,22 @@ try {
   ok(true, "and it plays");
 
   // --- a channel: dates on every card, sort, search inside it, load more
+  // --- a link another app hands over (the app loads #/open?u=...): to the video (with its start time), a playlist, or a refusal
+  const openLink = async (u) => { await page.goto(BASE + "/#/open?u=" + encodeURIComponent(u)); };
+  await openLink("https://youtu.be/vvvvvvvvvv1?t=2&si=share");
+  await page.waitForFunction(() => location.hash === "#/watch/vvvvvvvvvv1?t=2", null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector("#video").currentTime >= 1.5, null, { timeout: 20000 });
+  ok(true, "a YouTube link opens the video, starting where the link says");
+  await openLink("https://www.youtube.com/playlist?list=PLfakeplaylist01");
+  await page.waitForFunction(() => location.hash === "#/playlist/PLfakeplaylist01");
+  ok(true, "a playlist link opens the playlist");
+  await openLink("https://www.youtube.com/@fake/videos");
+  await page.waitForFunction(() => decodeURIComponent(location.hash) === "#/channel/@fake");
+  ok(true, "a channel link opens the channel");
+  await openLink("https://example.com/watch?v=vvvvvvvvvv1");
+  await page.waitForFunction(() => location.hash === "#/" && /isn't a link/.test(document.querySelector("#toast")?.textContent || ""));
+  ok(true, "another site's link is refused, with a message");
+
   await page.goto(BASE + "/#/channel/@fake");
   await page.waitForSelector("#ch-items .vcard");
   ok(await page.$$eval("#ch-items .vcard", (v) => v.length) === 60, "channel: first 60 videos");

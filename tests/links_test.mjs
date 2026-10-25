@@ -1,0 +1,40 @@
+// The YouTube link reader both pages use (web-shared/links.js): what a link points at.
+//   node tests/links_test.mjs
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+const require = createRequire(import.meta.url);
+const L = require(path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "web-shared", "links.js"));
+const ok = (cond, msg) => { if (!cond) throw new Error("FAILED: " + msg); console.log("✓ " + msg); };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const V = "dQw4w9WgXcQ", PL = "PLabcdefghijklmnop", UC = "UCuAXFkgsw1L7xaCfnd5JJOw";
+
+ok(same(L.parse(`https://www.youtube.com/watch?v=${V}`), { kind: "video", id: V }), "watch?v=");
+ok(same(L.parse(`https://youtu.be/${V}?si=abc`), { kind: "video", id: V }), "youtu.be (the share tracking is ignored)");
+ok(same(L.parse(`https://youtu.be/${V}?t=90`), { kind: "video", id: V, t: 90 }), "a start time in seconds");
+ok(same(L.parse(`https://www.youtube.com/watch?v=${V}&t=1m30s`), { kind: "video", id: V, t: 90 }), "a start time as 1m30s");
+ok(same(L.parse(`https://m.youtube.com/watch?v=${V}&t=1h2m3s`), { kind: "video", id: V, t: 3723 }), "the mobile site, hours");
+ok(same(L.parse(`https://www.youtube.com/watch?v=${V}&list=${PL}`), { kind: "video", id: V, list: PL }), "a video inside a playlist keeps both");
+ok(same(L.parse(`https://www.youtube.com/shorts/${V}`), { kind: "video", id: V }), "shorts");
+ok(same(L.parse(`https://www.youtube.com/live/${V}?feature=share`), { kind: "video", id: V }), "live");
+ok(same(L.parse(`https://www.youtube.com/embed/${V}`), { kind: "video", id: V }), "embed");
+ok(same(L.parse(`https://www.youtube.com/playlist?list=${PL}`), { kind: "playlist", id: PL }), "playlist");
+ok(same(L.parse(`https://www.youtube.com/watch?list=${PL}`), { kind: "playlist", id: PL }), "watch with only a list is the playlist");
+ok(same(L.parse(`https://www.youtube.com/channel/${UC}`), { kind: "channel", id: UC }), "channel id");
+ok(same(L.parse("https://www.youtube.com/@MKBHD"), { kind: "channel", id: "@MKBHD" }), "channel @handle");
+ok(same(L.parse("https://www.youtube.com/@MKBHD/videos"), { kind: "channel", id: "@MKBHD" }), "a channel's tab goes to the channel");
+ok(same(L.parse("https://www.youtube.com/c/LinusTechTips"), { kind: "search", q: "LinusTechTips" }), "an old /c/ name is searched");
+ok(same(L.parse("https://www.youtube.com/results?search_query=lofi+beats"), { kind: "search", q: "lofi beats" }), "search results");
+ok(same(L.parse(`https://music.youtube.com/watch?v=${V}&si=x`), { kind: "video", id: V }), "music.youtube.com song");
+ok(same(L.parse(`https://music.youtube.com/playlist?list=${PL}`), { kind: "playlist", id: PL }), "music playlist");
+ok(same(L.parse("https://music.youtube.com/browse/MPREb_abc123XYZ"), { kind: "album", id: "MPREb_abc123XYZ" }), "music album");
+ok(same(L.parse(`https://music.youtube.com/channel/${UC}`), { kind: "artist", id: UC }), "music artist");
+ok(same(L.parse(`https://music.youtube.com/browse/${UC}`), { kind: "artist", id: UC }), "music artist (browse)");
+ok(L.parse(`https://example.com/watch?v=${V}`) === null, "another site is not a YouTube link");
+ok(L.parse(`https://youtube.com.evil.example/watch?v=${V}`) === null, "a look-alike host is not accepted");
+ok(L.parse(`javascript:alert(1)//youtube.com/watch?v=${V}`) === null && L.parse(`ftp://youtu.be/${V}`) === null, "only http(s)");
+ok(L.parse("https://www.youtube.com/watch?v=short") === null && L.parse("https://www.youtube.com/") === null && L.parse("not a url") === null && L.parse("") === null && L.parse(null) === null, "bad ids and bad input are refused");
+ok(L.seconds("0") === 0 && L.seconds("x") === 0 && L.seconds("") === 0 && L.seconds("99999999") === 172800, "start times are bounded");
+ok(L.find(`Look at this ${"https://youtu.be/" + V}, it is great`) === "https://youtu.be/" + V, "a link in shared text (trailing punctuation dropped)");
+ok(L.find("no link here") === "" && L.find(null) === "", "no link in the text");
+console.log("ALL LINK TESTS PASSED");

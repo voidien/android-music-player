@@ -174,6 +174,31 @@ class MainActivity : Activity() {
         CookieManager.getInstance().flush()
     }
 
+    // ---- a YouTube link another app hands over (tapped in a browser or Discord, or Share): the page opens it (#/open)
+    private fun linkIn(i: Intent?): String? {
+        if (i == null || i.getBooleanExtra("encore.link.done", false)) return null
+        if ((i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null   // (reopened from Recents: not again)
+        val text = when (i.action) {
+            Intent.ACTION_VIEW -> i.dataString
+            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        } ?: return null
+        i.putExtra("encore.link.done", true)   // (a turn of the screen recreates the activity with the same intent)
+        return Regex("https?://[^\\s<>\"']+").find(text)?.value?.trimEnd(')', '.', ',', ';', '!', '?')
+    }
+
+    private fun startUrl(server: String): String {
+        val link = linkIn(intent) ?: return "$server/"
+        return server.trimEnd('/') + "/#/open?u=" + Uri.encode(link)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = linkIn(intent) ?: return
+        web?.evaluateJavascript("location.hash = '#/open?u=' + encodeURIComponent(" + JSONObject.quote(link) + ")", null)
+    }
+
     override fun onResume() {
         super.onResume()
         if (web != null) Updater.maybeCheck(this)
@@ -876,7 +901,7 @@ class MainActivity : Activity() {
         if (isTV) root.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         else column.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         web = w
-        w.loadUrl("$server/")
+        w.loadUrl(startUrl(server))
         if (isTV) w.requestFocus()
         Updater.maybeCheck(this)
         root.requestApplyInsets()

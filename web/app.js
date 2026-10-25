@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.67";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.68";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -1235,6 +1235,7 @@ function route() {
   let r;
   if (path === "/") return renderHome(tok);
   if (path === "/search") return renderSearch(tok, qs.get("q") || "", qs.get("f") || "");
+  if (path === "/open") return openLink(qs.get("u") || "");
   if ((r = m(/^\/album\/(.+)$/))) return renderAlbum(tok, decodeURIComponent(r[1]));
   if ((r = m(/^\/artist\/([^/]+)\/(albums|singles)$/))) return renderArtistAlbums(tok, decodeURIComponent(r[1]), r[2], qs.get("p") || "", qs.get("b") || "");
   if ((r = m(/^\/artist\/(.+)$/))) return renderArtist(tok, decodeURIComponent(r[1]));
@@ -1252,6 +1253,20 @@ function route() {
 }
 window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
 const stale = (tok) => tok !== routeTok;
+// A YouTube Music link handed over by another app (the Android app: a link opened from a browser or Discord, or Share):
+// a song plays, anything else opens its page
+async function openLink(u) {
+  const l = window.YtLink?.parse(u);
+  if (!l) { toast("That isn't a link Encore can open"); location.replace("#/"); return; }
+  if (l.kind === "video") {
+    location.replace("#/");
+    try { Player.load([await api(`/api/song/${enc(l.id)}`)], 0, { radio: settings().autoplay !== false }); }
+    catch (e) { toast("Couldn't open that song: " + e.message); }
+    return;
+  }
+  location.replace(l.kind === "playlist" ? `#/playlist/${enc(l.id)}` : l.kind === "album" ? `#/album/${enc(l.id)}` : l.kind === "artist" ? `#/artist/${enc(l.id)}`
+    : `#/search?q=${enc(l.kind === "search" ? l.q : l.id)}`);
+}
 
 // ------------------------------------------------------------------ pages
 async function renderHome(tok) {

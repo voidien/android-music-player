@@ -94,6 +94,16 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   queue) is never left out. A "Hide watched" switch (on by default; per profile, kept on this device) sits by Shuffle, and a note
   under the list says how many are hidden, with Show. Not done: opening a video from the History page leaves its own list's
   watched videos out too (turn the switch off there).
+- **Opening YouTube links from other apps (0.2.68):** Encore TV registers for `youtu.be/…` and `youtube.com`'s `/watch`, `/shorts`,
+  `/live`, `/embed`, `/playlist`, `/channel`, `/@handle`, `/c`, `/user` and `/results`, and for Share (text); Encore (music) for
+  `music.youtube.com` `/watch`, `/playlist`, `/browse` and `/channel`, and for Share. The activity (`MainActivity.linkIn`) takes the
+  link (VIEW's data, or the first link in SEND's text) and loads or tells the page `#/open?u=<link>`; the page (`openLink` in
+  each `app.js`) reads it with `web-shared/links.js` (`YtLink.parse`) and goes to `#/watch/<id>?t=<seconds>`, a playlist or a
+  channel (Encore: plays the song, or opens the album / artist / playlist); anything else: a message and Home. The activity
+  marks the intent used, so turning the screen doesn't open the link again. **Android 12+ doesn't make an app the automatic
+  default for a site it can't verify** (only YouTube can verify youtube.com), so Encore TV is *offered* (the "Open with" list; and
+  Settings > Apps > Encore TV > Open by default > add the links), and Share works everywhere. If the YouTube app is installed
+  it keeps its own links until its "Open by default" is turned off.
 - **The > button was greyed out on the app's player controls (fixed in the app, needs a device check):** the native player is a
   `ForwardingPlayer` (`TVPlayer`) that adds next/previous to its available commands, because the queue is the page's. But the
   wrapped ExoPlayer tells its listeners *its own* commands whenever they change, and with one video loaded it has no next item, so

@@ -43,6 +43,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- YouTube Music links from other apps (a browser, Discord...): Encore is offered for them. Android 12+ doesn't let an app
+                 take over a site on its own (only its owner can verify it): turn it on in Settings > Apps > Encore > Open by default,
+                 or pick Encore when a link asks -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="music.youtube.com" />
+                <data android:pathPrefix="/watch" />
+                <data android:pathPrefix="/playlist" />
+                <data android:pathPrefix="/browse/" />
+                <data android:pathPrefix="/channel/" />
+            </intent-filter>
+            <!-- Share > Encore (from YouTube Music, a browser, Discord...): a shared link opens in the app -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <!-- Chromecast: Google's Cast framework finds its settings here -->

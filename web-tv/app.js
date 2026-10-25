@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.67";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.68";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1895,6 +1895,7 @@ function route() {
   const done = (p) => Promise.resolve(p).finally(() => { if (!stale(tok)) { Player.place(); if (SpatialNav.on) SpatialNav.settle(); } });
   if (path === "/") return done(renderHome(tok));
   if (path === "/search") return done(renderSearch(tok, qs.get("q") || "", qs.get("f") || ""));
+  if (path === "/open") return done(openLink(qs.get("u") || ""));
   if ((r = path.match(/^\/watch\/([^/]+)$/))) return renderWatch(tok, decodeURIComponent(r[1]), qs);
   if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos", qs.get("sort") || "newest", qs.get("q") || ""));
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
@@ -1918,6 +1919,14 @@ function route() {
   Player.place();
 }
 window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); view.scrollTop = 0; });   // (10-foot: the content scrolls, not the page)
+// A YouTube link handed over by another app (the Android app: a link opened from a browser or Discord, or Share): where it goes
+function openLink(u) {
+  const l = window.YtLink?.parse(u);
+  const to = !l ? null : l.kind === "video" ? `#/watch/${enc(l.id)}${l.t ? `?t=${l.t}` : ""}` : l.kind === "playlist" ? `#/playlist/${enc(l.id)}`
+    : l.kind === "channel" ? `#/channel/${enc(l.id)}` : l.kind === "search" ? `#/search?q=${enc(l.q)}` : null;
+  if (!to) toast("That isn't a link Encore TV can open");
+  location.replace(to || "#/");
+}
 const stale = (tok) => tok !== routeTok;
 
 // ------------------------------------------------------------------ pages
@@ -1998,7 +2007,8 @@ async function renderWatch(tok, id, qs) {
   drawQueue();
   Player.place();
   let d;
-  try { d = await Player.open(id, fromList ? { queue: fromList.items } : {}); }
+  const start = Math.max(0, +qs.get("t") || 0);   // (a link with a time: youtu.be/…?t=90)
+  try { d = await Player.open(id, { ...(fromList ? { queue: fromList.items } : {}), ...(start ? { start } : {}) }); }
   catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); return; }
   if (stale(tok)) return;
   const ch = d.channel || {};
