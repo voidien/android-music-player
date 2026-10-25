@@ -23,9 +23,13 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.Executors
 
 /**
  * Encore TV's video player (adapted from the Encore music app's PlaybackService). It keeps
@@ -95,6 +99,15 @@ class PlaybackService : MediaSessionService() {
         tvPlayer = TVPlayer(exo)
         session = MediaSession.Builder(this, tvPlayer)
             .setSessionActivity(open)
+            // pictures for the notification and lock screen come from the server, which needs the sign-in cookie
+            .setBitmapLoader(
+                CacheBitmapLoader(
+                    DataSourceBitmapLoader(
+                        MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()),
+                        Http.dataSourceFactory(),
+                    ),
+                ),
+            )
             .setCallback(Controllers())
             .build()
         instance = this

@@ -416,3 +416,12 @@ Also (server): screens and remotes that hang up are noticed within about 2 secon
 and a client that reset a connection no longer prints a stack trace (`Handler.handle` / `finish`).
 Tests that cover it: `tv_web_test.mjs`, `native_bridge_test.mjs`, `music_cast_test.mjs`. Stages 3 and 4 (the sign-in/account panels
 and the Android common library) are in `docs/planned.md`.
+
+## Notification and lock-screen pictures need the sign-in (both Android apps)
+
+The media notification, lock screen and Android Auto get a song's or video's picture from `MediaMetadata.artworkUri`. For Encore TV videos, and
+for the cast notification in both apps, that is the server's own `/api/img` address, which needs the profile's session cookie; Media3's default
+bitmap loader sends none, so the picture came back as "not signed in" and the notification showed no thumbnail (music songs used YouTube's public
+image, so they mostly worked). Both `PlaybackService`s now give the session a `CacheBitmapLoader(DataSourceBitmapLoader(…, Http.dataSourceFactory()))`:
+the same data source as the streams, which adds the WebView's cookie for the server's address only (the way Gizz Tapes' app already did it).
+Only compiled by CI here: check a video's notification on a real phone.

@@ -15,9 +15,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -73,6 +77,15 @@ class PlaybackService : MediaLibraryService() {
         musicPlayer = EncorePlayer(exo)
         session = MediaLibrarySession.Builder(this, musicPlayer, Library(this))
             .setSessionActivity(open)
+            // pictures for the notification and lock screen come from the server, which needs the sign-in cookie
+            .setBitmapLoader(
+                CacheBitmapLoader(
+                    DataSourceBitmapLoader(
+                        MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()),
+                        Http.dataSourceFactory(),
+                    ),
+                ),
+            )
             .build()
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
