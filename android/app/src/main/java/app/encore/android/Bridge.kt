@@ -31,6 +31,13 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun isTV(): Boolean = activity.isTV
 
+    /** Casting to another screen from this phone: what's on there (for the notification), or "null" when it ends. */
+    @JavascriptInterface
+    fun castState(json: String) = ui {
+        val o = if (json == "null") null else JSONObject(json)
+        PlaybackService.instance?.castState(o)
+    }
+
     /** Chromecast (Chromecast.kt): the page's cast.js drives these; the answers come through window.__castNative. */
     @JavascriptInterface
     fun castAvailable(): Boolean = activity.chromecast.available()

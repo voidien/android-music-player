@@ -60,6 +60,7 @@ const FAKE = () => {
     checkForUpdate: () => log.push(["checkForUpdate"]),
     installUpdate: () => log.push(["installUpdate"]),
     castAvailable: () => true,
+    castState: (j) => { log.push(["castState", j === "null" ? null : JSON.parse(j)]); },
     castStart: () => { log.push(["castStart"]); setTimeout(() => window.__castNative(JSON.stringify({ type: "session", name: "Living room" })), 30); },
     castEnd: () => { log.push(["castEnd"]); window.__castNative(JSON.stringify({ type: "session", name: null })); },
     castLoad: (j) => { const o = JSON.parse(j); log.push(["castLoad", o]); window.__cast = { o, t: o.start || 0 }; window.__castState("playing", o.start || 0, o.duration); },
@@ -343,9 +344,22 @@ async function main() {
   await page.click('#bottom-nav a[href="#/"], .side-nav a[href="#/"]').catch(() => {});
   await page.waitForSelector("#castbar:not([hidden])", { timeout: 10000 });
   ok(/Playing on TV/.test(await page.textContent("#cast-sub")), "the cast bar on every page: what's on and where");
+  // the Android notification and lock screen show and drive the screen
+  const cs = (await page.evaluate(() => window.__fake.log.filter((l) => l[0] === "castState" && l[1]))).at(-1)[1];
+  ok(cs.screen === "TV" && cs.title && cs.artist.includes("Fake Band") && typeof cs.pos === "number" && "dur" in cs, `the app is told what the screen plays, for its notification: ${cs.title} on ${cs.screen}`);
+  const tvPauses = () => tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "pause").length);
+  const p0 = await tvPauses();
+  await page.evaluate(() => window.__encoreNative(JSON.stringify({ type: "cast", cmd: "pause" })));
+  await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "pause").length > n, p0, { timeout: 10000 });
+  ok(true, "the notification's pause button pauses the screen");
+  const t1 = await tvSets();
+  await page.evaluate(() => window.__encoreNative(JSON.stringify({ type: "cast", cmd: "next" })));
+  await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "setTrack").length > n || window.__fake.log.some((l) => l[0] === "play"), t1, { timeout: 10000 });
+  ok(true, "and its next button moves the screen on");
   await page.click("#cast-stop");
   await page.waitForSelector("#castbar", { state: "hidden", timeout: 10000 });
   ok(true, "stop casting");
+  ok((await page.evaluate(() => window.__fake.log.filter((l) => l[0] === "castState").at(-1)[1])) === null, "the notification goes back to the phone's own player when casting ends");
   await tv.close(); await tctx.close();
 
   // the app lock and passkeys, through the app

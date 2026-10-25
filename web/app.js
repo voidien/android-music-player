@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.63";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.64";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -234,6 +234,7 @@ const NativeAudio = window.EncoreAndroid ? (() => {
       src = u || src;
       if (!u) { Diary.add("phone moved to a song not in the queue", m.id); }
     } else if (m.type === "command") el.oncommand?.(m.name, m);
+    else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));   // the notification's buttons while casting to a screen
     else if (m.type === "viz") {
       const bytes = (b64) => Uint8Array.from(atob(b64 || ""), (c) => c.charCodeAt(0));
       tap.freq = bytes(m.f); tap.wave = bytes(m.w); tap.rate = m.rate || tap.rate;
@@ -1113,11 +1114,29 @@ const Cast = (() => {
     const on = !!sc && !location.hash.startsWith("#/remote/");
     $("#castbar").hidden = !on;
     document.body.classList.toggle("has-cast", on);
+    tellApp();
     if (!sc) return;
     $("#cast-title").textContent = st.track?.title || `Casting to ${sc.name}`;
     $("#cast-sub").textContent = lost ? `Reconnecting to ${sc.name}…` : st.track ? `Playing on ${sc.name}` : "Pick a song to play there";
     setIcon($("#cast-play"), st.playing ? "pause" : "play");
   }
+  // the Android app's notification (and lock screen) shows and drives the screen too: it's told what's on
+  function tellApp() {
+    const B = window.EncoreAndroid;
+    if (typeof B?.castState !== "function") return;
+    try {
+      const t = st.track;
+      B.castState(sc && t ? JSON.stringify({ screen: sc.name, title: t.title || "", artist: artistNames(t),
+        art: t.thumb ? new URL(img(t.thumb, 544), location.href).href : "", playing: !!st.playing,
+        pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000) }) : "null");
+    } catch { /* older app */ }
+  }
+  window.addEventListener("encore-cast", (e) => {   // from the notification's buttons
+    const c = e.detail?.cmd; if (!sc || !c) return;
+    if (c === "pause" || c === "resume") { st.playing = c === "resume"; draw(); cmd({ cmd: c }); }
+    else if (c === "seek") cmd({ cmd: "seek", at: Math.max(0, (e.detail.at || 0) / 1000) });
+    else if (c === "next" || c === "previous" || c === "stop") { cmd({ cmd: c }); if (c === "stop") end(); }
+  });
   function setLost(on) { if (!!lost === on) return; lost = on ? Date.now() : 0; draw(); subs.forEach((f) => f(st)); }
   function listen() {
     es?.close(); clearTimeout(retryT);

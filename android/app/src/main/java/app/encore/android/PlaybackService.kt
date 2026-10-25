@@ -70,7 +70,8 @@ class PlaybackService : MediaLibraryService() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaLibrarySession.Builder(this, EncorePlayer(exo), Library(this))
+        musicPlayer = EncorePlayer(exo)
+        session = MediaLibrarySession.Builder(this, musicPlayer, Library(this))
             .setSessionActivity(open)
             .build()
         setMediaNotificationProvider(
@@ -80,6 +81,24 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
+
+    // ---- casting to another screen: the session's player is swapped for one that stands for the screen,
+    // so the notification and lock screen (the very same ones as for a song here) show and drive it.
+    // The phone plays nothing meanwhile (the page stopped it); the music player comes back after.
+    private val castRemote by lazy { CastRemote() }
+    private lateinit var musicPlayer: Player
+    val casting get() = session?.player === castRemote
+
+    fun castState(o: JSONObject?) {
+        val s = session ?: return
+        castRemote.set(o)
+        if (o != null && s.player !== castRemote) {
+            exo.pause()
+            s.player = castRemote
+        } else if (o == null && s.player === castRemote) {
+            s.player = musicPlayer
+        }
+    }
 
     /** The app was swiped away: keep going if music is playing, otherwise stop. */
     override fun onTaskRemoved(rootIntent: Intent?) {

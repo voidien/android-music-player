@@ -389,3 +389,12 @@ On Encore TV only admins see **Library → Downloads** and what's on the server:
 the watch page's download button, and `GET /api/tv/server-library` (403 for others). Other profiles still have **Save to this
 device** in the download menu (it saves while Encore TV stays open: there's no page for them to pick it up from later, so
 a file nobody fetched is just deleted after 2 hours) and everything still plays from the server's copies.
+
+## Encore (music) on Android: media controls while casting to a screen (0.2.64, app update)
+
+As in Encore TV, the notification and lock screen follow a screen you're casting to. `CastRemote.kt` (a `SimpleBasePlayer`,
+like Encore TV's) stands for the screen; `PlaybackService.castState` swaps the media session's player for it (and back when
+casting ends, or when a song is played here again: `PlayerLink.setTrack`). The page tells the app what's on
+(`Cast.tellApp` in `web/app.js` → `EncoreAndroid.castState`), and the notification's buttons come back as
+`{type: "cast", cmd}` through `NativeEvents` (`encore-cast` in the page), which sends them to the screen. Page side tested in
+`native_bridge_test.mjs` (fake bridge); the Android side is only compiled by CI: a real phone is the check. Needs the app update.
