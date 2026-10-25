@@ -25,6 +25,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
 
+    /** The page's Share: Android's share sheet with {title, text} (a video's title and its link). */
+    @JavascriptInterface
+    fun share(json: String) = ui { activity.share(JSONObject(json)) }
+
     /** The page has something Back should close first (the search suggestions): Back goes to it, not out of the app. */
     @JavascriptInterface
     fun backWanted(on: Boolean) { activity.pageWantsBack = on }

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.68";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.69";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -119,6 +119,7 @@ const ICONS = {
   comments: '<path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"/>',
   queue: '<path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"/>',
   cc: '<path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/>',
+  share: '<circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8.3 10.8l7.4-4.3M8.3 13.2l7.4 4.3"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
   right: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/>',
@@ -403,6 +404,7 @@ function videoMenu(v) {
     state.later.has(v.id) ? { label: "Remove from Watch later", icon: "clock", run: () => setLater(v, false) }
       : { label: "Save to Watch later", icon: "clock", run: () => setLater(v, true) },
     { label: "Save to playlist", icon: "plList", run: () => pickPlaylist([v]) },
+    tvMode ? null : { label: "Share…", icon: "share", run: () => shareMenu(v) },
     tvMode ? null : { label: "Play on your TV", icon: "cast", run: () => castMenu(v) },
     state.server[v.id] && state.me?.is_admin ? { label: "Remove from the server", icon: "trash", danger: true, run: () => removeFromServer(v) } : null,
     Positions.get(v.id) > 0 ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(v.id).catch((e) => toast(e.message)); route(); } } : null,
@@ -412,6 +414,26 @@ function videoMenu(v) {
       const ch = await channelOf(v); if (!ch) return;
       hideThings({ channel: { id: ch.id, title: ch.name || ch.id } }, (x) => x.channel?.id === ch.id, `No more suggestions from ${ch.name || "that channel"}`);
     } },
+  ]);
+}
+// ---- Share: the YouTube link, or a link to this Encore TV site (for someone with an account on it), with where you are if you like
+const shareUrl = (v, kind, t) => (kind === "yt" ? `https://youtu.be/${v.id}` : `${location.origin}/#/watch/${enc(v.id)}`) + (t ? "?t=" + t : "");
+async function doShare(v, kind, t) {
+  const url = shareUrl(v, kind, t), title = v.title || "Video", text = `${title}\n${url}`;
+  try {
+    if (window.EncoreTVAndroid?.share) { window.EncoreTVAndroid.share(JSON.stringify({ title, text })); return; }   // the app: Android's share sheet
+    if (navigator.share) { await navigator.share({ title, text }); return; }
+  } catch (e) { if (e?.name === "AbortError") return; }   // (closed without choosing)
+  try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast(url, 9000); }
+}
+function shareMenu(v) {
+  const now = Player.current?.id === v.id && !v.live ? Math.floor(Player.engine.time || 0) : 0, at = now >= 5 ? now : 0, when = at ? fmtTime(at) : "";
+  const head = `<div class="menu-head"><img src="${img(v.thumb, 120)}" alt=""><div><div class="t-title">${esc(v.title)}</div><div class="t-sub">Share</div></div></div>`;
+  Menu.show(head, [
+    { label: "YouTube link", icon: "share", run: () => doShare(v, "yt", 0) },
+    { label: "Encore TV link", icon: "share", run: () => doShare(v, "encore", 0) },
+    at ? { label: `YouTube link at ${when}`, icon: "clock", run: () => doShare(v, "yt", at) } : null,
+    at ? { label: `Encore TV link at ${when}`, icon: "clock", run: () => doShare(v, "encore", at) } : null,
   ]);
 }
 // a video's channel: from the list it came in, or (some of YouTube's Up next items leave it out)
@@ -2022,6 +2044,7 @@ async function renderWatch(tok, id, qs) {
       <span class="w-actions">
         <button class="btn" id="w-like" aria-pressed="${state.likes.has(d.id)}">${svg(state.likes.has(d.id) ? "heartOn" : "heart")} Like</button>
         <button class="btn" id="w-save">${svg("plList")} Save</button>
+        ${tvMode ? "" : `<button class="btn" id="w-share" aria-label="Share">${svg("share")} Share</button>`}
         <button class="btn" id="w-dl" aria-label="Download">${svg("download")}${state.server[d.id] && state.me?.is_admin ? " On server" : ""}</button>
         ${tvMode ? "" : `<button class="btn" id="w-cast" aria-label="Play on your TV">${svg("cast")}</button>`}
         <button class="btn" id="w-more" aria-label="More: queue, Watch later">${svg("more")}</button>
@@ -2047,6 +2070,7 @@ async function renderWatch(tok, id, qs) {
   $("#w-dl").onclick = () => downloadMenu(d);
   $("#w-more").onclick = () => videoMenu(d);
   $("#w-cast")?.addEventListener("click", () => castMenu(d));
+  $("#w-share")?.addEventListener("click", () => shareMenu(d));
   $("#w-shuffle").onclick = (e) => { Player.shuffle(!Player.shuffled); e.currentTarget.setAttribute("aria-pressed", Player.shuffled); };
   $("#w-hidew").onclick = () => Player.setHideWatched(!Player.hideWatched);
   $("#w-related").addEventListener("click", (e) => { if (e.target.closest("[data-showw]")) Player.setHideWatched(false); });

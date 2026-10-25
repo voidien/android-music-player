@@ -66,6 +66,7 @@ const FAKE = () => {
   window.__fake = { P, log, sb };
   window.EncoreTVAndroid = {
     appVersion: () => "1.0.test",
+    share: (j) => log.push(["share", JSON.parse(j)]),
     play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; state(); },
     resume: () => { log.push(["resume"]); P.playing = true; state(); },
     pause: () => { log.push(["pause"]); P.playing = false; state(); },
@@ -293,6 +294,17 @@ try {
   ok((await upIds()).includes("mmmmmmmmmm1") && !(await page.$("#w-related .up-hidden")) && await page.getAttribute("#w-hidew", "aria-pressed") === "false", "Up next: Show brings them back and turns the switch off");
   await page.click("#w-hidew");
   ok(!(await upIds()).includes("mmmmmmmmmm1") && await page.getAttribute("#w-hidew", "aria-pressed") === "true", "Up next: the Hide watched switch hides them again");
+  // --- Share: the YouTube link or this site's link (the browser's share sheet, or copied)
+  const pickShare = async (re) => { await page.click("#w-share"); await page.waitForSelector("#menu:not([hidden]) .menu-item"); await page.locator("#menu .menu-item", { hasText: re }).first().click(); };
+  await page.evaluate(() => { window.__shared = null; navigator.share = async (d) => { window.__shared = d; }; });
+  await pickShare(/^\s*Encore TV link\s*$/);
+  await page.waitForFunction(() => window.__shared);
+  ok(await page.evaluate((b) => window.__shared.text.endsWith("\n" + b + "/#/watch/vvvvvvvvvv1") && window.__shared.title.length > 0, BASE), "Share: the Encore TV link (this site's address and the video) goes to the browser's share sheet");
+  await page.evaluate(() => { navigator.share = undefined; window.__copied = null; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { window.__copied = t; } }, configurable: true }); });
+  await pickShare(/^\s*YouTube link\s*$/);
+  await page.waitForFunction(() => window.__copied);
+  ok(await page.evaluate(() => window.__copied === "https://youtu.be/vvvvvvvvvv1"), "Share: without a share sheet the YouTube link is copied");
+  await page.evaluate(() => { delete navigator.share; });
   ok(await page.isHidden("#dock"), "no corner player on the watch page");
   ok(await page.$$eval("#cm-list .comment", (c) => c.length) === 0, "comments wait until you open them");
   await page.click("#w-comments summary");
@@ -585,6 +597,7 @@ try {
   await page.waitForSelector("#menu:not([hidden]) .menu-item");
   ok((await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()))).slice(0, 3).join("|") === "Play next|Add to queue|Save to Watch later",
     "right-click a video: its menu");
+  ok((await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()))).includes("Share…"), "right-click a video: Share… is in its menu");
   await page.click("#menu .menu-item >> text=Add to queue");
   await page.waitForFunction(() => /Added to the queue/.test(document.querySelector("#toast").textContent));
   await page.click('#results a[href^="#/watch/mmmmmmmmmm1"]', { button: "right" });
@@ -670,6 +683,17 @@ try {
   await a.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "stall", id: "vvvvvvvvvv1", why: "network changed" })));
   await a.waitForFunction(async () => (await (await fetch("/api/tv/admin/stats")).json()).problems.some((p) => /Stalled \(network changed\)/.test(p.message) && p.recovered && p.engine === "app"), null, { timeout: 8000, polling: 500 });
   ok(true, "app: a stall it recovered from is reported (Server stats)");
+  // Share in the app: Android's share sheet (the bridge), with where you are
+  await a.waitForSelector("#w-share");
+  await a.evaluate(() => { window.__fake.P.hold = true; Player.engine.time = 42; });
+  await a.waitForFunction(() => Player.engine.time >= 41, null, { timeout: 5000 });
+  await a.click("#w-share");
+  await a.waitForSelector("#menu:not([hidden]) .menu-item");
+  ok((await a.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()))).filter((t) => / at 0:4\d$/.test(t)).length === 2, "Share: playing at 0:42, the sheet also offers both links at that time");
+  await a.locator("#menu .menu-item", { hasText: /^\s*Encore TV link at / }).first().click();
+  await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "share"));
+  ok(await a.evaluate((b) => { const sh = window.__fake.log.find((l) => l[0] === "share")[1]; return new RegExp("\\n" + b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/#/watch/vvvvvvvvvv1\\?t=4\\d$").test(sh.text) && sh.title === "First Video"; }, BASE),
+    "Share in the app: Android's share sheet gets the title and the Encore TV link with the start time");
   ok(aproblems.length === 0, "no page errors in the app" + (aproblems.length ? ": " + aproblems.join(" | ") : ""));
 
   // --- a TV box: remote-control navigation

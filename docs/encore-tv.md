@@ -94,6 +94,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   queue) is never left out. A "Hide watched" switch (on by default; per profile, kept on this device) sits by Shuffle, and a note
   under the list says how many are hidden, with Show. Not done: opening a video from the History page leaves its own list's
   watched videos out too (turn the switch off there).
+- **Share a video (0.2.69):** a Share button on the watch page and "Share…" in the long-press menu (not on TV boxes: nothing
+  there to share to). It opens a sheet: **YouTube link** (`https://youtu.be/<id>`), **Encore TV link** (`<this site>/#/watch/<id>`:
+  opens for anyone with an account on the server, who signs in first), and, when that video is playing past 5 s, both again
+  **at m:ss** (`?t=<seconds>`). `doShare`: in the app, `EncoreTVAndroid.share({title, text})` opens Android's share sheet
+  (`MainActivity.share`, leaving Encore TV itself out of the list); in a browser `navigator.share`, else the link is copied.
+  The text is the title, a line break and the link (so chat apps preview YouTube's). Encore (music) has no Share yet.
 - **Opening YouTube links from other apps (0.2.68):** Encore TV registers for `youtu.be/…` and `youtube.com`'s `/watch`, `/shorts`,
   `/live`, `/embed`, `/playlist`, `/channel`, `/@handle`, `/c`, `/user` and `/results`, and for Share (text); Encore (music) for
   `music.youtube.com` `/watch`, `/playlist`, `/browse` and `/channel`, and for Share. The activity (`MainActivity.linkIn`) takes the

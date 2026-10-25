@@ -174,6 +174,21 @@ class MainActivity : Activity() {
         CookieManager.getInstance().flush()
     }
 
+    /** Android's share sheet for what the page shares (not offering Encore TV itself, which also takes shared links). */
+    fun share(o: JSONObject) {
+        val text = o.optString("text").take(2000)
+        if (text.isEmpty()) return
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            o.optString("title").takeIf { it.isNotEmpty() }?.let { putExtra(Intent.EXTRA_SUBJECT, it.take(200)) }
+        }
+        val chooser = Intent.createChooser(send, "Share").apply {
+            putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(this@MainActivity, MainActivity::class.java)))
+        }
+        startActivity(chooser)
+    }
+
     // ---- a YouTube link another app hands over (tapped in a browser or Discord, or Share): the page opens it (#/open)
     private fun linkIn(i: Intent?): String? {
         if (i == null || i.getBooleanExtra("encore.link.done", false)) return null
