@@ -398,3 +398,21 @@ casting ends, or when a song is played here again: `PlayerLink.setTrack`). The p
 (`Cast.tellApp` in `web/app.js` → `EncoreAndroid.castState`), and the notification's buttons come back as
 `{type: "cast", cmd}` through `NativeEvents` (`encore-cast` in the page), which sends them to the screen. Page side tested in
 `native_bridge_test.mjs` (fake bridge); the Android side is only compiled by CI: a real phone is the check. Needs the app update.
+
+## One casting implementation for both apps (0.2.65 – 0.2.66)
+
+The casting code was written twice (Encore and Encore TV). Now **`web-shared/screens.js`** is the one place to change it, for both pages
+(`/shared/screens.js` on both sites; each `index.html` and service worker lists it). `ScreenKit(config)` returns:
+- `Screen`: this device as a screen (id/name/on in localStorage, the event stream, the report-while-driven loop);
+- `Cast`: the phone side: the line to the screen (watch, reconnect, "Reconnect"), the bar on every page, the Android notification
+  hook (`castState` / `encore-cast`), resume after a reload, armed ("cast first") and Chromecast-as-a-screen hooks;
+- `pickScreen`, `chooseOne`, `takeOver`, `castFirst`: the pickers and the top-bar button;
+- `wireRemote`: the remote page's shared controls (play/pause, next, volume, seek, Reconnect, Leave, Stop, Continue here).
+Each page passes what differs in the config: `prefix` (`/api/screens` or `/api/tv/screens`), the localStorage `keys`, `item`
+(`track` or `video`), how to read and control its own player (`screen.state()` / `screen.handle()`), the text, and (Encore TV) the
+Chromecast runner (`chrome`). The remote page's markup, `castTo` / `castMenu` and the player-specific parts stay in each app.
+The server side was already one implementation (`Screens`, `clean_command` in `server/tv.py`, with an `app` switch).
+Also (server): screens and remotes that hang up are noticed within about 2 seconds (`peer_closed`) instead of at the next 20-second ping,
+and a client that reset a connection no longer prints a stack trace (`Handler.handle` / `finish`).
+Tests that cover it: `tv_web_test.mjs`, `native_bridge_test.mjs`, `music_cast_test.mjs`. Stages 3 and 4 (the sign-in/account panels
+and the Android common library) are in `docs/planned.md`.

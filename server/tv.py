@@ -15,6 +15,8 @@ import hmac
 import importlib
 import json
 import secrets
+import select
+import socket
 import os
 import re
 import shutil
@@ -1757,6 +1759,14 @@ class TVRoutes:
         self.end_headers()
         self.close_connection = True
 
+    def peer_closed(self):
+        """Has the other end hung up? (Noticed within a couple of seconds, not at the next ping.)"""
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
+
     def sse_send(self, obj):
         self.wfile.write(b"data: " + json.dumps(obj).encode() + b"\n\n")
         self.wfile.flush()
@@ -1785,18 +1795,24 @@ class TVRoutes:
         try:
             self.sse()
             self.sse_send({"type": "hello", "id": sid})
+            last = time.time()
             while True:
                 with SCREENS.lock:
-                    SCREENS.lock.wait_for(lambda: sc["commands"] or SCREENS.screens.get(sid) is not sc, timeout=20)
+                    SCREENS.lock.wait_for(lambda: sc["commands"] or SCREENS.screens.get(sid) is not sc, timeout=2)
                     if SCREENS.screens.get(sid) is not sc:
                         return   # replaced by a newer connection from the same screen
                     cmds, sc["commands"] = sc["commands"], []
                     sc["seen"] = time.time()
                 for c in cmds:
                     self.sse_send({"type": "command", **c})
-                if not cmds:
+                if cmds:
+                    last = time.time()
+                elif self.peer_closed():
+                    return
+                elif time.time() - last >= 20:
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
+                    last = time.time()
         except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
             pass
         finally:
@@ -1834,10 +1850,10 @@ class TVRoutes:
             return n if n is not None and n is not sc and n["uid"] == uid and n["conn"] else None
         try:
             self.sse()
-            gen = -1
+            gen, last = -1, time.time()
             while True:
                 with SCREENS.lock:
-                    SCREENS.lock.wait_for(lambda: sc["gen"] != gen or not sc["conn"], timeout=20)
+                    SCREENS.lock.wait_for(lambda: sc["gen"] != gen or not sc["conn"], timeout=2)
                     if not sc["conn"]:
                         # the screen's connection dropped or was replaced (a network blip, the page
                         # reconnecting): follow it when it's back, so the phone stays its remote
@@ -1852,9 +1868,13 @@ class TVRoutes:
                     return
                 if changed:
                     self.sse_send({"type": "state", **state})
-                else:
+                    last = time.time()
+                elif self.peer_closed():
+                    return
+                elif time.time() - last >= 20:
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
+                    last = time.time()
         except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
             pass
         finally:

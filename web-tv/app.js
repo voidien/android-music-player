@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.65";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.66";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -638,7 +638,7 @@ async function start(user) {
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
   Cast.resume();    // this phone was playing on a TV
   $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
-  $("#top-cast").onclick = castFirst;
+  $("#top-cast").onclick = () => castFirst();
   Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
   registerAppCert(user);
 }
@@ -1851,7 +1851,7 @@ function route() {
   const [path, query] = h.split("?");
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
-  if (!path.startsWith("/remote/") && remoteOff) { remoteOff(); remoteOff = null; }   // the cast bar keeps listening while casting
+  if (!path.startsWith("/remote/")) leaveRemote();   // the cast bar keeps listening while casting
   Player.park(path.startsWith("/watch/"));
   const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
@@ -3135,101 +3135,79 @@ const Overlay = (() => {
 document.addEventListener("click", (e) => { if (e.target.closest?.("[data-voice]")) { try { window.EncoreTVAndroid.voiceSearch(); } catch { /* old app */ } } });
 
 // ---------------------------------------------------------------- casting
-// This device as a screen (TV boxes by default; others if switched on in Account): while Encore TV
-// is open it listens for its profile's phones on one event stream. It reports what it plays only
-// while a phone is driving it (every 5 s, for 10 minutes after the last command).
-const Screen = (() => {
-  const B = window.EncoreTVAndroid;
-  let es = null, driven = 0, timer = null, before = null;   // before: what it was doing when a phone cast to it
-  const id = () => { let v = store.get("tv.screenId", ""); if (!/^[A-Za-z0-9_-]{8,40}$/.test(v)) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join(""); store.set("tv.screenId", v); } return v; };
-  const defName = () => { try { return B?.deviceName?.() || (tvMode ? "TV" : "Encore TV"); } catch { return "Encore TV"; } };
-  const name = () => store.get("tv.screenName", "") || defName();
-  const enabled = () => store.get("tv.screen", tvMode);
-  const volume = () => { try { if (B?.volume) return B.volume(); } catch { /* old app */ } return Math.round(($("#video").volume || 0) * 100); };
-  function setVolume(level) {
-    level = Math.max(0, Math.min(100, Math.round(level)));
-    try { if (B?.setVolume) return B.setVolume(level); } catch { /* old app */ }
-    $("#video").volume = level / 100;
-  }
-  function report() {
-    if (Date.now() - driven > 600000) { clearInterval(timer); timer = null; return; }
-    const E = Player.engine, v = Player.current;
-    api(`/api/tv/screens/${id()}/state`, { method: "POST", body: { video: v || undefined, pos: Math.max(0, E.time || 0), dur: E.duration || v?.duration || 0,
-      playing: !E.paused, volume: volume(), live: !!E.live } }).catch(() => {});
-  }
-  function drive() { driven = Date.now(); setTimeout(report, 400); if (!timer) timer = setInterval(report, 5000); }
-  async function handle(c) {
-    if (c.type !== "command") return;
-    const E = Player.engine;
-    drive();
-    if (c.cmd === "play") {
-      if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
-      await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
-      toWatch(c.video.id);
-      toast("Playing from your phone");
-    } else if (c.cmd === "hold") {   // a phone's about to put something else on: remember this, pause it
-      if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
-      E.pause();
-    } else if (c.cmd === "hello") { /* a phone took over the controls: it now hears where this is (drive) */ }
-    else if (c.cmd === "pause") E.pause();
-    else if (c.cmd === "resume") E.play();
-    else if (c.cmd === "seek") E.time = c.at != null ? c.at : Math.max(0, E.time + (c.by || 0));
-    else if (c.cmd === "next") Player.next();
-    else if (c.cmd === "previous") E.time = 0;
-    else if (c.cmd === "stop") {
-      await Player.stop(); driven = 0;
-      const b = before; before = null;   // casting's over: back to what it was doing
-      if (b?.id) {
-        await Player.open(b.id, { start: b.t, force: true });
-        location.hash = `#/watch/${enc(b.id)}`;
-        if (!b.playing) setTimeout(() => Player.engine.pause(), 300);
-        toast("Casting ended: back to what was on");
-      } else if (b) location.hash = b.hash && !b.hash.startsWith("#/watch/") ? b.hash : "#/";
-    }
-    else if (c.cmd === "volume") setVolume(c.level != null ? c.level : volume() + (c.by || 0));
-  }
-  function start() {
-    stop();
-    if (!enabled() || !window.EventSource) return;
-    es = new EventSource(`/api/tv/screens/events?id=${id()}&name=${enc(name())}`);
-    es.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch { /* ignore */ } };
-  }
-  function stop() { if (es) { es.close(); es = null; } }
-  return { start, stop, id, name, enabled, setEnabled(on) { store.set("tv.screen", !!on); start(); }, setName(n) { store.set("tv.screenName", n.slice(0, 60)); start(); } };
-})();
+// This device as a screen (TV boxes by default; others if switched on in Account): while Encore TV is open it listens for
+// its profile's phones on one event stream, and reports what it plays only while a phone is driving it. The phone side
+// picks a screen (each says what it's playing), sends the video (where you are, and your queue), then the remote; or picks
+// the screen first (the cast button at the top): then the next video you open plays there.
+// The logic is the same as Encore's (music): one implementation in web-shared/screens.js; what's specific to videos is here.
+let before = null;   // what it was doing when a phone cast to it
+const screenVolume = () => { try { if (window.EncoreTVAndroid?.volume) return window.EncoreTVAndroid.volume(); } catch { /* old app */ } return Math.round(($("#video").volume || 0) * 100); };
+function setScreenVolume(level) {
+  level = Math.max(0, Math.min(100, Math.round(level)));
+  try { if (window.EncoreTVAndroid?.setVolume) return window.EncoreTVAndroid.setVolume(level); } catch { /* old app */ }
+  $("#video").volume = level / 100;
+}
+const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFirst, wireRemote, leaveRemote } = ScreenKit({
+  deps: { api, store, toast, enc, esc, $, setIcon, Menu, tvMode },
+  prefix: "/api/tv/screens", keys: { id: "tv.screenId", name: "tv.screenName", on: "tv.screen", cast: "tv.cast" }, item: "video",
+  screen: {
+    defName: () => { try { return window.EncoreTVAndroid?.deviceName?.() || (tvMode ? "TV" : "Encore TV"); } catch { return "Encore TV"; } },
+    state: () => {
+      const E = Player.engine, v = Player.current;
+      return { video: v || undefined, pos: Math.max(0, E.time || 0), dur: E.duration || v?.duration || 0, playing: !E.paused, volume: screenVolume(), live: !!E.live };
+    },
+    async handle(c, { stopDriving }) {
+      const E = Player.engine;
+      if (c.cmd === "play") {
+        if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
+        await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
+        toWatch(c.video.id);
+        toast("Playing from your phone");
+      } else if (c.cmd === "hold") {   // a phone's about to put something else on: remember this, pause it
+        if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
+        E.pause();
+      } else if (c.cmd === "hello") { /* a phone took over the controls: it now hears where this is (driving) */ }
+      else if (c.cmd === "pause") E.pause();
+      else if (c.cmd === "resume") E.play();
+      else if (c.cmd === "seek") E.time = c.at != null ? c.at : Math.max(0, E.time + (c.by || 0));
+      else if (c.cmd === "next") Player.next();
+      else if (c.cmd === "previous") E.time = 0;
+      else if (c.cmd === "stop") {
+        await Player.stop(); stopDriving();
+        const b = before; before = null;   // casting's over: back to what it was doing
+        if (b?.id) {
+          await Player.open(b.id, { start: b.t, force: true });
+          location.hash = `#/watch/${enc(b.id)}`;
+          if (!b.playing) setTimeout(() => Player.engine.pause(), 300);
+          toast("Casting ended: back to what was on");
+        } else if (b) location.hash = b.hash && !b.hash.startsWith("#/watch/") ? b.hash : "#/";
+      }
+      else if (c.cmd === "volume") setScreenVolume(c.level != null ? c.level : screenVolume() + (c.by || 0));
+    },
+  },
+  cast: {
+    noun: "video", emptySub: "Pick a video to play there",
+    none: "No screen found. Open Encore TV on your TV (same profile), then try again.",
+    armedText: (sc) => `Casting to ${sc.name}: the videos you open now play there`,
+    what: (sc) => sc.now?.video ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.video.title}` : "Nothing playing",
+    stopLocal: async () => { if (Player.current) await Player.stop(); },
+    bridge: () => window.EncoreTVAndroid,
+    appState: (sc, st) => ({ screen: sc.name, title: st.video.title || "", channel: st.video.channel?.name || "",
+      art: st.video.thumb ? new URL(img(st.video.thumb, 544), location.href).href : "", playing: !!st.playing,
+      pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000), live: !!st.live }),
+  },
+  // a Chromecast as a screen (the Android app on a phone: Google's Cast framework); the page runs its list (ChromeRun)
+  chrome: {
+    available: () => CastBackend.available(), screen: () => ChromeRun.screen(),
+    first: async (sc) => {   // armed: the next video you open plays there
+      try { await ChromeRun.connect(); } catch (e) { toast(e.message); return; }
+      Cast.start(sc, {}, true);
+      toast(`Casting to ${sc.name}: the videos you open now play there`, 4500);
+    },
+    cmd: (body) => ChromeRun.cmd(body), leave: () => ChromeRun.leave(), stop: () => ChromeRun.stop(),
+  },
+});
 
-// The phone side: pick a screen (each says what it's playing), send the video (where you are, and
-// your queue), then the remote. Or pick the screen first (the cast button at the top): then the
-// next video you open plays there.
-async function pickScreen(title = "Play on") {
-  let screens = [];
-  try { screens = (await api("/api/tv/screens")).screens.filter((x) => x.id !== Screen.id()); } catch (e) { toast(e.message); return null; }
-  const chromecast = CastBackend.available() && !tvMode;   // (the Android app on a phone: Google's Cast framework)
-  if (!screens.length && !chromecast) { toast("No screen found. Open Encore TV on your TV (same profile), then try again.", 4500); return null; }
-  const what = (sc) => sc.now?.video ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.video.title}` : "Nothing playing";
-  return new Promise((done) => {
-    let picked = null;
-    Menu.show(`<div class="menu-title">${esc(title)}</div>`, [
-      ...screens.map((sc) => ({ label: `${sc.name} · ${what(sc)}`, icon: "cast", run: () => { picked = sc; done(sc); } })),
-      chromecast ? { label: "Chromecast…", icon: "cast", run: () => { picked = true; done(ChromeRun.screen()); } } : null]);
-    const off = setInterval(() => { if (!Menu.isOpen()) { clearInterval(off); setTimeout(() => { if (!picked) done(null); }, 50); } }, 200);
-  });
-}
-// the TV is playing something already: control that, or put something else on
-function choose(title, items) {
-  return new Promise((done) => {
-    let picked = null;
-    Menu.show(`<div class="menu-title">${esc(title)}</div>`, items.map((x) => ({ ...x, run: () => { picked = x.value; done(x.value); } })));
-    const off = setInterval(() => { if (!Menu.isOpen()) { clearInterval(off); setTimeout(() => { if (!picked) done(null); }, 50); } }, 200);
-  });
-}
-// just the remote for what it's playing (it starts telling this phone where it is)
-async function takeOver(sc) {
-  await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "hello" } });
-  if (Player.current) await Player.stop();
-  Cast.start(sc, { video: sc.now?.video, pos: sc.now?.pos || 0, playing: !!sc.now?.playing });
-  location.hash = `#/remote/${enc(sc.id)}`;
-}
 async function castTo(sc, v, at, queue = Queue.items) {
   if (sc.chromecast) {   // the page runs the list itself
     await ChromeRun.connect();
@@ -3257,30 +3235,6 @@ async function castMenu(v) {
     location.hash = `#/remote/${enc(sc.id)}`;
   } catch (e) { toast(e.message); }
 }
-// the cast button at the top: pick the screen before the video (or, while casting, its remote)
-async function castFirst() {
-  if (Cast.screen) { location.hash = `#/remote/${enc(Cast.screen.id)}`; return; }
-  const sc = await pickScreen("Cast to");
-  if (!sc) return;
-  if (sc.chromecast) {   // armed: the next video you open plays there
-    try { await ChromeRun.connect(); } catch (e) { toast(e.message); return; }
-    Cast.start(sc, {}, true);
-    toast(`Casting to ${sc.name}: the videos you open now play there`, 4500);
-    return;
-  }
-  if (sc.now?.video) {
-    const how = await choose(`${sc.name} is playing “${sc.now.video.title}”`, [
-      { label: "Take over: control it from here", icon: "play", value: "control" },
-      { label: "Pause it and pick another video", icon: "cast", value: "new" }]);
-    if (!how) return;
-    if (how === "control") return takeOver(sc).catch((e) => toast(e.message));
-    // (it comes back to it when casting ends)
-    await api(`/api/tv/screens/${sc.id}/command`, { method: "POST", body: { cmd: "hold" } }).catch(() => {});
-  }
-  Cast.start(sc, {}, true);
-  toast(`Casting to ${sc.name}: the videos you open now play there`, 4500);
-}
-
 // A Chromecast as a "screen" (the Android app on a phone): the page runs the list. It sends each
 // video as a signed link (/api/cast/link), hears where the Chromecast is, and moves on to the next
 // video when one ends, so the remote page, the bar and the queue work as for a TV running Encore TV.
@@ -3395,132 +3349,13 @@ const ChromeRun = (() => {
   };
 })();
 
-// ------------------------------------------------------------ casting
-// While you're playing on a TV, a bar on every page (like the corner player) says what's on and
-// takes you back to the remote. Remembered on this device, so it's back after the app reopens.
-const Cast = (() => {
-  const KEY = "tv.cast";
-  let sc = null, st = {}, es = null, armed = false;   // armed: a TV picked first, no video sent to it yet
-  let lost = 0, retryT = null;   // lost: when the line to the screen went (0: it's fine)
-  const subs = new Set();
-  function draw() {
-    tellApp();   // (the app's notification: what's on the TV, or gone when casting ends)
-    const on = !!sc && !location.hash.startsWith("#/remote/");
-    $("#castbar").hidden = !on;
-    document.body.classList.toggle("has-cast", on);
-    if (!sc) return;
-    $("#cast-title").textContent = st.video?.title || `Casting to ${sc.name}`;
-    $("#cast-sub").textContent = lost ? `Reconnecting to ${sc.name}…` : st.video ? `Playing on ${sc.name}` : "Pick a video to play there";
-    $("#top-cast")?.classList.toggle("on", !!sc);
-    setIcon($("#cast-play"), st.playing ? "pause" : "play");
-  }
-  // what the screen plays, as it changes. It only says while a phone drives it, so "hello" on
-  // every (re)connect and every few minutes: the remote never drifts, and what's on keeps playing.
-  function listen() {
-    es?.close();
-    clearTimeout(retryT);
-    if (sc.chromecast) return;   // (the Chromecast tells ChromeRun, which tells push)
-    const my = es = new EventSource(`/api/tv/screens/${enc(sc.id)}/watch`);
-    my.onopen = () => { setLost(false); hello(); };
-    my.onmessage = (e) => {
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === "state") {
-        setLost(false);
-        if (!m.video && st.video) return;   // (a screen not reporting yet: keep what's known)
-        if (armed) return;   // (what it had on before: not what you're casting)
-        st = m; draw(); subs.forEach((f) => f(st));
-      }
-      else if (m.type === "gone") reconnect();
-    };
-    my.onerror = () => { if (my === es && my.readyState === EventSource.CLOSED) reconnect(); };   // (otherwise it retries by itself)
-  }
-  const hello = () => { if (sc && !sc.chromecast && !armed) api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body: { cmd: "hello" } }).catch(() => {}); };
-  setInterval(hello, 240000);
-  // the line to the screen broke: find it again (it may be reconnecting itself), for up to 2 minutes
-  async function reconnect(now = false) {
-    if (!sc || sc.chromecast) return;
-    es?.close(); es = null;
-    setLost(true);
-    clearTimeout(retryT);
-    let found = null;
-    try { found = (await api("/api/tv/screens")).screens.find((x) => x.id === sc?.id); } catch { /* offline for now */ }
-    if (!sc) return;
-    if (found) { sc.name = found.name; listen(); return; }
-    if (!now && Date.now() - lost > 120000) { toast(`${sc.name} went away`); end(); return; }
-    retryT = setTimeout(reconnect, 5000);
-  }
-  // back to the screen by hand (the remote's Reconnect): what it's playing goes on undisturbed
-  async function refresh() {
-    if (!sc || sc.chromecast) return;
-    setLost(true);
-    await reconnect(true);
-    for (let i = 0; i < 20 && lost; i++) await new Promise((r) => setTimeout(r, 200));   // (until it answers)
-  }
-  function setLost(on) {
-    if (!!lost === on) return;
-    lost = on ? Date.now() : 0;
-    draw(); subs.forEach((f) => f(st));
-  }
-  function start(screen, state, arm = false) {
-    if (sc?.id === screen.id && (es || sc.chromecast)) { if (!arm) armed = false; return; }
-    armed = arm;
-    sc = { id: screen.id, name: screen.name, ...(screen.chromecast ? { chromecast: true } : {}) }; st = state || {};
-    if (!sc.chromecast) store.set(KEY, sc);   // (a Chromecast session can't be picked up again after a restart)
-    listen(); draw();
-  }
-  // leave: the phone lets go, and what's on keeps playing there (the TV carries on by itself)
-  function end(leave = false) {
-    if (sc?.chromecast) leave ? ChromeRun.leave() : ChromeRun.stop();
-    es?.close(); es = null; sc = null; st = {}; armed = false; lost = 0; clearTimeout(retryT);
-    store.del(KEY);
-    draw(); subs.forEach((f) => f(null));
-    $("#top-cast")?.classList.remove("on");
-  }
-  // after a reload or the app reopening: still casting there?
-  async function resume() {
-    const saved = store.get(KEY, null);
-    if (!saved?.id || sc) return;
-    try {
-      const found = (await api("/api/tv/screens")).screens.find((x) => x.id === saved.id);
-      if (found) start(found, found.state || {}); else store.del(KEY);
-    } catch { /* offline: try again next time */ }
-  }
-  const cmd = (body) => sc && Promise.resolve(sc.chromecast ? ChromeRun.cmd(body) : api(`/api/tv/screens/${enc(sc.id)}/command`, { method: "POST", body })).catch((e) => toast(e.message));
-  // what the Chromecast says (ChromeRun): shown like a screen's state
-  function push(next) { if (sc?.chromecast) { st = next; draw(); subs.forEach((f) => f(st)); } }
-  // the Android app's notification (and lock screen) drives the TV too: it's told what's on
-  function tellApp() {
-    const B = window.EncoreTVAndroid;
-    if (typeof B?.castState !== "function") return;
-    try {
-      B.castState(sc && st.video ? JSON.stringify({ screen: sc.name, title: st.video.title || "", channel: st.video.channel?.name || "",
-        art: st.video.thumb ? new URL(img(st.video.thumb, 544), location.href).href : "", playing: !!st.playing,
-        pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000), live: !!st.live }) : "null");
-    } catch { /* older app */ }
-  }
-  window.addEventListener("encore-cast", (e) => {   // from the notification's buttons
-    const c = e.detail?.cmd; if (!sc || !c) return;
-    if (c === "pause" || c === "resume") { st.playing = c === "resume"; draw(); cmd({ cmd: c }); }
-    else if (c === "seek") cmd({ cmd: "seek", at: Math.max(0, (e.detail.at || 0) / 1000) });
-    else if (c === "next" || c === "previous" || c === "stop") { cmd({ cmd: c }); if (c === "stop") end(); }
-  });
-  $("#cast-open").onclick = () => { if (sc) location.hash = `#/remote/${enc(sc.id)}`; };
-  $("#cast-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
-  $("#cast-stop").onclick = async () => { await cmd({ cmd: "stop" }); end(); };
-  window.addEventListener("hashchange", draw);
-  // the phone woke up or came back to the app: still in touch with the screen?
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && sc) { if (!es || es.readyState === EventSource.CLOSED) reconnect(); else hello(); } });
-  return { start, end, resume, cmd, draw, refresh, hello, push, get lost() { return !!lost; }, get screen() { return sc; }, get state() { return st; }, on: (f) => { subs.add(f); return () => subs.delete(f); } };
-})();
-
-let remoteOff = null;
 async function renderRemote(tok, sid) {
   let sc;
   try { sc = sid === "chromecast" ? (Cast.screen?.chromecast ? Cast.screen : null) : (await api("/api/tv/screens")).screens.find((x) => x.id === sid); } catch (e) { view.innerHTML = failed(e); return; }
   if (stale(tok)) return;
   if (!sc) { view.innerHTML = '<div class="empty">That screen isn\'t open any more. Open Encore TV on it, then cast again.</div>'; return; }
   Cast.start(sc, sc.state);
-  let st = Cast.state;
+  let st = Cast.state, rm = null;
   const cmd = Cast.cmd;
   view.innerHTML = `<div class="remote">
     <p class="muted small">${svg("cast")} Playing on <b>${esc(sc.name)}</b></p>
@@ -3543,7 +3378,7 @@ async function renderRemote(tok, sid) {
     <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button></div>
     <div class="remote-row"><button class="btn" id="r-leave" aria-label="Disconnect this phone; the video keeps playing on the screen">Leave it playing</button><button class="btn danger" id="r-stop">Stop casting</button></div>
     <p id="r-lost" class="muted small" hidden></p></div>`;
-  let dragging = false, marksFor = null, marks = [];
+  let marksFor = null, marks = [];
   // SponsorBlock on the remote's bar, in its colours (the kinds this profile skips or offers)
   async function loadMarks(id) {
     marksFor = id; marks = [];
@@ -3566,7 +3401,7 @@ async function renderRemote(tok, sid) {
     $("#r-title").textContent = v.title || "Nothing playing yet";
     $("#r-sub").textContent = v.channel?.name || "";
     const art = $("#r-art"); if (v.thumb && art.dataset.src !== v.thumb) { art.dataset.src = v.thumb; art.src = img(v.thumb, 544); }
-    if (!dragging) { $("#r-seek").max = String(Math.max(1, Math.floor(st.dur || 0))); $("#r-seek").value = String(Math.floor(st.pos || 0)); }
+    if (!rm?.dragging) { $("#r-seek").max = String(Math.max(1, Math.floor(st.dur || 0))); $("#r-seek").value = String(Math.floor(st.pos || 0)); }
     $("#r-pos").textContent = st.live ? "LIVE" : fmtTime(st.pos || 0); $("#r-dur").textContent = st.live ? "" : fmtTime(st.dur || 0);
     $("#r-seek").hidden = !!st.live;
     $("#r-play").innerHTML = svg(st.playing ? "pause" : "play");
@@ -3574,33 +3409,17 @@ async function renderRemote(tok, sid) {
     const lost = $("#r-lost"); lost.hidden = !Cast.lost; lost.textContent = Cast.lost ? `Reconnecting to ${sc.name}… (what's on keeps playing)` : "";
   };
   draw();
-  remoteOff?.();
-  remoteOff = Cast.on((s) => { if (!$("#r-title")) return remoteOff?.(); if (s) { st = s; draw(); } });
-  Cast.hello();
-  $("#r-sync").onclick = async () => { await Cast.refresh(); draw(); toast(Cast.lost ? `Can't reach ${sc.name} yet: still trying` : `Back in touch with ${sc.name}`); };
-  $("#r-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
+  // play/pause, next, volume, seek, Reconnect, Leave it playing, Stop casting, Continue here: shared (web-shared/screens.js)
+  rm = wireRemote({ sc, get st() { return st; }, set st(v) { st = v; }, draw, fmtTime,
+    here: async (v, at) => { if (v) { await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}?here=1`; } } });
   $("#r-back").onclick = () => cmd({ cmd: "seek", by: -10 });
   $("#r-fwd").onclick = () => cmd({ cmd: "seek", by: 10 });
-  $("#r-next").onclick = () => cmd({ cmd: "next" });
-  $("#r-voldn").onclick = () => cmd({ cmd: "volume", by: -10 });
-  $("#r-volup").onclick = () => cmd({ cmd: "volume", by: 10 });
-  const seek = $("#r-seek");
-  seek.oninput = () => { dragging = true; $("#r-pos").textContent = fmtTime(+seek.value); };
-  seek.onchange = () => { dragging = false; cmd({ cmd: "seek", at: +seek.value }); };
   if ($("#r-cc")) $("#r-cc").onclick = () => {
     const list = ChromeRun.captions();
     if (!list.length) return toast("This video has no subtitles");
     Menu.show('<div class="menu-title">Subtitles on the Chromecast</div>', [
       { label: "Off", icon: ChromeRun.captionsOn ? "blank" : "check", run: () => ChromeRun.setCaptions(0) },
       ...list.map((c) => ({ label: c.name || c.lang, icon: ChromeRun.captionsOn === c.id ? "check" : "blank", run: () => ChromeRun.setCaptions(c.id) }))]);
-  };
-  $("#r-leave").onclick = () => { Cast.end(true); history.back(); toast(`Disconnected: it keeps playing on ${sc.name}`, 4000); };
-  $("#r-stop").onclick = async () => { await cmd({ cmd: "stop" }); Cast.end(); history.back(); };
-  $("#r-here").onclick = async () => {
-    const v = st.video, at = Math.floor(st.pos || 0);
-    await cmd({ cmd: "stop" });
-    Cast.end();
-    if (v) { await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}?here=1`; }
   };
 }
 

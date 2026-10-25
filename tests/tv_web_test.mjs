@@ -116,7 +116,7 @@ try {
   await page.fill("[name=password2]", "long enough pw");
   await page.click("#gate-form button[type=submit]");
   await page.waitForSelector("#topbar:not([hidden])");
-  await page.waitForSelector("text=Hi, viewer");
+  await page.waitForSelector("text=Hi, viewer").catch((e) => { console.log("PROBLEMS:", problems); throw e; });
   ok(true, "signed in, home page");
 
   // --- search with suggestions

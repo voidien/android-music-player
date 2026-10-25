@@ -34,7 +34,7 @@ import webauthn  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
 
-APP_VERSION = "0.2.65"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.66"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1049,6 +1049,18 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
 
     def version_string(self):
         return "Encore"
+
+    def handle(self):
+        try:
+            super().handle()
+        except (ConnectionResetError, BrokenPipeError):
+            self.close_connection = True   # (a device that hung up between requests: nothing to do, nothing to print)
+
+    def finish(self):
+        try:
+            super().finish()
+        except (ConnectionResetError, BrokenPipeError):
+            pass   # (a screen or remote that hung up: nothing left to flush)
 
     def log_message(self, fmt, *args):
         if os.environ.get("ACCESS_LOG"):

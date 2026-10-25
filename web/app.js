@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.65";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.66";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -942,106 +942,76 @@ function wireLink() {
 }
 
 // ---------------------------------------------------------------- casting to a screen
-// The same as Encore TV's: another device signed in to this profile (a TV box, a computer, a phone)
-// can be a "screen". From here you pick one and send it a song and your queue; it plays them by
-// itself, and this device becomes its remote (a bar on every page, and the remote page).
-// A screen: Account → "Use this device as a screen" (on by default on a TV box).
-const Screen = (() => {
-  let es = null, driven = 0, timer = null, before = null, nowKey = "";   // before: what it was playing when a phone cast to it
-  const id = () => { let v = store.get("screenId", ""); if (!/^[A-Za-z0-9_-]{8,40}$/.test(v)) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join(""); store.set("screenId", v); } return v; };
-  const defName = () => { try { return window.EncoreAndroid?.deviceName?.() || (tvMode ? "TV" : "Encore"); } catch { return "Encore"; } };
-  const name = () => store.get("screenName", "") || defName();
-  const enabled = () => store.get("screenOn", tvMode);
-  function report() {
-    if (Date.now() - driven > 600000) { clearInterval(timer); timer = null; return; }
-    const i = Player.info();
-    api(`/api/screens/${id()}/state`, { method: "POST", body: { track: i.track || undefined, pos: i.pos, dur: i.dur, playing: i.playing, volume: i.volume, repeat: i.repeat, shuffle: i.shuffle } }).catch(() => {});
-  }
-  function drive() { driven = Date.now(); setTimeout(report, 400); if (!timer) timer = setInterval(report, 5000); }
-  // what it plays by itself, for the phones' list of screens
-  function tellNow() {
-    if (!es) return;
-    const i = Player.info(), key = `${i.track?.id}|${i.playing}`;
-    if (key === nowKey) return;
-    nowKey = key;
-    api(`/api/screens/${id()}/now`, { method: "POST", body: i.track ? { track: i.track, pos: Math.floor(i.pos), playing: i.playing } : { stopped: true } }).catch(() => {});
-  }
-  async function handle(c) {
-    if (c.type !== "command") return;
-    drive();
-    if (c.cmd === "play") {
-      if (!before) before = Player.info();
-      const list = c.queue?.length ? c.queue : [c.track];
-      const at = Math.max(0, list.findIndex((t) => t.id === c.track.id));
-      Player.load(list, at, { shuffle: !!c.shuffle, radio: !!c.radio, local: true });
-      if (c.at > 1) Player.seekWhenReady(c.at);
-      toast(`Playing from your phone: ${c.track.title}`);
-    } else if (c.cmd === "hold") { if (!before) before = Player.info(); Player.pause(); }
-    else if (c.cmd === "hello") { /* a phone took over the controls: it now hears where this is (drive) */ }
-    else if (c.cmd === "enqueue") { const l = c.tracks || []; if (c.next) Player.playNext(l, true); else Player.addToQueue(l, false, true); toast(c.next ? "Playing next, from another device" : "Added to the queue, from another device"); }
-    else if (c.cmd === "pause") Player.pause();
-    else if (c.cmd === "resume") Player.resume();
-    else if (c.cmd === "seek") Player.seek(c.at != null ? c.at : Math.max(0, Player.info().pos + (c.by || 0)));
-    else if (c.cmd === "next") Player.next();
-    else if (c.cmd === "previous") Player.prev();
-    else if (c.cmd === "volume") Player.setVolume(c.level != null ? c.level : Player.info().volume + (c.by || 0));
-    else if (c.cmd === "shuffle") Player.setShuffle(!!c.on);
-    else if (c.cmd === "repeat") Player.setRepeat(c.mode || "off");
-    else if (c.cmd === "stop") {
-      Player.stop(); driven = 0;
-      const b = before; before = null;   // casting's over: back to what it was playing
-      if (b?.track) {
-        Player.load(b.queue, Math.max(0, b.idx), { local: true });
-        if (b.pos > 1) Player.seekWhenReady(b.pos);
-        if (!b.playing) setTimeout(() => Player.pause(), 400);
-        toast("Casting ended: back to what was on");
+// Another device signed in to this profile (a TV box, a computer, a phone) can be a "screen". From here you pick one
+// and send it songs and your queue; it plays them by itself, and this device becomes its remote (a bar on every page,
+// and the remote page). A screen: Account → "Use this device as a screen" (on by default on a TV box).
+// The logic is the same as Encore TV's: one implementation in web-shared/screens.js; what's specific to songs is here.
+let nowKey = "", watched = false, before = null;   // before: what it was playing when a phone cast to it
+// what it plays by itself, for the phones' list of screens
+function tellNow() {
+  if (!Screen.listening) return;
+  const i = Player.info(), key = `${i.track?.id}|${i.playing}`;
+  if (key === nowKey) return;
+  nowKey = key;
+  api(`/api/screens/${Screen.id()}/now`, { method: "POST", body: i.track ? { track: i.track, pos: Math.floor(i.pos), playing: i.playing } : { stopped: true } }).catch(() => {});
+}
+const { Screen, Cast, screenCmd, chooseOne, pickScreen, takeOver, castFirst: castFirstKit, wireRemote } = ScreenKit({
+  deps: { api, store, toast, enc, esc, $, setIcon, Menu, tvMode },
+  prefix: "/api/screens", keys: { id: "screenId", name: "screenName", on: "screenOn", cast: "castScreen" }, item: "track",
+  screen: {
+    defName: () => { try { return window.EncoreAndroid?.deviceName?.() || (tvMode ? "TV" : "Encore"); } catch { return "Encore"; } },
+    state: () => { const i = Player.info(); return { track: i.track || undefined, pos: i.pos, dur: i.dur, playing: i.playing, volume: i.volume, repeat: i.repeat, shuffle: i.shuffle }; },
+    onStart: (listening) => {
+      if (!watched) { watched = true; Player.watch(tellNow); }   // (the player is made after this file's top)
+      if (listening) { nowKey = ""; tellNow(); }
+    },
+    async handle(c, { stopDriving }) {
+      if (c.cmd === "play") {
+        if (!before) before = Player.info();
+        const list = c.queue?.length ? c.queue : [c.track];
+        const at = Math.max(0, list.findIndex((t) => t.id === c.track.id));
+        Player.load(list, at, { shuffle: !!c.shuffle, radio: !!c.radio, local: true });
+        if (c.at > 1) Player.seekWhenReady(c.at);
+        toast(`Playing from your phone: ${c.track.title}`);
+      } else if (c.cmd === "hold") { if (!before) before = Player.info(); Player.pause(); }
+      else if (c.cmd === "hello") { /* a phone took over the controls: it now hears where this is (driving) */ }
+      else if (c.cmd === "enqueue") { const l = c.tracks || []; if (c.next) Player.playNext(l, true); else Player.addToQueue(l, false, true); toast(c.next ? "Playing next, from another device" : "Added to the queue, from another device"); }
+      else if (c.cmd === "pause") Player.pause();
+      else if (c.cmd === "resume") Player.resume();
+      else if (c.cmd === "seek") Player.seek(c.at != null ? c.at : Math.max(0, Player.info().pos + (c.by || 0)));
+      else if (c.cmd === "next") Player.next();
+      else if (c.cmd === "previous") Player.prev();
+      else if (c.cmd === "volume") Player.setVolume(c.level != null ? c.level : Player.info().volume + (c.by || 0));
+      else if (c.cmd === "shuffle") Player.setShuffle(!!c.on);
+      else if (c.cmd === "repeat") Player.setRepeat(c.mode || "off");
+      else if (c.cmd === "stop") {
+        Player.stop(); stopDriving();
+        const b = before; before = null;   // casting's over: back to what it was playing
+        if (b?.track) {
+          Player.load(b.queue, Math.max(0, b.idx), { local: true });
+          if (b.pos > 1) Player.seekWhenReady(b.pos);
+          if (!b.playing) setTimeout(() => Player.pause(), 400);
+          toast("Casting ended: back to what was on");
+        }
       }
-    }
-  }
-  let watched = false;
-  function start() {
-    stop();
-    if (!watched) { watched = true; Player.watch(tellNow); }   // (the player is made after this file's top)
-    if (!enabled() || !window.EventSource) return;
-    es = new EventSource(`/api/screens/events?id=${id()}&name=${enc(name())}`);
-    es.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch { /* ignore */ } };
-    nowKey = ""; tellNow();
-  }
-  function stop() { if (es) { es.close(); es = null; } }
-  return { start, stop, id, name, enabled, setEnabled(on) { store.set("screenOn", !!on); start(); }, setName(n) { store.set("screenName", n.slice(0, 60)); start(); } };
-})();
+    },
+  },
+  cast: {
+    noun: "song", emptySub: "Pick a song to play there",
+    none: "No screen found. Open Encore on another device (same profile) and turn on Account → Use this device as a screen.",
+    armedText: (sc) => `Casting to ${sc.name}: now pick something to play there`,
+    what: (sc) => sc.now?.track ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.track.title}` : "Nothing playing",
+    stopLocal: () => Player.stop(),
+    bridge: () => window.EncoreAndroid,
+    appState: (sc, st) => ({ screen: sc.name, title: st.track.title || "", artist: artistNames(st.track),
+      art: st.track.thumb ? new URL(img(st.track.thumb, 544), location.href).href : "", playing: !!st.playing,
+      pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000) }),
+  },
+  // (a Chromecast is sent the song through the player itself: AudioOut)
+  chrome: { available: () => CastBackend.available(), screen: () => ({ id: "chromecast", name: "Chromecast", chromecast: true }),
+    first: (sc) => CastBackend.start().catch((e) => toast(e.message)) },
+});
 
-// The phone side: pick a screen (each says what it's playing), send the song (and your queue), then
-// the remote: a bar on every page, and the remote page.
-async function pickScreen(title = "Play on") {
-  let screens = [];
-  try { screens = (await api("/api/screens")).screens.filter((x) => x.id !== Screen.id()); } catch (e) { toast(e.message); return null; }
-  const chrome = CastBackend.available() && !tvMode;
-  if (!screens.length && !chrome) { toast("No screen found. Open Encore on another device (same profile) and turn on Account → Use this device as a screen.", 5000); return null; }
-  const what = (sc) => sc.now?.track ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.track.title}` : "Nothing playing";
-  return new Promise((done) => {
-    let picked = false;
-    const items = screens.map((sc) => ({ label: `${sc.name} · ${what(sc)}`, icon: "cast", run: () => { picked = true; done(sc); } }));
-    if (chrome) items.push({ label: "Chromecast…", icon: "cast", run: () => { picked = true; done("chromecast"); } });
-    Menu.show(`<div class="menu-title">${esc(title)}</div>`, items);
-    const off = setInterval(() => { if (!Menu.isOpen()) { clearInterval(off); setTimeout(() => { if (!picked) done(null); }, 50); } }, 200);
-  });
-}
-function chooseOne(title, items) {
-  return new Promise((done) => {
-    let picked = false;
-    Menu.show(`<div class="menu-title">${esc(title)}</div>`, items.map((x) => ({ ...x, run: () => { picked = true; done(x.value); } })));
-    const off = setInterval(() => { if (!Menu.isOpen()) { clearInterval(off); setTimeout(() => { if (!picked) done(null); }, 50); } }, 200);
-  });
-}
-const screenCmd = (sc, body) => api(`/api/screens/${sc.id}/command`, { method: "POST", body });
-// the screen is playing something already: control that, or put something else on
-async function takeOverScreen(sc) {
-  await screenCmd(sc, { cmd: "hello" });
-  Player.stop();
-  Cast.start(sc, { track: sc.now?.track, pos: sc.now?.pos || 0, playing: !!sc.now?.playing });
-  location.hash = `#/remote/${enc(sc.id)}`;
-}
 async function castToScreen(sc, tracks, from) {
   const t = tracks[from] || tracks[0];
   const at = Player.info().track?.id === t.id ? Math.floor(Player.info().pos) : 0;
@@ -1055,34 +1025,21 @@ async function castToScreen(sc, tracks, from) {
 function castLoad(items, start, opt = {}) {
   const sc = Cast.screen, t = items[start] || items[0];
   screenCmd(sc, { cmd: "play", track: t, at: 0, queue: items.slice(start, start + 300), shuffle: opt.shuffle !== undefined ? !!opt.shuffle : Player.info().shuffle, radio: !!opt.radio })
-    .then(() => toast(`Playing on ${sc.name}: ${t.title}`)).catch((e) => toast(e.message));
+    .then(() => { Cast.start(sc); toast(`Playing on ${sc.name}: ${t.title}`); }).catch((e) => toast(e.message));   // (start again: no longer "nothing sent yet")
 }
 function castEnqueue(tracks, next) {
   const sc = Cast.screen;
   screenCmd(sc, { cmd: "enqueue", next, tracks: tracks.slice(0, 100) })
-    .then(() => toast(next ? `Playing next on ${sc.name}` : `Added to the queue on ${sc.name}`)).catch((e) => toast(e.message));
+    .then(() => { Cast.start(sc); toast(next ? `Playing next on ${sc.name}` : `Added to the queue on ${sc.name}`); }).catch((e) => toast(e.message));
 }
 // the top bar's Cast button: connected already, it opens the remote; with a song playing it sends it; otherwise it
 // just connects, and you pick what to play (from any page)
-async function castFirst() {
-  if (Cast.screen) { location.hash = `#/remote/${enc(Cast.screen.id)}`; return; }
+const castFirst = () => castFirstKit(async () => {
   const i = Player.info();
-  if (i.queue.length) { castMenu(i.queue, Math.max(0, i.idx)); return; }
-  const sc = await pickScreen("Cast to");
-  if (!sc) return;
-  if (sc === "chromecast") { CastBackend.start().catch((e) => toast(e.message)); return; }
-  if (sc.now?.track) {
-    const how = await chooseOne(`${sc.name} is playing “${sc.now.track.title}”`, [
-      { label: "Take over: control it from here", icon: "play", value: "control" },
-      { label: "Pause it and pick something else", icon: "cast", value: "new" }]);
-    if (!how) return;
-    if (how === "control") return takeOverScreen(sc);
-    await screenCmd(sc, { cmd: "hold" }).catch(() => {});   // (it goes back to it when casting ends)
-  }
-  Cast.start(sc, sc.state || {});
-  screenCmd(sc, { cmd: "hello" }).catch(() => {});
-  toast(`Casting to ${sc.name}: now pick something to play there`, 5000);
-}
+  if (!i.queue.length) return false;
+  await castMenu(i.queue, Math.max(0, i.idx));
+  return true;
+});
 const topCast = $("#top-cast");
 if (topCast) { topCast.hidden = !!tvMode; topCast.onclick = castFirst; }
 
@@ -1091,112 +1048,26 @@ async function castMenu(tracks, from = 0) {
   if (!tracks?.length) { toast("Play a song first"); return; }
   const sc = await pickScreen();
   if (!sc) return;
-  if (sc === "chromecast") { CastBackend.start().catch((e) => toast(e.message)); return; }
+  if (sc.chromecast) { CastBackend.start().catch((e) => toast(e.message)); return; }
   try {
     if (sc.now?.track && sc.now.track.id !== tracks[from].id) {
       const how = await chooseOne(`${sc.name} is playing “${sc.now.track.title}”`, [
         { label: `Play “${tracks[from].title}” there instead`, icon: "cast", value: "play" },
         { label: "Keep it, and control it from here", icon: "play", value: "control" }]);
       if (!how) return;
-      if (how === "control") return takeOverScreen(sc);
+      if (how === "control") return takeOver(sc);
     }
     await castToScreen(sc, tracks, from);
   } catch (e) { toast(e.message); }
 }
 
-// While you're playing on a screen, a bar on every page says what's on and takes you to the remote.
-// Remembered on this device, so it's back after the app reopens.
-const Cast = (() => {
-  const KEY = "castScreen";
-  let sc = null, st = {}, es = null, lost = 0, retryT = null;
-  const subs = new Set();
-  function draw() {
-    const on = !!sc && !location.hash.startsWith("#/remote/");
-    $("#castbar").hidden = !on;
-    document.body.classList.toggle("has-cast", on);
-    tellApp();
-    if (!sc) return;
-    $("#cast-title").textContent = st.track?.title || `Casting to ${sc.name}`;
-    $("#cast-sub").textContent = lost ? `Reconnecting to ${sc.name}…` : st.track ? `Playing on ${sc.name}` : "Pick a song to play there";
-    setIcon($("#cast-play"), st.playing ? "pause" : "play");
-  }
-  // the Android app's notification (and lock screen) shows and drives the screen too: it's told what's on
-  function tellApp() {
-    const B = window.EncoreAndroid;
-    if (typeof B?.castState !== "function") return;
-    try {
-      const t = st.track;
-      B.castState(sc && t ? JSON.stringify({ screen: sc.name, title: t.title || "", artist: artistNames(t),
-        art: t.thumb ? new URL(img(t.thumb, 544), location.href).href : "", playing: !!st.playing,
-        pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000) }) : "null");
-    } catch { /* older app */ }
-  }
-  window.addEventListener("encore-cast", (e) => {   // from the notification's buttons
-    const c = e.detail?.cmd; if (!sc || !c) return;
-    if (c === "pause" || c === "resume") { st.playing = c === "resume"; draw(); cmd({ cmd: c }); }
-    else if (c === "seek") cmd({ cmd: "seek", at: Math.max(0, (e.detail.at || 0) / 1000) });
-    else if (c === "next" || c === "previous" || c === "stop") { cmd({ cmd: c }); if (c === "stop") end(); }
-  });
-  function setLost(on) { if (!!lost === on) return; lost = on ? Date.now() : 0; draw(); subs.forEach((f) => f(st)); }
-  function listen() {
-    es?.close(); clearTimeout(retryT);
-    const my = es = new EventSource(`/api/screens/${enc(sc.id)}/watch`);
-    my.onopen = () => { setLost(false); hello(); };
-    my.onmessage = (e) => {
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === "state") { setLost(false); if (!m.track && st.track) return; st = m; draw(); subs.forEach((f) => f(st)); }
-      else if (m.type === "gone") reconnect();
-    };
-    my.onerror = () => { if (my === es && my.readyState === EventSource.CLOSED) reconnect(); };
-  }
-  const hello = () => { if (sc) screenCmd(sc, { cmd: "hello" }).catch(() => {}); };
-  setInterval(hello, 240000);
-  async function reconnect() {
-    if (!sc) return;
-    es?.close(); es = null; setLost(true); clearTimeout(retryT);
-    let found = null;
-    try { found = (await api("/api/screens")).screens.find((x) => x.id === sc?.id); } catch { /* offline for now */ }
-    if (!sc) return;
-    if (found) { sc.name = found.name; listen(); return; }
-    if (Date.now() - lost > 120000) { toast(`${sc.name} went away`); end(); return; }
-    retryT = setTimeout(reconnect, 5000);
-  }
-  function start(screen, state) {
-    if (sc?.id === screen.id && es) return;
-    sc = { id: screen.id, name: screen.name }; st = state || {};
-    store.set(KEY, sc);
-    listen(); draw();
-  }
-  function end() {
-    es?.close(); es = null; sc = null; st = {}; lost = 0; clearTimeout(retryT);
-    store.del(KEY); draw(); subs.forEach((f) => f(null));
-  }
-  async function resume() {
-    const saved = store.get(KEY, null);
-    if (!saved?.id || sc) return;
-    try {
-      const found = (await api("/api/screens")).screens.find((x) => x.id === saved.id);
-      if (found) start(found, found.state || {}); else store.del(KEY);
-    } catch { /* offline: next time */ }
-  }
-  const cmd = (body) => sc && screenCmd(sc, body).catch((e) => toast(e.message));
-  $("#cast-open").onclick = () => { if (sc) location.hash = `#/remote/${enc(sc.id)}`; };
-  $("#cast-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
-  $("#cast-stop").onclick = async () => { await cmd({ cmd: "stop" }); end(); };
-  window.addEventListener("hashchange", draw);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && sc) { if (!es || es.readyState === EventSource.CLOSED) reconnect(); else hello(); } });
-  return { start, end, resume, cmd, draw, hello, get lost() { return !!lost; }, get screen() { return sc; }, get state() { return st; },
-    refresh: async () => { if (!sc) return; setLost(true); await reconnect(); }, on: (f) => { subs.add(f); return () => subs.delete(f); } };
-})();
-
-let remoteOff = null;
 async function renderRemote(tok, sid) {
   let sc;
   try { sc = (await api("/api/screens")).screens.find((x) => x.id === sid); } catch (e) { view.innerHTML = failed(e); return; }
   if (stale(tok)) return;
   if (!sc) { view.innerHTML = '<div class="empty">That screen isn\'t open any more. Open Encore on it, then cast again.</div>'; return; }
   Cast.start(sc, sc.state);
-  let st = Cast.state, dragging = false;
+  let st = Cast.state, rm = null;
   const cmd = Cast.cmd;
   view.innerHTML = `<div class="remote">
     <p class="muted small">${svg("cast")} Playing on <b>${esc(sc.name)}</b></p>
@@ -1222,7 +1093,7 @@ async function renderRemote(tok, sid) {
     $("#r-title").textContent = t.title || "Nothing playing yet";
     $("#r-sub").textContent = artistNames(t);
     const art = $("#r-art"); if (t.thumb && art.dataset.src !== t.thumb) { art.dataset.src = t.thumb; art.src = img(t.thumb, 544); }
-    if (!dragging) { $("#r-seek").max = String(Math.max(1, Math.floor(st.dur || 0))); $("#r-seek").value = String(Math.floor(st.pos || 0)); }
+    if (!rm?.dragging) { $("#r-seek").max = String(Math.max(1, Math.floor(st.dur || 0))); $("#r-seek").value = String(Math.floor(st.pos || 0)); }
     $("#r-pos").textContent = fmtTime(st.pos || 0); $("#r-dur").textContent = fmtTime(st.dur || 0);
     setIcon($("#r-play"), st.playing ? "pause" : "play");
     $("#r-vol").textContent = st.volume != null ? `Volume ${Math.round(st.volume)}` : "";
@@ -1232,27 +1103,12 @@ async function renderRemote(tok, sid) {
     const lost = $("#r-lost"); lost.hidden = !Cast.lost; lost.textContent = Cast.lost ? `Reconnecting to ${sc.name}… (what's on keeps playing)` : "";
   };
   draw();
-  remoteOff?.();
-  remoteOff = Cast.on((x) => { if (!$("#r-title")) return remoteOff?.(); if (x) { st = x; draw(); } });
-  Cast.hello();
-  $("#r-play").onclick = () => { st.playing = !st.playing; draw(); cmd({ cmd: st.playing ? "resume" : "pause" }); };
+  // play/pause, next, volume, seek, Reconnect, Stop casting, Continue here: shared (web-shared/screens.js)
+  rm = wireRemote({ sc, get st() { return st; }, set st(v) { st = v; }, draw, fmtTime,
+    here: async (t, at) => { if (t) { Player.load([t], 0, { radio: true }); Player.seekWhenReady(at); location.hash = "#/"; } } });
   $("#r-prev").onclick = () => cmd({ cmd: "previous" });
-  $("#r-next").onclick = () => cmd({ cmd: "next" });
   $("#r-shuffle").onclick = () => { st.shuffle = !st.shuffle; draw(); cmd({ cmd: "shuffle", on: st.shuffle }); };
   $("#r-repeat").onclick = () => { st.repeat = { off: "all", all: "one", one: "off" }[st.repeat || "off"]; draw(); cmd({ cmd: "repeat", mode: st.repeat }); };
-  $("#r-voldn").onclick = () => cmd({ cmd: "volume", by: -10 });
-  $("#r-volup").onclick = () => cmd({ cmd: "volume", by: 10 });
-  const seek = $("#r-seek");
-  seek.oninput = () => { dragging = true; $("#r-pos").textContent = fmtTime(+seek.value); };
-  seek.onchange = () => { dragging = false; cmd({ cmd: "seek", at: +seek.value }); };
-  $("#r-sync").onclick = async () => { await Cast.refresh(); draw(); toast(Cast.lost ? `Can't reach ${sc.name} yet: still trying` : `Back in touch with ${sc.name}`); };
-  $("#r-stop").onclick = async () => { await cmd({ cmd: "stop" }); Cast.end(); history.back(); };
-  $("#r-here").onclick = async () => {   // the songs come back to this device, from where they are
-    const t = st.track, at = Math.floor(st.pos || 0);
-    await cmd({ cmd: "stop" });
-    Cast.end();
-    if (t) { Player.load([t], 0, { radio: true }); Player.seekWhenReady(at); location.hash = "#/"; }
-  };
 }
 
 // ------------------------------------------------------------- sign in
