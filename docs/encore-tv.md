@@ -458,8 +458,8 @@ Chromecast runner (`chrome`). The remote page's markup, `castTo` / `castMenu` an
 The server side was already one implementation (`Screens`, `clean_command` in `server/tv.py`, with an `app` switch).
 Also (server): screens and remotes that hang up are noticed within about 2 seconds (`peer_closed`) instead of at the next 20-second ping,
 and a client that reset a connection no longer prints a stack trace (`Handler.handle` / `finish`).
-Tests that cover it: `tv_web_test.mjs`, `native_bridge_test.mjs`, `music_cast_test.mjs`. Stages 3 and 4 (the sign-in/account panels
-and the Android common library) are in `docs/planned.md`.
+Tests that cover it: `tv_web_test.mjs`, `native_bridge_test.mjs`, `music_cast_test.mjs`. Stage 3 (`core.js`, `account.js`) is done and stage 4 was
+replaced by one synced Kotlin file: see `docs/planned.md`.
 
 ## Notification and lock-screen pictures need the sign-in (both Android apps)
 

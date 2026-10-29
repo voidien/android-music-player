@@ -1,12 +1,12 @@
 "use strict";
 // Passkeys: sign in with a fingerprint, face or PIN instead of a password (WebAuthn).
-// Both pages use this (web-shared/: one copy for Encore and Encore TV). Each call is given the page's `api`.
-// In the Android apps the system's passkey sheet is asked through the app (window.Encore*.passkey*)
+// Every page uses this (web-shared/: one copy for Encore, Encore TV and Gizz Tapes; the sign-in key is per <html data-app>). Each call is given the page's `api`.
+// In the Android apps the system's passkey sheet is asked through the app (window.Encore*Android / GizzAndroid .passkey*)
 // when the web view can't do it itself.
 window.Passkey = (() => {
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const unb64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
-  const bridge = () => window.EncoreAndroid || window.EncoreTVAndroid;
+  const bridge = () => window.EncoreAndroid || window.EncoreTVAndroid || window.GizzAndroid;
   const nativeOnly = () => typeof bridge()?.passkeyCreate === "function";   // (a web view can't ask for a passkey itself)
   const supported = () => !!(window.PublicKeyCredential && navigator.credentials) || typeof bridge()?.passkeyCreate === "function";
 
@@ -64,8 +64,8 @@ window.Passkey = (() => {
 // when you come back to it after a few minutes away. It's a screen lock for someone picking up the device,
 // not a security boundary against someone with the browser's developer tools.
 window.SiteLock = (() => {
-  const KEY = "encore.siteLock", AWAY = 5 * 60 * 1000;
-  const bridge = () => window.EncoreAndroid || window.EncoreTVAndroid;
+  const KEY = (document.documentElement.dataset.app || "encore") + ".siteLock", AWAY = 5 * 60 * 1000;
+  const bridge = () => window.EncoreAndroid || window.EncoreTVAndroid || window.GizzAndroid;
   const supported = () => !bridge() && !!window.Passkey?.supported();
   const get = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
   const set = (on) => { try { on ? localStorage.setItem(KEY, "1") : localStorage.removeItem(KEY); } catch { /* private window */ } };

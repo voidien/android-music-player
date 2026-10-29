@@ -13,7 +13,7 @@
 // Browsers aren't offered casting here (Chrome has its own: its menu → Cast), so no Google script is
 // loaded into the page.
 window.CastBackend = (() => {
-  const bridge = () => window.EncoreAndroid || window.EncoreTVAndroid;
+  const bridge = () => window.EncoreAndroid || window.EncoreTVAndroid || window.GizzAndroid;
   const ok = () => typeof bridge()?.castStart === "function";
   const listeners = new Set();
   let name = null;

@@ -62,7 +62,7 @@ object Passkeys {
                     }
                     override fun onError(e: GetCredentialException) = done(fail(when (e) {
                         is GetCredentialCancellationException -> "Cancelled"
-                        is NoCredentialException -> "No passkey for Encore on this device: add one in Account first"
+                        is NoCredentialException -> "No passkey for this app on this device: add one first (on the Account page)"
                         else -> e.message ?: "This device can't use a passkey here"
                     }))
                 })

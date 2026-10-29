@@ -17,7 +17,7 @@ A self-hosted YouTube Music player, and **Encore TV**, a YouTube video client, o
 |---|---|---|
 | Server (both apps) | `server/` | Python 3.12, stdlib HTTP server (`app.py`), SQLite (`store.py`), YouTube Music via `yt.py` |
 | Encore TV server parts | `server/tv.py`, `ytv.py`, `dash.py` | `/api/tv/*` and Encore TV's page; YouTube video via `ytv.py` (yt-dlp); DASH manifests |
-| Files both pages use | `web-shared/`: `theme.js`, `passkey.js`, `cast.js` (the Chromecast bridge) `screens.js` (**casting to a screen: the one implementation for songs and videos**) and `links.js` (what a YouTube link points at: the apps open links other apps hand over), served at `/shared/` on both sites by `serve_shared` | One copy: edit it once. `docs/planned.md` lists what's still duplicated and the plan |
+| Files both pages use | `web-shared/`: `theme.js`, `passkey.js`, `cast.js` (the Chromecast bridge) `screens.js` (**casting to a screen: the one implementation for songs and videos**), `core.js` (small helpers) and `account.js` (sign-in code, app & updates, app lock, passkeys) and `links.js` (what a YouTube link points at: the apps open links other apps hand over), served at `/shared/` on both sites by `serve_shared` | One copy: edit it once. `docs/planned.md` lists what's still duplicated and the plan |
 | Web app (also the Android UI) | `web/` | Plain JS, no build step, no framework. `sw.js` is a service worker |
 | Encore TV web page | `web-tv/` (served at `/` on Encore TV's own address: port 8082, Tailscale name `encore-tv`) | Plain JS like `web/`; shaka-player vendored in `web-tv/vendor/` |
 | Android app | `android/` | Kotlin. A WebView showing the server's page, plus a native Media3 player service |
@@ -95,6 +95,7 @@ python3 tests/smoke_test.py                        # end-to-end: everything a li
 python3 tests/security_test.py                     # lockouts, setup code, connection cap
 python3 tests/audit_test.py                        # authz/IDOR, input limits, races, CSRF, traversal
 python3 tests/audit_extra_test.py                  # thread/stream limits, caches shared between profiles (both sites)
+python3 tools/sync_shared.py --check               # Passkeys.kt is identical in android/ and android-tv/ (it is also synced to Gizz Tapes)
 node tests/links_test.mjs                          # the YouTube link reader (web-shared/links.js), no browser
 node tests/native_bridge_test.mjs                  # web app in Chromium with a fake Android bridge
 python3 -m pytest -q tests/test_tv.py              # Encore TV: ytv.py + dash.py on fixtures (unit)
@@ -142,7 +143,7 @@ Both app workflows write `version.json` with `tools/apk_changes.py`: the first l
 published builds that touch the app's own code (`android/`, or `android-tv/`; page changes reach the apps
 from the server, no app update needed), kept for 30 builds. A build with nothing of the app's own isn't
 published (exit 3), and the pages and apps don't offer newer builds that list nothing new. The app shows them under "What's new" before updating, and so does Account → "App & updates" in both web
-pages (`Updates` in web/app.js and web-tv/app.js, fed by `GET /api/updates?app=music|tv`, which adds the
+pages (`Updates` in web-shared/account.js, fed by `GET /api/updates?app=music|tv`, which adds the
 server's update service for admins; a dot on the avatar when something is ready). **So write those commit subjects for the
 person installing the update** (what changed for them, not how), and keep test-only or internal changes in
 commits that don't touch those paths when you can. A leading "Encore 0.2.x:" / "Encore TV 0.2.x:" is dropped.

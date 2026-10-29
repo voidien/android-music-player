@@ -24,23 +24,21 @@ Not investigated yet. What's known, to start from:
 - To test: a real phone and TV (can't be checked from the sandbox). The page side can be tested with the fake bridge
   (`native_bridge_test.mjs`: a screen that pauses by itself, and the `castState` log).
 
-## Shared code between Encore and Encore TV: stages 3 and 4 (agreed 2026-10-25)
+## Shared code (done in 0.2.71; what was left apart, and why)
 
-Stages 1 and 2 are done (see `encore-tv.md`: `web-shared/` holds `theme.js`, `passkey.js`, `cast.js` and `screens.js`, the one
-implementation of casting to a screen). The rest of the plan:
+Stages 1-3 of the plan are done: `web-shared/` holds `theme.js`, `passkey.js`, `cast.js`, `screens.js` (casting to a screen), `links.js`
+(YouTube links), `core.js` (`esc`, `enc`, `fmtBytes`, `fmtTime`, `store`, `Features`, `PageErrors`) and `account.js` (`AccountKit`: the code a
+TV shows to sign in, "Sign in a TV", the app & updates panel, app lock, passkeys, the app certificate). Both pages call the kits with what
+differs. Left in each page on purpose, because they really differ: `api` (the music page's offline cache headers), `toast` (Encore TV's action
+button and full-screen host), `Gate` (different layouts and wording), `Menu`, `Net`, `svg`/`ICONS`.
 
-**Stage 3: more of the page code, once.** About 400 long lines of `web/app.js` and `web-tv/app.js` are still identical, and more are
-the same apart from names. Move them into `web-shared/` the same way `screens.js` was done (a factory the page calls with its own
-pieces, no build step, strict CSP so no inline script):
-- the **sign-in screen** (`Gate`, `TvCode`, the TV code and passkey buttons) and the **site lock**;
-- the **Account panels**: passkeys, "Sign in a TV", the app lock row, "Use this device as a screen" and the app & updates panel (`Updates`);
-- the small helpers both define: `store`, `api`, `Net`, `toast`, `Menu`, `esc`/`enc`, `fmtTime`, `svg`/`setIcon`;
-- the shared CSS (`.castbar`, `.remote*`, the menu sheet, the gate) as one `web-shared/*.css`.
-Each move is one release with the existing browser tests as the net (`tv_web_test`, `native_bridge_test`, `music_cast_test`, `passkey_test`).
+**Stage 4 (an Android library module) was not built.** Compared line by line, only `Passkeys.kt` is the same code in both apps (and in Gizz
+Tapes); `AppLock`, `Lan`, `Updater`, `Http`, `Chromecast`, `CastRemote` differ in behaviour (ports, site check, URLs, video queue and captions,
+live streams), so a shared module would have needed an interface for every difference and could only be checked by CI. Instead `Passkeys.kt`
+is one file kept identical in `android/` and `android-tv/` (CI: `python tools/sync_shared.py --check`) and copied into Gizz Tapes.
 
-**Stage 4: the Android apps.** `android/` (music) and `android-tv/` were forked, so they carry copies: `Passkeys.kt` (identical),
-`AppLock.kt`, `Lan.kt`, `Updater.kt`, `CastRemote.kt`, `Chromecast.kt` and most of `Http.kt` differ by a few lines each. Plan: a Gradle
-library module (`android-common/`, package `app.encore.common`) that both apps depend on, configured by a small interface where they
-differ (the app's name, bridge name, server address, what a "now playing" item is). The player services, `Bridge`, `MainActivity` and
-`PlayerLink` stay per app (songs and video really differ). Risks: it can only be checked by CI compiling both apps and by trying them on
-real devices, and both APKs' signing and package names must stay as they are (phones update in place).
+**Gizz Tapes gets synced copies.** `python3 tools/sync_shared.py --to ../gizz-tapes-home` copies `web-shared/passkey.js`, `web-shared/cast.js` and
+`Passkeys.kt` (package line swapped) and writes Gizz's `shared/SYNCED.json` (file hashes + the Encore commit). Gizz's CI runs
+`tools/check_synced.py`, which fails if a synced file was edited there instead of here. Edit in Encore, sync, commit in both repos.
+`<html data-app="gizz">` keeps Gizz's site-lock setting under its own name (`gizz.siteLock`). Themes (`theme.js`), `screens.js` and the account
+page stay Gizz's own: different palettes, a different library and sign-in.
