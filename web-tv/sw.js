@@ -6,7 +6,7 @@
 const VERSION = "0.2.70";   // must match APP_VERSION in app.js / server/app.py
 const SHELL = `tv-shell-${VERSION}`;
 const DATA = "tv-data";
-const SHELL_FILES = ["/", "/app.js", "/style.css", "/shared/theme.js", "/shared/passkey.js", "/shared/cast.js", "/shared/screens.js", "/shared/links.js", "/logo.svg", "/manifest.webmanifest",
+const SHELL_FILES = ["/", "/app.js", "/style.css", "/shared/theme.js", "/shared/passkey.js", "/shared/cast.js", "/shared/screens.js", "/shared/links.js", "/shared/core.js", "/shared/account.js", "/logo.svg", "/manifest.webmanifest",
   "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/vendor/shaka-player.compiled.js"];
 
 self.addEventListener("install", (e) => {

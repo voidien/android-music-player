@@ -2,33 +2,15 @@
 // Encore - frontend. No build step, no dependencies.
 const APP_VERSION = "0.2.70";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
+const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 // A TV box: the Android app says so, or the browser has no mouse or touch (arrow keys and OK only)
 const tvMode = (() => { try { return !!window.EncoreAndroid?.isTV?.(); } catch { return false; } })() ||
   matchMedia("(hover: none) and (pointer: none)").matches;
 const view = $("#view");
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const enc = encodeURIComponent;
-const fmtBytes = (n) => {
-  if (!n) return "0 B";
-  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${u[i]}`;
-};
-const fmtTime = (s) => {
-  if (!isFinite(s) || s < 0) s = 0;
-  s = Math.round(s);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(sec).padStart(2, "0")}`;
-};
 const songs = (n) => `${n} song${n === 1 ? "" : "s"}`;
 const fmtLong = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} hr ${m} min` : `${m} min`; };
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } },
-  del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
-};
 // per-profile keys, so two people sharing a tablet keep their own queue and saved songs
 const ukey = (k) => `u${state.me ? state.me.id : 0}:${k}`;
 
@@ -135,28 +117,7 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
 }
 
-// New features the server has switched on (ENCORE_FEATURES; docs/feature-ideas.md)
-const Features = (() => {
-  let on = new Set();
-  return { set: (list) => { if (Array.isArray(list)) on = new Set(list); }, has: (f) => on.has(f) };
-})();
 
-// Script errors go to the server: the admin sees them under Profiles & server → Recent problems (a few per visit)
-const PageErrors = (() => {
-  let sent = 0;
-  function send(message, source, line, stack) {
-    if (sent++ >= 5) return;
-    fetch("/api/errors", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-      body: JSON.stringify({ message: String(message || "error").slice(0, 300), source: String(source || "").replace(location.origin, "").slice(0, 80),
-        line: Number.isInteger(line) ? line : undefined, stack: String(stack || "").split("\n").slice(1, 5) }) }).catch(() => {});
-  }
-  window.addEventListener("error", (e) => { if (e.message) send(e.message, e.filename, e.lineno, e.error?.stack); });
-  // promises: only programming mistakes (network trouble already shows as a message on the page)
-  window.addEventListener("unhandledrejection", (e) => {
-    if (e.reason instanceof TypeError || e.reason instanceof ReferenceError) send(e.reason.message, "promise", undefined, e.reason.stack);
-  });
-  return { send };
-})();
 
 // Art goes through the server (no direct requests to Google from your devices)
 const img = (url, size = 226) => (url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
@@ -893,53 +854,8 @@ const TvBox = (() => {
 // ------------------------------------------------------- signing a TV in with your phone
 // The sign-in page asks the server for a code and shows it; someone signed in enters it on their
 // phone (Account → Sign in a TV). The page asks every 3 s, only while it's on screen.
-const TvCode = (() => {
-  let poll = null, timer = null;
-  async function fresh() {
-    try {
-      const r = await api("/api/auth/tv-code", { method: "POST", body: {} });
-      poll = r.poll;
-      const el = $("#gate-code-n"); if (el) el.textContent = r.code;
-    } catch { const el = $("#gate-code-n"); if (el) el.textContent = "—"; }
-  }
-  async function check() {
-    if (!$("#gate-code-n") || document.hidden) return;
-    if (!poll) return fresh();
-    try {
-      const r = await api("/api/auth/tv-code/check", { method: "POST", body: { poll } });
-      if (r.user) { stop(); start(r.user); }
-    } catch (e) { if (/ran out|410/.test(e.message)) { poll = null; fresh(); } }
-  }
-  function begin(show = false) {
-    if (!tvMode && !show) return;   // computers and phones: only when asked for
-    stop(); fresh();
-    timer = setInterval(check, 3000);
-  }
-  function stop() { clearInterval(timer); timer = null; poll = null; }
-  return { begin, stop };
-})();
 
 // "Sign in a TV" (Account): the code the TV shows -> what's asking -> confirm
-function linkPanel() {
-  return `<div class="panel"><h2 class="panel-h">Sign in a TV</h2>
-    <p class="muted small" style="margin-top:0">A TV showing a code on its sign-in screen: enter it here to sign it in as you.</p>
-    <form class="sb-row" id="link-form" autocomplete="off"><input class="field" id="link-code" placeholder="ABCD-EFGH" maxlength="12" autocapitalize="characters" spellcheck="false" style="max-width:220px">
-      <button class="btn accent" type="submit">Sign in the TV</button></form></div>`;
-}
-function wireLink() {
-  $("#link-form")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const code = $("#link-code").value.trim();
-    if (!code) return;
-    try {
-      const r = await api("/api/tv/link", { method: "POST", body: { code } });
-      if (!confirm(`Sign in "${r.device}" (asked ${r.asked < 60 ? "just now" : Math.round(r.asked / 60) + " min ago"}) as ${state.me.username}?`)) return;
-      await api("/api/tv/link", { method: "POST", body: { code, confirm: true } });
-      $("#link-code").value = "";
-      toast("Done: the TV signs in by itself in a moment", 4000);
-    } catch (er) { toast(er.message, 5000); }
-  });
-}
 
 // ---------------------------------------------------------------- casting to a screen
 // Another device signed in to this profile (a TV box, a computer, a phone) can be a "screen". From here you pick one
@@ -1112,6 +1028,12 @@ async function renderRemote(tok, sid) {
 }
 
 // ------------------------------------------------------------- sign in
+// sign-in code, "Sign in a TV", app & updates, app lock, passkeys (web-shared/account.js)
+const { TvCode, linkPanel, wireLink, Updates, registerAppCert, appLockPanel, wireAppLock, passkeyPanel, wirePasskeys } = AccountKit({
+  $, esc, api, toast, store, state, get tvMode() { return tvMode; }, version: APP_VERSION, app: "music", bridge: () => window.EncoreAndroid,
+  apkUrl: "/api/android/apk", apkFor: "for phones and tablets", reload: () => Updater.reloadNow(), start: (user) => start(user),
+});
+
 const Gate = (() => {
   const gate = $("#gate");
   const logo = $(".brand .logo").outerHTML;
@@ -1646,137 +1568,12 @@ function drawJobs(jobs) {
 // Account's "App & updates" box (the same in Encore TV): this app's version and the newest one
 // the server has (with what's new), the page's own version, and for admins the server's update
 // service. A dot on the avatar says something's ready. Asked on start and when Account opens.
-const Updates = (() => {
-  const APP = "music", B = () => window.EncoreAndroid;
-  let info = null, at = 0, watching = null;
-  const appCode = () => { try { const m = String(B()?.appVersion?.() || "").match(/(\d+)\s*$/); return m ? +m[1] : 0; } catch { return 0; } };
-  // a newer build, with something of this app's own in it (builds that only rebuilt the same app aren't offered)
-  const appReady = () => !!B() && appCode() > 0 && (info?.app?.versionCode || 0) > appCode() &&
-    (!Array.isArray(info.app.changes) || info.app.changes.some((b) => b.code > appCode() && b.changes?.length));
-  const serverReady = () => info?.server?.status?.state === "waiting";
-  const pageReady = () => !!info?.version && info.version !== APP_VERSION;
-  const any = () => appReady() || serverReady() || pageReady();
-  function badge() {
-    const a = $("#avatar"); if (!a) return;
-    a.classList.toggle("has-update", any());
-    a.setAttribute("aria-label", any() ? "Account and settings (an update is ready)" : "Account and settings");
-  }
-  async function load(force = false) {
-    if (!force && info && Date.now() - at < 30 * 60 * 1000) return info;
-    try { info = await api(`/api/updates?app=${APP}`, { timeout: 8000 }); at = Date.now(); } catch { /* keep the last answer */ }
-    badge();
-    return info;
-  }
-  // what changed in every build newer than this app (newest first, no repeats)
-  function news() {
-    const seen = new Set(), code = appCode();
-    for (const b of info?.app?.changes || []) if (b.code > code) for (const c of b.changes || []) seen.add(c);
-    return [...seen];
-  }
-  function serverText(u) {
-    const st = u?.status;
-    if (u?.requested) return "Update requested: starting in a few seconds…";
-    if (!st) return "Automatic updates aren't set up. On the server, run once: sudo sh tools/install-auto-update.sh";
-    return `${st.message || st.state}${st.at ? ` · checked ${new Date(st.at * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : ""}`;
-  }
-  function panel() {
-    const native = !!B(), list = news(), shown = list.slice(0, 25);
-    const appRow = native
-      ? `<div class="sb-row"><span><b>Android app</b> ${esc(B().appVersion?.() || "")}<br><span class="muted small">${appReady() ? `Version ${esc(info.app.versionName)} is ready` : "Up to date"}</span></span>
-          ${appReady() ? '<button class="btn accent" id="upd-app">Update</button>' : '<button class="btn" id="upd-check">Check</button>'}</div>
-        ${appReady() && shown.length ? `<div class="upd-news"><b>What's new</b><ul>${shown.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>${list.length > shown.length ? `<div class="muted small">…and ${list.length - shown.length} more</div>` : ""}</div>` : ""}`
-      : info?.app?.versionCode ? `<div class="sb-row"><span><b>Android app</b><br><span class="muted small">Version ${esc(info.app.versionName)}, for phones and tablets</span></span><a class="btn" href="/api/android/apk" download>Get the app</a></div>` : "";
-    const pageRow = pageReady() ? `<div class="sb-row"><span><b>This page</b><br><span class="muted small">Encore ${esc(info.version)} is ready (this is ${esc(APP_VERSION)})</span></span><button class="btn accent" id="upd-page">Reload</button></div>` : "";
-    const srv = info?.server;
-    const serverRow = `<div class="sb-row"><span><b>Server</b> Encore ${esc(info?.version || state.version || "?")}${srv ? `<br><span class="muted small" id="upd-srv-text">${esc(serverText(srv))}</span>` : ""}</span>
-      ${srv ? `<button class="btn${serverReady() ? " accent" : ""}" id="upd-server">${serverReady() ? "Update server" : "Check now"}</button>` : ""}</div>`;
-    const serverAddr = native ? `<div class="sb-row"><span><b>Connected to</b><br><span class="muted small">${esc(location.host)}</span></span><button class="btn" id="upd-change">Change server</button></div>` : "";
-    return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}</div>`;
-  }
-  // the server restarts itself: follow along, then load the new page
-  function follow(redraw) {
-    clearInterval(watching);
-    const was = info?.version, until = Date.now() + 5 * 60 * 1000;
-    watching = setInterval(async () => {
-      await load(true);
-      if (!$("#upd-srv-text") && Date.now() > until) return clearInterval(watching);
-      if (info?.version && was && info.version !== was) { clearInterval(watching); toast(`Server updated to Encore ${info.version}`); setTimeout(() => Updater.reloadNow(), 1500); return; }
-      const t = $("#upd-srv-text"); if (t) t.textContent = serverText(info?.server);
-      if (Date.now() > until || (!info?.server?.requested && info?.server?.status?.state !== "updating" && info?.server?.status?.state !== "checking")) { clearInterval(watching); redraw(); }
-    }, 5000);
-  }
-  function wire(redraw) {
-    $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); if (location.protocol === "https:") toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
-    $("#upd-check")?.addEventListener("click", async (e) => { e.target.disabled = true; await load(true); if (appReady()) redraw(); else { try { B().checkForUpdate(); } catch { toast("Up to date"); } e.target.disabled = false; } });
-    $("#upd-page")?.addEventListener("click", () => Updater.reloadNow());
-    $("#upd-change")?.addEventListener("click", () => B().changeServer());
-    $("#upd-server")?.addEventListener("click", async (e) => {
-      e.target.disabled = true;
-      try { info.server = await api("/api/admin/update-encore", { method: "POST" }); $("#upd-srv-text").textContent = serverText(info.server); follow(redraw); }
-      catch (er) { toast(er.message); e.target.disabled = false; }
-    });
-  }
-  return { load, badge, panel, wire };
-})();
 
 // The Android apps: an admin signing in tells the server the app's certificate, so Android lets the
 // app use this server's passkeys (the server publishes it at /.well-known/assetlinks.json)
-async function registerAppCert(user) {
-  const B = window.EncoreAndroid || window.EncoreTVAndroid;
-  if (!user?.is_admin || typeof B?.appCert !== "function") return;
-  const c = B.appCert();
-  if (!c || store.get("appCert", "") === c) return;
-  try { await api("/api/passkey/app-cert", { method: "POST", body: JSON.parse(c) }); store.set("appCert", c); } catch { /* next time */ }
-}
 // Account → App lock (the Android apps): fingerprint, face or screen lock when the app opens
-function appLockPanel() {
-  const B = window.EncoreAndroid || window.EncoreTVAndroid;
-  if (!B?.appLockSupported?.()) return "";
-  return `<div class="panel"><h2 class="panel-h">App lock</h2><label class="sb-row"><span>Ask for fingerprint, face or screen lock<br><span class="muted small">When Encore opens, and when you come back to it after half a minute away. Playback carries on.</span></span>
-    <input type="checkbox" id="acc-lock" ${B.appLock() ? "checked" : ""}></label></div>`;
-}
-function wireAppLock() {
-  const box = $("#acc-lock"); if (!box) return;
-  const B = window.EncoreAndroid || window.EncoreTVAndroid;
-  window.__appLockDone = (on, err) => { box.checked = !!on; box.disabled = false; toast(err || (on ? "App lock is on" : "App lock is off")); };
-  box.onchange = () => { box.disabled = true; B.setAppLock(box.checked); };
-}
 
 // Account → Passkeys: sign in with a fingerprint, face or PIN (passkey.js)
-function passkeyPanel() {
-  if (!window.Passkey?.supported()) return "";
-  return `<div class="panel" id="acc-pk"><h2 class="panel-h">Passkeys</h2>
-    <p class="muted small" style="margin-top:0">Sign in with your fingerprint, face or screen lock instead of a password. Each device keeps its own passkey; your password still works.</p>
-    <div id="pk-list" class="muted small">Loading…</div>
-    <div class="actions"><button class="btn" id="pk-add">Add a passkey on this device</button></div>
-    ${window.SiteLock?.supported() ? `<label class="sb-row"><span>Lock this site on this device<br><span class="muted small">Ask for your passkey when it opens, and when you come back after a few minutes away.</span></span>
-      <input type="checkbox" id="pk-lock" ${SiteLock.enabled() ? "checked" : ""}></label>` : ""}</div>`;
-}
-async function wirePasskeys() {
-  const box = $("#pk-list"); if (!box) return;
-  const when = (t) => (t ? new Date(t * 1000).toLocaleDateString() : "never used");
-  const draw = (list) => {
-    box.innerHTML = list.length ? list.map((p) => `<div class="sb-row"><span>${esc(p.name)}<br><span class="muted small">${p.site === "tv" ? "Encore TV" : "Encore"} · added ${esc(when(p.created))} · ${esc(when(p.last_used))}</span></span>
-      <button class="btn small danger" data-pk-del="${p.id}">Remove</button></div>`).join("") : "No passkeys yet.";
-  };
-  try { draw((await Passkey.list(api)).passkeys); } catch (e) { box.textContent = e.message; }
-  box.onclick = async (e) => {
-    const b = e.target.closest("[data-pk-del]"); if (!b || !confirm("Remove this passkey?")) return;
-    try { draw((await Passkey.remove(api, b.dataset.pkDel)).passkeys); toast("Passkey removed"); } catch (er) { toast(er.message); }
-  };
-  const lockBox = $("#pk-lock");
-  if (lockBox) lockBox.onchange = async () => {
-    lockBox.disabled = true;
-    try {
-      if (lockBox.checked) { await SiteLock.turnOn(api); toast("Locked from now on"); }
-      else { SiteLock.set(false); toast("Lock is off"); }
-    } catch (er) { lockBox.checked = false; toast(er.message); }
-    lockBox.disabled = false;
-  };
-  $("#pk-add").onclick = async () => {
-    try { draw((await Passkey.register(api)).passkeys); toast("Passkey added: next time, sign in with it"); } catch (er) { toast(er.message); }
-  };
-}
 
 async function renderAccount(tok) {
   const me = state.me, s = me.settings, yt = me.youtube;
