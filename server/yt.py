@@ -468,7 +468,7 @@ def artist_albums(browse_id, params, kind=None, auth=None):
     return items
 
 
-def playlist(playlist_id, auth=None, limit=300):
+def playlist(playlist_id, auth=None, limit=5000):   # (the whole list: Play, Shuffle, Save a copy and Download all get every song)
     if playlist_id.startswith("VL"):
         playlist_id = playlist_id[2:]
     if playlist_id.startswith("OLAK"):

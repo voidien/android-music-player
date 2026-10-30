@@ -456,6 +456,33 @@ async function main() {
   await page.evaluate(() => document.querySelector("#np-q-clear").click());
   ok((await queueTitles()).length === 1, "Clear Up next leaves only the song playing");
 
+  // casting hands over the queue in the order it plays (not the order the songs were added in)
+  await page.evaluate((t) => { Player.load(t, 0); Player.addToQueue([{ ...t[0], id: "ddddddddddd", title: "Extra" }]); Player.playNext([{ ...t[0], id: "eeeeeeeeeee", title: "Next one" }]); }, three);
+  ok((await page.evaluate(() => Player.info().queue.map((x) => x.title)))[1] === "Next one", "the queue handed to a screen is in play order (Play next comes next)");
+
+  // a song saved on this device by another profile too stays when this profile takes it off its list
+  await page.evaluate((t) => Device.save([t]), alb.tracks[2]);
+  await page.waitForFunction((id) => Device.has(id), alb.tracks[2].id, { timeout: 15000 });
+  const savedUrl = await page.evaluate((id) => Device.url(id), alb.tracks[2].id);
+  await page.evaluate((u) => localStorage.setItem("u999:device", JSON.stringify({ x: { url: u } })), savedUrl);
+  await page.evaluate(() => { window.__fake.log.length = 0; });
+  await page.evaluate((id) => Device.remove(id), alb.tracks[2].id);
+  ok(!(await page.evaluate(() => window.__fake.log)).some((l) => l[0] === "uncache"), "another profile on this device saved it too: the file stays");
+  await page.evaluate(() => localStorage.removeItem("u999:device"));
+
+  // a new password: typed twice in a small form (no browser prompt), mismatches caught before sending
+  await page.evaluate(() => { location.hash = "#/account"; });
+  await page.waitForSelector("#acc-pw");
+  await page.click("#acc-pw");
+  await page.waitForSelector("dialog.pw-dialog[open]");
+  await page.fill('.pw-dialog [name="current"]', "correct horse");
+  await page.fill('.pw-dialog [name="next"]', "battery staple");
+  await page.fill('.pw-dialog [name="again"]', "battery stapel");
+  await page.click('.pw-dialog [value="ok"]');
+  ok(/aren't the same/.test(await page.textContent(".pw-err")), "change password: the two new ones must match");
+  await page.click('.pw-dialog [value="cancel"]');
+  ok(!(await page.$("dialog.pw-dialog")), "and Cancel closes it without changing anything");
+
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");
 }

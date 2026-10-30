@@ -638,6 +638,34 @@ function pickPlaylist(tracks) {
     } })),
   ]);
 }
+// A new password, typed twice in password fields (a typo in one hidden field would lock someone out).
+// {current: true} also asks for the current one. Resolves {current, next}, or null when cancelled.
+function askPassword({ title, current = false }) {
+  return new Promise((resolve) => {
+    const d = document.createElement("dialog");
+    d.className = "pw-dialog";
+    d.innerHTML = `<form method="dialog" class="pw-form"><h2>${esc(title)}</h2>
+      ${current ? '<label>Current password<input class="field" type="password" name="current" autocomplete="current-password" required></label>' : ""}
+      <label>New password (at least 8 characters)<input class="field" type="password" name="next" autocomplete="new-password" minlength="8" required></label>
+      <label>Type it again<input class="field" type="password" name="again" autocomplete="new-password" required></label>
+      <p class="pw-err" role="alert" hidden></p>
+      <div class="pw-actions"><button type="button" class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Save</button></div></form>`;
+    document.body.append(d);
+    const f = d.querySelector("form"), err = d.querySelector(".pw-err");
+    const done = (v) => { d.close(); d.remove(); resolve(v); };
+    d.querySelector('[value="cancel"]').onclick = () => done(null);
+    d.addEventListener("cancel", (e) => { e.preventDefault(); done(null); });   // (Escape)
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const next = f.next.value, again = f.again.value;
+      const bad = next.length < 8 ? "The new password needs at least 8 characters." : next !== again ? "The two new passwords aren't the same." : "";
+      if (bad) { err.textContent = bad; err.hidden = false; (next.length < 8 ? f.next : f.again).focus(); return; }
+      done({ current: current ? f.current.value : undefined, next });
+    });
+    d.showModal();
+  });
+}
+
 async function reloadPlaylists() { state.playlists = (await api("/api/playlists")).playlists; }
 async function removeFromLocal(pid, item, list) {
   try { await api(`/api/playlists/${pid}`, { method: "POST", body: { remove: item } }); } catch (e) { toast(e.message); return; }
@@ -714,12 +742,18 @@ function dragRows(box, sel) {
 async function downloadToServer(tracks, fmt) {
   const todo = tracks.filter((t) => !state.server[t.id]);
   if (!todo.length) { toast("Already on the server"); return []; }
+  // in batches (a whole playlist can be thousands of songs); if the server's queue fills up, say how many went in
+  const jobs = [];
   try {
-    const { jobs } = await api("/api/downloads", { method: "POST", body: { tracks: todo, fmt } });
+    for (let i = 0; i < todo.length; i += 500) {
+      jobs.push(...(await api("/api/downloads", { method: "POST", body: { tracks: todo.slice(i, i + 500), fmt } })).jobs);
+    }
     toast(todo.length === 1 ? "Downloading to your server…" : `Downloading ${todo.length} songs to your server…`);
-    pollDownloads();
-    return jobs;
-  } catch (e) { toast(e.message); return []; }
+  } catch (e) {
+    toast(jobs.length ? `Downloading ${jobs.length} of ${todo.length} songs to your server; the rest didn't fit: ${e.message}` : e.message, 6000);
+  }
+  if (jobs.length) pollDownloads();
+  return jobs;
 }
 
 // "Download file": the server makes a tagged file (m4a/mp3/opus) and the browser saves it
@@ -820,13 +854,36 @@ const Device = (() => {
     };
     try { await Promise.all([worker(), worker()]); } finally { running = false; emit(); }
   }
+  // One saved copy of a song serves every profile on this device that saved it (each has its own list): a song
+  // another profile here also saved stays when this one takes it off its list.
+  const bare = (u) => String(u || "").split("?")[0];
+  function othersUse(url) {
+    const mine = ukey("device");
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!/^u\d+:device$/.test(k) || k === mine) continue;
+        const theirs = JSON.parse(localStorage.getItem(k) || "{}");
+        if (Object.values(theirs).some((e) => bare(e?.url) === bare(url))) return true;
+      }
+    } catch { return true; }   // (can't tell: keep it)
+    return false;
+  }
+  async function dropFile(url, c) {
+    if (othersUse(url)) return;
+    if (NativeAudio) NativeAudio.uncache(url);
+    else await (c || await caches.open(AUDIO)).delete(url, { ignoreSearch: true });
+  }
   async function remove(id) {
     const e = index[id]; if (!e) return;
-    if (NativeAudio) NativeAudio.uncache(e.url);
-    else { const c = await caches.open(AUDIO); await c.delete(e.url, { ignoreSearch: true }); }
+    await dropFile(e.url);
     delete index[id]; persist(); emit();
   }
-  async function removeAll() { if (NativeAudio) NativeAudio.uncacheAll(); else await caches.delete(AUDIO); index = {}; persist(); emit(); }
+  async function removeAll() {
+    const c = NativeAudio ? null : await caches.open(AUDIO);
+    for (const e of Object.values(index)) await dropFile(e.url, c);
+    index = {}; persist(); emit();
+  }
   async function verify() {   // forget songs the browser has evicted
     if (!supported()) return;
     const c = NativeAudio ? null : await caches.open(AUDIO);
@@ -1275,7 +1332,30 @@ function route() {
   if (path === "/admin") return renderAdmin(tok);
   view.innerHTML = `<div class="empty">${/^\/(artist|album|playlist)\/?$/.test(path) ? "YouTube didn't give us a link for that one. Try searching for it again." : "Page not found."} <a href="#/">Go home</a></div>`;
 }
-window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+// Back (and Forward) return to where you were on a page: each history entry keeps its own scroll position
+let scrollSave = 0;
+window.addEventListener("scroll", () => {
+  clearTimeout(scrollSave);
+  const at = location.hash;
+  scrollSave = setTimeout(() => {
+    if (location.hash !== at) return;   // (gone to another page meanwhile: not that one's place)
+    try { history.replaceState({ ...(history.state || {}), y: Math.round(scrollY) }, ""); } catch { /* ignore */ }
+  }, 150);
+}, { passive: true });
+function restoreScroll(y) {   // once the page is long enough again (it's fetched anew), or after 4 s
+  const until = Date.now() + 4000;
+  const go = () => {
+    if (document.documentElement.scrollHeight >= y + innerHeight || Date.now() > until) { window.scrollTo(0, y); return; }
+    requestAnimationFrame(go);
+  };
+  go();
+}
+window.addEventListener("hashchange", () => {
+  clearTimeout(scrollSave);
+  const y = history.state?.y;   // (a page you're coming back to; a new one has none)
+  route(); window.scrollTo(0, 0);
+  if (y) restoreScroll(y);
+});
 const stale = (tok) => tok !== routeTok;
 // A YouTube Music link handed over by another app (the Android app: a link opened from a browser or Discord, or Share):
 // a song plays, anything else opens its page
@@ -1766,9 +1846,8 @@ async function renderAccount(tok) {
   $("#log-clear").onclick = () => { Diary.clear(); $("#log-count").textContent = "0 entries"; $("#log-text").textContent = ""; };
   $("#acc-out").onclick = signOut;
   $("#acc-pw").onclick = async () => {
-    const current = prompt("Current password"); if (!current) return;
-    const next = prompt("New password (at least 8 characters)"); if (!next) return;
-    try { await api("/api/me/password", { method: "POST", body: { current, new: next } }); toast("Password changed. Other devices were signed out."); } catch (e) { toast(e.message); }
+    const p = await askPassword({ title: "Change password", current: true }); if (!p) return;
+    try { await api("/api/me/password", { method: "POST", body: { current: p.current, new: p.next } }); toast("Password changed. Other devices were signed out."); } catch (e) { toast(e.message); }
   };
   $("#yt-save")?.addEventListener("click", async (e) => {
     const headers = $("#yt-headers").value.trim(); if (!headers) { toast("Paste the headers first"); return; }
@@ -1897,8 +1976,8 @@ async function renderAdmin(tok) {
       const uid = +b.closest("[data-uid]").dataset.uid, u = users.find((x) => x.id === uid);
       try {
         if (b.dataset.act === "pw") {
-          const pw = prompt(`New password for ${u.username} (8+ characters)`); if (!pw) return;
-          await api(`/api/admin/users/${uid}`, { method: "POST", body: { password: pw } }); toast("Password reset. They've been signed out everywhere.");
+          const p = await askPassword({ title: `New password for ${u.username}` }); if (!p) return;
+          await api(`/api/admin/users/${uid}`, { method: "POST", body: { password: p.next } }); toast("Password reset. They've been signed out everywhere.");
         } else if (b.dataset.act === "rename") {
           const name = prompt("New profile name", u.username); if (!name?.trim()) return;
           await api(`/api/admin/users/${uid}`, { method: "POST", body: { username: name.trim() } });
@@ -2794,7 +2873,8 @@ const Player = (() => {
     const saved = store.get(ukey("queue"), null);
     if (NativeAudio && !queue.length && adoptNative(saved)) return;
     if (!saved?.queue?.length || queue.length) return;
-    queue = saved.queue; idx = Math.max(0, Math.min(saved.idx || 0, queue.length - 1)); buildOrder();
+    // (saved in the order it plays: kept as it is, not shuffled again, so songs already heard don't come back)
+    queue = saved.queue; idx = Math.max(0, Math.min(saved.idx || 0, queue.length - 1)); order = queue.map((_, k) => k);
     radioSeed = saved.radio ? queue[queue.length - 1].id : null;
     autoplay = settings().autoplay !== false; $("#np-autoplay").checked = autoplay;
     resumeAt = saved.pos || 0; lastPos = resumeAt;
@@ -2834,7 +2914,7 @@ const Player = (() => {
     return true;
   }
   function adopt(tracks, i, s, radio = true) {
-    queue = tracks.map((t) => ({ ...t })); idx = i; buildOrder();
+    queue = tracks.map((t) => ({ ...t })); idx = i; order = queue.map((_, k) => k);   // (the order the phone plays them in)
     radioSeed = radio ? queue[queue.length - 1].id : null;
     autoplay = settings().autoplay !== false; $("#np-autoplay").checked = autoplay;
     NativeAudio.attach({ ...s, url: srcFor(queue[i]) });
@@ -2871,7 +2951,9 @@ const Player = (() => {
   // for casting to a screen (Screen and Cast below): what's playing, the controls, and a word when it changes
   const watchers = [];
   for (const ev of ["play", "pause", "ended", "loadstart"]) audio.addEventListener(ev, () => watchers.forEach((f) => { try { f(); } catch (e) { console.error(e); } }));
-  const info = () => ({ track: queue[idx] || null, queue: queue.slice(), idx, pos: audio.currentTime || 0,
+  // queue: in the order it plays (shuffled, "Play next", songs taken out), idx: where the song playing is in it
+  // (what casting to a screen hands over)
+  const info = () => ({ track: queue[idx] || null, queue: order.map((i) => queue[i]), idx: order.indexOf(idx), pos: audio.currentTime || 0,
     dur: isFinite(audio.duration) ? audio.duration : (queue[idx]?.duration || 0), playing: !audio.paused, repeat, shuffle, volume: Math.round(audio.volume * 100) });
   return { load, playNext, addToQueue, highlight, syncLike, restore, stop, close: (keepHistory) => closeNP(!!keepHistory), open: openNP,
     info, watch: (f) => watchers.push(f), pause: () => { if (!audio.paused) userPause(); }, resume: () => { if (audio.paused) togglePlay(); },

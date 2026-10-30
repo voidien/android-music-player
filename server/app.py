@@ -2049,8 +2049,10 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         if fmt not in DOWNLOAD_FORMATS:
             raise ValueError("format must be m4a, opus or mp3")
         tracks = body.get("tracks") or []
-        if not isinstance(tracks, list) or not tracks or len(tracks) > 2000:
+        if not isinstance(tracks, list) or not tracks:
             raise ValueError("tracks must be a non-empty list")
+        if len(tracks) > 2000:
+            raise ValueError("up to 2000 songs at a time")
         tracks = [clean_track(t) for t in tracks]  # validate everything before queueing anything
         jobs = [DOWNLOADER.enqueue(self.uid, t, fmt) for t in tracks]
         self.send_json({"jobs": jobs})

@@ -490,3 +490,12 @@ body.tvmode .trow:focus { background: var(--card); }
 .top-cast[hidden] { display: none; }
 .remote p svg { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; }
 body.tvmode .grip { visibility: hidden; }   /* the remote moves songs with the row's menu */
+
+/* typing a new password (twice) */
+.pw-dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--bg2); color: var(--text); padding: 20px; width: min(92vw, 380px); }
+.pw-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.pw-form { display: grid; gap: 12px; }
+.pw-form h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.pw-form label { display: grid; gap: 6px; font-size: .9rem; color: var(--muted); }
+.pw-err { margin: 0; color: var(--danger); font-size: .9rem; }
+.pw-actions { display: flex; justify-content: flex-end; gap: 8px; }
