@@ -495,7 +495,7 @@ const Menu = (() => {
     actions = items.filter(Boolean);
     el.innerHTML = head + actions.map((a, i) => a.title
       ? `<div class="menu-title">${esc(a.title)}</div>`
-      : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}</span></button>`).join("");
+      : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}${a.note ? `<small class="menu-note">${esc(a.note)}</small>` : ""}</span></button>`).join("");
     el.hidden = false; bd.hidden = false; open = true;
     history.pushState({ menu: true }, "");
     el.querySelector(".menu-item")?.focus({ preventScroll: true });
@@ -534,15 +534,25 @@ function openTrackMenu(t, ctx = {}) {
     { icon: liked ? "heartOn" : "heart", label: liked ? "Remove from liked songs" : "Like", run: () => setLike(t, !liked) },
     { icon: "plList", label: "Add to playlist", run: () => pickPlaylist([t]) },
     !tvMode && { icon: "cast", label: "Play on a screen…", run: () => castMenu([t], 0) },
-    { icon: "server", label: state.server[t.id] ? "Downloaded to server ✓" : "Download to server", run: () => downloadToServer([t]) },
-    Device.supported() && { icon: "phone", label: Device.has(t.id) ? "Remove from this device" : "Save to this device (offline)",
-      run: () => Device.has(t.id) ? Device.remove(t.id).then(() => toast("Removed from this device")) : Device.save([t]) },
-    { icon: "download", label: "Download file to this device", run: () => downloadFile(t) },
+    { icon: "download", label: "Download…", run: () => openDownloadMenu(t) },
     (t.artists || []).length && { icon: "artist", label: (t.artists || []).length > 1 ? "Go to artist…" : "Go to artist", run: () => goArtist(t) },
     { icon: "album", label: "Go to album", run: () => goAlbum(t) },
     ctx.localPlaylist && { icon: "trash", label: "Remove from this playlist", danger: true, run: () => removeFromLocal(ctx.localPlaylist, t.item) },
     ctx.serverLib && state.server[t.id] && { icon: "trash", label: "Delete from server", danger: true, run: () => deleteFromServer(t) },
     { icon: "link", label: "Copy YouTube Music link", run: () => copyText(`https://music.youtube.com/watch?v=${t.id}`) },
+  ]);
+}
+
+// the three ways to keep a song, in one place, each saying where it goes
+function openDownloadMenu(t) {
+  const onDevice = Device.has(t.id);
+  Menu.show(trackHead(t), [
+    Device.supported() && { icon: "phone", label: onDevice ? "Remove from this device" : "Save for offline",
+      note: onDevice ? "It's saved in Encore on this device" : "Plays in Encore on this device with no connection",
+      run: () => onDevice ? Device.remove(t.id).then(() => toast("Removed from this device")) : Device.save([t]) },
+    { icon: "download", label: "Save the file", note: "A music file in this device's Downloads, for other apps", run: () => downloadFile(t) },
+    { icon: "server", label: state.server[t.id] ? "On your server ✓" : "Keep on your server",
+      note: "Plays from the server's disk, for every profile, even if YouTube removes it", run: () => downloadToServer([t]) },
   ]);
 }
 
@@ -2194,6 +2204,7 @@ const Player = (() => {
   function syncModes() {
     const sh = $("#np-shuffle"), rp = $("#np-repeat");
     sh.classList.toggle("on", shuffle); sh.setAttribute("aria-pressed", String(shuffle));
+    $("#p-shuf").hidden = !shuffle;
     rp.classList.toggle("on", repeat !== "off"); rp.setAttribute("aria-pressed", String(repeat !== "off"));
     setIcon(rp, repeat === "one" ? "repeat1" : "repeat");
   }

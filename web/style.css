@@ -216,6 +216,7 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
 .menu-item:hover, .menu-item:focus-visible { background: var(--card); outline: none; }
 .menu-item svg { width: 22px; height: 22px; color: var(--muted); flex: none; }
 .menu-item.danger { color: var(--danger); }
+.menu-note { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
 .menu-title { font-weight: 700; padding: 10px 14px; }
 
 /* -------------------------------------------------------------- mobile */
@@ -380,6 +381,11 @@ body.np-open { overflow: hidden; }
 @keyframes eq { 0%, 100% { height: 25%; } 50% { height: 100%; } }
 .player:not(.is-playing) .p-title-row .eq { display: none; }
 .p-title-row { display: flex; align-items: center; min-width: 0; }
+/* shuffle is remembered between albums: say so where you look */
+.p-sub-row { display: flex; align-items: center; min-width: 0; }
+.p-shuf { flex: none; display: inline-flex; width: 14px; height: 14px; margin-right: 5px; color: var(--accent); }
+.p-shuf[hidden] { display: none; }
+.p-shuf svg { width: 14px; height: 14px; }
 .np-seek { width: 100%; }
 .np-times { display: flex; justify-content: space-between; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .np-controls { display: flex; align-items: center; justify-content: space-between; width: 100%; max-width: 420px; }
