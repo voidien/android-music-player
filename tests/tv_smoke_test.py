@@ -300,6 +300,15 @@ def main():
         check("feed merges channels by date", [v["id"] for v in me.j("/api/tv/feed")["items"]] == ["vvvvvvvvvv1", "oooooooooo1", "vvvvvvvvvv2"])
         me.j("/api/tv/subscriptions", method="POST", body={"channel": chan, "on": False})
         check("unsubscribed", [c["id"] for c in me.j("/api/tv/subscriptions")["channels"]] == ["UCotherchannel0000000001"])
+        # followed from a video page: no picture came with it; the server finds the channel's own
+        me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": chan["id"], "title": "Fake Channel"}, "on": True})
+        for _ in range(50):
+            got = next((c for c in me.j("/api/tv/subscriptions")["channels"] if c["id"] == chan["id"]), {})
+            if got.get("thumb"):
+                break
+            _time.sleep(0.1)
+        check("a channel followed without its picture gets one", bool(got.get("thumb")))
+        me.j("/api/tv/subscriptions", method="POST", body={"channel": chan, "on": False})
         me.j("/api/me/youtube", method="POST", body={"headers": "cookie: SAPISID=abc; other=1"})
         subs = me.j("/api/tv/subscriptions")
         got = {c["id"]: (c["encore"], c["youtube"]) for c in subs["channels"]}
@@ -456,6 +465,19 @@ def main():
         check("queue kept on the server, in order", [x["id"] for x in q] == ["vvvvvvvvvv2", "vvvvvvvvvv1"] and [x["id"] for x in me.j("/api/tv/queue")["items"]] == ["vvvvvvvvvv2", "vvvvvvvvvv1"])
         check("queue has a limit", me.req("/api/tv/queue", method="POST", body={"items": [v1] * 201})[0] == 400)
         me.j("/api/tv/queue", method="POST", body={"items": []})
+        # changes, not whole lists: a device with an old copy doesn't undo another's
+        m1 = me.j("/api/tv/watch/mmmmmmmmmm1")
+        me.j("/api/tv/queue", method="POST", body={"op": "add", "video": v1})
+        me.j("/api/tv/queue", method="POST", body={"op": "add", "video": v2})   # (the TV)
+        q = me.j("/api/tv/queue", method="POST", body={"op": "next", "video": m1})   # (the phone, which only knew v1)
+        check("queue changes from two devices both kept", [x["id"] for x in q["items"]] == ["mmmmmmmmmm1", "vvvvvvvvvv1", "vvvvvvvvvv2"])
+        q = me.j("/api/tv/queue", method="POST", body={"op": "up", "id": "vvvvvvvvvv2"})
+        check("queue: move up", [x["id"] for x in q["items"]] == ["mmmmmmmmmm1", "vvvvvvvvvv2", "vvvvvvvvvv1"])
+        q = me.j("/api/tv/queue", method="POST", body={"op": "remove", "id": "mmmmmmmmmm1"})
+        check("queue: remove", [x["id"] for x in q["items"]] == ["vvvvvvvvvv2", "vvvvvvvvvv1"])
+        check("queue: an unknown change refused", me.req("/api/tv/queue", method="POST", body={"op": "shuffle"})[0] == 400)
+        q = me.j("/api/tv/queue", method="POST", body={"op": "clear"})
+        check("queue: clear", q["items"] == [])
         me.j("/api/tv/later", method="POST", body={"video": v2, "on": True})
         wl = me.j("/api/tv/later")
         check("watch later (signed out: Encore's only)", [x["id"] for x in wl["items"]] == ["vvvvvvvvvv2"] and wl["youtube"] == [] and not wl["signed_in"])

@@ -148,7 +148,9 @@ async function api(path, opts = {}) {
   let r;
   try {
     r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...rest, body: body === undefined ? undefined : JSON.stringify(body), signal: c.signal });
-  } catch {
+  } catch (e) {
+    // gave up waiting: the server is there but slow (YouTube taking its time), not unreachable
+    if (c.signal.aborted && e?.name === "AbortError") throw new Error("YouTube is slow to answer right now. Try again in a moment.");
     Net.down();
     throw new Error("Can't reach your server");
   } finally { clearTimeout(t); }
@@ -162,13 +164,21 @@ async function api(path, opts = {}) {
 function toast(msg, ms = 2600, action = null) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
   const host = document.fullscreenElement || Pop.host() || document.body; if (t.parentNode !== host) host.append(t);
+  let back = null;
   if (action) {
     const b = document.createElement("button");
     b.className = "toast-act"; b.textContent = action.label;
-    b.onclick = () => { t.hidden = true; action.run(); };
+    b.onclick = () => { t.hidden = true; action.run(); back?.focus?.({ preventScroll: true }); };
     t.append(" ", b);
+    // a TV remote can't reach the corner of the screen in time: the button gets the focus (OK = Undo), a while longer
+    let remote = false; try { remote = SpatialNav.on; } catch { /* (a toast while the page is still starting) */ }
+    if (remote) { back = document.activeElement; b.focus({ preventScroll: true }); ms = Math.max(ms, 8000); }
   }
-  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => {
+    t.hidden = true;
+    if (back && t.contains(document.activeElement) && back.isConnected) back.focus({ preventScroll: true });
+  }, ms);
 }
 
 // thumbnails go through the server (no requests to Google from your devices)
@@ -196,13 +206,18 @@ const meta = (v) => [views(v.views), ago(v.published)].filter(Boolean).join(" �
 // ------------------------------------------------------------------ state
 const state = { me: null, likes: new Set(), subs: new Map(), playlists: [], server: {}, later: new Set() };
 async function refreshMine() {
-  // the profile too: a YouTube sign-in made on the music site meanwhile shows up here
-  const [me, l, s, p, d, wl] = await Promise.all([api("/api/me"), api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists"),
-    api("/api/tv/server-library/ids"), api("/api/tv/later?mine=1"), Positions.load(), Queue.load(), Seen.load()]);
-  state.me = me; drawAvatar();
-  state.later = new Set(wl.items.map((v) => v.id));
-  state.likes = new Set(l.ids); state.subs = new Map(s.channels.map((c) => [c.id, c])); state.playlists = p.playlists; state.server = d.ids;
-  state.subsError = s.youtube_error || null;
+  // the profile too: a YouTube sign-in made on the music site meanwhile shows up here. Each on its own: one slow or
+  // failed answer leaves the rest in place (it doesn't blank likes, subscriptions and the rest)
+  const [me, l, s, p, d, wl] = (await Promise.allSettled([api("/api/me"), api("/api/tv/likes/ids"), api("/api/tv/subscriptions"), api("/api/tv/playlists"),
+    api("/api/tv/server-library/ids"), api("/api/tv/later?mine=1"), Positions.load(), Queue.load(), Seen.load()]))
+    .map((x) => (x.status === "fulfilled" ? x.value : null));
+  if (me) { state.me = me; drawAvatar(); }
+  if (wl) state.later = new Set(wl.items.map((v) => v.id));
+  if (l) state.likes = new Set(l.ids);
+  if (s) { state.subs = new Map(s.channels.map((c) => [c.id, c])); state.subsError = s.youtube_error || null; }
+  if (p) state.playlists = p.playlists;
+  if (d) state.server = d.ids;
+  if (!me && !l && !s) throw new Error("Can't reach your server");
 }
 // Where you stopped in each video: this device's copy (instant, works offline) and the server's
 // (every device: stop on the phone, carry on on the TV). The newer one wins.
@@ -261,22 +276,33 @@ const Seen = (() => {
 })();
 
 // The queue (Play next / Add to queue), kept on the server so it survives reloads and devices.
+// Each change goes to the server as what it is ("add this", "remove that"), not as this page's copy of the list
+// (which can be hours old on a TV): the server applies it to its own copy and answers the whole queue.
 const Queue = (() => {
-  let items = [], t = null;
-  const changed = () => {
-    clearTimeout(t);
-    t = setTimeout(() => api("/api/tv/queue", { method: "POST", body: { items } }).catch((e) => toast(e.message)), 400);
-    document.dispatchEvent(new Event("tv-queue"));
-  };
+  const MAX = 200;   // (store.QUEUE_MAX)
+  let items = [], chain = Promise.resolve(), loadedAt = 0;
+  const shown = () => document.dispatchEvent(new Event("tv-queue"));
+  function send(change) {
+    shown();   // (this page shows the change at once; the server's answer follows)
+    chain = chain.then(() => api("/api/tv/queue", { method: "POST", body: change }))
+      .then((r) => { if (r?.items) { items = r.items; shown(); } })
+      .catch((e) => toast(e.message));
+  }
+  async function load() { items = (await api("/api/tv/queue")).items || []; loadedAt = Date.now(); }
+  // back to this page (a TV that slept, a phone in a pocket): what other devices did meanwhile
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.me && Date.now() - loadedAt > 30000) load().then(shown).catch(() => {});
+  });
+  const full = () => { if (items.length < MAX) return false; toast(`The queue holds up to ${MAX} videos`); return true; };
   return {
     get items() { return items; },
-    async load() { items = (await api("/api/tv/queue")).items || []; },
-    next(v) { items = [v, ...items.filter((x) => x.id !== v.id)]; changed(); toast("Plays next"); },
-    add(v) { if (items.some((x) => x.id === v.id)) return toast("Already in the queue"); items = [...items, v]; changed(); toast("Added to the queue"); },
-    remove(id) { items = items.filter((x) => x.id !== id); changed(); },
-    up(id) { const i = items.findIndex((x) => x.id === id); if (i > 0) { [items[i - 1], items[i]] = [items[i], items[i - 1]]; changed(); } },
-    clear() { items = []; changed(); },
-    shift() { const v = items[0]; if (v) { items = items.slice(1); changed(); } return v; },
+    load,
+    next(v) { if (!items.some((x) => x.id === v.id) && full()) return; items = [v, ...items.filter((x) => x.id !== v.id)]; send({ op: "next", video: v }); toast("Plays next"); },
+    add(v) { if (items.some((x) => x.id === v.id)) return toast("Already in the queue"); if (full()) return; items = [...items, v]; send({ op: "add", video: v }); toast("Added to the queue"); },
+    remove(id) { if (!items.some((x) => x.id === id)) return; items = items.filter((x) => x.id !== id); send({ op: "remove", id }); },
+    up(id) { const i = items.findIndex((x) => x.id === id); if (i > 0) { [items[i - 1], items[i]] = [items[i], items[i - 1]]; send({ op: "up", id }); } },
+    clear() { items = []; send({ op: "clear" }); },
+    shift() { const v = items[0]; if (v) { items = items.slice(1); send({ op: "remove", id: v.id }); } return v; },
   };
 })();
 
@@ -542,15 +568,21 @@ async function saveToDevice(v, quality) {
 async function watchExport(id) {
   if (exportWatch.has(id)) return;
   exportWatch.add(id);
+  // as long as the server keeps it (2 hours); a dropped connection meanwhile is waited out, not the end of it
+  const until = Date.now() + 2 * 3600 * 1000;
+  let misses = 0;
   try {
-    for (let i = 0; i < 600; i++) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const j = (await api("/api/tv/downloads")).jobs.find((x) => x.device && x.job === id);
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 3000));
+      let jobs;
+      try { jobs = (await api("/api/tv/downloads")).jobs; misses = 0; } catch { if (++misses > 100) break; continue; }
+      const j = jobs.find((x) => x.device && x.job === id);
       if (!j || j.state === "cancelled") return;
       if (j.state === "error") { toast(`Couldn't get “${j.track.title}”: ${j.error || "failed"}`, 6000); return; }
       if (j.ready) { saveExport(j); return; }
     }
-  } catch { /* the page still has Library → Downloads */ } finally { exportWatch.delete(id); }
+    toast(state.me?.is_admin ? "Still not ready: it's on Library → Downloads when it is" : "That took too long to get ready. Try saving it again.", 6000);
+  } finally { exportWatch.delete(id); }
 }
 function saveExport(j) {
   toast(`Saving “${j.track.title}” to this device…`, 4000);
@@ -1054,7 +1086,9 @@ const Player = (() => {
     }
     savePos();
     const my = ++loadSeq;
+    const was = shown;
     pending = id; shown = null;
+    if (Queue.items.some((x) => x.id === id)) Queue.remove(id);   // (picked from the queue, wherever: it's playing now)
     if (opts.queue) { queue = opts.queue; queueOrder = null; qi = Math.max(0, queue.findIndex((v) => v.id === id)); if (shuffled) shuffleAhead(); }
     else if (!queue.some((v) => v.id === id)) { queue = []; queueOrder = null; qi = -1; }
     else qi = queue.findIndex((v) => v.id === id);
@@ -1066,7 +1100,12 @@ const Player = (() => {
     planP.catch(() => {});   // (its error is shown below, or the details' error is)
     // where you stopped, maybe on another device since this page loaded (asked while YouTube is)
     const posP = opts.start == null ? Positions.load().catch(() => {}) : null;
-    const d = await api(`/api/tv/watch/${enc(id)}`);
+    let d;
+    try { d = await api(`/api/tv/watch/${enc(id)}`, { timeout: 45000 }); } catch (e) {
+      // this one can't be opened (private, removed, YouTube slow): the one before stops rather than playing on under the message
+      if (my === loadSeq) { shown = was; if (cur && cur.id !== id && !E.paused) E.pause(); }
+      throw e;
+    }
     if (my !== loadSeq) return d;
     cur = d; related = [];
     // lists that didn't name the channel (a channel's own page): now it's known
@@ -1127,7 +1166,8 @@ const Player = (() => {
   }
   function next() {
     savePos();
-    const q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
+    let q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
+    while (q && q.id === cur?.id) q = Queue.shift();   // (the one playing, picked from the queue: not again)
     if (q) return go(q.id);
     const a = ahead()[0];
     if (qi >= 0 && a) return go(a.id);
@@ -2037,7 +2077,7 @@ async function renderWatch(tok, id, qs) {
   let d;
   const start = Math.max(0, +qs.get("t") || 0);   // (a link with a time: youtu.be/…?t=90)
   try { d = await Player.open(id, { ...(fromList ? { queue: fromList.items } : {}), ...(start ? { start } : {}) }); }
-  catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); return; }
+  catch (e) { if (!stale(tok)) { $("#w-info").innerHTML = failed(e); $("#w-related").innerHTML = ""; } return; }
   if (stale(tok)) return;
   const ch = d.channel || {};
   $("#w-info").innerHTML = `
@@ -3112,6 +3152,8 @@ document.addEventListener("click", (e) => { if (e.target.closest?.("[data-voice]
 // the screen first (the cast button at the top): then the next video you open plays there.
 // The logic is the same as Encore's (music): one implementation in web-shared/screens.js; what's specific to videos is here.
 let before = null;   // what it was doing when a phone cast to it
+// (only for a while: after "Leave it playing" the TV is used on its own, and a cast days later mustn't bring back an old video)
+const BEFORE_KEEP = 3 * 3600 * 1000;
 const screenVolume = () => { try { if (window.EncoreTVAndroid?.volume) return window.EncoreTVAndroid.volume(); } catch { /* old app */ } return Math.round(($("#video").volume || 0) * 100); };
 function setScreenVolume(level) {
   level = Math.max(0, Math.min(100, Math.round(level)));
@@ -3130,12 +3172,12 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
     async handle(c, { stopDriving }) {
       const E = Player.engine;
       if (c.cmd === "play") {
-        if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
+        if (!before || Date.now() - before.at > BEFORE_KEEP) before = { ...(Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused } : {}), hash: location.hash, at: Date.now() };
         await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
         toWatch(c.video.id);
         toast("Playing from your phone");
       } else if (c.cmd === "hold") {   // a phone's about to put something else on: remember this, pause it
-        if (!before) before = Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused, hash: location.hash } : { hash: location.hash };
+        if (!before || Date.now() - before.at > BEFORE_KEEP) before = { ...(Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused } : {}), hash: location.hash, at: Date.now() };
         E.pause();
       } else if (c.cmd === "hello") { /* a phone took over the controls: it now hears where this is (driving) */ }
       else if (c.cmd === "pause") E.pause();
@@ -3145,7 +3187,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
       else if (c.cmd === "previous") E.time = 0;
       else if (c.cmd === "stop") {
         await Player.stop(); stopDriving();
-        const b = before; before = null;   // casting's over: back to what it was doing
+        const b = before && Date.now() - before.at <= BEFORE_KEEP ? before : null; before = null;   // casting's over: back to what it was doing
         if (b?.id) {
           await Player.open(b.id, { start: b.t, force: true });
           location.hash = `#/watch/${enc(b.id)}`;

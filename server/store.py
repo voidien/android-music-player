@@ -744,6 +744,11 @@ def set_subscription(uid, channel, on):
                   (uid, channel["id"], json.dumps(channel), time.time()))
 
 
+def update_subscription(uid, channel):
+    """A followed channel's details changed (its picture, found after following it); nothing if it isn't followed."""
+    _tx("UPDATE tv_subscriptions SET channel=? WHERE user_id=? AND channel_id=?", (json.dumps(channel), uid, channel["id"]))
+
+
 def add_subscriptions(uid, channels):
     """Follow many channels at once (an import). Ones already followed stay as they are.
     Returns how many were new."""

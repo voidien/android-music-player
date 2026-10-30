@@ -262,6 +262,18 @@ def _n(v, top=10 ** 13):
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < top else None
 
 
+def fill_channel_thumb(uid, ch, akey, cookie):
+    """A channel followed without its picture: the channel page's own header (cached, as the channel page asks
+    for it) gives it, so Subscriptions shows the channel's avatar instead of the Encore logo."""
+    head = cached(("tvchan", akey, ch["id"], "videos", "newest", "", 1), 1800, tvp.channel, ch["id"], "videos", cookiefile=cookie)
+    thumb = head.get("thumb")
+    if isinstance(thumb, str) and len(thumb) < 2000 and app.allowed_host(thumb, app.IMG_HOSTS):
+        app.store.update_subscription(uid, {**ch, "thumb": thumb})
+
+
+QUEUE_LOCK = threading.Lock()   # (a queue change reads and writes the list as one step)
+
+
 def clean_video(v):
     """Videos come back from the browser (history, likes, playlists): keep only known,
     well-typed fields (like app.clean_track for songs)."""
@@ -1610,8 +1622,11 @@ class TVRoutes:
 
     def api_tv_subscribe(self, qs):
         body = self.read_body()
-        app.store.set_subscription(self.uid, clean_channel(body.get("channel")), bool(body.get("on")))
-        self.send_json({"ok": True, "on": bool(body.get("on"))})
+        ch, on = clean_channel(body.get("channel")), bool(body.get("on"))
+        app.store.set_subscription(self.uid, ch, on)
+        if on and not ch["thumb"]:   # followed from a video page or the TV panel: no picture came with it
+            app.background(fill_channel_thumb, self.uid, ch, self.tv_akey(), self.tv_cookie())
+        self.send_json({"ok": True, "on": on})
 
     # -- moving subscriptions in and out (flag tv_subs_import): Google Takeout's subscriptions.csv shape
     def api_tv_subscriptions_import(self, qs):
@@ -1696,11 +1711,39 @@ class TVRoutes:
         self.send_json({"items": app.store.queue(self.uid)})
 
     def api_tv_queue_set(self, qs):
-        """{"items": [videos]}: the whole queue, in order (the page edits it, the server keeps it)."""
-        items = self.read_body().get("items")
-        if not isinstance(items, list):
-            raise ValueError("items must be a list")
-        app.store.set_queue(self.uid, [clean_video(v) for v in items[:app.store.QUEUE_MAX + 1]])
+        """One change to the queue, applied to the server's copy: {"op": "next"|"add", "video": {...}},
+        {"op": "remove"|"up", "id": "..."} or {"op": "clear"}. Answers the whole queue. Each device sends what it
+        changed (not its own copy of the list, which can be hours old on a TV), so devices don't undo each other.
+        Older pages send {"items": [videos]}: the whole queue, in order."""
+        body = self.read_body()
+        op = body.get("op")
+        with QUEUE_LOCK:
+            if op is None:
+                items = body.get("items")
+                if not isinstance(items, list):
+                    raise ValueError("items must be a list")
+                app.store.set_queue(self.uid, [clean_video(v) for v in items[:app.store.QUEUE_MAX + 1]])
+            else:
+                q = app.store.queue(self.uid)
+                vid = body.get("id") if op in ("remove", "up") else None
+                if op in ("next", "add"):
+                    v = clean_video(body.get("video"))
+                    q = [x for x in q if x["id"] != v["id"]] if op == "next" else q
+                    if op == "next":
+                        q.insert(0, v)
+                    elif not any(x["id"] == v["id"] for x in q):
+                        q.append(v)
+                elif op == "remove":
+                    q = [x for x in q if x["id"] != vid]
+                elif op == "up":
+                    i = next((k for k, x in enumerate(q) if x["id"] == vid), -1)
+                    if i > 0:
+                        q[i - 1], q[i] = q[i], q[i - 1]
+                elif op == "clear":
+                    q = []
+                else:
+                    raise ValueError("unknown queue change")
+                app.store.set_queue(self.uid, q)
         self.send_json({"items": app.store.queue(self.uid)})
 
     def api_tv_later(self, qs):
