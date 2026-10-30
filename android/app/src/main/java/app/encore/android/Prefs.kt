@@ -12,6 +12,11 @@ object Prefs {
 
     fun setAppLock(c: Context, on: Boolean) = sp(c).edit().putBoolean("appLock", on).apply()
 
+    /** Whether the notification permission was asked for already (MainActivity.askNotificationsOnce): once is enough. */
+    fun askedNotifications(c: Context): Boolean = sp(c).getBoolean("askedNotifications", false)
+
+    fun setAskedNotifications(c: Context) = sp(c).edit().putBoolean("askedNotifications", true).apply()
+
     fun server(c: Context): String? = sp(c).getString("server", null)
 
     fun setServer(c: Context, url: String?) = sp(c).edit().putString("server", url).apply()

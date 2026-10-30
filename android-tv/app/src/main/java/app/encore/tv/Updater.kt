@@ -175,7 +175,12 @@ object Updater {
             .setMessage("Android needs your OK for Encore TV to install its own updates. Turn on \"Allow from this source\", then come back.")
             .setPositiveButton("Open settings") { _, _ ->
                 installAfterPermission = file
-                activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
+                // (some TV boxes have no such settings screen: then the general settings, with a hint)
+                runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))) }
+                    .onFailure {
+                        runCatching { activity.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                        android.widget.Toast.makeText(activity, "In Settings, find Apps → special access → Install unknown apps, and allow this app", android.widget.Toast.LENGTH_LONG).show()
+                    }
             }
             .setNegativeButton("Cancel", null)
             .show()

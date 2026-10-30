@@ -45,6 +45,8 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     companion object {
         private const val VIZ_PERMISSION = 2
+        private const val NOTIFY_PERMISSION = 1
+        private const val STORAGE_PERMISSION = 3
 
         // battery-saving messages: once each per app session, so flipping views stays quiet
         private var toldVizOn = false
@@ -74,18 +76,13 @@ class MainActivity : Activity() {
         setContentView(root)
         appLock = AppLock(this, root, !isTV) { web?.evaluateJavascript(it, null) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
         player = PlayerLink(this) { toPage(it) }
         player.connect()
         NativeEvents.listener = { toPage(it) }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
         val server = Prefs.server(this)
         if (server == null) showSetup(null) else showWeb(server)
     }
@@ -185,6 +182,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == STORAGE_PERMISSION) { storageAnswer(grantResults); return }
         if (requestCode != VIZ_PERMISSION) return
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) setVisualizer(vizWanted)
         else {
@@ -410,20 +408,11 @@ class MainActivity : Activity() {
             }
         }
         w.setDownloadListener { url, ua, disposition, mime, _ ->
-            try {
-                val name = URLUtil.guessFileName(url, disposition, mime)
-                val req = DownloadManager.Request(Uri.parse(url))
-                    .addRequestHeader("User-Agent", ua)
-                    .setMimeType(mime)
-                    .setTitle(name)
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Encore/$name")
-                Http.cookie(url)?.let { req.addRequestHeader("Cookie", it) }
-                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                Toast.makeText(this, "Downloading $name to Downloads/Encore", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Couldn't download: ${e.message}", Toast.LENGTH_LONG).show()
-            }
+            // Android 8 and 9 need the storage permission to save into Downloads (asked once, then the save goes ahead)
+            if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                pendingDownload = { saveDownload(url, ua, disposition, mime) }
+                requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), STORAGE_PERMISSION)
+            } else saveDownload(url, ua, disposition, mime)
         }
         root.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         web = w
@@ -432,5 +421,40 @@ class MainActivity : Activity() {
         Updater.maybeCheck(this)
         appLock.restack()
         root.requestApplyInsets()
+    }
+
+    /** A file the page downloads (Save to this device), into Downloads. */
+    private fun saveDownload(url: String, ua: String, disposition: String?, mime: String?) {
+        try {
+            val name = URLUtil.guessFileName(url, disposition, mime)
+            val req = DownloadManager.Request(Uri.parse(url))
+                .addRequestHeader("User-Agent", ua)
+                .setMimeType(mime)
+                .setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Encore/$name")
+            Http.cookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            Toast.makeText(this, "Downloading $name to Downloads/Encore", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Couldn't download: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private var pendingDownload: (() -> Unit)? = null
+
+    private fun storageAnswer(grantResults: IntArray) {
+        val go = pendingDownload; pendingDownload = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) go?.invoke()
+        else Toast.makeText(this, "Saving files needs the storage permission on this version of Android", Toast.LENGTH_LONG).show()
+    }
+
+    /** The notification's controls need a permission on Android 13+: asked once, the first time something plays here
+     *  (not when the app opens), never on a TV, and never again after an answer. */
+    fun askNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < 33 || isTV || Prefs.askedNotifications(this)) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        Prefs.setAskedNotifications(this)
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_PERMISSION)
     }
 }

@@ -100,7 +100,7 @@ class Bridge(private val activity: MainActivity) {
     fun setUpcoming(json: String) = ui { activity.player.setUpcoming(JSONObject(json)) }
 
     @JavascriptInterface
-    fun play() = ui { activity.player.play() }
+    fun play() = ui { activity.askNotificationsOnce(); activity.player.play() }
 
     @JavascriptInterface
     fun pause() = ui { activity.player.pause() }

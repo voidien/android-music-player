@@ -100,7 +100,7 @@ class MainActivity : Activity() {
         setContentView(root)
         appLock = AppLock(this, root, !isTV) { web?.evaluateJavascript(it, null) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout())
             if (fullscreen()) v.setPadding(0, 0, 0, 0) else v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
@@ -144,17 +144,15 @@ class MainActivity : Activity() {
         }
         player.connect()
         NativeEvents.listener = { toPage(it) }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
         val server = Prefs.server(this)
         if (server == null) showSetup(null) else showWeb(server)
     }
 
+    private var started = false
+
     override fun onStart() {
         super.onStart()
+        started = true
         player.hidden = false
         reattachVideo()   // (setting the same player again would do nothing: the surface wouldn't be set again)
         appLock.onStart()
@@ -162,12 +160,18 @@ class MainActivity : Activity() {
 
     /** Out of sight (and not in picture-in-picture): sound only, so no video is downloaded for nothing. */
     override fun onStop() {
+        started = false
         appLock.onStop()
         if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode) {
             player.hidden = true
             video.player = null
         }
         super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == STORAGE_PERMISSION) storageAnswer(grantResults)
     }
 
     override fun onPause() {
@@ -473,7 +477,11 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun fullscreen() = videoShown && (isTV || inPip() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+    // phones: turned sideways = full screen. Tablets (and open foldables) work like a computer: the page stays beside the
+    // video either way round, full screen only when asked for (the button), and nothing forces the screen to turn.
+    private val tablet get() = !isTV && resources.configuration.smallestScreenWidthDp >= 600
+    private var tabletFull = false
+    private fun fullscreen() = videoShown && (isTV || inPip() || if (tablet) tabletFull else resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
 
     private fun inPip() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
 
@@ -539,6 +547,7 @@ class MainActivity : Activity() {
         if (on && !videoShown) video.post { reattachVideo() }
         if (videoShown == on) return
         videoShown = on
+        if (!on) tabletFull = false   // (the next video starts beside the page again)
         video.setControllerAutoShow(on && !overlayShown)   // (not on screen: a pause must not bring its controls up and take the focus)
         if (!on && overlayShown) {
             overlayShown = false
@@ -571,6 +580,13 @@ class MainActivity : Activity() {
     }
 
     private fun setFullscreen(goFull: Boolean) {
+        if (tablet) {
+            tabletFull = goFull
+            if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            layoutViews()
+            root.requestApplyInsets()
+            return
+        }
         requestedOrientation = if (goFull) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         turning?.disable()
         turning = null
@@ -606,6 +622,8 @@ class MainActivity : Activity() {
             } else {
                 lp.weight = 0f
                 lp.height = resources.displayMetrics.widthPixels * 9 / 16
+                // (a tablet held sideways: the page keeps room below the video)
+                if (tablet) lp.height = minOf(lp.height, resources.displayMetrics.heightPixels * 58 / 100)
             }
         }
         video.layoutParams = lp
@@ -650,6 +668,13 @@ class MainActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        // the little window was closed (its X, or swiped away): Android stopped this screen while it was in the
+        // window, so onStop kept the video going; closing it means stop, not "carry on as sound"
+        if (!isInPictureInPictureMode && !started) {
+            player.pause()
+            player.hidden = true
+            video.player = null
+        }
         layoutViews()
     }
 
@@ -713,6 +738,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val VOICE = 7
+        const val NOTIFY_PERMISSION = 1
+        const val STORAGE_PERMISSION = 3
     }
 
     // ---------------------------------------------------------------- server address (from the music app)
@@ -916,20 +943,11 @@ class MainActivity : Activity() {
         }
         // "Save the file to this device": a video downloaded to the server, into Downloads (from the music app)
         w.setDownloadListener { url, ua, disposition, mime, _ ->
-            try {
-                val name = URLUtil.guessFileName(url, disposition, mime)
-                val req = DownloadManager.Request(Uri.parse(url))
-                    .addRequestHeader("User-Agent", ua)
-                    .setMimeType(mime)
-                    .setTitle(name)
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Encore TV/$name")
-                Http.cookie(url)?.let { req.addRequestHeader("Cookie", it) }
-                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                Toast.makeText(this, "Downloading $name to Downloads/Encore TV", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Couldn't download: ${e.message}", Toast.LENGTH_LONG).show()
-            }
+            // Android 8 and 9 need the storage permission to save into Downloads (asked once, then the save goes ahead)
+            if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                pendingDownload = { saveDownload(url, ua, disposition, mime) }
+                requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), STORAGE_PERMISSION)
+            } else saveDownload(url, ua, disposition, mime)
         }
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // TV: the page lies over the video (the video fills the screen there anyway), so its panel can
@@ -942,5 +960,40 @@ class MainActivity : Activity() {
         Updater.maybeCheck(this)
         appLock.restack()
         root.requestApplyInsets()
+    }
+
+    /** A file the page downloads (Save to this device), into Downloads. */
+    private fun saveDownload(url: String, ua: String, disposition: String?, mime: String?) {
+        try {
+            val name = URLUtil.guessFileName(url, disposition, mime)
+            val req = DownloadManager.Request(Uri.parse(url))
+                .addRequestHeader("User-Agent", ua)
+                .setMimeType(mime)
+                .setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Encore TV/$name")
+            Http.cookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            Toast.makeText(this, "Downloading $name to Downloads/Encore TV", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Couldn't download: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private var pendingDownload: (() -> Unit)? = null
+
+    private fun storageAnswer(grantResults: IntArray) {
+        val go = pendingDownload; pendingDownload = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) go?.invoke()
+        else Toast.makeText(this, "Saving files needs the storage permission on this version of Android", Toast.LENGTH_LONG).show()
+    }
+
+    /** The notification's controls need a permission on Android 13+: asked once, the first time something plays here
+     *  (not when the app opens), never on a TV, and never again after an answer. */
+    fun askNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < 33 || isTV || Prefs.askedNotifications(this)) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        Prefs.setAskedNotifications(this)
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_PERMISSION)
     }
 }
