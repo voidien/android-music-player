@@ -2506,12 +2506,14 @@ const Player = (() => {
   // --- sleep timer
   let sleepMode = null, sleepAt = 0, sleepTimer = null, fading = null;
   function setSleep(v) {
+    const wasEnd = sleepMode === "end";
     clearInterval(sleepTimer); sleepTimer = null; sleepMode = null; $("#np-sleep-left").textContent = "";
+    if (wasEnd) nativeUpcoming();
     $("#np-sleep-btn").classList.remove("on");
     if (v === "off") { toast("Sleep timer off"); return; }
     sleepMode = v;
     $("#np-sleep-btn").classList.add("on");
-    if (v === "end") { $("#np-sleep-left").textContent = "song"; toast("Stopping after this song"); return; }
+    if (v === "end") { $("#np-sleep-left").textContent = "song"; toast("Stopping after this song"); nativeUpcoming(); return; }
     sleepAt = Date.now() + +v * 60000;
     const tick = () => {
       const left = sleepAt - Date.now();
@@ -2522,14 +2524,16 @@ const Player = (() => {
     toast(`Sleep timer: ${v >= 60 ? v / 60 + (+v === 60 ? " hour" : " hours") : v + " minutes"}`);
   }
   function sleepDone() {
+    const wasEnd = sleepMode === "end";
     clearInterval(sleepTimer); sleepTimer = null; sleepMode = null;
     $("#np-sleep-left").textContent = ""; $("#np-sleep-btn").classList.remove("on");
-    if (audio.paused || audio.ended) { wantPlaying = false; syncPlayState(); return; }
+    // the phone gets its upcoming songs back only once it's paused (an ended player given more songs carries on)
+    if (audio.paused || audio.ended) { if (NativeAudio) audio.pause(); wantPlaying = false; syncPlayState(); if (wasEnd) nativeUpcoming(); return; }
     const start = audio.volume; let k = 0;
     clearInterval(fading);
     fading = setInterval(() => {
       k++; audio.volume = Math.max(0, start * (1 - k / 32));
-      if (k >= 32) { clearInterval(fading); userPause(); applyVolume(start, false); toast("Sleep timer: paused. Good night 🌙"); }
+      if (k >= 32) { clearInterval(fading); userPause(); applyVolume(start, false); if (wasEnd) nativeUpcoming(); toast("Sleep timer: paused. Good night 🌙"); }
     }, 250);
   }
   $("#np-sleep-btn").onclick = () => { const sh = $("#sleep-sheet"); sh.hidden = !sh.hidden; };
@@ -2655,7 +2659,7 @@ const Player = (() => {
   }
   // --- the Android app: keep its player in step with this queue
   function upcoming() {
-    if (idx < 0 || repeat === "one") return [];
+    if (idx < 0 || repeat === "one" || sleepMode === "end") return [];   // (sleep after this song: the phone mustn't move on by itself)
     const p = order.indexOf(idx), out = [];
     for (let k = 1; k < order.length && out.length < 5; k++) {
       let n = p + k;
@@ -2667,7 +2671,7 @@ const Player = (() => {
   }
   function nativeUpcoming() {
     if (!NativeAudio) return;
-    NativeAudio.setRepeatOne(repeat === "one");
+    NativeAudio.setRepeatOne(repeat === "one" && sleepMode !== "end");
     if (idx >= 0) NativeAudio.setUpcoming(upcoming());
   }
   // after a reload (or when Android Auto started something), pick up what the phone is playing
@@ -2700,6 +2704,7 @@ const Player = (() => {
       if (n === undefined) return null;
       wantPlaying = true; retries = 0; lastPos = 0;
       play(n, false, true);
+      if (sleepMode === "end") sleepDone();   // it moved on before it heard about the sleep timer: stop here
       return queue[n].src;
     };
     NativeAudio.oncommand = (name, m) => {

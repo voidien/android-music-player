@@ -144,6 +144,18 @@ async function main() {
   log = await page.evaluate(() => window.__fake.log);
   ok(log.some((l) => l[0] === "seek" && l[1] === 1500), "seeking moves the phone's player");
 
+  // sleep timer "End of song": the phone mustn't move on by itself
+  const sleepAt = await page.evaluate(() => { const P = window.__fake.P; document.querySelector('#sleep-sheet [data-sleep="end"]').click(); return P.i; });
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.filter((l) => l[0] === "setUpcoming").pop()[2].length === 0, "sleep timer 'End of song': the phone is given no songs after this one");
+  await page.waitForFunction(() => window.__fake.P.ended, null, { timeout: 8000 });
+  await sleep(500);
+  ok(await page.evaluate((i) => window.__fake.P.i === i && !window.__fake.P.pwr, sleepAt), "and stops at the end of the song");
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.filter((l) => l[0] === "setUpcoming").pop()[2].length > 0 && log.at(-1)[0] !== "play", "then gets its upcoming songs back, paused");
+  await page.click("#p-play");
+  await sleep(300);
+
   // saving to the phone
   await page.evaluate((t) => Device.save([t]), alb.tracks[0]);
   await page.waitForFunction((id) => window.__fake.log.some((l) => l[0] === "cache" && l[2] === id) && Device.has(id), ids[0], { timeout: 15000 }).catch(() => {});   // (a busy machine is slower)
