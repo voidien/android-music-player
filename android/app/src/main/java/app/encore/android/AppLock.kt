@@ -54,11 +54,18 @@ class AppLock(private val activity: Activity, private val root: FrameLayout, pri
                 setBackgroundColor(Color.parseColor("#0F0F10")); isClickable = true; isFocusable = true
                 addView(box, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
             }
-            root.addView(cover, FrameLayout.LayoutParams(-1, -1))
         }
-        cover?.visibility = View.VISIBLE
-        cover?.bringToFront()
+        restack()
         ask()
+    }
+
+    /** The screens are rebuilt with root.removeAllViews() (the setup screen, the page): put the cover back on top while locked. */
+    fun restack() {
+        val c = cover ?: return
+        if (!locked) return
+        if (c.parent == null) root.addView(c, FrameLayout.LayoutParams(-1, -1))
+        c.visibility = View.VISIBLE
+        c.bringToFront()
     }
 
     private fun unlocked() {

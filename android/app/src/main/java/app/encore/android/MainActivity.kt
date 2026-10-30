@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -334,6 +335,7 @@ class MainActivity : Activity() {
         // in a scroll view: on a small screen, moving down to Connect scrolls it into view
         val scroll = android.widget.ScrollView(this).apply { isFillViewport = true; addView(box) }
         root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        appLock.restack()
         if (isTV) (firstKey ?: field).requestFocus()
         if (isTV) thread {
             val found = Lan.scan(this)
@@ -397,6 +399,15 @@ class MainActivity : Activity() {
                     showSetup("Couldn't open $server (${error.description}). Is the server running and reachable from this ${if (isTV) "device" else "phone"}?")
                 }
             }
+
+            // the page's renderer crashed or was ended for memory: unhandled, Android ends the whole app
+            // (and what's playing with it). Throw the dead page away and open it again.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+                if (view === web) { web = null; pageTrusted = false; showWeb(server) }
+                return true
+            }
         }
         w.setDownloadListener { url, ua, disposition, mime, _ ->
             try {
@@ -419,6 +430,7 @@ class MainActivity : Activity() {
         if (isTV) w.requestFocus()   // (the remote's arrows go to the page)
         w.loadUrl(startUrl(server))
         Updater.maybeCheck(this)
+        appLock.restack()
         root.requestApplyInsets()
     }
 }

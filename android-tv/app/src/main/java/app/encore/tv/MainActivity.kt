@@ -26,6 +26,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -841,6 +842,7 @@ class MainActivity : Activity() {
         // in a scroll view: on a small screen, moving down to Connect scrolls it into view
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(box) }
         root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        appLock.restack()
         (firstKey ?: field).requestFocus()
         thread {
             val found = Lan.scan(this)
@@ -902,6 +904,15 @@ class MainActivity : Activity() {
                     showSetup("Couldn't open $server (${error.description}). Is the server running and reachable from here?")
                 }
             }
+
+            // the page's renderer crashed or was ended for memory: unhandled, Android ends the whole app
+            // (and what's playing with it). Throw the dead page away and open it again.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+                if (view === web) { web = null; pageTrusted = false; showWeb(server) }
+                return true
+            }
         }
         // "Save the file to this device": a video downloaded to the server, into Downloads (from the music app)
         w.setDownloadListener { url, ua, disposition, mime, _ ->
@@ -929,6 +940,7 @@ class MainActivity : Activity() {
         w.loadUrl(startUrl(server))
         if (isTV) w.requestFocus()
         Updater.maybeCheck(this)
+        appLock.restack()
         root.requestApplyInsets()
     }
 }
