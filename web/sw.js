@@ -3,7 +3,7 @@
 //  - Keeps the app itself available offline (cached copy first, refreshed in the background).
 //  - Serves songs saved to this device from Cache Storage, including the byte-range
 //    requests audio players make when seeking.
-//  - Remembers album/artist/playlist pages and cover art so browsing works offline.
+//  - Remembers album/artist/playlist pages, your own lists (playlists, likes, history) and cover art so browsing works offline.
 const VERSION = "0.2.72";   // must match APP_VERSION in app.js / server/app.py
 const SHELL = `en-shell-${VERSION}`;
 const AUDIO = "en-audio";   // device-saved songs (never expired automatically)
@@ -31,6 +31,8 @@ self.addEventListener("fetch", (e) => {
   if (p.startsWith("/api/stream/")) return e.respondWith(audio(req));
   if (p === "/api/img") return e.respondWith(cacheFirst(req, DATA));
   if (/^\/api\/(album|artist|playlist)\//.test(p)) return e.respondWith(networkFirst(req, DATA, 4000));
+  // your own lists, so they open offline too (as this device last saw them)
+  if (/^\/api\/(playlists(\/\d+)?|likes|likes\/ids|history|server-library\/ids|follows|albums\/saved)$/.test(p)) return e.respondWith(networkFirst(req, DATA, 4000));
   if (p.startsWith("/api/") || p === "/healthz") return; // live-only endpoints
   if (req.mode === "navigate") return e.respondWith(staleWhileRevalidate(new Request("/"), SHELL, e));
   return e.respondWith(staleWhileRevalidate(req, SHELL, e));

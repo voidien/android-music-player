@@ -369,11 +369,15 @@ const streamKind = () => { const q = settings().stream_quality; return q === "op
 const streamUrl = (id) => `/api/stream/${enc(id)}?q=${streamKind()}`;
 
 async function refreshMine() {
-  const [l, s, p, f, sa] = await Promise.all([api("/api/likes/ids"), api("/api/server-library/ids"), api("/api/playlists"),
-    api("/api/follows").catch(() => null), api("/api/albums/saved").catch(() => null)]);   // (an older server: neither)
-  state.likes = new Set(l.ids); state.server = s.ids; state.playlists = p.playlists;
+  // each on its own: one that fails (offline with nothing saved for it, an older server) doesn't blank the others
+  const [l, s, p, f, sa] = (await Promise.allSettled([api("/api/likes/ids"), api("/api/server-library/ids"), api("/api/playlists"),
+    api("/api/follows"), api("/api/albums/saved")])).map((x) => (x.status === "fulfilled" ? x.value : null));
+  if (l) state.likes = new Set(l.ids);
+  if (s) state.server = s.ids;
+  if (p) state.playlists = p.playlists;
   if (f) state.follows = new Map(f.artists.map((a) => [a.id, a]));
   if (sa) state.albums = new Map(sa.albums.map((a) => [a.id, a]));
+  if (!l && !s && !p) throw new Error("Can't reach your server");
 }
 // a whole album's heart: Library → Saved albums (and the YouTube library, when likes sync there)
 async function setAlbumSaved(a, on) {
@@ -1193,15 +1197,32 @@ async function start(user, offline = false) {
     try { await refreshMine(); } catch { /* offline: keep going */ }
     pollDownloads();
     Device.verify().catch(() => {});
+  } else {
+    await refreshMine().catch(() => {});   // your playlists, likes… as this device last saw them
+    startedOffline = true;
   }
   Player.restore();
   updateOnline();
   route();
-  if (!offline) { Screen.start(); Cast.resume(); }   // a TV box (or a device switched on in Account) listens for its profile's phones
+  if (!offline) onlineParts(user);
   if (tvMode) TvBox.settle();   // (the remote: the focus onto the first thing)
-  if (!offline) Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
-  if (!offline) registerAppCert(user);
 }
+// what needs the server, at the start or once it's back after starting offline
+function onlineParts(user) {
+  Screen.start(); Cast.resume();   // a TV box (or a device switched on in Account) listens for its profile's phones
+  Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
+  registerAppCert(user);
+}
+let startedOffline = false;
+Net.onChange(async (ok) => {
+  if (!ok || !startedOffline || !state.me) return;
+  startedOffline = false;
+  await refreshMine().catch(() => {});
+  pollDownloads();
+  Device.verify().catch(() => {});
+  onlineParts(state.me);
+  route();   // the page you're on, now with everything
+});
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
   Player.stop();
