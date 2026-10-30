@@ -265,6 +265,19 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
         }
     }
 
+    /** Play on headphones, Bluetooth or in the car after Encore was closed (or the phone restarted): what was last playing, where it was. */
+    override fun onPlaybackResumption(
+        mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        val q = Prefs.lastQueue(context)
+        val songs = q?.optJSONArray("songs")
+        val items = if (songs == null) emptyList() else (0 until songs.length()).mapNotNull { i ->
+            songs.optJSONObject(i)?.takeIf { it.optString("url").isNotEmpty() }?.let { runCatching { Tracks.fromPage(it) }.getOrNull() }
+        }.filter { fromServer(it.requestMetadata.mediaUri) }   // (only songs from your own server, as everywhere)
+        if (items.isEmpty()) return Futures.immediateFailedFuture(UnsupportedOperationException("nothing to resume"))
+        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items.map { restore(it) }, 0, q?.optLong("pos") ?: 0L))
+    }
+
     private fun restore(item: MediaItem): MediaItem {
         val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri ?: return item
         return item.buildUpon().setUri(uri).build()

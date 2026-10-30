@@ -68,6 +68,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onEvents(player: Player, events: Player.Events) {
                 updateSnapshot()
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) moreRadio()
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED) && !casting) remember()
                 main.removeCallbacks(ticker)
                 if (player.isPlaying) main.postDelayed(ticker, 2_000)
             }
@@ -140,6 +141,21 @@ class PlaybackService : MediaLibraryService() {
         }.start()
     }
 
+    /** Keep what's queued and where it is, for Play after the app was closed or the phone restarted (Library.onPlaybackResumption). */
+    private fun remember() {
+        val at = exo.currentMediaItemIndex
+        if (exo.mediaItemCount == 0 || at < 0) return
+        val songs = JSONArray()
+        for (i in at until minOf(exo.mediaItemCount, at + 200)) {
+            val it = exo.getMediaItemAt(i)
+            val m = it.mediaMetadata
+            songs.put(JSONObject().put("id", it.mediaId).put("url", it.localConfiguration?.uri?.toString() ?: "")
+                .put("title", m.title?.toString() ?: "").put("artist", m.artist?.toString() ?: "").put("album", m.albumTitle?.toString() ?: "")
+                .put("duration", (m.durationMs ?: 0L) / 1000).put("track", m.extras?.getString(Tracks.TRACK) ?: ""))
+        }
+        Prefs.setLastQueue(this, JSONObject().put("songs", songs).put("pos", exo.currentPosition))
+    }
+
     /** The app was swiped away: keep going if music is playing, otherwise stop. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!exo.playWhenReady || exo.mediaItemCount == 0 || exo.playbackState == Player.STATE_ENDED) {
@@ -148,6 +164,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        if (!casting) remember()
         main.removeCallbacksAndMessages(null)
         NativeEvents.snapshot = null
         VizTap.stop()

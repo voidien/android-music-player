@@ -30,4 +30,9 @@ object Prefs {
     }
 
     fun clearSaved(c: Context) = sp(c).edit().remove("saved").apply()
+
+    /** What was last playing (PlaybackService): Play on headphones or in the car picks it up after the app was closed. */
+    fun lastQueue(c: Context): JSONObject? = sp(c).getString("lastQueue", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    fun setLastQueue(c: Context, q: JSONObject?) = sp(c).edit().apply { if (q == null) remove("lastQueue") else putString("lastQueue", q.toString()) }.apply()
 }

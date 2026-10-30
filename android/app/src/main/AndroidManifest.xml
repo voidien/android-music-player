@@ -91,6 +91,15 @@
             </intent-filter>
         </service>
 
+        <!-- Play on headphones / Bluetooth / the car with Encore closed: the service starts and picks up what was last playing -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
