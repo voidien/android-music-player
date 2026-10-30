@@ -1,0 +1,9 @@
+# Litestream (https://litestream.io), run by failover.sh on the active machine: every change to Encore's database
+# goes to the other machine within seconds, over SFTP, as the encore-failover user. The values come from
+# /etc/encore-failover.conf (failover.sh passes them in).
+dbs:
+  - path: /data/encore.db
+    replica:
+      url: sftp://${PEER_USER}@${PEER_HOST}:22${REPLICA_PATH}
+      key-path: /keys/id_ed25519
+      host-key: ${PEER_HOST_KEY}

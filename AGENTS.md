@@ -103,6 +103,7 @@ python3 tests/tv_smoke_test.py                     # Encore TV end to end (fake_
 node tests/tv_web_test.mjs                         # Encore TV page in Chromium (needs ffmpeg for test clips)
 python3 -m pytest -q tests/test_webauthn.py         # passkey signatures against the `cryptography` package (unit)
 node tests/passkey_test.mjs                        # passkeys in Chromium with a virtual authenticator
+bash tests/failover_test.sh                        # the backup server (tools/failover) on two pretend machines
 ```
 
 - The bridge test needs Playwright **1.56.1** (CI installs it; the cloud sandbox has it at
@@ -180,6 +181,14 @@ systemd) pull main and restart, and phones get offered the new APK. So:
   Encore TV's the same way: `android-tv-apk` → `data/android-tv/` → `/api/tv/android/*`.
   The app checks on open (at most every 6 h) or via Account → "check for updates".
 - **yt-dlp/ytmusicapi:** updated inside the container by the server itself (see above).
+
+## A backup server (failover)
+
+`tools/failover/` (guide: `docs/failover.md`): a second machine holds a live copy of `encore.db` (Litestream) and
+Gizz Tapes' JSON files, and takes over the Tailscale names (a copy of the main machine's identity) after 10 minutes
+down. The Tailscale containers get `restart: "no"` there: the failover watcher starts them, only while their names
+are offline. `tools/update.sh` (and Gizz's) only builds, without starting, on a standby machine. Change the start/stop
+logic only with `tests/failover_test.sh` updated: two machines must never run the names at once.
 
 ## Things that bite
 

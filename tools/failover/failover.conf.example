@@ -1,0 +1,34 @@
+# The backup server for Encore (and Gizz Tapes) — settings for tools/failover/failover.sh.
+# Copy to /etc/encore-failover.conf on BOTH machines (install.sh does it) and fill in. The two copies are the
+# same except PEER, which names the other machine. See docs/failover.md.
+
+# The other machine's name on your tailnet (its own Tailscale device on the host, not encore / encore-tv).
+PEER=encore-backup
+
+# Your tailnet's domain (the part after the first dot in https://encore.van-buri.ts.net).
+TAILNET=van-buri.ts.net
+
+# The Tailscale names that move between the machines (the app containers' own Tailscale devices).
+NAMES="encore encore-tv gizz-tapes"
+
+# Where the apps are installed on this machine (the folders with docker-compose.yml and data/), and their
+# git checkouts (for updates while waiting). Leave GIZZ_TARGET empty if Gizz Tapes isn't on these machines.
+ENCORE_TARGET=/home/you/encore
+ENCORE_SRC=/home/you/encore-src
+GIZZ_TARGET=/home/you/gizz-tapes
+GIZZ_SRC=/home/you/gizz-tapes-src
+
+# How long the main machine's names must be offline (and its sites not answering) before this one takes over.
+FAILOVER_AFTER=600
+
+# How often the watcher looks (seconds).
+CHECK_EVERY=30
+
+# The folder for the failover's own files (role, the copies the other machine sends, logs), and the user the
+# other machine signs in as to send them (install.sh creates both).
+STATE_DIR=/srv/encore-failover
+PEER_USER=encore-failover
+
+# The other machine's SSH host key line (install.sh fills it in: ssh-keyscan -t ed25519 <PEER>). The database
+# copy is sent over SFTP and checks it.
+PEER_HOST_KEY=""

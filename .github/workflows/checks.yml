@@ -97,6 +97,8 @@ jobs:
         run: python tools/sync_shared.py --check
       - name: YouTube link reader test (what a shared or tapped link points at)
         run: node tests/links_test.mjs
+      - name: Backup server (tools/failover) on two pretend machines
+        run: bash tests/failover_test.sh
       - name: Android bridge test (web app in Chromium)
         run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/native_bridge_test.mjs
       - name: Music casting test (start casting first, in Chromium)

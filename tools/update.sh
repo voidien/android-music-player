@@ -54,6 +54,13 @@ fi
 
 # 4. rebuild and restart Encore (re-attached to the current Tailscale container)
 cd "$TARGET"
+# (a backup machine waiting on standby, tools/failover in Encore: build the new version, ready, but don't start
+# it: the failover watcher starts the apps if this machine takes over)
+if [ "$(cat "${FAILOVER_STATE:-/srv/encore-failover}/role" 2>/dev/null)" = standby ]; then
+  docker compose build
+  echo "== standby backup: Encore $(sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' "$SRC/server/app.py") is built and ready (not started)"
+  exit 0
+fi
 docker compose up -d --build --force-recreate encore tailscale-tv
 
 # 5. check
