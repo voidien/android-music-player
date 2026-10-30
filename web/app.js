@@ -30,6 +30,7 @@ const ICONS = {
   down: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/>',
   moon: '<path d="M20.3 14.6A8.2 8.2 0 0 1 9.4 3.7a8.6 8.6 0 1 0 10.9 10.9z"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
+  grip: '<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>',
   heart: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
   heartOn: '<path d="M12 20s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
   home: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 11l8-6.5 8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
@@ -410,8 +411,8 @@ function flags(t) {
 }
 function trackRow(t, i, list, opt = {}) {
   const lead = opt.numbered ? `<span class="t-n">${i + 1}</span>` : `<img class="t-art" loading="lazy" src="${img(t.thumb, 120)}" alt="">`;
-  return `<div class="trow ${opt.numbered ? "numbered" : ""}" tabindex="0" data-list="${list}" data-i="${i}" data-id="${esc(t.id)}">
-    ${lead}
+  return `<div class="trow ${opt.numbered ? "numbered" : ""} ${opt.grip ? "has-grip" : ""}" tabindex="0" data-list="${list}" data-i="${i}" data-id="${esc(t.id)}">
+    ${opt.grip ? `<span class="grip" title="Drag to move" aria-hidden="true">${svg("grip")}</span>` : ""}${lead}
     <div class="t-main"><div class="t-title">${esc(t.title)}</div>
       <div class="t-sub"><span class="t-flags">${flags(t)}</span>${trackSub(t, opt.album !== false)}</div></div>
     <span class="t-dur">${t.duration ? fmtTime(t.duration) : ""}</span>
@@ -458,7 +459,8 @@ function onListClick(e) {
   if (!row) return;
   const L = Lists.get(+row.dataset.list); if (!L) return;
   const i = +row.dataset.i, t = L.tracks[i];
-  if (e.target.closest("[data-menu]")) { openTrackMenu(t, { ...L.ctx, index: i }); return; }
+  if (e.target.closest(".grip")) return;   // (dragging, see dragRows)
+  if (e.target.closest("[data-menu]")) { openTrackMenu(t, { ...L.ctx, index: i, list: +row.dataset.list }); return; }
   playFromList(L, i, row.hasAttribute("data-single"));
 }
 view.addEventListener("keydown", (e) => {
@@ -537,7 +539,8 @@ function openTrackMenu(t, ctx = {}) {
     { icon: "download", label: "Download…", run: () => openDownloadMenu(t) },
     (t.artists || []).length && { icon: "artist", label: (t.artists || []).length > 1 ? "Go to artist…" : "Go to artist", run: () => goArtist(t) },
     { icon: "album", label: "Go to album", run: () => goAlbum(t) },
-    ctx.localPlaylist && { icon: "trash", label: "Remove from this playlist", danger: true, run: () => removeFromLocal(ctx.localPlaylist, t.item) },
+    ...(ctx.localPlaylist ? moveItems(ctx.index, Lists.get(ctx.list)?.tracks.length || 0, (to) => moveInLocal(ctx.localPlaylist, ctx.list, ctx.index, to)) : []),
+    ctx.localPlaylist && { icon: "trash", label: "Remove from this playlist", danger: true, run: () => removeFromLocal(ctx.localPlaylist, t.item, ctx.list) },
     ctx.serverLib && state.server[t.id] && { icon: "trash", label: "Delete from server", danger: true, run: () => deleteFromServer(t) },
     { icon: "link", label: "Copy YouTube Music link", run: () => copyText(`https://music.youtube.com/watch?v=${t.id}`) },
   ]);
@@ -631,8 +634,69 @@ function pickPlaylist(tracks) {
   ]);
 }
 async function reloadPlaylists() { state.playlists = (await api("/api/playlists")).playlists; }
-async function removeFromLocal(pid, item) {
-  try { await api(`/api/playlists/${pid}`, { method: "POST", body: { remove: item } }); toast("Removed"); route(); } catch (e) { toast(e.message); }
+async function removeFromLocal(pid, item, list) {
+  try { await api(`/api/playlists/${pid}`, { method: "POST", body: { remove: item } }); } catch (e) { toast(e.message); return; }
+  toast("Removed");
+  const L = Lists.get(list);
+  if (!L || !$("#mine-rows")) { route(); return; }
+  L.tracks.splice(L.tracks.findIndex((t) => t.item === item), 1);
+  drawMineRows(list);
+}
+// "Move up / down / to the top" for a row's menu (with a TV remote or keyboard there's no dragging)
+function moveItems(i, n, move) {
+  return [
+    i > 0 && { icon: "up", label: "Move up", run: () => move(i - 1) },
+    i < n - 1 && { icon: "down", label: "Move down", run: () => move(i + 1) },
+    i > 1 && { icon: "arrowUp", label: "Move to the top", run: () => move(0) },
+  ];
+}
+// your own playlist: a song to a new place (the menu, or dragged), redrawn where you are
+async function moveInLocal(pid, list, from, to) {
+  const L = Lists.get(list);
+  if (!L || to === from || to < 0 || to >= L.tracks.length) return;
+  const t = L.tracks[from], rest = L.tracks.filter((_, k) => k !== from);
+  try { await api(`/api/playlists/${pid}`, { method: "POST", body: { move: t.item, before: rest[to]?.item ?? null } }); } catch (e) { toast(e.message); return; }
+  rest.splice(to, 0, t);
+  L.tracks.splice(0, L.tracks.length, ...rest);
+  drawMineRows(list, to);
+}
+function drawMineRows(list, focus = -1) {
+  const box = $("#mine-rows"), L = Lists.get(list); if (!box || !L) return;
+  box.innerHTML = L.tracks.map((t, i) => trackRow(t, i, list, { grip: true })).join("") || '<div class="empty">No songs yet. Use “Add to playlist” on any song.</div>';
+  Player.highlight();
+  if (focus >= 0) box.querySelector(`.trow[data-i="${focus}"]`)?.focus({ preventScroll: true });
+}
+// Dragging rows into a new order by their handle (.grip), with a finger or a mouse: the box hears
+// "rowmove" {from, to} (indexes among `sel`). The page scrolls when you drag near its edge.
+function dragRows(box, sel) {
+  box.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest(".grip"); if (!g || e.button > 0) return;
+    const rows = [...box.querySelectorAll(sel)], row = g.closest(sel), from = rows.indexOf(row);
+    if (from < 0) return;
+    e.preventDefault();
+    try { g.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    let gap = from, area = box;
+    while (area && area !== document.body && !/(auto|scroll)/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+    const scroller = area && area !== document.body ? area : window;
+    row.classList.add("dragging");
+    const move = (ev) => {
+      const y = ev.clientY, k = rows.findIndex((r) => y < r.getBoundingClientRect().top + r.offsetHeight / 2);
+      gap = k < 0 ? rows.length : k;
+      rows.forEach((r, j) => {
+        r.classList.toggle("drop-before", j === gap && gap !== from && gap !== from + 1);
+        r.classList.toggle("drop-after", j === rows.length - 1 && gap === rows.length && from !== rows.length - 1);
+      });
+      const top = scroller === window ? 0 : scroller.getBoundingClientRect().top, bottom = scroller === window ? innerHeight : scroller.getBoundingClientRect().bottom;
+      if (y < top + 60) scroller.scrollBy(0, -14); else if (y > bottom - 90) scroller.scrollBy(0, 14);
+    };
+    const end = (ev) => {
+      g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", end); g.removeEventListener("pointercancel", end);
+      rows.forEach((r) => r.classList.remove("drop-before", "drop-after", "dragging"));
+      const to = gap > from ? gap - 1 : gap;
+      if (ev.type === "pointerup" && to !== from) box.dispatchEvent(new CustomEvent("rowmove", { detail: { from, to } }));
+    };
+    g.addEventListener("pointermove", move); g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+  });
 }
 
 // ---------------------------------------------------------------- downloads
@@ -1429,7 +1493,10 @@ async function renderMine(tok, id) {
             <button class="btn" id="m-shuf" ${p.tracks.length ? "" : "disabled"}>${svg("shuffle")} Shuffle</button>
             <button class="icon-btn" id="m-more" aria-label="More options">${svg("more")}</button>
           </div></div></div>
-      <div class="tracks">${p.tracks.map((t, i) => trackRow(t, i, list)).join("") || '<div class="empty">No songs yet. Use “Add to playlist” on any song.</div>'}</div>`;
+      <div class="tracks" id="mine-rows"></div>`;
+    drawMineRows(list);
+    dragRows($("#mine-rows"), ".trow");
+    $("#mine-rows").addEventListener("rowmove", (e) => moveInLocal(id, list, e.detail.from, e.detail.to));
     $("#m-play").onclick = () => Player.load(p.tracks, 0, { radio: settings().autoplay !== false });
     $("#m-shuf").onclick = () => Player.load(p.tracks, Math.floor(Math.random() * p.tracks.length), { shuffle: true });
     $("#m-more").onclick = () => openListMenu(p.name, p.tracks, [
@@ -2047,9 +2114,29 @@ const Player = (() => {
     renderQueue(); savePos(true); nativeUpcoming();
   }
   function removeAt(qi) {
-    if (qi === idx) return;
-    const p = order.indexOf(qi); if (p >= 0) order.splice(p, 1);
+    if (qi === idx || !queue[qi]) return;
+    // out of the queue itself, not only the play order: turning shuffle on or off doesn't bring it back
+    queue.splice(qi, 1);
+    order = order.filter((i) => i !== qi).map((i) => (i > qi ? i - 1 : i));
+    if (idx > qi) idx--;
     renderQueue(); savePos(true); nativeUpcoming();
+  }
+  // Up next: a song to another place after the one playing (k: its place among the songs still to come)
+  function moveUpcoming(qi, k) {
+    const pos = order.indexOf(idx), p = order.indexOf(qi);
+    if (p <= pos) return;
+    order.splice(p, 1);
+    order.splice(Math.max(pos + 1, Math.min(order.length, pos + 1 + k)), 0, qi);
+    renderQueue(); savePos(true); nativeUpcoming();
+    $(`#np-queue li[data-q="${qi}"] .q-item`)?.focus({ preventScroll: true });
+  }
+  // nothing after this song (Autoplay may still add similar ones)
+  function clearUpcoming() {
+    if (idx < 0) return;
+    const t = queue[idx];
+    queue = [t]; order = [0]; idx = 0; radioSeed = null;
+    renderQueue(); savePos(true); nativeUpcoming();
+    toast("Up next cleared");
   }
   function highlight() {
     const cur = queue[idx];
@@ -2063,11 +2150,14 @@ const Player = (() => {
     const from = Math.max(0, pos - 20), to = Math.min(order.length, pos + 200);
     ol.innerHTML = order.slice(from, to).map((qi, k) => {
       const t = queue[qi], p = from + k;
-      return `<li class="${qi === idx ? "current" : p < pos ? "played" : ""}" data-q="${qi}"><button class="q-item">
+      const up = p > pos;
+      return `<li class="${qi === idx ? "current" : p < pos ? "played" : "up"}" data-q="${qi}">${up ? `<span class="grip" title="Drag to move" aria-hidden="true">${svg("grip")}</span>` : "<span></span>"}<button class="q-item">
         <img loading="lazy" src="${img(t.thumb, 60)}" alt=""><span class="q-text"><span class="q-title">${qi === idx ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ""}${esc(t.title)}</span><span class="q-sub">${esc(artistNames(t))}</span></span></button>
+        ${up ? `<button class="icon-btn q-more" data-qmenu="${qi}" aria-label="More options for ${esc(t.title)}">${svg("more")}</button>` : "<span></span>"}
         ${qi === idx ? "<span></span>" : `<button class="icon-btn q-rm" data-rm="${qi}" aria-label="Remove ${esc(t.title)} from the queue">${svg("close")}</button>`}</li>`;
     }).join("");
     if (npOpen) ol.querySelector(".current")?.scrollIntoView({ block: "nearest" });
+    $("#np-q-clear").disabled = $("#np-q-save").disabled = !queue.length;
     updateUpNext();
   }
   // --- resilience: if the stream errors or stalls (flaky Wi-Fi, phone asleep,
@@ -2236,10 +2326,28 @@ const Player = (() => {
   $("#np-shuffle").onclick = () => setShuffle(!shuffle);
   $("#np-repeat").onclick = cycleRepeat;
   $("#np-more").onclick = () => { const t = queue[idx]; if (t) openTrackMenu(t, { fromPlayer: true }); };
+  $("#np-q-clear").onclick = () => { if (order.length - order.indexOf(idx) > 1) clearUpcoming(); };
+  $("#np-q-save").onclick = () => { if (queue.length) pickPlaylist(order.map((qi) => queue[qi]).map(({ src, ...t }) => t)); };
+  dragRows($("#np-queue"), "li.up");
+  $("#np-queue").addEventListener("rowmove", (e) => {
+    const ahead = order.slice(order.indexOf(idx) + 1);
+    moveUpcoming(ahead[e.detail.from], e.detail.to);
+  });
   $("#np-autoplay").onchange = (e) => { autoplay = e.target.checked; if (autoplay && !radioSeed && queue[idx]) radioSeed = queue[idx].id; if (autoplay) extendRadio(); };
   $("#np-queue").onclick = (e) => {
     const rm = e.target.closest("[data-rm]");
     if (rm) { removeAt(+rm.dataset.rm); return; }
+    if (e.target.closest(".grip")) return;
+    const qm = e.target.closest("[data-qmenu]");
+    if (qm) {
+      const qi = +qm.dataset.qmenu, ahead = order.slice(order.indexOf(idx) + 1), k = ahead.indexOf(qi);
+      Menu.show(trackHead(queue[qi]), [
+        { icon: "play", label: "Play now", run: () => { wantPlaying = true; retries = 0; lastPos = 0; play(qi); } },
+        ...moveItems(k, ahead.length, (to) => moveUpcoming(qi, to)).map((m) => m && m.label === "Move to the top" ? { ...m, label: "Play next" } : m),
+        { icon: "close", label: "Remove from the queue", run: () => removeAt(qi) },
+      ]);
+      return;
+    }
     const li = e.target.closest("[data-q]"); if (!li) return;
     wantPlaying = true; retries = 0; lastPos = 0; play(+li.dataset.q);
   };

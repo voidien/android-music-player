@@ -397,7 +397,16 @@ body.np-open { overflow: hidden; }
 .q-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .np-queue h3 { font-size: 1rem; margin: 8px 0; }
 .np-queue ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.np-queue li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 10px; }
+.np-queue li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; border-radius: 10px; }
+.q-tools { display: flex; gap: 8px; margin: 0 0 8px; }
+.q-tools .chip:disabled { opacity: .5; cursor: default; }
+/* moving songs: the handle, the row being dragged, and where it will land */
+.grip { display: grid; place-items: center; color: var(--muted); cursor: grab; touch-action: none; align-self: stretch; }
+.grip svg { width: 18px; height: 18px; }
+.dragging { opacity: .45; }
+.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.trow.has-grip { grid-template-columns: 20px 48px minmax(0, 1fr) auto auto; padding-left: 0; }
 .np-queue li:hover { background: var(--card); }
 .q-item { width: 100%; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; background: none; border: 0; color: var(--text); padding: 6px 8px; border-radius: 10px; cursor: pointer; font: inherit; }
 .q-item img { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; background: var(--card); }
@@ -480,3 +489,4 @@ body.tvmode .trow:focus { background: var(--card); }
 .top-cast.on { color: var(--accent); }
 .top-cast[hidden] { display: none; }
 .remote p svg { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; }
+body.tvmode .grip { visibility: hidden; }   /* the remote moves songs with the row's menu */

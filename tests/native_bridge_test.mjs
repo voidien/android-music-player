@@ -417,6 +417,35 @@ async function main() {
   await page.waitForFunction(() => Player.info().track?.id === "bbbbbbbbbbb", null, { timeout: 15000 });
   ok(true, "a music song link plays the song");
 
+  // your own playlist: putting songs in order (the row's menu, or dragging the handle), redrawn in place
+  const three = alb.tracks.slice(0, 3);
+  const pl = await (await fetch(`${BASE}/api/playlists`, { method: "POST", headers: { Cookie: cookie.join("="), "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ name: "Order", tracks: three }) })).json();
+  await page.evaluate((id) => { location.hash = `#/mine/${id}`; }, pl.id);
+  await page.waitForSelector("#mine-rows .trow");
+  const rowTitles = () => page.$$eval("#mine-rows .t-title", (a) => a.map((x) => x.textContent));
+  const serverTitles = async () => (await (await fetch(`${BASE}/api/playlists/${pl.id}`, { headers: { Cookie: cookie.join("=") } })).json()).tracks.map((t) => t.title);
+  await page.click("#mine-rows .trow >> nth=0 >> [data-menu]");
+  await page.click('#menu .menu-item:has-text("Move down")');
+  await page.waitForFunction((t) => document.querySelector("#mine-rows .t-title").textContent === t, three[1].title);
+  ok((await serverTitles()).join() === (await rowTitles()).join(), "playlist: Move down, kept on the server");
+  const grip = await (await page.$("#mine-rows .trow >> nth=2 >> .grip")).boundingBox(), top = await (await page.$("#mine-rows .trow >> nth=0")).boundingBox();
+  await page.mouse.move(grip.x + 5, grip.y + 5); await page.mouse.down(); await page.mouse.move(grip.x + 5, top.y + 6, { steps: 6 }); await page.mouse.up();
+  await page.waitForFunction((t) => document.querySelector("#mine-rows .t-title").textContent === t, three[2].title);
+  ok((await serverTitles()).join() === (await rowTitles()).join(), "playlist: dragged to the top by its handle, kept on the server");
+
+  // Up next: Play next from a row's menu, remove (shuffle doesn't bring it back), clear
+  await page.evaluate((t) => { Player.load(t, 0); Player.addToQueue([{ ...t[0], id: "ddddddddddd", title: "Extra" }]); }, three);
+  const queueTitles = () => page.$$eval("#np-queue li .q-title", (a) => a.map((x) => x.textContent));
+  await page.evaluate(() => document.querySelector('#np-queue li.up:last-child [data-qmenu]').click());
+  await page.click('#menu .menu-item:has-text("Play next")');
+  await page.waitForFunction(() => document.querySelectorAll("#np-queue li .q-title")[1]?.textContent === "Extra");
+  ok(true, "Up next: Play next from a song's menu moves it up");
+  await page.evaluate(() => document.querySelector('#np-queue li.up [data-rm]').click());
+  await page.evaluate(() => { document.querySelector("#np-shuffle").click(); document.querySelector("#np-shuffle").click(); });
+  ok(!(await queueTitles()).includes("Extra"), "a song taken out of Up next stays out when shuffle is turned on and off");
+  await page.evaluate(() => document.querySelector("#np-q-clear").click());
+  ok((await queueTitles()).length === 1, "Clear Up next leaves only the song playing");
+
   await browser.close();
   console.log("\nALL NATIVE BRIDGE TESTS PASSED");
 }
