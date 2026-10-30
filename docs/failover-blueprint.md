@@ -189,17 +189,31 @@ the next device that signs in with that hostname gets it. Consequences:
   a clean stop; if not, sign it out first: `tailscale logout` doesn't exist inside Caddy, so remove it with the API,
   below). Then start Caddy on the standby with the same reusable key: same name.
 - **Crash takeover:** the dead machine's device stays listed (offline) for 30 to 60 minutes. A new sign-in during
-  that time gets **`<name>-1`**, a different name, which breaks passkeys, sign-ins and app links. Three ways out;
-  **ask the owner** which:
-  1. **Remove the dead device with the Tailscale API, then start Caddy** (recommended: fast and certain). The
-     watcher needs an OAuth client with the `devices` write scope (stored only on the two machines):
-     `GET /api/v2/tailnet/-/devices`, find the offline device(s) whose hostname is the name, `DELETE
-     /api/v2/device/{id}`, wait until `tailscale status` no longer lists it, then start Caddy.
-  2. **Wait until Tailscale removes it:** set `FAILOVER_AFTER` to 60+ minutes (and still check the name is gone
-     before starting). No API key, but an hour without the app.
-  3. **Copy Caddy's Tailscale state** (`state_dir`) as with 7a. Only if the inventory shows the plugin reuses saved
-     state for an ephemeral device (the plugin's docs say the key is needed every start for ephemeral nodes, which
-     suggests it doesn't): verify before choosing this.
+  that time gets **`<name>-1`**, a different name, which breaks passkeys, sign-ins and app links.
+  **Decided by the owner (2026-10-30) for all the Caddy apps: remove the dead device with the Tailscale API, then
+  start Caddy.** How:
+  - **Credentials:** a Tailscale OAuth client (admin console → Settings → OAuth clients) with write access to
+    devices (`devices:core`), its ID and secret in the failover config (`/etc/<project>-failover.conf`, mode 600)
+    on the two machines only. Never in the repository, never in a log.
+  - **Token:** `POST https://api.tailscale.com/api/v2/oauth/token` with `client_id`, `client_secret`,
+    `grant_type=client_credentials` → a short-lived access token (Bearer).
+  - **Find it:** `GET https://api.tailscale.com/api/v2/tailnet/-/devices`. Match **exactly** the device whose
+    `hostname` is the name (or whose `name` starts with `<name>.`); check the API's own online/last-seen fields too.
+  - **Delete only when all of these hold**, right before deleting: the takeover conditions (section 4) are met;
+    `tailscale status` says that name is **offline**; the other machine doesn't answer, or says it's standby; and
+    the device isn't this machine's own. Then `DELETE https://api.tailscale.com/api/v2/device/{id}` (the device's
+    `id` or `nodeId`, as the API docs say).
+  - **Then** wait until `tailscale status` no longer lists the name (a few seconds), start Caddy (it signs in with
+    the reusable ephemeral key and gets the name), and check the site answers under the name, not `<name>-1`.
+  - Log what was deleted (device id, name, last seen). If the API call fails, don't start Caddy: retry next round
+    and say why in `status`.
+  - Planned switches use the same step (stop Caddy on the active machine, then the standby deletes the device if
+    it's still listed, then starts).
+  - The rest of the design stays: the database copy (Litestream), the watcher, the rules in section 5.
+
+  (Other options, not chosen: wait an hour for Tailscale to remove it (`FAILOVER_AFTER` ≥ 60 minutes); or copy
+  Caddy's Tailscale `state_dir`, only if the plugin is shown to reuse saved state for an ephemeral device, which its
+  docs suggest it doesn't.)
 - **The key must keep working:** reusable (a one-off key is spent after the first start), and not expired (auth
   keys last at most 90 days). Or use an **OAuth client secret** as the key, which never expires; note the plugin's
   `ephemeral` option doesn't apply to keys it makes from an OAuth client (ask for ephemeral in the key request
@@ -241,8 +255,10 @@ with `FAILOVER_NOW` and call `failover.sh tick` in rounds. Scenarios (all must p
 **On real machines** (the only test of the Tailscale part; the owner does it once, on a quiet evening):
 `switch` on the main machine, check the sites, apps, sign-ins and passkeys on the backup, then `switch` back.
 For Caddy / ephemeral keys, also the crash takeover and the over-an-hour test in section 7.
-With option 7b-1, the test's pretend `tailscale` also needs a pretend API (list and delete devices), and a scenario:
-a crash takeover deletes the dead device first, then starts under the same name (never `<name>-1`).
+For Caddy apps (7b), the pretend world also needs a pretend Tailscale API (list and delete devices; a fresh sign-in
+while the old device is listed gets `<name>-1`), and scenarios: a crash takeover deletes the dead device first, then
+starts under the same name (never `<name>-1`); an API failure means no start (retried next round); the device is never
+deleted while the name is online or the other machine says it's active.
 
 ## 9. Pitfalls met while building it
 
@@ -266,6 +282,8 @@ a crash takeover deletes the dead device first, then starts under the same name 
 - [ ] Scripts adapted; `shellcheck -S warning` clean; `bash -n` clean.
 - [ ] The app's `update.sh` builds only on a standby; its auto-update doesn't start a stopped app.
 - [ ] `tests/failover_test.sh` adapted, all scenarios pass, added to CI, CI green.
-- [ ] Section 7 decided with the owner for this app (7a, or 7b's option 1, 2 or 3), and implemented that way.
+- [ ] The right part of section 7 used: 7a (state copy) for Tailscale containers with saved state; for Caddy with
+      ephemeral keys, 7b (remove the dead device with the API, then start), with the API credentials only on the
+      two machines.
 - [ ] Owner's guide written; the real-machine drill (and the ephemeral-key checks) listed as the owner's next step.
 - [ ] Nothing merged to a branch that deploys without the owner's OK.
