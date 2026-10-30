@@ -239,7 +239,14 @@ const Positions = (() => {
     const m = local(); m[id] = { t: 0, at: Date.now() }; store.set(key(), m);
     await api(`/api/tv/positions/${enc(id)}`, { method: "DELETE" });
   }
-  return { get, all, save, forget, load: async () => { server = (await api("/api/tv/positions")).positions || {}; } };
+  // newer places from the server (Continue watching carries them): a page left open for days, on a TV box, stays in step
+  function merge(items) {
+    for (const v of items || []) if (v.id && v.pos != null && v.updated && !(server[v.id]?.updated >= v.updated)) server[v.id] = { pos: v.pos, dur: v.dur, updated: v.updated };
+  }
+  let loadedAt = 0;
+  async function load() { server = (await api("/api/tv/positions")).positions || {}; loadedAt = Date.now(); }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.me && Date.now() - loadedAt > 30000) load().catch(() => {}); });
+  return { get, all, save, forget, merge, load };
 })();
 const savedPositions = () => Positions.all();
 
@@ -977,13 +984,17 @@ const Player = (() => {
   const E = NativeEngine || WebEngine;
   const dock = $("#dock"), stage = $("#stage"), msg = $("#stage-msg");
   let cur = null, queue = [], qi = -1, related = [], played = new Set(), loadSeq = 0;
+  // the video the player has really loaded: while the next one is looked up, `cur` is already the
+  // new video but the old one is still playing, and its time mustn't be saved as the new one's
+  let shown = null, pending = null;
+  const at = () => (shown === cur?.id && E.time) || (lastGood.id === cur?.id ? lastGood.t : 0) || savedPos(cur?.id);
   const autoplay = () => store.get(ukey("autoplay"), true);
 
   // where you are: on this device every 10 s; to the server on pause, when leaving the video and
   // once a minute while playing (no more: fewer writes)
   let lastSync = 0;
   function savePos(sync = true) {
-    if (!cur || cur.live || E.live || (!E.time && !sync)) return;
+    if (!cur || shown !== cur.id || cur.live || E.live || (!E.time && !sync)) return;
     if (sync) lastSync = Date.now();
     Positions.save(cur, E.time, E.duration || cur.duration, sync);
   }
@@ -1000,8 +1011,7 @@ const Player = (() => {
       engine: E.native ? "app" : "web", recovered: !!again } }).catch(() => {});
     if (again) {
       retried = { id: cur.id, at: Date.now() };
-      const at = E.time || (lastGood.id === cur.id ? lastGood.t : 0) || savedPos(cur.id);
-      open(cur.id, { force: true, start: at }).catch((e) => failed(e.message));   // (the lookup itself failing: e.g. the server's away)
+      open(cur.id, { force: true, start: at() }).catch((e) => failed(e.message));   // (the lookup itself failing: e.g. the server's away)
     } else if (/Can't reach your server|HTTP 50[234]|timed? ?out|aborted/i.test(String(m)) || !Net.ok()) reconnect();
     else {
       message(m);
@@ -1015,7 +1025,7 @@ const Player = (() => {
   let reconnecting = null;
   function reconnect() {
     if (reconnecting || !cur) return;
-    const id = cur.id, at = E.time || (lastGood.id === id ? lastGood.t : 0) || savedPos(id), t0 = Date.now();
+    const id = cur.id, start = at(), t0 = Date.now();
     message("Lost the connection to your server. Trying again…");
     E.showVideo?.(false);   // (the app: the page, with the message, instead of a stopped picture)
     const step = async (wait) => {
@@ -1025,7 +1035,7 @@ const Player = (() => {
         if (!h.ok) throw new Error("not yet");
         reconnecting = null;
         retried = { id: null, at: 0 };
-        await open(id, { force: true, start: at });
+        await open(id, { force: true, start });
         if ($("#stage-slot")) E.showVideo?.(true);
         return;
       } catch { /* still away */ }
@@ -1035,9 +1045,13 @@ const Player = (() => {
     reconnecting = setTimeout(() => step(5000), 3000);
   }
   async function open(id, opts = {}) {
-    if (cur?.id === id && !opts.force) { place(); return cur; }
+    if (cur?.id === id && !opts.force) {
+      if (pending !== id) { loadSeq++; pending = id; }   // back to it before another video loaded: that one mustn't take over
+      place(); return cur;
+    }
     savePos();
     const my = ++loadSeq;
+    pending = id; shown = null;
     if (opts.queue) { queue = opts.queue; queueOrder = null; qi = Math.max(0, queue.findIndex((v) => v.id === id)); if (shuffled) shuffleAhead(); }
     else if (!queue.some((v) => v.id === id)) { queue = []; queueOrder = null; qi = -1; }
     else qi = queue.findIndex((v) => v.id === id);
@@ -1047,6 +1061,8 @@ const Player = (() => {
     // the details and the play plan at the same time (both wait on the same YouTube lookup)
     const planP = Caps.get().then(({ caps }) => api(`/api/tv/play/${enc(id)}${caps ? `?caps=${enc(caps)}` : ""}`, { timeout: 45000 }));
     planP.catch(() => {});   // (its error is shown below, or the details' error is)
+    // where you stopped, maybe on another device since this page loaded (asked while YouTube is)
+    const posP = opts.start == null ? Positions.load().catch(() => {}) : null;
     const d = await api(`/api/tv/watch/${enc(id)}`);
     if (my !== loadSeq) return d;
     cur = d; related = [];
@@ -1061,13 +1077,21 @@ const Player = (() => {
       if (my !== loadSeq) return d;
       Sponsor.clear();
       Controls.reset();
+      await posP;
+      if (my !== loadSeq) return d;
       loading = true;
       try { await E.load(plan, opts.start ?? savedPos(id), d); } finally { if (my === loadSeq) loading = false; }
+      if (my === loadSeq) shown = id;
       place();
       Quality.draw();
       Sponsor.load(d);
       api("/api/tv/history", { method: "POST", body: { video: d } }).catch(() => {});
-    } catch (e) { if (my === loadSeq) failed(e.message); }
+    } catch (e) {
+      if (my !== loadSeq) return d;
+      if (shown !== id && !E.paused) E.pause();   // the video before mustn't play on under this one's message
+      if (d.upcoming) message(`This stream hasn't started yet${d.starts ? ` (it's set for ${new Date(d.starts * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })})` : ""}.`);
+      else failed(e.message);
+    }
     return d;
   }
   function message(text) {
@@ -1197,6 +1221,7 @@ const Player = (() => {
     $("#nav-now").hidden = true;
   }
   E.on("ended", () => {
+    if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
     if (autoplay() || qi < queue.length - 1 || Queue.items.length) next();
   });
@@ -1268,7 +1293,7 @@ const Player = (() => {
   let lastSave = 0;
   E.on("time", () => {
     beat();
-    if (cur && E.time > 0) lastGood = { id: cur.id, t: E.time };
+    if (cur && shown === cur.id && E.time > 0) lastGood = { id: cur.id, t: E.time };
     Sponsor.tick(); Controls.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
     // 30 s before the end: get the next video ready, so autoplay starts it at once
@@ -1941,6 +1966,7 @@ async function renderHome(tok) {
     feedP.catch(() => {});
     const [h, ln] = await Promise.all([api("/api/tv/continue"), api("/api/tv/live-now").catch(() => ({ live: [], upcoming: [] }))]);
     if (stale(tok)) return;
+    Positions.merge(h.items);
     const cont = h.items.filter((v) => Positions.get(v.id) > 0).slice(0, 8);   // (this device may know it's finished since)
     const sh = { shelf: true };
     $("#home-more").innerHTML =

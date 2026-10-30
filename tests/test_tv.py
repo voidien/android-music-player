@@ -569,3 +569,26 @@ def test_watching_now_from_players():
         assert not tv.watching_now(), "a player that stopped saying so"
     finally:
         tv.STATS = old
+
+
+def test_upcoming_stream_is_asked_again_soon(monkeypatch):
+    """A stream that hasn't started yet isn't kept for hours: once it goes live it plays."""
+    import time as _t
+    kept = {}
+
+    class A:
+        STREAM_HOSTS = ()
+        youtube_auth = staticmethod(lambda uid: None)
+        cookie_file = staticmethod(lambda uid: None)
+        allowed_host = staticmethod(lambda url, hosts: True)
+
+        @staticmethod
+        def resolve_cached(key, lookup, fresh=False):
+            kept["s"] = lookup()
+            return kept["s"]
+    monkeypatch.setattr(tv, "app", A)
+    monkeypatch.setattr(tv, "tv_call", lambda fn, *a, **kw: fn(*a, **kw))
+    watch = staticmethod(lambda vid, cookie=None: ({"id": vid, "upcoming": True, "starts": int(_t.time()) + 3600}, {"expire": int(_t.time()) + 5 * 3600}))
+    monkeypatch.setattr(tv, "tvp", type("P", (), {"watch": watch}))
+    tv.streams(1, "uuuuuuuuuu1")
+    assert kept["s"]["expire"] <= _t.time(), "kept only the shortest time (a minute), not until the links would expire"

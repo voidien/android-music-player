@@ -422,6 +422,8 @@ def streams(uid, vid, fresh=False):
             s = once()
             if not playable(s):
                 s["expire"] = time.time()
+        if s["details"].get("upcoming"):   # not started yet: ask again soon, or it stays "hasn't started" long after it went live
+            s["expire"] = time.time()
         s["lookup_s"] = round(time.time() - t0, 2)
         return s
     return app.resolve_cached(("tvstream", vid, uid if signed_in else None), lookup, fresh)
