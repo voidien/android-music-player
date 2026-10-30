@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.73";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.74";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1083,7 +1083,10 @@ const Player = (() => {
       await posP;
       if (my !== loadSeq) return d;
       loading = true;
-      try { await E.load(plan, opts.start ?? savedPos(id), d); } finally { if (my === loadSeq) loading = false; }
+      // where you stopped; a place in the last seconds (or past the end: a different copy of the video) starts it over
+      let start = opts.start ?? savedPos(id);
+      if (opts.start == null && d.duration > 0 && start > d.duration - 10) start = 0;
+      try { await E.load(plan, start, d); } finally { if (my === loadSeq) loading = false; }
       if (my === loadSeq) shown = id;
       place();
       Quality.draw();
@@ -1217,6 +1220,7 @@ const Player = (() => {
     savePos();
     Sponsor.clear();
     loadSeq++;
+    shown = null;   // (unloading it can sound like the video ended: that mustn't start the next one)
     await E.stop();
     cur = null; queue = []; queueOrder = null; qi = -1;
     beat(true);
@@ -2511,7 +2515,13 @@ function dragRows(box, sel) {
       g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", end); g.removeEventListener("pointercancel", end);
       rows.forEach((r) => r.classList.remove("drop-before", "drop-after", "dragging"));
       const to = gap > from ? gap - 1 : gap;
-      if (ev.type === "pointerup" && to !== from) box.dispatchEvent(new CustomEvent("rowmove", { detail: { from, to } }));
+      if (ev.type === "pointerup" && to !== from) {
+        // the browser may follow the drag with a click on whatever is under the finger now (a song, a video link): not that one
+        const eat = (c) => { c.preventDefault(); c.stopPropagation(); };
+        window.addEventListener("click", eat, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", eat, { capture: true }), 0);
+        box.dispatchEvent(new CustomEvent("rowmove", { detail: { from, to } }));
+      }
     };
     g.addEventListener("pointermove", move); g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
   });

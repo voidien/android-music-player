@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.73";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.74";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -698,7 +698,13 @@ function dragRows(box, sel) {
       g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", end); g.removeEventListener("pointercancel", end);
       rows.forEach((r) => r.classList.remove("drop-before", "drop-after", "dragging"));
       const to = gap > from ? gap - 1 : gap;
-      if (ev.type === "pointerup" && to !== from) box.dispatchEvent(new CustomEvent("rowmove", { detail: { from, to } }));
+      if (ev.type === "pointerup" && to !== from) {
+        // the browser may follow the drag with a click on whatever is under the finger now (a song, a video link): not that one
+        const eat = (c) => { c.preventDefault(); c.stopPropagation(); };
+        window.addEventListener("click", eat, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", eat, { capture: true }), 0);
+        box.dispatchEvent(new CustomEvent("rowmove", { detail: { from, to } }));
+      }
     };
     g.addEventListener("pointermove", move); g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
   });

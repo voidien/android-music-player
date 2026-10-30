@@ -411,6 +411,10 @@ try {
   await page.waitForSelector("#stage-slot");
   await page.waitForFunction(() => Player.current?.id === "vvvvvvvvvv1");
   ok(await page.evaluate(() => Player.queueInfo().queue.length) === 0, "a Continue watching video doesn't carry its row as a queue (Up next is what's like it)");
+  // (stopped here: left on, the 6-second clip ends and autoplay plays what's next, which For you, further on, then leaves out as watched)
+  await page.evaluate(() => Player.stop());
+  await sleep(500);
+  ok(!(await page.evaluate(() => Player.current)), "closing the player doesn't start the next video");
   await page.goto(BASE + "/#/library");
   await page.waitForSelector("#lib-pl .vcard");
   ok((await page.textContent("#lib-pl")).includes("Watch later"), "library: your playlist");
@@ -428,11 +432,20 @@ try {
   await page.click(".mine-row >> nth=0 >> [data-mmenu]");
   await page.click('#menu .menu-item:has-text("Move down")');
   await page.waitForFunction((id) => document.querySelectorAll(".mine-row .vcard")[1]?.getAttribute("href").includes(id), plBefore[0]);
+  const playingBefore = await page.evaluate(() => Player.current?.id || null);
   const grip = await (await page.$(".mine-row >> nth=2 >> .grip")).boundingBox(), first = await (await page.$(".mine-row >> nth=0")).boundingBox();
   await page.mouse.move(grip.x + 5, grip.y + 5); await page.mouse.down(); await page.mouse.move(grip.x + 5, first.y + 6, { steps: 6 }); await page.mouse.up();
   await page.waitForFunction((id) => document.querySelector(".mine-row .vcard")?.getAttribute("href").includes(id), plBefore[2]);
   const kept = await page.evaluate(async (pid) => (await (await fetch(`/api/tv/playlists/${pid}`)).json()).items.map((v) => v.id), pid);
   ok(kept.join() === [plBefore[2], plBefore[1], plBefore[0]].join(), "playlist: Move down from the menu, then dragged to the top, kept on the server");
+  await sleep(300);
+  ok((await page.evaluate(() => location.hash)).startsWith("#/mine/") && await page.evaluate(() => Player.current?.id || null) === playingBefore, "and letting go of the drag doesn't open a video");
+  // (the two videos added here go again: For you, further on, leaves out what's already in your playlists)
+  await page.evaluate(async (pid) => {
+    const p = await (await fetch(`/api/tv/playlists/${pid}`)).json();
+    for (const v of p.items.filter((x) => ["mmmmmmmmmm1", "oooooooooo1"].includes(x.id)))
+      await fetch(`/api/tv/playlists/${pid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: v.item }) });
+  }, pid);
   await page.goto(BASE + "/#/liked");
   await page.waitForSelector(".grid .vcard");
   ok((await page.textContent(".grid")).includes("Second Video"), "liked videos page");
