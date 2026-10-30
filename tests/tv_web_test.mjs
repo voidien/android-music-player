@@ -417,6 +417,22 @@ try {
   await page.click("#lib-pl .vcard");
   await page.waitForSelector(".mine-row");
   ok(await page.$$eval(".mine-row", (r) => r.length) === 1, "playlist page lists the saved video");
+  // putting your playlist in order: the row's menu (works with a remote) and dragging the handle
+  const pid = (await page.evaluate(() => location.hash)).split("/").pop();
+  await page.evaluate(async (pid) => fetch(`/api/tv/playlists/${pid}`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ add: [{ id: "mmmmmmmmmm1", title: "Old Muxed Video", type: "video" }, { id: "oooooooooo1", title: "Other Channel Video", type: "video" }] }) }), pid);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll(".mine-row").length === 3);
+  const mineIds = () => page.$$eval(".mine-row .vcard", (a) => a.map((x) => x.getAttribute("href").split("/").pop().split("?")[0]));
+  const plBefore = await mineIds();
+  await page.click(".mine-row >> nth=0 >> [data-mmenu]");
+  await page.click('#menu .menu-item:has-text("Move down")');
+  await page.waitForFunction((id) => document.querySelectorAll(".mine-row .vcard")[1]?.getAttribute("href").includes(id), plBefore[0]);
+  const grip = await (await page.$(".mine-row >> nth=2 >> .grip")).boundingBox(), first = await (await page.$(".mine-row >> nth=0")).boundingBox();
+  await page.mouse.move(grip.x + 5, grip.y + 5); await page.mouse.down(); await page.mouse.move(grip.x + 5, first.y + 6, { steps: 6 }); await page.mouse.up();
+  await page.waitForFunction((id) => document.querySelector(".mine-row .vcard")?.getAttribute("href").includes(id), plBefore[2]);
+  const kept = await page.evaluate(async (pid) => (await (await fetch(`/api/tv/playlists/${pid}`)).json()).items.map((v) => v.id), pid);
+  ok(kept.join() === [plBefore[2], plBefore[1], plBefore[0]].join(), "playlist: Move down from the menu, then dragged to the top, kept on the server");
   await page.goto(BASE + "/#/liked");
   await page.waitForSelector(".grid .vcard");
   ok((await page.textContent(".grid")).includes("Second Video"), "liked videos page");

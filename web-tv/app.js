@@ -109,6 +109,9 @@ const ICONS = {
   cc: '<path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/>',
   share: '<circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8.3 10.8l7.4-4.3M8.3 13.2l7.4 4.3"/>',
   more: '<circle cx="12" cy="5.5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="18.5" r="1.9"/>',
+  grip: '<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>',
+  down: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/>',
+  toTop: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 20V8M6 14l6-6 6 6M5 4h14"/>',
   left: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/>',
   right: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/>',
   heart: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
@@ -2484,19 +2487,83 @@ async function renderHidden(tok) {
   } catch (e) { if (!stale(tok)) $("#hid-list").innerHTML = failed(e); }
 }
 
+// Dragging rows into a new order by their handle (.grip), with a finger or a mouse: the box hears
+// "rowmove" {from, to} (indexes among `sel`). The page scrolls when you drag near its edge.
+function dragRows(box, sel) {
+  box.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest(".grip"); if (!g || e.button > 0) return;
+    const rows = [...box.querySelectorAll(sel)], row = g.closest(sel), from = rows.indexOf(row);
+    if (from < 0) return;
+    e.preventDefault();
+    try { g.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    let gap = from;
+    row.classList.add("dragging");
+    const move = (ev) => {
+      const y = ev.clientY, k = rows.findIndex((r) => y < r.getBoundingClientRect().top + r.offsetHeight / 2);
+      gap = k < 0 ? rows.length : k;
+      rows.forEach((r, j) => {
+        r.classList.toggle("drop-before", j === gap && gap !== from && gap !== from + 1);
+        r.classList.toggle("drop-after", j === rows.length - 1 && gap === rows.length && from !== rows.length - 1);
+      });
+      if (y < 60) scrollBy(0, -14); else if (y > innerHeight - 90) scrollBy(0, 14);
+    };
+    const end = (ev) => {
+      g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", end); g.removeEventListener("pointercancel", end);
+      rows.forEach((r) => r.classList.remove("drop-before", "drop-after", "dragging"));
+      const to = gap > from ? gap - 1 : gap;
+      if (ev.type === "pointerup" && to !== from) box.dispatchEvent(new CustomEvent("rowmove", { detail: { from, to } }));
+    };
+    g.addEventListener("pointermove", move); g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+  });
+}
+
 async function renderMine(tok, id) {
   view.innerHTML = loading();
   try {
     const p = await api(`/api/tv/playlists/${id}`);
     if (stale(tok)) return;
-    const list = regList(p.items);
+    const items = p.items;
     view.innerHTML = `<div class="shelf-head"><h1>${esc(p.name)}</h1>
-        <span>${p.items.length ? `<a class="btn accent" href="#/watch/${enc(p.items[0].id)}?l=${list}">${svg("play")} Play all</a>` : ""}
+        <span><span id="m-playall"></span>
         <button class="btn" id="m-rename">Rename</button> <button class="btn danger" id="m-del">${svg("trash")} Delete</button></span></div>
-      <div class="grid list mine">${p.items.map((v) => `<div class="mine-row">${vcard(v, list)}<button class="icon-btn" data-rm="${v.item}" aria-label="Remove ${esc(v.title)}">${svg("close")}</button></div>`).join("") || '<div class="empty">Nothing saved here yet.</div>'}</div>`;
-    view.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => {
-      try { await api(`/api/tv/playlists/${id}`, { method: "POST", body: { remove: +b.dataset.rm } }); route(); } catch (e) { toast(e.message); }
-    }));
+      <div class="grid list mine" id="mine-rows"></div>`;
+    // drawn again in place after a change (no jump to the top); `focus`: the row to put the focus on
+    const draw = (focus = -1) => {
+      const list = regList(items);
+      $("#m-playall").innerHTML = items.length ? `<a class="btn accent" href="#/watch/${enc(items[0].id)}?l=${list}">${svg("play")} Play all</a>` : "";
+      $("#mine-rows").innerHTML = items.map((v, i) => `<div class="mine-row" data-i="${i}"><span class="grip" title="Drag to move" aria-hidden="true">${svg("grip")}</span>${vcard(v, list)}
+        <button class="icon-btn" data-mmenu="${i}" aria-label="Move ${esc(v.title)}">${svg("more")}</button><button class="icon-btn" data-rm="${v.item}" aria-label="Remove ${esc(v.title)}">${svg("close")}</button></div>`).join("")
+        || '<div class="empty">Nothing saved here yet.</div>';
+      if (focus >= 0) $(`#mine-rows .mine-row[data-i="${focus}"] .vcard`)?.focus({ preventScroll: true });
+    };
+    const move = async (from, to) => {
+      if (to === from || to < 0 || to >= items.length) return;
+      const v = items[from], rest = items.filter((_, k) => k !== from);
+      try { await api(`/api/tv/playlists/${id}`, { method: "POST", body: { move: v.item, before: rest[to]?.item ?? null } }); } catch (e) { toast(e.message); return; }
+      rest.splice(to, 0, v); items.splice(0, items.length, ...rest);
+      draw(to);
+    };
+    draw();
+    dragRows($("#mine-rows"), ".mine-row");
+    $("#mine-rows").addEventListener("rowmove", (e) => move(e.detail.from, e.detail.to));
+    $("#mine-rows").addEventListener("click", async (e) => {
+      const g = e.target.closest(".grip"); if (g) { e.preventDefault(); return; }
+      const mm = e.target.closest("[data-mmenu]");
+      if (mm) {
+        const i = +mm.dataset.mmenu;
+        Menu.show(`<div class="menu-head" style="grid-template-columns:1fr"><div class="t-title">${esc(items[i].title)}</div></div>`, [
+          i > 0 && { icon: "up", label: "Move up", run: () => move(i, i - 1) },
+          i < items.length - 1 && { icon: "down", label: "Move down", run: () => move(i, i + 1) },
+          i > 1 && { icon: "toTop", label: "Move to the top", run: () => move(i, 0) },
+          { icon: "close", label: "Remove from this playlist", danger: true, run: () => mm.closest(".mine-row").querySelector("[data-rm]").click() },
+        ]);
+        return;
+      }
+      const b = e.target.closest("[data-rm]"); if (!b) return;
+      try { await api(`/api/tv/playlists/${id}`, { method: "POST", body: { remove: +b.dataset.rm } }); } catch (er) { toast(er.message); return; }
+      items.splice(items.findIndex((v) => v.item === +b.dataset.rm), 1);
+      draw();
+    });
     $("#m-rename").onclick = async () => {
       const name = prompt("New name", p.name);
       if (!name?.trim()) return;
