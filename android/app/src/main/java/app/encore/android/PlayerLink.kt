@@ -74,6 +74,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         }
 
     fun setTrack(o: JSONObject) = with { c ->
+        PlaybackService.radio = o.optBoolean("radio")
         PlaybackService.instance?.takeIf { it.casting }?.castState(null)   // playing here again: the music player back first
         val cur = o.optJSONObject("current")?.let { Tracks.fromPage(it) } ?: return@with
         c.setMediaItems(listOf(cur) + items(o.optJSONArray("upcoming")), 0, 0)
@@ -82,6 +83,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
 
     /** Replace what follows the current song, keeping any part that's unchanged (it may be loading). */
     fun setUpcoming(o: JSONObject) = with { c ->
+        PlaybackService.radio = o.optBoolean("radio")
         val cur = c.currentMediaItem ?: return@with
         if (o.optString("current") != cur.mediaId) return@with
         val next = items(o.optJSONArray("upcoming"))

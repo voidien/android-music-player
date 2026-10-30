@@ -22,6 +22,7 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.google.common.util.concurrent.MoreExecutors
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -66,6 +67,7 @@ class PlaybackService : MediaLibraryService() {
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 updateSnapshot()
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) moreRadio()
                 main.removeCallbacks(ticker)
                 if (player.isPlaying) main.postDelayed(ticker, 2_000)
             }
@@ -113,6 +115,31 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    // ---- with the page closed (the app swiped away), Autoplay goes on here: when the queue runs low,
+    // similar songs come from the server (the same radio the page asks for). The page takes them over when it opens.
+    private val radioBusy = AtomicBoolean(false)
+
+    private fun moreRadio() {
+        if (NativeEvents.pageOpen || !radio || casting || exo.mediaItemCount == 0) return
+        if (exo.mediaItemCount - exo.currentMediaItemIndex - 1 > 1) return
+        val seed = exo.currentMediaItem?.mediaId ?: return
+        val base = Prefs.server(this) ?: return
+        if (!radioBusy.compareAndSet(false, true)) return
+        val have = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).mediaId }.toSet()
+        Thread {
+            val add = runCatching {
+                val arr = Http.getJson(this, "/api/radio?id=${Http.enc(seed)}").optJSONArray("tracks") ?: JSONArray()
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                    .filter { it.optString("id") !in have }
+                    .mapNotNull { Tracks.fromApi(base, it) }
+            }.getOrDefault(emptyList())
+            main.post {
+                radioBusy.set(false)
+                if (add.isNotEmpty() && !NativeEvents.pageOpen && instance === this) exo.addMediaItems(add)
+            }
+        }.start()
+    }
+
     /** The app was swiped away: keep going if music is playing, otherwise stop. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!exo.playWhenReady || exo.mediaItemCount == 0 || exo.playbackState == Player.STATE_ENDED) {
@@ -126,10 +153,8 @@ class PlaybackService : MediaLibraryService() {
         VizTap.stop()
         VizTap.audioSession = 0
         instance = null
-        session?.run {
-            player.release()
-            release()
-        }
+        exo.release()   // (the session's player may be the stand-in for a screen being cast to, not this one)
+        session?.release()
         session = null
         super.onDestroy()
     }
@@ -198,6 +223,10 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         @Volatile
         var instance: PlaybackService? = null
+
+        /** The page's Autoplay is on for what's queued (it says so with the songs it hands over). */
+        @Volatile
+        var radio = false
     }
 
     /**

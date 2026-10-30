@@ -219,7 +219,7 @@ const NativeAudio = window.EncoreAndroid ? (() => {
       src = u; reset(); paused = true;
       const d = el.describe?.() || {};
       cur = d.current?.id || null;
-      send("setTrack", { current: item(d.current), upcoming: (d.upcoming || []).map(item) });
+      send("setTrack", { current: item(d.current), upcoming: (d.upcoming || []).map(item), radio: !!d.radio });
     },
     removeAttribute(n) { if (n === "src") { src = ""; cur = null; reset(); paused = true; try { B.stop(); } catch { /* ignore */ } } },
     load() {},
@@ -246,7 +246,8 @@ const NativeAudio = window.EncoreAndroid ? (() => {
     get muted() { return muted; },
     set muted(v) { muted = !!v; try { B.setVolume(muted ? 0 : vol); } catch { /* ignore */ } },
     // the songs after this one, so the phone can move on with no help from the page
-    setUpcoming: (tracks) => send("setUpcoming", { current: cur, upcoming: tracks.map(item) }),
+    // radio: Autoplay is on for this queue, so the phone may add similar songs itself once the page is closed
+    setUpcoming: (tracks, radio) => send("setUpcoming", { current: cur, upcoming: tracks.map(item), radio: !!radio }),
     setRepeatOne: (on) => { try { B.setRepeatOne(!!on); } catch { /* ignore */ } },
     // what the phone is playing right now (the page may have been reloaded meanwhile)
     snapshot() { try { return JSON.parse(B.state() || "null"); } catch { return null; } },
@@ -2333,7 +2334,7 @@ const Player = (() => {
     const ahead = order.slice(order.indexOf(idx) + 1);
     moveUpcoming(ahead[e.detail.from], e.detail.to);
   });
-  $("#np-autoplay").onchange = (e) => { autoplay = e.target.checked; if (autoplay && !radioSeed && queue[idx]) radioSeed = queue[idx].id; if (autoplay) extendRadio(); };
+  $("#np-autoplay").onchange = (e) => { autoplay = e.target.checked; if (autoplay && !radioSeed && queue[idx]) radioSeed = queue[idx].id; if (autoplay) extendRadio(); nativeUpcoming(); };
   $("#np-queue").onclick = (e) => {
     const rm = e.target.closest("[data-rm]");
     if (rm) { removeAt(+rm.dataset.rm); return; }
@@ -2780,7 +2781,8 @@ const Player = (() => {
   function upcoming() {
     if (idx < 0 || repeat === "one" || sleepMode === "end") return [];   // (sleep after this song: the phone mustn't move on by itself)
     const p = order.indexOf(idx), out = [];
-    for (let k = 1; k < order.length && out.length < 5; k++) {
+    // (the whole queue, up to 100: with the page closed the phone carries on through it by itself)
+    for (let k = 1; k < order.length && out.length < 100; k++) {
       let n = p + k;
       if (n >= order.length) { if (repeat !== "all" || shuffle) break; n -= order.length; }
       const t = queue[order[n]];
@@ -2791,7 +2793,7 @@ const Player = (() => {
   function nativeUpcoming() {
     if (!NativeAudio) return;
     NativeAudio.setRepeatOne(repeat === "one" && sleepMode !== "end");
-    if (idx >= 0) NativeAudio.setUpcoming(upcoming());
+    if (idx >= 0) NativeAudio.setUpcoming(upcoming(), autoplay && !!radioSeed && sleepMode !== "end");
   }
   // after a reload (or when Android Auto started something), pick up what the phone is playing
   function adoptNative(saved) {
@@ -2814,7 +2816,7 @@ const Player = (() => {
     syncPlayState(); updateTimes();
   }
   if (NativeAudio) {
-    NativeAudio.describe = () => ({ current: queue[idx], upcoming: upcoming() });
+    NativeAudio.describe = () => ({ current: queue[idx], upcoming: upcoming(), radio: autoplay && !!radioSeed && sleepMode !== "end" });
     NativeAudio.onadvance = (id) => {
       tickHistory();
       const p = order.indexOf(idx);

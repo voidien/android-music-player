@@ -43,8 +43,8 @@ const FAKE = () => {
   window.__fake = { P, log, emit, state };
   window.EncoreAndroid = {
     appVersion: () => "1.0.5",
-    setTrack: (j) => { const d = JSON.parse(j); log.push(["setTrack", d.current.id, d.upcoming.map((u) => u.id)]); P.items = [d.current, ...d.upcoming]; P.i = 0; P.pos = 0; P.ended = false; P.pwr = false; state(); },
-    setUpcoming: (j) => { const d = JSON.parse(j); log.push(["setUpcoming", d.current, d.upcoming.map((u) => u.id)]); if (P.items[P.i]?.id === d.current) P.items = [P.items[P.i], ...d.upcoming], P.i = 0; },
+    setTrack: (j) => { const d = JSON.parse(j); P.radio = d.radio; log.push(["setTrack", d.current.id, d.upcoming.map((u) => u.id)]); P.items = [d.current, ...d.upcoming]; P.i = 0; P.pos = 0; P.ended = false; P.pwr = false; state(); },
+    setUpcoming: (j) => { const d = JSON.parse(j); P.radio = d.radio; log.push(["setUpcoming", d.current, d.upcoming.map((u) => u.id)]); if (P.items[P.i]?.id === d.current) P.items = [P.items[P.i], ...d.upcoming], P.i = 0; },
     play: () => { log.push(["play"]); if (P.ended) { P.ended = false; P.pos = 0; } P.pwr = true; state(); },
     pause: () => { log.push(["pause"]); P.pwr = false; state(); },
     seek: (ms) => { log.push(["seek", ms]); P.pos = ms / 1000; state(); },
@@ -123,6 +123,16 @@ async function main() {
   log = await page.evaluate(() => window.__fake.log);
   const last = log.filter((l) => l[0] === "setUpcoming").pop();
   ok(last && last[2].includes(radio.tracks[1].id), "queue changes reach the phone");
+  // with the app swiped away the phone goes on by itself: it holds the whole queue, and knows whether Autoplay may add more
+  await page.evaluate((t) => Player.addToQueue(t), radio.tracks.filter((x) => x.id).slice(2));
+  log = await page.evaluate(() => window.__fake.log);
+  ok(log.filter((l) => l[0] === "setUpcoming").pop()[2].length > 5, "the phone is handed the whole queue, not just the next 5");
+  await page.evaluate((t) => Player.load(t, 0, { radio: true }), radio.tracks.filter((x) => x.id).slice(0, 2));
+  ok(await page.evaluate(() => window.__fake.P.radio === true), "a radio: the phone is told it may add similar songs itself");
+  await page.evaluate((t) => Player.load(t, 1), alb.tracks);   // (the second song: "previous" below has one to go back to)
+  await page.waitForFunction(() => window.__fake.P.radio === false && window.__fake.P.pwr);
+  ok(true, "an album (Autoplay off for it): the phone isn't");
+  await sleep(600);
 
   // pausing from the notification
   await page.evaluate(() => { window.__fake.P.pwr = false; window.__fake.state(); });
