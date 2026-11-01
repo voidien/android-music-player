@@ -100,6 +100,7 @@ services:
       RESTART_ON_UPDATE: "1"          # restart (when nothing's playing) to load it
       YT_LOCATION: ${YT_LOCATION:-}   # e.g. US, GB, AU: which country's charts/recommendations
       ENCORE_FEATURES: ${ENCORE_FEATURES:-}   # new features, off until listed (docs/feature-ideas.md)
+      TV_ADDON_HOSTS: ${TV_ADDON_HOSTS:-}     # Encore TV movies and shows: your AIOStreams on the home network (host:port)
     # --- container hardening
     read_only: true
     tmpfs:

@@ -238,7 +238,10 @@ If playback breaks, that button is the first thing to try.
 | `ACCOUNT_MAX_FAILS` | `20` | Sign-in lockout per profile |
 | `MAX_JOBS_PER_PROFILE` | `1000` | Downloads one profile can have waiting (of `MAX_JOBS`, 3000) |
 | `BACKGROUND_THREADS` | `6` | Threads for work done after answering (like sync, prefetch, save-as-I-play) |
-| `ENCORE_FEATURES` | empty | New features to switch on, comma-separated: `tv_subs_import`, `retry_downloads`, `tv_speed`, `admin_storage` (see `docs/feature-ideas.md`) |
+| `ENCORE_FEATURES` | empty | New features to switch on, comma-separated: `tv_subs_import`, `retry_downloads`, `tv_speed`, `admin_storage`, `tv_addons` (see `docs/feature-ideas.md`) |
+| `TV_ADDON_HOSTS` | empty | Encore TV movies and shows: addon hosts allowed on your network or over plain http (e.g. your AIOStreams, `192.168.1.10:3000`). Without it, only public https addons |
+| `TV_ADDON_IMG_HOSTS` | `metahub.space,image.tmdb.org,m.media-amazon.com` | Where addons' posters may come from |
+| `TV_ADDON_META_URL` | `https://v3-cinemeta.strem.io` | Details for titles your addon has none for (empty: none) |
 
 Streaming format, download format, autoplay, "download as I play" and like-syncing are
 per profile, on the Account page.

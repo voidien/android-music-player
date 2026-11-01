@@ -18,6 +18,8 @@ server environment; off by default). Ranked by value/effort.
 
 ## How to turn the built ones on
 
-`ENCORE_FEATURES=tv_subs_import,retry_downloads,tv_speed,admin_storage` in `.env` (docker-compose passes it to
+`ENCORE_FEATURES=tv_subs_import,retry_downloads,tv_speed,admin_storage,tv_addons` in `.env` (docker-compose passes it to
 the server), then `docker compose up -d`. `/api/auth/state` lists the ones on (`features`); the pages show
 them only then, and their routes answer 404 while off.
+
+`tv_addons` (Encore TV movies and shows from each profile's own Stremio addon / AIOStreams): see `docs/encore-tv-addons.md`.

@@ -100,6 +100,8 @@ node tests/links_test.mjs                          # the YouTube link reader (we
 node tests/native_bridge_test.mjs                  # web app in Chromium with a fake Android bridge
 python3 -m pytest -q tests/test_tv.py              # Encore TV: ytv.py + dash.py on fixtures (unit)
 python3 tests/tv_smoke_test.py                     # Encore TV end to end (fake_tv.py provider)
+python3 -m pytest -q tests/test_addons.py          # Encore TV movies and shows: addons.py shapes and address checks (unit)
+python3 tests/tv_addons_test.py                    # Encore TV movies and shows end to end (a fake Stremio addon on mock_media.py)
 node tests/tv_web_test.mjs                         # Encore TV page in Chromium (needs ffmpeg for test clips)
 python3 -m pytest -q tests/test_webauthn.py         # passkey signatures against the `cryptography` package (unit)
 node tests/passkey_test.mjs                        # passkeys in Chromium with a virtual authenticator
@@ -110,7 +112,7 @@ bash tests/failover_test.sh                        # the backup server (tools/fa
   `/opt/node-tools/node_modules`, found automatically). Older Playwright (1.49) fails because its
   `waitForFunction` uses eval, which the page's CSP blocks.
 - Fixed ports: smoke 8299/9299, bridge 8298/9298, audit 8399/8400/9399, security 8593-8599/9599,
-  TV smoke 8297/8295/9297, audit extra 8391/8392/9391-9393 (9393 on 127.0.0.2), TV web 8296/8294/9296 (music site / Encore TV site / media).
+  TV smoke 8297/8295/9297, TV movies and shows 8378/8377/9378, audit extra 8391/8392/9391-9393 (9393 on 127.0.0.2), TV web 8296/8294/9296 (music site / Encore TV site / media).
 - Playwright's Chromium has no H.264/AAC, so `tv_web_test.mjs` makes AV1 + Opus clips with ffmpeg
   (`FAKE_TV_CODECS=av1`); real browsers get H.264 + AAC from the server.
 - `tests/fixtures/tv/` are hand-built in yt-dlp's shapes; `python3 tools/record_tv_fixtures.py` (on a

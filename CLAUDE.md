@@ -5,5 +5,6 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users.
 - `server/app.py` HTTP server, auth, relay, downloads (shared) · `store.py` SQLite (`app=""` music, `app="tv"` Encore TV)
 - Music: `server/yt.py` (ytmusicapi + yt-dlp) · `web/` · `android/`
 - Encore TV: `server/tv.py` (routes; its site on port 8082 = Tailscale name `encore-tv`) · `server/ytv.py` (all YouTube video code, yt-dlp) · `server/dash.py` · `web-tv/` · `android-tv/`
+- Encore TV movies and shows (flag `tv_addons`): `server/addons.py` (Stremio addon client: each profile's own AIOStreams) · routes in `tv.py` (`AddonRoutes`) · design: `docs/encore-tv-addons.md`
 - Tests: `tests/` (fake providers `fake_provider.py`, `fake_tv.py`; fake media host `mock_media.py`)
 - Encore TV design, decisions and TODOs: `docs/encore-tv.md`; next features, planned: `docs/encore-tv-plan.md`
