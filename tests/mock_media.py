@@ -125,6 +125,56 @@ def sponsor_segments(prefix):
     return 200, json.dumps(out).encode(), "application/json"
 
 
+def addon(path, host):
+    """A fake Stremio addon (an AIOStreams configuration) at /addon/<config>/..., for Encore TV's movies and
+    shows: two catalogs (movies, with search; shows), details, and versions (a playable MP4, an "MKV", a
+    torrent-only one that must be left out, one on a host Encore mustn't reach)."""
+    import json
+    m = re.match(r"^/addon/([A-Za-z0-9]{1,20})/(.+)\.json$", urllib.parse.unquote(path))
+    if not m:
+        return 404, b"", "text/plain"
+    cfg, rest = m.groups()
+    base = f"http://{host}"
+    movies = [{"id": "tt0000001", "type": "movie", "name": f"Test Movie ({cfg})", "poster": f"{base}/img/p1.jpg", "releaseInfo": "2021"},
+              {"id": "tt0000003", "type": "movie", "name": "Another Film", "poster": f"{base}/img/p3.jpg", "releaseInfo": "1999"}]
+    shows = [{"id": "tt0000002", "type": "series", "name": "Test Show", "poster": f"{base}/img/p2.jpg", "releaseInfo": "2019-2022"}]
+    ok = lambda d: (200, json.dumps(d).encode(), "application/json")  # noqa: E731
+    if rest == "manifest":
+        return ok({"id": f"test.aiostreams.{cfg}", "version": "2.0.0", "name": f"AIOStreams {cfg}", "resources": ["catalog", "meta", "stream"],
+                   "types": ["movie", "series"], "catalogs": [
+                       {"type": "movie", "id": "top", "name": "Popular movies", "extra": [{"name": "search"}, {"name": "skip"}]},
+                       {"type": "series", "id": "shows", "name": "Popular shows", "extra": [{"name": "genre", "options": ["Drama"]}]},
+                       {"type": "movie", "id": "find", "name": "Search only", "extra": [{"name": "search", "isRequired": True}]}]})
+    mc = re.match(r"^catalog/(movie|series)/(top|shows|find)(?:/(.*))?$", rest)
+    if mc:
+        extra = dict(urllib.parse.parse_qsl(mc.group(3) or ""))
+        items = movies if mc.group(1) == "movie" else shows
+        if "search" in extra:
+            items = [x for x in movies + shows if extra["search"].lower() in x["name"].lower()]
+        return ok({"metas": items if not extra.get("skip") else []})
+    mm = re.match(r"^meta/(movie|series)/(tt\d+)$", rest)
+    if mm:
+        found = next((x for x in movies + shows if x["id"] == mm.group(2)), None)
+        if not found:
+            return 404, b"", "text/plain"
+        d = {**found, "description": "A film made for testing.", "cast": ["A. Actor"], "runtime": "100 min", "background": f"{base}/img/b.jpg"}
+        if mm.group(1) == "series":
+            d["videos"] = [{"id": f"tt0000002:{s}:{e}", "season": s, "episode": e, "name": f"Episode {e}", "released": "2019-01-01"}
+                           for s in (1, 2) for e in (1, 2, 3)] + [{"id": "tt0000002:0:1", "season": 0, "episode": 1, "name": "Special"}]
+        return ok({"meta": d})
+    ms = re.match(r"^stream/(movie|series)/(tt\d+(?::\d+:\d+)?)$", rest)
+    if ms:
+        slug = "addonmovie1" if ms.group(1) == "movie" else "addonshow01"
+        return ok({"streams": [
+            {"name": "AIOStreams\n1080p", "description": "Test.Movie.2021.1080p.WEB.x264.AAC.mp4\n1.2 GB", "url": f"{base}/videoplayback/{slug}.136.mp4",
+             "behaviorHints": {"filename": "Test.Movie.2021.1080p.WEB.x264.AAC.mp4", "videoSize": 1200000000, "bingeGroup": "aio|1080p"}},
+            {"name": "AIOStreams\n4K", "description": "Test.Movie.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv\n58 GB", "url": f"{base}/videoplayback/addonmovie2.136.mp4",
+             "behaviorHints": {"filename": "Test.Movie.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv"}},
+            {"name": "Torrent only", "infoHash": "0" * 40},
+            {"name": "Elsewhere", "description": "not.reachable.720p.mp4", "url": "http://127.0.0.2:9/secret.mp4"}]})
+    return 404, b"", "text/plain"
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -171,6 +221,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, f"WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nCaptions for {m.group(1)} ({m.group(2)})\n".encode(), "text/vtt")
         if u.path.startswith("/hls/"):
             return self.send(*hls(u.path, self.headers.get("Host") or "127.0.0.1"))
+        if u.path.startswith("/addon/"):   # a fake Stremio addon (Encore TV's movies and shows)
+            return self.send(*addon(u.path, self.headers.get("Host") or "127.0.0.1"))
         m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)
         if m:   # SponsorBlock, for Encore TV tests
             return self.send(*sponsor_segments(m.group(1)))

@@ -26,6 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import addons
 import dash
 import sponsorblock
 
@@ -1157,7 +1158,233 @@ def mark_watched(uid, items):
     return [{**v, "watched": True} if v.get("id") in seen else v for v in items]
 
 
-class TVRoutes:
+# ------------------------------------------------- movies and shows (each profile's Stremio addon)
+# Flag tv_addons. A profile's own addon (addons.py; its AIOStreams, say) gives the rows, the titles' pages and
+# the versions to play. Items are kept like videos (Continue watching) under ids "a:<type>:<addon id>", e.g.
+# "a:movie:tt0111161" or "a:series:tt0903747:1:2" (an episode), apart from YouTube's 11-character ids.
+ADDON_KEY_RE = re.compile(r"^a:([a-z]{1,12}):([A-Za-z0-9._-]{1,40}(?::[A-Za-z0-9._-]{1,40}){0,3})$")
+ADDON_KEY = secrets.token_bytes(32)   # signs the relay links (new on restart, like LIVE_KEY)
+ADDON_HOME_ROWS = int(os.environ.get("TV_ADDON_HOME_ROWS", "12"))
+
+
+def addon_call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except addons.AddonError as e:
+        raise app.UpstreamError(f"Your addon: {e}")
+    except (KeyError, IndexError, TypeError, AttributeError) as e:   # an answer in a shape addons.py didn't expect
+        app.log(f"addon answer not understood in {getattr(fn, '__name__', fn)}:", repr(e)[:300])
+        raise app.UpstreamError("Your addon's answer didn't look right")
+
+
+def addon_cached(key, ttl, fn, *a, **kw):
+    """Like cached(), with the addon's own error messages (not YouTube's)."""
+    hit = app.CACHE.get(key)
+    if hit is not None:
+        return hit
+    return app.CACHE.put(key, addon_call(fn, *a, **kw), ttl)
+
+
+def clean_addon_item(v):
+    """A movie or an episode coming back from the page (where you stopped in it): known fields only."""
+    if not isinstance(v, dict) or not isinstance(v.get("id"), str):
+        raise ValueError("bad title")
+    m = ADDON_KEY_RE.match(v["id"])
+    if not m:
+        raise ValueError("bad title id")
+    def num(k, top):
+        x = v.get(k)
+        return x if isinstance(x, int) and not isinstance(x, bool) and 0 <= x < top else None
+    def img(k):
+        x = v.get(k)
+        return x if isinstance(x, str) and len(x) < 2000 and app.allowed_host(x, app.IMG_HOSTS) else None
+    show = v.get("show") if isinstance(v.get("show"), str) and addons.ITEM_ID_RE.match(v.get("show")) else None
+    return {"type": "addon", "id": v["id"], "kind": m.group(1), "item": m.group(2), "show": show,
+            "name": _s(v.get("name"), 200) or m.group(2), "episode_name": _s(v.get("episode_name"), 200),
+            "season": num("season", 10000), "episode": num("episode", 100000), "duration": _n(v.get("duration"), 864000) or 0,
+            "poster": img("poster"), "thumb": img("thumb") or img("poster")}
+
+
+def clean_item(v):
+    """A video, or (flag tv_addons) a movie or an episode: for where you stopped."""
+    if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"].startswith("a:"):
+        app.need_feature("tv_addons")
+        return clean_addon_item(v)
+    return clean_video(v)
+
+
+def addon_sig(uid, kind, item, v):
+    return hmac.new(ADDON_KEY, f"{uid}\n{kind}\n{item}\n{v}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+class AddonRoutes:
+    """Mixed into TVRoutes."""
+
+    def addon(self):
+        app.need_feature("tv_addons")
+        a = app.store.get_addon(self.uid)
+        if not a:
+            raise ValueError("Add your addon (AIOStreams) link on the Account page first")
+        a["base"] = addons.base_of(a["url"])[1]
+        a["key"] = hashlib.sha256(a["base"].encode()).hexdigest()[:16]   # caches: per configuration, not per link
+        return a
+
+    def addon_state(self):
+        a = app.store.get_addon(self.uid)
+        if not a:
+            return {"configured": False, "playback": "relay"}
+        m = a["manifest"]
+        return {"configured": True, "name": m.get("name"), "version": m.get("version"), "host": addons.masked(a["url"]),
+                "playback": a["playback"], "catalogs": [{k: c[k] for k in ("type", "id", "name", "search")} for c in m.get("catalogs", [])],
+                "streams": m.get("streams", False)}
+
+    def api_tv_addon(self, qs):
+        app.need_feature("tv_addons")
+        self.send_json(self.addon_state())
+
+    def api_tv_addon_set(self, qs):
+        """{"url": "https://…/manifest.json", "playback": "relay"|"direct"}: either or both."""
+        app.need_feature("tv_addons")
+        body = self.read_body()
+        playback = body.get("playback")
+        if playback is not None and playback not in app.store.ADDON_PLAYBACK:
+            raise ValueError("playback is relay or direct")
+        if body.get("url") is not None:
+            url, _ = addons.base_of(body.get("url"))
+            try:
+                m = addons.manifest(url)
+            except addons.AddonError as e:
+                raise ValueError(f"Couldn't use that link: {e}")
+            if not m["streams"] and not m["catalogs"]:
+                raise ValueError("That addon has no catalogs or streams for Encore TV to use")
+            old = app.store.get_addon(self.uid)
+            app.store.set_addon(self.uid, url, m, playback or (old or {}).get("playback") or "relay")
+            app.log(f"{self.user['username']} set an addon for movies and shows ({m['name']})")
+        elif playback:
+            if not app.store.get_addon(self.uid):
+                raise ValueError("Add your addon link first")
+            app.store.set_addon_playback(self.uid, playback)
+        self.send_json(self.addon_state())
+
+    def api_tv_addon_clear(self, qs):
+        app.need_feature("tv_addons")
+        app.store.clear_addon(self.uid)
+        self.send_json(self.addon_state())
+
+    def addon_rows(self, a, cats, **kw):
+        """Several catalogs at once (on the shared threads), each [] when its addon fails."""
+        def one(c):
+            try:
+                return addon_cached(("addoncat", a["key"], c["type"], c["id"], tuple(sorted(kw.items()))), 1800,
+                                    addons.catalog, a["base"], c["type"], c["id"], **kw)
+            except (app.UpstreamError, ValueError) as e:
+                app.log("addon catalog skipped:", c["id"], str(e)[:120])
+                return []
+        jobs = [(c, FANOUT.submit(one, c)) for c in cats]
+        concurrent.futures.wait([j for _, j in jobs], timeout=40)
+        return [{"catalog": {k: c[k] for k in ("type", "id", "name")}, "items": j.result()[:40]}
+                for c, j in jobs if j.done() and not j.exception() and j.result()]
+
+    def api_tv_addon_home(self, qs):
+        a = self.addon()
+        cats = [c for c in a["manifest"].get("catalogs", []) if not c["search_only"] and not c["genre_required"]][:ADDON_HOME_ROWS]
+        self.send_json({"name": a["manifest"].get("name"), "rows": self.addon_rows(a, cats),
+                        "continue": app.store.continue_watching(self.uid, titles=True)})
+
+    def api_tv_addon_search(self, qs):
+        a = self.addon()
+        q = self.q1(qs, "q").strip()[:100]
+        if not q:
+            return self.send_json({"rows": []})
+        cats = [c for c in a["manifest"].get("catalogs", []) if c["search"]][:8]
+        self.send_json({"rows": self.addon_rows(a, cats, search=q)})
+
+    def api_tv_addon_catalog(self, qs, type_, cid):
+        """One catalog, page by page (?skip=, ?genre=)."""
+        a = self.addon()
+        c = next((c for c in a["manifest"].get("catalogs", []) if c["type"] == type_ and c["id"] == cid), None)
+        if not c:
+            raise LookupError("no such catalog")
+        skip = self.q1(qs, "skip", "0")
+        skip = min(int(skip), 10000) if skip.isdigit() else 0
+        genre = self.q1(qs, "genre")[:60] or None
+        if genre and genre not in c["genres"]:
+            raise ValueError("no such genre")
+        if c["genre_required"] and not genre:
+            genre = (c["genres"] or [None])[0]
+        items = addon_cached(("addoncat", a["key"], type_, cid, skip, genre), 1800, addons.catalog, a["base"], type_, cid, skip=skip, genre=genre)
+        self.send_json({"catalog": {k: c[k] for k in ("type", "id", "name", "genres")}, "genre": genre, "items": items, "skip": skip,
+                        "more": len(items) >= 20})
+
+    def api_tv_addon_meta(self, qs, type_, item):
+        a = self.addon()
+        self.send_json(addon_cached(("addonmeta", a["key"], type_, item), 3600, addons.meta, a["base"], type_, item,
+                                    a["manifest"].get("meta", True)))
+
+    def addon_streams(self, a, type_, item, fresh=False):
+        key = ("addonstreams", self.uid, a["key"], type_, item)
+        hit = None if fresh else app.CACHE.get(key)
+        if hit is None:
+            hit = app.CACHE.put(key, addon_call(addons.streams, a["base"], type_, item), 1800)
+        return hit
+
+    def api_tv_addon_streams(self, qs, type_, item):
+        """The versions of a movie or an episode, best first (the addon's order)."""
+        a = self.addon()
+        found = self.addon_streams(a, type_, item, fresh=self.q1(qs, "fresh") == "1")
+        self.send_json({"versions": [s["public"] for s in found]})
+
+    def api_tv_addon_play(self, qs, type_, item):
+        """How to play one version (?v=; the first one without it): through the server (the profile's default), and
+        for devices allowed to fetch it themselves (playback "direct"), the link itself as "direct"."""
+        a = self.addon()
+        found = self.addon_streams(a, type_, item)
+        v = self.q1(qs, "v")
+        s = next((x for x in found if x["public"]["v"] == v), None) if v else (found[0] if found else None)
+        if not s:
+            if v and found:
+                raise LookupError("that version is gone: pick another")
+            raise app.UpstreamError("Your addon found nothing to play for this title")
+        p = s["public"]
+        relay = f"/api/tv/addon/media/{type_}/{urllib.parse.quote(item, safe=':')}/{p['v']}?s={addon_sig(self.uid, type_, item, p['v'])}"
+        plan = {"type": "progressive", "url": relay, "direct": s["url"] if a["playback"] == "direct" else None,
+                "mime": s["mime"], "container": p["container"], "heights": [p["height"]] if p["height"] else [], "audio": None,
+                "codec": p["codec"], "hdr": p["hdr"] or p["dv"], "version": p, "addon": True}
+        STATS.watching(self.uid, {"id": f"a:{type_}:{item}", "title": p["name"]}, plan)
+        self.send_json(plan)
+
+    def api_tv_addon_media(self, qs, type_, item, v):
+        """A version, relayed: only a link this server made for this profile, and only to the addresses
+        addons.url_ok allows (redirects too)."""
+        app.need_feature("tv_addons")
+        if not addons.TYPE_RE.match(type_) or not addons.ITEM_ID_RE.match(item) or not addons.VERSION_RE.match(v):
+            raise ValueError("bad link")
+        if not hmac.compare_digest(addon_sig(self.uid, type_, item, v), self.q1(qs, "s")):
+            raise PermissionError("not a link this server made for you")
+        a = self.addon()
+
+        def resolve(fresh=False):
+            s = next((x for x in self.addon_streams(a, type_, item, fresh) if x["public"]["v"] == v), None)
+            if not s and not fresh:
+                s = next((x for x in self.addon_streams(a, type_, item, True) if x["public"]["v"] == v), None)
+            if not s:
+                raise LookupError("that version is gone")
+            if not addons.url_ok(s["url"]):
+                raise PermissionError("Encore can't fetch that version's address")
+            return {"url": s["url"], "headers": s["headers"], "mime": s["mime"], "hosts": addons.url_ok}
+        resolve()   # a clean error before anything is relayed
+        STATS.relay(self.uid, f"a:{type_}:{item}", 1)
+        try:
+            self.proxy_stream(resolve)
+        finally:
+            STATS.relay(self.uid, f"a:{type_}:{item}", -1)
+
+    def api_tv_addon_continue(self, qs):
+        app.need_feature("tv_addons")
+        self.send_json({"items": app.store.continue_watching(self.uid, titles=True)})
+
+
+class TVRoutes(AddonRoutes):
     """Mixed into app.Handler, so these run with the same session, limits and helpers."""
 
     def tv_cookie(self):
@@ -1691,7 +1918,7 @@ class TVRoutes:
         """{"video": {...}, "pos": seconds, "dur": seconds}. Sent on pause, on leaving a video, and
         once a minute while playing (not more: fewer writes)."""
         body = self.read_body()
-        v = clean_video(body.get("video"))
+        v = clean_item(body.get("video"))
         pos, dur = body.get("pos"), body.get("dur")
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
             raise ValueError("pos and dur are seconds")
@@ -2199,5 +2426,18 @@ ROUTES = [
     ("POST", r"^/api/tv/hidden$", TVRoutes.api_tv_hide, False),
     ("GET", r"^/api/tv/android/latest$", TVRoutes.api_tv_android_latest, False),
     ("GET", r"^/api/tv/android/apk$", TVRoutes.api_tv_android_apk, False),
+    # movies and shows (flag tv_addons): the profile's own addon
+    ("GET", r"^/api/tv/addon$", TVRoutes.api_tv_addon, False),
+    ("POST", r"^/api/tv/addon$", TVRoutes.api_tv_addon_set, False),
+    ("DELETE", r"^/api/tv/addon$", TVRoutes.api_tv_addon_clear, False),
+    ("GET", r"^/api/tv/addon/home$", TVRoutes.api_tv_addon_home, False),
+    ("GET", r"^/api/tv/addon/search$", TVRoutes.api_tv_addon_search, False),
+    ("GET", r"^/api/tv/addon/continue$", TVRoutes.api_tv_addon_continue, False),
+    ("GET", r"^/api/tv/addon/catalog/([a-z]{1,12})/([A-Za-z0-9._:-]{1,120})$", TVRoutes.api_tv_addon_catalog, False),
+    ("GET", r"^/api/tv/addon/meta/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_meta, False),
+    ("GET", r"^/api/tv/addon/streams/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_streams, False),
+    ("GET", r"^/api/tv/addon/play/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_play, False),
+    ("GET", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
+    ("HEAD", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
 ]
 

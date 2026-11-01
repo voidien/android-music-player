@@ -1,0 +1,79 @@
+"""addons.py (Encore TV's movies and shows, from a Stremio addon such as AIOStreams): its shapes and address checks.
+python3 -m pytest -q tests/test_addons.py"""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server"))
+import addons  # noqa: E402
+
+
+def test_the_install_link():
+    url, base = addons.base_of(" https://aio.example.com/stremio/0d6c8b1e-1111-2222-3333-444455556666/c2VjcmV0/manifest.json ")
+    assert base == "https://aio.example.com/stremio/0d6c8b1e-1111-2222-3333-444455556666/c2VjcmV0" and url.endswith("/manifest.json")
+    assert addons.base_of("stremio://aio.example.com/x/manifest.json")[0] == "https://aio.example.com/x/manifest.json"
+    for bad in ("https://aio.example.com/configure", "ftp://x/manifest.json", "https://x/manifest.json?a=1", None, "x" * 3000):
+        with pytest.raises(ValueError):
+            addons.base_of(bad)
+    assert addons.masked("https://aio.example.com/stremio/uuid/secret/manifest.json") == "aio.example.com"
+
+
+def test_addresses_the_server_may_fetch(monkeypatch):
+    monkeypatch.setattr(addons, "ALLOW", ("192.168.1.10:3000", "aio.lan"))
+    def resolve(host, port, **kw):
+        return [(2, 1, 6, "", ({"public.example": "93.184.216.34", "evil.example": "10.0.0.5"}.get(host, "127.0.0.1"), port))]
+    monkeypatch.setattr(addons.socket, "getaddrinfo", resolve)
+    assert addons.url_ok("https://public.example/a.mkv")
+    assert not addons.url_ok("http://public.example/a.mkv"), "plain http only to listed hosts"
+    assert not addons.url_ok("https://evil.example/a"), "a name that points at the home network"
+    assert not addons.url_ok("https://127.0.0.1/a") and not addons.url_ok("https://localhost/a")
+    assert addons.url_ok("http://192.168.1.10:3000/stremio/x/manifest.json"), "the admin's own AIOStreams"
+    assert not addons.url_ok("http://192.168.1.10:3001/x"), "only the listed port"
+    assert addons.url_ok("http://aio.lan/x") and not addons.url_ok("https://user:pw@public.example/x")
+    assert not addons.url_ok("file:///etc/passwd") and not addons.url_ok("gopher://public.example/")
+
+
+def test_what_a_version_says():
+    d = addons.describe("Movie.2160p.UHD.BluRay.REMUX.HDR.DV.HEVC.TrueHD.Atmos.7.1-GRP.mkv 58.3 GB")
+    assert d == {"height": 2160, "codec": "hevc", "audio": "atmos", "size": int(58.3e9), "dv": True, "hdr": True}
+    d = addons.describe("Movie 1080p WEB-DL DDP5.1 H.264 4.2GB")
+    assert (d["height"], d["codec"], d["audio"], d["dv"], d["hdr"]) == (1080, "h264", "eac3", False, False)
+    assert addons.describe("")["height"] is None
+
+
+def test_streams_keep_links_with_a_url_only():
+    good = {"name": "AIO\n4K", "description": "a.2160p.mkv", "url": "https://cdn.example/a.mkv",
+            "behaviorHints": {"filename": "Movie.2160p.HEVC.mkv", "videoSize": 5, "bingeGroup": "g",
+                              "proxyHeaders": {"request": {"User-Agent": "x", "Cookie": "no", "X-Evil": "no"}}}}
+    c = addons.clean_stream(good)
+    assert c["url"] == "https://cdn.example/a.mkv" and c["mime"] == "video/x-matroska" and c["headers"] == {"User-Agent": "x"}
+    p = c["public"]
+    assert p["container"] == "mkv" and p["height"] == 2160 and p["size"] == 5 and p["binge"] == "g" and "url" not in p
+    assert p["v"] == addons.version_key(dict(good)) and addons.VERSION_RE.match(p["v"])
+    for bad in ({"infoHash": "0" * 40}, {"externalUrl": "https://netflix.com"}, {"ytId": "dQw4w9WgXcQ"}, {"url": "javascript:x"}, "x"):
+        assert addons.clean_stream(bad) is None
+
+
+def test_titles_and_episodes():
+    t = addons.clean_title({"id": "tt0111161", "type": "movie", "name": "The Shawshank Redemption", "releaseInfo": "1994",
+                            "imdbRating": "9.3", "poster": "https://images.metahub.space/poster/medium/tt0111161/img", "genres": ["Drama"]})
+    assert t["year"] == 1994 and t["rating"] == 9.3 and t["kind"] == "movie" and t["genres"] == ["Drama"]
+    assert addons.clean_title({"id": "../../etc"}) is None and addons.clean_title({"name": "no id"}) is None
+    m = addons.clean_meta({"id": "tt0903747", "type": "series", "name": "Breaking Bad", "trailers": [{"source": "HhesaQXLuRY"}],
+                           "videos": [{"id": "tt0903747:0:1", "season": 0, "episode": 1}, {"id": "tt0903747:2:1", "season": 2, "episode": 1},
+                                      {"id": "tt0903747:1:2", "season": 1, "number": 2}, {"id": "bad id", "season": 1, "episode": 1}]}, "series")
+    assert [e["id"] for e in m["episodes"]] == ["tt0903747:1:2", "tt0903747:2:1", "tt0903747:0:1"], "in order, specials last"
+    assert m["trailer"] == "HhesaQXLuRY"
+
+
+def test_the_manifest():
+    m = addons.clean_manifest({"name": "AIOStreams", "resources": ["catalog", {"name": "stream"}, "meta"], "types": ["movie", "series"],
+                               "catalogs": [{"type": "movie", "id": "aio.top", "name": "Top", "extra": [{"name": "search"}]},
+                                            {"type": "series", "id": "x", "extra": [{"name": "search", "isRequired": True}]},
+                                            {"type": "movie", "id": "g", "extra": [{"name": "genre", "isRequired": True, "options": ["Action"]}]},
+                                            {"type": "Movie", "id": "bad type"}]})
+    assert m["streams"] and m["meta"] and not m["subtitles"]
+    assert [(c["id"], c["search"], c["search_only"], c["genre_required"]) for c in m["catalogs"]] == \
+        [("aio.top", True, False, False), ("x", True, True, False), ("g", False, False, True)]
+    assert m["catalogs"][2]["genres"] == ["Action"]

@@ -71,7 +71,9 @@ STREAM_CHUNK = int(os.environ.get("STREAM_CHUNK_KB", "4096")) * 1024  # googlevi
 # Hosts the server will fetch audio from. Only URLs yt-dlp hands back are ever used.
 STREAM_HOSTS = tuple(h.strip().lower() for h in os.environ.get("STREAM_HOSTS", "googlevideo.com").split(",") if h.strip())
 IMG_HOSTS = tuple(h.strip().lower() for h in os.environ.get(
-    "IMG_HOSTS", "googleusercontent.com,ggpht.com,ytimg.com").split(",") if h.strip())
+    "IMG_HOSTS", "googleusercontent.com,ggpht.com,ytimg.com").split(",") if h.strip()) + tuple(
+    # Encore TV's movies and shows: the posters addons point at (Stremio's, TMDB's, IMDb's)
+    h.strip().lower() for h in os.environ.get("TV_ADDON_IMG_HOSTS", "metahub.space,image.tmdb.org,m.media-amazon.com").split(",") if h.strip())
 
 os.umask(0o077)  # everything we write (database, cookies, downloads) is for this app only
 LIB_DIR = os.path.join(DATA_DIR, "library")
@@ -90,7 +92,7 @@ BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,100}$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
 # New features that start switched off: ENCORE_FEATURES=a,b (docs/feature-ideas.md). The pages get the
 # list from /api/auth/state; a feature's routes answer 404 while it's off.
-KNOWN_FEATURES = ("tv_subs_import", "retry_downloads", "tv_speed", "admin_storage")
+KNOWN_FEATURES = ("tv_subs_import", "retry_downloads", "tv_speed", "admin_storage", "tv_addons")
 FEATURES = frozenset(f.strip() for f in os.environ.get("ENCORE_FEATURES", "").split(",") if f.strip() in KNOWN_FEATURES)
 
 
@@ -236,6 +238,9 @@ def need_browse_id(v):
 
 
 def allowed_host(url, hosts):
+    """Is url on one of `hosts` (a list of domains), or does the check function `hosts(url)` allow it?"""
+    if callable(hosts):
+        return bool(hosts(url))
     try:
         u = urllib.parse.urlsplit(url)
     except ValueError:
@@ -264,7 +269,8 @@ _OPENERS = {}
 
 
 def open_url(req, hosts, timeout=TIMEOUT):
-    """urlopen for addresses on `hosts` (IMG_HOSTS, STREAM_HOSTS): redirects stay on them too."""
+    """urlopen for addresses on `hosts` (IMG_HOSTS, STREAM_HOSTS, or a check function such as addons.url_ok):
+    redirects stay on them too."""
     op = _OPENERS.get(hosts)
     if op is None:
         op = _OPENERS.setdefault(hosts, urllib.request.build_opener(_SameHostsRedirects(hosts)))
@@ -632,18 +638,20 @@ class Warm:
 WARM = Warm(int(os.environ.get("WARM_MB", "128")), int(os.environ.get("WARM_PIECE_MB", "24")))
 
 
-def upstream(url, headers, rng=None, method="GET"):
+def upstream(url, headers, rng=None, method="GET", hosts=STREAM_HOSTS):
+    """A piece of a stream. `hosts`: where it (and its redirects) may be fetched from; an info dict from a
+    lookup can say so as info["hosts"] (Encore TV's movies and shows: addons.url_ok)."""
     h = {"User-Agent": USER_AGENT, **{k: v for k, v in headers.items() if k.lower() in ("user-agent", "accept", "accept-language", "origin", "referer")}}
     if rng:
         h["Range"] = rng
-    return open_url(urllib.request.Request(url, headers=h, method=method), STREAM_HOSTS)
+    return open_url(urllib.request.Request(url, headers=h, method=method), hosts)
 
 
 def stream_size(info):
     if info.get("size"):
         return int(info["size"])
     try:
-        with upstream(info["url"], info["headers"], "bytes=0-0") as r:
+        with upstream(info["url"], info["headers"], "bytes=0-0", hosts=info.get("hosts", STREAM_HOSTS)) as r:
             cr = r.headers.get("Content-Range", "")
             m = re.search(r"/(\d{1,9})$", cr)
             if m:
@@ -1835,7 +1843,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         pos = start
         warm = WARM.find(info["url"], start) if self.command != "HEAD" else None   # fetched ahead (tv warm)
         first = None if warm else upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}",
-                                           "HEAD" if self.command == "HEAD" else "GET")
+                                           "HEAD" if self.command == "HEAD" else "GET", info.get("hosts", STREAM_HOSTS))
         self.send_response(status)
         self.send_header("Content-Type", info.get("mime") or "audio/webm")
         self.send_header("Accept-Ranges", "bytes")
@@ -1878,7 +1886,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         hiccups, get a fresh one and keep going in the same response, so playback doesn't cut out."""
         for attempt in range(3):
             try:
-                r = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}")
+                r = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}",
+                             hosts=info.get("hosts", STREAM_HOSTS))
                 return r, info
             except urllib.error.HTTPError as e:
                 if e.code in (403, 410) and refresh and attempt < 2:
@@ -1892,7 +1901,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                 time.sleep(0.5 * (attempt + 1))
 
     def passthrough(self, info, rng):
-        r = upstream(info["url"], info["headers"], rng, "HEAD" if self.command == "HEAD" else "GET")
+        r = upstream(info["url"], info["headers"], rng, "HEAD" if self.command == "HEAD" else "GET", info.get("hosts", STREAM_HOSTS))
         with r:
             self.send_response(r.status)
             self.send_header("Content-Type", info.get("mime") or r.headers.get("Content-Type") or "audio/webm")

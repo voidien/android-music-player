@@ -1,0 +1,330 @@
+"""Encore TV's movies and shows: a client for Stremio addons, such as your own AIOStreams.
+
+Each profile keeps its own addon link (the install link ending in /manifest.json, which holds that
+configuration's id and password, so it's kept on the server and never sent to a page). The addon gives
+catalogs (rows of titles), each title's details and episodes, and the streams for a movie or an episode
+(the "versions" to pick from). Only streams with a link are used: torrents (infoHash only) need an
+engine Encore doesn't have.
+
+Everything comes out in small shapes (clean_* below), like ytv.py's for YouTube. Nothing an addon sends
+goes to a page as it is, and a stream's link stays on the server unless the profile chose to let its
+devices fetch it themselves (see tv.TVRoutes.api_tv_addon_play).
+
+Addresses: an addon link may only point at a public https host, or at a host the admin lists in
+TV_ADDON_HOSTS (an AIOStreams on the home network: TV_ADDON_HOSTS=192.168.1.10:3000). Every fetch,
+redirects included, is checked again, so a profile can't make the server reach other machines on its
+network.
+"""
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import socket
+import urllib.error
+import urllib.parse
+import urllib.request
+
+UA = "Encore TV (self-hosted; Stremio addon client)"
+TIMEOUT = float(os.environ.get("TV_ADDON_TIMEOUT", "20"))   # streams can take a while: AIOStreams asks all its sources
+JSON_MAX = 8_000_000
+# hosts (or host:port) allowed even when private, and allowed over plain http: your own AIOStreams
+ALLOW = tuple(h.strip().lower() for h in os.environ.get("TV_ADDON_HOSTS", "").split(",") if h.strip())
+# details for titles when the addon has none (Stremio's own, public)
+META_FALLBACK = os.environ.get("TV_ADDON_META_URL", "https://v3-cinemeta.strem.io").rstrip("/")
+
+TYPE_RE = re.compile(r"^[a-z]{1,12}$")
+# a title's id as addons give it: "tt0111161", "tmdb:603", "kitsu:1"; an episode adds ":season:episode"
+ITEM_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}(:[A-Za-z0-9._-]{1,40}){0,3}$")
+CATALOG_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
+VERSION_RE = re.compile(r"^[0-9a-f]{16}$")
+
+
+class AddonError(Exception):
+    """The addon didn't answer usefully (a message for the profile)."""
+
+
+# ------------------------------------------------------------ addresses
+def _hostport(u):
+    host = (u.hostname or "").lower()
+    return host, f"{host}:{u.port}" if u.port else host
+
+
+def url_ok(url):
+    """May the server fetch this address? An allowed host (TV_ADDON_HOSTS), or https to a public one."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        host, hp = _hostport(u)
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https") or not host or u.username or u.password:
+        return False
+    if host in ALLOW or hp in ALLOW:
+        return True
+    if u.scheme != "https":
+        return False
+    try:
+        addrs = {a[4][0] for a in socket.getaddrinfo(host, u.port or 443, proto=socket.IPPROTO_TCP)}
+    except (OSError, UnicodeError):
+        return False
+    try:
+        return bool(addrs) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
+    except ValueError:
+        return False
+
+
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not url_ok(newurl):
+            return None   # urllib raises HTTPError(code) instead of following it
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_CheckedRedirects())
+
+
+def open_checked(req, timeout=TIMEOUT):
+    if not url_ok(req.full_url):
+        raise AddonError("Encore can't reach that address (ask your admin to add it to TV_ADDON_HOSTS)")
+    return _OPENER.open(req, timeout=timeout)
+
+
+def get_json(url, timeout=TIMEOUT):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    try:
+        with open_checked(req, timeout) as r:
+            data = r.read(JSON_MAX + 1)
+    except urllib.error.HTTPError as e:
+        raise AddonError(f"the addon answered {e.code}")
+    except (urllib.error.URLError, OSError) as e:
+        raise AddonError(f"can't reach the addon ({str(getattr(e, 'reason', e))[:80]})")
+    if len(data) > JSON_MAX:
+        raise AddonError("the addon's answer is too big")
+    try:
+        out = json.loads(data)
+    except ValueError:
+        raise AddonError("the addon's answer isn't JSON")
+    if not isinstance(out, dict):
+        raise AddonError("the addon's answer didn't look right")
+    return out
+
+
+def base_of(manifest_url):
+    """The addon's address without /manifest.json (what every other request is built on)."""
+    if not isinstance(manifest_url, str) or len(manifest_url) > 2000:
+        raise ValueError("paste the addon's install link (it ends in /manifest.json)")
+    url = manifest_url.strip()
+    if url.startswith("stremio://"):
+        url = "https://" + url[len("stremio://"):]
+    u = urllib.parse.urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.path.endswith("/manifest.json") or u.query or u.fragment:
+        raise ValueError("paste the addon's install link (it ends in /manifest.json)")
+    return url, url[: -len("/manifest.json")]
+
+
+def masked(manifest_url):
+    """What a page may see of the link: its host (the rest holds the configuration's password)."""
+    try:
+        return urllib.parse.urlsplit(manifest_url).netloc
+    except ValueError:
+        return ""
+
+
+def _seg(v):
+    return urllib.parse.quote(v, safe=":")
+
+
+# ------------------------------------------------------------ shapes
+def _s(v, n=300):
+    return v.strip()[:n] if isinstance(v, str) else ""
+
+
+def _img(v):
+    return v if isinstance(v, str) and v.startswith(("https://", "http://")) and len(v) < 2000 else None
+
+
+def clean_manifest(m):
+    cats = []
+    for c in m.get("catalogs") or []:
+        if not isinstance(c, dict) or not isinstance(c.get("type"), str) or not isinstance(c.get("id"), str):
+            continue
+        if not TYPE_RE.match(c["type"]) or not CATALOG_ID_RE.match(c["id"]):
+            continue
+        extra = [e for e in (c.get("extra") or []) if isinstance(e, dict)]
+        names = {e.get("name"): e for e in extra}
+        genres = (names.get("genre") or {}).get("options") or c.get("genres") or []
+        required = {e.get("name") for e in extra if e.get("isRequired")} | set(c.get("extraRequired") or [])
+        cats.append({"type": c["type"], "id": c["id"], "name": _s(c.get("name"), 100) or c["id"],
+                     "search": "search" in names or "search" in (c.get("extraSupported") or []),
+                     "search_only": "search" in required, "genre_required": "genre" in required,
+                     "genres": [_s(g, 60) for g in genres if isinstance(g, str)][:80]})
+    res = set()
+    for r in m.get("resources") or []:
+        name = r if isinstance(r, str) else r.get("name") if isinstance(r, dict) else None
+        if isinstance(name, str):
+            res.add(name)
+    return {"name": _s(m.get("name"), 80) or "Addon", "version": _s(m.get("version"), 30), "catalogs": cats[:60],
+            "meta": "meta" in res, "streams": "stream" in res, "subtitles": "subtitles" in res,
+            "types": [t for t in (m.get("types") or []) if isinstance(t, str) and TYPE_RE.match(t)][:10]}
+
+
+def _year(v):
+    m = re.match(r"^\s*(\d{4})", str(v or ""))
+    return int(m.group(1)) if m else None
+
+
+def clean_title(d, kind=None):
+    """A movie or a show, for a card: what catalogs and search give."""
+    if not isinstance(d, dict) or not isinstance(d.get("id"), str) or not ITEM_ID_RE.match(d["id"]):
+        return None
+    t = d.get("type") if isinstance(d.get("type"), str) and TYPE_RE.match(d.get("type")) else kind or "movie"
+    rating = d.get("imdbRating")
+    try:
+        rating = round(float(rating), 1) if rating not in (None, "") else None
+    except (TypeError, ValueError):
+        rating = None
+    return {"type": "title", "kind": t, "id": d["id"], "name": _s(d.get("name"), 200) or d["id"],
+            "poster": _img(d.get("poster")), "background": _img(d.get("background")),
+            "year": _year(d.get("releaseInfo") or d.get("year") or d.get("released")),
+            "description": _s(d.get("description"), 600), "rating": rating,
+            "genres": [_s(g, 40) for g in (d.get("genres") or d.get("genre") or []) if isinstance(g, str)][:6]}
+
+
+def _int(v, top):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n < top else None
+
+
+def clean_meta(d, kind):
+    """A title's page: its details and, for a show, every episode (by season)."""
+    t = clean_title(d, kind)
+    if not t:
+        raise AddonError("the addon didn't describe this title")
+    t["runtime"] = _s(d.get("runtime"), 30)
+    t["cast"] = [_s(c, 80) for c in (d.get("cast") or []) if isinstance(c, str)][:12]
+    t["director"] = [_s(c, 80) for c in (d.get("director") or []) if isinstance(c, str)][:4]
+    t["logo"] = _img(d.get("logo"))
+    trailer = next((x.get("source") for x in d.get("trailers") or [] if isinstance(x, dict) and isinstance(x.get("source"), str)), None)
+    t["trailer"] = trailer if trailer and re.match(r"^[A-Za-z0-9_-]{11}$", trailer) else None   # a YouTube id: plays in Encore TV
+    eps = []
+    for v in d.get("videos") or []:
+        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not ITEM_ID_RE.match(v["id"]):
+            continue
+        season, ep = _int(v.get("season"), 10000), _int(v.get("episode") if v.get("episode") is not None else v.get("number"), 100000)
+        if season is None or ep is None:
+            continue
+        eps.append({"id": v["id"], "season": season, "episode": ep, "name": _s(v.get("name") or v.get("title"), 200),
+                    "released": _s(v.get("released"), 30), "thumb": _img(v.get("thumbnail")), "overview": _s(v.get("overview") or v.get("description"), 500)})
+    eps.sort(key=lambda e: (e["season"] == 0, e["season"], e["episode"]))   # specials last
+    t["episodes"] = eps[:3000]
+    return t
+
+
+SIZE_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(TB|GB|MB|GiB|MiB|TiB)\b", re.I)
+
+
+def describe(text):
+    """What a version's name and description say about it (AIOStreams and most addons put it there)."""
+    low = (text or "").lower()
+    h = next((n for pat, n in ((r"\b(2160p|4k|uhd)\b", 2160), (r"\b1440p\b", 1440), (r"\b1080p\b", 1080), (r"\b720p\b", 720),
+                                (r"\b(576p|480p|sd)\b", 480)) if re.search(pat, low)), None)
+    codec = next((c for pat, c in ((r"\b(hevc|x265|h\.?265)\b", "hevc"), (r"\bav1\b", "av1"), (r"\b(avc|x264|h\.?264)\b", "h264"),
+                                   (r"\bvp9\b", "vp9")) if re.search(pat, low)), None)
+    audio = next((a for pat, a in ((r"\batmos\b", "atmos"), (r"\btrue-?hd\b", "truehd"), (r"\bdts[- ]?(hd|x|ma)\b", "dts-hd"),
+                                   (r"\bdts\b", "dts"), (r"\b(dd\+|ddp|e-?ac-?3)", "eac3"), (r"\b(dd|ac-?3|dolby digital)\b", "ac3"),
+                                   (r"\baac\b", "aac"), (r"\bopus\b", "opus")) if re.search(pat, low)), None)
+    size = None
+    m = SIZE_RE.search(text or "")
+    if m:
+        n, unit = float(m.group(1).replace(",", ".")), m.group(2).lower()
+        size = int(n * {"tb": 1e12, "tib": 2 ** 40, "gb": 1e9, "gib": 2 ** 30, "mb": 1e6, "mib": 2 ** 20}[unit])
+    return {"height": h, "codec": codec, "audio": audio, "size": size,
+            "dv": bool(re.search(r"\b(dv|dovi|dolby ?vision)\b", low)),
+            "hdr": bool(re.search(r"\b(hdr10\+?|hdr|hlg)\b", low))}
+
+
+CONTAINERS = {"mkv": "video/x-matroska", "mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "avi": "video/x-msvideo",
+              "ts": "video/mp2t", "m2ts": "video/mp2t", "mov": "video/quicktime"}
+HEADER_OK = re.compile(r"^(user-agent|referer|origin)$", re.I)   # what app.upstream passes on anyway
+
+
+def version_key(s):
+    """A version's id that stays the same when the streams are asked for again (the order can change)."""
+    hints = s.get("behaviorHints") if isinstance(s.get("behaviorHints"), dict) else {}
+    sig = "\n".join(str(x) for x in (s.get("name"), s.get("description") or s.get("title"), hints.get("filename"), hints.get("videoSize")))
+    return hashlib.sha256(sig.encode()).hexdigest()[:16]
+
+
+def clean_stream(s):
+    """One version: what the page shows ("public") and what the server keeps (the link, headers to send)."""
+    if not isinstance(s, dict):
+        return None
+    url = s.get("url")
+    if not (isinstance(url, str) and url.startswith(("https://", "http://")) and len(url) < 4000):
+        return None   # torrents (infoHash), externalUrl, YouTube ids: not playable here
+    hints = s.get("behaviorHints") if isinstance(s.get("behaviorHints"), dict) else {}
+    name, desc = _s(s.get("name"), 200), _s(s.get("description") or s.get("title"), 1500)
+    filename = _s(hints.get("filename"), 300)
+    info = describe(" ".join((name, desc, filename)))
+    vsize = _int(hints.get("videoSize"), 10 ** 14)
+    ext = (re.search(r"\.([A-Za-z0-9]{2,4})$", filename or urllib.parse.urlsplit(url).path) or [None, ""])[1].lower()
+    req = ((hints.get("proxyHeaders") or {}).get("request") or {}) if isinstance(hints.get("proxyHeaders"), dict) else {}
+    headers = {k: str(v)[:500] for k, v in req.items() if isinstance(k, str) and HEADER_OK.match(k) and isinstance(v, (str, int))} if isinstance(req, dict) else {}
+    public = {"v": version_key(s), "name": name, "lines": [ln for ln in (x.strip() for x in desc.splitlines()) if ln][:8],
+              "filename": filename, **info, "size": vsize or info["size"], "container": ext if ext in CONTAINERS else "",
+              "binge": _s(hints.get("bingeGroup"), 200) or None,
+              "subtitles": sum(1 for x in s.get("subtitles") or [] if isinstance(x, dict))}
+    return {"public": public, "url": url, "headers": headers, "mime": CONTAINERS.get(ext, "video/mp4" if not ext else "application/octet-stream")}
+
+
+# ------------------------------------------------------------ the addon's resources
+def manifest(manifest_url):
+    url, _ = base_of(manifest_url)
+    m = get_json(url)
+    if not m.get("id") and not m.get("resources"):
+        raise AddonError("that link isn't a Stremio addon")
+    return clean_manifest(m)
+
+
+def _get(base, resource, type_, id_, extra=None):
+    if not TYPE_RE.match(type_ or "") or not isinstance(id_, str) or not (ITEM_ID_RE.match(id_) or CATALOG_ID_RE.match(id_)):
+        raise ValueError("bad id")
+    tail = "/" + urllib.parse.urlencode(extra, quote_via=urllib.parse.quote) if extra else ""
+    return get_json(f"{base}/{resource}/{type_}/{_seg(id_)}{tail}.json")
+
+
+def catalog(base, type_, cid, search=None, skip=0, genre=None):
+    extra = {k: v for k, v in (("search", search), ("genre", genre), ("skip", skip or None)) if v}
+    items = _get(base, "catalog", type_, cid, extra).get("metas") or []
+    return [t for t in (clean_title(x, type_) for x in items[:200]) if t]
+
+
+def meta(base, type_, id_, has_meta=True):
+    """The addon's details for a title; Stremio's public ones (TV_ADDON_META_URL) when it has none."""
+    d = None
+    if has_meta:
+        try:
+            d = _get(base, "meta", type_, id_).get("meta")
+        except AddonError:
+            d = None
+    if not isinstance(d, dict) and META_FALLBACK and id_.startswith("tt"):
+        d = _get(META_FALLBACK, "meta", type_, id_).get("meta")
+    if not isinstance(d, dict):
+        raise AddonError("no details for this title")
+    return clean_meta(d, type_)
+
+
+def streams(base, type_, id_):
+    """[{"public", "url", "headers", "mime"}], in the addon's order (AIOStreams' best first)."""
+    out, seen = [], set()
+    for s in _get(base, "stream", type_, id_).get("streams") or []:
+        c = clean_stream(s)
+        if c and c["public"]["v"] not in seen:
+            seen.add(c["public"]["v"])
+            out.append(c)
+        if len(out) >= 200:
+            break
+    return out

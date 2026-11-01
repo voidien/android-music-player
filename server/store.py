@@ -195,6 +195,11 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS app_certs (package TEXT NOT NULL, sha256 TEXT NOT NULL, created REAL NOT NULL, "
      "PRIMARY KEY (package, sha256))",
      "DROP TABLE IF EXISTS app_certs"),
+    # Encore TV's movies and shows: each profile's Stremio addon (its AIOStreams). The link holds that
+    # configuration's password, so it's kept here (never in settings, which pages see), like yt_auth.
+    ("CREATE TABLE IF NOT EXISTS tv_addon (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "url TEXT NOT NULL, manifest TEXT NOT NULL, playback TEXT NOT NULL DEFAULT 'relay', updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_addon"),
 ]
 
 
@@ -830,9 +835,38 @@ def positions(uid):
         "SELECT video_id, pos, dur, updated FROM tv_positions WHERE user_id=? ORDER BY updated DESC LIMIT ?", (uid, POSITIONS_KEEP))}
 
 
-def continue_watching(uid, limit=40):
+def continue_watching(uid, limit=40, titles=False):
+    """Where this profile stopped: YouTube videos, or (titles=True) movies and episodes from its addon (ids "a:…")."""
+    which = "LIKE 'a:%'" if titles else "NOT LIKE 'a:%'"
     return [{**json.loads(r["track"]), "pos": r["pos"], "dur": r["dur"], "updated": r["updated"]} for r in conn().execute(
-        "SELECT track, pos, dur, updated FROM tv_positions WHERE user_id=? ORDER BY updated DESC LIMIT ?", (uid, limit))]
+        f"SELECT track, pos, dur, updated FROM tv_positions WHERE user_id=? AND video_id {which} ORDER BY updated DESC LIMIT ?", (uid, limit))]
+
+
+# ------------------------------------------------- Encore TV: each profile's addon (movies and shows)
+ADDON_PLAYBACK = ("relay", "direct")
+
+
+def get_addon(uid):
+    """{"url", "manifest", "playback", "updated"} or None. The url is a secret: never send it to a page."""
+    r = conn().execute("SELECT url, manifest, playback, updated FROM tv_addon WHERE user_id=?", (uid,)).fetchone()
+    return {"url": r["url"], "manifest": json.loads(r["manifest"]), "playback": r["playback"], "updated": r["updated"]} if r else None
+
+
+def set_addon(uid, url, manifest, playback="relay"):
+    if playback not in ADDON_PLAYBACK:
+        raise ValueError("playback is relay or direct")
+    _tx("INSERT OR REPLACE INTO tv_addon (user_id, url, manifest, playback, updated) VALUES (?,?,?,?,?)",
+        (uid, url, json.dumps(manifest), playback, time.time()))
+
+
+def set_addon_playback(uid, playback):
+    if playback not in ADDON_PLAYBACK:
+        raise ValueError("playback is relay or direct")
+    _tx("UPDATE tv_addon SET playback=?, updated=? WHERE user_id=?", (playback, time.time(), uid))
+
+
+def clear_addon(uid):
+    _tx("DELETE FROM tv_addon WHERE user_id=?", (uid,))
 
 
 def queue(uid):
