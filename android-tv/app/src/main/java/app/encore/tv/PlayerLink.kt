@@ -81,7 +81,8 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         if (c != null) f(c) else pending.add(f)
     }
 
-    /** A video from the page: {id, kind: dash|hls|progressive, live, url, audio, title, channel, art, duration, startMs}. */
+    /** A video from the page: {id, kind: dash|hls|progressive, live, url, audio, title, channel, art, duration, startMs,
+     *  mime (a movie's file from the profile's addon: "video/x-matroska", "video/mp4"…; ExoPlayer looks inside the file without it)}. */
     fun play(o: JSONObject) = with { c ->
         PlaybackService.instance?.takeIf { it.casting }?.castState(null)   // playing here again: the video player back first
         val kind = o.optString("kind")
@@ -99,7 +100,8 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         val item = MediaItem.Builder()
             .setMediaId(o.getString("id"))
             .setUri(o.getString("url"))
-            .setMimeType(if (dash) MimeTypes.APPLICATION_MPD else if (kind == "hls") MimeTypes.APPLICATION_M3U8 else null)
+            .setMimeType(if (dash) MimeTypes.APPLICATION_MPD else if (kind == "hls") MimeTypes.APPLICATION_M3U8
+                else o.optString("mime").takeIf { it == MimeTypes.VIDEO_MATROSKA || it == MimeTypes.VIDEO_MP4 || it == MimeTypes.VIDEO_WEBM })
             .setMediaMetadata(meta)
             .build()
         endedSent = null

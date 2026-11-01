@@ -22,9 +22,14 @@ import kotlin.math.min
  * "...hdr" when the screen takes HDR10 and the decoder has the HDR10 profile (VP9 profile 2,
  * AV1 Main 10), unless HDR is turned off (the page leaves those out then).
  * Software decoders don't count: they run hot and drop frames.
+ * Also "hevc"/"hevchdr" and, without sizes, "dv", "ac3", "eac3", "dts", "truehd" when the device decodes them:
+ * Encore TV's movies and shows mark the versions this device can't play (YouTube's plan ignores these).
  */
 object Decoders {
-    private val FAMILIES = listOf("av1" to MimeTypes.VIDEO_AV1, "vp9" to MimeTypes.VIDEO_VP9, "h264" to MimeTypes.VIDEO_H264)
+    private val FAMILIES = listOf("av1" to MimeTypes.VIDEO_AV1, "vp9" to MimeTypes.VIDEO_VP9, "h264" to MimeTypes.VIDEO_H264,
+        "hevc" to MimeTypes.VIDEO_H265)
+    private val EXTRAS = listOf("dv" to MimeTypes.VIDEO_DOLBY_VISION, "ac3" to MimeTypes.AUDIO_AC3, "eac3" to MimeTypes.AUDIO_E_AC3,
+        "dts" to MimeTypes.AUDIO_DTS, "truehd" to MimeTypes.AUDIO_TRUEHD)
     private val SIZES = listOf(2160 to 3840, 1440 to 2560, 1080 to 1920, 720 to 1280, 480 to 854)
 
     @Volatile
@@ -73,7 +78,8 @@ object Decoders {
     }
 
     // MediaCodecInfo.CodecProfileLevel: VP9Profile2HDR / VP9Profile2HDR10Plus, AV1ProfileMain10HDR10 / ...HDR10Plus
-    private val HDR_PROFILES = mapOf("vp9" to setOf(0x1000, 0x4000), "av1" to setOf(0x1000, 0x2000))
+    private val HDR_PROFILES = mapOf("vp9" to setOf(0x1000, 0x4000), "av1" to setOf(0x1000, 0x2000),
+        "hevc" to setOf(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10, 0x2000))   // (0x2000: HDR10+)
 
     private fun isTv(context: Context) =
         (context.getSystemService(Context.UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
@@ -111,6 +117,9 @@ object Decoders {
         }
         val opus = codecs.any { !it.isEncoder && it.supportedTypes.any { t -> t.equals(MimeTypes.AUDIO_OPUS, true) } }
         if (out.isNotEmpty() && opus) out.add("opus")
+        for ((name, mime) in EXTRAS) {
+            if (codecs.any { !it.isEncoder && it.supportedTypes.any { t -> t.equals(mime, true) } }) out.add(name)
+        }
         return out.joinToString(",").also { cached = it }
     }
 
