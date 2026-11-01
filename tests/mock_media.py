@@ -144,14 +144,22 @@ def addon(path, host):
                    "types": ["movie", "series"], "catalogs": [
                        {"type": "movie", "id": "top", "name": "Popular movies", "extra": [{"name": "search"}, {"name": "skip"}]},
                        {"type": "series", "id": "shows", "name": "Popular shows", "extra": [{"name": "genre", "options": ["Drama"]}]},
-                       {"type": "movie", "id": "find", "name": "Search only", "extra": [{"name": "search", "isRequired": True}]}]})
-    mc = re.match(r"^catalog/(movie|series)/(top|shows|find)(?:/(.*))?$", rest)
+                       {"type": "movie", "id": "find", "name": "Search only", "extra": [{"name": "search", "isRequired": True}]},
+                       {"type": "series", "id": "anime", "name": "Anime", "extra": [{"name": "search", "isRequired": True}]}]})
+    anime = [{"id": "kitsu:1", "type": "series", "name": "Test Anime", "poster": f"{base}/img/a1.jpg", "releaseInfo": "2020"}]
+    mc = re.match(r"^catalog/(movie|series)/(top|shows|find|anime)(?:/(.*))?$", rest)
+    if mc and mc.group(2) == "anime":
+        extra = dict(urllib.parse.parse_qsl(mc.group(3) or ""))
+        return ok({"metas": [x for x in anime if extra.get("search", "").lower() in x["name"].lower()]})
     if mc:
         extra = dict(urllib.parse.parse_qsl(mc.group(3) or ""))
         items = movies if mc.group(1) == "movie" else shows
         if "search" in extra:
             items = [x for x in movies + shows if extra["search"].lower() in x["name"].lower()]
         return ok({"metas": items if not extra.get("skip") else []})
+    if rest == "meta/series/kitsu:1":
+        return ok({"meta": {**anime[0], "description": "An anime for testing.",
+                            "videos": [{"id": f"kitsu:1:{e}", "episode": e, "title": f"Anime episode {e}", "released": f"2020-01-0{e}"} for e in (1, 2, 3)]}})
     mm = re.match(r"^meta/(movie|series)/(tt\d+)$", rest)
     if mm:
         found = next((x for x in movies + shows if x["id"] == mm.group(2)), None)
@@ -159,10 +167,14 @@ def addon(path, host):
             return 404, b"", "text/plain"
         d = {**found, "description": "A film made for testing.", "cast": ["A. Actor"], "runtime": "100 min", "background": f"{base}/img/b.jpg"}
         if mm.group(1) == "series":
-            d["videos"] = [{"id": f"tt0000002:{s}:{e}", "season": s, "episode": e, "name": f"Episode {e}", "released": "2019-01-01"}
-                           for s in (1, 2) for e in (1, 2, 3)] + [{"id": "tt0000002:0:1", "season": 0, "episode": 1, "name": "Special"}]
+            import time
+            day = lambda n: time.strftime("%Y-%m-%dT00:00:00.000Z", time.gmtime(time.time() + n * 86400))  # noqa: E731
+            d["videos"] = [{"id": f"tt0000002:{s}:{e}", "season": s, "episode": e, "name": f"Episode {e}",
+                            "released": day(-1) if (s, e) == (2, 3) else "2019-01-01"} for s in (1, 2) for e in (1, 2, 3)] + [
+                {"id": "tt0000002:2:4", "season": 2, "episode": 4, "name": "Episode 4", "released": day(7)},   # coming next week
+                {"id": "tt0000002:0:1", "season": 0, "episode": 1, "name": "Special"}]
         return ok({"meta": d})
-    ms = re.match(r"^stream/(movie|series)/(tt\d+(?::\d+:\d+)?)$", rest)
+    ms = re.match(r"^stream/(movie|series)/(tt\d+(?::\d+:\d+)?|kitsu:\d+:\d+)$", rest)
     if ms:
         slug = "addonmovie1" if ms.group(1) == "movie" else "addonshow01"
         return ok({"streams": [
@@ -173,6 +185,110 @@ def addon(path, host):
             {"name": "Torrent only", "infoHash": "0" * 40},
             {"name": "Elsewhere", "description": "not.reachable.720p.mp4", "url": "http://127.0.0.2:9/secret.mp4"}]})
     return 404, b"", "text/plain"
+
+
+TMDB_CALLS = []    # what Encore asked the fake TMDB (path and query), for tests to check filters arrive
+TRAKT_CALLS = []   # what Encore sent the fake Trakt (POST /sync/history bodies, revokes)
+TRAKT_POLLS = {}
+
+
+def tmdb(path, query, host):
+    """A fake TMDB (themoviedb.org v3) at /tmdb/3/..., key "testkey"."""
+    import json
+    q = dict(urllib.parse.parse_qsl(query))
+    if q.get("api_key") != "testkey":
+        return 401, b'{"status_message": "Invalid API key"}', "application/json"
+    TMDB_CALLS.append({"path": path, "query": {k: v for k, v in q.items() if k != "api_key"}})
+    ok = lambda d: (200, json.dumps(d).encode(), "application/json")  # noqa: E731
+
+    def m(i, t, g=(18,), lang="en", year="2020"):
+        return {"id": i, "title": t, "release_date": f"{year}-05-01", "poster_path": f"/p{i}.jpg", "vote_average": 7.5, "vote_count": 900,
+                "genre_ids": list(g), "original_language": lang, "overview": "A film."}
+
+    def tv(i, n, g=(18,), lang="en"):
+        return {"id": i, "name": n, "first_air_date": "2019-03-01", "poster_path": f"/t{i}.jpg", "vote_average": 8.1, "vote_count": 500,
+                "genre_ids": list(g), "original_language": lang}
+    p = path[len("/tmdb/3"):]
+    if p in ("/genre/movie/list", "/genre/tv/list"):
+        return ok({"genres": [{"id": 18, "name": "Drama"}, {"id": 35, "name": "Comedy"}, {"id": 16, "name": "Animation"}]})
+    if p in ("/watch/providers/movie", "/watch/providers/tv"):
+        return ok({"results": [{"provider_id": 337, "provider_name": "Disney Plus", "logo_path": "/dp.jpg", "display_priorities": {"US": 2}},
+                               {"provider_id": 8, "provider_name": "Netflix", "logo_path": "/nf.jpg", "display_priorities": {"US": 1}}]})
+    if p in ("/discover/movie", "/discover/tv"):
+        if q.get("with_original_language") == "ja":
+            res = [tv(201, "Discover Anime", (16, 18), "ja")] if p.endswith("tv") else [m(211, "Anime Film", (16,), "ja")]
+        elif p.endswith("tv"):
+            res = [tv(301, "Test Show (TMDB)")]
+        else:
+            res = [m(101, "Test Movie (TMDB)")] + ([] if "8" in q.get("with_watch_providers", "").split("|") else [m(102, "Recommended Film", (35,))])
+        return ok({"page": int(q.get("page", 1)), "total_pages": 3, "results": res})
+    ext = {"/movie/101/external_ids": "tt0000001", "/movie/102/external_ids": "tt0000102", "/tv/301/external_ids": "tt0000002"}
+    if p in ext:
+        return ok({"imdb_id": ext[p]})
+    if p == "/find/tt0000001":
+        return ok({"movie_results": [m(101, "Test Movie (TMDB)")], "tv_results": []})
+    if p == "/find/tt0000002":
+        return ok({"movie_results": [], "tv_results": [tv(301, "Test Show (TMDB)")]})
+    if p == "/find/tt0000003":
+        return ok({"movie_results": [m(103, "Another Film", year="1999")], "tv_results": []})
+    if p == "/movie/101/recommendations":
+        return ok({"results": [m(102, "Recommended Film", (35,)), m(101, "Test Movie (TMDB)"), m(104, "Fourth Film")]})
+    if p == "/movie/103/recommendations":
+        return ok({"results": [m(104, "Fourth Film")]})
+    if p == "/tv/301/recommendations":
+        return ok({"results": [tv(302, "Similar Show")]})
+    if p == "/tv/201/recommendations":
+        return ok({"results": [tv(202, "More Anime", (16,), "ja")]})
+    if p == "/search/tv":
+        return ok({"results": [tv(201, "Test Anime", (16,), "ja")] if q.get("query", "").lower() == "test anime" else []})
+    if p == "/search/multi":
+        return ok({"results": [{**m(101, "Test Movie (TMDB)"), "media_type": "movie"}, {"id": 9, "media_type": "person", "name": "Someone"},
+                               {**tv(201, "Discover Anime", (16,), "ja"), "media_type": "tv"}]})
+    md = re.match(r"^/movie/(\d+)$", p)
+    if md:
+        return ok({**m(int(md.group(1)), f"Film {md.group(1)}"), "genres": [{"id": 18, "name": "Drama"}]})
+    return 404, b'{"status_message": "not found"}', "application/json"
+
+
+def trakt_api(method, path, body, headers):
+    """A fake Trakt at /trakt/...: client id "tid", secret "tsecret"; device code "dev1" is approved on the second ask."""
+    import json
+    import time
+    ok = lambda d, code=200: (code, json.dumps(d).encode(), "application/json")  # noqa: E731
+    if headers.get("trakt-api-key") != "tid" or headers.get("trakt-api-version") != "2":
+        return 403, b"{}", "application/json"
+    p = path[len("/trakt"):]
+    if p == "/oauth/device/code" and method == "POST":
+        TRAKT_POLLS["dev1"] = 0
+        return ok({"device_code": "dev1", "user_code": "ABCD1234", "verification_url": "https://trakt.tv/activate", "expires_in": 600, "interval": 1})
+    if p == "/oauth/device/token" and method == "POST":
+        if body.get("client_secret") != "tsecret" or body.get("code") != "dev1":
+            return 404, b"{}", "application/json"
+        TRAKT_POLLS["dev1"] = TRAKT_POLLS.get("dev1", 0) + 1
+        if TRAKT_POLLS["dev1"] < 2:
+            return 400, b"{}", "application/json"   # pending: the person hasn't approved yet
+        return ok({"access_token": "acc1", "refresh_token": "ref1", "expires_in": 7776000, "created_at": int(time.time())})
+    if p == "/oauth/token" and method == "POST":
+        return ok({"access_token": "acc2", "refresh_token": "ref2", "expires_in": 7776000, "created_at": int(time.time())})
+    if p == "/oauth/revoke":
+        TRAKT_CALLS.append({"revoke": body.get("token")})
+        return ok({})
+    if not (headers.get("authorization") or "").startswith("Bearer acc"):
+        return 401, b"{}", "application/json"
+    if p == "/users/settings":
+        return ok({"user": {"username": "trakt_tester"}})
+    if p.startswith("/sync/history") and method == "GET":
+        return ok([{"type": "movie", "watched_at": "2026-10-01T20:00:00.000Z", "movie": {"title": "Another Film", "year": 1999, "ids": {"imdb": "tt0000003", "tmdb": 103}}},
+                   {"type": "episode", "watched_at": "2026-10-02T20:00:00.000Z", "show": {"title": "Test Show", "year": 2019, "ids": {"imdb": "tt0000002", "tmdb": 301}},
+                    "episode": {"season": 1, "number": 1}}])
+    if p.startswith("/sync/history") and method == "POST":
+        TRAKT_CALLS.append(body)
+        return ok({"added": {"movies": len(body.get("movies") or []), "episodes": 1 if body.get("shows") else 0}}, 201)
+    if p.startswith("/recommendations/movies"):
+        return ok([{"title": "Trakt Pick", "year": 2020, "ids": {"imdb": "tt0000009", "tmdb": 109}}])
+    if p.startswith("/recommendations/shows"):
+        return ok([])
+    return 404, b"{}", "application/json"
 
 
 class H(BaseHTTPRequestHandler):
@@ -194,6 +310,17 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/trakt/"):
+            import json
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}")
+            return self.send(*trakt_api("POST", path, body, {k.lower(): v for k, v in self.headers.items()}))
+        if path in ("/tmdb-calls", "/trakt-calls"):   # what Encore asked them (and forget it)
+            import json
+            calls = TMDB_CALLS if path == "/tmdb-calls" else TRAKT_CALLS
+            body = json.dumps(calls).encode()
+            calls.clear()
+            return self.send(200, body, "application/json")
         m = re.match(r"^/expire-after/([^/]+)/(\d+)$", path)
         if m:
             EXPIRE_AFTER[m.group(1)] = int(m.group(2))
@@ -221,6 +348,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, f"WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nCaptions for {m.group(1)} ({m.group(2)})\n".encode(), "text/vtt")
         if u.path.startswith("/hls/"):
             return self.send(*hls(u.path, self.headers.get("Host") or "127.0.0.1"))
+        if u.path.startswith("/tmdb/3/"):   # a fake TMDB (Discover, suggestions)
+            return self.send(*tmdb(u.path, u.query, self.headers.get("Host") or "127.0.0.1"))
+        if u.path.startswith("/trakt/"):
+            return self.send(*trakt_api("GET", u.path, {}, {k.lower(): v for k, v in self.headers.items()}))
         if u.path.startswith("/addon/"):   # a fake Stremio addon (Encore TV's movies and shows)
             return self.send(*addon(u.path, self.headers.get("Host") or "127.0.0.1"))
         m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)

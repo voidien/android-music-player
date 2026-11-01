@@ -200,6 +200,21 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_addon (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
      "url TEXT NOT NULL, manifest TEXT NOT NULL, playback TEXT NOT NULL DEFAULT 'relay', updated REAL NOT NULL)",
      "DROP TABLE IF EXISTS tv_addon"),
+    # ...what each profile watched of them, per movie or show (For you, Next Up), also from its Trakt history
+    ("CREATE TABLE IF NOT EXISTS tv_title_watch (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "title_key TEXT NOT NULL, kind TEXT NOT NULL, imdb TEXT, tmdb INTEGER, title TEXT NOT NULL, last REAL NOT NULL, "
+     "progress REAL NOT NULL DEFAULT 0, finished INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'encore', "
+     "PRIMARY KEY (user_id, title_key))",
+     "DROP TABLE IF EXISTS tv_title_watch"),
+    # ...the shows each profile follows (New episodes)
+    ("CREATE TABLE IF NOT EXISTS tv_title_follows (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "show_key TEXT NOT NULL, title TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY (user_id, show_key))",
+     "DROP TABLE IF EXISTS tv_title_follows"),
+    # ...and each profile's Trakt sign-in (a secret like yt_auth: never sent to a page)
+    ("CREATE TABLE IF NOT EXISTS tv_trakt (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "access TEXT NOT NULL, refresh TEXT NOT NULL, expires REAL NOT NULL, username TEXT NOT NULL DEFAULT '', "
+     "imported REAL NOT NULL DEFAULT 0, updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_trakt"),
 ]
 
 
@@ -867,6 +882,158 @@ def set_addon_playback(uid, playback):
 
 def clear_addon(uid):
     _tx("DELETE FROM tv_addon WHERE user_id=?", (uid,))
+
+
+# ------------------------------------------------- Encore TV: what was watched of movies and shows
+WATCH_KEEP = 2000      # titles per profile
+DONE_KEEP = 3000       # finished episodes remembered per show
+FOLLOWS_MAX = 500
+
+
+def _row_watch(r):
+    t = json.loads(r["title"])
+    return {"key": r["title_key"], "kind": r["kind"], "imdb": r["imdb"], "tmdb": r["tmdb"], "last": r["last"], "progress": r["progress"],
+            "finished": bool(r["finished"]), "source": r["source"], **{k: t.get(k) for k in ("name", "poster", "year", "anime", "genre_ids",
+                                                                                        "last_episode", "episodes_done")}}
+
+
+def note_title_watch(uid, item, pos, dur):
+    """Where a profile is in a movie or an episode (item: tv.clean_addon_item). Kept per movie or show. Returns
+    the finished movie or episode ({kind, imdb, season, episode}) the first time it's finished, for Trakt; else None."""
+    kind = item["kind"]
+    show = item.get("show") or item["item"].split(":")[0]
+    key = f"{kind}:{show if kind == 'series' else item['item']}"
+    progress = min(1.0, pos / dur) if dur else 0.0
+    done_now = bool(dur) and pos >= 0.9 * dur
+    now = time.time()
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT * FROM tv_title_watch WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+        t = json.loads(r["title"]) if r else {}
+        t.update({"name": item.get("name") or t.get("name"), "poster": item.get("poster") or t.get("poster")})
+        newly = None
+        finished = bool(r and r["finished"])
+        if kind == "series":
+            ep = {"id": item["item"], "season": item.get("season"), "episode": item.get("episode")}
+            done = t.get("done") or []
+            if done_now and ep["id"] not in done:
+                done = (done + [ep["id"]])[-DONE_KEEP:]
+                newly = {"kind": "series", "imdb": show, "season": ep["season"], "episode": ep["episode"]}
+                last = t.get("last_episode")
+                if ep["season"] is not None and (not last or (ep["season"], ep["episode"] or 0) >= (last.get("season") or 0, last.get("episode") or 0)):
+                    t["last_episode"] = ep
+            t["done"] = done
+            t["episodes_done"] = len(done)
+            progress = max(progress, r["progress"] if r else 0)
+        else:
+            if done_now and not finished:
+                newly = {"kind": "movie", "imdb": item["item"], "season": None, "episode": None}
+            finished = finished or done_now
+        c.execute("""INSERT OR REPLACE INTO tv_title_watch (user_id, title_key, kind, imdb, tmdb, title, last, progress, finished, source)
+                     VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                  (uid, key, kind, show if show.startswith("tt") else (r["imdb"] if r else None), r["tmdb"] if r else None,
+                   json.dumps(t), now, progress, int(finished), r["source"] if r else "encore"))
+        c.execute("""DELETE FROM tv_title_watch WHERE user_id=? AND title_key NOT IN
+                     (SELECT title_key FROM tv_title_watch WHERE user_id=? ORDER BY last DESC LIMIT ?)""", (uid, uid, WATCH_KEEP))
+    return newly if newly and newly["imdb"].startswith("tt") else None
+
+
+def title_watches(uid, limit=60):
+    return [_row_watch(r) for r in conn().execute("SELECT * FROM tv_title_watch WHERE user_id=? ORDER BY last DESC LIMIT ?", (uid, limit))]
+
+
+def episodes_done(uid, kind, show):
+    r = conn().execute("SELECT title FROM tv_title_watch WHERE user_id=? AND title_key=?", (uid, f"{kind}:{show}")).fetchone()
+    return set(json.loads(r["title"]).get("done") or []) if r else set()
+
+
+def set_title_tmdb(uid, key, tmdb, card):
+    """What TMDB knows of a watched title (found once, for suggestions)."""
+    c = conn()
+    with c:
+        r = c.execute("SELECT title FROM tv_title_watch WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+        if not r:
+            return
+        t = json.loads(r["title"])
+        t.update({"anime": bool(card.get("anime")), "genre_ids": card.get("genre_ids") or [], "year": t.get("year") or card.get("year"),
+                  "poster": t.get("poster") or card.get("poster")})
+        c.execute("UPDATE tv_title_watch SET tmdb=?, title=? WHERE user_id=? AND title_key=?", (tmdb, json.dumps(t), uid, key))
+
+
+def import_trakt_history(uid, items):
+    """A profile's Trakt history (trakt.history, newest first) into its watch log: new titles marked "trakt";
+    titles Encore already has keep theirs (their episodes count as finished, so nothing goes back to Trakt)."""
+    import calendar
+    def when(s):
+        try:
+            return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
+        except (ValueError, TypeError):
+            return time.time()
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        for h in items:
+            ident = h["imdb"] or (f"tmdb:{h['tmdb']}" if h["tmdb"] else None)
+            if not ident:
+                continue
+            key = f"{h['kind']}:{ident}"
+            r = c.execute("SELECT * FROM tv_title_watch WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+            t = json.loads(r["title"]) if r else {"name": h["name"], "year": h["year"]}
+            at = when(h["watched_at"])
+            if h["kind"] == "series" and h["season"] is not None and h["episode"] is not None and h["imdb"]:
+                ep_id = f"{h['imdb']}:{h['season']}:{h['episode']}"
+                done = t.get("done") or []
+                if ep_id not in done:
+                    t["done"] = (done + [ep_id])[-DONE_KEEP:]
+                    t["episodes_done"] = len(t["done"])
+                last = t.get("last_episode")
+                if not last or (h["season"], h["episode"]) > (last.get("season") or 0, last.get("episode") or 0):
+                    t["last_episode"] = {"id": ep_id, "season": h["season"], "episode": h["episode"]}
+            c.execute("""INSERT OR REPLACE INTO tv_title_watch (user_id, title_key, kind, imdb, tmdb, title, last, progress, finished, source)
+                         VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                      (uid, key, h["kind"], h["imdb"] or (r["imdb"] if r else None), h["tmdb"] or (r["tmdb"] if r else None), json.dumps(t),
+                       max(at, r["last"]) if r else at, 1.0 if h["kind"] == "movie" else (r["progress"] if r else 1.0),
+                       int(h["kind"] == "movie" or bool(r and r["finished"])), r["source"] if r else "trakt"))
+
+
+def follow_title(uid, show_key, title, on):
+    if not on:
+        _tx("DELETE FROM tv_title_follows WHERE user_id=? AND show_key=?", (uid, show_key))
+        return
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT COUNT(*) FROM tv_title_follows WHERE user_id=?", (uid,)).fetchone()[0] >= FOLLOWS_MAX:
+            raise ValueError(f"you can follow up to {FOLLOWS_MAX} shows")
+        c.execute("INSERT OR REPLACE INTO tv_title_follows (user_id, show_key, title, created) VALUES (?,?,?,?)",
+                  (uid, show_key, json.dumps(title), time.time()))
+
+
+def followed_titles(uid):
+    return [{**json.loads(r["title"]), "key": r["show_key"]} for r in conn().execute(
+        "SELECT show_key, title FROM tv_title_follows WHERE user_id=? ORDER BY created DESC", (uid,))]
+
+
+def get_trakt(uid):
+    """A profile's Trakt tokens and name, or None. Secrets: never send to a page."""
+    r = conn().execute("SELECT * FROM tv_trakt WHERE user_id=?", (uid,)).fetchone()
+    return {k: r[k] for k in ("access", "refresh", "expires", "username", "imported")} if r else None
+
+
+def set_trakt(uid, tokens, username=None):
+    old = get_trakt(uid) or {}
+    _tx("INSERT OR REPLACE INTO tv_trakt (user_id, access, refresh, expires, username, imported, updated) VALUES (?,?,?,?,?,?,?)",
+        (uid, tokens["access"], tokens["refresh"], tokens["expires"], username if username is not None else old.get("username", ""),
+         old.get("imported", 0), time.time()))
+
+
+def trakt_imported(uid):
+    _tx("UPDATE tv_trakt SET imported=? WHERE user_id=?", (time.time(), uid))
+
+
+def clear_trakt(uid):
+    _tx("DELETE FROM tv_trakt WHERE user_id=?", (uid,))
 
 
 def queue(uid):

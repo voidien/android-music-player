@@ -29,6 +29,9 @@ import urllib.request
 import addons
 import dash
 import sponsorblock
+import titlerecs
+import tmdb
+import trakt
 
 app = None   # the server module (app.py), set by setup()
 tvp = None   # the TV provider module (ytv.py)
@@ -1217,6 +1220,132 @@ def addon_sig(uid, kind, item, v):
     return hmac.new(ADDON_KEY, f"{uid}\n{kind}\n{item}\n{v}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
+def addon_episode(t, e, next=False):
+    """An episode of a show's page (addons.clean_meta) as a Continue watching / New episodes item."""
+    return {"type": "addon", "id": f"a:series:{e['id']}", "kind": "series", "item": e["id"], "show": t["id"], "name": t["name"],
+            "episode_name": e["name"], "season": e["season"], "episode": e["episode"], "released": e["released"][:10],
+            "poster": t["poster"], "thumb": e["thumb"] or t.get("background") or t["poster"], **({"next": True} if next else {})}
+
+
+def tmdb_cached(key, ttl, fn, *a, **kw):
+    """Like addon_cached, for TMDB (its own error messages); an answer of None (nothing found) is kept too."""
+    hit = app.CACHE.get(key)
+    if hit is not None:
+        return hit[0]
+    try:
+        out = fn(*a, **kw)
+    except tmdb.TmdbError as e:
+        raise app.UpstreamError(str(e))
+    return app.CACHE.put(key, (out,), ttl)[0]
+
+
+TRAKT_LOCK = threading.Lock()
+TRAKT_PENDING = {}   # profile -> {"code": Trakt's device code (kept here, not on the page), "until"}
+TRAKT_IMPORT_EVERY = 6 * 3600
+
+
+def trakt_call(fn, *a):
+    try:
+        return fn(*a)
+    except trakt.TraktError as e:
+        raise app.UpstreamError(f"Trakt: {e}")
+
+
+def trakt_token(uid):
+    """The profile's Trakt access token (refreshed when it's about to run out), or None. A refused refresh
+    (the profile disconnected Encore on trakt.tv) forgets the sign-in."""
+    t = app.store.get_trakt(uid)
+    if not t:
+        return None
+    if trakt.needs_refresh(t):
+        try:
+            new = trakt.refresh(t)
+        except trakt.TraktError as e:
+            if e.code in (400, 401, 403):
+                app.store.clear_trakt(uid)
+                app.log("Trakt sign-in refused; forgotten for profile", uid)
+                return None
+            return t["access"]   # Trakt away for now: try the old one
+        app.store.set_trakt(uid, new)
+        return new["access"]
+    return t["access"]
+
+
+def trakt_import(uid):
+    """The profile's Trakt history into its watch log (For you, Next Up)."""
+    tok = trakt_token(uid)
+    if not tok:
+        return
+    try:
+        app.store.import_trakt_history(uid, trakt.history(tok))
+        app.store.trakt_imported(uid)
+    except trakt.TraktError as e:
+        app.log("Trakt history skipped:", str(e)[:120])
+
+
+def trakt_send(uid, item):
+    """A movie or episode finished in Encore TV goes to the profile's Trakt history (once)."""
+    tok = trakt_token(uid)
+    if tok:
+        try:
+            trakt.add_history(tok, item)
+        except trakt.TraktError as e:
+            app.log("Trakt mark watched skipped:", str(e)[:120])
+
+
+def build_title_recs(uid):
+    """For you (movies and shows): see titlerecs.py."""
+    t = app.store.get_trakt(uid)
+    if t and time.time() - (t.get("imported") or 0) > TRAKT_IMPORT_EVERY:
+        trakt_import(uid)
+    watches = app.store.title_watches(uid, 80)
+    seed_list = titlerecs.seeds(watches, time.time()) if tmdb.available() else []
+    recs_of = {}
+
+    def one(s):
+        w = s["w"]
+        try:
+            if not w.get("tmdb"):
+                card = None
+                if w.get("imdb"):
+                    card = tmdb_cached(("tmdbfind", w["imdb"], w["kind"]), 7 * 86400, tmdb.tmdb_of, w["imdb"], w["kind"])
+                elif w.get("name"):   # an anime by its Kitsu id, say: found by name
+                    card = tmdb_cached(("tmdbname", w["name"].lower(), w.get("year"), w["kind"]), 7 * 86400, tmdb.find_by_name, w["name"], w.get("year"), w["kind"])
+                if card:
+                    app.store.set_title_tmdb(uid, w["key"], card["tmdb"], card)
+                    w.update(tmdb=card["tmdb"], anime=card["anime"], genre_ids=card["genre_ids"])
+            if w.get("tmdb"):
+                recs_of[w["key"]] = tmdb_cached(("tmdbrecs", w["kind"], w["tmdb"]), 86400, tmdb.recommendations, w["kind"], w["tmdb"]) or []
+        except app.UpstreamError as e:
+            app.log("a suggestion's source skipped:", w["key"], str(e)[:100])
+    concurrent.futures.wait([FANOUT.submit(one, s) for s in seed_list], timeout=40)
+    seen = app.store.title_watches(uid, 2000)
+    exclude = {f"tmdb:{w['tmdb']}" for w in seen if w.get("tmdb")} | {w["imdb"] for w in seen if w.get("imdb")}
+    encore = titlerecs.rank(seed_list, recs_of, exclude)
+    picks = []
+    tok = trakt_token(uid) if t else None
+    if tok:
+        for kind in ("movie", "series"):
+            try:
+                for p in trakt.recommendations(tok, kind)[:15]:
+                    card = None
+                    if p["tmdb"] and tmdb.available():
+                        try:
+                            card = tmdb_cached(("tmdbdetail", kind, p["tmdb"]), 86400, tmdb.details, kind, p["tmdb"])
+                        except app.UpstreamError:
+                            card = None
+                    card = card or ({"type": "title", "kind": kind, "id": p["imdb"], "name": p["name"], "year": p["year"], "poster": None,
+                                     "genre_ids": [], "anime": False} if p["imdb"] else None)
+                    if card and card["id"] not in exclude and p.get("imdb") not in exclude:
+                        picks.append({**card, "why": "Recommended by Trakt", "source": "trakt"})
+            except trakt.TraktError as e:
+                app.log("Trakt picks skipped:", str(e)[:120])
+    items = titlerecs.mix(encore, picks)
+    anime = [c for c in items if c.get("anime")] if titlerecs.anime_share(seed_list) >= 0.3 else []
+    return {"items": items[:60], "anime": anime[:30] if len(anime) >= 6 else [], "seeds": len(seed_list), "trakt": bool(tok),
+            "discover": tmdb.available()}
+
+
 class AddonRoutes:
     """Mixed into TVRoutes."""
 
@@ -1288,8 +1417,8 @@ class AddonRoutes:
     def api_tv_addon_home(self, qs):
         a = self.addon()
         cats = [c for c in a["manifest"].get("catalogs", []) if not c["search_only"] and not c["genre_required"]][:ADDON_HOME_ROWS]
-        self.send_json({"name": a["manifest"].get("name"), "rows": self.addon_rows(a, cats),
-                        "continue": app.store.continue_watching(self.uid, titles=True)})
+        self.send_json({"name": a["manifest"].get("name"), "rows": self.addon_rows(a, cats), "continue": self.continue_titles(a),
+                        "discover": tmdb.available(), "trakt": trakt.available()})
 
     def api_tv_addon_search(self, qs):
         a = self.addon()
@@ -1297,7 +1426,15 @@ class AddonRoutes:
         if not q:
             return self.send_json({"rows": []})
         cats = [c for c in a["manifest"].get("catalogs", []) if c["search"]][:8]
-        self.send_json({"rows": self.addon_rows(a, cats, search=q)})
+        rows = self.addon_rows(a, cats, search=q)
+        if tmdb.available():
+            try:
+                found = tmdb_cached(("tmdbsearch", q.lower()), 1800, tmdb.search, q)
+                if found:
+                    rows.append({"catalog": {"type": "all", "id": "tmdb", "name": "More from TMDB"}, "items": found})
+            except app.UpstreamError as e:
+                app.log("TMDB search skipped:", str(e)[:120])
+        self.send_json({"rows": rows})
 
     def api_tv_addon_catalog(self, qs, type_, cid):
         """One catalog, page by page (?skip=, ?genre=)."""
@@ -1318,8 +1455,14 @@ class AddonRoutes:
 
     def api_tv_addon_meta(self, qs, type_, item):
         a = self.addon()
-        self.send_json(addon_cached(("addonmeta", a["key"], type_, item), 3600, addons.meta, a["base"], type_, item,
-                                    a["manifest"].get("meta", True)))
+        m = re.match(r"^tmdb:(\d{1,9})$", item)
+        if m and tmdb.available():   # from Discover or For you: the addon and Stremio know titles by their IMDb id
+            item = tmdb_cached(("tmdbimdb", type_, m.group(1)), 7 * 86400, tmdb.imdb_of, type_, m.group(1)) or item
+        t = self.show_meta(a, type_, item)
+        self.send_json({**t, "following": type_ == "series" and any(f["key"] == f"series:{t['id']}" for f in app.store.followed_titles(self.uid))})
+
+    def show_meta(self, a, type_, item):
+        return addon_cached(("addonmeta", a["key"], type_, item), 3600, addons.meta, a["base"], type_, item, a["manifest"].get("meta", True))
 
     def addon_streams(self, a, type_, item, fresh=False):
         key = ("addonstreams", self.uid, a["key"], type_, item)
@@ -1380,8 +1523,195 @@ class AddonRoutes:
             STATS.relay(self.uid, f"a:{type_}:{item}", -1)
 
     def api_tv_addon_continue(self, qs):
+        self.send_json({"items": self.continue_titles(self.addon())})
+
+    # -- Next Up, shows you follow and their new episodes
+    def continue_titles(self, a):
+        """Where you stopped (movies, episodes), then Next Up: for shows you finished an episode of lately, the next
+        one, once it's out (marked "next")."""
+        going = app.store.continue_watching(self.uid, titles=True)
+        busy = {(c.get("show") or c.get("item", "").split(":")[0]) for c in going}
+        shows = [w for w in app.store.title_watches(self.uid, 40) if w["kind"] == "series" and w.get("last_episode") and w["imdb"] not in busy][:8]
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+
+        def next_of(w):
+            try:
+                t = self.show_meta(a, "series", w["key"].split(":", 1)[1])
+            except (app.UpstreamError, ValueError, LookupError):
+                return None
+            eps = [e for e in t["episodes"] if e["season"] > 0]
+            ids = [e["id"] for e in eps]
+            last = w["last_episode"]["id"]
+            if last not in ids:
+                return None
+            done = app.store.episodes_done(self.uid, "series", t["id"])
+            for e in eps[ids.index(last) + 1:]:
+                if e["id"] in done:
+                    continue
+                if not e["released"] or e["released"][:10] > today:
+                    return None
+                return addon_episode(t, e, next=True)
+            return None
+        jobs = [FANOUT.submit(next_of, w) for w in shows]
+        concurrent.futures.wait(jobs, timeout=30)
+        return going + [j.result() for j in jobs if j.done() and not j.exception() and j.result()]
+
+    def api_tv_addon_follow(self, qs):
+        """{"id": "tt…", "name", "poster", "on"}: follow a show (its new episodes show on the Movies tab)."""
         app.need_feature("tv_addons")
-        self.send_json({"items": app.store.continue_watching(self.uid, titles=True)})
+        body = self.read_body()
+        sid = body.get("id")
+        if not isinstance(sid, str) or not addons.ITEM_ID_RE.match(sid) or sid.count(":") > 1:
+            raise ValueError("bad show id")
+        poster = body.get("poster") if isinstance(body.get("poster"), str) and app.allowed_host(body["poster"], app.IMG_HOSTS) else None
+        app.store.follow_title(self.uid, f"series:{sid}", {"id": sid, "kind": "series", "name": _s(body.get("name"), 200) or sid,
+                                                           "poster": poster, "type": "title"}, body.get("on", True) is not False)
+        self.send_json({"ok": True, "following": body.get("on", True) is not False})
+
+    def api_tv_addon_follows(self, qs):
+        app.need_feature("tv_addons")
+        self.send_json({"items": app.store.followed_titles(self.uid)})
+
+    def api_tv_addon_new_episodes(self, qs):
+        """Shows you follow: episodes out in the last 21 days you haven't finished ("new", newest first), and the ones
+        coming in the next 14 ("soon", soonest first)."""
+        a = self.addon()
+        follows = app.store.followed_titles(self.uid)[:40]
+        now = time.time()
+        today, back, ahead = (time.strftime("%Y-%m-%d", time.gmtime(now + d * 86400)) for d in (0, -21, 14))
+
+        def of(f):
+            try:
+                t = self.show_meta(a, "series", f["id"])
+            except (app.UpstreamError, ValueError, LookupError):
+                return [], []
+            done = app.store.episodes_done(self.uid, "series", t["id"])
+            new = [addon_episode(t, e) for e in t["episodes"] if e["season"] > 0 and e["released"] and back <= e["released"][:10] <= today and e["id"] not in done]
+            soon = [addon_episode(t, e) for e in t["episodes"] if e["season"] > 0 and e["released"] and today < e["released"][:10] <= ahead]
+            return new, soon
+        jobs = [FANOUT.submit(of, f) for f in follows]
+        concurrent.futures.wait(jobs, timeout=30)
+        new, soon = [], []
+        for j in jobs:
+            if j.done() and not j.exception():
+                new += j.result()[0]
+                soon += j.result()[1]
+        new.sort(key=lambda e: e["released"], reverse=True)
+        soon.sort(key=lambda e: e["released"])
+        self.send_json({"new": new[:60], "soon": soon[:60], "follows": len(follows)})
+
+    # -- Discover (TMDB: genres, years, rating, streaming services)
+    def discover_options(self, kind):
+        if not tmdb.available():
+            raise LookupError("Discover needs a TMDB key on the server (TMDB_API_KEY)")
+        genres = tmdb_cached(("tmdbgenres", tmdb.KINDS[kind]), 86400, tmdb.genres, kind)
+        services = tmdb_cached(("tmdbproviders", tmdb.KINDS[kind], tmdb.REGION), 86400, tmdb.providers, kind)
+        return genres, services
+
+    def api_tv_addon_discover_options(self, qs):
+        app.need_feature("tv_addons")
+        kind = self.q1(qs, "type", "movie")
+        if kind not in tmdb.KINDS:
+            raise ValueError("type is movie, series, anime or animemovie")
+        genres, services = self.discover_options(kind)
+        mine = [s for s in (app.user_settings(self.user).get("tv_services") or []) if any(x["id"] == s for x in services)]
+        self.send_json({"types": [{"id": "movie", "name": "Movies"}, {"id": "series", "name": "Shows"}, {"id": "anime", "name": "Anime"},
+                                  {"id": "animemovie", "name": "Anime films"}],
+                        "genres": [{"id": k, "name": v} for k, v in sorted(genres.items(), key=lambda x: x[1]) if not (kind.startswith("anime") and k == tmdb.ANIMATION)],
+                        "services": services, "region": tmdb.REGION, "my_services": mine,
+                        "sorts": [{"id": "popular", "name": "Popular"}, {"id": "rated", "name": "Top rated"}, {"id": "newest", "name": "Newest"}],
+                        "ratings": [0, 5, 6, 7, 8]})
+
+    def api_tv_addon_discover(self, qs):
+        """?type=movie|series|anime|animemovie &genre= &from= &to= (years) &rating= &services=8,337 &sort= &page="""
+        app.need_feature("tv_addons")
+        kind = self.q1(qs, "type", "movie")
+        if kind not in tmdb.KINDS:
+            raise ValueError("type is movie, series, anime or animemovie")
+        genres, services = self.discover_options(kind)
+
+        def num(k, lo, hi):
+            v = self.q1(qs, k)
+            if not v:
+                return None
+            if not v.isdigit() or not lo <= int(v) <= hi:
+                raise ValueError(f"{k} must be {lo} to {hi}")
+            return int(v)
+        genre, y0, y1, rating, page = num("genre", 1, 10 ** 6), num("from", 1900, 2100), num("to", 1900, 2100), num("rating", 0, 9), num("page", 1, 500) or 1
+        if genre and genre not in genres:
+            raise ValueError("no such genre")
+        sort = self.q1(qs, "sort", "popular")
+        if sort not in tmdb.SORTS:
+            raise ValueError("sort is popular, rated or newest")
+        ids = [x for x in self.q1(qs, "services").split(",") if x][:10]
+        known = {x["id"] for x in services}
+        if not all(x.isdigit() and int(x) in known for x in ids):
+            raise ValueError("no such streaming service here")
+        self.send_json(tmdb_cached(("tmdbdiscover", kind, genre, y0, y1, rating, tuple(ids), sort, page, tmdb.REGION), 1800,
+                                   tmdb.discover, kind, genre, y0, y1, rating or None, [int(x) for x in ids], sort, page))
+
+    # -- For you: from what this profile watched (in Encore TV and Trakt), and Trakt's own picks
+    def api_tv_addon_foryou(self, qs):
+        app.need_feature("tv_addons")
+        uid = self.uid
+        if self.q1(qs, "fresh") == "1":
+            swr_drop(("titlerecs", uid))
+        self.send_json(swr(("titlerecs", uid), 900, 6 * 3600, build_title_recs, uid))
+
+    # -- Trakt (optional, per profile)
+    def api_tv_trakt(self, qs):
+        app.need_feature("tv_addons")
+        t = app.store.get_trakt(self.uid)
+        self.send_json({"available": trakt.available(), "connected": bool(t), "username": (t or {}).get("username") or None,
+                        "imported": (t or {}).get("imported") or None})
+
+    def api_tv_trakt_set(self, qs):
+        """{"start": true}: begin connecting (a code to enter at trakt.tv/activate); {"poll": true}: connected yet?"""
+        app.need_feature("tv_addons")
+        if not trakt.available():
+            raise LookupError("Trakt isn't set up on this server (TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET)")
+        body = self.read_body()
+        uid = self.uid
+        if body.get("start"):
+            d = trakt_call(trakt.device_code)
+            with TRAKT_LOCK:
+                TRAKT_PENDING[uid] = {"code": d.pop("device_code"), "until": time.time() + d["expires_in"]}
+            return self.send_json(d)
+        if body.get("poll"):
+            with TRAKT_LOCK:
+                p = TRAKT_PENDING.get(uid)
+            if not p or p["until"] < time.time():
+                raise ValueError("Start connecting again: the code expired")
+            try:
+                tokens = trakt.device_token(p["code"])
+            except trakt.TraktError as e:
+                with TRAKT_LOCK:
+                    TRAKT_PENDING.pop(uid, None)
+                raise ValueError(f"Trakt: {e}")
+            if not tokens:
+                return self.send_json({"connected": False})
+            with TRAKT_LOCK:
+                TRAKT_PENDING.pop(uid, None)
+            name = ""
+            try:
+                name = trakt.username(tokens["access"])
+            except trakt.TraktError:
+                pass
+            app.store.set_trakt(uid, tokens, name)
+            app.log(f"{self.user['username']} connected Trakt ({name})")
+            app.background(trakt_import, uid)
+            swr_drop(("titlerecs", uid))
+            return self.send_json({"connected": True, "username": name or None})
+        raise ValueError("say start or poll")
+
+    def api_tv_trakt_clear(self, qs):
+        app.need_feature("tv_addons")
+        t = app.store.get_trakt(self.uid)
+        if t:
+            trakt.revoke(t)
+        app.store.clear_trakt(self.uid)
+        swr_drop(("titlerecs", self.uid))
+        self.send_json({"connected": False})
 
 
 class TVRoutes(AddonRoutes):
@@ -1923,6 +2253,10 @@ class TVRoutes(AddonRoutes):
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
             raise ValueError("pos and dur are seconds")
         app.store.set_position(self.uid, v, pos, dur)
+        if v.get("type") == "addon":   # a movie or an episode: For you and Next Up learn from it; Trakt hears when it's finished
+            done = app.store.note_title_watch(self.uid, v, pos, dur)
+            if done and app.store.get_trakt(self.uid):
+                app.background(trakt_send, self.uid, done)
         STATS.watching(self.uid, v, None, pos)
         self.send_json({"ok": True})
 
@@ -2433,6 +2767,15 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/home$", TVRoutes.api_tv_addon_home, False),
     ("GET", r"^/api/tv/addon/search$", TVRoutes.api_tv_addon_search, False),
     ("GET", r"^/api/tv/addon/continue$", TVRoutes.api_tv_addon_continue, False),
+    ("POST", r"^/api/tv/addon/follow$", TVRoutes.api_tv_addon_follow, False),
+    ("GET", r"^/api/tv/addon/follows$", TVRoutes.api_tv_addon_follows, False),
+    ("GET", r"^/api/tv/addon/new-episodes$", TVRoutes.api_tv_addon_new_episodes, False),
+    ("GET", r"^/api/tv/addon/discover/options$", TVRoutes.api_tv_addon_discover_options, False),
+    ("GET", r"^/api/tv/addon/discover$", TVRoutes.api_tv_addon_discover, False),
+    ("GET", r"^/api/tv/addon/foryou$", TVRoutes.api_tv_addon_foryou, False),
+    ("GET", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt, False),
+    ("POST", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt_set, False),
+    ("DELETE", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt_clear, False),
     ("GET", r"^/api/tv/addon/catalog/([a-z]{1,12})/([A-Za-z0-9._:-]{1,120})$", TVRoutes.api_tv_addon_catalog, False),
     ("GET", r"^/api/tv/addon/meta/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_meta, False),
     ("GET", r"^/api/tv/addon/streams/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_streams, False),

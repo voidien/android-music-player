@@ -1629,6 +1629,11 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         for k in ("cache_on_play", "sync_likes", "autoplay"):
             if k in body:
                 patch[k] = bool(body[k])
+        if "tv_services" in body:   # Encore TV movies and shows: the streaming services this profile has (TMDB ids)
+            v = body["tv_services"]
+            if not isinstance(v, list) or len(v) > 30 or not all(isinstance(x, int) and not isinstance(x, bool) and 0 < x < 10 ** 6 for x in v):
+                raise ValueError("tv_services: up to 30 service ids")
+            patch["tv_services"] = sorted(set(v))
         if "sponsorblock" in body:   # Encore TV
             patch["sponsorblock"] = sponsorblock.clean_settings(body["sponsorblock"])
         store.update_settings(self.uid, patch)

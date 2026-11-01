@@ -4,6 +4,7 @@ you stopped, and the checks that keep one profile's link to itself.
 python3 tests/tv_addons_test.py     (ports: music 8378, Encore TV 8377, media + fake addon 9378)"""
 import json
 import os
+import time
 import subprocess
 import sys
 import tempfile
@@ -28,13 +29,23 @@ def link(cfg):
     return f"http://127.0.0.1:{MEDIA}/addon/{cfg}/manifest.json"
 
 
+def calls(which):
+    """What Encore asked the fake TMDB or Trakt since the last look."""
+    import urllib.request
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with op.open(urllib.request.Request(f"http://127.0.0.1:{MEDIA}/{which}-calls", data=b"", method="POST"), timeout=10) as r:
+        return json.loads(r.read())
+
+
 def main():
     data = tempfile.mkdtemp()
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
-           "ENCORE_FEATURES": "tv_addons", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": ""}
+           "ENCORE_FEATURES": "tv_addons", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "",
+           "TMDB_API_KEY": "testkey", "TMDB_URL": f"http://127.0.0.1:{MEDIA}/tmdb/3", "TMDB_REGION": "US",
+           "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"http://127.0.0.1:{MEDIA}/trakt"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
     try:
@@ -127,6 +138,114 @@ def main():
         check("other profiles don't see it", b.j("/api/tv/addon/continue")["items"] == [])
         for bad in ({"id": "a:movie:../x"}, {"id": "a:Movie:tt1"}, {"id": "a:movie:" + "x" * 50}):
             check(f"a bad title id is refused: {bad['id'][:20]}", a.req("/api/tv/positions", "POST", {"video": bad, "pos": 100, "dur": 200})[0] == 400)
+
+        # --- Discover (TMDB): genres, years, rating, streaming services, sort
+        o = a.j("/api/tv/addon/discover/options?type=movie")
+        check("Discover options: genres, this country's services (most watched first), sorts",
+              [g["name"] for g in o["genres"]] == ["Animation", "Comedy", "Drama"] and [x["id"] for x in o["services"]] == [8, 337]
+              and o["region"] == "US" and o["my_services"] == [] and [x["id"] for x in o["sorts"]] == ["popular", "rated", "newest"])
+        calls("tmdb")
+        d = a.j("/api/tv/addon/discover?type=movie&genre=18&from=2000&to=2024&rating=7&services=8&sort=rated&page=2")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/movie"))["query"]
+        check("Discover: every filter reaches TMDB (service, region, genre, years, rating, sort, page)",
+              q.get("with_watch_providers") == "8" and q.get("watch_region") == "US" and q.get("with_genres") == "18"
+              and q.get("primary_release_date.gte") == "2000-01-01" and q.get("primary_release_date.lte") == "2024-12-31"
+              and q.get("vote_average.gte") == "7" and q.get("vote_count.gte") == "200" and q.get("sort_by") == "vote_average.desc"
+              and q.get("page") == "2" and "flatrate" in q.get("with_watch_monetization_types", ""))
+        check("Discover: what's on that service", [i["id"] for i in d["items"]] == ["tmdb:101"] and d["more"] and d["page"] == 2)
+        check("Discover: all services", len(a.j("/api/tv/addon/discover?type=movie")["items"]) == 2)
+        for bad in ("type=book", "services=999", "genre=99", "from=1800", "sort=random", "page=0", "rating=x"):
+            check(f"Discover: a filter it doesn't know is refused ({bad})", a.req(f"/api/tv/addon/discover?{bad}")[0] == 400)
+        an = a.j("/api/tv/addon/discover?type=anime&genre=18")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
+        check("Discover: Anime (series, animation from Japan, plus the genre)", q.get("with_genres") == "16,18" and q.get("with_original_language") == "ja"
+              and an["items"][0]["anime"] and an["items"][0]["kind"] == "series")
+        check("Discover: Anime films", a.j("/api/tv/addon/discover?type=animemovie")["items"][0]["name"] == "Anime Film")
+        check("a Discover card opens its title (TMDB id -> the addon's IMDb id)", a.j("/api/tv/addon/meta/movie/tmdb:101")["id"] == "tt0000001")
+        found = a.j("/api/tv/addon/search?q=test")["rows"]
+        more = next((r for r in found if r["catalog"]["id"] == "tmdb"), None)
+        check("search: TMDB too, no people, anime marked", more and len(more["items"]) == 2 and any(i["anime"] for i in more["items"]))
+        a.j("/api/me/settings", method="POST", body={"tv_services": [337, 8, 8]})
+        check("my services: saved, and offered first in Discover", a.j("/api/tv/addon/discover/options?type=series")["my_services"] == [8, 337])
+        check("my services: only ids", a.req("/api/me/settings", "POST", {"tv_services": ["netflix"]})[0] == 400)
+
+        # --- anime from the addon (Kitsu ids, episodes without seasons)
+        found = a.j("/api/tv/addon/search?q=anime")["rows"]
+        check("anime search: the addon's anime catalog", any(i["id"] == "kitsu:1" for r in found for i in r["items"]))
+        an = a.j("/api/tv/addon/meta/series/kitsu:1")
+        check("an anime's page: its episodes (one season)", [e["id"] for e in an["episodes"]] == ["kitsu:1:1", "kitsu:1:2", "kitsu:1:3"]
+              and {e["season"] for e in an["episodes"]} == {1})
+        ap = a.j("/api/tv/addon/play/series/kitsu:1:2")
+        check("an anime episode plays", a.req(ap["url"], headers={"Range": "bytes=0-9"})[0] == 206)
+
+        # --- For you: from what you watched
+        check("For you: nothing watched yet", b.j("/api/tv/addon/foryou")["items"] == [])
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:movie:tt0000001", "name": "Test Movie (cfgA)", "duration": 6000}, "pos": 5900, "dur": 6000})
+        fy = a.j("/api/tv/addon/foryou?fresh=1")
+        ids = [i["id"] for i in fy["items"]]
+        check("For you: what's like what you watched, saying why", "tmdb:102" in ids and fy["items"][0]["why"] == "Because you watched Test Movie (cfgA)")
+        check("For you: not what you watched (the movie, and the show started earlier)", "tmdb:101" not in ids and "tmdb:301" not in ids and fy["seeds"] == 2)
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:series:kitsu:1:1", "show": "kitsu:1", "name": "Test Anime", "season": 1, "episode": 1},
+                                                      "pos": 1390, "dur": 1400})
+        fy = a.j("/api/tv/addon/foryou?fresh=1")
+        check("For you: an anime by its Kitsu id brings anime (found on TMDB by name)", "tmdb:202" in [i["id"] for i in fy["items"]])
+
+        # --- shows you follow, new episodes, Next Up
+        check("follow a show", a.j("/api/tv/addon/follow", method="POST", body={"id": "tt0000002", "name": "Test Show", "on": True})["following"])
+        check("its page says so", a.j("/api/tv/addon/meta/series/tt0000002")["following"] and not b.j("/api/tv/addon/meta/series/tt0000002")["following"])
+        ne = a.j("/api/tv/addon/new-episodes")
+        check("New episodes: out lately, not finished", [e["id"] for e in ne["new"]] == ["a:series:tt0000002:2:3"])
+        check("Coming soon: next week's", [e["id"] for e in ne["soon"]] == ["a:series:tt0000002:2:4"] and ne["follows"] == 1)
+        check("others don't follow it", b.j("/api/tv/addon/follows")["items"] == [] and b.j("/api/tv/addon/new-episodes")["new"] == [])
+        check("a follow needs a show id", a.req("/api/tv/addon/follow", "POST", {"id": "../x", "on": True})[0] == 400)
+        ep2 = {"id": "a:series:tt0000002:1:2", "show": "tt0000002", "name": "Test Show", "episode_name": "Episode 2", "season": 1, "episode": 2}
+        a.j("/api/tv/positions", method="POST", body={"video": ep2, "pos": 2390, "dur": 2400})
+        cont = a.j("/api/tv/addon/continue")["items"]
+        nxt = {c["id"]: c for c in cont if c.get("next")}
+        check("Next Up: finished S1E2, so S1E3 is next", "a:series:tt0000002:1:3" in nxt and nxt["a:series:tt0000002:1:3"]["episode"] == 3)
+        check("Next Up: the anime's next episode too", "a:series:kitsu:1:2" in nxt)
+        a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:1:3", "episode": 3}, "pos": 100, "dur": 2400})
+        cont = a.j("/api/tv/addon/continue")["items"]
+        check("Next Up: once started, it's where you stopped instead", "a:series:tt0000002:1:3" not in {c["id"] for c in cont if c.get("next")}
+              and "a:series:tt0000002:1:3" in [c["id"] for c in cont])
+        a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:2:3", "season": 2, "episode": 3}, "pos": 2395, "dur": 2400})
+        check("a finished episode leaves New episodes", a.j("/api/tv/addon/new-episodes")["new"] == [])
+        a.j("/api/tv/addon/follow", method="POST", body={"id": "tt0000002", "on": False})
+        check("unfollow", a.j("/api/tv/addon/follows")["items"] == [])
+
+        # --- Trakt (optional, per profile)
+        check("Trakt: on the server, not connected", a.j("/api/tv/trakt") == {"available": True, "connected": False, "username": None, "imported": None})
+        st_ = a.j("/api/tv/trakt", method="POST", body={"start": True})
+        check("Trakt: a code to enter at trakt.tv/activate (the device code stays on the server)",
+              st_["user_code"] == "ABCD1234" and st_["verification_url"] == "https://trakt.tv/activate" and "device_code" not in st_)
+        check("Trakt: not approved yet", a.j("/api/tv/trakt", method="POST", body={"poll": True}) == {"connected": False})
+        ok_ = a.j("/api/tv/trakt", method="POST", body={"poll": True})
+        check("Trakt: approved, connected", ok_["connected"] and ok_["username"] == "trakt_tester")
+        info = a.j("/api/tv/trakt")
+        check("Trakt: its sign-in never reaches the page", info["connected"] and "acc1" not in json.dumps(info) and "ref1" not in json.dumps(a.j("/api/me")))
+        check("Trakt: other profiles aren't connected", not b.j("/api/tv/trakt")["connected"])
+        for _ in range(50):
+            if a.j("/api/tv/trakt").get("imported"):
+                break
+            time.sleep(0.1)
+        fy = a.j("/api/tv/addon/foryou?fresh=1")
+        ids = [i["id"] for i in fy["items"]]
+        check("For you: Trakt's picks mixed in, saying so", fy["trakt"] and any(i["why"] == "Recommended by Trakt" for i in fy["items"]))
+        check("For you: Trakt's history counts (what's like the film watched there)", "tmdb:104" in ids and "tmdb:103" not in ids)
+        calls("trakt")
+        a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:1:3", "episode": 3}, "pos": 2395, "dur": 2400})
+        sent = []
+        for _ in range(50):
+            sent += [c for c in calls("trakt") if "shows" in c]
+            if sent:
+                break
+            time.sleep(0.1)
+        check("Trakt: an episode finished in Encore goes to your Trakt history",
+              sent and sent[0]["shows"][0]["ids"]["imdb"] == "tt0000002" and sent[0]["shows"][0]["seasons"] == [{"number": 1, "episodes": [{"number": 3}]}])
+        a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:1:3", "episode": 3}, "pos": 2396, "dur": 2400})
+        time.sleep(0.5)
+        check("Trakt: only once", not [c for c in calls("trakt") if "shows" in c])
+        check("Trakt: disconnect", a.j("/api/tv/trakt", method="DELETE") == {"connected": False} and any(c.get("revoke") == "acc1" for c in calls("trakt")))
 
         # --- removing it
         check("remove the link", a.j("/api/tv/addon", method="DELETE")["configured"] is False)

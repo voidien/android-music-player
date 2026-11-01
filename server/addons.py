@@ -214,8 +214,10 @@ def clean_meta(d, kind):
         if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not ITEM_ID_RE.match(v["id"]):
             continue
         season, ep = _int(v.get("season"), 10000), _int(v.get("episode") if v.get("episode") is not None else v.get("number"), 100000)
-        if season is None or ep is None:
+        if ep is None:
             continue
+        if season is None:   # anime from Kitsu/AniList addons: episodes only, one season
+            season = 1
         eps.append({"id": v["id"], "season": season, "episode": ep, "name": _s(v.get("name") or v.get("title"), 200),
                     "released": _s(v.get("released"), 30), "thumb": _img(v.get("thumbnail")), "overview": _s(v.get("overview") or v.get("description"), 500)})
     eps.sort(key=lambda e: (e["season"] == 0, e["season"], e["episode"]))   # specials last

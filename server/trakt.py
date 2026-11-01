@@ -1,0 +1,161 @@
+"""Encore TV's movies and shows: Trakt (trakt.tv), per profile and optional. Encore reads a profile's
+watch history and Trakt's recommendations for it (both feed "For you"), and adds what the profile
+finishes in Encore TV to its Trakt history.
+
+The server's admin makes one Trakt app (trakt.tv/oauth/applications, redirect urn:ietf:wg:oauth:2.0:oob)
+and sets TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET. Each profile connects with Trakt's device sign-in: the
+page shows a code to enter at trakt.tv/activate, from a phone, so nothing needs typing on a TV. The
+tokens stay on the server (store.tv_trakt), never sent to a page.
+"""
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+
+CLIENT_ID = os.environ.get("TRAKT_CLIENT_ID", "").strip()
+CLIENT_SECRET = os.environ.get("TRAKT_CLIENT_SECRET", "").strip()
+BASE = os.environ.get("TRAKT_URL", "https://api.trakt.tv").rstrip("/")
+TIMEOUT = 12
+OOB = "urn:ietf:wg:oauth:2.0:oob"
+IMDB_RE = re.compile(r"^tt\d{5,10}$")
+
+
+class TraktError(Exception):
+    def __init__(self, msg, code=None):
+        super().__init__(msg)
+        self.code = code
+
+
+def available():
+    return bool(CLIENT_ID and CLIENT_SECRET)
+
+
+def _call(method, path, body=None, token=None):
+    if not available():
+        raise TraktError("Trakt isn't set up on this server (TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET)")
+    headers = {"Content-Type": "application/json", "trakt-api-version": "2", "trakt-api-key": CLIENT_ID,
+               "User-Agent": "Encore TV (self-hosted)"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            data = r.read(4_000_001)
+    except urllib.error.HTTPError as e:
+        raise TraktError(f"Trakt answered {e.code}", e.code)
+    except (urllib.error.URLError, OSError):
+        raise TraktError("Can't reach Trakt right now")
+    if not data.strip():
+        return {}
+    try:
+        return json.loads(data[:4_000_000])
+    except ValueError:
+        raise TraktError("Trakt's answer didn't look right")
+
+
+def _tokens(d):
+    if not isinstance(d, dict) or not isinstance(d.get("access_token"), str) or not isinstance(d.get("refresh_token"), str):
+        raise TraktError("Trakt's sign-in answer didn't look right")
+    expires = d.get("expires_in") if isinstance(d.get("expires_in"), (int, float)) else 24 * 3600
+    created = d.get("created_at") if isinstance(d.get("created_at"), (int, float)) else time.time()
+    return {"access": d["access_token"][:200], "refresh": d["refresh_token"][:200], "expires": created + expires}
+
+
+# ------------------------------------------------------------ signing in (device code)
+def device_code():
+    """{"device_code" (kept on the server), "user_code", "verification_url", "expires_in", "interval"}."""
+    d = _call("POST", "/oauth/device/code", {"client_id": CLIENT_ID})
+    if not isinstance(d, dict) or not isinstance(d.get("device_code"), str) or not isinstance(d.get("user_code"), str):
+        raise TraktError("Trakt's answer didn't look right")
+    url = d.get("verification_url") if isinstance(d.get("verification_url"), str) and d["verification_url"].startswith("https://") else "https://trakt.tv/activate"
+    return {"device_code": d["device_code"][:200], "user_code": d["user_code"][:20], "verification_url": url[:200],
+            "expires_in": int(d.get("expires_in") or 600), "interval": max(1, min(int(d.get("interval") or 5), 30))}
+
+
+def device_token(device_code):
+    """Tokens once the person approved on trakt.tv; None while they haven't yet. Raises when it's over
+    (expired, denied, already used)."""
+    try:
+        d = _call("POST", "/oauth/device/token", {"code": device_code, "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET})
+    except TraktError as e:
+        if e.code in (400, 429):     # waiting for the person (or asked too fast)
+            return None
+        raise TraktError({404: "that code isn't valid", 409: "that code was already used", 410: "the code expired: start again",
+                          418: "you said no on Trakt"}.get(e.code, str(e)), e.code)
+    return _tokens(d)
+
+
+def refresh(tokens):
+    return _tokens(_call("POST", "/oauth/token", {"refresh_token": tokens["refresh"], "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
+                                                   "redirect_uri": OOB, "grant_type": "refresh_token"}))
+
+
+def revoke(tokens):
+    try:
+        _call("POST", "/oauth/revoke", {"token": tokens["access"], "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET})
+    except TraktError:
+        pass   # forgotten here either way
+
+
+def needs_refresh(tokens, now=None):
+    return tokens["expires"] - (now or time.time()) < 3600
+
+
+def username(token):
+    d = _call("GET", "/users/settings", token=token)
+    u = (d.get("user") or {}) if isinstance(d, dict) else {}
+    return str(u.get("username") or u.get("name") or "")[:60]
+
+
+# ------------------------------------------------------------ reading and writing
+def _ids(x):
+    ids = (x or {}).get("ids") if isinstance(x, dict) else None
+    ids = ids if isinstance(ids, dict) else {}
+    imdb = ids.get("imdb") if isinstance(ids.get("imdb"), str) and IMDB_RE.match(ids["imdb"]) else None
+    tmdb = ids.get("tmdb") if isinstance(ids.get("tmdb"), int) else None
+    return imdb, tmdb
+
+
+def history(token, limit=200):
+    """What the profile watched, newest first: [{kind, imdb, tmdb, name, year, season, episode, watched_at}]."""
+    out = []
+    for h in _call("GET", f"/sync/history?limit={int(limit)}", token=token) or []:
+        if not isinstance(h, dict):
+            continue
+        t = h.get("type")
+        thing = h.get("movie") if t == "movie" else h.get("show") if t == "episode" else None
+        imdb, tmdb_id = _ids(thing)
+        if not imdb and not tmdb_id:
+            continue
+        ep = h.get("episode") if isinstance(h.get("episode"), dict) else {}
+        out.append({"kind": "movie" if t == "movie" else "series", "imdb": imdb, "tmdb": tmdb_id, "name": str(thing.get("title") or "")[:200],
+                    "year": thing.get("year") if isinstance(thing.get("year"), int) else None,
+                    "season": ep.get("season") if isinstance(ep.get("season"), int) else None,
+                    "episode": ep.get("number") if isinstance(ep.get("number"), int) else None,
+                    "watched_at": str(h.get("watched_at") or "")[:30]})
+    return out
+
+
+def recommendations(token, kind):
+    """Trakt's own picks for the profile: [{kind, imdb, tmdb, name, year}]."""
+    out = []
+    for r in _call("GET", f"/recommendations/{'shows' if kind == 'series' else 'movies'}?limit=40&ignore_collected=true", token=token) or []:
+        imdb, tmdb_id = _ids(r)
+        if imdb or tmdb_id:
+            out.append({"kind": kind, "imdb": imdb, "tmdb": tmdb_id, "name": str((r or {}).get("title") or "")[:200],
+                        "year": r.get("year") if isinstance(r.get("year"), int) else None})
+    return out
+
+
+def add_history(token, item):
+    """Add one finished movie or episode to the profile's Trakt history. item: {kind, imdb, season, episode}."""
+    if not IMDB_RE.match(item.get("imdb") or ""):
+        return False
+    if item["kind"] == "movie":
+        body = {"movies": [{"ids": {"imdb": item["imdb"]}}]}
+    else:
+        body = {"shows": [{"ids": {"imdb": item["imdb"]}, "seasons": [{"number": item["season"], "episodes": [{"number": item["episode"]}]}]}]}
+    _call("POST", "/sync/history", body, token=token)
+    return True

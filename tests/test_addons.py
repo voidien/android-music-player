@@ -77,3 +77,72 @@ def test_the_manifest():
     assert [(c["id"], c["search"], c["search_only"], c["genre_required"]) for c in m["catalogs"]] == \
         [("aio.top", True, False, False), ("x", True, True, False), ("g", False, False, True)]
     assert m["catalogs"][2]["genres"] == ["Action"]
+
+
+# ------------------------------------------------------------ Discover (TMDB), For you, Trakt
+import time  # noqa: E402
+
+import titlerecs  # noqa: E402
+import tmdb  # noqa: E402
+import trakt  # noqa: E402
+
+
+def test_tmdb_cards():
+    c = tmdb.clean_tmdb_title({"id": 1399, "name": "Game of Thrones", "first_air_date": "2011-04-17", "poster_path": "/u3b.jpg",
+                               "vote_average": 8.4, "vote_count": 20000, "genre_ids": [18, 10765], "original_language": "en"}, tv=True)
+    assert c["id"] == "tmdb:1399" and c["kind"] == "series" and c["year"] == 2011 and c["poster"] == "https://image.tmdb.org/t/p/w342/u3b.jpg"
+    assert not c["anime"]
+    a = tmdb.clean_tmdb_title({"id": 1, "media_type": "tv", "name": "Frieren", "genre_ids": [16, 10765], "original_language": "ja"})
+    assert a["anime"] and a["kind"] == "series"
+    assert tmdb.clean_tmdb_title({"id": 2, "media_type": "person", "name": "x"}) is None
+    assert tmdb.clean_tmdb_title({"id": 3, "title": "x", "poster_path": "/../../etc"})["poster"] is None
+
+
+def test_tmdb_needs_a_key(monkeypatch):
+    monkeypatch.setattr(tmdb, "KEY", "")
+    assert not tmdb.available()
+    with pytest.raises(tmdb.TmdbError):
+        tmdb.genres("movie")
+
+
+def watch(key, name, days, finished=False, progress=0.0, kind="movie", done=0, genres=(), anime=False):
+    return {"key": key, "kind": kind, "name": name, "last": time.time() - days * 86400, "finished": finished, "progress": progress,
+            "episodes_done": done, "genre_ids": list(genres), "anime": anime}
+
+
+def test_seeds_weigh_recent_and_finished():
+    now = time.time()
+    s = titlerecs.seeds([watch("movie:a", "A", 0, finished=True), watch("movie:b", "B", 60, finished=True),
+                         watch("movie:c", "C", 0, progress=0.1), watch("series:d", "D", 0, kind="series", done=5)], now)
+    w = {x["w"]["key"]: x["weight"] for x in s}
+    assert w["movie:a"] == 1.5 and w["series:d"] == 1.5 and w["movie:c"] == 0.5 and abs(w["movie:b"] - 0.375) < 0.01
+    assert [x["w"]["key"] for x in s][:2] in (["movie:a", "series:d"], ["series:d", "movie:a"])
+
+
+def test_rank_and_mix():
+    now = time.time()
+    s = titlerecs.seeds([watch("movie:a", "Alien", 0, finished=True, genres=(27,)), watch("movie:b", "Brazil", 10, finished=True, genres=(35,))], now)
+    card = lambda i, g=(): {"id": f"tmdb:{i}", "genre_ids": list(g)}  # noqa: E731
+    recs = {"movie:a": [card(1, (27,)), card(2), card(9)], "movie:b": [card(2), card(3)]}
+    out = titlerecs.rank(s, recs, exclude={"tmdb:9"})
+    assert [c["id"] for c in out][:2] == ["tmdb:2", "tmdb:1"], "liked by two seeds beats one"
+    assert "tmdb:9" not in [c["id"] for c in out] and out[1]["why"] == "Because you watched Alien"
+    m = titlerecs.mix([card(1), card(2), card(3)], [{"id": "tmdb:2"}, {"id": "tmdb:7"}])
+    assert [c["id"] for c in m] == ["tmdb:1", "tmdb:2", "tmdb:7", "tmdb:3"], "two of Encore's, then Trakt's next new one"
+
+
+def test_anime_watchers_get_anime_first():
+    now = time.time()
+    s = titlerecs.seeds([watch("series:k", "Frieren", 0, kind="series", done=3, anime=True)], now)
+    out = titlerecs.rank(s, {"series:k": [{"id": "tmdb:1", "anime": False}, {"id": "tmdb:2", "anime": True}]})
+    assert [c["id"] for c in out] == ["tmdb:2", "tmdb:1"] and titlerecs.anime_share(s) == 1.0
+
+
+def test_trakt_tokens():
+    t = trakt._tokens({"access_token": "a", "refresh_token": "r", "expires_in": 100, "created_at": 1000})
+    assert t == {"access": "a", "refresh": "r", "expires": 1100}
+    assert trakt.needs_refresh(t, now=1000) and not trakt.needs_refresh({**t, "expires": 10 ** 10}, now=1000)
+    with pytest.raises(trakt.TraktError):
+        trakt._tokens({"access_token": "a"})
+    imdb, tmdb_id = trakt._ids({"ids": {"imdb": "tt0111161", "tmdb": 278}})
+    assert (imdb, tmdb_id) == ("tt0111161", 278) and trakt._ids({"ids": {"imdb": "nope"}}) == (None, None)
