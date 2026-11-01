@@ -47,6 +47,8 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons",
   TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "",
+  TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US",   // a fake TMDB and Trakt, on the media host
+  TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
   RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
@@ -634,6 +636,61 @@ try {
   await page.goto(BASE + "/#/title/movie/tt0000001");
   await page.waitForSelector("#t-play");
   ok(/Resume from 25:00/.test(await page.textContent("#t-play")), "its page: Resume from where you stopped");
+
+  // Discover (a fake TMDB): filters in the address, the streaming-service filter, a card opens its title
+  await page.goto(BASE + "/#/movies");
+  await page.waitForFunction(() => /Because you watched Test Movie/.test(document.querySelector("#m-rows")?.textContent || ""), null, { timeout: 30000 });
+  ok(await page.$('#m-rows .tcard[href="#/title/movie/tmdb%3A102"]') && !(await page.$('#m-rows .shelf-head + .posters .tcard[href="#/title/movie/tmdb%3A101"]')),
+    "For you: like what you watched, saying why (not what you watched)");
+  await page.click('a.btn[href="#/movies/discover"]');
+  await page.waitForSelector("#d-grid .tcard");
+  ok(await page.$$eval("#d-grid .tcard", (c) => c.length) === 2 && await page.$$eval("#d-svcs [data-svc]", (c) => c.map((x) => x.textContent.trim()).join()) === "Netflix,Disney Plus",
+    "Discover: movies, and this country's streaming services (most watched first)");
+  await page.click('#d-svcs [data-svc="8"]');
+  await page.waitForFunction(() => location.hash.includes("services=8") && document.querySelectorAll("#d-grid .tcard").length === 1);
+  ok(await page.$('#d-grid .tcard[href="#/title/movie/tmdb%3A101"]'), "Discover: what's on Netflix (the filter is in the address)");
+  await page.click('#d-types [data-type="series"]');
+  await page.waitForFunction(() => location.hash.includes("type=series") && document.querySelector('#d-grid .tcard[href="#/title/series/tmdb%3A301"]'));
+  await page.selectOption("#d-genre", "18");
+  await page.waitForFunction(() => /genre=18/.test(location.hash) && /services=8/.test(location.hash) && document.querySelector("#d-grid .tcard"));
+  ok(await page.$eval("#d-genre", (x) => x.value) === "18", "Discover: shows, a genre; the other filters stay");
+  await page.reload();
+  await page.waitForSelector('#d-grid .tcard[href="#/title/series/tmdb%3A301"]');
+  ok(await page.$eval('#d-svcs [data-svc="8"]', (b) => b.classList.contains("active")) && await page.$eval("#d-genre", (x) => x.value) === "18", "and a reload keeps them");
+  await page.click('#d-grid .tcard[href="#/title/series/tmdb%3A301"]');
+  await page.waitForSelector("#t-follow");
+  ok(/Test Show/.test(await page.textContent(".t-info h1")) && await page.$(".episodes .episode"), "a Discover card opens the show (from your addon)");
+  await page.click("#t-follow");
+  await page.waitForFunction(() => document.querySelector("#t-follow").getAttribute("aria-pressed") === "true");
+  await page.goto(BASE + "/#/movies");
+  await page.waitForSelector('#m-rows a.vcard[href="#/play/a%3Aseries%3Att0000002%3A2%3A3"]', { timeout: 30000 });
+  ok(/Coming soon/.test(await page.textContent("#m-rows")), "Follow: its new episode on the Movies tab, and what's coming soon");
+  await page.goto(BASE + "/#/movies/follows");
+  await page.waitForSelector('.tcard[href="#/title/series/tt0000002"]');
+  ok(true, "Shows you follow");
+
+  // Account: my streaming services, and Trakt (a fake: approved on the second ask)
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector('#svc-mine [data-svc="337"]');
+  await page.click('#svc-mine [data-svc="337"]');
+  await page.waitForFunction(() => document.querySelector('#svc-mine [data-svc="337"]').classList.contains("active"));
+  await sleep(300);
+  ok(await page.evaluate(() => fetch("/api/auth/state").then((r) => r.json()).then((s) => JSON.stringify(s.user.settings.tv_services))) === "[337]",
+    "Account: my streaming services, saved");
+  await page.click("#trakt-on");
+  await page.waitForFunction(() => /ABCD1234/.test(document.querySelector("#trakt-code")?.textContent || "") && /trakt\.tv\/activate/.test(document.querySelector("#trakt-code").textContent));
+  ok(true, "Trakt: a code to enter at trakt.tv/activate");
+  await page.waitForFunction(() => /Connected as trakt_tester/.test(document.querySelector("#addon-trakt").textContent), null, { timeout: 15000 });
+  ok(await page.$("#trakt-off"), "Trakt: connected once approved (the page asks again by itself)");
+  await page.click("#trakt-off");
+  await page.waitForSelector("#trakt-on");
+  ok(true, "Trakt: disconnect");
+  await page.goto(BASE + "/#/movies/discover");
+  await page.waitForSelector("#d-svcs [data-mine]");
+  await page.click("#d-svcs [data-mine]");
+  await page.waitForFunction(() => location.hash.includes("services=337"));
+  ok(true, "Discover: My services");
+  await page.evaluate(() => fetch("/api/tv/addon/follow", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "tt0000002", on: false }) }));
   await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
   await page.goto(BASE + "/#/");
 

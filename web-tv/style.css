@@ -654,3 +654,11 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .row-form { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .row-form .field { flex: 1; min-width: 0; }
 .search-box .ts-icon svg { width: 20px; height: 20px; color: var(--muted); }
+.d-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.d-sel { display: grid; gap: 2px; min-width: 130px; }
+.chip.svc { display: inline-flex; align-items: center; gap: 6px; }
+.chip.svc img { width: 20px; height: 20px; border-radius: 4px; }
+.chips.wrap { flex-wrap: wrap; }
+.v-sub.why { color: var(--accent2); }
+.soon { display: grid; gap: 6px; margin-bottom: 20px; }
+.soon-row { background: var(--card); border-radius: 8px; padding: 8px 12px; }

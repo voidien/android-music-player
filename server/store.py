@@ -899,7 +899,8 @@ def _row_watch(r):
 
 def note_title_watch(uid, item, pos, dur):
     """Where a profile is in a movie or an episode (item: tv.clean_addon_item). Kept per movie or show. Returns
-    the finished movie or episode ({kind, imdb, season, episode}) the first time it's finished, for Trakt; else None."""
+    (finished, changed): finished is the movie or episode ({kind, imdb, season, episode}) the first time it's finished,
+    for Trakt, else None; changed says a title was new or finished (For you is worked out again)."""
     kind = item["kind"]
     show = item.get("show") or item["item"].split(":")[0]
     key = f"{kind}:{show if kind == 'series' else item['item']}"
@@ -936,7 +937,7 @@ def note_title_watch(uid, item, pos, dur):
                    json.dumps(t), now, progress, int(finished), r["source"] if r else "encore"))
         c.execute("""DELETE FROM tv_title_watch WHERE user_id=? AND title_key NOT IN
                      (SELECT title_key FROM tv_title_watch WHERE user_id=? ORDER BY last DESC LIMIT ?)""", (uid, uid, WATCH_KEEP))
-    return newly if newly and newly["imdb"].startswith("tt") else None
+    return (newly if newly and newly["imdb"].startswith("tt") else None), bool(newly or not r)
 
 
 def title_watches(uid, limit=60):

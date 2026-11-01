@@ -13,6 +13,34 @@ addon.
    (default) or *Directly (app)*.
 3. The **Movies** tab: Continue watching, a row per catalog, search; a title's page has Play / Resume and
    Versions…; a show's page has its seasons and episodes (an episode opens its versions; OK plays the first).
+4. Optional, for Discover and For you: a free TMDB key on the server, `TMDB_API_KEY` (themoviedb.org → Settings →
+   API; the v3 key or the read access token). Streaming services are for `TMDB_REGION` (default your `YT_LOCATION`,
+   else US).
+5. Optional, Trakt: create an app at trakt.tv/oauth/applications (redirect URI `urn:ietf:wg:oauth:2.0:oob`) and set
+   `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET`. Each profile then connects its own Trakt on its Account page (a code
+   entered at trakt.tv/activate on a phone).
+
+## Discover, For you, anime, follows, Trakt
+
+- **Discover** (`#/movies/discover`, `server/tmdb.py`): Movies / Shows / Anime / Anime films, genre, years, rating,
+  sort, and the streaming services a title is on in your country (TMDB's JustWatch data, subscription or free
+  only, not rent/buy). "My services" picks the ones chosen on the Account page (`settings.tv_services`). The filters
+  live in the address, so Back and reload keep them. Cards have ids `tmdb:<n>`; opening one turns it into its IMDb
+  id (`tmdb.imdb_of`) before the profile's addon is asked, so titles still play through your AIOStreams.
+  Anime is TMDB's animation genre (16) in Japanese; search adds a "More from TMDB" row.
+- **Watching** (`tv_title_watch`, one row per movie or show): every saved position of an addon item updates it
+  (`store.note_title_watch`: progress, finished at 90%, a show's finished episodes and its latest one).
+- **For you** (`server/titlerecs.py`, `tv.build_title_recs`): up to 15 seeds (recent and finished count more:
+  1.5 finished / 1.0 more than 20% / 0.5 started, halving every 30 days), each seed's TMDB recommendations, a
+  title liked by more seeds or in your top genres first, anime first for profiles that mostly watch anime; watched
+  titles are left out, each card says why. With Trakt, its history counts as seeds and its picks are mixed in
+  (two of Encore's to one of Trakt's). Cached per profile (15 min fresh, 6 h kept), worked out again when you
+  start or finish a title.
+- **Follow** a show on its page (`tv_title_follows`): the Movies tab gets **New episodes** (out in the last 21 days)
+  and **Coming soon** (the next 14 days). **Next up**: after you finish an episode, Continue watching offers the next.
+- **Trakt** (`server/trakt.py`, `tv_trakt` table, secret like `yt_auth`, never sent to a page): device sign-in, the
+  history imported once on connecting, recommendations, and each movie or episode you finish in Encore sent to
+  Trakt's history once. Disconnecting revokes the token.
 
 ## How it works
 
@@ -42,8 +70,10 @@ addon.
 
 `tests/test_addons.py` (shapes, address checks), `tests/tv_addons_test.py` (end to end against a fake addon in
 `tests/mock_media.py`: two profiles with their own configurations, relay and direct, ranges, signatures, refused
-addresses, Continue watching), `tests/tv_web_test.mjs` (Account panel, rows, search, a show's seasons, the version
-picker with the keyboard, playing through the server, Resume).
+addresses, Continue watching, Discover filters reaching a fake TMDB, anime by Kitsu id, For you, follows, Next Up,
+Trakt against a fake Trakt), `tests/tv_web_test.mjs` (Account panel, rows, search, a show's seasons, the version
+picker with the keyboard, playing through the server, Resume, Discover's filters in the address, For you, Follow,
+my services, connecting Trakt).
 
 ## Next (not built yet)
 
@@ -51,4 +81,4 @@ picker with the keyboard, playing through the server, Resume).
   `<track>`, preferred languages per profile.
 - Next episode by itself (the same `bingeGroup`), "still watching?".
 - Watch Later, likes and playlists for titles; casting a title to a TV.
-- Skip intro/recap markers, trakt history, a calendar of upcoming episodes.
+- Skip intro/recap markers; a full calendar of upcoming episodes; Trakt watchlist and ratings.

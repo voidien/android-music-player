@@ -242,6 +242,10 @@ If playback breaks, that button is the first thing to try.
 | `TV_ADDON_HOSTS` | empty | Encore TV movies and shows: addon hosts allowed on your network or over plain http (e.g. your AIOStreams, `192.168.1.10:3000`). Without it, only public https addons |
 | `TV_ADDON_IMG_HOSTS` | `metahub.space,image.tmdb.org,m.media-amazon.com` | Where addons' posters may come from |
 | `TV_ADDON_META_URL` | `https://v3-cinemeta.strem.io` | Details for titles your addon has none for (empty: none) |
+| `TMDB_API_KEY` | empty | Encore TV movies and shows: Discover and For you (a free key from themoviedb.org; v3 key or read access token). Without it, those don't show |
+| `TMDB_REGION` | `YT_LOCATION`, else `US` | Which country's streaming services Discover filters by |
+| `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET` | empty | Optional Trakt for each profile (an app at trakt.tv/oauth/applications, redirect `urn:ietf:wg:oauth:2.0:oob`) |
+| `TMDB_URL`, `TRAKT_URL` | the real ones | Only for tests (a fake TMDB / Trakt) |
 
 Streaming format, download format, autoplay, "download as I play" and like-syncing are
 per profile, on the Account page.

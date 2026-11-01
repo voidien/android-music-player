@@ -1202,10 +1202,21 @@ def clean_addon_item(v):
         x = v.get(k)
         return x if isinstance(x, str) and len(x) < 2000 and app.allowed_host(x, app.IMG_HOSTS) else None
     show = v.get("show") if isinstance(v.get("show"), str) and addons.ITEM_ID_RE.match(v.get("show")) else None
+    if m.group(1) == "series" and not show:
+        show = show_of(m.group(2))
     return {"type": "addon", "id": v["id"], "kind": m.group(1), "item": m.group(2), "show": show,
             "name": _s(v.get("name"), 200) or m.group(2), "episode_name": _s(v.get("episode_name"), 200),
             "season": num("season", 10000), "episode": num("episode", 100000), "duration": _n(v.get("duration"), 864000) or 0,
             "poster": img("poster"), "thumb": img("thumb") or img("poster")}
+
+
+def show_of(episode_id):
+    """A show's id from one of its episodes' ids: "tt0903747:1:2" -> "tt0903747", "tmdb:1399:1:2" -> "tmdb:1399",
+    "kitsu:123:5" (anime: an episode number only) -> "kitsu:123"."""
+    parts = episode_id.split(":")
+    if parts[0].startswith("tt"):
+        return parts[0]
+    return ":".join(parts[:-2] if len(parts) >= 4 else parts[:-1] if len(parts) == 3 else parts)
 
 
 def clean_item(v):
@@ -2254,7 +2265,9 @@ class TVRoutes(AddonRoutes):
             raise ValueError("pos and dur are seconds")
         app.store.set_position(self.uid, v, pos, dur)
         if v.get("type") == "addon":   # a movie or an episode: For you and Next Up learn from it; Trakt hears when it's finished
-            done = app.store.note_title_watch(self.uid, v, pos, dur)
+            done, changed = app.store.note_title_watch(self.uid, v, pos, dur)
+            if changed:
+                swr_drop(("titlerecs", self.uid))
             if done and app.store.get_trakt(self.uid):
                 app.background(trakt_send, self.uid, done)
         STATS.watching(self.uid, v, None, pos)

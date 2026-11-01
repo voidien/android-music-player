@@ -101,6 +101,10 @@ services:
       YT_LOCATION: ${YT_LOCATION:-}   # e.g. US, GB, AU: which country's charts/recommendations
       ENCORE_FEATURES: ${ENCORE_FEATURES:-}   # new features, off until listed (docs/feature-ideas.md)
       TV_ADDON_HOSTS: ${TV_ADDON_HOSTS:-}     # Encore TV movies and shows: your AIOStreams on the home network (host:port)
+      TMDB_API_KEY: ${TMDB_API_KEY:-}         # Encore TV Discover and For you (themoviedb.org)
+      TMDB_REGION: ${TMDB_REGION:-}           # which country's streaming services (default YT_LOCATION, else US)
+      TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}   # optional Trakt for each profile
+      TRAKT_CLIENT_SECRET: ${TRAKT_CLIENT_SECRET:-}
     # --- container hardening
     read_only: true
     tmpfs:

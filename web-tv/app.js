@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.76";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.77";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2016,6 +2016,9 @@ function route() {
   if (path === "/") return done(renderHome(tok));
   if (path === "/movies") return done(renderMovies(tok));
   if (path === "/movies/search") return done(renderMoviesSearch(tok, qs.get("q") || ""));
+  if (path === "/movies/discover") return done(renderDiscover(tok, qs));
+  if (path === "/movies/foryou") return done(renderTitlesForYou(tok, qs.get("fresh") === "1"));
+  if (path === "/movies/follows") return done(renderFollows(tok));
   if ((r = path.match(/^\/movies\/catalog\/([^/]+)\/([^/]+)$/))) return done(renderAddonCatalog(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.get("genre") || ""));
   if ((r = path.match(/^\/title\/([^/]+)\/([^/]+)$/))) return done(renderTitle(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.has("s") ? +qs.get("s") : null));
   if ((r = path.match(/^\/play\/([^/]+)$/))) return done(renderPlay(tok, decodeURIComponent(r[1]), qs));
@@ -2061,6 +2064,13 @@ const Titles = (() => {
   const key = (kind, item) => `a:${kind}:${item}`;
   const parse = (k) => { const m = /^a:([a-z]{1,12}):(.+)$/.exec(k || ""); return m ? { kind: m[1], item: m[2] } : null; };
   const pending = new Map();   // key -> what the player shows for it (from the title page)
+  const known = new Map();     // key -> a Continue watching / New episodes item shown (it says which show it's of)
+  // a show's id from one of its episodes' ids (as the server's tv.show_of): tt…:1:2 -> tt…, tmdb:1:1:2 -> tmdb:1, kitsu:1:5 -> kitsu:1
+  function showOf(item) {
+    const p = item.split(":");
+    if (p[0].startsWith("tt")) return p[0];
+    return (p.length >= 4 ? p.slice(0, -2) : p.length === 3 ? p.slice(0, -1) : p).join(":");
+  }
   // the version picked last for a title, on this device (a show: for its episodes too)
   const verKey = (kind, item) => ukey(`ver:${kind}:${item.split(":")[0]}`);
   const lastVersion = (kind, item) => store.get(verKey(kind, item), null);
@@ -2103,19 +2113,22 @@ const Titles = (() => {
     if (v) store.set(verKey(kind, item), v);
     location.hash = `#/play/${enc(k)}${v ? `?v=${v}` : ""}`;
   }
-  return { key, parse, pending, lastVersion, pick, play, webOk, label };
+  return { key, parse, pending, known, showOf, lastVersion, pick, play, webOk, label };
 })();
 
 function tcard(t) {
   return `<a class="tcard" href="#/title/${enc(t.kind)}/${enc(t.id)}">
     <div class="poster"><img loading="lazy" src="${img(t.poster, 544)}" alt="">${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
-    <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}</div></a>`;
+    <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}${t.anime ? " · Anime" : ""}</div>
+    ${t.why ? `<div class="v-sub why">${esc(t.why)}</div>` : ""}</a>`;
 }
 // Continue watching: a movie or an episode where you stopped
 function acard(a) {
+  Titles.known.set(a.id, a);
   const bar = a.pos && a.dur ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * a.pos / a.dur))}%"></span>` : "";
   const ep = a.season != null ? `S${a.season} · E${a.episode}${a.episode_name ? ` · ${a.episode_name}` : ""}` : "";
-  return `<a class="vcard" href="#/play/${enc(a.id)}"><div class="thumb"><img loading="lazy" src="${img(a.thumb || a.poster, 544)}" alt="">${bar}</div>
+  const badge = a.next ? '<span class="badge">Next up</span>' : a.released && !a.pos ? `<span class="badge">${esc(a.released)}</span>` : "";
+  return `<a class="vcard" href="#/play/${enc(a.id)}"><div class="thumb"><img loading="lazy" src="${img(a.thumb || a.poster, 544)}" alt="">${badge}${bar}</div>
     <div class="v-title">${esc(a.name)}</div><div class="v-sub">${esc(ep)}</div></a>`;
 }
 const posterRow = (items) => `<div class="grid posters row">${items.map(tcard).join("")}</div>`;
@@ -2132,10 +2145,20 @@ async function renderMovies(tok) {
   if (stale(tok)) return;
   if (!st.configured) { $("#m-rows").innerHTML = addonMissing(); return; }
   try {
+    const fyP = api("/api/tv/addon/foryou", { timeout: 60000 }).catch(() => null), neP = api("/api/tv/addon/new-episodes", { timeout: 60000 }).catch(() => null);
     const h = await api("/api/tv/addon/home", { timeout: 60000 });
     if (stale(tok)) return;
+    const [fy, ne] = await Promise.all([fyP, neP]);
+    if (stale(tok)) return;
     Positions.merge(h.continue);
+    $("#m-search").insertAdjacentHTML("afterend", `<div class="actions">${h.discover ? `<a class="btn" href="#/movies/discover">${svg("search")} Discover</a>` : ""}
+      ${fy?.items?.length ? `<a class="btn" href="#/movies/foryou">${svg("spark")} For you</a>` : ""}</div>`);
+    const soon = ne?.soon?.length ? `<h2>Coming soon</h2><div class="soon">${ne.soon.slice(0, 12).map((e) =>
+      `<div class="soon-row"><b>${esc(e.released)}</b> <span>${esc(e.name)} · S${e.season} E${e.episode}${e.episode_name ? ` · ${esc(e.episode_name)}` : ""}</span></div>`).join("")}</div>` : "";
     $("#m-rows").innerHTML = (h.continue.length ? `<h2>Continue watching</h2>${grid(h.continue, { shelf: true })}` : "") +
+      (ne?.new?.length ? `<div class="shelf-head"><h2>New episodes</h2><a class="chip small" href="#/movies/follows">Shows you follow</a></div>${grid(ne.new, { shelf: true })}` : "") +
+      (fy?.items?.length ? `<div class="shelf-head"><h2>For you</h2><a class="chip small" href="#/movies/foryou">See all</a></div>${posterRow(fy.items.slice(0, 20))}` : "") +
+      (fy?.anime?.length ? `<h2>Anime for you</h2>${posterRow(fy.anime)}` : "") + soon +
       (h.rows.map((r) => `<div class="shelf-head"><h2>${esc(r.catalog.name)}</h2><a class="chip small" href="#/movies/catalog/${enc(r.catalog.type)}/${enc(r.catalog.id)}">See all</a></div>${posterRow(r.items)}`).join("")
        || '<div class="empty">Your addon has no catalogs to show. Add catalogs to it (in AIOStreams: Addons → Catalogs), or search.</div>');
   } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
@@ -2207,6 +2230,7 @@ async function renderTitle(tok, kind, id, season) {
         <div class="actions">
           ${movie ? `<button class="btn accent" id="t-play">${svg("play")} ${resumeAt ? `Resume from ${fmtTime(resumeAt)}` : "Play"}</button>
             <button class="btn" id="t-versions">Versions…</button>` : ""}
+          ${movie ? "" : `<button class="btn" id="t-follow" aria-pressed="${!!t.following}">${svg(t.following ? "check" : "bell")} ${t.following ? "Following" : "Follow"}</button>`}
           ${t.trailer ? `<a class="btn" href="#/watch/${enc(t.trailer)}">Trailer</a>` : ""}
         </div></div></div>
     ${movie ? "" : `<div class="chips" id="t-seasons">${seasons.map((x) => `<a class="chip ${x === sn ? "active" : ""}" href="#/title/${enc(kind)}/${enc(t.id)}?s=${x}">${x === 0 ? "Specials" : `Season ${x}`}</a>`).join("")}</div>
@@ -2221,11 +2245,100 @@ async function renderTitle(tok, kind, id, season) {
     $("#t-play").onclick = () => Titles.play(kind, t.id, show(null), Titles.lastVersion(kind, t.id));
     $("#t-versions").onclick = () => Titles.pick(kind, t.id, show(null));
   }
+  $("#t-follow")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget, on = b.getAttribute("aria-pressed") !== "true";
+    try {
+      await api("/api/tv/addon/follow", { method: "POST", body: { id: t.id, name: t.name, poster: t.poster, on } });
+      b.setAttribute("aria-pressed", String(on)); b.innerHTML = `${svg(on ? "check" : "bell")} ${on ? "Following" : "Follow"}`;
+      toast(on ? "New episodes will show on the Movies tab" : "Not following it any more");
+    } catch (er) { toast(er.message); }
+  });
   view.querySelector(".episodes")?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-ep]"); if (!b) return;
     const ep = t.episodes.find((x) => x.id === b.dataset.ep);
     Titles.pick(kind, ep.id, show(ep));
   });
+}
+
+// Discover (TMDB): movies, shows or anime by genre, years, rating and the streaming services they're on; the filters live in
+// the address (#/movies/discover?type=series&genre=18&services=8,337…), so Back and a reload keep them
+async function renderDiscover(tok, qs) {
+  const f = { type: qs.get("type") || "movie", genre: qs.get("genre") || "", from: qs.get("from") || "", to: qs.get("to") || "",
+    rating: qs.get("rating") || "", sort: qs.get("sort") || "popular", services: (qs.get("services") || "").split(",").filter(Boolean) };
+  view.innerHTML = `<h1>Discover</h1><div id="d-filters">${loading()}</div><div id="d-grid"></div><div class="more-row" id="d-more" hidden><button class="btn">More</button></div>`;
+  let o;
+  try { o = await api(`/api/tv/addon/discover/options?type=${enc(f.type)}`); } catch (e) { if (!stale(tok)) $("#d-filters").innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  const go = (patch) => {
+    const n = { ...f, ...patch };
+    const q = new URLSearchParams();
+    for (const k of ["type", "genre", "from", "to", "rating", "sort"]) if (n[k]) q.set(k, n[k]);
+    if (n.services.length) q.set("services", n.services.join(","));
+    location.hash = `#/movies/discover?${q}`;
+  };
+  const decades = [2020, 2010, 2000, 1990, 1980, 1970, 1960, 1950];
+  const sel = (id, label, opts, val) => `<label class="d-sel"><span class="muted small">${label}</span><select id="${id}" class="field select" aria-label="${label}">${opts.map(([v, n]) =>
+    `<option value="${esc(v)}" ${String(v) === String(val) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+  const mine = o.my_services || [];
+  $("#d-filters").innerHTML = `<div class="chips" id="d-types">${o.types.map((t) => `<button class="chip ${t.id === f.type ? "active" : ""}" data-type="${t.id}">${esc(t.name)}</button>`).join("")}</div>
+    <div class="d-row">
+      ${sel("d-genre", "Genre", [["", "Any"], ...o.genres.map((g) => [g.id, g.name])], f.genre)}
+      ${sel("d-from", "From", [["", "Any year"], ...decades.map((d) => [d, `${d}`])], f.from)}
+      ${sel("d-to", "To", [["", "Now"], ...decades.map((d) => [d + 9, `${d + 9}`])], f.to)}
+      ${sel("d-rating", "Rating", o.ratings.map((r) => [r || "", r ? `${r}+` : "Any"]), f.rating)}
+      ${sel("d-sort", "Sort", o.sorts.map((x) => [x.id, x.name]), f.sort)}
+    </div>
+    <div class="chips wrap" id="d-svcs"><span class="muted small">On (${esc(o.region)}):</span>
+      ${mine.length ? `<button class="chip ${mine.length && mine.every((x) => f.services.includes(String(x))) && f.services.length === mine.length ? "active" : ""}" data-mine>My services</button>` : ""}
+      ${o.services.slice(0, 24).map((x) => `<button class="chip svc ${f.services.includes(String(x.id)) ? "active" : ""}" data-svc="${x.id}" aria-pressed="${f.services.includes(String(x.id))}">
+        ${x.logo ? `<img src="${img(x.logo, 60)}" alt="">` : ""}${esc(x.name)}</button>`).join("")}</div>`;
+  $("#d-types").onclick = (e) => { const b = e.target.closest("[data-type]"); if (b) go({ type: b.dataset.type, genre: "" }); };
+  for (const [id, k] of [["d-genre", "genre"], ["d-from", "from"], ["d-to", "to"], ["d-rating", "rating"], ["d-sort", "sort"]]) $(`#${id}`).onchange = (e) => go({ [k]: e.target.value });
+  $("#d-svcs").onclick = (e) => {
+    if (e.target.closest("[data-mine]")) return go({ services: mine.map(String) });
+    const b = e.target.closest("[data-svc]"); if (!b) return;
+    const id = b.dataset.svc;
+    go({ services: f.services.includes(id) ? f.services.filter((x) => x !== id) : [...f.services, id] });
+  };
+  let page = 0, items = [];
+  const more = async () => {
+    const q = new URLSearchParams({ type: f.type, sort: f.sort, page: String(page + 1) });
+    for (const k of ["genre", "from", "to", "rating"]) if (f[k]) q.set(k, f[k]);
+    if (f.services.length) q.set("services", f.services.join(","));
+    const r = await api(`/api/tv/addon/discover?${q}`, { timeout: 45000 });
+    page = r.page; items = items.concat(r.items);
+    if (stale(tok)) return;
+    $("#d-grid").innerHTML = items.length ? `<div class="grid posters">${items.map(tcard).join("")}</div>` : '<div class="empty">Nothing matches these filters.</div>';
+    $("#d-more").hidden = !r.more;
+  };
+  $("#d-more button").onclick = async (e) => { e.target.disabled = true; try { await more(); } catch (er) { toast(er.message); } e.target.disabled = false; };
+  $("#d-grid").innerHTML = loading();
+  try { await more(); } catch (e) { if (!stale(tok)) $("#d-grid").innerHTML = failed(e); }
+}
+
+// For you (movies and shows): what's like what this profile watched (here, and on Trakt), saying why
+async function renderTitlesForYou(tok, fresh) {
+  view.innerHTML = `<div class="shelf-head"><h1>For you</h1><a class="btn small" href="#/movies/foryou?fresh=1">${svg("refresh")} Refresh</a></div>${loading()}`;
+  try {
+    const r = await api(`/api/tv/addon/foryou${fresh ? "?fresh=1" : ""}`, { timeout: 60000 });
+    if (stale(tok)) return;
+    view.querySelector(".empty")?.remove();
+    view.insertAdjacentHTML("beforeend", r.items.length ? `<p class="muted small">From ${r.seeds} title${r.seeds === 1 ? "" : "s"} you watched${r.trakt ? ", and Trakt" : ""}.</p>
+      <div class="grid posters">${r.items.map(tcard).join("")}</div>`
+      : `<div class="empty">Watch a few movies or shows (or connect Trakt on the Account page) and suggestions show here.</div>`);
+  } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
+// the shows this profile follows: their new episodes on the Movies tab
+async function renderFollows(tok) {
+  view.innerHTML = `<h1>Shows you follow</h1>${loading()}`;
+  try {
+    const r = await api("/api/tv/addon/follows");
+    if (stale(tok)) return;
+    view.querySelector(".empty")?.remove();
+    view.insertAdjacentHTML("beforeend", r.items.length ? posterRow(r.items).replace("posters row", "posters")
+      : '<div class="empty">Follow a show on its page (Follow) and its new episodes show on the Movies tab.</div>');
+  } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
 // playing a movie or an episode (#/play/<key>?v=<version>): the player, and the way back to its page
@@ -2236,11 +2349,12 @@ async function renderPlay(tok, k, qs) {
   view.innerHTML = `<div class="watch addon-watch"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
   Player.place();
   if (!show) {   // opened from Continue watching, or reloaded: what it is, from its page
-    const [showId, s, e] = p.item.split(":");
+    const knownItem = Titles.known.get(k);
+    const showId = p.kind === "series" ? knownItem?.show || Titles.showOf(p.item) : p.item;
     try {
       const t = await api(`/api/tv/addon/meta/${enc(p.kind)}/${enc(showId)}`, { timeout: 60000 });
       const ep = t.episodes.find((x) => x.id === p.item);
-      show = ep ? { title: `${t.name} · S${s} E${e}${ep.name ? ` · ${ep.name}` : ""}`, name: t.name, show: t.id, season: +s, episode: +e, episode_name: ep.name,
+      show = ep ? { title: `${t.name} · S${ep.season} E${ep.episode}${ep.name ? ` · ${ep.name}` : ""}`, name: t.name, show: t.id, season: ep.season, episode: ep.episode, episode_name: ep.name,
         poster: t.poster, thumb: ep.thumb || t.background || t.poster, back: `#/title/${enc(p.kind)}/${enc(t.id)}` }
         : { title: t.name, name: t.name, poster: t.poster, thumb: t.background || t.poster, back: `#/title/${enc(p.kind)}/${enc(t.id)}` };
     } catch (er) { if (!stale(tok)) $("#w-info").innerHTML = failed(er); return; }
@@ -2600,6 +2714,7 @@ async function renderLibrary(tok) {
       <a class="btn" href="#/later">${svg("clock")} Watch later <span class="muted">${state.later.size}</span></a>
       <a class="btn" href="#/liked">${svg("heart")} Liked videos</a>
       <a class="btn" href="#/history">${svg("history")} History</a>
+      ${Features.has("tv_addons") ? `<a class="btn" href="#/movies/follows">${svg("film")} Shows you follow</a>` : ""}
       ${state.me?.is_admin ? `<a class="btn" href="#/downloads">${svg("download")} Downloads</a>` : ""}
     </div>
     <div class="shelf-head"><h2>Your playlists</h2><button class="btn small" id="lib-new">New playlist</button></div>
@@ -3050,7 +3165,10 @@ async function addonPanel(el) {
     <div class="err" id="addon-err" role="alert"></div>
     ${st.configured ? `<label class="sb-row"><span>Versions play<br><span class="muted small">Through Encore: your server fetches them (your debrid service sees one address; uses your server's upload). Directly: the Encore TV app fetches them itself (a browser always goes through Encore).</span></span>
       <select id="addon-playback" aria-label="Versions play">${[["relay", "Through Encore"], ["direct", "Directly (app)"]].map(([k, n]) =>
-        `<option value="${k}" ${st.playback === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}`;
+        `<option value="${k}" ${st.playback === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}
+    <div id="addon-services"></div><div id="addon-trakt"></div>`;
+  myServicesPanel($("#addon-services"));
+  traktPanel($("#addon-trakt"));
   $("#addon-form").onsubmit = async (e) => {
     e.preventDefault();
     const url = new FormData(e.target).get("url").trim();
@@ -3066,6 +3184,57 @@ async function addonPanel(el) {
   });
   $("#addon-playback")?.addEventListener("change", async (e) => {
     try { await api("/api/tv/addon", { method: "POST", body: { playback: e.target.value } }); toast("Saved (from the next video)"); } catch (er) { toast(er.message); }
+  });
+}
+
+// Account → Movies & shows → My streaming services: Discover's "My services" (and nothing else: no account needed)
+async function myServicesPanel(el) {
+  let o;
+  try { o = await api("/api/tv/addon/discover/options?type=movie"); } catch { el.innerHTML = ""; return; }   // (no TMDB key on the server)
+  if (!el.isConnected) return;
+  const mine = new Set(state.me.settings?.tv_services || []);
+  el.innerHTML = `<div class="sb-row"><span>My streaming services<br><span class="muted small">Discover's "My services" picks these (${esc(o.region)}).</span></span></div>
+    <div class="chips wrap" id="svc-mine">${o.services.slice(0, 30).map((x) => `<button class="chip svc ${mine.has(x.id) ? "active" : ""}" data-svc="${x.id}" aria-pressed="${mine.has(x.id)}">
+      ${x.logo ? `<img src="${img(x.logo, 60)}" alt="">` : ""}${esc(x.name)}</button>`).join("")}</div>`;
+  el.querySelector("#svc-mine").onclick = async (e) => {
+    const b = e.target.closest("[data-svc]"); if (!b) return;
+    const id = +b.dataset.svc;
+    mine.has(id) ? mine.delete(id) : mine.add(id);
+    b.classList.toggle("active", mine.has(id)); b.setAttribute("aria-pressed", String(mine.has(id)));
+    try { state.me = await api("/api/me/settings", { method: "POST", body: { tv_services: [...mine] } }); } catch (er) { toast(er.message); }
+  };
+}
+
+// Account → Movies & shows → Trakt: connect with a code (enter it on a phone at trakt.tv/activate), so For you uses your Trakt
+// history and picks, and what you finish here goes to Trakt
+async function traktPanel(el) {
+  let t;
+  try { t = await api("/api/tv/trakt"); } catch { el.innerHTML = ""; return; }
+  if (!el.isConnected) return;
+  if (!t.available) { el.innerHTML = ""; return; }
+  el.innerHTML = t.connected
+    ? `<div class="sb-row"><span>Trakt<br><span class="muted small">Connected${t.username ? ` as ${esc(t.username)}` : ""}: your Trakt history and picks feed For you, and movies and episodes you finish here go to it.</span></span>
+        <button class="btn small" id="trakt-off">Disconnect</button></div>`
+    : `<div class="sb-row"><span>Trakt<br><span class="muted small">Optional: For you also uses what you watched elsewhere, and Trakt keeps track of what you finish here.</span></span>
+        <button class="btn small" id="trakt-on">Connect</button></div><div id="trakt-code"></div>`;
+  el.querySelector("#trakt-off")?.addEventListener("click", async () => { try { await api("/api/tv/trakt", { method: "DELETE" }); toast("Trakt disconnected"); traktPanel(el); } catch (e) { toast(e.message); } });
+  el.querySelector("#trakt-on")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    let d;
+    try { d = await api("/api/tv/trakt", { method: "POST", body: { start: true } }); } catch (er) { toast(er.message); e.target.disabled = false; return; }
+    if (!el.isConnected) return;
+    el.querySelector("#trakt-code").innerHTML = `<p>On a phone or computer, open <b>${esc(d.verification_url.replace("https://", ""))}</b> and enter:</p><div class="code-big">${esc(d.user_code)}</div>`;
+    const until = Date.now() + d.expires_in * 1000;
+    const poll = async () => {
+      if (!el.isConnected) return;
+      if (Date.now() > until) { el.querySelector("#trakt-code").innerHTML = '<p class="muted small">The code ran out. Connect again for a new one.</p>'; e.target.disabled = false; return; }
+      try {
+        const r = await api("/api/tv/trakt", { method: "POST", body: { poll: true } });
+        if (r.connected) { toast(`Trakt connected${r.username ? ` (${r.username})` : ""}`); return traktPanel(el); }
+      } catch (er) { el.querySelector("#trakt-code").innerHTML = `<p class="err">${esc(er.message)}</p>`; e.target.disabled = false; return; }
+      setTimeout(poll, d.interval * 1000);
+    };
+    setTimeout(poll, d.interval * 1000);
   });
 }
 
