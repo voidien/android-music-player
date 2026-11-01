@@ -626,3 +626,31 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .site-lock-box { max-width: 320px; display: grid; gap: 14px; }
 .up-hidden { margin: 8px 0 0; }
 @media (max-width: 600px) { .grid.list.mine .vcard { grid-template-columns: 112px minmax(0, 1fr); } }   /* room for the title next to the handle and buttons */
+
+/* ---- Movies & shows (flag tv_addons): posters, a title's page, its episodes */
+.grid.posters { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 14px; }
+.grid.posters.row { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 150px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; }
+.grid.posters.row > * { scroll-snap-align: start; }
+.tcard { text-decoration: none; display: block; min-width: 0; border-radius: var(--radius); outline-offset: 4px; }
+.tcard:focus-visible { outline: 3px solid var(--accent); }
+.poster { position: relative; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: var(--card); margin-bottom: 8px; }
+.poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.poster .badge { right: auto; left: 6px; }
+.title-page { position: relative; }
+.t-backdrop { position: absolute; inset: 0 0 auto 0; height: 340px; background-size: cover; background-position: center top; opacity: .28;
+  -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent); pointer-events: none; }
+.t-top { position: relative; display: flex; gap: 24px; align-items: flex-start; padding-top: 24px; }
+.t-poster { width: 200px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius); background: var(--card); flex: none; }
+.t-info { min-width: 0; }
+.t-info h1 { margin: 0 0 6px; }
+.episodes { display: grid; gap: 10px; }
+.episode { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; align-items: start; text-align: left; background: var(--card); border: 0;
+  border-radius: var(--radius); padding: 8px; cursor: pointer; color: inherit; font: inherit; }
+.episode:hover, .episode:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.episode img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--bg2); }
+.ep-text { display: grid; gap: 4px; }
+.menu-sub { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; white-space: normal; }
+@media (max-width: 640px) { .t-top { flex-direction: column; } .t-poster { width: 140px; } .episode { grid-template-columns: 120px minmax(0, 1fr); } }
+.row-form { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.row-form .field { flex: 1; min-width: 0; }
+.search-box .ts-icon svg { width: 20px; height: 20px; color: var(--muted); }

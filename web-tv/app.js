@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.75";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.76";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -74,6 +74,7 @@ const view = $("#view");
 const ukey = (k) => `tv.u${state.me ? state.me.id : 0}:${k}`;
 
 const ICONS = {
+  film: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zm2 .5v2h2V6zm0 4v4h2v-4zm0 6v2h2v-2zm10-10v2h2V6zm0 4v4h2v-4zm0 6v2h2v-2zM10 6v12h4V6z"/>',
   check: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/>',
   blank: "",
   play: '<path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/>',
@@ -345,7 +346,8 @@ function pcard(p) {
 function grid(items, opt = {}) {
   if (!items.length) return opt.empty ? `<div class="empty">${esc(opt.empty)}</div>` : "";
   const list = regList(items, opt.meta);
-  return `<div class="grid ${opt.cls || ""}${opt.shelf ? " shelf" : ""}">${items.map((c) => c.type === "video" ? vcard(c, list) : c.type === "channel" ? ccard(c) : pcard(c)).join("")}</div>`;
+  return `<div class="grid ${opt.cls || ""}${opt.shelf ? " shelf" : ""}">${items.map((c) => c.type === "video" ? vcard(c, list) : c.type === "channel" ? ccard(c)
+    : c.type === "title" ? tcard(c) : c.type === "addon" ? acard(c) : pcard(c)).join("")}</div>`;
 }
 const loading = (msg = "") => `<div class="empty"><span class="spinner"></span> ${esc(msg)}</div>`;
 const failed = (e) => `<div class="empty">Couldn't load this: ${esc(e.message)}<br><br><button class="btn" data-retry>Try again</button></div>`;
@@ -360,7 +362,7 @@ const Menu = (() => {
     actions = items.filter(Boolean);
     el.innerHTML = head + actions.map((a, i) => a.title
       ? `<div class="menu-title">${esc(a.title)}</div>`
-      : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}</span></button>`).join("");
+      : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`).join("");
     const host = document.fullscreenElement || Pop.host() || document.body;   // (in full screen, or the pop-out, only that shows)
     if (bd.parentNode !== host) host.append(bd, el);
     el.hidden = false; bd.hidden = false; open = true;
@@ -679,6 +681,7 @@ const Gate = (() => {
 async function start(user) {
   state.me = user;
   Gate.app(true);
+  $$('[data-nav="movies"]').forEach((a) => { a.hidden = !Features.has("tv_addons"); });
   drawAvatar();
   try { await refreshMine(); } catch { /* the pages say what's wrong */ }
   route();
@@ -986,7 +989,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     on: (name, f) => { cb[name] = f; },
     async load(p, startAt, d) {
       cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [], qualities: p.qualities || [], codec: p.codec || "", live: !!p.live };
-      call("play", JSON.stringify({ id: d.id, kind: p.type, live: !!p.live, url: abs(p.url), audio: p.audio ? abs(p.audio) : "",
+      call("play", JSON.stringify({ id: d.id, kind: p.type, live: !!p.live, url: abs(p.url), audio: p.audio ? abs(p.audio) : "", mime: p.mime || "",
         title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
         duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000) }));
       if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
@@ -1080,6 +1083,7 @@ const Player = (() => {
     reconnecting = setTimeout(() => step(5000), 3000);
   }
   async function open(id, opts = {}) {
+    if (String(id).startsWith("a:")) return openAddon(id, opts.addon, opts);   // a movie or an episode (Titles)
     if (cur?.id === id && !opts.force) {
       if (pending !== id) { loadSeq++; pending = id; }   // back to it before another video loaded: that one mustn't take over
       place(); return cur;
@@ -1139,6 +1143,53 @@ const Player = (() => {
     }
     return d;
   }
+  // a movie or an episode from the profile's addon (Titles): its plan from /api/tv/addon/play; no YouTube details,
+  // suggestions, SponsorBlock or history. a: {kind, item, v (version, or the addon's best), show (what it is)}
+  const addonArgs = new Map();
+  let addonPlan = null;
+  async function openAddon(id, a, opts = {}) {
+    a = a || addonArgs.get(id);
+    if (!a) throw new Error("Open it from its page");
+    addonArgs.set(id, a);
+    if (cur?.id === id && !opts.force && addonPlan && (!a.v || a.v === addonPlan.version?.v)) { pending = id; place(); return addonPlan; }
+    savePos();
+    const my = ++loadSeq, was = shown;
+    pending = id; shown = null;
+    queue = []; queueOrder = null; qi = -1; related = [];
+    played.add(id);
+    message(null);
+    place();
+    const posP = opts.start == null ? Positions.load().catch(() => {}) : null;
+    let plan;
+    try { plan = await api(`/api/tv/addon/play/${a.kind}/${enc(a.item)}${a.v ? `?v=${enc(a.v)}` : ""}`, { timeout: 60000 }); }
+    catch (e) {
+      if (my === loadSeq) { shown = was; if (cur && cur.id !== id && !E.paused) E.pause(); }
+      throw e;
+    }
+    if (my !== loadSeq) return plan;
+    const s = a.show;
+    addonPlan = plan;
+    cur = { type: "addon", id, title: s.title, name: s.name, show: s.show, season: s.season, episode: s.episode, episode_name: s.episode_name,
+      poster: s.poster, thumb: s.thumb, duration: 0, channel: { name: s.season != null ? s.name : "" }, chapters: [], storyboards: [] };
+    place();
+    drawDock();
+    tellApp();
+    mediaSession();
+    Sponsor.clear();
+    Controls.reset();
+    await posP;
+    if (my !== loadSeq) return plan;
+    loading = true;
+    // the app fetches it itself when the profile chose so (a browser always through the server: its page only plays from there)
+    const p = E.native && plan.direct ? { ...plan, url: plan.direct } : plan;
+    try { await E.load(p, opts.start ?? savedPos(id), cur); }
+    catch (e) { if (my === loadSeq) failed(e.message); }
+    finally { if (my === loadSeq) loading = false; }
+    if (my === loadSeq) shown = id;
+    place();
+    Quality.draw();
+    return plan;
+  }
   function message(text) {
     msg.hidden = !text;
     if (text) msg.innerHTML = `<div>${esc(text)}</div><button class="btn" id="stage-retry">Try again</button>`;
@@ -1166,6 +1217,7 @@ const Player = (() => {
   }
   function next() {
     savePos();
+    if (cur?.type === "addon") return;   // a movie or an episode: nothing plays after it by itself (yet)
     let q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
     while (q && q.id === cur?.id) q = Queue.shift();   // (the one playing, picked from the queue: not again)
     if (q) return go(q.id);
@@ -1361,7 +1413,7 @@ const Player = (() => {
     if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
     else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
   });
-  return { open, next, stop, place, park, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
+  return { open, openAddon, next, stop, place, park, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
 })();
 
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
@@ -1954,13 +2006,19 @@ function route() {
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
   if (!path.startsWith("/remote/")) leaveRemote();   // the cast bar keeps listening while casting
-  Player.park(path.startsWith("/watch/"));
-  const nav = path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
+  const watching = path.startsWith("/watch/") || path.startsWith("/play/");
+  Player.park(watching);
+  const nav = /^\/(movies|title|play)\b/.test(path) ? "movies" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
-  document.body.classList.toggle("watching", path.startsWith("/watch/"));
+  document.body.classList.toggle("watching", watching);
   let r;
   const done = (p) => Promise.resolve(p).finally(() => { if (!stale(tok)) { Player.place(); if (SpatialNav.on) SpatialNav.settle(); } });
   if (path === "/") return done(renderHome(tok));
+  if (path === "/movies") return done(renderMovies(tok));
+  if (path === "/movies/search") return done(renderMoviesSearch(tok, qs.get("q") || ""));
+  if ((r = path.match(/^\/movies\/catalog\/([^/]+)\/([^/]+)$/))) return done(renderAddonCatalog(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.get("genre") || ""));
+  if ((r = path.match(/^\/title\/([^/]+)\/([^/]+)$/))) return done(renderTitle(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.has("s") ? +qs.get("s") : null));
+  if ((r = path.match(/^\/play\/([^/]+)$/))) return done(renderPlay(tok, decodeURIComponent(r[1]), qs));
   if (path === "/search") return done(renderSearch(tok, qs.get("q") || "", qs.get("f") || ""));
   if (path === "/open") return done(openLink(qs.get("u") || ""));
   if ((r = path.match(/^\/watch\/([^/]+)$/))) return renderWatch(tok, decodeURIComponent(r[1]), qs);
@@ -1995,6 +2053,212 @@ function openLink(u) {
   location.replace(to || "#/");
 }
 const stale = (tok) => tok !== routeTok;
+
+// ------------------------------------------------------------ movies and shows (flag tv_addons)
+// From each profile's own Stremio addon (its AIOStreams): rows, title pages, versions (server/addons.py). An item
+// plays under the id "a:<type>:<addon id>" (an episode: "a:series:tt…:1:2"), kept like a video's for Continue watching.
+const Titles = (() => {
+  const key = (kind, item) => `a:${kind}:${item}`;
+  const parse = (k) => { const m = /^a:([a-z]{1,12}):(.+)$/.exec(k || ""); return m ? { kind: m[1], item: m[2] } : null; };
+  const pending = new Map();   // key -> what the player shows for it (from the title page)
+  // the version picked last for a title, on this device (a show: for its episodes too)
+  const verKey = (kind, item) => ukey(`ver:${kind}:${item.split(":")[0]}`);
+  const lastVersion = (kind, item) => store.get(verKey(kind, item), null);
+  // can this browser play it? (the Android app plays MKV, HEVC, HDR and surround sound itself)
+  function webOk(v) {
+    if (window.EncoreTVAndroid) {   // the app: what this device's decoders take (Decoders.kt); older apps don't say
+      let caps = ""; try { caps = window.EncoreTVAndroid.decoders?.() || ""; } catch { /* older app */ }
+      if (!/\b(hevc|ac3)\b/.test(caps)) return true;
+      const has = (x) => new RegExp(`(^|,)${x}(hdr)?(:|,|$)`).test(caps);
+      return !(v.codec === "hevc" && !has("hevc")) && !((v.audio === "dts" || v.audio === "dts-hd") && !has("dts")) && !(v.audio === "truehd" && !has("truehd"));
+    }
+    const t = (type) => { try { return !!document.createElement("video").canPlayType(type); } catch { return false; } };
+    if (["mkv", "avi", "ts", "m2ts"].includes(v.container) && !t("video/x-matroska")) return false;
+    if (v.codec === "hevc" && !t('video/mp4; codecs="hvc1.1.6.L120.90"')) return false;
+    if (v.audio === "dts" || v.audio === "dts-hd" || v.audio === "truehd") return false;
+    if ((v.audio === "ac3" || v.audio === "eac3" || v.audio === "atmos") && !t('audio/mp4; codecs="ec-3"')) return false;
+    return true;
+  }
+  const size = (n) => (n ? fmtBytes(n) : "");
+  function label(v) {
+    const tags = [v.height ? (v.height >= 2160 ? "4K" : `${v.height}p`) : "", v.dv ? "Dolby Vision" : v.hdr ? "HDR" : "",
+      v.codec ? v.codec.toUpperCase() : "", v.audio ? v.audio.toUpperCase() : "", size(v.size)].filter(Boolean);
+    return tags.join(" · ") || v.name.split("\n").join(" ") || "Version";
+  }
+  function sub(v) {
+    const first = (v.lines[0] || v.filename || "").slice(0, 140);
+    return [v.name.split("\n").join(" "), first, webOk(v) ? "" : window.EncoreTVAndroid ? "may not play on this device" : "plays in the Encore TV app"].filter(Boolean).join(" · ");
+  }
+  // the versions of a movie or an episode: pick one (the first is your addon's best)
+  async function pick(kind, item, show) {
+    let vs;
+    try { vs = (await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 60000 })).versions; } catch (e) { return toast(e.message); }
+    if (!vs.length) return toast("Your addon found nothing to play for this");
+    const head = `<div class="menu-head"><div><div class="t-title">${esc(show.title)}</div><div class="t-sub">${vs.length} version${vs.length === 1 ? "" : "s"}</div></div></div>`;
+    Menu.show(head, vs.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v) })));
+  }
+  function play(kind, item, show, v) {
+    const k = key(kind, item);
+    pending.set(k, show);
+    if (v) store.set(verKey(kind, item), v);
+    location.hash = `#/play/${enc(k)}${v ? `?v=${v}` : ""}`;
+  }
+  return { key, parse, pending, lastVersion, pick, play, webOk, label };
+})();
+
+function tcard(t) {
+  return `<a class="tcard" href="#/title/${enc(t.kind)}/${enc(t.id)}">
+    <div class="poster"><img loading="lazy" src="${img(t.poster, 544)}" alt="">${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
+    <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}</div></a>`;
+}
+// Continue watching: a movie or an episode where you stopped
+function acard(a) {
+  const bar = a.pos && a.dur ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * a.pos / a.dur))}%"></span>` : "";
+  const ep = a.season != null ? `S${a.season} · E${a.episode}${a.episode_name ? ` · ${a.episode_name}` : ""}` : "";
+  return `<a class="vcard" href="#/play/${enc(a.id)}"><div class="thumb"><img loading="lazy" src="${img(a.thumb || a.poster, 544)}" alt="">${bar}</div>
+    <div class="v-title">${esc(a.name)}</div><div class="v-sub">${esc(ep)}</div></a>`;
+}
+const posterRow = (items) => `<div class="grid posters row">${items.map(tcard).join("")}</div>`;
+const addonMissing = () => `<div class="empty">Movies and shows come from your own addon, such as your AIOStreams.<br><br>
+  <a class="btn accent" href="#/account">Add it on the Account page</a></div>`;
+
+async function renderMovies(tok) {
+  view.innerHTML = `<h1>Movies &amp; shows</h1>
+    <form class="search-box" id="m-search" role="search"><span class="ts-icon">${svg("search")}</span><input name="q" placeholder="Search movies and shows" autocomplete="off"></form>
+    <div id="m-rows">${loading()}</div>`;
+  $("#m-search").onsubmit = (e) => { e.preventDefault(); const q = new FormData(e.target).get("q").trim(); if (q) location.hash = `#/movies/search?q=${enc(q)}`; };
+  let st;
+  try { st = await api("/api/tv/addon"); } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  if (!st.configured) { $("#m-rows").innerHTML = addonMissing(); return; }
+  try {
+    const h = await api("/api/tv/addon/home", { timeout: 60000 });
+    if (stale(tok)) return;
+    Positions.merge(h.continue);
+    $("#m-rows").innerHTML = (h.continue.length ? `<h2>Continue watching</h2>${grid(h.continue, { shelf: true })}` : "") +
+      (h.rows.map((r) => `<div class="shelf-head"><h2>${esc(r.catalog.name)}</h2><a class="chip small" href="#/movies/catalog/${enc(r.catalog.type)}/${enc(r.catalog.id)}">See all</a></div>${posterRow(r.items)}`).join("")
+       || '<div class="empty">Your addon has no catalogs to show. Add catalogs to it (in AIOStreams: Addons → Catalogs), or search.</div>');
+  } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
+}
+
+async function renderMoviesSearch(tok, q) {
+  view.innerHTML = `<h1>Movies &amp; shows</h1>
+    <form class="search-box" id="m-search" role="search"><span class="ts-icon">${svg("search")}</span><input name="q" value="${esc(q)}" placeholder="Search movies and shows" autocomplete="off"></form>
+    <div id="m-rows">${loading()}</div>`;
+  $("#m-search").onsubmit = (e) => { e.preventDefault(); const v = new FormData(e.target).get("q").trim(); if (v) location.hash = `#/movies/search?q=${enc(v)}`; };
+  try {
+    const r = await api(`/api/tv/addon/search?q=${enc(q)}`, { timeout: 60000 });
+    if (stale(tok)) return;
+    $("#m-rows").innerHTML = r.rows.map((x) => `<h2>${esc(x.catalog.name)}</h2>${posterRow(x.items)}`).join("") || `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
+  } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
+}
+
+async function renderAddonCatalog(tok, type, id, genre) {
+  view.innerHTML = loading();
+  let skip = 0, items = [];
+  const more = async () => {
+    const r = await api(`/api/tv/addon/catalog/${enc(type)}/${enc(id)}?skip=${skip}${genre ? `&genre=${enc(genre)}` : ""}`, { timeout: 60000 });
+    items = items.concat(r.items); skip += r.items.length;
+    return r;
+  };
+  try {
+    const r = await more();
+    if (stale(tok)) return;
+    const genres = r.catalog.genres || [];
+    view.innerHTML = `<h1>${esc(r.catalog.name)}</h1>
+      ${genres.length ? `<div class="chips">${["", ...genres].map((g) => `<a class="chip ${g === (r.genre || "") ? "active" : ""}" href="#/movies/catalog/${enc(type)}/${enc(id)}${g ? `?genre=${enc(g)}` : ""}">${esc(g || "All")}</a>`).join("")}</div>` : ""}
+      <div id="c-grid">${items.length ? `<div class="grid posters">${items.map(tcard).join("")}</div>` : '<div class="empty">Nothing here.</div>'}</div>
+      <div class="more-row" id="c-more" ${r.more ? "" : "hidden"}><button class="btn">More</button></div>`;
+    $("#c-more button").onclick = async (e) => {
+      e.target.disabled = true;
+      try { const x = await more(); $("#c-grid").innerHTML = `<div class="grid posters">${items.map(tcard).join("")}</div>`; $("#c-more").hidden = !x.more; }
+      catch (er) { toast(er.message); }
+      e.target.disabled = false;
+    };
+  } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
+// a movie's or a show's page: details, Play (your addon's best version) or pick one, and a show's episodes by season
+async function renderTitle(tok, kind, id, season) {
+  view.innerHTML = loading();
+  let t;
+  try { t = await api(`/api/tv/addon/meta/${enc(kind)}/${enc(id)}`, { timeout: 60000 }); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  await Positions.load().catch(() => {});
+  if (stale(tok)) return;
+  const seasons = [...new Set(t.episodes.map((e) => e.season))];
+  const pos = (k) => Positions.get(k);
+  // a show: the season you're in (where you last stopped), or the first one
+  const lastEp = t.episodes.find((e) => pos(Titles.key(kind, e.id)) > 0);
+  const sn = season != null && seasons.includes(season) ? season : lastEp ? lastEp.season : seasons.find((x) => x > 0) ?? seasons[0];
+  const eps = t.episodes.filter((e) => e.season === sn);
+  const show = (e) => e ? { title: `${t.name} · S${e.season} E${e.episode}${e.name ? ` · ${e.name}` : ""}`, name: t.name, show: t.id, season: e.season,
+    episode: e.episode, episode_name: e.name, poster: t.poster, thumb: e.thumb || t.background || t.poster, back: `#/title/${enc(kind)}/${enc(t.id)}` }
+    : { title: t.name, name: t.name, poster: t.poster, thumb: t.background || t.poster, back: `#/title/${enc(kind)}/${enc(t.id)}` };
+  const movie = !t.episodes.length;
+  const resumeAt = movie ? pos(Titles.key(kind, t.id)) : 0;
+  view.innerHTML = `<div class="title-page">
+    ${t.background ? `<div class="t-backdrop" style="background-image:url('${esc(img(t.background, 1080))}')"></div>` : ""}
+    <div class="t-top"><img class="t-poster" src="${img(t.poster, 544)}" alt="">
+      <div class="t-info"><h1>${esc(t.name)}</h1>
+        <div class="muted">${esc([t.year, t.runtime, t.genres.join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · "))}</div>
+        <p>${esc(t.description)}</p>
+        ${t.cast.length ? `<p class="muted small">${esc(t.cast.join(", "))}</p>` : ""}
+        <div class="actions">
+          ${movie ? `<button class="btn accent" id="t-play">${svg("play")} ${resumeAt ? `Resume from ${fmtTime(resumeAt)}` : "Play"}</button>
+            <button class="btn" id="t-versions">Versions…</button>` : ""}
+          ${t.trailer ? `<a class="btn" href="#/watch/${enc(t.trailer)}">Trailer</a>` : ""}
+        </div></div></div>
+    ${movie ? "" : `<div class="chips" id="t-seasons">${seasons.map((x) => `<a class="chip ${x === sn ? "active" : ""}" href="#/title/${enc(kind)}/${enc(t.id)}?s=${x}">${x === 0 ? "Specials" : `Season ${x}`}</a>`).join("")}</div>
+      <div class="episodes">${eps.map((e) => {
+        const at = pos(Titles.key(kind, e.id));
+        return `<button class="episode" data-ep="${esc(e.id)}"><img loading="lazy" src="${img(e.thumb || t.background || t.poster, 544)}" alt="">
+          <span class="ep-text"><b>${e.episode}. ${esc(e.name || `Episode ${e.episode}`)}</b><span class="muted small">${esc(e.released ? e.released.slice(0, 10) : "")}${at ? ` · stopped at ${fmtTime(at)}` : ""}</span>
+          <span class="small">${esc(e.overview)}</span></span></button>`;
+      }).join("")}</div>`}
+  </div>`;
+  if (movie) {
+    $("#t-play").onclick = () => Titles.play(kind, t.id, show(null), Titles.lastVersion(kind, t.id));
+    $("#t-versions").onclick = () => Titles.pick(kind, t.id, show(null));
+  }
+  view.querySelector(".episodes")?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ep]"); if (!b) return;
+    const ep = t.episodes.find((x) => x.id === b.dataset.ep);
+    Titles.pick(kind, ep.id, show(ep));
+  });
+}
+
+// playing a movie or an episode (#/play/<key>?v=<version>): the player, and the way back to its page
+async function renderPlay(tok, k, qs) {
+  const p = Titles.parse(k);
+  if (!p) { view.innerHTML = '<div class="empty">That isn\'t a movie or an episode.</div>'; return; }
+  let show = Titles.pending.get(k);
+  view.innerHTML = `<div class="watch addon-watch"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
+  Player.place();
+  if (!show) {   // opened from Continue watching, or reloaded: what it is, from its page
+    const [showId, s, e] = p.item.split(":");
+    try {
+      const t = await api(`/api/tv/addon/meta/${enc(p.kind)}/${enc(showId)}`, { timeout: 60000 });
+      const ep = t.episodes.find((x) => x.id === p.item);
+      show = ep ? { title: `${t.name} · S${s} E${e}${ep.name ? ` · ${ep.name}` : ""}`, name: t.name, show: t.id, season: +s, episode: +e, episode_name: ep.name,
+        poster: t.poster, thumb: ep.thumb || t.background || t.poster, back: `#/title/${enc(p.kind)}/${enc(t.id)}` }
+        : { title: t.name, name: t.name, poster: t.poster, thumb: t.background || t.poster, back: `#/title/${enc(p.kind)}/${enc(t.id)}` };
+    } catch (er) { if (!stale(tok)) $("#w-info").innerHTML = failed(er); return; }
+    if (stale(tok)) return;
+    Titles.pending.set(k, show);
+  }
+  const v = qs.get("v") || Titles.lastVersion(p.kind, p.item);
+  let plan;
+  try { plan = await Player.openAddon(k, { kind: p.kind, item: p.item, v, show }); }
+  catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  const ver = plan?.version;
+  $("#w-info").innerHTML = `<h1 class="w-title">${esc(show.title)}</h1>
+    ${ver ? `<div class="muted small">${esc(Titles.label(ver))} · ${esc(ver.name.split("\n").join(" "))}</div>` : ""}
+    ${ver && !Titles.webOk(ver) ? '<div class="note">This version may not play in a browser: the Encore TV app plays it (or pick another version).</div>' : ""}
+    <div class="actions"><a class="btn" href="${show.back}">Back to ${esc(show.name)}</a><button class="btn" id="w-versions">Other versions…</button></div>`;
+  $("#w-versions").onclick = () => Titles.pick(p.kind, p.item, show);
+}
 
 // ------------------------------------------------------------------ pages
 async function renderHome(tok) {
@@ -2745,8 +3009,10 @@ async function renderAccount(tok) {
       <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label></div>
     ${CC.panel()}
     ${sponsorPanel()}
+    ${Features.has("tv_addons") ? '<div class="panel" id="addon-panel"></div>' : ""}
     <p class="muted small">Encore TV ${APP_VERSION}</p>`;
   Updates.wire(() => route());
+  if ($("#addon-panel")) addonPanel($("#addon-panel"));
   wireLink();
   CC.wire();
   renderAppearance($("#appearance"));
@@ -2768,6 +3034,39 @@ async function renderAccount(tok) {
     catch (e) { toast(e.message); }
   }));
   if (stale(tok)) return;
+}
+
+// Account → Movies & shows: this profile's own addon (its AIOStreams install link) and how its versions play
+async function addonPanel(el) {
+  let st;
+  try { st = await api("/api/tv/addon"); } catch (e) { el.innerHTML = `<h2 class="panel-h">Movies &amp; shows</h2><p class="muted small">${esc(e.message)}</p>`; return; }
+  el.innerHTML = `<h2 class="panel-h">Movies &amp; shows</h2>
+    <p class="muted small" style="margin-top:0">From your own Stremio addon, such as your AIOStreams: paste its install link (Save &amp; Install → Direct Manifest URL, ending in /manifest.json). Each profile has its own. The link holds your configuration's password: it stays on your server and isn't shown again.</p>
+    ${st.configured ? `<div class="sb-row"><span><b>${esc(st.name)}</b> <span class="muted small">${esc(st.host)}${st.version ? ` · ${esc(st.version)}` : ""} · ${st.catalogs.length} catalog${st.catalogs.length === 1 ? "" : "s"}</span></span>
+      <button class="btn small" id="addon-remove">Remove</button></div>` : ""}
+    <form class="row-form" id="addon-form" autocomplete="off">
+      <input class="field" name="url" type="url" inputmode="url" placeholder="${st.configured ? "Paste a new link to replace it" : "https://…/manifest.json"}" ${st.configured ? "" : "required"}>
+      <button class="btn accent">${st.configured ? "Replace" : "Add"}</button></form>
+    <div class="err" id="addon-err" role="alert"></div>
+    ${st.configured ? `<label class="sb-row"><span>Versions play<br><span class="muted small">Through Encore: your server fetches them (your debrid service sees one address; uses your server's upload). Directly: the Encore TV app fetches them itself (a browser always goes through Encore).</span></span>
+      <select id="addon-playback" aria-label="Versions play">${[["relay", "Through Encore"], ["direct", "Directly (app)"]].map(([k, n]) =>
+        `<option value="${k}" ${st.playback === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}`;
+  $("#addon-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const url = new FormData(e.target).get("url").trim();
+    if (!url) return;
+    $("#addon-err").textContent = "";
+    e.target.querySelector("button").disabled = true;
+    try { const r = await api("/api/tv/addon", { method: "POST", body: { url }, timeout: 45000 }); toast(`Added ${r.name}`); addonPanel(el); }
+    catch (er) { $("#addon-err").textContent = er.message; e.target.querySelector("button").disabled = false; }
+  };
+  $("#addon-remove")?.addEventListener("click", async () => {
+    if (!confirm("Remove this addon from your profile? Where you stopped in its movies and shows is kept.")) return;
+    try { await api("/api/tv/addon", { method: "DELETE" }); toast("Removed"); addonPanel(el); } catch (er) { toast(er.message); }
+  });
+  $("#addon-playback")?.addEventListener("change", async (e) => {
+    try { await api("/api/tv/addon", { method: "POST", body: { playback: e.target.value } }); toast("Saved (from the next video)"); } catch (er) { toast(er.message); }
+  });
 }
 
 // Account → Appearance: Encore's themes (web-shared/theme.js), or three colours of your own.

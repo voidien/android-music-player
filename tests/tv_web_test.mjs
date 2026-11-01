@@ -45,7 +45,8 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
-  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed",
+  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons",
+  TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "",
   RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
@@ -578,6 +579,63 @@ try {
   ok(await page.$('#home-more a[href^="#/watch/lllllllll01"]') && [...await page.$$eval("#home-more h2", (h) => h.map((x) => x.textContent))].some((t) => /Coming up live/.test(t)),
     "home: Live now and Coming up live, from channels you follow");
   await page.evaluate(() => fetch("/api/tv/admin/live", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: { id: "UCfakechannel00000000001" }, remove: true }) }));
+
+  // --- movies and shows (flag tv_addons): this profile's own addon (a fake AIOStreams on the media host)
+  ok(await page.isVisible('.side-nav [data-nav="movies"]') || await page.$('[data-nav="movies"]:not([hidden])'), "Movies & shows is in the menu (the feature is on)");
+  await page.goto(BASE + "/#/movies");
+  await page.waitForSelector('#m-rows a.btn[href="#/account"]');
+  ok(true, "Movies & shows: says to add the addon first");
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector("#addon-form");
+  await page.fill('#addon-form input[name="url"]', "https://example.com/not-an-addon");
+  await page.click("#addon-form button");
+  await page.waitForFunction(() => /install link/.test(document.querySelector("#addon-err").textContent));
+  ok(true, "Account: a link that isn't an addon's says so");
+  await page.fill('#addon-form input[name="url"]', `http://127.0.0.1:${MEDIA}/addon/web/manifest.json`);
+  await page.click("#addon-form button");
+  await page.waitForFunction(() => /AIOStreams web/.test(document.querySelector("#addon-panel").textContent) && document.querySelector("#addon-playback"));
+  ok(!(await page.innerHTML("#addon-panel")).includes("/addon/web/") && await page.inputValue('#addon-form input[name="url"]') === "",
+    "Account: the addon is added; its link isn't shown again");
+  await page.goto(BASE + "/#/movies");
+  await page.waitForSelector("#m-rows .tcard");
+  ok((await page.$$eval("#m-rows h2", (h) => h.map((x) => x.textContent))).join("|") === "Popular movies|Popular shows", "Movies & shows: a row per catalog");
+  ok(await page.$eval("#m-rows .tcard img", (i) => i.complete && i.naturalWidth > 0 || i.src.includes("/api/img")), "posters through the server");
+  await page.fill("#m-search input", "show");
+  await page.press("#m-search input", "Enter");
+  await page.waitForSelector('#m-rows .tcard[href="#/title/series/tt0000002"]');
+  ok(true, "Movies & shows: search");
+  await page.click('#m-rows .tcard[href="#/title/series/tt0000002"]');
+  await page.waitForSelector(".episodes .episode");
+  ok((await page.$$eval("#t-seasons .chip", (c) => c.map((x) => x.textContent))).join() === "Season 1,Season 2,Specials", "a show's page: its seasons");
+  ok(await page.$$eval(".episodes .episode", (e) => e.length) === 3, "and the season's episodes");
+  await page.click("#t-seasons .chip:nth-child(2)");
+  await page.waitForFunction(() => /Season 2/.test(document.querySelector("#t-seasons .chip.active")?.textContent || ""));
+  ok(true, "another season");
+  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.waitForSelector("#t-versions");
+  ok(/Test Movie \(web\)/.test(await page.textContent(".t-info h1")), "a movie's page");
+  await page.click("#t-versions");
+  await page.waitForSelector("#menu .menu-item");
+  const vers = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent));
+  ok(vers.length === 3 && /1080p/.test(vers[0]) && /4K/.test(vers[1]) && /plays in the Encore TV app/.test(vers[1]) && !/plays in the Encore TV app/.test(vers[0]),
+    "versions: best first; the 4K MKV is marked for the app");
+  await page.keyboard.press("Enter");   // the first one (focused), like OK on a remote
+  await page.waitForFunction(() => location.hash.startsWith("#/play/a%3Amovie%3Att0000001"));
+  await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.5; }, null, { timeout: 20000 });
+  ok(/\/api\/tv\/addon\/media\//.test(await page.$eval("#video", (v) => v.currentSrc)), "it plays, through the server");
+  ok(/Test Movie/.test(await page.textContent("#w-info")) && await page.$("#w-versions"), "the playing page: what it is, and the other versions");
+  await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });   // (its own few seconds aren't kept)
+  await sleep(500);
+  await page.evaluate(() => fetch("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ video: { id: "a:movie:tt0000001", name: "Test Movie (web)", duration: 6000 }, pos: 1500, dur: 6000 }) }));   // (stopped part-way: the clip is too short to)
+  await page.goto(BASE + "/#/movies");
+  await page.waitForSelector('#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]');
+  ok(true, "Continue watching: the movie, where you stopped");
+  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.waitForSelector("#t-play");
+  ok(/Resume from 25:00/.test(await page.textContent("#t-play")), "its page: Resume from where you stopped");
+  await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
+  await page.goto(BASE + "/#/");
 
   // --- the music site is a separate site, with the same profiles
   const music = await ctx.newPage();
