@@ -130,8 +130,11 @@ window.AdminKit = (cfg) => {
     const speeds = [live ? `now <b>${x.now_mbps}</b>` : "", `average ${x.avg_mbps}`, x.seconds >= 10 ? `fastest ${x.best_mbps}` : ""].filter(Boolean).join(" · ") + " Mbps" +
       (PROXIED[x.path] ? ' <span class="muted">sent to Tailscale</span>' : "");
     const src = x.kind === "test" || x.seconds < 5 ? "" : ` · <span class="${x.source_wait >= 0.6 ? "warn" : ""}">waited on the source ${Math.round(x.source_wait * 100)}%</span>`;
+    // (the source stopped sending for STREAM_QUIET s, or dropped the connection: the server asked again from that byte)
+    const hiccups = [x.quiet ? `went quiet ${x.quiet}×` : "", x.dropped ? `dropped ${x.dropped}×` : ""].filter(Boolean).join(", ");
+    const trouble = hiccups ? `<br><span class="warn">the source ${hiccups} (asked again from that spot)</span>` : "";
     return `<div class="bw-row"><div><b>${esc(x.user)}</b> <span class="muted small">${esc(x.device)}</span> <span class="pill bw-${esc(x.path)}">${esc(BW_PATH[x.path] || x.path)}</span><br><span class="small">${what}</span></div>
-      <div class="small bw-nums">${speeds}${src}<br><span class="muted">${fmtBytes(x.bytes)} in ${len(x.seconds)}${live ? "" : ` · ${ago(x.last)}${x.requests > 1 ? ` · ${x.requests} requests` : ""}`}</span></div></div>`;
+      <div class="small bw-nums">${speeds}${src}${trouble}<br><span class="muted">${fmtBytes(x.bytes)} in ${len(x.seconds)}${live ? "" : ` · ${ago(x.last)}${x.requests > 1 ? ` · ${x.requests} requests` : ""}`}</span></div></div>`;
   }
   // Tailscale's own counters: how much it sends directly and how much through its relays (slower, and it varies)
   const TS_NAME = { "encore-tv": "Encore TV's name (its videos)", encore: "Encore's name (music)" };
@@ -181,13 +184,16 @@ window.AdminKit = (cfg) => {
       return i(a) - i(b) || a.localeCompare(b);
     });
     const nice = (k) => k.group === "Server" ? k.name.replace(/^tv_/, "").replace(/_/g, " ") : k.name;   // (a request's handler, in words)
-    const row = (k) => `<tr><td>${esc(nice(k))}</td><td>${k.count}</td><td>${secs(k.median)}</td><td class="${k.p90 >= d.slow_after ? "warn" : ""}">${secs(k.p90)}</td>
-      <td>${secs(k.slowest)}</td><td>${k.errors ? `<span class="warn">${k.errors}</span>` : ""}</td></tr>`;
+    // one line per kind, its numbers under its name (fits a phone): how many, usually, the slow ones, the slowest, failures
+    const row = (k) => `<div class="sp-row"><div class="sp-name">${esc(nice(k))}</div>
+      <div class="sp-nums small"><span>${k.count}×</span><span>usually <b>${secs(k.median)}</b></span>
+        <span class="${k.p90 >= d.slow_after ? "warn" : ""}">1 in 10 over ${secs(k.p90)}</span><span>slowest ${secs(k.slowest)}</span>
+        ${k.errors ? `<span class="warn">${k.errors} failed</span>` : ""}</div>
+      ${k.last_error ? `<div class="muted small sp-err">Last failure${k.last_error_at ? ` (${ago(k.last_error_at)})` : ""}: ${esc(k.last_error)}</div>` : ""}</div>`;
     el.innerHTML = groups.length ? `${groups.map((g) => {
       const ks = d.kinds.filter((k) => k.group === g);
-      return `<div class="panel"><h3>${esc(g)}</h3><div class="sp-wrap"><table class="sp"><thead><tr><th></th><th>Times</th><th>Usually</th><th>Slow ones (1 in 10)</th><th>Slowest</th><th>Failed</th></tr></thead>
-        <tbody>${ks.slice(0, 10).map(row).join("")}</tbody>${ks.length > 10 ? `<tbody class="sp-more" hidden>${ks.slice(10).map(row).join("")}</tbody>` : ""}</table></div>
-        ${ks.length > 10 ? `<button class="btn small" data-sp-more>All ${ks.length}</button>` : ""}</div>`;
+      return `<div class="panel"><h3>${esc(g)}</h3>${ks.slice(0, 10).map(row).join("")}
+        ${ks.length > 10 ? `<div class="sp-more" hidden>${ks.slice(10).map(row).join("")}</div><button class="btn small" data-sp-more>All ${ks.length}</button>` : ""}</div>`;
     }).join("")}
       <div class="panel"><h3>Slowest lately (${secs(d.slow_after)} or more)</h3>${d.slow.length ? d.slow.map((x) => `<div class="bw-row"><span>${esc(nice(x))} <span class="muted small">${esc(x.group)}${x.ok ? "" : " · failed"}</span></span>
         <span class="small bw-nums"><b>${secs(x.seconds)}</b><br><span class="muted">${ago(x.at)}</span></span></div>`).join("") : '<p class="muted small">None.</p>'}</div>
@@ -275,7 +281,9 @@ window.AdminKit = (cfg) => {
         </div>` : ""}
         <h2>Bandwidth</h2>
         <div id="bw-panel"><p class="muted small">Loading…</p></div>
-        <div class="shelf-head"><h2>Speed</h2><span><button class="btn small" id="sp-refresh">Refresh</button> <button class="btn small" id="sp-clear">Start again</button></span></div>
+        <div class="shelf-head"><h2>Speed</h2><span><button class="btn small" id="sp-refresh">Refresh</button> <button class="btn small" id="sp-clear">Start again</button>
+          <a class="btn small" id="sp-export" href="/api/admin/diagnostics?download=1" download>Export</a></span></div>
+        <p class="muted small">Export saves Speed, Bandwidth, the problems, Server stats and the server's last log lines as one file (no keys, tokens or addon links), to look at or send.</p>
         <p class="muted small">How long things take, since the server started: this server, what it waits on, and what each device saw.</p>
         <div id="speed-panel"><p class="muted small">Loading…</p></div>
         ${probs ? `<h2>Recent problems</h2>

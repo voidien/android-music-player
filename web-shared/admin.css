@@ -40,12 +40,12 @@
 #bw-panel .note { background: var(--card); border-left: 3px solid var(--danger, #e5534b); padding: 8px 12px; border-radius: 8px; margin: 10px 0; }
 .pill.bw-proxy { border-color: var(--accent); color: var(--accent); }
 
-/* Speed (how long things take) */
+/* Speed (how long things take): a kind per line, its numbers under its name (fits a phone) */
 #speed-panel .panel h3 { margin: 0 0 4px; font-size: 1rem; }
-.sp-wrap { overflow-x: auto; }
-table.sp { width: 100%; min-width: 520px; border-collapse: collapse; font-size: .9rem; table-layout: fixed; }
-table.sp th:first-child { width: 38%; }
-table.sp th { text-align: right; font-weight: 500; color: var(--muted); font-size: .8rem; padding: 4px 6px; white-space: nowrap; }
-table.sp td { text-align: right; padding: 5px 6px; border-top: 1px solid var(--line); white-space: nowrap; }
-table.sp td:first-child, table.sp th:first-child { text-align: left; white-space: normal; word-break: break-word; }
-table.sp .warn, #speed-panel .warn { color: var(--danger, #e5534b); font-weight: 600; }
+.sp-row { padding: 7px 0; border-top: 1px solid var(--line); }
+.sp-row:first-of-type { border-top: 0; }
+.sp-name { font-weight: 600; word-break: break-word; }
+.sp-nums { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted); }
+.sp-nums b { color: var(--text); }
+.sp-err { margin-top: 2px; word-break: break-word; }
+#speed-panel .warn { color: var(--danger, #e5534b); font-weight: 600; }

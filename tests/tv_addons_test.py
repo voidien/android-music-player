@@ -341,6 +341,16 @@ def main():
               and next(k for k in dev if k["name"].startswith("play"))["median"] == 2.4)
         check("Speed: streams and pictures aren't timed as requests", not any("media" in n for _, n in kinds))
         check("Speed: for admins only", b.req("/api/admin/speed")[0] == 403)
+        st_, hd, raw = a.req("/api/admin/diagnostics?download=1")
+        dx = json.loads(raw)
+        check("Export: one file, to save", st_ == 200 and "attachment" in hd.get("Content-Disposition", "") and "encore-diagnostics-" in hd["Content-Disposition"])
+        check("Export: Speed (and every timing), Bandwidth, problems, Server stats, the log",
+              {"speed", "speed_raw", "bandwidth", "problems", "tv_stats", "log", "health", "version", "tailscale"} <= set(dx)
+              and dx["speed_raw"]["Your addon"]["streams"] and dx["log"])
+        check("Export: no keys, tokens or addon links", b"testkey" not in raw and b"tsecret" not in raw and b"acc1" not in raw
+              and b"manifest.json" not in raw and b"/cfgA" not in raw and b"http://" not in raw)   # (its link: its name may show)
+        check("Export: for admins only", b.req("/api/admin/diagnostics")[0] == 403)
+        check("Speed: a failure says what went wrong last", any(k.get("last_error") for k in a.j("/api/admin/speed")["kinds"]))
         a.j("/api/admin/speed/clear", method="POST")
         check("Speed: start again", not any(k["group"].startswith("Device") for k in a.j("/api/admin/speed")["kinds"]))
 

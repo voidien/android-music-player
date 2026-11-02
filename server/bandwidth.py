@@ -73,6 +73,14 @@ class Meter:
         self.secs = collections.deque()   # [second, bytes]
         self.best = 0.0                   # bytes/s, the fastest WINDOW seconds so far
         self.ended = None
+        self.quiet = 0                    # times the source went silent (asked again from the same byte)
+        self.dropped = 0                  # times it dropped the connection mid-way (likewise)
+
+    def source_trouble(self, quiet):
+        if quiet:
+            self.quiet += 1
+        else:
+            self.dropped += 1
 
     def wrote(self, n, dt):
         self.bytes += n
@@ -112,7 +120,7 @@ class Meter:
         return {"user": self.uid, "device": self.device, "path": self.path, "kind": self.kind, "what": self.what,
                 "started": self.started, "seconds": round(el, 1), "bytes": self.bytes,
                 "now_mbps": mbps(self.now_rate(), 1), "avg_mbps": mbps(self.bytes, el), "best_mbps": mbps(self.best, 1),
-                "source_wait": round(max(0.0, el - self.write_s) / el, 2)}
+                "source_wait": round(max(0.0, el - self.write_s) / el, 2), "quiet": self.quiet, "dropped": self.dropped}
 
 
 class Bandwidth:
@@ -145,13 +153,15 @@ class Bandwidth:
             s = self.sessions.get(m.key)
             if s is None or m.started - s["last"] > SESSION_GAP:
                 s = {"user": m.uid, "device": m.device, "path": m.path, "kind": m.kind, "what": m.what, "started": m.started,
-                     "last": m.ended, "bytes": 0, "seconds": 0.0, "write_s": 0.0, "best": 0.0, "requests": 0}
+                     "last": m.ended, "bytes": 0, "seconds": 0.0, "write_s": 0.0, "best": 0.0, "requests": 0, "quiet": 0, "dropped": 0}
             s["last"] = m.ended
             s["bytes"] += m.bytes
             s["seconds"] += el
             s["write_s"] += m.write_s
             s["best"] = max(s["best"], m.best)
             s["requests"] += 1
+            s["quiet"] += m.quiet
+            s["dropped"] += m.dropped
             self.sessions[m.key] = s
             self.sessions.move_to_end(m.key)
             while len(self.sessions) > RECENT:
@@ -171,7 +181,7 @@ class Bandwidth:
     def snapshot(self):
         with self.lock:
             live = [m.view() for m in self.live]
-            recent = [{**{k: s[k] for k in ("user", "device", "path", "kind", "what", "started", "last", "bytes", "requests")},
+            recent = [{**{k: s[k] for k in ("user", "device", "path", "kind", "what", "started", "last", "bytes", "requests", "quiet", "dropped")},
                        "seconds": round(s["seconds"], 1), "avg_mbps": mbps(s["bytes"], s["seconds"]), "best_mbps": mbps(s["best"], 1),
                        "source_wait": round(max(0.0, s["seconds"] - s["write_s"]) / s["seconds"], 2) if s["seconds"] else 0.0}
                       for s in reversed(self.sessions.values())]

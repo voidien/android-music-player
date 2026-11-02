@@ -163,10 +163,25 @@ class PlaybackService : MediaSessionService() {
         if (exo.currentMediaItem == null) return
         lastNudge = SystemClock.elapsedRealtime()
         bufferingSince = 0L
-        android.util.Log.i("EncoreTV", "reloading the stream: $why")
+        val full = listOf(why, stallContext()).filter { it.isNotEmpty() }.joinToString(" · ")
+        android.util.Log.i("EncoreTV", "reloading the stream: $full")
         if (exo.isCurrentMediaItemLive) exo.seekToDefaultPosition() else exo.seekTo(exo.currentPosition)
-        NativeEvents.stall(exo.currentMediaItem?.mediaId, why)
+        NativeEvents.stall(exo.currentMediaItem?.mediaId, full)
     }
+
+    /** What the player had when it got stuck, for Profiles & server → Recent problems: the picture's quality (and its
+     *  bitrate), how much was loaded ahead, and the player's own estimate of the connection. A bitrate above the
+     *  estimate: the connection can't keep up with that quality. An estimate well above it: a download got stuck. */
+    private fun stallContext(): String = runCatching {
+        val f = exo.videoFormat
+        val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0) / 1000
+        val est = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(this).bitrateEstimate
+        listOfNotNull(
+            f?.let { "${it.height}p" + (if (it.bitrate > 0) " at ${it.bitrate / 1000} kbps" else "") },
+            "loaded ahead $ahead s",
+            if (est > 0) "speed estimate " + String.format(java.util.Locale.US, "%.1f", est / 1e6) + " Mbps" else null,
+        ).joinToString(" · ")
+    }.getOrDefault("")
 
     private val netCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {

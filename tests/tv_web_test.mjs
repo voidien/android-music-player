@@ -1050,10 +1050,13 @@ try {
   await page.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "CA"));
   await page.waitForFunction(() => document.querySelector('#set-tmdb input[name="tmdb_region"]')?.value === "CA");
   ok(await page.$("#admin-page"), "and its changes are saved from Encore TV too (the page stays, redrawn in place)");
-  await page.waitForSelector("#speed-panel table.sp");
+  await page.waitForSelector("#speed-panel .sp-row");
   const sp = await page.textContent("#speed-panel");
   ok(/Server/.test(sp) && /Your addon/.test(sp) && /Device ·/.test(sp) && /play: a movie/.test(sp) && /GET \/api\/tv\/addon\/home/.test(sp),
     "Speed: the server's work, your addon's, and this device's (there and back, and Play to the picture)");
+  ok(await page.getAttribute("#sp-export", "href") === "/api/admin/diagnostics?download=1"
+    && await page.evaluate(() => fetch("/api/admin/diagnostics?download=1").then((r) => r.headers.get("Content-Disposition") || "")).then((d) => /attachment/.test(d)),
+    "Export: one file with all of it, to save");
   await page.$eval("#speed-panel", (e) => e.scrollIntoView());
   await shot(page, "speed");
   await shot(page, "tv-admin");

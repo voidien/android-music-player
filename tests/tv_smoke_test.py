@@ -29,7 +29,7 @@ def main():
     data = tempfile.mkdtemp()
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
-           "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com,127.0.0.1", "STREAM_CHUNK_KB": "64",
+           "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com,127.0.0.1", "STREAM_CHUNK_KB": "64", "STREAM_QUIET_S": "1",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "SPONSORBLOCK_URL": f"http://127.0.0.1:{MEDIA}",
            # it asks quickly and often; the rate limit itself is checked in audit_test.py
            "RATE_PER_SEC": "1000", "RATE_BURST": "100000",
@@ -170,6 +170,13 @@ def main():
         check("byte range relayed", s == 206 and h["Content-Range"].startswith("bytes 740-847/") and b[4:8] == b"sidx")
         s, h, b = me.req("/api/tv/media/vvvvvvvvvv1/140")
         check("whole stream relayed", s == 200 and int(h["Content-Length"]) == len(b) > 100_000 and h["Content-Type"] == "audio/mp4")
+        st.media("/quiet/vvvvvvvvvv1", "POST")   # YouTube sends a part, then goes silent: asked again from that byte
+        t0 = _time.time()
+        s2, h2, b2 = me.req("/api/tv/media/vvvvvvvvvv1/140")
+        check("YouTube went quiet mid-stream: picked up again from the same byte, well before the device would give up",
+              s2 == 200 and b2 == b and _time.time() - t0 < 3.5)
+        rec = me.j("/api/admin/bandwidth")["recent"]
+        check("Bandwidth: says the source went quiet", any(x.get("quiet", 0) >= 1 and x["what"] == "vvvvvvvvvv1" for x in rec))
         # --- casting a video: the manifest and pieces come through the signed link, no cookie
         cl = me.j("/api/cast/link", method="POST", body={"id": "vvvvvvvvvv1", "kind": "video"})
         check("cast link: a DASH manifest under a signed address", cl["mime"] == "application/dash+xml" and "/api/cast/" in cl["url"] and cl["url"].split("?")[0].endswith("/tv/manifest.mpd"))

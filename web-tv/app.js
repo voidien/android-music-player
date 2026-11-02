@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.96";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.97";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -4197,8 +4197,9 @@ async function addonPanel(el) {
 
 // Account → Movies & shows → My streaming services: Discover's "My services" (and nothing else: no account needed)
 async function myServicesPanel(el) {
+  if (!el) return;   // (the Account page was left before its panels were drawn)
   let o;
-  try { o = await api("/api/tv/addon/services"); } catch { el.innerHTML = ""; return; }
+  try { o = await api("/api/tv/addon/services"); } catch { if (el.isConnected) el.innerHTML = ""; return; }
   if (!el.isConnected) return;
   const mine = new Set(state.me.settings?.tv_services || []);
   el.innerHTML = `<div class="sb-row"><span>My streaming services<br><span class="muted small">They come first under "Watch on" (an anime's page, and when your addon finds nothing)${o.tmdb ? `, and Discover's "My services" picks them (${esc(o.region)})` : ""}.</span></span></div>
@@ -4216,8 +4217,9 @@ async function myServicesPanel(el) {
 // Account → Movies & shows → Trakt: connect with a code (enter it on a phone at trakt.tv/activate), so For you uses your Trakt
 // history and picks, and what you finish here goes to Trakt
 async function traktPanel(el) {
+  if (!el) return;   // (likewise)
   let t;
-  try { t = await api("/api/tv/trakt"); } catch { el.innerHTML = ""; return; }
+  try { t = await api("/api/tv/trakt"); } catch { if (el.isConnected) el.innerHTML = ""; return; }
   if (!el.isConnected) return;
   if (!t.available) { el.innerHTML = ""; return; }
   el.innerHTML = t.connected

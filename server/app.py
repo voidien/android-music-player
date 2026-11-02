@@ -42,7 +42,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.96"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.97"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -76,6 +76,7 @@ ACCOUNT_MAX_FAILS = int(os.environ.get("ACCOUNT_MAX_FAILS", "20"))  # per profil
 IMG_CACHE_MB = float(os.environ.get("IMG_CACHE_MB", "500"))
 SOCKET_TIMEOUT = 60
 STREAM_CHUNK = int(os.environ.get("STREAM_CHUNK_KB", "4096")) * 1024  # googlevideo throttles big open-ended ranges; fetch in pieces
+STREAM_QUIET = float(os.environ.get("STREAM_QUIET_S", "6"))   # YouTube silent this long mid-piece: ask again from the same byte
 # Hosts the server will fetch audio from. Only URLs yt-dlp hands back are ever used.
 STREAM_HOSTS = tuple(h.strip().lower() for h in os.environ.get("STREAM_HOSTS", "googlevideo.com").split(",") if h.strip())
 BASE_IMG_HOSTS = tuple(h.strip().lower() for h in os.environ.get(
@@ -176,7 +177,12 @@ mimetypes.add_type("audio/mp4", ".m4a")
 mimetypes.add_type("audio/ogg", ".opus")
 
 
+LOG_TAIL = collections.deque(maxlen=500)   # the log's last lines (Profiles & server → Export; addresses taken out there)
+
+
 def log(*a):
+    line = " ".join(str(x) for x in a)
+    LOG_TAIL.append(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}"[:600])
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
@@ -702,13 +708,21 @@ class Warm:
 WARM = Warm(int(os.environ.get("WARM_MB", "128")), int(os.environ.get("WARM_PIECE_MB", "24")))
 
 
-def upstream(url, headers, rng=None, method="GET", hosts=STREAM_HOSTS):
+def upstream(url, headers, rng=None, method="GET", hosts=STREAM_HOSTS, timeout=TIMEOUT):
     """A piece of a stream. `hosts`: where it (and its redirects) may be fetched from; an info dict from a
-    lookup can say so as info["hosts"] (Encore TV's movies and shows: addons.url_ok)."""
+    lookup can say so as info["hosts"] (Encore TV's movies and shows: addons.url_ok). timeout: how long the source
+    may stay silent (connecting, or between bytes)."""
     h = {"User-Agent": USER_AGENT, **{k: v for k, v in headers.items() if k.lower() in ("user-agent", "accept", "accept-language", "origin", "referer")}}
     if rng:
         h["Range"] = rng
-    return open_url(urllib.request.Request(url, headers=h, method=method), hosts)
+    return open_url(urllib.request.Request(url, headers=h, method=method), hosts, timeout)
+
+
+def quiet_limit(info):
+    """How long a source may go silent before the relay asks again from the same byte: YouTube's pieces STREAM_QUIET
+    seconds (it sometimes stops sending without closing; asking again is quick, and well before the device's
+    buffer runs out); a movie's or an episode's version (debrid) the usual TIMEOUT (it can be slow to start)."""
+    return TIMEOUT if info.get("piece", STREAM_CHUNK) == 0 else STREAM_QUIET
 
 
 def piece_end(info, pos, end):
@@ -1989,7 +2003,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         pos = start
         warm = WARM.find(info["url"], start) if self.command != "HEAD" else None   # fetched ahead (tv warm)
         first = None if warm else upstream(info["url"], info["headers"], f"bytes={pos}-{piece_end(info, pos, end)}",
-                                           "HEAD" if self.command == "HEAD" else "GET", info.get("hosts", STREAM_HOSTS))
+                                           "HEAD" if self.command == "HEAD" else "GET", info.get("hosts", STREAM_HOSTS), quiet_limit(info))
         self.send_response(status)
         self.send_header("Content-Type", info.get("mime") or "audio/webm")
         self.send_header("Accept-Ranges", "bytes")
@@ -2012,8 +2026,11 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                 while True:
                     try:
                         chunk = r.read(1 << 16)
-                    except (OSError, http.client.HTTPException):
-                        fails += 1         # the source dropped mid-piece: carry on from here (a fresh request)
+                    except (OSError, http.client.HTTPException) as e:
+                        fails += 1         # the source dropped mid-piece, or went quiet: carry on from here (a fresh request)
+                        meter = getattr(self.wfile, "meter", None)
+                        if meter is not None:
+                            meter.source_trouble(isinstance(e, TimeoutError))
                         if fails > 4:
                             raise
                         break
@@ -2033,7 +2050,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         for attempt in range(3):
             try:
                 r = upstream(info["url"], info["headers"], f"bytes={pos}-{piece_end(info, pos, end)}",
-                             hosts=info.get("hosts", STREAM_HOSTS))
+                             hosts=info.get("hosts", STREAM_HOSTS), timeout=quiet_limit(info))
                 return r, info
             except urllib.error.HTTPError as e:
                 if e.code in (403, 410) and refresh and attempt < 2:
@@ -2466,6 +2483,45 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         BW.test_result(self.uid, tv.device_of(self.headers.get("User-Agent", "")), self.conn_path(), float(mbps))
         self.send_json({"ok": True})
 
+    def api_admin_diagnostics(self, qs):
+        """Profiles & server → Export: everything the admin page shows about how the server is doing, in one file
+        (?download=1: as a file to save): Speed (with every timing kept), Bandwidth, problems, Server stats, the
+        log's last lines. No secrets: no keys, tokens or addon links (addresses and anything key-like are taken out)."""
+        names = {u["id"]: u["username"] for u in store.list_users()}
+        bw = BW.snapshot()
+        for x in bw["live"] + bw["recent"] + bw["tests"]:
+            x["user"] = names.get(x["user"], "?") if x["user"] else "(not signed in)"
+        try:
+            tv_stats = tv.STATS.snapshot(names)
+        except Exception as e:   # (a part that fails is said, not left out silently)
+            tv_stats = {"error": str(e)[:200]}
+        out = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S %z"), "version": APP_VERSION,
+               "ytdlp": yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else None, "health": health(),
+               "settings": {"features": sorted(FEATURES),
+                            "tmdb_key_set": bool(tmdb.KEY), "tmdb_region": tmdb.REGION, "trakt_set": trakt.available(),
+                            "anilist_sign_in_set": anilist.available(), "trusted_proxies": len(TRUSTED_PROXIES)},
+               "speed": timings.snapshot(), "speed_raw": timings.raw(), "bandwidth": bw,
+               "tailscale": TS_PATHS.snapshot(), "problems": list(reversed(ERRORS)), "page_problems": list(reversed(PAGE_ERRORS)),
+               "tv_stats": tv_stats, "log": list(LOG_TAIL)}
+
+        def clean(v):
+            if isinstance(v, str):
+                return timings.redact(v)
+            if isinstance(v, dict):
+                return {k: clean(x) for k, x in v.items()}
+            if isinstance(v, (list, tuple)):
+                return [clean(x) for x in v]
+            return v
+        body = json.dumps(clean(out), indent=1, default=str).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if self.q1(qs, "download") == "1":
+            self.send_header("Content-Disposition", f'attachment; filename="encore-diagnostics-{time.strftime("%Y%m%d-%H%M")}.json"')
+        self.end_headers()
+        self.wfile.write(body)
+
     def api_admin_speed(self, qs):
         """Profiles & server → Speed: how long things take (timings.py)."""
         self.send_json(timings.snapshot())
@@ -2517,7 +2573,7 @@ A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Profiles & server → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
            "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/",
-           "/api/tv/android/", "/api/tv/timings", "/api/admin/speed")
+           "/api/tv/android/", "/api/tv/timings", "/api/admin/speed", "/api/admin/diagnostics")
 
 ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/auth/state$", Handler.api_auth_state, False),
@@ -2530,6 +2586,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/speedtest/result$", Handler.api_speedtest_result, False),
     ("GET", r"^/api/admin/bandwidth$", Handler.api_admin_bandwidth, True),
     ("GET", r"^/api/admin/speed$", Handler.api_admin_speed, True),
+    ("GET", r"^/api/admin/diagnostics$", Handler.api_admin_diagnostics, True),
     ("POST", r"^/api/admin/speed/clear$", Handler.api_admin_speed_clear, True),
     ("POST", r"^/api/me/settings$", Handler.api_me_settings, False),
     ("POST", r"^/api/me/password$", Handler.api_me_password, False),

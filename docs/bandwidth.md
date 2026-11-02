@@ -178,3 +178,13 @@ from `.env`. Not tried on a real server from here: if `encore-tv` doesn't come b
 says why; turning it off restores the userspace setup.
 
 Kernel mode makes direct connections faster; it doesn't stop relaying (that's the ports above).
+
+
+## When YouTube goes quiet
+
+googlevideo sometimes stops sending in the middle of a piece without closing the connection. The relay then asks
+again from the same byte after `STREAM_QUIET_S` seconds of silence (default 6; a movie's or an episode's version
+waits the usual 30 s, debrid can be slow to start), well before the device's buffer runs out. Bandwidth → Recent
+says how often a stream's source went quiet or dropped. The Encore TV app's stall reports (Recent problems) say the
+quality it was playing, how much was loaded ahead and its own speed estimate: a bitrate above the estimate is the
+connection not keeping up with that quality; an estimate well above it is a download that got stuck.

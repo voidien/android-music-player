@@ -17,6 +17,7 @@ SLOW = 3.0      # seconds: listed under "slowest lately"
 
 _lock = threading.Lock()
 _kinds = {}     # (group, name) -> deque[(seconds, at, ok)]
+_errors = {}    # (group, name) -> (what went wrong last, when)
 
 
 def add(group, name, secs, ok=True):
@@ -36,14 +37,28 @@ def add(group, name, secs, ok=True):
         d.append((secs, time.time(), bool(ok)))
 
 
+def failed(group, name, why):
+    k = (str(group)[:40], str(name)[:80])
+    with _lock:
+        if k in _kinds or len(_errors) < KINDS:
+            _errors[k] = (redact(str(why))[:200], time.time())
+
+
+def redact(text):
+    """No addresses (an addon's link holds its secrets) and nothing that looks like a key or a token."""
+    text = re.sub(r"https?://\S+", "<address>", text)
+    return re.sub(r"[A-Za-z0-9_\-]{32,}", "<…>", text)
+
+
 @contextlib.contextmanager
 def timed(group, name):
     t = time.monotonic()
     ok = True
     try:
         yield
-    except BaseException:
+    except BaseException as e:
         ok = False
+        failed(group, name, f"{type(e).__name__}: {e}")
         raise
     finally:
         add(group, name, time.monotonic() - t, ok)
@@ -61,13 +76,15 @@ def _q(sorted_secs, f):
 def snapshot():
     with _lock:
         items = [(k, list(d)) for k, d in _kinds.items()]
+        errors = dict(_errors)
     out, slow = [], []
     for (group, name), rows in items:
         if not rows:
             continue
         s = sorted(r[0] for r in rows)
         out.append({"group": group, "name": name, "count": len(rows), "median": round(_q(s, 0.5), 3), "p90": round(_q(s, 0.9), 3),
-                    "slowest": round(s[-1], 3), "errors": sum(1 for r in rows if not r[2]), "last": max(r[1] for r in rows)})
+                    "slowest": round(s[-1], 3), "errors": sum(1 for r in rows if not r[2]), "last": max(r[1] for r in rows),
+                    "last_error": errors.get((group, name), (None, None))[0], "last_error_at": errors.get((group, name), (None, None))[1]})
         slow += [{"group": group, "name": name, "seconds": round(r[0], 2), "at": r[1], "ok": r[2]} for r in rows if r[0] >= SLOW]
     out.sort(key=lambda x: -x["p90"])
     slow.sort(key=lambda x: -x["at"])
@@ -77,3 +94,14 @@ def snapshot():
 def clear():
     with _lock:
         _kinds.clear()
+        _errors.clear()
+
+
+def raw():
+    """Every timing kept (for Export): {group: {name: [[seconds, at, ok], …]}}."""
+    with _lock:
+        items = [(k, list(d)) for k, d in _kinds.items()]
+    out = {}
+    for (g, n), rows in items:
+        out.setdefault(g, {})[n] = [[round(r[0], 3), round(r[1], 1), r[2]] for r in rows]
+    return out

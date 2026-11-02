@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SIZE = 300_000
 EXPIRED = set()
+QUIET = set()   # /quiet/<id>: its next stream request sends a part, then goes silent (like googlevideo sometimes does)
 EXPIRE_AFTER = {}  # id -> requests to allow before answering 403 once (a link expiring mid-song)
 RANGES = []  # every Range header seen, so tests can check chunking
 BIG_SIZE = 5_000_000_123   # /big/film.mkv: bigger than 32 bits and than 9 digits
@@ -571,6 +572,10 @@ class H(BaseHTTPRequestHandler):
         if m:
             EXPIRED.add(m.group(1))
             return self.send(200, b"ok")
+        m = re.match(r"^/quiet/([^/]+)$", path)
+        if m:
+            QUIET.add(m.group(1))
+            return self.send(200, b"ok")
         m = re.match(r"^/drop-big/(\d+)$", path)
         if m:
             BIG_DROP[0] = int(m.group(1))
@@ -654,6 +659,17 @@ class H(BaseHTTPRequestHandler):
             a, b = int(a), min(int(b), len(data) - 1) if b else len(data) - 1
             if a >= len(data):
                 return self.send(416, b"")
+            if vid in QUIET and b - a > 2048:   # a part, then silence (the connection stays open), then it closes
+                QUIET.discard(vid)
+                self.send_response(206)
+                for k, v in (("Content-Type", ctype), ("Content-Length", str(b - a + 1)), ("Content-Range", f"bytes {a}-{b}/{len(data)}")):
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(data[a:a + 1024])
+                self.wfile.flush()
+                __import__("time").sleep(4)
+                self.close_connection = True
+                return
             return self.send(206, data[a:b + 1], ctype, {"Content-Range": f"bytes {a}-{b}/{len(data)}", "Accept-Ranges": "bytes"})
         self.send(200, data, ctype, {"Accept-Ranges": "bytes"})
 

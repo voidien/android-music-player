@@ -125,3 +125,17 @@ tailscaled_inbound_bytes_total{path="derp"} 999
     s = tp.snapshot()[0]
     assert s["now_direct_mbps"] == 4.0 and s["now_relayed_mbps"] == 0.5 and s["now_own_relay_mbps"] == 0.0
     assert s["since_direct"] == 1000000 and s["since_relayed"] == 125000 and s["since_own_relay"] == 0
+
+
+def test_source_trouble():
+    c = Clock()
+    bw = bandwidth.Bandwidth(clock=c)
+    m = bw.start(1, "TV", "tailscale", "video", "abc")
+    m.wrote(1000, 0.0)
+    m.source_trouble(True)
+    m.source_trouble(True)
+    m.source_trouble(False)
+    assert m.view()["quiet"] == 2 and m.view()["dropped"] == 1
+    bw.end(m)
+    r = bw.snapshot()["recent"][0]
+    assert r["quiet"] == 2 and r["dropped"] == 1

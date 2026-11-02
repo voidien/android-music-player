@@ -30,3 +30,16 @@ def test_kinds_and_quantiles():
 def test_pattern():
     assert timings.pattern("/movie/603/credits?x=1") == "/movie/*/credits"
     assert timings.pattern("/find/tt0000001") == "/find/*"
+
+
+def test_last_error_and_redact():
+    timings.clear()
+    try:
+        with timings.timed("Your addon", "streams"):
+            raise OSError("https://aio.example/stremio/u/void/abcdefabcdefabcdefabcdefabcdefabcdef/manifest.json timed out")
+    except OSError:
+        pass
+    k = timings.snapshot()["kinds"][0]
+    assert k["last_error"].startswith("OSError: <address> timed out") and "aio.example" not in k["last_error"]
+    assert timings.redact("key 0123456789abcdef0123456789abcdef!") == "key <…>!"
+    assert timings.raw()["Your addon"]["streams"][0][2] is False

@@ -98,7 +98,10 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
   `TMDB`, `Trakt`, `AniList` by call; `YouTube` by ytv function), and what each device saw (`Device · <device>`: each
   request there and back, and `play: …` from Play to the picture moving; the page sends them a minute at a time,
   `POST /api/tv/timings`). A device's time much longer than the server's is the connection; a server time close to
-  your addon's is waiting on AIOStreams.
+  your addon's is waiting on AIOStreams. Each kind keeps what went wrong last (addresses and anything key-like taken
+  out). **Export** (`/api/admin/diagnostics?download=1`, admins): Speed with every timing kept, Bandwidth (with the
+  Tailscale counters), the problems, Server stats and the log's last 500 lines, as one JSON file; no keys, tokens or
+  addon links (`timings.redact` over all of it). In the apps it saves to Downloads/Encore TV.
 - **Faster pages**: an addon's rows, search results, catalog pages and title details come back at once when Encore
   has them (rows up to 6 h old, details up to a day; after 30 min / an hour they're asked again in the background:
   `tv.swr`); an empty answer isn't kept. Search has its own workers (`SEARCH_POOL`) and a newer search skips an
