@@ -889,11 +889,14 @@ try {
   await sleep(300);
   ok(await page.evaluate(() => fetch("/api/auth/state").then((r) => r.json()).then((s) => JSON.stringify(s.user.settings.tv_services))) === "[337]",
     "Account: my streaming services, saved");
+  let dropped = 0;   // the first ask is lost (a phone off at trakt.tv, this page in the background): it keeps asking
+  await page.route("**/api/tv/trakt", (r) => r.request().method() === "POST" && /poll/.test(r.request().postData() || "") && !dropped++ ? r.abort() : r.continue());
   await page.click("#trakt-on");
   await page.waitForFunction(() => /ABCD1234/.test(document.querySelector("#trakt-code")?.textContent || "") && /trakt\.tv\/activate/.test(document.querySelector("#trakt-code").textContent));
   ok(true, "Trakt: a code to enter at trakt.tv/activate");
   await page.waitForFunction(() => /Connected as trakt_tester/.test(document.querySelector("#addon-trakt").textContent), null, { timeout: 15000 });
-  ok(await page.$("#trakt-off"), "Trakt: connected once approved (the page asks again by itself)");
+  ok(await page.$("#trakt-off") && dropped >= 2, "Trakt: connected once approved (the page asks again by itself, even after an ask was lost)");
+  await page.unroute("**/api/tv/trakt");
   await page.click("#trakt-off");
   await page.waitForSelector("#trakt-on");
   ok(true, "Trakt: disconnect");

@@ -2018,6 +2018,9 @@ class AddonRoutes:
             with TRAKT_LOCK:
                 p = TRAKT_PENDING.get(uid)
             if not p or p["until"] < time.time():
+                done = app.store.get_trakt(uid)
+                if done:   # (an earlier ask got the sign-in, but its answer didn't reach the page: a phone switching apps)
+                    return self.send_json({"connected": True, "username": done.get("username") or None})
                 raise ValueError("Start connecting again: the code expired")
             try:
                 tokens = trakt.device_token(p["code"])

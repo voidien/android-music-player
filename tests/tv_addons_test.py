@@ -404,6 +404,8 @@ def main():
         check("Trakt: not approved yet", a.j("/api/tv/trakt", method="POST", body={"poll": True}) == {"connected": False})
         ok_ = a.j("/api/tv/trakt", method="POST", body={"poll": True})
         check("Trakt: approved, connected", ok_["connected"] and ok_["username"] == "trakt_tester")
+        check("Trakt: asked again after it connected (the answer was lost: a phone switching apps): connected, not 'expired'",
+              a.j("/api/tv/trakt", method="POST", body={"poll": True}) == {"connected": True, "username": "trakt_tester"})
         info = a.j("/api/tv/trakt")
         check("Trakt: its sign-in never reaches the page", info["connected"] and "acc1" not in json.dumps(info) and "ref1" not in json.dumps(a.j("/api/me")))
         check("Trakt: other profiles aren't connected", not b.j("/api/tv/trakt")["connected"])

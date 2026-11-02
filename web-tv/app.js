@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.92";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.93";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -4182,16 +4182,29 @@ async function traktPanel(el) {
     if (!el.isConnected) return;
     el.querySelector("#trakt-code").innerHTML = `<p>On a phone or computer, open <b>${esc(d.verification_url.replace("https://", ""))}</b> and enter:</p><div class="code-big">${esc(d.user_code)}</div>`;
     const until = Date.now() + d.expires_in * 1000;
+    // asks every few seconds until it's approved. A phone that went off to trakt.tv (the same phone) can lose an ask
+    // while this page is in the background: that's not the end, it asks again (and at once, when the page is back)
+    let timer = null, busy = false, over = false;
+    const stop = () => { over = true; clearTimeout(timer); document.removeEventListener("visibilitychange", back); };
     const poll = async () => {
-      if (!el.isConnected) return;
-      if (Date.now() > until) { el.querySelector("#trakt-code").innerHTML = '<p class="muted small">The code ran out. Connect again for a new one.</p>'; e.target.disabled = false; return; }
+      clearTimeout(timer);
+      if (over || busy) return;
+      if (!el.isConnected) return stop();
+      if (Date.now() > until) { stop(); el.querySelector("#trakt-code").innerHTML = '<p class="muted small">The code ran out. Connect again for a new one.</p>'; e.target.disabled = false; return; }
+      busy = true;
       try {
         const r = await api("/api/tv/trakt", { method: "POST", body: { poll: true } });
-        if (r.connected) { toast(`Trakt connected${r.username ? ` (${r.username})` : ""}`); return traktPanel(el); }
-      } catch (er) { el.querySelector("#trakt-code").innerHTML = `<p class="err">${esc(er.message)}</p>`; e.target.disabled = false; return; }
-      setTimeout(poll, d.interval * 1000);
+        if (r.connected) { stop(); toast(`Trakt connected${r.username ? ` (${r.username})` : ""}`); return traktPanel(el); }
+        el.querySelector("#trakt-wait")?.remove();
+      } catch (er) {
+        if (Net.ok()) { stop(); el.querySelector("#trakt-code").innerHTML = `<p class="err">${esc(er.message)}</p>`; e.target.disabled = false; return; }
+        if (!el.querySelector("#trakt-wait")) el.querySelector("#trakt-code").insertAdjacentHTML("beforeend", '<p class="muted small" id="trakt-wait">Waiting to reach your server again…</p>');
+      } finally { busy = false; }
+      if (!over) timer = setTimeout(poll, d.interval * 1000);
     };
-    setTimeout(poll, d.interval * 1000);
+    const back = () => { if (document.visibilityState === "visible") poll(); };
+    document.addEventListener("visibilitychange", back);
+    timer = setTimeout(poll, d.interval * 1000);
   });
 }
 
