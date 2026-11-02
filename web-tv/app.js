@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.94";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.95";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2524,7 +2524,11 @@ async function renderMoviesSearch(tok, q, cast) {
   try {
     const r = await api(`/api/tv/addon/search?q=${enc(q)}`, { timeout: 60000 });
     if (stale(tok)) return;
-    $("#m-rows").innerHTML = r.rows.map((x) => `<h2>${esc(catalogName(x.catalog))}</h2>${posterRow(x.items)}`).join("") || `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
+    // (some of the addon's searches didn't answer, or not in time: say so, with Try again, rather than "nothing found")
+    const late = r.missed ? `<div class="note">${r.missed === r.catalogs ? "Your addon didn't answer in time" : `${r.missed} of your addon's ${r.catalogs} searches didn't answer in time`}.
+      <button class="btn small" data-retry>Try again</button></div>` : "";
+    $("#m-rows").innerHTML = r.rows.length ? late + r.rows.map((x) => `<h2>${esc(catalogName(x.catalog))}</h2>${posterRow(x.items)}`).join("")
+      : late || `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
   } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
 }
 

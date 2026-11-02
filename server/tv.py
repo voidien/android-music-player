@@ -322,6 +322,9 @@ def videos_list(body, key, most=5000):
 # Nothing running on these waits for another task on them, so they can't deadlock.
 FEEDS = concurrent.futures.ThreadPoolExecutor(8, "tv-feed")         # channel feeds, 8 at a time
 FANOUT = concurrent.futures.ThreadPoolExecutor(16, "tv-fanout")     # related videos, stream headers
+SEARCH_POOL = concurrent.futures.ThreadPoolExecutor(12, "tv-search")   # movies & shows search: its own, so it never waits behind the rest
+SEARCH_GEN = {}                    # profile -> its latest search (older ones' catalogs not started yet are skipped)
+SEARCH_LOCK = threading.Lock()
 
 
 def feed_of(cid):
@@ -1506,18 +1509,36 @@ class AddonRoutes:
         self.send_json(self.admin_users())
 
     def addon_rows(self, a, cats, **kw):
-        """Several catalogs at once (on the shared threads), each [] when its addon fails."""
+        """Several catalogs at once (on the shared threads), each left out when its addon fails."""
+        return self.addon_rows_missed(a, cats, **kw)[0]
+
+    def addon_rows_missed(self, a, cats, pool=None, live=None, **kw):
+        """(rows, how many catalogs didn't answer: failed, or not in time). live(): False once this is no longer
+        wanted (a newer search from the same profile): its catalogs not started yet are skipped. An empty answer is
+        kept 2 minutes only (AIOStreams answers empty when its own sources were too slow)."""
         def one(c):
+            if live and not live():
+                return None
+            key = ("addoncat", a["key"], c["type"], c["id"], tuple(sorted((k, v.lower() if k == "search" else v) for k, v in kw.items())))
+            hit = app.CACHE.get(key)
+            if hit is not None:
+                return hit
             try:
-                return addon_cached(("addoncat", a["key"], c["type"], c["id"], tuple(sorted(kw.items()))), 1800,
-                                    addons.catalog, a["base"], c["type"], c["id"], **kw)
+                out = addon_call(addons.catalog, a["base"], c["type"], c["id"], **kw)
             except (app.UpstreamError, ValueError) as e:
                 app.log("addon catalog skipped:", c["id"], str(e)[:120])
-                return []
-        jobs = [(c, FANOUT.submit(one, c)) for c in cats]
+                return None
+            return app.CACHE.put(key, out, 1800 if out else 120)
+        jobs = [(c, (pool or FANOUT).submit(one, c)) for c in cats]
         concurrent.futures.wait([j for _, j in jobs], timeout=40)
-        return [{"catalog": {k: c[k] for k in ("type", "id", "name")}, "items": j.result()[:40]}
-                for c, j in jobs if j.done() and not j.exception() and j.result()]
+        rows, missed = [], 0
+        for c, j in jobs:
+            r = j.result() if j.done() and not j.exception() else None
+            if r is None:
+                missed += 1
+            elif r:
+                rows.append({"catalog": {k: c[k] for k in ("type", "id", "name")}, "items": r[:40]})
+        return rows, missed
 
     def api_tv_addon_home(self, qs):
         a = self.addon()
@@ -1530,8 +1551,12 @@ class AddonRoutes:
         q = self.q1(qs, "q").strip()[:100]
         if not q:
             return self.send_json({"rows": []})
+        q = re.sub(r"\s+", " ", q)
         cats = [c for c in a["manifest"].get("catalogs", []) if c["search"]][:8]
-        rows = self.addon_rows(a, cats, search=q)
+        uid = self.uid
+        with SEARCH_LOCK:   # (a newer search from this profile: the older one's catalogs not started yet are skipped)
+            gen = SEARCH_GEN[uid] = SEARCH_GEN.get(uid, 0) + 1
+        rows, missed = self.addon_rows_missed(a, cats, pool=SEARCH_POOL, live=lambda: SEARCH_GEN.get(uid) == gen, search=q)
         if tmdb.available():
             try:
                 found = tmdb_cached(("tmdbsearch", q.lower()), 1800, tmdb.search, q)
@@ -1539,7 +1564,7 @@ class AddonRoutes:
                     rows.append({"catalog": {"type": "all", "id": "tmdb", "name": "More from TMDB"}, "items": found})
             except app.UpstreamError as e:
                 app.log("TMDB search skipped:", str(e)[:120])
-        self.send_json({"rows": rows})
+        self.send_json({"rows": rows, "missed": missed, "catalogs": len(cats)})
 
     def api_tv_addon_catalog(self, qs, type_, cid):
         """One catalog, page by page (?skip=, ?genre=)."""

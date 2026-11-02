@@ -122,6 +122,10 @@ def main():
         found = a.j("/api/tv/addon/search?q=show")["rows"]
         check("search: across the catalogs that search", any(i["name"] == "Test Show" for r in found for i in r["items"]))
         check("search: empty asks nothing", a.j("/api/tv/addon/search?q=")["rows"] == [])
+        br = a.j("/api/tv/addon/search?q=broken%20%20search")
+        check("search: one of the addon's searches failing is counted (the page says so, not 'nothing found')",
+              [r["catalog"]["id"] for r in br["rows"]] in ([], ["tmdb"]) and br["missed"] == 1 and br["catalogs"] == 3)
+        check("search: the same words in capitals: the same answer", a.j("/api/tv/addon/search?q=SHOW")["rows"] == found and a.j("/api/tv/addon/search?q=show")["missed"] == 0)
         cat = a.j("/api/tv/addon/catalog/series/shows?genre=Drama")
         check("a catalog by genre", cat["items"][0]["id"] == "tt0000002" and cat["genre"] == "Drama")
         check("a genre it doesn't have", a.req("/api/tv/addon/catalog/series/shows?genre=Nope")[0] == 400)

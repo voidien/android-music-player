@@ -166,6 +166,8 @@ def addon(path, host):
         return ok({"metas": [x for x in anime if extra.get("search", "").lower() in x["name"].lower()]})
     if mc:
         extra = dict(urllib.parse.parse_qsl(mc.group(3) or ""))
+        if extra.get("search", "").startswith("broken search") and mc.group(2) == "find":   # (one of the addon's searches failing)
+            return 500, b"", "text/plain"
         items = movies if mc.group(1) == "movie" else shows
         if "search" in extra:
             items = [x for x in movies + shows if extra["search"].lower() in x["name"].lower()]

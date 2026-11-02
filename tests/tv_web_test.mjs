@@ -669,6 +669,11 @@ try {
   await page.goto(BASE + "/#/person?name=A.%20Actor");
   await page.waitForFunction(() => location.hash === "#/person/501" && /Test Actor/.test(document.querySelector(".person-page h1")?.textContent || ""));
   ok(true, "a cast member found by name (when TMDB doesn't know the title)");
+  // search: one of the addon's searches didn't answer: it says so (with Try again), not "nothing found"
+  await page.goto(BASE + "/#/movies/search?q=broken%20search");
+  await page.waitForSelector("#m-rows .note [data-retry]", { timeout: 30000 });
+  ok(/didn't answer in time/.test(await page.textContent("#m-rows")) && !/Nothing found/.test(await page.textContent("#m-rows")),
+    "search: the addon didn't answer: it says so, with Try again");
   // nothing from your addon: where else it streams
   await page.goto(BASE + "/#/title/movie/tt0000044");
   await page.waitForSelector("#t-versions");
