@@ -1,0 +1,209 @@
+"""Encore TV's Anime tab (flag tv_anime), end to end: AniList's charts and search (a fake AniList on the mock media
+host), each profile's own anime list (status, progress, score, sub or dub), the list moving by itself as episodes
+are finished, the versions in sub or dub order, connecting AniList from a phone link, and the two lists kept in step.
+python3 tests/tv_anime_test.py     (ports: music 8388, Encore TV 8387, media + fakes 9388)"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import smoke_test as st  # noqa: E402
+
+MEDIA, APP, TV = 9388, 8388, 8387
+st.MEDIA, st.BASE = MEDIA, f"http://127.0.0.1:{TV}"
+FAILS = []
+
+
+def check(name, cond):
+    print(("✓ " if cond else "✗ ") + name)
+    if not cond:
+        FAILS.append(name)
+
+
+def calls():
+    """What Encore asked the fake AniList since the last look."""
+    return json.loads(st.media("/anilist-calls", "POST"))
+
+
+def until(pred, timeout=10):
+    end = time.time() + timeout
+    while time.time() < end:
+        v = pred()
+        if v:
+            return v
+        time.sleep(0.1)
+    return None
+
+
+def finish(c, ep_id, name="Test Anime", show="kitsu:1"):
+    """Watch an episode to the end (a position near its end)."""
+    kind = "movie" if ep_id.count(":") == 1 else "series"
+    return c.j("/api/tv/positions", method="POST", body={"video": {"id": f"a:{kind}:{ep_id}", "show": show if kind == "series" else None,
+                                                                    "name": name}, "pos": 1420, "dur": 1440})
+
+
+def main():
+    data = tempfile.mkdtemp()
+    m = f"http://127.0.0.1:{MEDIA}"
+    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
+           "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": m,
+           "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
+           "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
+           "ENCORE_FEATURES": "tv_addons,tv_anime", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "",
+           "ANILIST_URL": f"{m}/anilist/graphql", "ANILIST_OAUTH_URL": f"{m}/anilist/oauth", "ANILIST_RATE": "1000",
+           "ANILIST_CLIENT_ID": "alid", "ANILIST_CLIENT_SECRET": "alsecret", "ANILIST_REDIRECT_URL": f"http://127.0.0.1:{TV}/al/done",
+           "ANIME_MAP_URL": f"{m}/anime-map.json", "KITSU_URL": f"{m}/kitsu"}
+    for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+        env.pop(k, None)
+    procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
+             subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
+    try:
+        a, b, anon, phone = st.Client(), st.Client(), st.Client(), st.Client()
+        st.wait(lambda: anon.j("/api/auth/state"))
+        a.j("/api/auth/setup", method="POST", body={"username": "Alex", "password": "long enough pw"})
+        a.j("/api/admin/users", method="POST", body={"username": "Sam", "password": "password99"})
+        b.j("/api/auth/login", method="POST", body={"username": "Sam", "password": "password99"})
+        check("the feature is on", "tv_anime" in anon.j("/api/auth/state")["features"])
+        check("needs a session", anon.req("/api/tv/anime/home")[0] == 401)
+        a.j("/api/tv/addon", method="POST", body={"url": f"{m}/addon/cfgA/manifest.json"})
+        b.j("/api/tv/addon", method="POST", body={"url": f"{m}/addon/cfgB/manifest.json"})
+
+        # --- browsing (AniList, no sign-in)
+        h = a.j("/api/tv/anime/home")
+        check("home: this season and trending, from AniList", [c["id"] for c in h["season"]] == [1001, 1002, 1003]
+              and [c["id"] for c in h["trending"]] == [1004, 1001] and h["season_name"].split()[0] in ("Winter", "Spring", "Summer", "Fall"))
+        c0 = h["season"][0]
+        check("cards: English title, poster, episodes, score out of 10, no list entry yet",
+              c0["name"] == "Test Anime" and c0["poster"].endswith("/img/al1001.jpg") and c0["episodes"] == 3 and c0["score"] == 8.1 and c0["entry"] is None)
+        check("home: nothing on your list yet", h["continue"] == [] and h["planning"] == [] and h["playable"] and h["anilist"]["available"])
+        sea = a.j("/api/tv/anime/season?year=2026&season=FALL&genre=Drama&format=MOVIE&sort=score")
+        q = [c for c in calls() if c["op"] == "Season"][-1]["vars"]
+        check("season chart: filters reach AniList", [c["id"] for c in sea["items"]] == [1003] and q["genre"] == "Drama" and q["format"] == "MOVIE"
+              and q["sort"] == ["SCORE_DESC"] and q["season"] == "FALL" and q["year"] == 2026)
+        for bad in ("season=AUTUMN", "year=1800", "sort=best", "format=CARTOON", "genre=Nope", "page=99"):
+            check(f"season chart: refused ({bad})", a.req(f"/api/tv/anime/season?{bad}")[0] == 400)
+        check("search", [c["id"] for c in a.j("/api/tv/anime/search?q=season%202")["items"]] == [1002])
+        p = a.j("/api/tv/anime/1001")
+        an = p["anime"]
+        check("an anime's page: details without AniList's HTML", an["name"] == "Test Anime" and an["description"] == "An anime for testing."
+              and an["studio"] == "Studio Test" and an["format"] == "TV")
+        check("its other seasons (sequel) and more like it", [(c["id"], c["relation"]) for c in an["relations"]] == [(1002, "Sequel")]
+              and [c["id"] for c in an["recommendations"]] == [1004])
+        check("plays from your addon by its Kitsu id, episodes from the addon", p["kitsu"] == 1 and p["playable"] and p["episodes_from_addon"]
+              and [e["id"] for e in p["episodes"]] == ["kitsu:1:1", "kitsu:1:2", "kitsu:1:3"] and p["audio"] == "sub")
+        p2 = a.j("/api/tv/anime/1002")
+        check("no addon details: episodes counted up to the next one to air", [e["id"] for e in p2["episodes"]] == [f"kitsu:2:{n}" for n in (1, 2, 3, 4)]
+              and p2["anime"]["next"]["episode"] == 5)
+        check("an id not on the mapping file: Kitsu's own mappings", a.j("/api/tv/anime/1004")["kitsu"] == 4)
+        check("an anime AniList doesn't know", a.req("/api/tv/anime/99999")[0] == 404)
+
+        # --- sub or dub: the versions' order
+        vs = a.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"]
+        check("versions say their audio", [v["lang"] for v in vs] == ["dual", None, "dub"])
+        a.j("/api/me/settings", method="POST", body={"anime_audio": "dub"})
+        check("prefer dub: dubbed first", [v["lang"] for v in a.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"]] == ["dub", "dual", None])
+        check("play: the preferred one by itself", "English Dub" in a.j("/api/tv/addon/play/series/kitsu:1:1")["version"]["filename"])
+        e = a.j("/api/tv/anime/list", method="POST", body={"id": 1001, "audio": "sub"})["entry"]
+        check("one anime can say otherwise (sub), and that adds it to Plan to watch", e["audio"] == "sub" and e["status"] == "PLANNING")
+        check("its versions follow it", a.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"][0]["lang"] == "dual")
+        check("another profile's order is its own", b.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"][0]["lang"] == "dual"
+              and b.j("/api/tv/anime/1001")["entry"] is None)
+        check("bad audio refused", a.req("/api/me/settings", "POST", {"anime_audio": "loud"})[0] == 400
+              and a.req("/api/tv/anime/list", "POST", {"id": 1001, "audio": "loud"})[0] == 400)
+
+        # --- the list moves by itself
+        r = finish(a, "kitsu:1:1")
+        check("finishing episode 1: Watching, 1 of 3", r["anime"]["id"] == 1001 and r["anime"]["progress"] == 1 and not r["anime"]["completed"])
+        check("on the list", a.j("/api/tv/anime/1001")["entry"]["status"] == "CURRENT")
+        h = a.j("/api/tv/anime/home")
+        check("home: Continue, with the next episode", [(c["id"], c["next_episode"]) for c in h["continue"]] == [(1001, 2)])
+        check("part-way doesn't count", "anime" not in a.j("/api/tv/positions", method="POST", body={
+            "video": {"id": "a:series:kitsu:1:2", "show": "kitsu:1", "name": "Test Anime"}, "pos": 300, "dur": 1440}))
+        r = finish(a, "kitsu:1:3")
+        check("the last episode: Completed, and a score is asked for", r["anime"]["completed"] and r["anime"]["ask_score"])
+        ent = a.j("/api/tv/anime/1001")["entry"]
+        check("the last episode completes it", ent["status"] == "COMPLETED" and ent["progress"] == 3)
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1001, "status": "REPEATING"})
+        finish(a, "kitsu:1:1")
+        ent = a.j("/api/tv/anime/1001")["entry"]
+        check("Rewatching: starts from 0, counts", ent["status"] == "REPEATING" and ent["progress"] == 1)
+        r = finish(a, "kitsu:1:3")
+        check("a rewatch finished: Completed again, one rewatch", r["anime"]["completed"] and a.j("/api/tv/anime/1001")["entry"]["rewatches"] == 1)
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1001, "score": 9})
+        check("score 1-10", a.j("/api/tv/anime/1001")["entry"]["score"] == 9)
+        check("a finished one again changes nothing", "anime" not in finish(a, "kitsu:1:2"))
+        r = finish(a, "kitsu:2:4", "Test Anime Season 2", "kitsu:2")
+        check("still airing: Watching 4 (not Completed)", r["anime"]["progress"] == 4 and not r["anime"]["completed"])
+        check("the airing one: on home's Airing this week", [c["id"] for c in a.j("/api/tv/anime/home")["airing"]] == [1002])
+        r = a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:series:tt0000002:2:3", "show": "tt0000002", "name": "Test Show",
+                                                                     "season": 2, "episode": 3}, "pos": 2390, "dur": 2400})
+        check("Movies & shows too: a show's season that is one anime", r.get("anime", {}).get("id") == 1006 and r["anime"]["progress"] == 3)
+        r = a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:series:tt0000005:1:1", "show": "tt0000005", "name": "Long",
+                                                                     "season": 1, "episode": 1}, "pos": 2390, "dur": 2400})
+        check("but not when it could be more than one", "anime" not in r)
+        check("other profiles' lists are their own", b.j("/api/tv/anime/list")["items"] == [])
+
+        # --- by hand
+        for bad in ({"id": 1001, "status": "WATCHING"}, {"id": 1001, "progress": 99}, {"id": 1001, "score": 11}, {"id": "1001"}, {"id": 1001, "progress": -1}):
+            check(f"refused: {json.dumps(bad)}", a.req("/api/tv/anime/list", "POST", bad)[0] == 400)
+        check("an unknown anime", a.req("/api/tv/anime/list", "POST", {"id": 99999, "status": "PLANNING"})[0] == 404)
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1004, "status": "PAUSED"})
+        lst = a.j("/api/tv/anime/list")
+        check("the list, newest first, with counts", [c["id"] for c in lst["items"]][:1] == [1004] and lst["counts"]["COMPLETED"] == 1
+              and lst["counts"]["PAUSED"] == 1)
+        check("by status", [c["id"] for c in a.j("/api/tv/anime/list?status=COMPLETED")["items"]] == [1001])
+        check("by score", a.j("/api/tv/anime/list?sort=score")["items"][0]["id"] == 1001)
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1004, "remove": True})
+        check("remove", 1004 not in [c["id"] for c in a.j("/api/tv/anime/list")["items"]])
+
+        # --- AniList: from a phone link
+        check("AniList: not connected", a.j("/api/tv/anilist")["connected"] is False)
+        calls()
+        s = a.j("/api/tv/anilist", method="POST", body={"start": True})
+        check("a short link to the server, for the phone", s["url"] == f"http://127.0.0.1:{TV}/al/{s['code']}" and s["expires_in"] == 600)
+        check("waiting for the phone", a.j("/api/tv/anilist")["pending"])
+        check("a wrong link", phone.req("/al/abcdefghjk")[0] == 410)
+        check("AniList coming back without a known state", phone.req("/al/done?code=alcode1&state=nope")[0] == 410)
+        st_, _, body = phone.req(s["url"][len(st.BASE):])
+        check("the phone: on to AniList, approved, back to Encore: connected", st_ == 200 and b"Connected as ani_tester" in body)
+        check("the phone's page shows no token", b"altoken1" not in body)
+        check("the link works once", phone.req(s["url"][len(st.BASE):])[0] == 410)
+        t = a.j("/api/tv/anilist")
+        check("the TV sees it", t["connected"] and t["username"] == "ani_tester" and "token" not in json.dumps(t))
+        check("the token isn't in the profile", "altoken1" not in json.dumps(a.j("/api/auth/state")) and not b.j("/api/tv/anilist")["connected"])
+        until(lambda: a.j("/api/tv/anilist")["imported"])
+        lst = {c["id"]: c["entry"] for c in a.j("/api/tv/anime/list")["items"]}
+        check("AniList's list came across (Plan to watch, Completed with its score)",
+              lst.get(1004, {}).get("status") == "PLANNING" and lst.get(1003, {}).get("status") == "COMPLETED" and lst[1003]["score"] == 8)
+        saved = until(lambda: [c for c in calls() if c["op"] == "Save"] or None) or []
+        sent = {c["vars"]["media"]: c["vars"] for c in saved}
+        check("Encore's own ones went up to AniList", sent.get(1001, {}).get("status") == "COMPLETED" and sent[1001]["score"] == 90
+              and sent[1001]["repeat"] == 1 and sent.get(1002, {}).get("progress") == 4 and all(c["auth"] == "Bearer altoken1" for c in saved))
+        calls()
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1004, "status": "CURRENT", "progress": 1})
+        upd = until(lambda: [c for c in calls() if c["op"] == "Save"] or None) or []
+        check("a change goes to AniList", [(c["vars"]["media"], c["vars"]["status"], c["vars"]["progress"]) for c in upd] == [(1004, "CURRENT", 1)])
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1003, "remove": True})
+        dl = until(lambda: [c for c in calls() if c["op"] == "Delete"] or None) or []
+        check("removing goes to AniList", [c["vars"]["id"] for c in dl] == [603] or [c["vars"]["id"] for c in dl] == [502])
+        check("disconnect: the list stays", a.j("/api/tv/anilist", method="DELETE") == {"connected": False}
+              and 1004 in [c["id"] for c in a.j("/api/tv/anime/list")["items"]])
+        calls()
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1004, "progress": 2})
+        time.sleep(0.5)
+        check("and nothing more goes to AniList", not calls())
+    finally:
+        for p in procs:
+            p.terminate()
+    if FAILS:
+        print(f"\n{len(FAILS)} FAILED")
+        sys.exit(1)
+    print("\nALL ANIME TESTS PASSED")
+
+
+if __name__ == "__main__":
+    main()

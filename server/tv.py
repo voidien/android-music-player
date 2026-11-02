@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 
 import addons
+import anime
 import dash
 import sponsorblock
 import titlerecs
@@ -89,6 +90,7 @@ def setup(app_module):
     shutil.rmtree(EXPORT_DIR, ignore_errors=True)
     os.makedirs(EXPORT_DIR, exist_ok=True)
     threading.Thread(target=export_janitor, daemon=True).start()
+    anime.setup(app_module)
     if os.environ.get("TV_LIVE_CHECK", "1") != "0":   # go-live checks (tests run them by hand)
         threading.Thread(target=LIVE.loop, daemon=True).start()
 
@@ -1485,14 +1487,14 @@ class AddonRoutes:
     def api_tv_addon_streams(self, qs, type_, item):
         """The versions of a movie or an episode, best first (the addon's order)."""
         a = self.addon()
-        found = self.addon_streams(a, type_, item, fresh=self.q1(qs, "fresh") == "1")
+        found = anime.order_streams(self.user, item, self.addon_streams(a, type_, item, fresh=self.q1(qs, "fresh") == "1"))
         self.send_json({"versions": [s["public"] for s in found]})
 
     def api_tv_addon_play(self, qs, type_, item):
         """How to play one version (?v=; the first one without it): through the server (the profile's default), and
         for devices allowed to fetch it themselves (playback "direct"), the link itself as "direct"."""
         a = self.addon()
-        found = self.addon_streams(a, type_, item)
+        found = anime.order_streams(self.user, item, self.addon_streams(a, type_, item))
         v = self.q1(qs, "v")
         s = next((x for x in found if x["public"]["v"] == v), None) if v else (found[0] if found else None)
         if not s:
@@ -1725,7 +1727,7 @@ class AddonRoutes:
         self.send_json({"connected": False})
 
 
-class TVRoutes(AddonRoutes):
+class TVRoutes(anime.AnimeRoutes, AddonRoutes):
     """Mixed into app.Handler, so these run with the same session, limits and helpers."""
 
     def tv_cookie(self):
@@ -2270,6 +2272,10 @@ class TVRoutes(AddonRoutes):
                 swr_drop(("titlerecs", self.uid))
             if done and app.store.get_trakt(self.uid):
                 app.background(trakt_send, self.uid, done)
+            moved = anime.note_watch(self.uid, self.user, v, pos, dur)   # (flag tv_anime) the anime list moves by itself
+            if moved:
+                STATS.watching(self.uid, v, None, pos)
+                return self.send_json({"ok": True, "anime": moved})
         STATS.watching(self.uid, v, None, pos)
         self.send_json({"ok": True})
 
@@ -2795,5 +2801,5 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/play/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_play, False),
     ("GET", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
     ("HEAD", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
-]
+] + anime.ROUTES
 

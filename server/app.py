@@ -72,8 +72,8 @@ STREAM_CHUNK = int(os.environ.get("STREAM_CHUNK_KB", "4096")) * 1024  # googlevi
 STREAM_HOSTS = tuple(h.strip().lower() for h in os.environ.get("STREAM_HOSTS", "googlevideo.com").split(",") if h.strip())
 IMG_HOSTS = tuple(h.strip().lower() for h in os.environ.get(
     "IMG_HOSTS", "googleusercontent.com,ggpht.com,ytimg.com").split(",") if h.strip()) + tuple(
-    # Encore TV's movies and shows: the posters addons point at (Stremio's, TMDB's, IMDb's)
-    h.strip().lower() for h in os.environ.get("TV_ADDON_IMG_HOSTS", "metahub.space,image.tmdb.org,m.media-amazon.com").split(",") if h.strip())
+    # Encore TV's movies and shows: the posters addons point at (Stremio's, TMDB's, IMDb's; AniList's for anime)
+    h.strip().lower() for h in os.environ.get("TV_ADDON_IMG_HOSTS", "metahub.space,image.tmdb.org,m.media-amazon.com,anilist.co,kitsu.app,kitsu.io").split(",") if h.strip())
 
 os.umask(0o077)  # everything we write (database, cookies, downloads) is for this app only
 LIB_DIR = os.path.join(DATA_DIR, "library")
@@ -92,7 +92,7 @@ BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,100}$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
 # New features that start switched off: ENCORE_FEATURES=a,b (docs/feature-ideas.md). The pages get the
 # list from /api/auth/state; a feature's routes answer 404 while it's off.
-KNOWN_FEATURES = ("tv_subs_import", "retry_downloads", "tv_speed", "admin_storage", "tv_addons")
+KNOWN_FEATURES = ("tv_subs_import", "retry_downloads", "tv_speed", "admin_storage", "tv_addons", "tv_anime")
 FEATURES = frozenset(f.strip() for f in os.environ.get("ENCORE_FEATURES", "").split(",") if f.strip() in KNOWN_FEATURES)
 
 
@@ -1634,6 +1634,10 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             if not isinstance(v, list) or len(v) > 30 or not all(isinstance(x, int) and not isinstance(x, bool) and 0 < x < 10 ** 6 for x in v):
                 raise ValueError("tv_services: up to 30 service ids")
             patch["tv_services"] = sorted(set(v))
+        if "anime_audio" in body:   # Encore TV's Anime tab: sub or dub first, unless an anime says otherwise
+            if body["anime_audio"] not in ("sub", "dub"):
+                raise ValueError("anime_audio is sub or dub")
+            patch["anime_audio"] = body["anime_audio"]
         if "sponsorblock" in body:   # Encore TV
             patch["sponsorblock"] = sponsorblock.clean_settings(body["sponsorblock"])
         store.update_settings(self.uid, patch)

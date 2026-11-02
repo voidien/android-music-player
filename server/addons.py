@@ -245,7 +245,20 @@ def describe(text):
         size = int(n * {"tb": 1e12, "tib": 2 ** 40, "gb": 1e9, "gib": 2 ** 30, "mb": 1e6, "mib": 2 ** 20}[unit])
     return {"height": h, "codec": codec, "audio": audio, "size": size,
             "dv": bool(re.search(r"\b(dv|dovi|dolby ?vision)\b", low)),
-            "hdr": bool(re.search(r"\b(hdr10\+?|hdr|hlg)\b", low))}
+            "hdr": bool(re.search(r"\b(hdr10\+?|hdr|hlg)\b", low)), "lang": lang_of(text or "")}
+
+
+def lang_of(text):
+    """Anime: is a version dubbed, subtitled, or both (dual audio)? None when it doesn't say."""
+    low = text.lower()
+    jp, en = "\U0001f1ef\U0001f1f5" in text, ("\U0001f1ec\U0001f1e7" in text or "\U0001f1fa\U0001f1f8" in text)
+    if re.search(r"\b(dual[ ._-]?audio|multi[ ._-]?audio|multi)\b", low) or (jp and en) or re.search(r"\b(jpn?|jap|japanese)[ ._/+-]+(eng?|english)\b", low):
+        return "dual"
+    if re.search(r"\b(dub|dubbed|dubs|eng(lish)?[ ._-]?dub(bed)?|english[ ._-]audio)\b", low):
+        return "dub"
+    if jp or re.search(r"\b(sub|subs|subbed|softsubs?|hardsubs?|eng(lish)?[ ._-]?subs?|japanese[ ._-]audio|raw)\b", low):
+        return "sub"
+    return None
 
 
 CONTAINERS = {"mkv": "video/x-matroska", "mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "avi": "video/x-msvideo",

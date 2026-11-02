@@ -215,6 +215,22 @@ MIGRATIONS = [
      "access TEXT NOT NULL, refresh TEXT NOT NULL, expires REAL NOT NULL, username TEXT NOT NULL DEFAULT '', "
      "imported REAL NOT NULL DEFAULT 0, updated REAL NOT NULL)",
      "DROP TABLE IF EXISTS tv_trakt"),
+    # Encore TV's Anime tab (flag tv_anime): each profile's anime list, the AniList way (one entry per AniList
+    # anime: a season or part), status 'REMOVED' while a removal waits to reach AniList
+    ("CREATE TABLE IF NOT EXISTS tv_anime_list (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "anilist_id INTEGER NOT NULL, status TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0, score INTEGER NOT NULL DEFAULT 0, "
+     "rewatches INTEGER NOT NULL DEFAULT 0, audio TEXT, title TEXT NOT NULL, started REAL, completed REAL, updated REAL NOT NULL, "
+     "dirty INTEGER NOT NULL DEFAULT 0, remote_id INTEGER, PRIMARY KEY (user_id, anilist_id))",
+     "DROP TABLE IF EXISTS tv_anime_list"),
+    # ...each profile's AniList sign-in (a secret like tv_trakt: never sent to a page)
+    ("CREATE TABLE IF NOT EXISTS tv_anilist (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "token TEXT NOT NULL, expires REAL NOT NULL, anilist_user INTEGER NOT NULL, username TEXT NOT NULL DEFAULT '', "
+     "imported REAL NOT NULL DEFAULT 0, pulled REAL NOT NULL DEFAULT 0, updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_anilist"),
+    # ...and the phone links that sign a profile in (10 minutes, once)
+    ("CREATE TABLE IF NOT EXISTS tv_anilist_login (code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "state TEXT NOT NULL UNIQUE, created REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0)",
+     "DROP TABLE IF EXISTS tv_anilist_login"),
 ]
 
 
@@ -1111,3 +1127,129 @@ if __name__ == "__main__":
     import sys
     DB_PATH = sys.argv[1]
     print("schema version", migrate(sys.argv[2]) if len(sys.argv) > 2 else schema_version(), "of", len(MIGRATIONS))
+
+
+# --------------------------------------------------------------- Encore TV's anime list (flag tv_anime)
+ANIME_KEEP = 3000
+ANILIST_LOGIN_LIFE = 600
+
+
+def _row_anime(r):
+    t = json.loads(r["title"])
+    return {"anilist_id": r["anilist_id"], "status": r["status"], "progress": r["progress"], "score": r["score"], "rewatches": r["rewatches"],
+            "audio": r["audio"], "started": r["started"], "completed": r["completed"], "updated": r["updated"], "dirty": bool(r["dirty"]),
+            "remote_id": r["remote_id"], "title": t}
+
+
+def anime_entry(uid, anilist_id, removed=False):
+    r = conn().execute("SELECT * FROM tv_anime_list WHERE user_id=? AND anilist_id=?", (uid, anilist_id)).fetchone()
+    return _row_anime(r) if r and (removed or r["status"] != "REMOVED") else None
+
+
+def anime_list(uid, status=None):
+    if status:
+        rows = conn().execute("SELECT * FROM tv_anime_list WHERE user_id=? AND status=? ORDER BY updated DESC", (uid, status))
+    else:
+        rows = conn().execute("SELECT * FROM tv_anime_list WHERE user_id=? AND status!='REMOVED' ORDER BY updated DESC", (uid,))
+    return [_row_anime(r) for r in rows]
+
+
+def anime_counts(uid):
+    return {r["status"]: r["n"] for r in conn().execute(
+        "SELECT status, COUNT(*) n FROM tv_anime_list WHERE user_id=? AND status!='REMOVED' GROUP BY status", (uid,))}
+
+
+def set_anime_entry(uid, anilist_id, e, title, dirty=True, remote_id=None):
+    """Save an entry (animelist shapes). title: what the list shows of it (name, poster, episodes, format, kitsu)."""
+    old = anime_entry(uid, anilist_id, removed=True)
+    c = conn()
+    with c:
+        c.execute("""INSERT OR REPLACE INTO tv_anime_list (user_id, anilist_id, status, progress, score, rewatches, audio, title, started,
+                     completed, updated, dirty, remote_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  (uid, anilist_id, e["status"], int(e.get("progress") or 0), int(e.get("score") or 0), int(e.get("rewatches") or 0),
+                   e.get("audio", old["audio"] if old else None), json.dumps({**(old["title"] if old else {}), **(title or {})}),
+                   e.get("started"), e.get("completed"), e.get("updated") or time.time(), int(bool(dirty)),
+                   remote_id if remote_id is not None else (old["remote_id"] if old else None)))
+        c.execute("""DELETE FROM tv_anime_list WHERE user_id=? AND anilist_id NOT IN
+                     (SELECT anilist_id FROM tv_anime_list WHERE user_id=? ORDER BY updated DESC LIMIT ?)""", (uid, uid, ANIME_KEEP))
+
+
+def set_anime_audio(uid, anilist_id, audio):
+    _tx("UPDATE tv_anime_list SET audio=? WHERE user_id=? AND anilist_id=?", (audio, uid, anilist_id))
+
+
+def remove_anime_entry(uid, anilist_id):
+    """Off the list: at once when AniList never had it, else once AniList hears (the sender calls forget)."""
+    e = anime_entry(uid, anilist_id, removed=True)
+    if not e:
+        return
+    if e["remote_id"]:
+        _tx("UPDATE tv_anime_list SET status='REMOVED', dirty=1, updated=? WHERE user_id=? AND anilist_id=?", (time.time(), uid, anilist_id))
+    else:
+        forget_anime_entry(uid, anilist_id)
+
+
+def forget_anime_entry(uid, anilist_id):
+    _tx("DELETE FROM tv_anime_list WHERE user_id=? AND anilist_id=?", (uid, anilist_id))
+
+
+def anime_dirty(uid, limit=50):
+    return [_row_anime(r) for r in conn().execute(
+        "SELECT * FROM tv_anime_list WHERE user_id=? AND dirty=1 ORDER BY updated LIMIT ?", (uid, limit))]
+
+
+def anime_sent(uid, anilist_id, updated, remote_id=None):
+    """AniList has this version of the entry (a later change stays dirty)."""
+    _tx("UPDATE tv_anime_list SET dirty=0, remote_id=COALESCE(?, remote_id) WHERE user_id=? AND anilist_id=? AND updated<=?",
+        (remote_id, uid, anilist_id, updated))
+
+
+def get_anilist(uid):
+    """A profile's AniList sign-in, or None. Secret: never send to a page."""
+    r = conn().execute("SELECT * FROM tv_anilist WHERE user_id=?", (uid,)).fetchone()
+    return {k: r[k] for k in ("token", "expires", "anilist_user", "username", "imported", "pulled")} if r else None
+
+
+def set_anilist(uid, token, expires, anilist_user, username):
+    _tx("INSERT OR REPLACE INTO tv_anilist (user_id, token, expires, anilist_user, username, imported, pulled, updated) VALUES (?,?,?,?,?,0,0,?)",
+        (uid, token, expires, anilist_user, username, time.time()))
+
+
+def anilist_mark(uid, field):
+    assert field in ("imported", "pulled")
+    _tx(f"UPDATE tv_anilist SET {field}=? WHERE user_id=?", (time.time(), uid))
+
+
+def clear_anilist(uid):
+    """Signed out: the list stays, and isn't waiting for AniList any more."""
+    c = conn()
+    with c:
+        c.execute("DELETE FROM tv_anilist WHERE user_id=?", (uid,))
+        c.execute("DELETE FROM tv_anime_list WHERE user_id=? AND status='REMOVED'", (uid,))
+        c.execute("UPDATE tv_anime_list SET dirty=0, remote_id=NULL WHERE user_id=?", (uid,))
+
+
+def new_anilist_login(uid, code, state):
+    c = conn()
+    with c:
+        c.execute("DELETE FROM tv_anilist_login WHERE created<? OR user_id=?", (time.time() - ANILIST_LOGIN_LIFE, uid))
+        c.execute("INSERT INTO tv_anilist_login (code, user_id, state, created) VALUES (?,?,?,?)", (code, uid, state, time.time()))
+
+
+def anilist_login(code=None, state=None):
+    """The unexpired, unused phone link by its code (the phone opening it) or its state (AniList coming back)."""
+    r = conn().execute("SELECT * FROM tv_anilist_login WHERE " + ("code=?" if code else "state=?"), (code or state,)).fetchone()
+    if not r or r["used"] or time.time() - r["created"] > ANILIST_LOGIN_LIFE:
+        return None
+    return {"code": r["code"], "user_id": r["user_id"], "state": r["state"], "created": r["created"]}
+
+
+def use_anilist_login(state):
+    """Once only: True for the first caller."""
+    return _tx("UPDATE tv_anilist_login SET used=1 WHERE state=? AND used=0", (state,)).rowcount == 1
+
+
+def anilist_login_pending(uid):
+    r = conn().execute("SELECT created FROM tv_anilist_login WHERE user_id=? AND used=0 AND created>?",
+                       (uid, time.time() - ANILIST_LOGIN_LIFE)).fetchone()
+    return bool(r)

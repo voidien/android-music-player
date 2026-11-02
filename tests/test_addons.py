@@ -36,7 +36,7 @@ def test_addresses_the_server_may_fetch(monkeypatch):
 
 def test_what_a_version_says():
     d = addons.describe("Movie.2160p.UHD.BluRay.REMUX.HDR.DV.HEVC.TrueHD.Atmos.7.1-GRP.mkv 58.3 GB")
-    assert d == {"height": 2160, "codec": "hevc", "audio": "atmos", "size": int(58.3e9), "dv": True, "hdr": True}
+    assert d == {"height": 2160, "codec": "hevc", "audio": "atmos", "size": int(58.3e9), "dv": True, "hdr": True, "lang": None}
     d = addons.describe("Movie 1080p WEB-DL DDP5.1 H.264 4.2GB")
     assert (d["height"], d["codec"], d["audio"], d["dv"], d["hdr"]) == (1080, "h264", "eac3", False, False)
     assert addons.describe("")["height"] is None

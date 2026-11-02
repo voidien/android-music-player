@@ -174,6 +174,14 @@ def addon(path, host):
                 {"id": "tt0000002:2:4", "season": 2, "episode": 4, "name": "Episode 4", "released": day(7)},   # coming next week
                 {"id": "tt0000002:0:1", "season": 0, "episode": 1, "name": "Special"}]
         return ok({"meta": d})
+    if re.match(r"^stream/(movie|series)/kitsu:\d+(:\d+)?$", rest):   # anime: subtitled, dual audio and dubbed versions
+        return ok({"streams": [
+            {"name": "AIOStreams\n1080p", "description": "[SubsPlease] Test Anime - 01 (1080p).mkv\n1.1 GB", "url": f"{base}/videoplayback/addonshow01.136.mp4",
+             "behaviorHints": {"filename": "[SubsPlease] Test Anime - 01 (1080p).mkv"}},
+            {"name": "AIOStreams\n1080p", "description": "Test.Anime.S01E01.1080p.Dual.Audio.mkv", "url": f"{base}/videoplayback/addonshow01.136.mp4",
+             "behaviorHints": {"filename": "Test.Anime.S01E01.1080p.Dual.Audio.mkv"}},
+            {"name": "AIOStreams\n720p", "description": "Test Anime 01 English Dub 720p.mp4", "url": f"{base}/videoplayback/addonshow01.136.mp4",
+             "behaviorHints": {"filename": "Test Anime 01 English Dub 720p.mp4"}}]})
     ms = re.match(r"^stream/(movie|series)/(tt\d+(?::\d+:\d+)?|kitsu:\d+:\d+)$", rest)
     if ms:
         slug = "addonmovie1" if ms.group(1) == "movie" else "addonshow01"
@@ -185,6 +193,115 @@ def addon(path, host):
             {"name": "Torrent only", "infoHash": "0" * 40},
             {"name": "Elsewhere", "description": "not.reachable.720p.mp4", "url": "http://127.0.0.2:9/secret.mp4"}]})
     return 404, b"", "text/plain"
+
+
+ANILIST_CALLS = []   # what Encore asked the fake AniList (operation, variables), for tests to check
+
+
+def _al_media(i, host):
+    import time
+    now = int(time.time())
+    base = f"http://{host}"
+    d = {1001: ("Test Anime", "TV", "FINISHED", 3, None, ["Action", "Fantasy"]),
+         1002: ("Test Anime Season 2", "TV", "RELEASING", 12, {"episode": 5, "airingAt": now + 2 * 86400}, ["Action"]),
+         1003: ("Anime Film", "MOVIE", "FINISHED", 1, None, ["Drama"]),
+         1004: ("Trending Anime", "TV", "RELEASING", None, {"episode": 3, "airingAt": now + 5 * 86400}, ["Comedy"]),
+         1006: ("Test Show (anime)", "TV", "FINISHED", 4, None, ["Drama"])}.get(i)
+    if not d:
+        return None
+    name, fmt, status, eps, nxt, genres = d
+    return {"id": i, "idMal": i + 4000, "title": {"romaji": name + " (romaji)", "english": name, "native": "テスト"}, "format": fmt,
+            "status": status, "episodes": eps, "duration": 24, "season": "FALL", "seasonYear": 2026,
+            "coverImage": {"extraLarge": f"{base}/img/al{i}.jpg", "large": f"{base}/img/al{i}s.jpg"}, "bannerImage": f"{base}/img/alb{i}.jpg",
+            "genres": genres, "averageScore": 81, "popularity": 5000 - i, "isAdult": False,
+            "description": "An <i>anime</i> for testing.<br><br>(Source: Test)", "studios": {"nodes": [{"name": "Studio Test"}]},
+            "startDate": {"year": 2026, "month": 10, "day": 1}, "nextAiringEpisode": nxt, "type": "ANIME"}
+
+
+def anilist_api(body, headers, host):
+    """A fake AniList GraphQL at /anilist/graphql: the query's own name says what it is."""
+    import json
+    import re
+    import time
+    q, v = body.get("query") or "", body.get("variables") or {}
+    m = re.search(r"\b(query|mutation)\s+(\w+)", q)
+    op = m.group(2) if m else ""
+    ANILIST_CALLS.append({"op": op, "vars": v, "auth": headers.get("authorization")})
+    ok = lambda d: (200, json.dumps({"data": d}).encode(), "application/json")  # noqa: E731
+    page = lambda ids: ok({"Page": {"pageInfo": {"hasNextPage": False}, "media": [x for x in (_al_media(i, host) for i in ids) if x]}})  # noqa: E731
+    if op == "Season":
+        ids = [1001, 1002, 1003]
+        if v.get("genre"):
+            ids = [i for i in ids if v["genre"] in _al_media(i, host)["genres"]]
+        if v.get("format"):
+            ids = [i for i in ids if _al_media(i, host)["format"] == v["format"]]
+        return page(ids)
+    if op == "Trending":
+        return page([1004, 1001])
+    if op == "Search":
+        return page([i for i in (1001, 1002, 1003, 1004) if (v.get("q") or "").lower() in _al_media(i, host)["title"]["english"].lower()])
+    if op == "Many":
+        return page(v.get("ids") or [])
+    if op == "Anime":
+        d = _al_media(v.get("id"), host)
+        if not d:
+            return 404, json.dumps({"data": {"Media": None}, "errors": [{"message": "Not Found.", "status": 404}]}).encode(), "application/json"
+        rel = {1001: [("SEQUEL", 1002)], 1002: [("PREQUEL", 1001)]}.get(d["id"], [])
+        d["relations"] = {"edges": [{"relationType": t, "node": _al_media(i, host)} for t, i in rel]}
+        d["recommendations"] = {"nodes": [{"mediaRecommendation": _al_media(1004, host)}]}
+        return ok({"Media": d})
+    auth = headers.get("authorization") or ""
+    if auth != "Bearer altoken1":
+        return 401, json.dumps({"data": None, "errors": [{"message": "Invalid token", "status": 401}]}).encode(), "application/json"
+    if op == "Viewer":
+        return ok({"Viewer": {"id": 77, "name": "ani_tester", "mediaListOptions": {"scoreFormat": "POINT_10"}}})
+    if op == "List":
+        now = int(time.time())
+        return ok({"MediaListCollection": {"lists": [{"entries": [
+            {"id": 501, "status": "PLANNING", "progress": 0, "repeat": 0, "updatedAt": now - 10 * 86400, "score": 0,
+             "startedAt": {}, "completedAt": {}, "media": _al_media(1004, host)},
+            {"id": 502, "status": "COMPLETED", "progress": 1, "repeat": 0, "updatedAt": now - 5 * 86400, "score": 80,
+             "startedAt": {"year": 2026, "month": 1, "day": 2}, "completedAt": {"year": 2026, "month": 1, "day": 2}, "media": _al_media(1003, host)}]}]}})
+    if op == "Save":
+        return ok({"SaveMediaListEntry": {"id": 600 + int(v.get("media") or 0)}})
+    if op == "Delete":
+        return ok({"DeleteMediaListEntry": {"deleted": True}})
+    return 400, b'{"errors": [{"message": "unknown query"}]}', "application/json"
+
+
+def anilist_oauth(method, path, query, body):
+    """A fake AniList sign-in: authorize says yes at once (as if the person approved), token swaps the code."""
+    import json
+    q = dict(urllib.parse.parse_qsl(query))
+    if path.endswith("/authorize") and method == "GET":
+        if q.get("client_id") != "alid" or q.get("response_type") != "code" or not q.get("redirect_uri"):
+            return 400, b"bad request", "text/plain", None
+        sep = "&" if "?" in q["redirect_uri"] else "?"
+        return 302, b"", "text/plain", {"Location": f"{q['redirect_uri']}{sep}" + urllib.parse.urlencode({"code": "alcode1", "state": q.get("state", "")})}
+    if path.endswith("/token") and method == "POST":
+        if body.get("client_secret") != "alsecret" or body.get("code") != "alcode1" or body.get("grant_type") != "authorization_code":
+            return 400, b'{"error": "invalid_grant"}', "application/json", None
+        return 200, json.dumps({"access_token": "altoken1", "token_type": "Bearer", "expires_in": 31536000}).encode(), "application/json", None
+    return 404, b"", "text/plain", None
+
+
+def anime_map():
+    """A fake Fribb anime-lists file."""
+    import json
+    return json.dumps([
+        {"type": "TV", "anilist_id": 1001, "kitsu_id": 1, "mal_id": 5001},
+        {"type": "TV", "anilist_id": 1002, "kitsu_id": 2, "mal_id": 5002},
+        {"type": "MOVIE", "anilist_id": 1003, "kitsu_id": 3, "imdb_id": ["tt0000099"], "themoviedb_id": {"movie": [99]}},
+        {"type": "TV", "anilist_id": 1006, "kitsu_id": 6, "imdb_id": "tt0000002", "themoviedb_id": 301, "season": {"tmdb": 2, "tvdb": 2}},
+        {"type": "TV", "anilist_id": 1007, "kitsu_id": 7, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}},
+        {"type": "TV", "anilist_id": 1008, "kitsu_id": 8, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}}]).encode()
+
+
+def kitsu_mappings(query):
+    import json
+    q = dict(urllib.parse.parse_qsl(query))
+    inc = [{"type": "anime", "id": "4"}] if q.get("filter[externalSite]") == "anilist/anime" and q.get("filter[externalId]") == "1004" else []
+    return 200, json.dumps({"data": [{"id": "9", "type": "mappings"}] if inc else [], "included": inc}).encode(), "application/vnd.api+json"
 
 
 TMDB_CALLS = []    # what Encore asked the fake TMDB (path and query), for tests to check filters arrive
@@ -315,9 +432,19 @@ class H(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(n) or b"{}")
             return self.send(*trakt_api("POST", path, body, {k.lower(): v for k, v in self.headers.items()}))
-        if path in ("/tmdb-calls", "/trakt-calls"):   # what Encore asked them (and forget it)
+        if path == "/anilist/graphql":   # a fake AniList
             import json
-            calls = TMDB_CALLS if path == "/tmdb-calls" else TRAKT_CALLS
+            n = int(self.headers.get("Content-Length") or 0)
+            return self.send(*anilist_api(json.loads(self.rfile.read(n) or b"{}"), {k.lower(): v for k, v in self.headers.items()},
+                                          self.headers.get("Host") or "127.0.0.1"))
+        if path.startswith("/anilist/oauth/"):
+            import json
+            n = int(self.headers.get("Content-Length") or 0)
+            code, body, ctype, extra = anilist_oauth("POST", path, "", json.loads(self.rfile.read(n) or b"{}"))
+            return self.send(code, body, ctype, extra)
+        if path in ("/tmdb-calls", "/trakt-calls", "/anilist-calls"):   # what Encore asked them (and forget it)
+            import json
+            calls = TMDB_CALLS if path == "/tmdb-calls" else TRAKT_CALLS if path == "/trakt-calls" else ANILIST_CALLS
             body = json.dumps(calls).encode()
             calls.clear()
             return self.send(200, body, "application/json")
@@ -352,6 +479,13 @@ class H(BaseHTTPRequestHandler):
             return self.send(*tmdb(u.path, u.query, self.headers.get("Host") or "127.0.0.1"))
         if u.path.startswith("/trakt/"):
             return self.send(*trakt_api("GET", u.path, {}, {k.lower(): v for k, v in self.headers.items()}))
+        if u.path.startswith("/anilist/oauth/"):
+            code, body, ctype, extra = anilist_oauth("GET", u.path, u.query, {})
+            return self.send(code, body, ctype, extra)
+        if u.path == "/anime-map.json":
+            return self.send(200, anime_map(), "application/json")
+        if u.path == "/kitsu/mappings":
+            return self.send(*kitsu_mappings(u.query))
         if u.path.startswith("/addon/"):   # a fake Stremio addon (Encore TV's movies and shows)
             return self.send(*addon(u.path, self.headers.get("Host") or "127.0.0.1"))
         m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)

@@ -1,0 +1,116 @@
+"""Encore TV's Anime tab: the list's rules (animelist.py), the id mapping (animemap.py), AniList's shapes and its
+rate limiter (anilist.py), sub/dub detection (addons.lang_of).
+python3 -m pytest -q tests/test_anime.py"""
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server"))
+import addons  # noqa: E402
+import anilist  # noqa: E402
+import animelist  # noqa: E402
+import animemap  # noqa: E402
+
+NOW = 1_800_000_000
+
+
+def test_finishing_episodes():
+    e, done = animelist.after_episode(None, 1, 12, True, NOW)
+    assert e["status"] == "CURRENT" and e["progress"] == 1 and e["started"] == NOW and not done
+    e, _ = animelist.after_episode(e, 5, 12, True, NOW)
+    e2, _ = animelist.after_episode(e, 3, 12, True, NOW)
+    assert e2["progress"] == 5, "never lower"
+    e, done = animelist.after_episode(e, 12, 12, True, NOW + 1)
+    assert done and e["status"] == "COMPLETED" and e["completed"] == NOW + 1
+    again, done = animelist.after_episode(e, 3, 12, True, NOW + 2)
+    assert again == e and not done, "a completed one doesn't move"
+
+
+def test_airing_and_unknown_counts_dont_complete():
+    e, done = animelist.after_episode(None, 12, 12, False, NOW)
+    assert not done and e["status"] == "CURRENT", "still airing (the count can grow)"
+    e, done = animelist.after_episode(None, 30, None, True, NOW)
+    assert not done and e["progress"] == 30
+
+
+def test_rewatching_and_paused():
+    e = animelist.edit({"status": "COMPLETED", "progress": 12}, {"status": "REPEATING"}, 12, NOW)
+    assert e["status"] == "REPEATING" and e["progress"] == 0
+    e, done = animelist.after_episode(e, 12, 12, True, NOW)
+    assert done and e["status"] == "COMPLETED" and e["rewatches"] == 1
+    for s in ("PAUSED", "DROPPED", "PLANNING"):
+        assert animelist.after_episode({"status": s}, 1, 12, True, NOW)[0]["status"] == "CURRENT"
+
+
+def test_edits_by_hand():
+    assert animelist.edit(None, {}, 12, NOW)["status"] == "PLANNING"
+    assert animelist.edit(None, {"status": "COMPLETED"}, 12, NOW)["progress"] == 12
+    assert animelist.edit(None, {"score": 8.5}, 12, NOW)["score"] == 85 and animelist.score10(85) == 8.5 and animelist.score10(0) is None
+    assert animelist.edit(None, {"progress": 3}, 12, NOW)["status"] == "CURRENT"
+    for bad in ({"status": "WATCHING"}, {"progress": 13}, {"progress": True}, {"score": 11}, {"score": "9"}):
+        with pytest.raises(ValueError):
+            animelist.edit(None, bad, 12, NOW)
+
+
+def test_merge_newest_wins():
+    old, new = {"status": "PLANNING", "updated": 1}, {"status": "CURRENT", "updated": 2}
+    assert animelist.merge(old, new) == (new, False) and animelist.merge(new, old) == (new, True)
+    assert animelist.merge(None, new) == (new, False) and animelist.merge(old, None) == (old, True)
+
+
+def test_sub_or_dub():
+    assert addons.lang_of("Frieren S01E05 1080p Dual Audio") == "dual" and addons.lang_of("Show.S01E01.JPN.ENG.mkv") == "dual"
+    assert addons.lang_of("\U0001f1ef\U0001f1f5 \U0001f1ec\U0001f1e7 Frieren") == "dual"
+    assert addons.lang_of("Frieren 05 English Dub 1080p") == "dub" and addons.lang_of("[Erai-raws] Frieren - 05 [Dubbed]") == "dub"
+    assert addons.lang_of("\U0001f1ef\U0001f1f5 Frieren") == "sub" and addons.lang_of("Frieren 05 Eng Subs") == "sub"
+    assert addons.lang_of("[SubsPlease] Frieren - 05 (1080p).mkv") is None and addons.lang_of("Movie 1080p subtitles") is None
+    vs = [{"v": 1, "lang": None}, {"v": 2, "lang": "dub"}, {"v": 3, "lang": "dual"}, {"v": 4, "lang": "sub"}]
+    assert [v["v"] for v in animelist.order_versions(vs, "sub")] == [4, 3, 1, 2]
+    assert [v["v"] for v in animelist.order_versions(vs, "dub")] == [2, 3, 1, 4]
+
+
+def test_the_mapping_file():
+    rows = [{"type": "TV", "anilist_id": 1, "kitsu_id": 10, "imdb_id": "tt0000001", "season": {"tmdb": 1}},
+            {"type": "TV", "anilist_id": 2, "kitsu_id": 20, "imdb_id": ["tt0000001"], "season": {"tmdb": 2}},
+            {"type": "TV", "anilist_id": 3, "imdb_id": ["tt0000009"], "season": {"tvdb": 1}},
+            {"type": "TV", "anilist_id": 4, "imdb_id": ["tt0000009"], "season": {"tvdb": 1}},
+            {"type": "MOVIE", "anilist_id": 5, "kitsu_id": 50, "imdb_id": ["tt0000001"], "themoviedb_id": {"movie": [9]}},
+            {"kitsu_id": 99}, "junk", {"anilist_id": True}]
+    by_a, by_k, by_i = animemap.index(rows)
+    assert by_a[1]["kitsu"] == 10 and by_k[20]["anilist"] == 2 and 99 not in by_k and sorted(by_a) == [1, 2, 3, 4, 5]
+    animemap._STATE.update(by_anilist=by_a, by_kitsu=by_k, by_imdb=by_i, loaded=time.time())
+    try:
+        assert animemap.imdb_season("tt0000001", 2) == 2 and animemap.imdb_season("tt0000001", 1) == 1
+        assert animemap.imdb_season("tt0000009", 1) is None, "two anime: not guessed"
+        assert animemap.anilist_of_kitsu(10) == 1 and animemap.kitsu_of(1) == 10
+    finally:
+        animemap._STATE.update(by_anilist={}, by_kitsu={}, by_imdb={}, loaded=0)
+
+
+def test_anilist_cards():
+    c = anilist.clean_media({"id": 5, "title": {"romaji": "Sousou no Frieren", "english": "Frieren"}, "format": "TV", "status": "RELEASING",
+                             "episodes": 28, "averageScore": 91, "coverImage": {"large": "https://s4.anilist.co/x.jpg"},
+                             "description": "A <b>mage</b>.<br>Long life.<br>(Source: Crunchyroll)", "nextAiringEpisode": {"episode": 10, "airingAt": 2}})
+    assert c["name"] == "Frieren" and c["score"] == 9.1 and c["description"] == "A mage.\nLong life." and c["poster"] == "https://s4.anilist.co/x.jpg"
+    assert anilist.aired_episodes(c) == 9 and not anilist.finished_airing(c)
+    assert anilist.clean_media({"id": 6, "isAdult": True}) is None and anilist.clean_media({"title": "x"}) is None
+    assert anilist.clean_media({"id": 7, "coverImage": {"large": "javascript:alert(1)"}})["poster"] is None
+    assert anilist.season_of(time.mktime((2026, 11, 2, 12, 0, 0, 0, 0, -1))) == (2026, "FALL")
+    assert anilist.season_of(time.mktime((2027, 1, 2, 12, 0, 0, 0, 0, -1))) == (2027, "WINTER")
+
+
+def test_the_rate_limit(monkeypatch):
+    monkeypatch.setattr(anilist, "RATE", 3)
+    anilist.reset_limiter()
+    for _ in range(3):
+        anilist._slot(0)
+    with pytest.raises(anilist.AniListError) as e:
+        anilist._slot(0.2)
+    assert e.value.code == 429
+    anilist.reset_limiter()
+    anilist._BLOCKED[0] = time.time() + 120   # AniList said wait (Retry-After)
+    with pytest.raises(anilist.AniListError):
+        anilist._slot(0.2)
+    anilist.reset_limiter()
