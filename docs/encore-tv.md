@@ -194,8 +194,8 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   where the page's corner player shows its picture: the page sends that box (`videoCorner`, in its own pixels with
   its width and height; `null` while a menu is open, on the watch page or with nothing playing) and the app moves the
   `PlayerView` over the page there (not focusable; a tap opens the video). Reaching it with the remote: hold
-  Play/Pause while browsing (a press still pauses or plays, on key up), or Right past the end of a row (or Down past
-  the bottom): Back to the video, Pause, Next, Stop (nothing plays).
+  Play/Pause while browsing (a press still pauses or plays, on key up), Right past the end of a row (or Down past
+  the bottom), or Left from the side menu: Back to the video, Pause, Next, Stop (nothing plays).
 - **Text boxes with the remote (0.2.84):** in remote mode (Encore TV's `SpatialNav`, and Encore's `TvBox` on a TV
   box) every text box on every page is read-only until OK (or a tap) on it, so moving down a page (Account, Profiles
   & server) never brings up the keyboard: OK makes it writable and asks the app for the keyboard (`showKeyboard` in

@@ -1107,6 +1107,8 @@ try {
   await tv.focus(`a[href^=${JSON.stringify(bare(firstVideo))}]`);
   for (let i = 0; i < 12 && !(await tv.evaluate(() => document.activeElement?.id === "dock-open")); i++) await tv.keyboard.press("ArrowRight");
   ok(await tv.evaluate(() => document.activeElement?.id === "dock-open"), "Right past the end of a row also gets to the corner player");
+  await tv.focus('.side-nav a[data-nav="library"]'); await tv.keyboard.press("ArrowLeft");
+  ok(await tv.evaluate(() => document.activeElement?.id === "dock-open"), "Left from the side menu gets to the corner player too");
   await shot(tv, "tv-corner");
   await tv.goto(BASE + "/#/");
   await tv.waitForSelector("#home-q");

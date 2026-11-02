@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.84";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.85";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3917,6 +3917,8 @@ const SpatialNav = (() => {
     if ((!next || (key === "ArrowDown" && !next.closest("#view, #dock"))) && (key === "ArrowRight" || key === "ArrowDown") && cur?.closest("#view") && !$("#dock").hidden) {
       next = $("#dock-open");
     }
+    // Left from the side menu (nothing further left): the corner player too
+    if (!next && key === "ArrowLeft" && cur?.closest(".side-nav, .brand, #topbar") && !$("#dock").hidden) next = $("#dock-open");
     if (!next) {
       if (key === "ArrowUp" && Overlay.isOpen() && !Menu.isOpen()) { Overlay.hide(true); return true; }   // above its top: back to the video
       return false;
