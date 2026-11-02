@@ -696,6 +696,7 @@ try {
   ok(await page.$$eval("#vf [data-vf=res]", (b) => b.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join()) === "4K 1,1080p 1,720p 1"
     && await page.$('#vf [data-vf=hdr][data-vv=dv]') && await page.$('#vf [data-vf=src][data-vv=web]') && await page.$('#vf [data-vf=size][data-vv=l]'),
     "versions: chips for resolution, HDR, source and size, with how many each");
+  ok(await page.$eval("#menu .menu-head", (h) => getComputedStyle(h).position) !== "sticky", "versions: the chips scroll away with the list (nothing shows behind them)");
   await page.click('#vf [data-vf=res][data-vv="4k"]');
   ok(await page.$$eval("#menu .menu-item", (b) => b.length) === 1 && /1 of 3 versions/.test(await page.textContent("#menu .t-sub"))
     && await page.evaluate(() => document.activeElement?.dataset.vv === "4k"), "versions: 4K only (the remote stays on the chip)");
