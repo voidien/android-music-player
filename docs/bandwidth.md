@@ -134,6 +134,36 @@ to the incoming Host and `X-Forwarded-For` to the address it saw (the VPS), repl
 your domain as the Host (sign-in checks and passkeys use it), sets the TLS name to the ts.net one, and puts the
 visitor in `X-Real-IP`, which Tailscale leaves alone (`app.Handler.forwarded`).
 
+### Plain WireGuard between the VPS and Encore (instead of Tailscale for that leg)
+
+The front door above, with the VPS reaching Encore over a WireGuard tunnel of its own: in the kernel on both machines
+(faster than Tailscale in its container), and always direct (Encore's server dials out to the VPS's public address and
+keeps the tunnel open, so its router needs nothing). Your devices use your domain; Tailscale stays for everything else.
+Everything still crosses the server's upload (a gigabit fiber line is plenty).
+
+1. Both machines: `sudo apt install wireguard`. On each: `wg genkey | tee privatekey | wg pubkey > publickey`.
+2. VPS: `docs/vps/wg0-vps.conf` as `/etc/wireguard/wg0.conf` (its private key, the server's public key); open UDP 51820
+   (`sudo ufw allow 51820/udp`, and the provider's firewall) and TCP 80 and 443 for Caddy.
+3. Encore's server: `docs/vps/wg0-encore.conf` as `/etc/wireguard/wg0.conf` (its private key, the VPS's public key and
+   address).
+4. Both: `sudo systemctl enable --now wg-quick@wg0`. Check: `ping 10.8.0.2` from the VPS, and
+   `curl -s http://10.8.0.2:8082/healthz` from the VPS answers `{"ok": true, "site": "tv"}` (Encore's ports 8081 and
+   8082 are published on the server by `docker-compose.yml`, so the tunnel reaches them; nothing else can reach the
+   tunnel address).
+5. DNS: `encore-tv.yourdomain` and `encore.yourdomain` → the VPS. Caddy with `docs/vps/Caddyfile.wireguard`.
+6. Encore: Profiles & server → **Your own reverse proxy** → `10.8.0.1`. Then the steps 5 and 6 of the front door above
+   (passkeys on the new address, Change server in the app, Funnel off if you like; keep `PUBLIC=1`).
+
+Encore gives addresses on a private network no extra trust (only the server's own 127.0.0.1 is special, and only for
+the updater's health check), so the tunnel's 10.8.0.x addresses are safe to put the internet behind.
+
+### Where AIOStreams fits
+
+AIOStreams (on a VPS, behind cloudflared) only finds the versions: Encore asks it for JSON, and for a version it gets a
+link that Encore then fetches from the debrid service itself, from Encore's server. Make sure AIOStreams isn't set to
+proxy the streams through itself: the video would then go through Cloudflare's tunnel, which is slow and not allowed
+for video on Cloudflare's normal plans. Bandwidth's "waited on the source" would show it.
+
 ## Faster Tailscale (kernel mode, optional)
 
 The Tailscale containers run in userspace (`TS_USERSPACE: "true"`), which costs CPU and tops out lower.
