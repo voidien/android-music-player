@@ -59,8 +59,9 @@ window.AdminKit = (cfg) => {
     const secret = (k, label, help) => `<label class="set-row"><span>${label}${help ? `<br><span class="muted small">${help}</span>` : ""}</span>
       <span class="set-field"><input class="field" type="password" name="${k}" autocomplete="new-password" placeholder="${v[k].set ? `Set${v[k].ends ? ` · ends in ${esc(v[k].ends)}` : ""} (type to replace)` : "Not set"}">
       ${v[k].set ? `<button type="button" class="btn small" data-clear="${k}">Clear</button>` : ""}</span></label>`;
-    const text = (k, label, help, ph = "") => `<label class="set-row"><span>${label}${help ? `<br><span class="muted small">${help}</span>` : ""}</span>
-      <span class="set-field"><input class="field" name="${k}" value="${esc(Array.isArray(v[k]) ? v[k].join(", ") : v[k])}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"></span></label>`;
+    // fill: a suggestion put in the box while nothing is saved (Save keeps it), unlike a placeholder
+    const text = (k, label, help, ph = "", fill = "") => `<label class="set-row"><span>${label}${help ? `<br><span class="muted small">${help}</span>` : ""}</span>
+      <span class="set-field"><input class="field" name="${k}" value="${esc(Array.isArray(v[k]) ? v[k].join(", ") : v[k] || fill)}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"></span></label>`;
     const group = (id, title, intro, body, test) => `<form class="panel set-group" id="set-${id}" autocomplete="off"><h3>${title}</h3>${intro ? `<p class="muted small">${intro}</p>` : ""}${body}
       <div class="actions"><button class="btn accent small">Save</button>${test ? `<button type="button" class="btn small" data-test="${test}">Test</button>` : ""}<span class="muted small set-msg" role="status"></span></div></form>`;
     return `<h2>Server settings</h2>
@@ -73,11 +74,14 @@ window.AdminKit = (cfg) => {
         text("addon_meta_url", "Details for titles your addon has none for", "Stremio's Cinemeta; empty: none.", "https://v3-cinemeta.strem.io"))}
       ${group("tmdb", "Discover and For you: TMDB", 'A free key from themoviedb.org → Settings → API (the API key, or the longer read access token).',
         secret("tmdb_key", "TMDB key") + text("tmdb_region", "Country", `Whose streaming services Discover shows (two letters; empty: ${esc(c.region_default)}).`, c.region_default), "tmdb")}
-      ${group("trakt", "Trakt (optional)", "An app at trakt.tv/oauth/applications with the redirect urn:ietf:wg:oauth:2.0:oob. Each profile then connects its own Trakt.",
-        text("trakt_client_id", "Client ID") + secret("trakt_client_secret", "Client secret"), "trakt")}
+      ${group("trakt", "Trakt (optional)", "An app at trakt.tv/oauth/applications. Each profile then connects its own Trakt with a code (on the Account page).",
+        text("trakt_client_id", "Client ID") + secret("trakt_client_secret", "Client secret") +
+        text("trakt_redirect_url", "Redirect URI", "Put this same address in the Trakt app's Redirect URI box (any web address works: Encore signs in with a code, so nothing opens it). An older app set to urn:ietf:wg:oauth:2.0:oob: leave this empty.",
+          "urn:ietf:wg:oauth:2.0:oob", c.trakt_redirect_suggestion), "trakt")}
       ${group("anilist", "AniList (optional)", "An app at anilist.co/settings/developer. Its redirect URL must be exactly the address below. Each profile then connects its own AniList from a phone.",
         text("anilist_client_id", "Client ID") + secret("anilist_client_secret", "Client secret") +
-        text("anilist_redirect_url", "Redirect URL", "Encore TV's address as your phone reaches it, then /al/done.", c.anilist_redirect_suggestion), "anilist")}
+        text("anilist_redirect_url", "Redirect URL", "Encore TV's address as your phone reaches it, then /al/done: the same in the AniList app's Redirect URL box. Filled in with this site's address; Save to keep it.",
+          "", c.anilist_redirect_suggestion), "anilist")}
       ${group("proxy", "Your own reverse proxy (optional)", "Caddy (or another proxy) on your own server in front of Encore, e.g. a VPS reaching it over Tailscale: docs/bandwidth.md. Without this, everyone coming through it looks like one visitor (sign-in lockouts, Bandwidth).",
         text("trusted_proxies", "Its address", "As Encore sees it: the VPS's Tailscale address (100.x.y.z), comma-separated if more than one.", "100.101.102.103"))}`;
   }

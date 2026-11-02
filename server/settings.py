@@ -33,6 +33,7 @@ SPEC = {
     "tmdb_region": ("TMDB_REGION", "region", ""),
     "trakt_client_id": ("TRAKT_CLIENT_ID", "text", ""),
     "trakt_client_secret": ("TRAKT_CLIENT_SECRET", "secret", ""),
+    "trakt_redirect_url": ("TRAKT_REDIRECT_URL", "url", ""),   # the Trakt app's Redirect URI (Encore signs in with a code; empty: urn:ietf:wg:oauth:2.0:oob)
     "anilist_client_id": ("ANILIST_CLIENT_ID", "text", ""),
     "anilist_client_secret": ("ANILIST_CLIENT_SECRET", "secret", ""),
     "anilist_redirect_url": ("ANILIST_REDIRECT_URL", "url", ""),

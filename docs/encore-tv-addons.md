@@ -23,7 +23,8 @@ addon.
 5. Optional, for Discover and For you: a free TMDB key (themoviedb.org → Settings → API; the v3 key or the read
    access token), on Server settings → TMDB, with the country whose streaming services Discover shows (default your
    `YT_LOCATION`, else US). **Test** says whether TMDB takes the key.
-6. Optional, Trakt: create an app at trakt.tv/oauth/applications (redirect URI `urn:ietf:wg:oauth:2.0:oob`) and enter
+6. Optional, Trakt: create an app at trakt.tv/oauth/applications (Redirect URI: any web address, such as Encore TV's own;
+   Server settings → Trakt fills it in, the same goes in both) and enter
    its ID and secret on Server settings → Trakt. Each profile then connects its own Trakt on its Account page (a code
    entered at trakt.tv/activate on a phone).
 

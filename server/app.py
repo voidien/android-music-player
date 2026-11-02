@@ -41,7 +41,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.90"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.91"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -110,7 +110,7 @@ def apply_settings():
     FEATURES = frozenset(v["features"])
     IMG_HOSTS = BASE_IMG_HOSTS + tuple(v["addon_img_hosts"])
     tmdb.KEY, tmdb.REGION = v["tmdb_key"], settings.region(v["tmdb_region"])
-    trakt.CLIENT_ID, trakt.CLIENT_SECRET = v["trakt_client_id"], v["trakt_client_secret"]
+    trakt.CLIENT_ID, trakt.CLIENT_SECRET, trakt.REDIRECT = v["trakt_client_id"], v["trakt_client_secret"], v["trakt_redirect_url"]
     anilist.CLIENT_ID, anilist.CLIENT_SECRET, anilist.REDIRECT = v["anilist_client_id"], v["anilist_client_secret"], v["anilist_redirect_url"]
     addons.ALLOW, addons.META_FALLBACK = tuple(v["addon_hosts"]), v["addon_meta_url"]
     global TRUSTED_PROXIES
@@ -2278,7 +2278,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def admin_settings(self):
         return {"settings": settings.public(store.get_server_settings()),
                 "features": [{"id": k, "name": n, "description": d} for k, (n, d) in settings.FEATURES.items()],
-                "region_default": settings.region(""), "anilist_redirect_suggestion": f"{self.tv_origin() or 'http://<Encore TV address>'}/al/done"}
+                "region_default": settings.region(""), "anilist_redirect_suggestion": f"{self.tv_origin() or 'http://<Encore TV address>'}/al/done",
+                "trakt_redirect_suggestion": f"{self.tv_origin() or 'http://<Encore TV address>'}/"}
 
     def tv_origin(self):
         """Encore TV's address as this browser reaches it (the AniList redirect a phone can follow)."""
@@ -2321,7 +2322,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             if service == "anilist":
                 anilist.trending(1)
                 if not anilist.available():
-                    return self.send_json({"ok": False, "message": "AniList answers (browsing works); for sign-in, set the app's ID, secret and redirect address"})
+                    missing = [n for n, have in (("Client ID", anilist.CLIENT_ID), ("Client secret", anilist.CLIENT_SECRET), ("Redirect URL", anilist.REDIRECT)) if not have]
+                    return self.send_json({"ok": False, "message": f"AniList answers (browsing works). For sign-in, still missing: {', '.join(missing)} (then Save)"})
                 if not urllib.parse.urlsplit(anilist.REDIRECT).path.endswith("/al/done"):
                     return self.send_json({"ok": False, "message": "The redirect address should end in /al/done (Encore TV's address as a phone reaches it)"})
                 return self.send_json({"ok": True, "message": "AniList answers. The ID and secret are checked when a profile connects; the redirect must match the AniList app's exactly"})

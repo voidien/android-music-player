@@ -2,7 +2,7 @@
 watch history and Trakt's recommendations for it (both feed "For you"), and adds what the profile
 finishes in Encore TV to its Trakt history.
 
-The server's admin makes one Trakt app (trakt.tv/oauth/applications, redirect urn:ietf:wg:oauth:2.0:oob)
+The server's admin makes one Trakt app (trakt.tv/oauth/applications; its Redirect URI: any web address, the same on Profiles & server)
 and enters its ID and secret on Profiles & server. Each profile connects with Trakt's device sign-in: the
 page shows a code to enter at trakt.tv/activate, from a phone, so nothing needs typing on a TV. The
 tokens stay on the server (store.tv_trakt), never sent to a page.
@@ -19,6 +19,7 @@ CLIENT_SECRET = ""
 BASE = os.environ.get("TRAKT_URL", "https://api.trakt.tv").rstrip("/")
 TIMEOUT = 12
 OOB = "urn:ietf:wg:oauth:2.0:oob"
+REDIRECT = ""   # the app's Redirect URI as set on Profiles & server (Trakt checks it on a refresh; empty: OOB, as older apps have)
 IMDB_RE = re.compile(r"^tt\d{5,10}$")
 
 
@@ -89,7 +90,7 @@ def device_token(device_code):
 
 def refresh(tokens):
     return _tokens(_call("POST", "/oauth/token", {"refresh_token": tokens["refresh"], "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
-                                                   "redirect_uri": OOB, "grant_type": "refresh_token"}))
+                                                   "redirect_uri": REDIRECT or OOB, "grant_type": "refresh_token"}))
 
 
 def revoke(tokens):

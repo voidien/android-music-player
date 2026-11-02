@@ -17,7 +17,7 @@ def test_values_are_checked():
     assert settings.clean("addon_meta_url", "") == ""
     for k, bad in (("features", ["nope"]), ("addon_hosts", "evil host"), ("addon_img_hosts", "a.com:80"), ("tmdb_region", "USA"),
                    ("tmdb_key", "has space"), ("tmdb_key", 5), ("anilist_redirect_url", "ftp://x/al/done"), ("anilist_redirect_url", "javascript:x"),
-                   ("nope", "x"), ("addon_hosts", ",".join(f"h{i}.lan" for i in range(31)))):
+                   ("trakt_redirect_url", "urn:ietf:wg:oauth:2.0:oob"), ("nope", "x"), ("addon_hosts", ",".join(f"h{i}.lan" for i in range(31)))):
         with pytest.raises(ValueError):
             settings.clean(k, bad)
 
