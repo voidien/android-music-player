@@ -106,7 +106,9 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun play(json: String) = ui {
         activity.askNotificationsOnce()
-        activity.player.play(JSONObject(json))
+        val o = JSONObject(json)
+        activity.player.play(o)
+        activity.picture.set(o.optString("picture").ifEmpty { "fit" })   // (a movie's remembered picture size; videos: fit)
         activity.reattachVideo()   // a new video always gets the picture (see reattachVideo)
     }
 

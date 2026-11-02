@@ -128,6 +128,7 @@ class MainActivity : Activity() {
         })
         QualityMenu(this, video) { player.controller }
         style = ControlsStyle(this, video)
+        picture = PictureSize(this, video)
         captions = CaptionLook(this, video)
         captions.set(Prefs.captionStyle(this).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() })
         applyDim()
@@ -296,6 +297,7 @@ class MainActivity : Activity() {
     }
 
     lateinit var style: ControlsStyle
+    lateinit var picture: PictureSize
     lateinit var captions: CaptionLook
 
     /** CC → Caption style…: the page's style settings (over the video on a TV; below it on a phone). */

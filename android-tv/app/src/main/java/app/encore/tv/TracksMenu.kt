@@ -80,12 +80,16 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
         val textOff = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val a = audio.firstOrNull { it.selected }?.name ?: if (audio.isEmpty()) "none" else "automatic"
         val t = if (textOff) "Off" else text.firstOrNull { it.selected }?.name ?: "Off"
-        val items = arrayOf("Audio: $a", "Subtitles: $t")
+        val items = arrayOf("Audio: $a", "Subtitles: $t", "Picture size: " + (PictureSize.NAMES[activity.picture.mode] ?: "Fit"))
         AlertDialog.Builder(activity)
-            .setTitle("Audio & subtitles")
+            .setTitle("Audio, subtitles & picture")
             .setItems(items) { d, which ->
                 d.dismiss()
-                if (which == 0) pickAudio(audio) else pickText(text, textOff)
+                when (which) {
+                    0 -> pickAudio(audio)
+                    1 -> pickText(text, textOff)
+                    else -> pickPicture()
+                }
             }
             .setNegativeButton("Stats") { _, _ -> stats() }
             .show()
@@ -136,6 +140,17 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
                     p.trackSelectionParameters = b.build()
                     tell(null, lang(c.group.getTrackFormat(c.index)) ?: "und")
                 }
+            }
+            .show()
+    }
+
+    private fun pickPicture() {
+        val modes = PictureSize.MODES
+        AlertDialog.Builder(activity)
+            .setTitle("Picture size")
+            .setSingleChoiceItems(modes.map { PictureSize.NAMES[it] ?: it }.toTypedArray(), modes.indexOf(activity.picture.mode)) { d, which ->
+                d.dismiss()
+                activity.picture.pick(modes[which])
             }
             .show()
     }

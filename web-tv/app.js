@@ -123,6 +123,7 @@ const ICONS = {
   bell: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>',
   star: '<path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>',
   plus: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/>',
+  aspect: '<path d="M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z"/>',
   calendar: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4"/>',
   anime: '<circle cx="12" cy="6.4" r="3.1"/><circle cx="17.4" cy="10.3" r="3.1"/><circle cx="15.3" cy="16.6" r="3.1"/><circle cx="8.7" cy="16.6" r="3.1"/><circle cx="6.6" cy="10.3" r="3.1"/><circle cx="12" cy="12" r="2.2" fill="var(--bg, #000)"/>',
   spark: '<path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9z"/><path d="M18.5 15l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/>',
@@ -999,6 +1000,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "command") cb.command?.(m.name, m);
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
     else if (m.type === "tracks" && m.id === cur) Titles.remember(Player.current, m);   // audio or subtitles picked on the app's player
+    else if (m.type === "picture" && m.id === cur) Titles.remember(Player.current, { picture: m.mode });   // picture size, likewise
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
     else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);
     else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));
@@ -1015,7 +1017,8 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
         duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000),
         // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
         ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: Titles.langName(x.lang) || x.label, url: abs(x.url) })),
-          tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: p.remember || {} } } : {}) }));
+          tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: p.remember || {} },
+          picture: p.remember?.picture || "fit" } : {}) }));
       if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
         call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [],
           hdr: { available: !!p.hdr_available, on: !!p.hdr } }));   // (the player's gear: an HDR switch)
@@ -1108,7 +1111,7 @@ const Player = (() => {
   }
   async function open(id, opts = {}) {
     if (String(id).startsWith("a:")) return openAddon(id, opts.addon, opts);   // a movie or an episode (Titles)
-    AddonSubs.clear();   // (a movie's subtitles don't stay on for a YouTube video)
+    AddonSubs.clear(); Picture.set("fit");   // (a movie's subtitles and picture size don't stay on for a YouTube video)
     if (cur?.id === id && !opts.force) {
       if (pending !== id) { loadSeq++; pending = id; }   // back to it before another video loaded: that one mustn't take over
       place(); return cur;
@@ -1207,7 +1210,7 @@ const Player = (() => {
     loading = true;
     // the app fetches it itself when the profile chose so (a browser always through the server: its page only plays from there)
     const p = { ...(E.native && plan.direct ? { ...plan, url: plan.direct } : plan), remember: Titles.picks(cur) };
-    try { await E.load(p, opts.start ?? savedPos(id), cur); if (!E.native && my === loadSeq) AddonSubs.attach(p); }
+    try { await E.load(p, opts.start ?? savedPos(id), cur); if (!E.native && my === loadSeq) { AddonSubs.attach(p); Picture.set(p.remember?.picture); } }
     catch (e) { if (my === loadSeq) failed(e.message); }
     finally { if (my === loadSeq) loading = false; }
     if (my === loadSeq) shown = id;
@@ -1819,6 +1822,8 @@ const Controls = (() => {
     $("#ctl-cc").hidden = addon ? !AddonSubs.count : !cc.length;
     $("#ctl-cc").classList.toggle("on", addon ? AddonSubs.on : cc.some((c) => c.active));
     $("#ctl-settings").hidden = addon;   // (one file: no qualities to pick; the versions are in More)
+    $("#ctl-aspect").hidden = !addon;
+    $("#ctl-aspect").classList.toggle("on", addon && Picture.mode !== "fit");
   }
   function show() {
     if (!on()) return;
@@ -1907,6 +1912,7 @@ const Controls = (() => {
         Pop.can() || document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: Pop.active ? "Back into the page" : "Pop out the player", run: () => $("#ctl-pip").click() } : null,
         { k: "versions", icon: "film", label: "Other versions…", run: () => Titles.pick(p.kind, p.item, Titles.pending.get(v.id) || { title: v.title, name: v.name }) },
         AddonSubs.count ? { k: "cc", icon: "cc", on: AddonSubs.on, label: "Subtitles", run: () => AddonSubs.menu() } : null,
+        { k: "picture", top: true, icon: "aspect", on: Picture.mode !== "fit", label: `Picture size: ${Picture.name}`, run: () => Picture.menu() },
         { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
       ].filter(Boolean);
     }
@@ -1976,6 +1982,7 @@ const Controls = (() => {
   $("#ctl-full").onclick = fullscreen;
   $("#ctl-more").onclick = moreMenu;
   $("#ctl-cc").onclick = () => (Player.current?.type === "addon" ? AddonSubs.menu() : CC.menu());
+  $("#ctl-aspect").onclick = () => { Picture.next(); update(); };   // Fit -> Fill screen -> Remove black bars -> Stretch
   $("#ctl-theater").onclick = () => theater();
   $("#ctl-settings").onclick = () => Quality.toggle();
   // pop out: the whole player (Chrome, Edge), or the browser's own picture-in-picture (just the video)
@@ -2189,7 +2196,8 @@ const Titles = (() => {
   function remember(it, m) {
     if (!it || it.type !== "addon") return;
     const was = picks(it);
-    store.set(pickKey(it), { ...was, ...(m.audio != null ? { audio: m.audio } : {}), ...(m.text != null ? { text: m.text } : {}) });
+    store.set(pickKey(it), { ...was, ...(m.audio != null ? { audio: m.audio } : {}), ...(m.text != null ? { text: m.text } : {}),
+      ...(m.picture != null ? { picture: m.picture } : {}) });
   }
   const LANG3 = { eng: "en", spa: "es", fre: "fr", fra: "fr", ger: "de", deu: "de", ita: "it", por: "pt", jpn: "ja", rus: "ru", chi: "zh", zho: "zh",
     kor: "ko", dut: "nl", nld: "nl", swe: "sv", nor: "no", dan: "da", fin: "fi", pol: "pl", tur: "tr", ara: "ar", hin: "hi", gre: "el", ell: "el", heb: "he" };
@@ -2289,6 +2297,35 @@ const AddonSubs = (() => {
         run: () => { select(i); Titles.remember(Player.current, { text: Titles.lang2(x.lang) || "und" }); } }))]);
   }
   return { attach, clear, menu, get count() { return list.length; }, get on() { return current() >= 0; } };
+})();
+
+// A movie's picture size in a browser (the app does it itself, PictureSize.kt): fit, fill (crop to fill), bars (also zoom
+// past black bars inside the file: a 2.39:1 film in a 16:9 frame), stretch. Remembered per title (Titles.picks)
+const Picture = (() => {
+  const video = $("#video");
+  const MODES = ["fit", "fill", "bars", "stretch"], NAMES = { fit: "Fit", fill: "Fill screen", bars: "Remove black bars", stretch: "Stretch" };
+  let mode = "fit";
+  function apply() {
+    video.style.objectFit = mode === "fill" ? "cover" : mode === "stretch" ? "fill" : "";
+    let s = 1;
+    const W = video.clientWidth, H = video.clientHeight, vw = video.videoWidth, vh = video.videoHeight;
+    if (mode === "bars" && W && H && vw && vh) {
+      const fa = vw / vh, film = fa >= 2.3 ? fa : 2.39;
+      const [dw, dh] = W / H > fa ? [H * fa, H] : [W, W / fa];   // the whole frame, fitted
+      s = Math.min(3, Math.max(1, W / dw, H / (dh * fa / film)));
+    }
+    video.style.transform = s > 1 ? `scale(${s.toFixed(3)})` : "";
+  }
+  function set(m) { mode = MODES.includes(m) ? m : "fit"; apply(); }
+  function pick(m) { set(m); Titles.remember(Player.current, { picture: mode }); toast(NAMES[mode]); }
+  const next = () => pick(MODES[(MODES.indexOf(mode) + 1) % MODES.length]);
+  function menu() {
+    Menu.show('<div class="menu-title">Picture size</div>', MODES.map((m) => ({ label: NAMES[m], icon: m === mode ? "check" : "blank", run: () => pick(m) })));
+  }
+  video.addEventListener("loadedmetadata", apply);
+  window.addEventListener("resize", apply);
+  document.addEventListener("fullscreenchange", () => setTimeout(apply, 50));
+  return { set, next, menu, get mode() { return mode; }, get name() { return NAMES[mode]; } };
 })();
 
 // Watch (one item in the menu): Movies | Shows | Anime, each its own page; the last one used opens next time

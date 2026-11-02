@@ -40,6 +40,12 @@ addon.
   otherwise the original with English subtitles on (decided once the tracks are known); otherwise subtitles off. An
   anime set to Sub: Japanese audio, English subtitles. What you pick is remembered per show on that device
   (`Titles.picks`) and wins next time.
+- **Picture size** (a button on the player, and in the gear): Fit, Fill screen (crop the edges), Remove black bars
+  (also zoom past bars inside the file: a 2.39:1 film in a 16:9 frame; assumes 2.39:1, as Encore can't see the
+  picture), Stretch. Remembered per title on that device. App: `PictureSize.kt` (Media3's resize mode, and a scale on
+  the video's frame for "bars"); browser: `Picture` (object-fit and a CSS scale).
+- **Stats** (the gear → Stats) say what the colours really are: a Dolby Vision file on a device without a Dolby
+  Vision decoder plays its HDR10 layer ("HDR10 (the HDR10 layer of Dolby Vision profile 8…)"); profile 5 has none.
 - **HDR:** the app decodes HEVC 10-bit in hardware and sends HDR10 to the TV where the box and TV take it; Dolby
   Vision where the box has a Dolby Vision decoder (with an HDR10 base layer otherwise). A version that's Dolby Vision
   only (no HDR10 layer, most WEB-DL "DV") is marked "⚠ Dolby Vision only: wrong colours on this TV" on boxes without

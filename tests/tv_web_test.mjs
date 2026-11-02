@@ -676,6 +676,12 @@ try {
   await page.click('#menu .menu-item:has-text("Spanish")');
   await page.waitForFunction(() => document.querySelectorAll("#video track[data-addon]")[1].track.mode === "showing");
   ok(await page.evaluate(() => Titles.picks(Player.current).text === "es") && !(await page.$("#ctl-settings:not([hidden])")), "Subtitles: Spanish on, remembered for this movie");
+  await page.hover("#stage video"); await page.click("#ctl-aspect");
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector("#video")).objectFit) === "cover", "Picture size: Fill screen (crops the edges)");
+  await page.hover("#stage video"); await page.click("#ctl-aspect");
+  const zoom = await page.evaluate(() => document.querySelector("#video").style.transform);
+  ok(/^scale\(1\.3\d*\)$/.test(zoom) && await page.evaluate(() => Titles.picks(Player.current).picture === "bars"),
+    "Remove black bars: a 16:9 file zoomed so a 2.39:1 film inside it fills the screen (" + zoom + "), remembered for this movie");
   await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });   // (its own few seconds aren't kept)
   await sleep(500);
   await page.evaluate(() => fetch("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -1550,7 +1556,7 @@ try {
   ok(/Test Movie/.test(await tvp.textContent("#w-info")), "cast a movie: the TV plays it (the version picked on the phone), on its own playing page");
   const sent = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "a:movie:tt0000001").pop()[1]);
   ok(sent.subtitles.length === 3 && sent.subtitles.every((x) => /^http:\/\/127\.0\.0\.1:\d+\/api\/tv\/addon\/sub\//.test(x.url)) && sent.subtitles[0].label === "English"
-    && JSON.stringify(sent.tracks) === JSON.stringify({ audio: ["en"], subs: "smart", remember: { text: "es" } }),
+    && JSON.stringify(sent.tracks) === JSON.stringify({ audio: ["en"], subs: "smart", remember: { text: "es", picture: "bars" } }),
     "the app gets the subtitles, English audio first, and this movie's remembered pick (Spanish subtitles, picked earlier)");
   const why = await tvp.evaluate(() => {   // (a phone like the one in the report: HEVC HDR and Dolby Digital, no DTS, no Dolby Vision)
     window.EncoreTVAndroid.decoders = () => "hevchdr:1440p60,hevc:1440p60,h264:1440p60,opus,ac3,eac3";
@@ -1562,7 +1568,10 @@ try {
   ok(/doesn't decode DTS sound.*Audio & subtitles/.test(why[0]) && /Dolby Vision only/.test(why[1]) && why[2] === null,
     "in the app, a version's note says why: DTS sound it can't decode, or Dolby Vision only (not 'a browser')");
   await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "tracks", id: "a:movie:tt0000001", audio: "ja", text: "en" })));
-  ok(await tvp.evaluate(() => JSON.stringify(Titles.picks(Player.current))) === JSON.stringify({ text: "en", audio: "ja" }), "audio and subtitles picked on the app's player: remembered for the next time");
+  ok(await tvp.evaluate(() => JSON.stringify(Titles.picks(Player.current))) === JSON.stringify({ text: "en", picture: "bars", audio: "ja" }), "audio and subtitles picked on the app's player: remembered for the next time");
+  ok(sent.picture === "bars", "the app gets this movie's remembered picture size (Remove black bars, picked earlier)");
+  await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "picture", id: "a:movie:tt0000001", mode: "fill" })));
+  ok(await tvp.evaluate(() => Titles.picks(Player.current).picture === "fill"), "a picture size picked on the app's player: remembered for this movie");
   await phone.waitForFunction(() => /Test Movie/.test(document.querySelector("#r-title")?.textContent || ""), null, { timeout: 10000 });
   ok(await phone.evaluate(() => document.querySelector("#video").paused), "and the phone stops, its remote saying what's on");
   await phone.click("#r-stop");

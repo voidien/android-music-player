@@ -123,7 +123,10 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private val more = button("More", ICON_MORE, "more")
     // a movie or an episode: its sound tracks and subtitles (instead of YouTube's buttons)
     private val tracksB = button("Audio & subtitles", ICON_SUBTITLES, "tracks")
-    private val added = listOf(tracksB, channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
+    private val pictureB = button("Picture size", ICON_ASPECT, "picture")
+    private val added = listOf(tracksB, pictureB, channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
+    // ... and in the standard controls, by the gear
+    private val pictureStd = button("Picture size", ICON_ASPECT, "picture")
     // over the (black) picture while it's sound only
     private val soundLabel = TextView(activity).apply {
         text = "Sound only"
@@ -181,6 +184,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         for (b in added) leftRow.addView(b, LinearLayout.LayoutParams(size))
         basic?.addView(chaptersStd, 0, LinearLayout.LayoutParams(size))
         basic?.addView(moreStd, 1, LinearLayout.LayoutParams(size))
+        basic?.addView(pictureStd, 2, LinearLayout.LayoutParams(size))
         view.overlayFrameLayout?.addView(soundLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listOfNotNull(center, bottomBar, time, basic, bar, play, prev, next).forEach { saved[it] = copy(it.layoutParams) }
         centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !in top } } ?: emptyList()
@@ -215,6 +219,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         val sound = activity.player.audioOnlyChosen
         val items = if (addon) listOfNotNull(   // a movie or an episode: nothing of YouTube's
             "Audio & subtitles" to "tracks",
+            "Picture size: " + (PictureSize.NAMES[activity.picture.mode] ?: "Fit") to "picture",
             if (activity.canPip()) "Picture-in-picture" to "pip" else null,
             "Screen off (the sound plays on)" to "screenoff",
             (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly",
@@ -244,6 +249,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     fun drawButtons() {
         chaptersStd.visibility = if (!big && activity.seek.hasChapters) View.VISIBLE else View.GONE
         moreStd.visibility = if (!big && metaId != null) View.VISIBLE else View.GONE
+        pictureStd.visibility = if (!big && addon) View.VISIBLE else View.GONE
         if (!big) return
         val accent = Color.parseColor("#FF4E5B")
         fun lit(b: ImageButton, on: Boolean) { (b.drawable as? PathIcon)?.color = if (on) accent else Color.WHITE; b.isActivated = on; b.invalidate() }
@@ -258,6 +264,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         val tv = activity.isTV
         fun show(b: View, on: Boolean) { b.visibility = if (on) View.VISIBLE else View.GONE }
         show(tracksB, addon)
+        show(pictureB, addon)
         show(channel, hasChannel && !addon)
         show(like, !addon); show(laterB, !addon)
         // the panel over the video (Up next, queue, info, comments, menus) is on TV boxes
@@ -274,6 +281,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         when (what) {
             "options" -> options()
             "tracks" -> gear?.performClick()   // (the gear opens Audio & subtitles for a movie or an episode)
+            "picture" -> android.widget.Toast.makeText(activity, activity.picture.next(), android.widget.Toast.LENGTH_SHORT).show()
             "upnext" -> activity.openOverlay()
             // the panel over the video on TV boxes; on a phone the page (below the video) shows them
             "more", "playlist", "queue", "info", "comments" -> { if (activity.isTV) activity.openOverlay(); page() }
@@ -459,6 +467,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         const val ICON_COMMENTS = "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"
         const val ICON_CHAPTERS = "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
         const val ICON_SUBTITLES = "M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"
+        const val ICON_ASPECT = "M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z"
         const val ICON_SEARCH = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
     }
 }
