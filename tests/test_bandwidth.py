@@ -89,3 +89,10 @@ def test_metered_writer():
     w = bandwidth.MeteredWriter(W(), m, clock=c)
     w.write(b"abc")
     assert m.bytes == 3 and w.out == b"abc"
+
+
+def test_device_results():
+    bw = bandwidth.Bandwidth()
+    bw.test_result(1, "TV", "funnel", 5.83)
+    bw.test_result(1, "TV", "tailscale", 152.2)
+    assert [(t["path"], t["mbps"]) for t in bw.snapshot()["tests"]] == [("tailscale", 152.2), ("funnel", 5.8)]

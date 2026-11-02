@@ -196,7 +196,11 @@ def main():
         check("speed test: 3 MB, not kept anywhere, says the path", code == 200 and len(body) == 3 << 20 and h["Cache-Control"] == "no-store"
               and h["X-Encore-Path"] == "funnel")
         check("speed test: at most 200 MB, a number", a.req("/api/speedtest?mb=x")[0] == 400 and anon.req("/api/speedtest?mb=1")[0] == 401)
+        a.j("/api/speedtest/result", method="POST", body={"mbps": 6.2}, headers={"X-Forwarded-For": "203.0.113.9"})
+        check("speed test result: a number", a.req("/api/speedtest/result", "POST", {"mbps": "fast"})[0] == 400 and a.req("/api/speedtest/result", "POST", {"mbps": -1})[0] == 400)
         bw = a.j("/api/admin/bandwidth")
+        check("Bandwidth: the speed test as the device measured it (what really arrived), by who and which way",
+              bw["tests"] and bw["tests"][0]["mbps"] == 6.2 and bw["tests"][0]["user"] == "Alex" and bw["tests"][0]["path"] == "funnel")
         test = [x for x in bw["recent"] if x["kind"] == "test"]
         film = [x for x in bw["recent"] if x["kind"] == "movie" and x["what"] == "tt0000099"]
         check("Bandwidth: the speed test, by who and which way, with its speed", test and test[0]["user"] == "Alex" and test[0]["path"] == "funnel"

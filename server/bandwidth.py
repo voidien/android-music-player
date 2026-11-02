@@ -119,6 +119,7 @@ class Bandwidth:
         self.save_day = save_day                    # (day, uid, path, bytes, seconds) -> None (the database)
         self.clock = clock
         self.totals = collections.Counter()         # since the server started: bytes per path
+        self.tests = collections.deque(maxlen=50)   # speed tests as measured on the device (the page reports them)
 
     def start(self, uid, device, path, kind, what):
         key = (uid, device, path, kind, what)
@@ -157,6 +158,12 @@ class Bandwidth:
             except Exception:
                 pass
 
+    def test_result(self, uid, device, path, mbps):
+        """A device's own measure of a speed test: what really arrived. (The server's side of a test through
+        Tailscale or Funnel is how fast it went into Tailscale on this machine, which holds a lot back.)"""
+        with self.lock:
+            self.tests.appendleft({"user": uid, "device": device, "path": path, "mbps": round(mbps, 1), "at": time.time()})
+
     def snapshot(self):
         with self.lock:
             live = [m.view() for m in self.live]
@@ -165,8 +172,9 @@ class Bandwidth:
                        "source_wait": round(max(0.0, s["seconds"] - s["write_s"]) / s["seconds"], 2) if s["seconds"] else 0.0}
                       for s in reversed(self.sessions.values())]
             totals = dict(self.totals)
+            tests = [dict(t) for t in self.tests]
         live.sort(key=lambda x: -x["started"])
-        return {"live": live, "recent": recent, "since_start": totals,
+        return {"live": live, "recent": recent, "since_start": totals, "tests": tests,
                 "now_mbps": round(sum(x["now_mbps"] for x in live), 1)}
 
 

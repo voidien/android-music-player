@@ -2413,11 +2413,20 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         finally:
             SPEED_SLOTS.release()
 
+    def api_speedtest_result(self, qs):
+        """The device's speed test result {"mbps"}: what really arrived (Bandwidth lists it)."""
+        b = self.read_body()
+        mbps = b.get("mbps")
+        if not isinstance(mbps, (int, float)) or isinstance(mbps, bool) or not 0 <= mbps <= 100000:
+            raise ValueError("mbps: a number")
+        BW.test_result(self.uid, tv.device_of(self.headers.get("User-Agent", "")), self.conn_path(), float(mbps))
+        self.send_json({"ok": True})
+
     def api_admin_bandwidth(self, qs):
         """What goes through Encore: streams now, recent ones, and the last 14 days (per path)."""
         names = {u["id"]: u["username"] for u in store.list_users()}
         snap = BW.snapshot()
-        for x in snap["live"] + snap["recent"]:
+        for x in snap["live"] + snap["recent"] + snap["tests"]:
             x["user"] = names.get(x["user"], "?") if x["user"] else "(not signed in)"
         days = {}
         for r in store.bw_days(time.strftime("%Y-%m-%d", time.localtime(time.time() - 13 * 86400))):
@@ -2460,6 +2469,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/me$", Handler.api_me, False),
     ("GET", r"^/api/connection$", Handler.api_connection, False),
     ("GET", r"^/api/speedtest$", Handler.api_speedtest, False),
+    ("POST", r"^/api/speedtest/result$", Handler.api_speedtest_result, False),
     ("GET", r"^/api/admin/bandwidth$", Handler.api_admin_bandwidth, True),
     ("POST", r"^/api/me/settings$", Handler.api_me_settings, False),
     ("POST", r"^/api/me/password$", Handler.api_me_password, False),

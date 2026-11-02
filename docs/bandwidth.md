@@ -34,6 +34,15 @@ the visitor's address as the last `X-Forwarded-For` entry.
 A device at home without Tailscale, using the `ts.net` name, goes out to the internet and back in **through
 Funnel**: that is the usual cause of a TV buffering where a phone (with Tailscale) doesn't.
 
+**What the server can and can't see.** Through Tailscale or Funnel, Encore hands its bytes to Tailscale on the same
+machine (`tailscaled`'s serve proxy on 127.0.0.1), which takes a burst in at once and holds it while it goes on at
+the speed the way really allows. So the server's own figures there ("sent to Tailscale") are the hand-over: short
+pieces (YouTube's DASH segments, a few MB each) look far faster than they arrive, and only a long steady stream (a
+speed test, a movie file) comes down to the real speed. The speed test's result as the device measured it (the page
+reports it, `/api/speedtest/result`) is the number to go by: Bandwidth lists those first. Real example: through
+Funnel, YouTube pieces "sent" at 77-153 Mbps while the speed test averaged under 6 Mbps; YouTube still played (1080p
+needs 3-8 Mbps and Auto steps down), a movie file (20-80 Mbps, one fixed quality) couldn't.
+
 "Waited on the source" is the share of a stream's time Encore spent waiting for YouTube or the debrid service (the
 rest it spent sending to the device, or waiting for the player to want more). High: the source is the slow side.
 Low but the device still buffers: it's the way to the device or its Wi-Fi.

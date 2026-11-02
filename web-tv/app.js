@@ -3635,6 +3635,7 @@ const SpeedTest = (() => {
     const end = performance.now();
     const rate = mark !== null && end - mark > 500 ? (bytes - markBytes) * 8 / (end - mark) / 1000 : bytes * 8 / (end - t0) / 1000;
     out.innerHTML = `<b>${fmt(rate)} Mbps</b>${path && PATH[path] ? `, through ${esc(PATH[path])}` : ""}`;
+    api("/api/speedtest/result", { method: "POST", body: { mbps: Math.round(rate * 10) / 10 } }).catch(() => {});   // (for Bandwidth: what really arrived)
     more.innerHTML = `<p style="margin:.4em 0">Enough for: ${NEEDS.map(([n, need]) => `<span class="${rate >= need * 1.2 ? "" : "warn"}">${rate >= need * 1.2 ? "✓" : "✗"} ${n} <span class="muted">(about ${need} Mbps)</span></span>`).join(" · ")}</p>
       ${ADVICE[path] ? `<p class="muted" style="margin:.4em 0">${ADVICE[path]}</p>` : ""}
       <p class="muted" style="margin:.4em 0">This is Encore to this device. A movie also has to come from your debrid service to Encore${state.me?.is_admin ? ": Profiles &amp; server → Bandwidth shows that side too" : ""}.</p>`;

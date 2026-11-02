@@ -117,9 +117,12 @@ window.AdminKit = (cfg) => {
   const BW_KIND = { song: "Song", video: "YouTube video", movie: "Movie", series: "Episode", test: "Speed test" };
   const ago = (t) => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
   const len = (s) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+  const PROXIED = { tailscale: 1, funnel: 1 };
   function bwRow(x, live) {
     const what = `${esc(BW_KIND[x.kind] || x.kind)}${x.what ? ` <span class="muted mono">${esc(x.what)}</span>` : ""}`;
-    const speeds = [live ? `now <b>${x.now_mbps}</b>` : "", `average ${x.avg_mbps}`, `fastest ${x.best_mbps} Mbps`].filter(Boolean).join(" · ");
+    // (short bursts, and anything handed to Tailscale on this machine, measure the hand-over, not the arrival)
+    const speeds = [live ? `now <b>${x.now_mbps}</b>` : "", `average ${x.avg_mbps}`, x.seconds >= 10 ? `fastest ${x.best_mbps}` : ""].filter(Boolean).join(" · ") + " Mbps" +
+      (PROXIED[x.path] ? ' <span class="muted">sent to Tailscale</span>' : "");
     const src = x.kind === "test" || x.seconds < 5 ? "" : ` · <span class="${x.source_wait >= 0.6 ? "warn" : ""}">waited on the source ${Math.round(x.source_wait * 100)}%</span>`;
     return `<div class="bw-row"><div><b>${esc(x.user)}</b> <span class="muted small">${esc(x.device)}</span> <span class="pill bw-${esc(x.path)}">${esc(BW_PATH[x.path] || x.path)}</span><br><span class="small">${what}</span></div>
       <div class="small bw-nums">${speeds}${src}<br><span class="muted">${fmtBytes(x.bytes)} in ${len(x.seconds)}${live ? "" : ` · ${ago(x.last)}${x.requests > 1 ? ` · ${x.requests} requests` : ""}`}</span></div></div>`;
@@ -135,8 +138,12 @@ window.AdminKit = (cfg) => {
         <div class="stat"><span class="muted small">Last 7 days</span><b>${fmtBytes(week)}</b></div>
       </div>
       ${funnel ? `<p class="note">Some devices come in through <b>Funnel</b> (they aren't on your tailnet): Tailscale's public relay, which has a speed limit it doesn't publish. Devices at home can use the server's home-network address instead, or the Tailscale app; each device's Account page has a speed test.</p>` : ""}
+      <div class="panel"><h3>Speed tests</h3>${b.tests.length ? b.tests.slice(0, 10).map((t) => `<div class="bw-row"><div><b>${esc(t.user)}</b> <span class="muted small">${esc(t.device)}</span> <span class="pill bw-${esc(t.path)}">${esc(BW_PATH[t.path] || t.path)}</span></div>
+        <div class="small bw-nums"><b>${t.mbps} Mbps</b><br><span class="muted">${ago(t.at)}</span></div></div>`).join("") : '<p class="muted small">None yet: each device\'s Account page has Test connection.</p>'}
+        <p class="muted small">Measured on the device: what really arrived. It's the number to go by.</p></div>
       <div class="panel"><h3>Now</h3>${b.live.length ? b.live.map((x) => bwRow(x, true)).join("") : '<p class="muted small">Nothing is streaming.</p>'}</div>
-      <div class="panel"><h3>Recent</h3>${b.recent.length ? b.recent.slice(0, 15).map((x) => bwRow(x, false)).join("") : '<p class="muted small">Nothing since the server started.</p>'}
+      <div class="panel"><h3>Recent</h3>${b.recent.some((x) => x.kind !== "test") ? b.recent.filter((x) => x.kind !== "test").slice(0, 15).map((x) => bwRow(x, false)).join("") : '<p class="muted small">Nothing since the server started.</p>'}
+        <p class="muted small">Speeds here are measured at the server. Through Tailscale or Funnel ("sent to Tailscale") they are how fast Encore handed the video to Tailscale on this machine, which holds a lot of it back and sends it on at the speed the way really allows: a YouTube video's short pieces look much faster than they arrive. The speed tests above are what arrives.</p>
         <p class="muted small">Waited on the source: the share of the time Encore waited for YouTube or your debrid service. High: the source is the slow side. Low but still buffering: it's the way to the device (see its path) or its Wi-Fi.</p></div>
       <div class="panel"><h3>Per day</h3>${b.days.length ? b.days.map((d) => `<div class="bw-row"><span><b>${esc(d.day)}</b> <span class="muted small">${Object.entries(d.paths).map(([p, n]) => `${esc(BW_PATH[p] || p)} ${fmtBytes(n)}`).join(" · ")}</span><br>
         <span class="muted small">${Object.entries(d.users).map(([u, n]) => `${esc(u)} ${fmtBytes(n)}`).join(" · ")}</span></span><b>${fmtBytes(d.bytes)}</b></div>`).join("") : '<p class="muted small">Nothing yet.</p>'}</div>`;
