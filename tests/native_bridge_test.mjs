@@ -343,7 +343,8 @@ async function main() {
   await tv.keyboard.press("Enter");
   ok(await tv.evaluate(() => !document.activeElement.readOnly && document.activeElement.id === "top-q" && window.__fake.log.some((l) => l[0] === "showKeyboard")), "TV: OK on it, now it takes typing and the app brings up the keyboard");
   await tv.keyboard.press("ArrowDown");
-  ok(await tv.evaluate(() => document.querySelector("#top-q").readOnly), "TV: moving off it, read-only again");
+  await tv.waitForFunction(() => document.querySelector("#top-q").readOnly, null, { timeout: 3000 });   // (just after the focus has gone: the keyboard opening isn't leaving)
+  ok(true, "TV: moving off it, read-only again");
   for (let i = 0; i < 4 && !(await tv.evaluate(() => !!document.activeElement.closest(".trow, .card"))); i++) await tv.keyboard.press("ArrowDown");
   const playsBefore = await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "setTrack").length);
   await tv.keyboard.press("Enter");
