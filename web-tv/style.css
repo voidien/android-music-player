@@ -125,7 +125,8 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
   background: var(--bg2); border-radius: 18px 18px 0 0; padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); box-shadow: 0 -10px 40px var(--shadow); }
 .menu-head { display: grid; grid-template-columns: 48px 1fr; gap: 12px; align-items: center; padding: 10px 10px 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
 .menu-head img { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; background: var(--card); }
-.menu-head .t-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-head .t-title { font-weight: 700; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }   /* (a show · S1 E2 · its name: two lines) */
+.menu-head > div:only-child { grid-column: 1 / -1; }   /* no picture: the text takes the whole width */
 .menu-head .t-sub { color: var(--muted); font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu-item { width: 100%; display: flex; gap: 16px; align-items: center; background: none; border: 0; padding: 12px 14px; border-radius: 10px; cursor: pointer; text-align: left; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--card); outline: none; }
@@ -649,7 +650,7 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .episode:hover, .episode:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .episode img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--bg2); }
 .ep-text { display: grid; gap: 4px; }
-.menu-sub { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; white-space: normal; }
+.menu-sub { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; white-space: pre-line; }   /* (an addon's lines, as it formats them) */
 @media (max-width: 640px) { .t-top { flex-direction: column; } .t-poster { width: 140px; } .episode { grid-template-columns: 120px minmax(0, 1fr); } }
 .row-form { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .row-form .field { flex: 1; min-width: 0; }
@@ -669,3 +670,5 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .qr svg { width: 100%; height: 100%; display: block; }
 .code-big.small-code { font-size: 1.2rem; letter-spacing: .02em; word-break: break-all; }
 a.soon-row { color: inherit; text-decoration: none; display: block; }
+.menu-head.busy { grid-template-columns: 28px 1fr; }
+.w-version { white-space: pre-line; line-height: 1.45; }

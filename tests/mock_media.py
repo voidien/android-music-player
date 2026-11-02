@@ -4,6 +4,7 @@ import hashlib
 import os
 import re
 import sys
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -142,12 +143,15 @@ def addon(path, host):
     if rest == "manifest":
         return ok({"id": f"test.aiostreams.{cfg}", "version": "2.0.0", "name": f"AIOStreams {cfg}", "resources": ["catalog", "meta", "stream"],
                    "types": ["movie", "series"], "catalogs": [
+                       # (like AIOStreams with a debrid service: its own library first, and names shared by movies and shows)
+                       {"type": "movie", "id": "e86.realdebrid-downloads", "name": "RealDebrid Downloads"},
                        {"type": "movie", "id": "top", "name": "Popular movies", "extra": [{"name": "search"}, {"name": "skip"}]},
                        {"type": "series", "id": "shows", "name": "Popular shows", "extra": [{"name": "genre", "options": ["Drama"]}]},
                        {"type": "movie", "id": "find", "name": "Search only", "extra": [{"name": "search", "isRequired": True}]},
-                       {"type": "series", "id": "anime", "name": "Anime", "extra": [{"name": "search", "isRequired": True}]}]})
+                       {"type": "series", "id": "anime", "name": "Anime", "extra": [{"name": "search", "isRequired": True}]},
+                       {"type": "movie", "id": "trend", "name": "Trending"}, {"type": "series", "id": "trend", "name": "Trending"}]})
     anime = [{"id": "kitsu:1", "type": "series", "name": "Test Anime", "poster": f"{base}/img/a1.jpg", "releaseInfo": "2020"}]
-    mc = re.match(r"^catalog/(movie|series)/(top|shows|find|anime)(?:/(.*))?$", rest)
+    mc = re.match(r"^catalog/(movie|series)/(top|shows|find|anime|trend|e86\.realdebrid-downloads)(?:/(.*))?$", rest)
     if mc and mc.group(2) == "anime":
         extra = dict(urllib.parse.parse_qsl(mc.group(3) or ""))
         return ok({"metas": [x for x in anime if extra.get("search", "").lower() in x["name"].lower()]})
@@ -167,7 +171,6 @@ def addon(path, host):
             return 404, b"", "text/plain"
         d = {**found, "description": "A film made for testing.", "cast": ["A. Actor"], "runtime": "100 min", "background": f"{base}/img/b.jpg"}
         if mm.group(1) == "series":
-            import time
             day = lambda n: time.strftime("%Y-%m-%dT00:00:00.000Z", time.gmtime(time.time() + n * 86400))  # noqa: E731
             d["videos"] = [{"id": f"tt0000002:{s}:{e}", "season": s, "episode": e, "name": f"Episode {e}",
                             "released": day(-1) if (s, e) == (2, 3) else "2019-01-01"} for s in (1, 2) for e in (1, 2, 3)] + [
@@ -184,9 +187,12 @@ def addon(path, host):
              "behaviorHints": {"filename": "Test Anime 01 English Dub 720p.mp4"}}]})
     ms = re.match(r"^stream/(movie|series)/(tt\d+(?::\d+:\d+)?|kitsu:\d+:\d+)$", rest)
     if ms:
+        if ms.group(1) == "series" and cfg == "web":   # (the browser test: an addon that takes a moment, as AIOStreams does)
+            time.sleep(1.5)
         slug = "addonmovie1" if ms.group(1) == "movie" else "addonshow01"
-        return ok({"streams": [
-            {"name": "AIOStreams\n1080p", "description": "Test.Movie.2021.1080p.WEB.x264.AAC.mp4\n1.2 GB", "url": f"{base}/videoplayback/{slug}.136.mp4",
+        return ok({"streams": [   # (the first formatted the way AIOStreams does: emoji lines)
+            {"name": "\U0001f680FHD", "description": "\U0001f3ac Test Movie (2021)\n\U0001f3a5 WEB-DL \U0001f39e\ufe0f AVC \n\U0001f4e6 1.2 GB \n\u26a1Ready (RD) \U0001f50dTorrentio ",
+             "url": f"{base}/videoplayback/{slug}.136.mp4",
              "behaviorHints": {"filename": "Test.Movie.2021.1080p.WEB.x264.AAC.mp4", "videoSize": 1200000000, "bingeGroup": "aio|1080p"}},
             {"name": "AIOStreams\n4K", "description": "Test.Movie.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv\n58 GB", "url": f"{base}/videoplayback/addonmovie2.136.mp4",
              "behaviorHints": {"filename": "Test.Movie.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv"}},

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.79";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.80";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -362,17 +362,23 @@ view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) ro
 const Menu = (() => {
   const el = $("#menu"), bd = $("#sheet-backdrop");
   let actions = [], open = false, pending = null, back = null;
-  function show(head, items) {
-    back = document.activeElement;   // the focus goes back there when the menu closes (TV remote)
+  function draw(head, items) {
     actions = items.filter(Boolean);
     el.innerHTML = head + actions.map((a, i) => a.title
       ? `<div class="menu-title">${esc(a.title)}</div>`
       : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`).join("");
+  }
+  let shown = 0;   // which menu is open (show() says, so a late update() doesn't land on another one)
+  function show(head, items) {
+    back = document.activeElement;   // the focus goes back there when the menu closes (TV remote)
+    shown++;
+    draw(head, items);
     const host = document.fullscreenElement || Pop.host() || document.body;   // (in full screen, or the pop-out, only that shows)
     if (bd.parentNode !== host) host.append(bd, el);
     el.hidden = false; bd.hidden = false; open = true;
     history.pushState({ menu: true }, "");
     el.querySelector(".menu-item")?.focus({ preventScroll: true });
+    return shown;
   }
   function close(fromPop = false) {
     if (!open) return;
@@ -393,7 +399,15 @@ const Menu = (() => {
     else if (!open && pending) { const a = pending; pending = null; a(); }
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) close(); });
-  return { show, close, isOpen: () => open };
+  // the open menu's contents, replaced (a menu that opened at once, while what it lists was on its way); false when it was closed
+  function update(id, head, items) {
+    if (!open || id !== shown) return false;
+    draw(head, items);
+    el.scrollTop = 0;
+    el.querySelector(".menu-item")?.focus({ preventScroll: true });
+    return true;
+  }
+  return { show, update, close, isOpen: (id) => open && (id == null || id === shown) };
 })();
 
 // ------------------------------------------------------------ a video's menu
@@ -2102,22 +2116,35 @@ const Titles = (() => {
     return true;
   }
   const size = (n) => (n ? fmtBytes(n) : "");
+  // a version as the addon formats it (AIOStreams: its name, "🔥4K UHD", and its description's lines); what Encore
+  // reads from it only when the addon says nothing
+  function tags(v) {
+    return [v.height ? (v.height >= 2160 ? "4K" : `${v.height}p`) : "", v.dv ? "Dolby Vision" : v.hdr ? "HDR" : "",
+      v.codec ? v.codec.toUpperCase() : "", v.audio ? v.audio.toUpperCase() : "", size(v.size)].filter(Boolean).join(" · ");
+  }
   function label(v) {
-    const tags = [v.height ? (v.height >= 2160 ? "4K" : `${v.height}p`) : "", v.dv ? "Dolby Vision" : v.hdr ? "HDR" : "",
-      v.codec ? v.codec.toUpperCase() : "", v.audio ? v.audio.toUpperCase() : "", size(v.size)].filter(Boolean);
-    return tags.join(" · ") || v.name.split("\n").join(" ") || "Version";
+    return v.name.split("\n").map((x) => x.trim()).filter(Boolean).join(" ") || tags(v) || "Version";
   }
   function sub(v) {
-    const first = (v.lines[0] || v.filename || "").slice(0, 140);
-    return [v.name.split("\n").join(" "), first, webOk(v) ? "" : window.EncoreTVAndroid ? "may not play on this device" : "plays in the Encore TV app"].filter(Boolean).join(" · ");
+    const lines = v.lines.length ? v.lines : [v.name.trim() ? tags(v) : "", v.filename].filter(Boolean);
+    const warn = webOk(v) ? "" : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
+    return [...lines.map((x) => x.trim()), warn].filter(Boolean).join("\n");
   }
   // the versions of a movie or an episode: pick one (the first is your addon's best)
+  // (the menu opens at once, saying it's looking: addons ask all their sources, which can take a while)
+  let pickSeq = 0;
   async function pick(kind, item, show) {
+    const my = ++pickSeq;
+    const head = (sub, busy) => `<div class="menu-head${busy ? " busy" : ""}">${busy ? '<span class="spinner"></span>' : ""}<div><div class="t-title">${esc(show.title)}</div>
+      <div class="t-sub">${esc(sub)}</div></div></div>`;
+    const menu = Menu.show(head("Finding versions… your addon is asking its sources", true), [{ label: "Cancel", icon: "close", run: () => { pickSeq++; } }]);
+    const mine = () => my === pickSeq && Menu.isOpen(menu);
     let vs;
-    try { vs = (await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 60000 })).versions; } catch (e) { return toast(e.message); }
-    if (!vs.length) return toast("Your addon found nothing to play for this");
-    const head = `<div class="menu-head"><div><div class="t-title">${esc(show.title)}</div><div class="t-sub">${vs.length} version${vs.length === 1 ? "" : "s"}</div></div></div>`;
-    Menu.show(head, vs.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v) })));
+    try { vs = (await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 })).versions; }
+    catch (e) { if (mine()) { Menu.close(); toast(e.message); } return; }
+    if (!mine()) return;   // closed meanwhile (Back, Cancel), or another menu is open now
+    if (!vs.length) { Menu.close(); return toast("Your addon found nothing to play for this"); }
+    Menu.update(menu, head(`${vs.length} version${vs.length === 1 ? "" : "s"}`), vs.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v) })));
   }
   function play(kind, item, show, v) {
     const k = key(kind, item);
@@ -2128,6 +2155,11 @@ const Titles = (() => {
   return { key, parse, pending, known, showOf, lastVersion, pick, play, webOk, label };
 })();
 
+// a catalog's name, saying movies or shows when it doesn't (AIOStreams has "Trending", "Year"… for both)
+function catalogName(c) {
+  const n = c.name || c.id, t = { movie: "Movies", series: "Shows", anime: "Anime" }[c.type];
+  return !t || /movie|film|show|series|\btv\b|anime/i.test(n) ? n : `${n} · ${t}`;
+}
 function tcard(t) {
   return `<a class="tcard" href="#/title/${enc(t.kind)}/${enc(t.id)}">
     <div class="poster"><img loading="lazy" src="${img(t.poster, 544)}" alt="">${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
@@ -2171,7 +2203,7 @@ async function renderMovies(tok) {
       (ne?.new?.length ? `<div class="shelf-head"><h2>New episodes</h2><a class="chip small" href="#/movies/follows">Shows you follow</a></div>${grid(ne.new, { shelf: true })}` : "") +
       (fy?.items?.length ? `<div class="shelf-head"><h2>For you</h2><a class="chip small" href="#/movies/foryou">See all</a></div>${posterRow(fy.items.slice(0, 20))}` : "") +
       (fy?.anime?.length ? `<h2>Anime for you</h2>${posterRow(fy.anime)}` : "") + soon +
-      (h.rows.map((r) => `<div class="shelf-head"><h2>${esc(r.catalog.name)}</h2><a class="chip small" href="#/movies/catalog/${enc(r.catalog.type)}/${enc(r.catalog.id)}">See all</a></div>${posterRow(r.items)}`).join("")
+      (h.rows.map((r) => `<div class="shelf-head"><h2>${esc(catalogName(r.catalog))}</h2><a class="chip small" href="#/movies/catalog/${enc(r.catalog.type)}/${enc(r.catalog.id)}">See all</a></div>${posterRow(r.items)}`).join("")
        || '<div class="empty">Your addon has no catalogs to show. Add catalogs to it (in AIOStreams: Addons → Catalogs), or search.</div>');
   } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
 }
@@ -2184,7 +2216,7 @@ async function renderMoviesSearch(tok, q) {
   try {
     const r = await api(`/api/tv/addon/search?q=${enc(q)}`, { timeout: 60000 });
     if (stale(tok)) return;
-    $("#m-rows").innerHTML = r.rows.map((x) => `<h2>${esc(x.catalog.name)}</h2>${posterRow(x.items)}`).join("") || `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
+    $("#m-rows").innerHTML = r.rows.map((x) => `<h2>${esc(catalogName(x.catalog))}</h2>${posterRow(x.items)}`).join("") || `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
   } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
 }
 
@@ -2200,7 +2232,7 @@ async function renderAddonCatalog(tok, type, id, genre) {
     const r = await more();
     if (stale(tok)) return;
     const genres = r.catalog.genres || [];
-    view.innerHTML = `<h1>${esc(r.catalog.name)}</h1>
+    view.innerHTML = `<h1>${esc(catalogName(r.catalog))}</h1>
       ${genres.length ? `<div class="chips">${["", ...genres].map((g) => `<a class="chip ${g === (r.genre || "") ? "active" : ""}" href="#/movies/catalog/${enc(type)}/${enc(id)}${g ? `?genre=${enc(g)}` : ""}">${esc(g || "All")}</a>`).join("")}</div>` : ""}
       <div id="c-grid">${items.length ? `<div class="grid posters">${items.map(tcard).join("")}</div>` : '<div class="empty">Nothing here.</div>'}</div>
       <div class="more-row" id="c-more" ${r.more ? "" : "hidden"}><button class="btn">More</button></div>`;
@@ -2380,7 +2412,7 @@ async function renderPlay(tok, k, qs) {
   if (stale(tok)) return;
   const ver = plan?.version;
   $("#w-info").innerHTML = `<h1 class="w-title">${esc(show.title)}</h1>
-    ${ver ? `<div class="muted small">${esc(Titles.label(ver))} · ${esc(ver.name.split("\n").join(" "))}</div>` : ""}
+    ${ver ? `<div class="muted small w-version"><b>${esc(Titles.label(ver))}</b>${ver.lines.length ? `\n${esc(ver.lines.map((x) => x.trim()).join("\n"))}` : ""}</div>` : ""}
     ${ver && !Titles.webOk(ver) ? '<div class="note">This version may not play in a browser: the Encore TV app plays it (or pick another version).</div>' : ""}
     <div class="actions"><a class="btn" href="${show.back}">Back to ${esc(show.name)}</a><button class="btn" id="w-versions">Other versions…</button></div>`;
   $("#w-versions").onclick = () => Titles.pick(p.kind, p.item, show);

@@ -108,7 +108,8 @@ def main():
         # --- rows, search, a catalog, title pages
         home = a.j("/api/tv/addon/home")
         names = [r["catalog"]["name"] for r in home["rows"]]
-        check("home: a row per catalog (not search-only ones)", names == ["Popular movies", "Popular shows"])
+        check("home: a row per catalog (not search-only ones), the debrid library last",
+              names == ["Popular movies", "Popular shows", "Trending", "Trending", "RealDebrid Downloads"])
         check("home: this profile's own addon", home["rows"][0]["items"][0]["name"] == "Test Movie (cfgA)"
               and b.j("/api/tv/addon/home")["rows"][0]["items"][0]["name"] == "Test Movie (cfgB)")
         check("home: posters kept (an image host the admin allowed)", home["rows"][0]["items"][0]["poster"].endswith("/img/p1.jpg"))

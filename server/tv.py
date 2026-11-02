@@ -1359,6 +1359,15 @@ def build_title_recs(uid):
             "discover": tmdb.available()}
 
 
+# a debrid service's own library (AIOStreams' "RealDebrid", "RealDebrid Downloads"): what you already have there, not what
+# to find, so it goes after the addon's other rows
+LIBRARY_RE = re.compile(r"debrid|torbox|premiumize|offcloud|put\.?io|seedr|easynews|downloads|library", re.I)
+
+
+def library_last(cats):
+    return sorted(cats, key=lambda c: c["type"] == "other" or bool(LIBRARY_RE.search(f"{c['id']} {c.get('name') or ''}")))
+
+
 def addon_public(a):
     """A profile's addon as pages see it (never the link: it holds the configuration's password)."""
     if not a:
@@ -1473,7 +1482,7 @@ class AddonRoutes:
 
     def api_tv_addon_home(self, qs):
         a = self.addon()
-        cats = [c for c in a["manifest"].get("catalogs", []) if not c["search_only"] and not c["genre_required"]][:ADDON_HOME_ROWS]
+        cats = library_last([c for c in a["manifest"].get("catalogs", []) if not c["search_only"] and not c["genre_required"]])[:ADDON_HOME_ROWS]
         self.send_json({"name": a["manifest"].get("name"), "rows": self.addon_rows(a, cats), "continue": self.continue_titles(a),
                         "discover": tmdb.available(), "trakt": trakt.available()})
 

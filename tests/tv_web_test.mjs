@@ -603,7 +603,9 @@ try {
     "Account: the addon is added; its link isn't shown again");
   await page.goto(BASE + "/#/movies");
   await page.waitForSelector("#m-rows .tcard");
-  ok((await page.$$eval("#m-rows h2", (h) => h.map((x) => x.textContent))).join("|") === "Popular movies|Popular shows", "Movies & shows: a row per catalog");
+  ok((await page.$$eval("#m-rows h2", (h) => h.map((x) => x.textContent))).join("|") === "Popular movies|Popular shows|Trending · Movies|Trending · Shows|RealDebrid Downloads · Movies",
+    "Movies & shows: a row per catalog, saying movies or shows; the debrid library last");
+  await shot(page, "addon-rows");
   ok(await page.$eval("#m-rows .tcard img", (i) => i.complete && i.naturalWidth > 0 || i.src.includes("/api/img")), "posters through the server");
   await page.fill("#m-search input", "show");
   await page.press("#m-search input", "Enter");
@@ -616,14 +618,27 @@ try {
   await page.click("#t-seasons .chip:nth-child(2)");
   await page.waitForFunction(() => /Season 2/.test(document.querySelector("#t-seasons .chip.active")?.textContent || ""));
   ok(true, "another season");
+  await page.click(".episodes .episode");   // (this addon takes a moment to answer, as AIOStreams does)
+  await page.waitForSelector("#menu:not([hidden]) .menu-head.busy .spinner");
+  await shot(page, "addon-versions-loading");
+  ok(/Finding versions/.test(await page.textContent("#menu")) && /Cancel/.test(await page.textContent("#menu .menu-item")),
+    "an episode: the versions menu opens at once, saying it's looking (Cancel to stop)");
+  await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)", { timeout: 15000 });
+  ok(/Test Show · S2 E1/.test(await page.textContent("#menu .t-title")) && await page.$eval("#menu .t-title", (t) => t.getBoundingClientRect().width > 200)
+    && /3 versions/.test(await page.textContent("#menu .t-sub")), "then its versions, under the show and episode in full");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
   await page.goto(BASE + "/#/title/movie/tt0000001");
   await page.waitForSelector("#t-versions");
   ok(/Test Movie \(web\)/.test(await page.textContent(".t-info h1")), "a movie's page");
   await page.click("#t-versions");
-  await page.waitForSelector("#menu .menu-item");
-  const vers = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent));
-  ok(vers.length === 3 && /1080p/.test(vers[0]) && /4K/.test(vers[1]) && /plays in the Encore TV app/.test(vers[1]) && !/plays in the Encore TV app/.test(vers[0]),
+  await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
+  const vers = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.innerText));
+  ok(vers.length === 3 && /4K/.test(vers[1]) && /plays in the Encore TV app/.test(vers[1]) && !/plays in the Encore TV app/.test(vers[0]),
     "versions: best first; the 4K MKV is marked for the app");
+  ok(/^\u{1F680}FHD\n\u{1F3AC} Test Movie \(2021\)\n\u{1F3A5} WEB-DL \u{1F39E}\uFE0F AVC\n\u{1F4E6} 1\.2 GB\n\u26A1Ready \(RD\) \u{1F50D}Torrentio$/u.test(vers[0].trim()),
+    "versions as the addon formats them (AIOStreams' name and lines)");
+  await shot(page, "addon-versions");
   await page.keyboard.press("Enter");   // the first one (focused), like OK on a remote
   await page.waitForFunction(() => location.hash.startsWith("#/play/a%3Amovie%3Att0000001"));
   await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.5; }, null, { timeout: 20000 });
@@ -715,7 +730,7 @@ try {
   await page.waitForFunction(() => document.querySelector("#an-audio")?.getAttribute("aria-pressed") === "true");
   ok(/Dub/.test(await page.textContent("#an-audio")), "Sub / Dub: this anime dubbed");
   await page.click("#an-play");
-  await page.waitForSelector("#menu .menu-item");
+  await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
   ok(/English Dub/.test(await page.textContent("#menu .menu-item")), "its versions: dubbed first");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
