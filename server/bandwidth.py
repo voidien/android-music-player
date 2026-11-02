@@ -1,0 +1,189 @@
+"""How much goes through Encore, and how fast: every relayed stream (songs, videos, movies and shows) and every speed
+test, for Profiles & server → Bandwidth.
+
+Each response that relays a stream has a Meter: the bytes sent to the device, the time spent writing them (the
+device's side: its connection, or its player not asking for more yet) and the rest (the source's side: YouTube or the
+addon's link), and its speed second by second. The meters of one device watching one thing make a session ("recent").
+Totals per day and per path go to the database (store.bw_days); the rest is in memory, since the server started.
+
+The path a device came in by (path_of):
+  - "home": straight to the server's port on the home network (no Tailscale);
+  - "tailscale": through the server's Tailscale name, from a device on the tailnet (direct WireGuard, or Tailscale's
+    relays when it can't connect directly);
+  - "funnel": through the Tailscale name from a device that isn't on the tailnet: Tailscale Funnel's public relay,
+    which has a speed limit Tailscale doesn't publish;
+  - "internet": straight to the server from a public address (a port forward or a reverse proxy);
+  - "local": the server itself.
+"""
+import collections
+import ipaddress
+import threading
+import time
+
+PATHS = ("home", "tailscale", "funnel", "internet", "local")
+WINDOW = 5          # seconds: "now" and "fastest" are over this long
+KEEP_SECONDS = 60   # per-second counts kept per meter
+SESSION_GAP = 120   # a new request for the same thing from the same device within this: the same session
+RECENT = 60         # sessions kept
+_TS4 = ipaddress.ip_network("100.64.0.0/10")
+_TS6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+
+
+def path_of(peer, forwarded):
+    """peer: the address that connected to Encore; forwarded: the last X-Forwarded-For entry when that was
+    Tailscale's own proxy on this machine (serve/Funnel), else ""."""
+    try:
+        p = ipaddress.ip_address(peer)
+    except ValueError:
+        return "internet"
+    if p.is_loopback:
+        if not forwarded:
+            return "local"
+        try:
+            f = ipaddress.ip_address(forwarded)
+        except ValueError:
+            return "funnel"
+        if f in _TS4 or f in _TS6:
+            return "tailscale"
+        return "local" if f.is_loopback else "funnel"
+    if p in _TS4 or p in _TS6:
+        return "tailscale"
+    return "home" if (p.is_private or p.is_link_local) else "internet"
+
+
+def mbps(nbytes, secs):
+    return round(nbytes * 8 / secs / 1e6, 1) if secs > 0 else 0.0
+
+
+class Meter:
+    """One response's stream. wrote() is called by the thread sending it; the rest read it from elsewhere
+    (numbers only, a slightly stale read is fine)."""
+
+    def __init__(self, owner, key, uid, device, path, kind, what, clock=time.monotonic):
+        self.owner, self.key, self.uid, self.device, self.path, self.kind, self.what = owner, key, uid, device, path, kind, what
+        self.clock = clock
+        self.m0 = clock()
+        self.started = time.time()
+        self.bytes = 0
+        self.write_s = 0.0
+        self.secs = collections.deque()   # [second, bytes]
+        self.best = 0.0                   # bytes/s, the fastest WINDOW seconds so far
+        self.ended = None
+
+    def wrote(self, n, dt):
+        self.bytes += n
+        self.write_s += dt
+        s = int(self.clock() - self.m0)
+        if self.secs and self.secs[-1][0] == s:
+            self.secs[-1][1] += n
+        else:
+            self._settle(s)
+            self.secs.append([s, n])
+            while self.secs and self.secs[0][0] < s - KEEP_SECONDS:
+                self.secs.popleft()
+
+    def _settle(self, s):
+        """Second s has begun: the window that ended with the last second may be the fastest yet (a stream shorter
+        than the window: its own length)."""
+        if not self.secs or s <= self.secs[-1][0]:
+            return
+        last = self.secs[-1][0]
+        span = min(WINDOW, last - self.secs[0][0] + 1)
+        total = sum(b for t, b in self.secs if t > last - span)
+        self.best = max(self.best, total / span)
+
+    def elapsed(self):
+        return max(1e-6, self.clock() - self.m0)
+
+    def now_rate(self):
+        """bytes/s over the last WINDOW whole seconds."""
+        s = int(self.clock() - self.m0)
+        if s <= 0:
+            return 0.0
+        span = min(WINDOW, s)
+        return sum(b for t, b in list(self.secs) if s - span <= t < s) / span
+
+    def view(self):
+        el = self.elapsed()
+        return {"user": self.uid, "device": self.device, "path": self.path, "kind": self.kind, "what": self.what,
+                "started": self.started, "seconds": round(el, 1), "bytes": self.bytes,
+                "now_mbps": mbps(self.now_rate(), 1), "avg_mbps": mbps(self.bytes, el), "best_mbps": mbps(self.best, 1),
+                "source_wait": round(max(0.0, el - self.write_s) / el, 2)}
+
+
+class Bandwidth:
+    def __init__(self, save_day=None, clock=time.monotonic):
+        self.lock = threading.Lock()
+        self.live = set()
+        self.sessions = collections.OrderedDict()   # (uid, device, path, kind, what) -> session dict
+        self.save_day = save_day                    # (day, uid, path, bytes, seconds) -> None (the database)
+        self.clock = clock
+        self.totals = collections.Counter()         # since the server started: bytes per path
+
+    def start(self, uid, device, path, kind, what):
+        key = (uid, device, path, kind, what)
+        m = Meter(self, key, uid, device, path, kind, what, self.clock)
+        with self.lock:
+            self.live.add(m)
+        return m
+
+    def end(self, m):
+        m.ended = time.time()
+        if m.secs:
+            m._settle(m.secs[-1][0] + 1)
+        el = m.elapsed()
+        if el < WINDOW:   # shorter than the window: its own speed is its fastest
+            m.best = max(m.best, m.bytes / el)
+        with self.lock:
+            self.live.discard(m)
+            self.totals[m.path] += m.bytes
+            s = self.sessions.get(m.key)
+            if s is None or m.started - s["last"] > SESSION_GAP:
+                s = {"user": m.uid, "device": m.device, "path": m.path, "kind": m.kind, "what": m.what, "started": m.started,
+                     "last": m.ended, "bytes": 0, "seconds": 0.0, "write_s": 0.0, "best": 0.0, "requests": 0}
+            s["last"] = m.ended
+            s["bytes"] += m.bytes
+            s["seconds"] += el
+            s["write_s"] += m.write_s
+            s["best"] = max(s["best"], m.best)
+            s["requests"] += 1
+            self.sessions[m.key] = s
+            self.sessions.move_to_end(m.key)
+            while len(self.sessions) > RECENT:
+                self.sessions.popitem(last=False)
+        if self.save_day and m.bytes:
+            try:
+                self.save_day(time.strftime("%Y-%m-%d", time.localtime(m.started)), m.uid, m.path, m.bytes, el)
+            except Exception:
+                pass
+
+    def snapshot(self):
+        with self.lock:
+            live = [m.view() for m in self.live]
+            recent = [{**{k: s[k] for k in ("user", "device", "path", "kind", "what", "started", "last", "bytes", "requests")},
+                       "seconds": round(s["seconds"], 1), "avg_mbps": mbps(s["bytes"], s["seconds"]), "best_mbps": mbps(s["best"], 1),
+                       "source_wait": round(max(0.0, s["seconds"] - s["write_s"]) / s["seconds"], 2) if s["seconds"] else 0.0}
+                      for s in reversed(self.sessions.values())]
+            totals = dict(self.totals)
+        live.sort(key=lambda x: -x["started"])
+        return {"live": live, "recent": recent, "since_start": totals,
+                "now_mbps": round(sum(x["now_mbps"] for x in live), 1)}
+
+
+class MeteredWriter:
+    """Stands in for a response's wfile while a stream is relayed: counts what goes out and how long writing took."""
+
+    def __init__(self, w, meter, clock=time.monotonic):
+        self.w, self.meter, self.clock = w, meter, clock
+
+    def write(self, b):
+        t = self.clock()
+        n = self.w.write(b)
+        self.meter.wrote(len(b), self.clock() - t)
+        return n
+
+    def flush(self):
+        return self.w.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.w, name)

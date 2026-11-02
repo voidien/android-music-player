@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sponsorblock  # noqa: E402
 import webauthn  # noqa: E402
 import store  # noqa: E402
+import bandwidth  # noqa: E402
 import tv  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
@@ -39,7 +40,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.83"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.84"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -695,18 +696,38 @@ def upstream(url, headers, rng=None, method="GET", hosts=STREAM_HOSTS):
     return open_url(urllib.request.Request(url, headers=h, method=method), hosts)
 
 
+def piece_end(info, pos, end):
+    """The last byte to ask the source for in one request: YouTube's links in STREAM_CHUNK pieces (it slows down big
+    open-ended ranges); a version of a movie or an episode (info["piece"] 0) to the end, on one connection (a new
+    request then only when the source drops, or for a seek)."""
+    piece = info.get("piece", STREAM_CHUNK)
+    return end if not piece else min(pos + piece - 1, end)
+
+
+SIZES = collections.OrderedDict()   # link -> (size, when): asked once per link, not on every seek
+SIZES_LOCK = threading.Lock()
+
+
 def stream_size(info):
     if info.get("size"):
         return int(info["size"])
+    with SIZES_LOCK:
+        known = SIZES.get(info["url"])
+    if known and time.time() - known[1] < 3600:
+        info["size"] = known[0]
+        return known[0]
     try:
         with upstream(info["url"], info["headers"], "bytes=0-0", hosts=info.get("hosts", STREAM_HOSTS)) as r:
             cr = r.headers.get("Content-Range", "")
-            m = re.search(r"/(\d{1,9})$", cr)
-            if m:
-                info["size"] = int(m.group(1))
-                return info["size"]
-            if r.headers.get("Content-Length") and r.status == 200:
-                return int(r.headers["Content-Length"])
+            m = re.search(r"/(\d{1,15})$", cr)   # (movies: tens of GB)
+            size = int(m.group(1)) if m else int(r.headers["Content-Length"]) if r.headers.get("Content-Length") and r.status == 200 else 0
+            if size:
+                info["size"] = size
+                with SIZES_LOCK:
+                    SIZES[info["url"]] = (size, time.time())
+                    while len(SIZES) > 500:
+                        SIZES.popitem(last=False)
+                return size
     except urllib.error.HTTPError:
         raise
     except Exception:
@@ -1020,6 +1041,10 @@ LOGINS = LoginGuard(AUTH_MAX_FAILS, "address")
 # a second guard per profile, so guessing from many addresses can't brute-force one password
 ACCOUNTS = LoginGuard(ACCOUNT_MAX_FAILS, "profile")
 PROXY_SLOTS = threading.BoundedSemaphore(MAX_PROXY_STREAMS)
+BW = bandwidth.Bandwidth(save_day=lambda *a: store.add_bw_day(*a))   # Profiles & server → Bandwidth
+SPEED_SLOTS = threading.BoundedSemaphore(2)   # speed tests at once
+SPEED_MAX_MB = 200
+SPEED_BLOCK = os.urandom(1 << 20)   # (random: nothing on the way can squeeze it smaller)
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; "
@@ -1850,15 +1875,34 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                 except Exception as e:
                     log("save-as-I-play skipped:", repr(e)[:200])
             background(save)
-        self.proxy_stream(lambda fresh=False: resolve_stream(vid, kind, self.uid, fresh=fresh))
+        self.proxy_stream(lambda fresh=False: resolve_stream(vid, kind, self.uid, fresh=fresh), "song", vid)
 
-    def proxy_stream(self, resolve):
-        """Relay a YouTube stream to the device. resolve(fresh=True) looks the link up again."""
+    def conn_path(self):
+        """How this device reached Encore: home network, Tailscale, Funnel, internet (bandwidth.path_of)."""
+        peer = self.client_address[0]
+        fwd = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip() if peer in ("127.0.0.1", "::1") else ""
+        return bandwidth.path_of(peer, fwd)
+
+    def metered(self, kind, what):
+        """Count what this response sends (Profiles & server → Bandwidth); BW.end(meter) when it's done."""
+        m = BW.start(getattr(self, "uid", None), tv.device_of(self.headers.get("User-Agent", "")), self.conn_path(), kind, what)
+        self.wfile = bandwidth.MeteredWriter(self.wfile, m)
+        return m
+
+    def unmetered(self, m):
+        if isinstance(self.wfile, bandwidth.MeteredWriter):
+            self.wfile = self.wfile.w
+        BW.end(m)
+
+    def proxy_stream(self, resolve, kind="song", what=None):
+        """Relay a YouTube stream (or a movie's or an episode's version) to the device. resolve(fresh=True) looks
+        the link up again. kind/what: for Bandwidth ("song", "video", "movie", "series"; its id)."""
         if not PROXY_SLOTS.acquire(blocking=False):
             raise HTTPError(503, "too many streams at once")
         with STREAMS_LOCK:
             ACTIVE_STREAMS[0] += 1
             LAST_STREAM[0] = time.time()
+        meter = self.metered(kind, what) if self.command != "HEAD" else None
         try:
             info = resolve()
             refresh = lambda: resolve(fresh=True)  # noqa: E731
@@ -1870,6 +1914,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                 # stream URL expired or was revoked: resolve again once
                 self.relay(refresh(), refresh)
         finally:
+            if meter:
+                self.unmetered(meter)
             with STREAMS_LOCK:
                 ACTIVE_STREAMS[0] -= 1
                 LAST_STREAM[0] = time.time()
@@ -1900,7 +1946,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         # open the first piece before answering, so an expired URL can be retried cleanly
         pos = start
         warm = WARM.find(info["url"], start) if self.command != "HEAD" else None   # fetched ahead (tv warm)
-        first = None if warm else upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}",
+        first = None if warm else upstream(info["url"], info["headers"], f"bytes={pos}-{piece_end(info, pos, end)}",
                                            "HEAD" if self.command == "HEAD" else "GET", info.get("hosts", STREAM_HOSTS))
         self.send_response(status)
         self.send_header("Content-Type", info.get("mime") or "audio/webm")
@@ -1925,7 +1971,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                     try:
                         chunk = r.read(1 << 16)
                     except (OSError, http.client.HTTPException):
-                        fails += 1         # YouTube's side dropped mid-piece: carry on from here
+                        fails += 1         # the source dropped mid-piece: carry on from here (a fresh request)
                         if fails > 4:
                             raise
                         break
@@ -1944,7 +1990,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         hiccups, get a fresh one and keep going in the same response, so playback doesn't cut out."""
         for attempt in range(3):
             try:
-                r = upstream(info["url"], info["headers"], f"bytes={pos}-{min(pos + STREAM_CHUNK - 1, end)}",
+                r = upstream(info["url"], info["headers"], f"bytes={pos}-{piece_end(info, pos, end)}",
                              hosts=info.get("hosts", STREAM_HOSTS))
                 return r, info
             except urllib.error.HTTPError as e:
@@ -2335,6 +2381,53 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def api_admin_errors(self, qs):
         self.send_json({"errors": list(reversed(ERRORS)), "page_errors": list(reversed(PAGE_ERRORS)), "health": health()})
 
+    def api_connection(self, qs):
+        """How this device reaches Encore (for its speed test): home network, Tailscale, Funnel, internet."""
+        self.send_json({"path": self.conn_path()})
+
+    def api_speedtest(self, qs):
+        """?mb=N (1-200): N MB of test data, as fast as this device's connection to Encore takes it. Counted on
+        Bandwidth like a stream; nothing is fetched from anywhere else."""
+        try:
+            mb = max(1, min(SPEED_MAX_MB, int(self.q1(qs, "mb") or 50)))
+        except ValueError:
+            raise ValueError("mb: a number")
+        if not SPEED_SLOTS.acquire(blocking=False):
+            raise HTTPError(503, "another speed test is running; try again in a moment")
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(mb << 20))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Encore-Path", self.conn_path())
+            self.end_headers()
+            meter = self.metered("test", None)
+            try:
+                for _ in range(mb):
+                    self.wfile.write(SPEED_BLOCK)
+            except (BrokenPipeError, ConnectionResetError):
+                pass   # the test stops reading when it has enough
+            finally:
+                self.unmetered(meter)
+                self.close_connection = True
+        finally:
+            SPEED_SLOTS.release()
+
+    def api_admin_bandwidth(self, qs):
+        """What goes through Encore: streams now, recent ones, and the last 14 days (per path)."""
+        names = {u["id"]: u["username"] for u in store.list_users()}
+        snap = BW.snapshot()
+        for x in snap["live"] + snap["recent"]:
+            x["user"] = names.get(x["user"], "?") if x["user"] else "(not signed in)"
+        days = {}
+        for r in store.bw_days(time.strftime("%Y-%m-%d", time.localtime(time.time() - 13 * 86400))):
+            d = days.setdefault(r["day"], {"day": r["day"], "bytes": 0, "paths": {}, "users": {}})
+            d["bytes"] += r["bytes"]
+            d["paths"][r["path"]] = d["paths"].get(r["path"], 0) + r["bytes"]
+            who = names.get(r["user_id"], "?") if r["user_id"] else "(not signed in)"
+            d["users"][who] = d["users"].get(who, 0) + r["bytes"]
+        self.send_json({**snap, "days": sorted(days.values(), key=lambda d: d["day"], reverse=True)})
+
     def api_admin_errors_clear(self, qs):
         ERRORS.clear()
         PAGE_ERRORS.clear()
@@ -2365,6 +2458,9 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/auth/login$", Handler.api_auth_login, False),
     ("POST", r"^/api/auth/logout$", Handler.api_auth_logout, False),
     ("GET", r"^/api/me$", Handler.api_me, False),
+    ("GET", r"^/api/connection$", Handler.api_connection, False),
+    ("GET", r"^/api/speedtest$", Handler.api_speedtest, False),
+    ("GET", r"^/api/admin/bandwidth$", Handler.api_admin_bandwidth, True),
     ("POST", r"^/api/me/settings$", Handler.api_me_settings, False),
     ("POST", r"^/api/me/password$", Handler.api_me_password, False),
     ("POST", r"^/api/me/youtube$", Handler.api_youtube_connect, False),

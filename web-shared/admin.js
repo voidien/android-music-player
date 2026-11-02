@@ -112,6 +112,44 @@ window.AdminKit = (cfg) => {
     });
   }
 
+  // Bandwidth: what goes through Encore (every relayed stream and speed test), redrawn every 3 s while it's on screen
+  const BW_PATH = { home: "Home network", tailscale: "Tailscale", funnel: "Funnel", internet: "Internet", local: "This server" };
+  const BW_KIND = { song: "Song", video: "YouTube video", movie: "Movie", series: "Episode", test: "Speed test" };
+  const ago = (t) => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
+  const len = (s) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+  function bwRow(x, live) {
+    const what = `${esc(BW_KIND[x.kind] || x.kind)}${x.what ? ` <span class="muted mono">${esc(x.what)}</span>` : ""}`;
+    const speeds = [live ? `now <b>${x.now_mbps}</b>` : "", `average ${x.avg_mbps}`, `fastest ${x.best_mbps} Mbps`].filter(Boolean).join(" · ");
+    const src = x.kind === "test" || x.seconds < 5 ? "" : ` · <span class="${x.source_wait >= 0.6 ? "warn" : ""}">waited on the source ${Math.round(x.source_wait * 100)}%</span>`;
+    return `<div class="bw-row"><div><b>${esc(x.user)}</b> <span class="muted small">${esc(x.device)}</span> <span class="pill bw-${esc(x.path)}">${esc(BW_PATH[x.path] || x.path)}</span><br><span class="small">${what}</span></div>
+      <div class="small bw-nums">${speeds}${src}<br><span class="muted">${fmtBytes(x.bytes)} in ${len(x.seconds)}${live ? "" : ` · ${ago(x.last)}${x.requests > 1 ? ` · ${x.requests} requests` : ""}`}</span></div></div>`;
+  }
+  function bwDraw(el, b) {
+    const funnel = [...b.live, ...b.recent].some((x) => x.path === "funnel" && x.kind !== "song");
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const d0 = b.days.find((d) => d.day === today), week = b.days.slice(0, 7).reduce((a, d) => a + d.bytes, 0);
+    el.innerHTML = `<div class="stat-row">
+        <div class="stat"><span class="muted small">Now</span><b>${b.now_mbps} Mbps</b></div>
+        <div class="stat"><span class="muted small">Streams now</span><b>${b.live.length}</b></div>
+        <div class="stat"><span class="muted small">Today</span><b>${fmtBytes(d0?.bytes || 0)}</b></div>
+        <div class="stat"><span class="muted small">Last 7 days</span><b>${fmtBytes(week)}</b></div>
+      </div>
+      ${funnel ? `<p class="note">Some devices come in through <b>Funnel</b> (they aren't on your tailnet): Tailscale's public relay, which has a speed limit it doesn't publish. Devices at home can use the server's home-network address instead, or the Tailscale app; each device's Account page has a speed test.</p>` : ""}
+      <div class="panel"><h3>Now</h3>${b.live.length ? b.live.map((x) => bwRow(x, true)).join("") : '<p class="muted small">Nothing is streaming.</p>'}</div>
+      <div class="panel"><h3>Recent</h3>${b.recent.length ? b.recent.slice(0, 15).map((x) => bwRow(x, false)).join("") : '<p class="muted small">Nothing since the server started.</p>'}
+        <p class="muted small">Waited on the source: the share of the time Encore waited for YouTube or your debrid service. High: the source is the slow side. Low but still buffering: it's the way to the device (see its path) or its Wi-Fi.</p></div>
+      <div class="panel"><h3>Per day</h3>${b.days.length ? b.days.map((d) => `<div class="bw-row"><span><b>${esc(d.day)}</b> <span class="muted small">${Object.entries(d.paths).map(([p, n]) => `${esc(BW_PATH[p] || p)} ${fmtBytes(n)}`).join(" · ")}</span><br>
+        <span class="muted small">${Object.entries(d.users).map(([u, n]) => `${esc(u)} ${fmtBytes(n)}`).join(" · ")}</span></span><b>${fmtBytes(d.bytes)}</b></div>`).join("") : '<p class="muted small">Nothing yet.</p>'}</div>`;
+  }
+  async function bandwidth(el) {
+    const tick = async () => {
+      if (!el.isConnected) return;
+      try { bwDraw(el, await api("/api/admin/bandwidth")); } catch (e) { el.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; return; }
+      setTimeout(tick, 3000);
+    };
+    await tick();
+  }
+
   async function renderAdmin(tok) {
     if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
     // after a change here, the page stays as it is (and where you'd scrolled to) until it's redrawn
@@ -173,6 +211,8 @@ window.AdminKit = (cfg) => {
           <div class="stat"><span class="muted small">Threads</span><b>${h.threads}</b></div>
           <div class="stat"><span class="muted small">Cache hits</span><b>${h.cache_hit_rate == null ? "–" : Math.round(h.cache_hit_rate * 100) + "%"}</b></div>
         </div>` : ""}
+        <h2>Bandwidth</h2>
+        <div id="bw-panel"><p class="muted small">Loading…</p></div>
         ${probs ? `<h2>Recent problems</h2>
         <div class="panel">${problems.length ? problems.slice(0, 30).map(problem).join("") : '<p class="muted small">Nothing went wrong lately.</p>'}</div>
         ${problems.length ? '<div class="actions"><button class="btn small" id="clear-problems">Clear</button></div>' : ""}` : ""}`;
@@ -184,6 +224,7 @@ window.AdminKit = (cfg) => {
         try { await api("/api/admin/users", { method: "POST", body: { ...d, is_admin: !!d.is_admin } }); toast(`Profile "${d.username}" added`); cfg.route(); } catch (er) { toast(er.message); }
       };
       if (conf) wireServerSettings();
+      bandwidth($("#bw-panel"));   // (a redraw made a new one: the old one's refresh stops by itself)
       // Encore TV's movies and shows / Anime, per profile: who may use them, the lock, and the profile's addon
       view.querySelector(".panel").onchange = async (e) => {
         const c = e.target.closest("[data-access]"); if (!c) return;

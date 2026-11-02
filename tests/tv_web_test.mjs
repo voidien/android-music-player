@@ -862,7 +862,7 @@ try {
   await music.fill('#set-tmdb input[name="tmdb_region"]', "gb");
   await music.click("#set-tmdb button.accent");
   await music.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
-  await music.waitForSelector("#set-tmdb");
+  await music.waitForFunction(() => document.querySelector('#set-tmdb input[name="tmdb_region"]')?.value === "GB");   // (redrawn after the save)
   await music.click('#set-tmdb [data-test="tmdb"]');
   await music.waitForFunction(() => /✓ TMDB accepted the key/.test(document.querySelector("#set-tmdb .set-msg")?.textContent || ""));
   ok(/GB/.test(await music.textContent("#set-tmdb .set-msg")), "Save a country, and Test the key (it says it works)");
@@ -883,6 +883,22 @@ try {
   ok(await page.$("#admin-page"), "and its changes are saved from Encore TV too (the page stays, redrawn in place)");
   await shot(page, "tv-admin");
   await page.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
+
+  // --- Account → Connection to your server: a speed test; then Profiles & server → Bandwidth lists it
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector("#speed-go");
+  await page.click("#speed-go");
+  await page.waitForFunction(() => /Mbps, through/.test(document.querySelector("#speed-out")?.textContent || "") && !document.querySelector("#speed-go").disabled, null, { timeout: 30000 });
+  const speedText = await page.textContent("#speed");
+  await page.$eval("#speed", (e) => e.scrollIntoView());
+  await shot(page, "tv-speedtest");
+  ok(/[\d.]+ Mbps, through this server itself/.test(speedText) && /Enough for: .*4K remux/.test(speedText), "Account: Test connection says the speed, which way it connects and what that's enough for");
+  await page.goto(BASE + "/#/admin");
+  await page.waitForSelector("#bw-panel .bw-row");
+  const bwText = await page.textContent("#bw-panel");
+  ok(/Speed test/.test(bwText) && /This server/.test(bwText) && /Per day/.test(bwText) && /Mbps/.test(bwText), "Profiles & server → Bandwidth: the speed test, its path and speed, today's total");
+  await page.$eval("#bw-panel", (e) => e.scrollIntoView());
+  await shot(page, "tv-bandwidth");
   ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));
 
   // --- a device that decodes VP9 in hardware (like most TV boxes): VP9 streams

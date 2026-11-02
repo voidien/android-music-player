@@ -685,3 +685,4 @@ a.soon-row { color: inherit; text-decoration: none; display: block; }
 .watch-tabs { margin: 4px 0 14px; gap: 8px; }
 .watch-tabs .chip { font-size: 1.05rem; font-weight: 650; padding: 8px 18px; text-decoration: none; }
 .stage { overflow: hidden; }   /* (a movie zoomed past its black bars: Picture) */
+#speed-more .warn { color: var(--accent); }

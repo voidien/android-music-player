@@ -173,6 +173,9 @@ but browsing from the car needs the Android app.
 - Public through **Tailscale Funnel** (HTTPS only; your home IP isn't exposed and no router
   ports are opened). Everything except the sign-in page needs a signed-in profile, so the
   app can't be used by strangers or as a proxy.
+- Funnel has a speed limit Tailscale doesn't publish: fine for music and the pages, often too slow
+  for 4K movies. Devices at home can use the server's home-network address, or the Tailscale app;
+  see [docs/bandwidth.md](docs/bandwidth.md) (and Profiles & server → Bandwidth to measure it).
 - On a public server the first (admin) profile can only be created with the one-time
   setup code from the server log, so nobody can claim it before you.
 - Every API call needs a signed-in profile. Passwords are hashed with scrypt; sessions are

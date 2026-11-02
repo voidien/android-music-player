@@ -1636,11 +1636,11 @@ class AddonRoutes:
                 raise LookupError("that version is gone")
             if not addons.url_ok(s["url"]):
                 raise PermissionError("Encore can't fetch that version's address")
-            return {"url": s["url"], "headers": s["headers"], "mime": s["mime"], "hosts": addons.url_ok}
+            return {"url": s["url"], "headers": s["headers"], "mime": s["mime"], "hosts": addons.url_ok, "piece": 0}
         resolve()   # a clean error before anything is relayed
         STATS.relay(self.uid, f"a:{type_}:{item}", 1)
         try:
-            self.proxy_stream(resolve)
+            self.proxy_stream(resolve, type_, item)
         finally:
             STATS.relay(self.uid, f"a:{type_}:{item}", -1)
 
@@ -2198,7 +2198,7 @@ class TVRoutes(anime.AnimeRoutes, AddonRoutes):
                 PLAYING_ITAGS.pop(next(iter(PLAYING_ITAGS)))
         STATS.relay(uid, vid, 1)
         try:
-            self.proxy_stream(resolve)
+            self.proxy_stream(resolve, "video", vid)
         except (BrokenPipeError, ConnectionResetError):
             raise   # the player let go (seeking, closing): normal
         except Exception as e:

@@ -170,6 +170,44 @@ def main():
         ep = a.j("/api/tv/addon/play/series/" + urllib.parse.quote("tt0000002:1:2"))
         check("an episode plays", a.req(ep["url"], headers={"Range": "bytes=0-9"})[0] == 206)
 
+        # --- a big film (5 GB): its size is read right (more than 9 digits), it's fetched on one connection to the
+        # end of what the player asked for (not in pieces), and a source that drops out is picked up where it stopped
+        from mock_media import BIG_SIZE, big_bytes
+        st.media("/big-ranges", "POST")
+        big = a.j("/api/tv/addon/play/movie/tt0000099")
+        code, h, body = a.req(big["url"], headers={"Range": "bytes=4999999000-4999999999"})
+        check("big film: a range near its end", code == 206 and body == big_bytes(4999999000, 5000000000)
+              and h["Content-Range"] == f"bytes 4999999000-4999999999/{BIG_SIZE}")
+        st.media("/drop-big/100000", "POST")
+        code, h, body = a.req(big["url"], headers={"Range": "bytes=1000000-1499999"})
+        check("big film: the source dropped out after 100 KB; the rest came on a new request, the bytes all right",
+              code == 206 and body == big_bytes(1000000, 1500000))
+        asked = json.loads(st.media("/big-ranges", "POST"))
+        check("big film: its size asked once, then one request per range (to its end), the dropout picked up where it stopped",
+              asked == ["bytes=0-0", "bytes=4999999000-4999999999", "bytes=1000000-1499999", "bytes=1100000-1499999"])
+
+        # --- bandwidth: how each device came in, a speed test, and Profiles & server → Bandwidth
+        check("connection: the server itself", a.j("/api/connection")["path"] == "local")
+        check("connection: Tailscale (the last X-Forwarded-For from Tailscale's own proxy counts)",
+              a.j("/api/connection", headers={"X-Forwarded-For": "203.0.113.5, 100.101.102.103"})["path"] == "tailscale")
+        check("connection: Funnel (a public address through Tailscale's proxy)",
+              a.j("/api/connection", headers={"X-Forwarded-For": "100.101.102.103, 203.0.113.9"})["path"] == "funnel")
+        code, h, body = a.req("/api/speedtest?mb=3", headers={"X-Forwarded-For": "203.0.113.9"})
+        check("speed test: 3 MB, not kept anywhere, says the path", code == 200 and len(body) == 3 << 20 and h["Cache-Control"] == "no-store"
+              and h["X-Encore-Path"] == "funnel")
+        check("speed test: at most 200 MB, a number", a.req("/api/speedtest?mb=x")[0] == 400 and anon.req("/api/speedtest?mb=1")[0] == 401)
+        bw = a.j("/api/admin/bandwidth")
+        test = [x for x in bw["recent"] if x["kind"] == "test"]
+        film = [x for x in bw["recent"] if x["kind"] == "movie" and x["what"] == "tt0000099"]
+        check("Bandwidth: the speed test, by who and which way, with its speed", test and test[0]["user"] == "Alex" and test[0]["path"] == "funnel"
+              and test[0]["bytes"] == 3 << 20 and test[0]["avg_mbps"] > 0 and test[0]["best_mbps"] > 0)
+        check("Bandwidth: the big film's requests as one session (the bytes sent, with their headers)", film and film[0]["requests"] == 2 and 501000 <= film[0]["bytes"] < 504000
+              and film[0]["path"] == "local" and 0 <= film[0]["source_wait"] <= 1)
+        today = bw["days"][0] if bw["days"] else {}
+        check("Bandwidth: today's total, per path and per profile", today.get("bytes", 0) >= (3 << 20) + 501000
+              and today["paths"].get("funnel") == 3 << 20 and today["users"].get("Alex", 0) >= (3 << 20) and bw["since_start"].get("funnel") == 3 << 20)
+        check("Bandwidth: admins only", b.req("/api/admin/bandwidth")[0] == 403)
+
         # --- devices fetch it themselves (the profile's choice)
         check("playback: direct", a.j("/api/tv/addon", method="POST", body={"playback": "direct"})["playback"] == "direct")
         d = a.j("/api/tv/addon/play/movie/tt0000001")

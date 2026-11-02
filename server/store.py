@@ -239,6 +239,10 @@ MIGRATIONS = [
     # Server-wide settings changed on Profiles & server (settings.py): features, service keys, addon addresses
     ("CREATE TABLE IF NOT EXISTS server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL)",
      "DROP TABLE IF EXISTS server_settings"),
+    # Profiles & server → Bandwidth: what went through Encore per day, profile and path (bandwidth.py; 90 days)
+    ("CREATE TABLE IF NOT EXISTS bw_days (day TEXT NOT NULL, user_id INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL, "
+     "bytes INTEGER NOT NULL DEFAULT 0, secs REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, user_id, path))",
+     "DROP TABLE IF EXISTS bw_days"),
 ]
 
 
@@ -1296,3 +1300,18 @@ def set_server_settings(values):
     with c:
         for k, v in values.items():
             c.execute("INSERT OR REPLACE INTO server_settings (key, value, updated) VALUES (?,?,?)", (k, json.dumps(v), time.time()))
+
+
+# --------------------------------------------------------------- bandwidth per day (bandwidth.py)
+def add_bw_day(day, uid, path, nbytes, secs):
+    c = conn()
+    with c:
+        c.execute("INSERT INTO bw_days (day, user_id, path, bytes, secs) VALUES (?,?,?,?,?) "
+                  "ON CONFLICT(day, user_id, path) DO UPDATE SET bytes = bytes + excluded.bytes, secs = secs + excluded.secs",
+                  (day, uid or 0, path, int(nbytes), float(secs)))
+        if secrets.randbelow(200) == 0:   # now and then: only the last 90 days
+            c.execute("DELETE FROM bw_days WHERE day < ?", (time.strftime("%Y-%m-%d", time.localtime(time.time() - 90 * 86400)),))
+
+
+def bw_days(since_day):
+    return [dict(r) for r in conn().execute("SELECT day, user_id, path, bytes, secs FROM bw_days WHERE day >= ? ORDER BY day DESC", (since_day,))]

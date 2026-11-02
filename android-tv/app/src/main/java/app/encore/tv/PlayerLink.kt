@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -232,8 +233,29 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
     /** The video's tracks changed (another video, or its HDR copy): MainActivity's HDR brightness. */
     var onTracks: (() -> Unit)? = null
 
+    /** Stats: how many times this video stopped to load while playing (not counting the start or a seek). */
+    var stalls = 0
+        private set
+    private var readySeen = false
+    private var seekAt = 0L
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = report()
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            stalls = 0
+            readySeen = false
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) seekAt = SystemClock.elapsedRealtime()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) readySeen = true
+            else if (playbackState == Player.STATE_BUFFERING && readySeen && controller?.playWhenReady == true &&
+                SystemClock.elapsedRealtime() - seekAt > 2_000) stalls++
+        }
 
         override fun onTracksChanged(tracks: Tracks) {
             controller?.let { smartSubtitles(it, tracks) }

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.83";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.84";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3551,6 +3551,63 @@ async function renderAdminStats(tok) {
   statsTimer = setInterval(draw, 10000);
 }
 
+// ------------------------------------------------------- Account → Connection to your server (speed test)
+// Downloads test data from Encore for up to 10 s (/api/speedtest, made up on the server: nothing else is fetched)
+// and says how fast it came, which way this device connects (/api/connection) and what that's enough for.
+const SpeedTest = (() => {
+  const PATH = { home: "your home network", tailscale: "Tailscale", funnel: "Tailscale Funnel", internet: "the internet", local: "this server itself" };
+  const NEEDS = [["720p", 5], ["1080p", 10], ["4K (web)", 25], ["1080p remux", 40], ["4K remux", 80]];
+  const ADVICE = {
+    funnel: `This device isn't on your tailnet, so it comes in through Funnel: Tailscale's public relay, which has a speed limit Tailscale doesn't publish (often well under what a 4K movie needs).
+      At home with the server? ${window.EncoreTVAndroid ? "Use <b>Change server</b> (App &amp; updates, above) and pick the address found on your home network" : "Open Encore TV at your server's home-network address (port 8082)"}, or install the Tailscale app on this device. Away from home: install Tailscale.`,
+    tailscale: "Straight to your server over Tailscale. Slower than your internet? Tailscale may be going through one of its relays instead of connecting directly (on the server: tailscale status says \"relay\").",
+    home: "Straight to your server on your home network: the fastest way. A slow result here is the Wi-Fi or the device itself.",
+    internet: "Straight to your server over the internet (a port forward or a reverse proxy): your home upload speed is the limit.",
+    local: "",
+  };
+  const fmt = (n) => (n >= 100 ? Math.round(n) : n.toFixed(1));
+  const panel = () => `<div class="panel" id="speed"><h2 class="panel-h">Connection to your server</h2>
+    <p class="muted small" style="margin-top:0">How fast this device gets video from Encore, and which way it connects.</p>
+    <div class="sb-row"><span id="speed-out" aria-live="polite">Not tested yet.</span><button class="btn" id="speed-go">Test connection</button></div>
+    <div id="speed-more" class="small"></div></div>`;
+  async function run(el) {
+    const out = el.querySelector("#speed-out"), more = el.querySelector("#speed-more"), btn = el.querySelector("#speed-go");
+    btn.disabled = true;
+    more.innerHTML = "";
+    out.textContent = "Testing…";
+    let path = null;
+    try { path = (await api("/api/connection")).path; } catch { /* (still test) */ }
+    const ctl = new AbortController();
+    const t0 = performance.now();
+    let bytes = 0, mark = null, markBytes = 0, err = null;
+    try {
+      const r = await fetch("/api/speedtest?mb=200", { signal: ctl.signal, cache: "no-store", credentials: "same-origin" });
+      if (!r.ok) throw new Error(r.status === 503 ? "Another speed test is running; try again in a moment." : `The server said ${r.status}`);
+      const rd = r.body.getReader();
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        bytes += value.length;
+        const now = performance.now();
+        if (mark === null && now - t0 > 1000) { mark = now; markBytes = bytes; }   // (the first second: getting going)
+        if (mark !== null && now - mark > 300) out.textContent = `Testing… ${fmt((bytes - markBytes) * 8 / (now - mark) / 1000)} Mbps`;
+        if (now - t0 > 10000 || !el.isConnected) { ctl.abort(); break; }
+      }
+    } catch (e) { if (e.name !== "AbortError") err = e; }
+    btn.disabled = false;
+    if (!el.isConnected) return;
+    if (err && bytes < 1 << 20) { out.textContent = `Couldn't test: ${err.message}`; return; }
+    const end = performance.now();
+    const rate = mark !== null && end - mark > 500 ? (bytes - markBytes) * 8 / (end - mark) / 1000 : bytes * 8 / (end - t0) / 1000;
+    out.innerHTML = `<b>${fmt(rate)} Mbps</b>${path && PATH[path] ? `, through ${esc(PATH[path])}` : ""}`;
+    more.innerHTML = `<p style="margin:.4em 0">Enough for: ${NEEDS.map(([n, need]) => `<span class="${rate >= need * 1.2 ? "" : "warn"}">${rate >= need * 1.2 ? "✓" : "✗"} ${n} <span class="muted">(about ${need} Mbps)</span></span>`).join(" · ")}</p>
+      ${ADVICE[path] ? `<p class="muted" style="margin:.4em 0">${ADVICE[path]}</p>` : ""}
+      <p class="muted" style="margin:.4em 0">This is Encore to this device. A movie also has to come from your debrid service to Encore${state.me?.is_admin ? ": Profiles &amp; server → Bandwidth shows that side too" : ""}.</p>`;
+  }
+  const wire = () => { const el = $("#speed"); el?.querySelector("#speed-go").addEventListener("click", () => run(el)); };
+  return { panel, wire, run };
+})();
+
 // ------------------------------------------------------- app & server updates
 // Account's "App & updates" box (the same in the music app): this app's version and the newest one
 // the server has (with what's new), the page's own version, and for admins the server's update
@@ -3573,6 +3630,7 @@ async function renderAccount(tok) {
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${tvMode ? " (its Account page, on your phone or computer)" : state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
       <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin">${svg("user")} Manage profiles &amp; server</a><a class="btn" href="#/admin/stats">${svg("server")} Server stats</a><a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
       <button class="btn" id="acc-out">Sign out</button></div></div>
+    ${SpeedTest.panel()}
     ${tvMode ? "" : linkPanel()}
     ${tvMode ? "" : passkeyPanel()}
     ${appLockPanel()}
@@ -3612,6 +3670,7 @@ async function renderAccount(tok) {
   wirePasskeys();
   wireAppLock();
   $("#acc-out").onclick = signOut;
+  SpeedTest.wire();
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };

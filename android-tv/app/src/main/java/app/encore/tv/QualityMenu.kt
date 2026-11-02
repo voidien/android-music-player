@@ -1,6 +1,8 @@
 package app.encore.tv
 
 import android.app.AlertDialog
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.view.View
 import androidx.media3.common.C
@@ -86,6 +88,11 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         if (f != null) lines += "Stream: ${f.width} × ${f.height}, ${f.codecs ?: f.sampleMimeType ?: "?"}" +
             (if (f.bitrate > 0) ", ${f.bitrate / 1000} kbps" else "")
         lines += "Colours: " + colours(f)
+        val ahead = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0) / 1000
+        lines += "Loaded ahead: $ahead s · stopped to load ${activity.player.stalls} time" + (if (activity.player.stalls == 1) "" else "s") + " (not counting the start or seeks)"
+        val est = runCatching { androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(activity).bitrateEstimate }.getOrDefault(0L)
+        if (est > 0) lines += "Connection speed (the player's estimate): ${String.format(java.util.Locale.US, "%.1f", est / 1e6)} Mbps"
+        lines += "Connected by: " + connectedBy()
         lines += "This screen takes HDR10: " + if (runCatching { Decoders.screenHdr10(activity) }.getOrDefault(false)) "yes" else "no"
         lines += "Screen right now: " + screenNow()
         lines += "This device can play: " + Decoders.caps(activity).ifEmpty { "(not known)" }
@@ -94,6 +101,20 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
             .setMessage(lines.joinToString("\n"))
             .setPositiveButton("OK", null)
             .show()
+    }
+
+    /** Which way this device reaches the server: the home network (its address), Tailscale (the app's VPN on), or
+     * Funnel (the Tailscale name with no Tailscale here: Tailscale's public relay, speed-limited). */
+    private fun connectedBy(): String {
+        val server = Prefs.server(activity) ?: return "?"
+        val host = runCatching { android.net.Uri.parse(server).host }.getOrNull() ?: return "?"
+        if (Regex("^(10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.)").containsMatchIn(host)) return "your home network ($host)"
+        if (host.endsWith(".ts.net")) {
+            val cm = activity.getSystemService(ConnectivityManager::class.java)
+            val vpn = runCatching { cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }.getOrDefault(false)
+            return if (vpn) "Tailscale ($host)" else "Tailscale Funnel ($host): no Tailscale on this device, so Tailscale's public relay, which is speed-limited"
+        }
+        return host
     }
 
     /** Whether the screen is showing HDR at this moment: Android 14+ tells how much brighter than white it lets highlights

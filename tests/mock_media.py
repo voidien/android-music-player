@@ -12,6 +12,14 @@ SIZE = 300_000
 EXPIRED = set()
 EXPIRE_AFTER = {}  # id -> requests to allow before answering 403 once (a link expiring mid-song)
 RANGES = []  # every Range header seen, so tests can check chunking
+BIG_SIZE = 5_000_000_123   # /big/film.mkv: bigger than 32 bits and than 9 digits
+BIG_DROP = [0]             # /drop-big/<n>: the next response stops (connection cut) after n bytes
+BIG_RANGES = []
+
+
+def big_bytes(a, b):
+    """Bytes a..b-1 of the made-up big film."""
+    return bytes((i * 31 + 7) % 251 for i in range(a, b))
 
 
 def box(kind, payload):
@@ -192,6 +200,8 @@ def addon(path, host):
              "behaviorHints": {"filename": "Test.Anime.S01E01.1080p.Dual.Audio.mkv"}},
             {"name": "AIOStreams\n720p", "description": "Test Anime 01 English Dub 720p.mp4", "url": f"{base}/videoplayback/addonshow01.136.mp4",
              "behaviorHints": {"filename": "Test Anime 01 English Dub 720p.mp4"}}]})
+    if rest == "stream/movie/tt0000099":   # a big film (5 GB, made up as it's read) on a source that drops out once
+        return ok({"streams": [{"name": "AIOStreams\n4K", "description": "Big.Film.2160p.REMUX.mkv\n5 GB", "url": f"{base}/big/film.mkv"}]})
     ms = re.match(r"^stream/(movie|series)/(tt\d+(?::\d+:\d+)?|kitsu:\d+:\d+)$", rest)
     if ms:
         if ms.group(1) == "series" and cfg == "web":   # (the browser test: an addon that takes a moment, as AIOStreams does)
@@ -446,6 +456,36 @@ class H(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def big(self):
+        """The big film, ranges only, written as it's read (a reader that stops early just closes)."""
+        rng = self.headers.get("Range") or "bytes=0-"
+        BIG_RANGES.append(rng)
+        a, b = re.match(r"bytes=(\d+)-(\d*)", rng).groups()
+        a, b = int(a), min(int(b), BIG_SIZE - 1) if b else BIG_SIZE - 1
+        self.send_response(206)
+        self.send_header("Content-Type", "video/x-matroska")
+        self.send_header("Content-Length", str(b - a + 1))
+        self.send_header("Content-Range", f"bytes {a}-{b}/{BIG_SIZE}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        drop, BIG_DROP[0] = BIG_DROP[0], 0
+        pos, sent = a, 0
+        try:
+            while pos <= b:
+                n = min(65536, b - pos + 1)
+                if drop and sent + n > drop:
+                    n = drop - sent
+                self.wfile.write(big_bytes(pos, pos + n))
+                pos, sent = pos + n, sent + n
+                if drop and sent >= drop:
+                    self.close_connection = True
+                    self.wfile.flush()
+                    self.connection.shutdown(2)
+                    return
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
+
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
         if path.startswith("/trakt/"):
@@ -477,6 +517,15 @@ class H(BaseHTTPRequestHandler):
         if m:
             EXPIRED.add(m.group(1))
             return self.send(200, b"ok")
+        m = re.match(r"^/drop-big/(\d+)$", path)
+        if m:
+            BIG_DROP[0] = int(m.group(1))
+            return self.send(200, b"ok")
+        if path == "/big-ranges":
+            import json
+            body = json.dumps(BIG_RANGES).encode()
+            BIG_RANGES.clear()
+            return self.send(200, body, "application/json")
         if path == "/ranges":
             import json
             body = json.dumps(RANGES).encode()
@@ -515,6 +564,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, gzip.compress(body) if m.group(2).endswith("gz") else body, "text/plain")
         if u.path.startswith("/addon/"):   # a fake Stremio addon (Encore TV's movies and shows)
             return self.send(*addon(u.path, self.headers.get("Host") or "127.0.0.1"))
+        if u.path == "/big/film.mkv":
+            return self.big()
         m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)
         if m:   # SponsorBlock, for Encore TV tests
             return self.send(*sponsor_segments(m.group(1)))
