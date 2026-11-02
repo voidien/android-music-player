@@ -6,6 +6,7 @@ The .env values that used to set these are copied in once: a setting that isn't 
 .env value when there is one (the first start with this version); from then on only the admin page changes it.
 Secrets (keys) never go back to a page: the page sees "set, ends in …".
 """
+import ipaddress
 import os
 import re
 import urllib.parse
@@ -38,6 +39,9 @@ SPEC = {
     "addon_hosts": ("TV_ADDON_HOSTS", "hosts", ()),
     "addon_img_hosts": ("TV_ADDON_IMG_HOSTS", "domains", DEFAULT_IMG),
     "addon_meta_url": ("TV_ADDON_META_URL", "url", DEFAULT_META),
+    # your own reverse proxy in front of Encore (Caddy on a VPS reaching it over Tailscale): its address, so each
+    # visitor is still told apart (sign-in lockouts, Bandwidth) by the address it passes on in X-Forwarded-For
+    "trusted_proxies": ("TRUSTED_PROXIES", "ips", ()),
 }
 EMPTY_MEANS_NONE = ("addon_img_hosts", "addon_meta_url")   # set but empty in .env: none (not the default)
 HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}(:\d{1,5})?$")
@@ -83,6 +87,16 @@ def clean(key, value):
             if u.scheme not in ("http", "https") or not u.hostname or len(v) > 300 or re.search(r"\s", v):
                 raise ValueError(f"{key}: an http(s):// address")
         return v.rstrip("/") if key == "addon_meta_url" else v
+    if kind == "ips":
+        out = []
+        for x in _list(value):
+            try:
+                out.append(str(ipaddress.ip_network(x, strict=False)))
+            except ValueError:
+                raise ValueError(f"{x} isn't an address (like 100.101.102.103, or a range like 10.0.0.0/24)")
+        if len(out) > 10:
+            raise ValueError("at most 10")
+        return list(dict.fromkeys(out))
     if kind in ("hosts", "domains"):
         out = _list(value)
         rx = HOST_RE if kind == "hosts" else DOMAIN_RE

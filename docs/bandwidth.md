@@ -86,6 +86,54 @@ a direct path often can't be found from outside. Let it be reached: publish its 
 (`ports:` add `"41641:41641/udp"` and `"41642:41642/udp"`; the second is Encore TV's name) and forward UDP 41641 and
 41642 on your router to the server. Then `tailscale status` shows `direct` for those devices.
 
+## Your own VPS: a relay, and a front door
+
+For a server you can't open ports for (it's at someone else's home, say): a small VPS has a public address, so
+Tailscale always connects to it directly, both from the server and from your devices. Encore itself stays where it is,
+so YouTube and your debrid service keep seeing only that home's address (a datacenter address gets YouTube's "are you a
+bot" checks, and a second address is what debrid services dislike). Every movie crosses the VPS once: mind its monthly
+data allowance (a 4K movie is 20-60 GB).
+
+### A relay of your own (Tailscale Peer Relays)
+
+Your devices then relay through the VPS instead of Tailscale's own relays whenever they can't reach the server
+directly; everything stays on your tailnet at the same ts.net addresses. Free for up to two relays; Tailscale 1.86 or
+later everywhere (the containers use the newest; update the Tailscale app on your phone and TV).
+
+1. On the VPS: install Tailscale (`curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`).
+2. Make it a relay: `sudo tailscale set --relay-server-port=40000`, and open UDP 40000 in the VPS's firewall (and its
+   provider's, if it has one): `sudo ufw allow 40000/udp`.
+3. Let your devices use it: Tailscale admin console → Access controls → JSON editor, in `"grants"`:
+   ```json
+   {"src": ["autogroup:member"], "dst": ["100.x.y.z"], "app": {"tailscale.com/cap/relay": []}}
+   ```
+   with the VPS's Tailscale address (`tailscale ip -4` on it) as `dst`. (If Encore's Tailscale containers log in with
+   a tagged key, add that tag to `src`.)
+4. Check, on the server, while something plays: `docker compose exec tailscale-tv tailscale
+   --socket=/tmp/tailscaled-tv.sock status` shows `peer-relay` for the device instead of `relay "…"`. Bandwidth →
+   Tailscale shows it as "your relay".
+
+### A front door on your domain (Caddy), instead of Funnel
+
+For devices without Tailscale: `https://tv.example.com` on the VPS, passed on to Encore over Tailscale.
+
+1. DNS: `tv.example.com` and `music.example.com` → the VPS's public address. Open TCP 80 and 443 on the VPS.
+2. The VPS on your tailnet (step 1 above), able to resolve `*.ts.net` (Tailscale's DNS, on by default).
+3. Caddy on the VPS with `docs/vps/Caddyfile` (your domain and tailnet name filled in).
+4. Profiles & server → **Your own reverse proxy** → the VPS's Tailscale address. Without it, every visitor through
+   the VPS looks like one (one person's wrong passwords would lock everyone out, and Bandwidth can't tell them apart).
+   Encore then believes the `X-Real-IP` Caddy sets, only from that address; Bandwidth shows them as "Your proxy".
+5. On the new address: sign in, and add passkeys again (a passkey belongs to the address it was made on). The Encore TV
+   app: Account → App & updates → Change server → `https://tv.example.com` (its updates come over https as before).
+   Links to the new address only open in the apps after they're rebuilt with it in `app-links.txt`.
+6. Optional, once it works: turn Funnel off (`.env`: `TS_SERVE_FILE=serve-private.json`,
+   `TS_TV_SERVE_FILE=serve-tv-private.json`; leave `PUBLIC=1`: Encore is still public, through the VPS).
+
+Why the Caddyfile looks like that: Tailscale's serve proxy picks the site by the TLS name and sets `X-Forwarded-Host`
+to the incoming Host and `X-Forwarded-For` to the address it saw (the VPS), replacing what Caddy sent. So Caddy keeps
+your domain as the Host (sign-in checks and passkeys use it), sets the TLS name to the ts.net one, and puts the
+visitor in `X-Real-IP`, which Tailscale leaves alone (`app.Handler.forwarded`).
+
 ## Faster Tailscale (kernel mode, optional)
 
 The Tailscale containers run in userspace (`TS_USERSPACE: "true"`), which costs CPU and tops out lower.

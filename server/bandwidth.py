@@ -13,7 +13,9 @@ The path a device came in by (path_of):
   - "funnel": through the Tailscale name from a device that isn't on the tailnet: Tailscale Funnel's public relay,
     which has a speed limit Tailscale doesn't publish;
   - "internet": straight to the server from a public address (a port forward or a reverse proxy);
-  - "local": the server itself.
+  - "local": the server itself;
+  - "proxy": through your own reverse proxy (settings: trusted_proxies), e.g. Caddy on a VPS reaching Encore over
+    Tailscale (decided in app.Handler.conn_path).
 """
 import collections
 import ipaddress
@@ -22,7 +24,7 @@ import threading
 import time
 import urllib.request
 
-PATHS = ("home", "tailscale", "funnel", "internet", "local")
+PATHS = ("home", "tailscale", "funnel", "internet", "local", "proxy")   # proxy: your own (Caddy on a VPS), app.trusted_proxy
 WINDOW = 5          # seconds: "now" and "fastest" are over this long
 KEEP_SECONDS = 60   # per-second counts kept per meter
 SESSION_GAP = 120   # a new request for the same thing from the same device within this: the same session
@@ -202,8 +204,8 @@ class MeteredWriter:
 # ------------------------------------------------------------------- Tailscale: direct or through its relays
 # Each Tailscale container serves its own counters (TS_ENABLE_METRICS, docker-compose.yml) on this machine:
 # tailscaled_outbound_bytes_total{path="direct_ipv4"|"direct_ipv6"|"derp"|"peer_relay_ipv4"|...}. "derp" and the peer
-# relays are Tailscale's relays: slower, and their speed comes and goes (a device away from home that can't reach the
-# server directly ends up there). Read when the admin page asks, at most every 2 s; rates from one look to the next.
+# relays: "derp" is Tailscale's own relays (slower, and their speed comes and goes: a device away from home that can't
+# reach the server directly ends up there); "peer_relay_*" is a relay of your own (a VPS: docs/bandwidth.md). Read when the admin page asks, at most every 2 s; rates from one look to the next.
 _METRIC = re.compile(r'^tailscaled_(outbound|inbound)_bytes_total\{[^}]*path="([a-z0-9_]+)"[^}]*\}\s+([0-9.e+]+)\s*$', re.M)
 
 
@@ -215,9 +217,16 @@ def parse_metrics(text):
 
 
 def split_paths(counts):
-    """{path: bytes} -> (direct, relayed)"""
+    """{path: bytes} -> (direct, relayed): relayed is Tailscale's relays (DERP) and peer relays (your own) together."""
+    d, own, derp = split3(counts)
+    return d, own + derp
+
+
+def split3(counts):
+    """{path: bytes} -> (direct, through your own peer relay, through Tailscale's relays)"""
     direct = sum(v for k, v in counts.items() if k.startswith("direct"))
-    return direct, sum(v for k, v in counts.items() if not k.startswith("direct"))
+    own = sum(v for k, v in counts.items() if k.startswith("peer_relay"))
+    return direct, own, sum(v for k, v in counts.items() if not k.startswith(("direct", "peer_relay")))
 
 
 def _fetch(url):
@@ -249,14 +258,15 @@ class TailscalePaths:
                     cur = {}
                 first = self.first.setdefault(name, (now, cur))
                 prev = self.prev.get(name)
-                d, r = split_paths(cur)
-                d0, r0 = split_paths(first[1])
-                item = {"name": name, "available": True, "since_direct": int(d - d0), "since_relayed": int(r - r0),
-                        "total_direct": int(d), "total_relayed": int(r), "now_direct_mbps": None, "now_relayed_mbps": None}
+                d, o, r = split3(cur)
+                d0, o0, r0 = split3(first[1])
+                item = {"name": name, "available": True, "since_direct": int(d - d0), "since_own_relay": int(o - o0),
+                        "since_relayed": int(r - r0), "now_direct_mbps": None, "now_own_relay_mbps": None, "now_relayed_mbps": None}
                 if prev and now > prev[0]:
-                    pd, pr = split_paths(prev[1])
+                    pd, po, pr = split3(prev[1])
                     dt = now - prev[0]
                     item["now_direct_mbps"] = round(max(0.0, d - pd) * 8 / dt / 1e6, 1)
+                    item["now_own_relay_mbps"] = round(max(0.0, o - po) * 8 / dt / 1e6, 1)
                     item["now_relayed_mbps"] = round(max(0.0, r - pr) * 8 / dt / 1e6, 1)
                 self.prev[name] = (now, cur)
                 out.append(item)

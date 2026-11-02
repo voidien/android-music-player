@@ -108,6 +108,7 @@ tailscaled_inbound_bytes_total{path="derp"} 999
 """
     m = bandwidth.parse_metrics(text)
     assert bandwidth.split_paths(m["outbound"]) == (1500000.0, 500000.0) and m["inbound"]["derp"] == 999
+    assert bandwidth.split3(m["outbound"]) == (1500000.0, 250000.0, 250000.0)
     c = Clock()
     n = [0]
 
@@ -122,4 +123,5 @@ tailscaled_inbound_bytes_total{path="derp"} 999
     assert tp.snapshot() is first   # (asked again within 2 s: the same answer)
     c.t += 2
     s = tp.snapshot()[0]
-    assert s["now_direct_mbps"] == 4.0 and s["now_relayed_mbps"] == 0.5 and s["since_direct"] == 1000000 and s["since_relayed"] == 125000
+    assert s["now_direct_mbps"] == 4.0 and s["now_relayed_mbps"] == 0.5 and s["now_own_relay_mbps"] == 0.0
+    assert s["since_direct"] == 1000000 and s["since_relayed"] == 125000 and s["since_own_relay"] == 0

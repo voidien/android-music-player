@@ -9,6 +9,7 @@ import collections
 import concurrent.futures
 import hashlib
 import hmac
+import ipaddress
 import http.client
 import importlib
 import json
@@ -112,7 +113,20 @@ def apply_settings():
     trakt.CLIENT_ID, trakt.CLIENT_SECRET = v["trakt_client_id"], v["trakt_client_secret"]
     anilist.CLIENT_ID, anilist.CLIENT_SECRET, anilist.REDIRECT = v["anilist_client_id"], v["anilist_client_secret"], v["anilist_redirect_url"]
     addons.ALLOW, addons.META_FALLBACK = tuple(v["addon_hosts"]), v["addon_meta_url"]
+    global TRUSTED_PROXIES
+    TRUSTED_PROXIES = tuple(ipaddress.ip_network(x) for x in v["trusted_proxies"])
     return v
+
+
+TRUSTED_PROXIES = ()   # your own reverse proxy's addresses (settings: trusted_proxies)
+
+
+def trusted_proxy(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(a in n for n in TRUSTED_PROXIES)
 
 
 def load_settings():
@@ -1163,15 +1177,34 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             self.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
         super().end_headers()
 
-    def client_ip(self):
+    def forwarded(self):
+        """(the visitor's address, came through your own proxy?). Tailscale serve/Funnel proxy from localhost and *set*
+        X-Forwarded-For to the address they saw (the last entry is the one to trust: anything before it is from the
+        visitor and may be made up). When that address is your own reverse proxy (settings: trusted_proxies, e.g. Caddy
+        on a VPS reaching Encore over Tailscale), the visitor is the X-Real-IP it sets (Tailscale leaves that header
+        alone), or else the X-Forwarded-For entry it added before its own."""
         peer = self.client_address[0]
-        if peer in ("127.0.0.1", "::1"):  # Tailscale serve/funnel proxies from localhost
-            # Tailscale *appends* the real address, so only the last entry can be trusted;
-            # anything before it was sent by the visitor and may be made up.
-            fwd = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
-            if fwd:
-                return fwd[:64]
-        return peer
+        parts = [p.strip() for p in self.headers.get("X-Forwarded-For", "").split(",") if p.strip()]
+        via = parts[-1] if peer in ("127.0.0.1", "::1") and parts else peer
+        if via != peer or peer in ("127.0.0.1", "::1"):
+            if not parts:
+                return peer, False
+            if not trusted_proxy(via):
+                return via[:64], False
+            before = parts[:-1]
+        elif trusted_proxy(peer):   # (your proxy straight to Encore's port)
+            before = parts
+        else:
+            return peer, False
+        real = (self.headers.get("X-Real-IP") or "").strip()
+        try:
+            ipaddress.ip_address(real)
+            return real, True
+        except ValueError:
+            return (before[-1][:64] if before else via[:64]), True
+
+    def client_ip(self):
+        return self.forwarded()[0]
 
     # -- helpers
     def send_json(self, obj, status=200, extra=None):
@@ -1881,7 +1914,9 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         self.proxy_stream(lambda fresh=False: resolve_stream(vid, kind, self.uid, fresh=fresh), "song", vid)
 
     def conn_path(self):
-        """How this device reached Encore: home network, Tailscale, Funnel, internet (bandwidth.path_of)."""
+        """How this device reached Encore: home network, Tailscale, Funnel, internet, your own proxy (bandwidth.path_of)."""
+        if self.forwarded()[1]:
+            return "proxy"
         peer = self.client_address[0]
         fwd = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip() if peer in ("127.0.0.1", "::1") else ""
         return bandwidth.path_of(peer, fwd)

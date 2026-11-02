@@ -1,0 +1,28 @@
+# Caddy on your VPS in front of Encore, which stays at home (docs/bandwidth.md: Your own VPS).
+# Replace example.com with your domain, and TAILNET with your tailnet's name (the part before .ts.net in Encore's
+# address). Both names need DNS A (and AAAA) records pointing at the VPS, and the VPS's ports 80 and 443 open.
+#
+# Caddy reaches Encore over Tailscale: the VPS is on your tailnet, and Encore's Tailscale answers on its ts.net names.
+# Tailscale picks the site by the TLS name (tls_server_name), so your own domain can stay the Host (sign-in checks and
+# passkeys use it). Tailscale replaces X-Forwarded-For with the VPS's address, so Caddy says who the visitor was in
+# X-Real-IP; put the VPS's Tailscale address in Profiles & server -> Your own reverse proxy so Encore believes it.
+
+tv.example.com {
+	reverse_proxy https://encore-tv.TAILNET.ts.net {
+		header_up X-Real-IP {remote_host}
+		transport http {
+			tls_server_name encore-tv.TAILNET.ts.net
+		}
+		flush_interval -1
+	}
+}
+
+music.example.com {
+	reverse_proxy https://encore.TAILNET.ts.net {
+		header_up X-Real-IP {remote_host}
+		transport http {
+			tls_server_name encore.TAILNET.ts.net
+		}
+		flush_interval -1
+	}
+}

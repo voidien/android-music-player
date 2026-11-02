@@ -3590,7 +3590,7 @@ async function renderAdminStats(tok) {
 // Downloads test data from Encore for up to 10 s (/api/speedtest, made up on the server: nothing else is fetched)
 // and says how fast it came, which way this device connects (/api/connection) and what that's enough for.
 const SpeedTest = (() => {
-  const PATH = { home: "your home network", tailscale: "Tailscale", funnel: "Tailscale Funnel", internet: "the internet", local: "this server itself" };
+  const PATH = { home: "your home network", tailscale: "Tailscale", funnel: "Tailscale Funnel", internet: "the internet", local: "this server itself", proxy: "your own proxy (VPS)" };
   const NEEDS = [["720p", 5], ["1080p", 10], ["4K (web)", 25], ["1080p remux", 40], ["4K remux", 80]];
   const ADVICE = {
     funnel: `This device isn't on your tailnet, so it comes in through Funnel: Tailscale's public relay, which has a speed limit Tailscale doesn't publish (often well under what a 4K movie needs).
@@ -3599,6 +3599,7 @@ const SpeedTest = (() => {
     home: "Straight to your server on your home network: the fastest way. A slow result here is the Wi-Fi or the device itself.",
     internet: "Straight to your server over the internet (a port forward or a reverse proxy): your home upload speed is the limit.",
     local: "",
+    proxy: "Through your own server in front of Encore (a VPS): the slower of its connection to you and its connection to Encore over Tailscale is the limit. Profiles & server → Bandwidth shows whether that one goes direct.",
   };
   const fmt = (n) => (n >= 100 ? Math.round(n) : n.toFixed(1));
   const panel = () => `<div class="panel" id="speed"><h2 class="panel-h">Connection to your server</h2>

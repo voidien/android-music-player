@@ -42,3 +42,14 @@ def test_secrets_are_never_shown():
     e = settings.effective({})
     assert e["features"] == [] and e["addon_img_hosts"] == list(settings.DEFAULT_IMG) and e["addon_meta_url"] == settings.DEFAULT_META
     assert settings.region("", "gb") == "GB" and settings.region("JP", "gb") == "JP"
+
+
+def test_trusted_proxies():
+    assert settings.clean("trusted_proxies", "100.101.102.103, 10.0.0.0/24,fd7a:115c:a1e0::5") == ["100.101.102.103/32", "10.0.0.0/24", "fd7a:115c:a1e0::5/128"]
+    assert settings.clean("trusted_proxies", "") == []
+    for bad in ("my-vps", "300.1.1.1", ["1.1.1.1"] * 11):
+        try:
+            settings.clean("trusted_proxies", bad)
+            assert False, bad
+        except ValueError:
+            pass

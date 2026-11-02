@@ -212,6 +212,22 @@ def main():
         check("Bandwidth: today's total, per path and per profile", today.get("bytes", 0) >= (3 << 20) + 501000
               and today["paths"].get("funnel") == 3 << 20 and today["users"].get("Alex", 0) >= (3 << 20) and bw["since_start"].get("funnel") == 3 << 20)
         check("Bandwidth: admins only", b.req("/api/admin/bandwidth")[0] == 403)
+        # your own reverse proxy (Caddy on a VPS, over Tailscale): its visitors told apart, its path named
+        # (Tailscale serve sets X-Forwarded-For to the VPS; Caddy says who its visitor was in X-Real-IP)
+        via = lambda ip: {"X-Forwarded-For": "100.64.9.9", "X-Real-IP": ip}   # noqa: E731
+        check("before it's trusted: the VPS is the visitor, on Tailscale", a.j("/api/connection", headers=via("198.51.100.1"))["path"] == "tailscale")
+        check("trusted proxies: addresses only", a.req("/api/admin/settings", "POST", {"trusted_proxies": "my-vps"})[0] == 400)
+        a.j("/api/admin/settings", method="POST", body={"trusted_proxies": "100.64.9.9"})
+        check("trusted: its path is \"proxy\" (and X-Real-IP from anyone else means nothing)",
+              a.j("/api/connection", headers=via("198.51.100.1"))["path"] == "proxy"
+              and a.j("/api/connection", headers={"X-Forwarded-For": "100.64.9.8", "X-Real-IP": "198.51.100.1"})["path"] == "tailscale")
+        guest = st.Client()
+        for _ in range(9):
+            guest.req("/api/auth/login", "POST", {"username": "Sam", "password": "wrong password"}, headers=via("198.51.100.1"))
+        locked = guest.req("/api/auth/login", "POST", {"username": "Sam", "password": "password99"}, headers=via("198.51.100.1"))[0]
+        other = st.Client().req("/api/auth/login", "POST", {"username": "Sam", "password": "password99"}, headers=via("198.51.100.2"))[0]
+        check(f"through the proxy, one visitor's wrong passwords lock only that visitor ({locked}), not everyone ({other})", locked == 429 and other == 200)
+        a.j("/api/admin/settings", method="POST", body={"trusted_proxies": ""})
         time.sleep(2.1)
         ts = {t["name"]: t for t in a.j("/api/admin/bandwidth")["tailscale"]}
         check("Bandwidth: Tailscale's own counters, direct and relayed (a container without them: says so)",
