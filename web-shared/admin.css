@@ -1,0 +1,33 @@
+/* Profiles & server (#/admin): the admin page both Encore pages share (web-shared/admin.js). Each site's own
+   stylesheet comes after this one and can adjust it. */
+.stat-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 16px; }
+.stat { background: var(--card); border-radius: var(--radius); padding: 10px 14px; min-width: 140px; }
+.stat b { display: block; font-size: 1.2rem; }
+.meter { height: 6px; background: var(--bg2); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+.meter i { display: block; height: 100%; background: var(--accent); }
+.setting { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--card); border-radius: var(--radius); padding: 12px 14px; }
+.setting + .setting { margin-top: 6px; }
+.setting select { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.setting input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.user-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+.user-row:first-child { border-top: 0; }
+.problem { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.problem:last-child { border-bottom: 0; }
+.mono { font-family: ui-monospace, monospace; word-break: break-all; }
+.pw-dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--bg2); color: var(--text); padding: 20px; width: min(92vw, 380px); }
+.pw-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.pw-form { display: grid; gap: 12px; }
+.pw-form h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.pw-form label { display: grid; gap: 6px; font-size: .9rem; color: var(--muted); }
+.pw-err { margin: 0; color: var(--danger); font-size: .9rem; }
+.pw-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.tv-access { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 4px; }
+.tv-access .tv-addon-form { flex-basis: 100%; margin: 4px 0 0; }
+.set-group h3, #set-features h3 { margin: 0 0 4px; font-size: 1rem; }
+.set-group, #set-features { margin-bottom: 10px; }
+.set-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.set-row > span:first-child { flex: 1 1 260px; }
+.set-field { display: flex; gap: 6px; flex: 1 1 280px; }
+.set-field .field { flex: 1; min-width: 0; }
+.set-msg { align-self: center; }
+.user-row .actions { flex-wrap: wrap; }

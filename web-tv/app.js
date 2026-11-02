@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.81";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.82";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2074,6 +2074,7 @@ function route() {
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/later") return done(renderLater(tok));
+  if (path === "/admin") return done(Admin.renderAdmin(tok));   // Profiles & server: the same page as Encore's (web-shared/admin.js)
   if (path === "/admin/live") return done(renderAdminLive(tok));
   if (path === "/admin/stats") return done(renderAdminStats(tok));
   if ((r = path.match(/^\/remote\/([^/]+)$/))) return done(renderRemote(tok, decodeURIComponent(r[1])));
@@ -2109,6 +2110,9 @@ function openLink(u) {
   location.replace(to || "#/");
 }
 const stale = (tok) => tok !== routeTok;
+// Profiles & server (#/admin): shared with Encore, the music site (web-shared/admin.js)
+const Admin = AdminKit({ $, $$, esc, api, toast, state, Features, fmtBytes, view, route: () => route(), stale, loading, failed,
+  version: APP_VERSION, newVersion: () => navigator.serviceWorker?.getRegistration("/").then((r) => r?.update()).catch(() => {}) });
 
 // ------------------------------------------------------------ movies and shows (flag tv_addons)
 // From each profile's own Stremio addon (its AIOStreams): rows, title pages, versions (server/addons.py). An item
@@ -3518,7 +3522,7 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Profile</h2><div><b>${esc(me.username)}</b>${me.is_admin ? ' <span class="muted small">(admin)</span>' : ""}</div>
       <div class="muted small">${me.youtube ? `Signed in to YouTube as ${esc(me.youtube.name || "")}` : "Not signed in to YouTube (optional: fewer \"are you a bot\" checks, age-restricted videos)."}</div>
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${tvMode ? " (its Account page, on your phone or computer)" : state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
-      <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin/stats">${svg("server")} Server stats</a><a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
+      <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin">${svg("user")} Manage profiles &amp; server</a><a class="btn" href="#/admin/stats">${svg("server")} Server stats</a><a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
       <button class="btn" id="acc-out">Sign out</button></div></div>
     ${tvMode ? "" : linkPanel()}
     ${tvMode ? "" : passkeyPanel()}

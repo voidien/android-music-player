@@ -1,0 +1,259 @@
+"use strict";
+// Profiles & server: the admin page both Encore pages share (Encore at #/admin, and Encore TV at #/admin): profiles,
+// who gets Encore TV's Movies & shows / Anime (and their addon), server settings and keys (they used to be .env lines),
+// updates, health and recent problems. Each page calls AdminKit once with what differs:
+//   const Admin = AdminKit({ $, $$, esc, api, toast, state, Features, fmtBytes, view, route: () => route(), stale, loading,
+//     failed, version: APP_VERSION, newVersion: () => ... });   then route "/admin" -> Admin.renderAdmin(tok)
+window.AdminKit = (cfg) => {
+  const { $, $$, esc, api, toast, state, Features, fmtBytes, view, stale, loading, failed } = cfg;
+
+  function askPassword({ title, current = false }) {
+    return new Promise((resolve) => {
+      const d = document.createElement("dialog");
+      d.className = "pw-dialog";
+      d.innerHTML = `<form method="dialog" class="pw-form"><h2>${esc(title)}</h2>
+        ${current ? '<label>Current password<input class="field" type="password" name="current" autocomplete="current-password" required></label>' : ""}
+        <label>New password (at least 8 characters)<input class="field" type="password" name="next" autocomplete="new-password" minlength="8" required></label>
+        <label>Type it again<input class="field" type="password" name="again" autocomplete="new-password" required></label>
+        <p class="pw-err" role="alert" hidden></p>
+        <div class="pw-actions"><button type="button" class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Save</button></div></form>`;
+      document.body.append(d);
+      const f = d.querySelector("form"), err = d.querySelector(".pw-err");
+      const done = (v) => { d.close(); d.remove(); resolve(v); };
+      d.querySelector('[value="cancel"]').onclick = () => done(null);
+      d.addEventListener("cancel", (e) => { e.preventDefault(); done(null); });   // (Escape)
+      f.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const next = f.next.value, again = f.again.value;
+        const bad = next.length < 8 ? "The new password needs at least 8 characters." : next !== again ? "The two new passwords aren't the same." : "";
+        if (bad) { err.textContent = bad; err.hidden = false; (next.length < 8 ? f.next : f.again).focus(); return; }
+        done({ current: current ? f.current.value : undefined, next });
+      });
+      d.showModal();
+    });
+  }
+
+  // Profiles & server → a profile's Encore TV (flags tv_addons / tv_anime): switch movies and shows / Anime on for them, lock their
+  // addon so only admins change it, and set up their addon (the link is never shown again, here either)
+  function tvAccess(u, tvf) {
+    const t = u.tv, a = t.addon || {};
+    const box = (k, label) => `<label class="toggle"><input type="checkbox" data-access="${k}" ${t[k] ? "checked" : ""}> ${label}</label>`;
+    const has = (f) => tvf.includes(f);   // (switched on for the server)
+    return `<div class="tv-access"><span class="muted small">Encore TV</span>
+      ${has("tv_addons") ? box("tv_addons", "Movies &amp; shows") : ""}${has("tv_anime") ? box("tv_anime", "Anime") : ""}
+      ${has("tv_addons") ? `${box("locked", "Only admins change their addon")}
+      <span class="muted small tv-addon-line">${a.configured ? `Addon: ${esc(a.name || "")} <span class="mono">${esc(a.host || "")}</span> · ${a.playback === "direct" ? "Directly (app)" : "Through Encore"}` : "No addon yet"}</span>
+      <button class="btn small" data-act="tv-addon">${a.configured ? "Change addon…" : "Set up addon…"}</button>
+      ${a.configured ? '<button class="btn small" data-act="tv-addon-remove">Remove addon</button>' : ""}
+      <form class="row-form tv-addon-form" hidden autocomplete="off">
+        <input class="field" name="url" type="url" inputmode="url" placeholder="${a.configured ? "New install link (empty: keep the current one)" : "AIOStreams install link …/manifest.json"}" ${a.configured ? "" : "required"}>
+        <select class="field" name="playback" aria-label="Versions play">${[["relay", "Through Encore"], ["direct", "Directly (app)"]].map(([k, n]) =>
+          `<option value="${k}" ${(a.playback || "relay") === k ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <button class="btn accent small">Save</button><div class="err" role="alert"></div></form>` : ""}</div>`;
+  }
+
+  // Profiles & server → Server settings: new features, and the keys and addresses Encore TV's movies and shows / Anime use
+  // (they used to be .env lines). Keys are never shown again: "set, ends in …", Replace, Clear, Test.
+  function serverSettings(c) {
+    const v = c.settings;
+    const secret = (k, label, help) => `<label class="set-row"><span>${label}${help ? `<br><span class="muted small">${help}</span>` : ""}</span>
+      <span class="set-field"><input class="field" type="password" name="${k}" autocomplete="new-password" placeholder="${v[k].set ? `Set${v[k].ends ? ` · ends in ${esc(v[k].ends)}` : ""} (type to replace)` : "Not set"}">
+      ${v[k].set ? `<button type="button" class="btn small" data-clear="${k}">Clear</button>` : ""}</span></label>`;
+    const text = (k, label, help, ph = "") => `<label class="set-row"><span>${label}${help ? `<br><span class="muted small">${help}</span>` : ""}</span>
+      <span class="set-field"><input class="field" name="${k}" value="${esc(Array.isArray(v[k]) ? v[k].join(", ") : v[k])}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"></span></label>`;
+    const group = (id, title, intro, body, test) => `<form class="panel set-group" id="set-${id}" autocomplete="off"><h3>${title}</h3>${intro ? `<p class="muted small">${intro}</p>` : ""}${body}
+      <div class="actions"><button class="btn accent small">Save</button>${test ? `<button type="button" class="btn small" data-test="${test}">Test</button>` : ""}<span class="muted small set-msg" role="status"></span></div></form>`;
+    return `<h2>Server settings</h2>
+      <div class="panel" id="set-features"><h3>New features</h3><p class="muted small">Off until switched on here. Movies &amp; shows and Anime are then switched on per profile above.</p>
+        ${c.features.map((f) => `<label class="set-row"><span>${esc(f.name)}<br><span class="muted small">${esc(f.description)}</span></span>
+          <input type="checkbox" data-feature="${f.id}" ${v.features.includes(f.id) ? "checked" : ""}></label>`).join("")}</div>
+      ${group("addons", "Movies &amp; shows: addresses", "Which addresses Encore TV may reach for each profile's addon.",
+        text("addon_hosts", "Addons on your network", "Your AIOStreams if it's on the home network or plain http: host:port, comma-separated (e.g. 192.168.1.10:3000). Public https addons need nothing here.", "192.168.1.10:3000") +
+        text("addon_img_hosts", "Where posters may come from", "Domains, comma-separated.") +
+        text("addon_meta_url", "Details for titles your addon has none for", "Stremio's Cinemeta; empty: none.", "https://v3-cinemeta.strem.io"))}
+      ${group("tmdb", "Discover and For you: TMDB", 'A free key from themoviedb.org → Settings → API (the API key, or the longer read access token).',
+        secret("tmdb_key", "TMDB key") + text("tmdb_region", "Country", `Whose streaming services Discover shows (two letters; empty: ${esc(c.region_default)}).`, c.region_default), "tmdb")}
+      ${group("trakt", "Trakt (optional)", "An app at trakt.tv/oauth/applications with the redirect urn:ietf:wg:oauth:2.0:oob. Each profile then connects its own Trakt.",
+        text("trakt_client_id", "Client ID") + secret("trakt_client_secret", "Client secret"), "trakt")}
+      ${group("anilist", "AniList (optional)", "An app at anilist.co/settings/developer. Its redirect URL must be exactly the address below. Each profile then connects its own AniList from a phone.",
+        text("anilist_client_id", "Client ID") + secret("anilist_client_secret", "Client secret") +
+        text("anilist_redirect_url", "Redirect URL", "Encore TV's address as your phone reaches it, then /al/done.", c.anilist_redirect_suggestion), "anilist")}`;
+  }
+  function wireServerSettings() {
+    const save = async (body, msg) => {
+      try {
+        await api("/api/admin/settings", { method: "POST", body });
+        if (body.features) Features.set((await api("/api/auth/state")).features);   // (this page's switched-on features too)
+        toast("Saved"); cfg.route();
+      }
+      catch (er) { if (msg) msg.textContent = er.message; else toast(er.message); return false; }
+      return true;
+    };
+    $("#set-features").onchange = (e) => {
+      if (!e.target.dataset.feature) return;
+      save({ features: $$("#set-features [data-feature]").filter((x) => x.checked).map((x) => x.dataset.feature) });
+    };
+    $$(".set-group").forEach((f) => {
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const body = {};
+        for (const i of f.querySelectorAll("input[name]")) if (i.type !== "password" || i.value.trim()) body[i.name] = i.value.trim();
+        if (Object.keys(body).length) save(body, f.querySelector(".set-msg"));
+      };
+      f.onclick = async (e) => {
+        const c = e.target.closest("[data-clear]"), t = e.target.closest("[data-test]");
+        if (c && confirm("Clear this key? What uses it stops until a new one is set.")) save({ [c.dataset.clear]: "" }, f.querySelector(".set-msg"));
+        if (t) {
+          const m = f.querySelector(".set-msg"); m.textContent = "Testing…";
+          try { const r = await api("/api/admin/settings/test", { method: "POST", body: { service: t.dataset.test }, timeout: 30000 }); m.textContent = (r.ok ? "✓ " : "✗ ") + r.message; }
+          catch (er) { m.textContent = er.message; }
+        }
+      };
+    });
+  }
+
+  async function renderAdmin(tok) {
+    if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
+    // after a change here, the page stays as it is (and where you'd scrolled to) until it's redrawn
+    const again = !!view.querySelector("#admin-page");
+    if (!again) view.innerHTML = loading();
+    const y = again ? (view.scrollTop || window.scrollY) : 0;
+    try {
+      const [{ users, tv_features: tvf = [] }, st, probs, used, conf] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null),
+        Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null, api("/api/admin/settings").catch(() => null)]);
+      const usage = (id) => {   // flag admin_storage: what this profile downloaded to the server
+        const u = used?.profiles?.[id]; if (!used) return "";
+        const parts = u ? [u.songs && `${u.songs} song${u.songs === 1 ? "" : "s"}, ${fmtBytes(u.songs_bytes)}`, u.videos && `${u.videos} video${u.videos === 1 ? "" : "s"}, ${fmtBytes(u.videos_bytes)}`].filter(Boolean) : [];
+        return `<div class="muted small">Downloaded to the server: ${parts.length ? esc(parts.join(" · ")) : "nothing"}</div>`;
+      };
+      const h = st.health || {};
+      const problem = (p) => `<div class="problem"><div><b>${esc(p.where)}</b> <span class="muted small">${new Date(p.at * 1000).toLocaleString()}</span></div>
+        <div class="small">${esc(p.error)}</div>${p.trace?.length ? `<div class="muted small mono">${p.trace.map(esc).join("<br>")}</div>` : ""}</div>`;
+      const problems = probs ? [...probs.errors, ...probs.page_errors].sort((a, b) => b.at - a.at) : [];
+      if (stale(tok)) return;
+      view.innerHTML = `
+        <h1 id="admin-page">Profiles & server</h1>
+        <h2>Profiles</h2>
+        <div class="panel">${users.map((u) => `<div class="user-row" data-uid="${u.id}">
+            <div><b>${esc(u.username)}</b>${u.is_admin ? '<span class="pill">admin</span>' : ""}${u.id === state.me.id ? ' <span class="muted small">(you)</span>' : ""}
+              <div class="muted small">${u.youtube ? "YouTube: " + esc(u.youtube.name || "signed in") : "Not signed in to YouTube"}</div>${usage(u.id)}</div>
+            <div class="actions" style="margin:0">
+              <button class="btn small" data-act="pw">Reset password</button>
+              <button class="btn small" data-act="rename">Rename</button>
+              ${u.id === state.me.id ? "" : `<button class="btn small" data-act="admin">${u.is_admin ? "Remove admin" : "Make admin"}</button>
+                <button class="btn small danger" data-act="del">Delete</button>`}
+            </div>${tvf.length && u.tv ? tvAccess(u, tvf) : ""}</div>`).join("")}</div>
+        <h2>Add a profile</h2>
+        <form class="panel row-form" id="new-user" autocomplete="off">
+          <input class="field" name="username" placeholder="Profile name" required maxlength="32" autocapitalize="none">
+          <input class="field" name="password" type="password" placeholder="Password (8+ characters)" required minlength="8" autocomplete="new-password">
+          <label class="toggle"><input type="checkbox" name="is_admin"> Admin</label>
+          <button class="btn accent">Add profile</button>
+        </form>
+        <p class="muted small">There's no sign-up page: only admins can add profiles. Tell the person their profile name and password.</p>
+        ${conf ? serverSettings(conf) : ""}
+        <h2>Server</h2>
+        <div class="stat-row">
+          <div class="stat"><span class="muted small">Encore</span><b>${esc(st.version)}</b></div>
+          <div class="stat"><span class="muted small">yt-dlp</span><b>${esc(st.ytdlp || "?")}</b></div>
+          <div class="stat"><span class="muted small">ytmusicapi</span><b>${esc(st.ytmusicapi || "?")}</b></div>
+          <div class="stat"><span class="muted small">Downloads</span><b>${fmtBytes(st.library_size)}</b></div>
+          <div class="stat"><span class="muted small">Free disk</span><b>${fmtBytes(st.disk.free)}</b><div class="meter"><i style="width:${(100 * (st.disk.total - st.disk.free) / st.disk.total).toFixed(1)}%"></i></div></div>
+        </div>
+        <div class="setting"><span>Update yt-dlp and ytmusicapi<br><span class="muted small">YouTube changes often; these two keep up (playback and pages). ${st.auto_update ? "Checked automatically every day." : "Automatic updates are off."}
+          ${st.update.running ? " Updating now…" : st.update.restart_pending ? ` Version ${esc(st.update.version)} installed; ${st.restart_on_update ? "the server restarts by itself when nothing is playing." : "restart the server to use it."}` : st.update.error ? " Last try failed: " + esc(st.update.error) : st.update.last ? " Last checked " + new Date(st.update.last * 1000).toLocaleString() + "." : ""}</span></span>
+          <button class="btn" id="upd" ${st.update.running ? "disabled" : ""}>Check now</button></div>
+        <div class="setting"><span>Update Encore from GitHub<br><span class="muted small" id="enc-upd-status">${encoreUpdateText(st.encore_update)}</span></span>
+          <button class="btn" id="enc-upd" ${st.encore_update.requested || st.encore_update.status?.state === "updating" ? "disabled" : ""}>Update now</button></div>
+        ${st.health ? `<h2>Health</h2>
+        <div class="stat-row">
+          <div class="stat"><span class="muted small">Up for</span><b>${esc(fmtUptime(h.uptime))}</b></div>
+          <div class="stat"><span class="muted small">Connections</span><b>${Object.values(h.connections || {}).reduce((a, b) => a + b, 0)} / ${h.max_connections}</b></div>
+          <div class="stat"><span class="muted small">Streams relayed</span><b>${h.relays} / ${h.max_relays}</b></div>
+          <div class="stat"><span class="muted small">Threads</span><b>${h.threads}</b></div>
+          <div class="stat"><span class="muted small">Cache hits</span><b>${h.cache_hit_rate == null ? "–" : Math.round(h.cache_hit_rate * 100) + "%"}</b></div>
+        </div>` : ""}
+        ${probs ? `<h2>Recent problems</h2>
+        <div class="panel">${problems.length ? problems.slice(0, 30).map(problem).join("") : '<p class="muted small">Nothing went wrong lately.</p>'}</div>
+        ${problems.length ? '<div class="actions"><button class="btn small" id="clear-problems">Clear</button></div>' : ""}` : ""}`;
+      if (again) { if (view.scrollHeight > view.clientHeight) view.scrollTop = y; else window.scrollTo(0, y); }
+      $("#clear-problems")?.addEventListener("click", async () => { try { await api("/api/admin/errors", { method: "DELETE" }); cfg.route(); } catch (er) { toast(er.message); } });
+      $("#new-user").onsubmit = async (e) => {
+        e.preventDefault();
+        const d = Object.fromEntries(new FormData(e.target));
+        try { await api("/api/admin/users", { method: "POST", body: { ...d, is_admin: !!d.is_admin } }); toast(`Profile "${d.username}" added`); cfg.route(); } catch (er) { toast(er.message); }
+      };
+      if (conf) wireServerSettings();
+      // Encore TV's movies and shows / Anime, per profile: who may use them, the lock, and the profile's addon
+      view.querySelector(".panel").onchange = async (e) => {
+        const c = e.target.closest("[data-access]"); if (!c) return;
+        const uid = +c.closest("[data-uid]").dataset.uid;
+        try { await api(`/api/admin/users/${uid}`, { method: "POST", body: { [c.dataset.access]: c.checked } }); toast("Saved"); }
+        catch (er) { toast(er.message); c.checked = !c.checked; }
+      };
+      view.querySelector(".panel").onsubmit = async (e) => {
+        const f = e.target.closest(".tv-addon-form"); if (!f) return;
+        e.preventDefault();
+        const uid = +f.closest("[data-uid]").dataset.uid, d = Object.fromEntries(new FormData(f));
+        const body = { playback: d.playback, ...(d.url.trim() ? { url: d.url.trim() } : {}) };
+        f.querySelector(".err").textContent = "";
+        f.querySelector("button.accent").disabled = true;
+        try { await api(`/api/admin/users/${uid}/addon`, { method: "POST", body, timeout: 45000 }); toast("Addon saved"); cfg.route(); }
+        catch (er) { f.querySelector(".err").textContent = er.message; f.querySelector("button.accent").disabled = false; }
+      };
+      view.querySelector(".panel").onclick = async (e) => {
+        const b = e.target.closest("[data-act]"); if (!b) return;
+        const uid = +b.closest("[data-uid]").dataset.uid, u = users.find((x) => x.id === uid);
+        try {
+          if (b.dataset.act === "pw") {
+            const p = await askPassword({ title: `New password for ${u.username}` }); if (!p) return;
+            await api(`/api/admin/users/${uid}`, { method: "POST", body: { password: p.next } }); toast("Password reset. They've been signed out everywhere.");
+          } else if (b.dataset.act === "rename") {
+            const name = prompt("New profile name", u.username); if (!name?.trim()) return;
+            await api(`/api/admin/users/${uid}`, { method: "POST", body: { username: name.trim() } });
+          } else if (b.dataset.act === "admin") {
+            await api(`/api/admin/users/${uid}`, { method: "POST", body: { is_admin: !u.is_admin } });
+          } else if (b.dataset.act === "tv-addon") {
+            const f = b.closest("[data-uid]").querySelector(".tv-addon-form"); f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").focus(); return;
+          } else if (b.dataset.act === "tv-addon-remove") {
+            if (!confirm(`Remove ${u.username}'s addon? Where they stopped in its movies and shows is kept.`)) return;
+            await api(`/api/admin/users/${uid}/addon`, { method: "DELETE" });
+          } else if (b.dataset.act === "del") {
+            if (!confirm(`Delete ${u.username}? Their likes, playlists and history go too. Songs they downloaded stay on the server.`)) return;
+            await api(`/api/admin/users/${uid}`, { method: "DELETE" });
+          }
+          cfg.route();
+        } catch (er) { toast(er.message); }
+      };
+      $("#enc-upd").onclick = async (e) => {
+        e.target.disabled = true;
+        try {
+          const u = await api("/api/admin/update-encore", { method: "POST" });
+          $("#enc-upd-status").textContent = encoreUpdateText(u);
+          toast(u.status ? "Asked the server to update. Encore restarts if there's something new." : "Saved the request, but the server's update service isn't set up yet (see the note next to the button).", 6000);
+          // follow along; the page reloads by itself if a new version comes up
+          let n = 0;
+          const poll = async () => {
+            if (location.hash !== "#/admin" || ++n > 60) return;
+            try { const s = await api("/api/admin/status"); $("#enc-upd-status").textContent = encoreUpdateText(s.encore_update); if (s.version !== cfg.version) cfg.newVersion?.(); } catch { /* restarting */ }
+            setTimeout(poll, 5000);
+          };
+          setTimeout(poll, 3000);
+        } catch (er) { toast(er.message); e.target.disabled = false; }
+      };
+      $("#upd").onclick = async () => { await api("/api/admin/update-ytdlp", { method: "POST" }); toast("Checking for a new yt-dlp…"); setTimeout(cfg.route, 4000); };
+    } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+  }
+
+  const fmtUptime = (s) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor((s || 0) / 60)} min`);
+
+  // What the server's update service (tools/auto-update.sh) last said, for the admin page.
+  function encoreUpdateText(u) {
+    const s = u?.status;
+    if (!s) return `Checks GitHub every hour once it's set up. Run this once on the server: sudo sh tools/install-auto-update.sh${u?.requested ? " (your request will run then)" : ""}`;
+    const when = s.at ? new Date(s.at * 1000).toLocaleString() : "";
+    if (u.requested) return "Update requested; starting in a few seconds…";
+    return `${s.message || s.state} (${when}). Checked every hour.`;
+  }
+  return { renderAdmin, askPassword };
+};

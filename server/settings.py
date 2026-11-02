@@ -1,4 +1,4 @@
-"""Server-wide settings an admin changes on Profiles & server (music site): which new features are on, the keys
+"""Server-wide settings an admin changes on Profiles & server (Account → Manage profiles & server, in Encore or Encore TV): which new features are on, the keys
 for TMDB, Trakt and AniList, and which addon, poster and details addresses Encore TV may reach. Kept in the
 database (store.server_settings) and applied at once, without a restart.
 

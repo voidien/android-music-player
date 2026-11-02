@@ -238,7 +238,7 @@ If playback breaks, that button is the first thing to try.
 | `ACCOUNT_MAX_FAILS` | `20` | Sign-in lockout per profile |
 | `MAX_JOBS_PER_PROFILE` | `1000` | Downloads one profile can have waiting (of `MAX_JOBS`, 3000) |
 | `BACKGROUND_THREADS` | `6` | Threads for work done after answering (like sync, prefetch, save-as-I-play) |
-| `ENCORE_FEATURES`, `TV_ADDON_HOSTS`, `TV_ADDON_IMG_HOSTS`, `TV_ADDON_META_URL`, `TMDB_API_KEY`, `TMDB_REGION`, `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`, `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`, `ANILIST_REDIRECT_URL` | (none) | **No longer set here:** music site → Profiles & server → Server settings (new features, TMDB / Trakt / AniList keys, addon addresses). A value still in `.env` is copied there once, on the first start of 0.2.79 or later; after that only the page changes it |
+| `ENCORE_FEATURES`, `TV_ADDON_HOSTS`, `TV_ADDON_IMG_HOSTS`, `TV_ADDON_META_URL`, `TMDB_API_KEY`, `TMDB_REGION`, `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`, `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`, `ANILIST_REDIRECT_URL` | (none) | **No longer set here:** Account → Manage profiles & server → Server settings (in Encore or Encore TV) (new features, TMDB / Trakt / AniList keys, addon addresses). A value still in `.env` is copied there once, on the first start of 0.2.79 or later; after that only the page changes it |
 | `ANILIST_RATE` | `25` | AniList calls a minute for the whole server (AniList allows 30 while it's degraded, else 90) |
 | `TMDB_URL`, `TRAKT_URL`, `ANILIST_URL`, `ANILIST_OAUTH_URL`, `ANIME_MAP_URL`, `KITSU_URL` | the real ones | Only for tests (fakes) |
 

@@ -855,6 +855,21 @@ try {
   ok(/GB/.test(await music.textContent("#set-tmdb .set-msg")), "Save a country, and Test the key (it says it works)");
   await shot(music, "admin-server-settings");
   await page.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
+
+  // --- the same Profiles & server page in Encore TV (web-shared/admin.js), from its Account page
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector('a.btn[href="#/admin"]');
+  await page.click('a.btn[href="#/admin"]');
+  await page.waitForSelector("#set-tmdb");
+  ok((await page.$$eval(".user-row b", (b) => b.map((x) => x.textContent))).includes("viewer") && await page.$('#set-features [data-feature="tv_anime"]')
+    && /Update Encore from GitHub/.test(await page.textContent("#view")), "Encore TV: Profiles & server, the same page as Encore's (profiles, server settings, updates)");
+  await page.fill('#set-tmdb input[name="tmdb_region"]', "ca");
+  await page.click("#set-tmdb button.accent");
+  await page.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "CA"));
+  await page.waitForFunction(() => document.querySelector('#set-tmdb input[name="tmdb_region"]')?.value === "CA");
+  ok(await page.$("#admin-page"), "and its changes are saved from Encore TV too (the page stays, redrawn in place)");
+  await shot(page, "tv-admin");
+  await page.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
   ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));
 
   // --- a device that decodes VP9 in hardware (like most TV boxes): VP9 streams

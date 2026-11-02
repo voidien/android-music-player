@@ -10,7 +10,7 @@ addon.
    AIOStreams runs on your home network or over plain http, list it under "Addons on your network" (host:port, e.g.
    `192.168.1.10:3000`). (Before 0.2.79 these were `.env` lines, `ENCORE_FEATURES` and `TV_ADDON_HOSTS`; a value still
    there is copied to the page once. `settings.py`, `store.server_settings`; applied at once, no restart.)
-2. **Who may use it**: music site → Profiles & server. Each profile has **Movies & shows** and **Anime** switches
+2. **Who may use it**: Account → Manage profiles & server (in Encore or Encore TV: the same page). Each profile has **Movies & shows** and **Anime** switches
    (off for new and existing profiles, on for admins), **Only admins change their addon** (a lock), and
    **Set up addon…** (the admin pastes the profile's link and picks how versions play; the link isn't shown again,
    to anyone). Without the switch, the profile's pages don't show the tab and the server answers 404
