@@ -8,7 +8,7 @@ const VERSION = "0.2.84";   // must match APP_VERSION in app.js / server/app.py
 const SHELL = `en-shell-${VERSION}`;
 const AUDIO = "en-audio";   // device-saved songs (never expired automatically)
 const DATA = "en-data";     // last-seen pages + cover art (cleared on sign-out)
-const SHELL_FILES = ["/", "/app.js", "/style.css", "/shared/theme.js", "/shared/passkey.js", "/shared/cast.js", "/shared/screens.js", "/shared/links.js", "/shared/core.js", "/shared/account.js", "/shared/admin.js", "/shared/admin.css", "/logo.svg",
+const SHELL_FILES = ["/", "/app.js", "/style.css", "/shared/theme.js", "/shared/passkey.js", "/shared/cast.js", "/shared/screens.js", "/shared/links.js", "/shared/core.js", "/shared/account.js", "/shared/admin.js", "/shared/textlock.js", "/shared/admin.css", "/logo.svg",
   "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable.png"];
 
 self.addEventListener("install", (e) => {

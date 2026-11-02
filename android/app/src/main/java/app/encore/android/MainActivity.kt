@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
@@ -210,6 +211,13 @@ class MainActivity : Activity() {
     }
 
     /** A message for the web page (see window.__encoreNative in app.js). */
+    /** OK on a text box (TV boxes): the page made it writable and focused; bring up the keyboard for it. */
+    fun showKeyboard() {
+        val w = web ?: return
+        w.requestFocus()
+        getSystemService(InputMethodManager::class.java)?.showSoftInput(w, InputMethodManager.SHOW_IMPLICIT)
+    }
+
     fun toPage(msg: JSONObject) {
         web?.evaluateJavascript("window.__encoreNative&&window.__encoreNative(${JSONObject.quote(msg.toString())})", null)
     }

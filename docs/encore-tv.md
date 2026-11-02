@@ -190,10 +190,11 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   video of one profile, per process): no cookie, CORS and `Cross-Origin-Resource-Policy: cross-origin`
   for the Chromecast, the audio, or an Encore TV manifest (H.264 ≤ 1080p, AAC, no subtitles) and its
   pieces re-pointed through the same prefix. Live streams can't be cast yet.
-- **Text boxes with the remote (0.2.84):** in remote mode (`SpatialNav`) every text box on every page is read-only
-  until OK (or a tap) on it, so moving down a page (Account, Profiles & server) never brings up the keyboard: OK
-  makes it writable and asks the app for the keyboard (`showKeyboard` in the bridge; a browser: focus again).
-  Moving off it makes it read-only again; left/right on a read-only box move on instead of along its text.
+- **Text boxes with the remote (0.2.84):** in remote mode (Encore TV's `SpatialNav`, and Encore's `TvBox` on a TV
+  box) every text box on every page is read-only until OK (or a tap) on it, so moving down a page (Account, Profiles
+  & server) never brings up the keyboard: OK makes it writable and asks the app for the keyboard (`showKeyboard` in
+  both apps' bridges; a browser: focus again). Moving off it makes it read-only again; left/right on a read-only box
+  move on instead of along its text. One implementation for both: `web-shared/textlock.js`.
 - **Encore (music) on a TV box (0.2.48):** the music app has the TV app's launcher entry (leanback
   category and banner), its setup screen (servers found on the home network, port 8080, as buttons,
   and an on-screen keyboard for the remote) and `isTV()` in its bridge. The music page then runs

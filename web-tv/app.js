@@ -3886,24 +3886,7 @@ const SpatialNav = (() => {
     next.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
     return true;
   }
-  // text boxes on a remote: moving onto one doesn't bring up the keyboard (it would cover the page and take the
-  // arrows); OK (or a tap) on it does. Read-only until then, and again once you move off it.
-  const TEXT = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden]):not([type=file]), textarea";
-  function lock(el) {
-    if (el.matches?.(TEXT) && !el.readOnly && !el.dataset.typing) { el.readOnly = true; el.dataset.tvlock = "1"; }
-  }
-  const locked = (el) => el?.dataset?.tvlock === "1" && el.readOnly;
-  let unlocking = false;
-  function unlock(el) {
-    el.readOnly = false;
-    delete el.dataset.tvlock;
-    el.dataset.typing = "1";
-    try { const n = el.value.length; el.setSelectionRange(n, n); } catch { /* (some types have no caret) */ }
-    if (window.EncoreTVAndroid?.showKeyboard) { try { window.EncoreTVAndroid.showKeyboard(); } catch { /* an older app */ } return; }
-    unlocking = true;   // (a browser: focusing it again, now writable, brings up the keyboard)
-    try { el.blur(); el.focus({ preventScroll: true }); } finally { unlocking = false; }
-  }
-  const lockAll = (root) => { if (root.nodeType !== 1) return; lock(root); root.querySelectorAll?.(TEXT).forEach(lock); };
+  const locked = (el) => TextLock.locked(el);   // (text boxes: web-shared/textlock.js)
   // a drop-down on a remote: arrows move on (they'd change its value), OK opens a list to pick from
   function pickFrom(sel) {
     const row = sel.closest("label, .sb-row");
@@ -3945,7 +3928,6 @@ const SpatialNav = (() => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     lastKey = Date.now();
     const t = e.target;
-    if (e.key === "Enter" && locked(t)) { e.preventDefault(); unlock(t); return; }   // OK on a text box: now type
     if (e.key === "Enter" && t.matches?.("a.vcard") && !Menu.isOpen()) return okDown(e, t);
     if (e.key === "Enter" && !e.repeat && !Menu.isOpen()) {
       if (t.matches?.("select")) { e.preventDefault(); pickFrom(t); return; }
@@ -3994,15 +3976,7 @@ const SpatialNav = (() => {
       if (k) { places.set(location.hash, k); if (places.size > 60) places.delete(places.keys().next().value); }
     });
     document.addEventListener("click", (e) => { if (e.target.closest?.(".side-nav a, .brand")) intoPage = true; }, true);
-    // every text box starts read-only (pages draw new ones all the time), and goes back to it when left
-    lockAll(document.body);
-    new MutationObserver((ms) => { for (const m of ms) m.addedNodes.forEach(lockAll); }).observe(document.body, { childList: true, subtree: true });
-    document.addEventListener("focusout", (e) => {
-      if (unlocking || !e.target.dataset?.typing) return;
-      delete e.target.dataset.typing;
-      lock(e.target);
-    });
-    document.addEventListener("click", (e) => { if (locked(e.target)) unlock(e.target); });   // (a tap, or a mouse)
+    TextLock.start(window.EncoreTVAndroid);   // text boxes: the keyboard only after OK on one
   }
   return { on: tvMode, settle, move, held };
 })();

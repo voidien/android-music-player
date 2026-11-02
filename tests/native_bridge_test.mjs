@@ -43,6 +43,7 @@ const FAKE = () => {
   window.__fake = { P, log, emit, state };
   window.EncoreAndroid = {
     appVersion: () => "1.0.5",
+    showKeyboard: () => log.push(["showKeyboard"]),
     setTrack: (j) => { const d = JSON.parse(j); P.radio = d.radio; log.push(["setTrack", d.current.id, d.upcoming.map((u) => u.id)]); P.items = [d.current, ...d.upcoming]; P.i = 0; P.pos = 0; P.ended = false; P.pwr = false; state(); },
     setUpcoming: (j) => { const d = JSON.parse(j); P.radio = d.radio; log.push(["setUpcoming", d.current, d.upcoming.map((u) => u.id)]); if (P.items[P.i]?.id === d.current) P.items = [P.items[P.i], ...d.upcoming], P.i = 0; },
     play: () => { log.push(["play"]); if (P.ended) { P.ended = false; P.pos = 0; } P.pwr = true; state(); },
@@ -336,6 +337,13 @@ async function main() {
   ok(await who() === a0, "Up comes back to it");
   for (let i = 0; i < 4 && !(await tv.evaluate(() => !!document.activeElement.closest("#topbar"))); i++) await tv.keyboard.press("ArrowUp");
   ok(await tv.evaluate(() => !!document.activeElement.closest("#topbar")), "Up goes on up to the top bar");
+  // text boxes: passing over them doesn't bring up the keyboard; OK on one does
+  await tv.focus("#top-q");
+  ok(await tv.evaluate(() => document.activeElement.readOnly && !window.__fake.log.some((l) => l[0] === "showKeyboard")), "TV: on the search box, no keyboard yet (read-only)");
+  await tv.keyboard.press("Enter");
+  ok(await tv.evaluate(() => !document.activeElement.readOnly && document.activeElement.id === "top-q" && window.__fake.log.some((l) => l[0] === "showKeyboard")), "TV: OK on it, now it takes typing and the app brings up the keyboard");
+  await tv.keyboard.press("ArrowDown");
+  ok(await tv.evaluate(() => document.querySelector("#top-q").readOnly), "TV: moving off it, read-only again");
   for (let i = 0; i < 4 && !(await tv.evaluate(() => !!document.activeElement.closest(".trow, .card"))); i++) await tv.keyboard.press("ArrowDown");
   const playsBefore = await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "setTrack").length);
   await tv.keyboard.press("Enter");

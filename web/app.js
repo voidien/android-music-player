@@ -935,7 +935,7 @@ const TvBox = (() => {
     const t = e.target;
     // in a text box left/right move the cursor (until its ends); on a slider they change it
     if (t.matches?.("input[type=range]") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
-    if (t.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    if (t.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea") && !TextLock.locked(t) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       let atEnd = true;
       try { atEnd = t.selectionStart === t.selectionEnd && (e.key === "ArrowLeft" ? t.selectionStart === 0 : t.selectionEnd === t.value.length); } catch { /* no caret */ }
       if (!atEnd) return;
@@ -960,6 +960,7 @@ const TvBox = (() => {
   }
   if (tvMode) {
     document.body.classList.add("tvmode");
+    TextLock.start(window.EncoreAndroid);   // text boxes: the keyboard only after OK on one (web-shared/textlock.js)
     zoom(); addEventListener("resize", zoom);
     document.addEventListener("keydown", onKey, true);
     addEventListener("hashchange", settle);

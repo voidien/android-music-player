@@ -27,6 +27,11 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
 
+    /** OK on a text box (TV boxes): the keyboard for it. Moving onto a box doesn't (the page keeps it read-only
+     *  until OK: web-shared/textlock.js). */
+    @JavascriptInterface
+    fun showKeyboard() = ui { activity.showKeyboard() }
+
     /** Running on a TV box: the page draws for a remote control (arrow keys, 10-foot size). */
     @JavascriptInterface
     fun isTV(): Boolean = activity.isTV
