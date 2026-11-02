@@ -171,6 +171,38 @@ window.AdminKit = (cfg) => {
       <div class="panel"><h3>Per day</h3>${b.days.length ? b.days.map((d) => `<div class="bw-row"><span><b>${esc(d.day)}</b> <span class="muted small">${Object.entries(d.paths).map(([p, n]) => `${esc(BW_PATH[p] || p)} ${fmtBytes(n)}`).join(" · ")}</span><br>
         <span class="muted small">${Object.entries(d.users).map(([u, n]) => `${esc(u)} ${fmtBytes(n)}`).join(" · ")}</span></span><b>${fmtBytes(d.bytes)}</b></div>`).join("") : '<p class="muted small">Nothing yet.</p>'}</div>`;
   }
+  // Speed: how long things take (server/timings.py): the server's own work per request, each outside service it waits
+  // on, and what each device saw (there and back; Play to the picture). Since the server started; Refresh to look again
+  const secs = (x) => x < 1 ? `${Math.round(x * 1000)} ms` : `${x < 10 ? x.toFixed(1) : Math.round(x)} s`;
+  const SPEED_ORDER = ["Server", "Your addon", "YouTube", "TMDB", "Trakt", "AniList"];
+  function speedDraw(el, d) {
+    const groups = [...new Set(d.kinds.map((k) => k.group))].sort((a, b) => {
+      const i = (g) => (SPEED_ORDER.indexOf(g) + 1 || (g.startsWith("Device") ? 50 : 99));
+      return i(a) - i(b) || a.localeCompare(b);
+    });
+    const nice = (k) => k.group === "Server" ? k.name.replace(/^tv_/, "").replace(/_/g, " ") : k.name;   // (a request's handler, in words)
+    const row = (k) => `<tr><td>${esc(nice(k))}</td><td>${k.count}</td><td>${secs(k.median)}</td><td class="${k.p90 >= d.slow_after ? "warn" : ""}">${secs(k.p90)}</td>
+      <td>${secs(k.slowest)}</td><td>${k.errors ? `<span class="warn">${k.errors}</span>` : ""}</td></tr>`;
+    el.innerHTML = groups.length ? `${groups.map((g) => {
+      const ks = d.kinds.filter((k) => k.group === g);
+      return `<div class="panel"><h3>${esc(g)}</h3><div class="sp-wrap"><table class="sp"><thead><tr><th></th><th>Times</th><th>Usually</th><th>Slow ones (1 in 10)</th><th>Slowest</th><th>Failed</th></tr></thead>
+        <tbody>${ks.slice(0, 10).map(row).join("")}</tbody>${ks.length > 10 ? `<tbody class="sp-more" hidden>${ks.slice(10).map(row).join("")}</tbody>` : ""}</table></div>
+        ${ks.length > 10 ? `<button class="btn small" data-sp-more>All ${ks.length}</button>` : ""}</div>`;
+    }).join("")}
+      <div class="panel"><h3>Slowest lately (${secs(d.slow_after)} or more)</h3>${d.slow.length ? d.slow.map((x) => `<div class="bw-row"><span>${esc(nice(x))} <span class="muted small">${esc(x.group)}${x.ok ? "" : " · failed"}</span></span>
+        <span class="small bw-nums"><b>${secs(x.seconds)}</b><br><span class="muted">${ago(x.at)}</span></span></div>`).join("") : '<p class="muted small">None.</p>'}</div>
+      <p class="muted small">Reading it: a device's time much longer than the server's for the same thing is the connection (Funnel, Tailscale's relays, Wi-Fi). A server time about as long as your addon's or YouTube's is waiting on them (your AIOStreams asks all its sources before it answers). "Play" is from pressing Play to the picture moving.</p>`
+      : '<p class="muted small">Nothing timed yet: use the apps for a while, then look again.</p>';
+    el.onclick = (e) => {
+      const b = e.target.closest("[data-sp-more]"); if (!b) return;
+      b.closest(".panel").querySelector(".sp-more").hidden = false; b.remove();
+    };
+  }
+  async function speed(el) {
+    if (!el) return;
+    try { speedDraw(el, await api("/api/admin/speed")); } catch (e) { el.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; }
+  }
+
   async function bandwidth(el) {
     const tick = async () => {
       if (!el.isConnected) return;
@@ -243,6 +275,9 @@ window.AdminKit = (cfg) => {
         </div>` : ""}
         <h2>Bandwidth</h2>
         <div id="bw-panel"><p class="muted small">Loading…</p></div>
+        <div class="shelf-head"><h2>Speed</h2><span><button class="btn small" id="sp-refresh">Refresh</button> <button class="btn small" id="sp-clear">Start again</button></span></div>
+        <p class="muted small">How long things take, since the server started: this server, what it waits on, and what each device saw.</p>
+        <div id="speed-panel"><p class="muted small">Loading…</p></div>
         ${probs ? `<h2>Recent problems</h2>
         <div class="panel">${problems.length ? problems.slice(0, 30).map(problem).join("") : '<p class="muted small">Nothing went wrong lately.</p>'}</div>
         ${problems.length ? '<div class="actions"><button class="btn small" id="clear-problems">Clear</button></div>' : ""}` : ""}`;
@@ -255,6 +290,9 @@ window.AdminKit = (cfg) => {
       };
       if (conf) wireServerSettings();
       bandwidth($("#bw-panel"));   // (a redraw made a new one: the old one's refresh stops by itself)
+      speed($("#speed-panel"));
+      $("#sp-refresh").onclick = () => speed($("#speed-panel"));
+      $("#sp-clear").onclick = async () => { try { await api("/api/admin/speed/clear", { method: "POST" }); speed($("#speed-panel")); } catch (er) { toast(er.message); } };
       // Encore TV's movies and shows / Anime, per profile: who may use them, the lock, and the profile's addon
       view.querySelector(".panel").onchange = async (e) => {
         const c = e.target.closest("[data-access]"); if (!c) return;

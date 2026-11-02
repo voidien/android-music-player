@@ -1038,6 +1038,7 @@ try {
   await page.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
 
   // --- the same Profiles & server page in Encore TV (web-shared/admin.js), from its Account page
+  await page.evaluate(() => Speed.flush());   // (this page's own timings: sent now rather than in a minute)
   await page.goto(BASE + "/#/account");
   await page.waitForSelector('a.btn[href="#/admin"]');
   await page.click('a.btn[href="#/admin"]');
@@ -1049,6 +1050,12 @@ try {
   await page.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "CA"));
   await page.waitForFunction(() => document.querySelector('#set-tmdb input[name="tmdb_region"]')?.value === "CA");
   ok(await page.$("#admin-page"), "and its changes are saved from Encore TV too (the page stays, redrawn in place)");
+  await page.waitForSelector("#speed-panel table.sp");
+  const sp = await page.textContent("#speed-panel");
+  ok(/Server/.test(sp) && /Your addon/.test(sp) && /Device ·/.test(sp) && /play: a movie/.test(sp) && /GET \/api\/tv\/addon\/home/.test(sp),
+    "Speed: the server's work, your addon's, and this device's (there and back, and Play to the picture)");
+  await page.$eval("#speed-panel", (e) => e.scrollIntoView());
+  await shot(page, "speed");
   await shot(page, "tv-admin");
   await page.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
 

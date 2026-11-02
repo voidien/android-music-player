@@ -39,3 +39,13 @@
 #bw-panel .warn { color: var(--danger, #e5534b); }
 #bw-panel .note { background: var(--card); border-left: 3px solid var(--danger, #e5534b); padding: 8px 12px; border-radius: 8px; margin: 10px 0; }
 .pill.bw-proxy { border-color: var(--accent); color: var(--accent); }
+
+/* Speed (how long things take) */
+#speed-panel .panel h3 { margin: 0 0 4px; font-size: 1rem; }
+.sp-wrap { overflow-x: auto; }
+table.sp { width: 100%; min-width: 520px; border-collapse: collapse; font-size: .9rem; table-layout: fixed; }
+table.sp th:first-child { width: 38%; }
+table.sp th { text-align: right; font-weight: 500; color: var(--muted); font-size: .8rem; padding: 4px 6px; white-space: nowrap; }
+table.sp td { text-align: right; padding: 5px 6px; border-top: 1px solid var(--line); white-space: nowrap; }
+table.sp td:first-child, table.sp th:first-child { text-align: left; white-space: normal; word-break: break-word; }
+table.sp .warn, #speed-panel .warn { color: var(--danger, #e5534b); font-weight: 600; }

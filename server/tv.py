@@ -32,6 +32,7 @@ import dash
 import sponsorblock
 import titlerecs
 import tmdb
+import timings
 import trakt
 import watchsites
 
@@ -191,13 +192,20 @@ def local_file(vid, admin=False):
 
 def tv_call(fn, *a, **kw):
     """Run a provider call; turn trouble into one tidy error (like app.call_yt)."""
+    if getattr(fn, "__module__", "") == getattr(tvp, "__name__", "ytv"):   # (YouTube's: timed, for Profiles & server → Speed)
+        with timings.timed("YouTube", getattr(fn, "__name__", "call")):
+            return _tv_call(fn, *a, **kw)
+    return _tv_call(fn, *a, **kw)
+
+
+def _tv_call(fn, *a, **kw):
     try:
         return fn(*a, **kw)
     except (KeyError, IndexError, TypeError, AttributeError) as e:
         app.log(f"youtube page not understood in tv {getattr(fn, '__name__', fn)}:", repr(e)[:300])
         raise app.UpstreamError("YouTube changed how this page looks, and Encore can't read it yet. "
                                 "An admin can try Account → Manage profiles & server → Check now.")
-    except (LookupError, ValueError):
+    except (LookupError, ValueError, app.UpstreamError):   # (an addon's or TMDB's error, already in words: as it is)
         raise
     except tvp.ProviderError as e:
         raise app.UpstreamError(str(e))
@@ -322,6 +330,35 @@ def videos_list(body, key, most=5000):
 # Nothing running on these waits for another task on them, so they can't deadlock.
 FEEDS = concurrent.futures.ThreadPoolExecutor(8, "tv-feed")         # channel feeds, 8 at a time
 FANOUT = concurrent.futures.ThreadPoolExecutor(16, "tv-fanout")     # related videos, stream headers
+VER_POOL = concurrent.futures.ThreadPoolExecutor(2, "tv-versions")   # versions got ready early (two at a time: easy on your addon)
+VER_AT, VER_LOCK = {}, threading.Lock()   # profile -> when it last asked
+VER_MAX, VER_WINDOW = 12, 300
+VER_BUSY = {}   # versions being got ready: Play waits for that answer rather than asking your addon again
+
+
+def _prefetch_done(key, fut):
+    with VER_LOCK:
+        VER_BUSY.pop(key, None)
+    if fut.exception():   # (Play asks again by itself)
+        app.log("versions not ready early:", str(fut.exception())[:120])
+
+
+def addon_streams_for(uid, a, type_, item, fresh=False):
+    """A movie's or an episode's versions, kept 30 min per profile; one being got ready early is waited for."""
+    key = ("addonstreams", uid, a["key"], type_, item)
+    if not fresh:
+        hit = app.CACHE.get(key)
+        if hit is not None:
+            return hit
+        with VER_LOCK:
+            busy = VER_BUSY.get(key)
+        if busy is not None and not threading.current_thread().name.startswith("tv-versions"):   # (not the one getting it)
+            try:
+                return busy.result(timeout=90)
+            except Exception:
+                pass   # (it failed: ask now)
+    return app.CACHE.put(key, addon_call(addons.streams, a["base"], type_, item), 1800)
+ROWS_FRESH, ROWS_KEEP = 1800, 6 * 3600   # an addon's rows: asked again after 30 min, in the background; shown up to 6 h old meanwhile
 SEARCH_POOL = concurrent.futures.ThreadPoolExecutor(12, "tv-search")   # movies & shows search: its own, so it never waits behind the rest
 SEARCH_GEN = {}                    # profile -> its latest search (older ones' catalogs not started yet are skipped)
 SEARCH_LOCK = threading.Lock()
@@ -1177,6 +1214,11 @@ ADDON_HOME_ROWS = int(os.environ.get("TV_ADDON_HOME_ROWS", "12"))
 
 
 def addon_call(fn, *a, **kw):
+    with timings.timed("Your addon", getattr(fn, "__name__", "call") + (" (search)" if kw.get("search") else "")):
+        return _addon_call(fn, *a, **kw)
+
+
+def _addon_call(fn, *a, **kw):
     try:
         return fn(*a, **kw)
     except addons.AddonError as e:
@@ -1514,21 +1556,21 @@ class AddonRoutes:
 
     def addon_rows_missed(self, a, cats, pool=None, live=None, **kw):
         """(rows, how many catalogs didn't answer: failed, or not in time). live(): False once this is no longer
-        wanted (a newer search from the same profile): its catalogs not started yet are skipped. An empty answer is
-        kept 2 minutes only (AIOStreams answers empty when its own sources were too slow)."""
+        wanted (a newer search from the same profile): its catalogs not started yet are skipped. What Encore already
+        has comes back at once (up to 6 h old; over 30 min, it's asked again in the background); an empty answer isn't
+        kept (AIOStreams answers empty when its own sources were too slow)."""
         def one(c):
             if live and not live():
                 return None
             key = ("addoncat", a["key"], c["type"], c["id"], tuple(sorted((k, v.lower() if k == "search" else v) for k, v in kw.items())))
-            hit = app.CACHE.get(key)
-            if hit is not None:
-                return hit
             try:
-                out = addon_call(addons.catalog, a["base"], c["type"], c["id"], **kw)
+                out = swr(key, ROWS_FRESH, ROWS_KEEP, addon_call, addons.catalog, a["base"], c["type"], c["id"], **kw)
             except (app.UpstreamError, ValueError) as e:
                 app.log("addon catalog skipped:", c["id"], str(e)[:120])
                 return None
-            return app.CACHE.put(key, out, 1800 if out else 120)
+            if not out:
+                swr_drop(key)
+            return out
         jobs = [(c, (pool or FANOUT).submit(one, c)) for c in cats]
         concurrent.futures.wait([j for _, j in jobs], timeout=40)
         rows, missed = [], 0
@@ -1579,7 +1621,7 @@ class AddonRoutes:
             raise ValueError("no such genre")
         if c["genre_required"] and not genre:
             genre = (c["genres"] or [None])[0]
-        items = addon_cached(("addoncat", a["key"], type_, cid, skip, genre), 1800, addons.catalog, a["base"], type_, cid, skip=skip, genre=genre)
+        items = swr(("addoncatpage", a["key"], type_, cid, skip, genre), ROWS_FRESH, ROWS_KEEP, addon_call, addons.catalog, a["base"], type_, cid, skip=skip, genre=genre)
         self.send_json({"catalog": {k: c[k] for k in ("type", "id", "name", "genres")}, "genre": genre, "items": items, "skip": skip,
                         "more": len(items) >= 20})
 
@@ -1599,14 +1641,41 @@ class AddonRoutes:
                         "library": lib["status"] if lib else None})
 
     def show_meta(self, a, type_, item):
-        return addon_cached(("addonmeta", a["key"], type_, item), 3600, addons.meta, a["base"], type_, item, a["manifest"].get("meta", True))
+        """A title's details: at once when Encore has them (up to a day old; over an hour, asked again in the background)."""
+        return swr(("addonmeta", a["key"], type_, item), 3600, 86400, addon_call, addons.meta, a["base"], type_, item, a["manifest"].get("meta", True))
 
     def addon_streams(self, a, type_, item, fresh=False):
-        key = ("addonstreams", self.uid, a["key"], type_, item)
-        hit = None if fresh else app.CACHE.get(key)
-        if hit is None:
-            hit = app.CACHE.put(key, addon_call(addons.streams, a["base"], type_, item), 1800)
-        return hit
+        return addon_streams_for(self.uid, a, type_, item, fresh)
+
+    def api_tv_addon_prefetch(self, qs):
+        """{"items": [{"kind", "item"}]} (up to 3): get these versions ready in the background (a movie's page is open,
+        a show's next episode, Continue watching), so Play and Versions… don't wait on your addon. Lists only (JSON),
+        never the video; at most VER_MAX a profile in VER_WINDOW seconds."""
+        app.need_access(self.user, "tv_addons")
+        a = self.addon()
+        body = self.read_body()
+        items = body.get("items") if isinstance(body.get("items"), list) else []
+        uid, now, started = self.uid, time.time(), 0
+        for x in items[:3]:
+            kind, item = (x or {}).get("kind") if isinstance(x, dict) else None, (x or {}).get("item") if isinstance(x, dict) else None
+            if kind not in ("movie", "series") or not isinstance(item, str) or not addons.ITEM_ID_RE.match(item):
+                continue
+            if app.CACHE.get(("addonstreams", uid, a["key"], kind, item)) is not None:
+                continue   # (ready already)
+            with VER_LOCK:
+                recent = [t for t in VER_AT.get(uid, []) if now - t < VER_WINDOW]
+                if len(recent) >= VER_MAX:
+                    VER_AT[uid] = recent
+                    break
+                VER_AT[uid] = recent + [now]
+            key = ("addonstreams", uid, a["key"], kind, item)
+            with VER_LOCK:
+                if key in VER_BUSY:
+                    continue
+                fut = VER_BUSY[key] = VER_POOL.submit(addon_streams_for, uid, a, kind, item)
+            fut.add_done_callback(lambda f, k=key: _prefetch_done(k, f))
+            started += 1
+        self.send_json({"ok": True, "started": started})
 
     def api_tv_addon_streams(self, qs, type_, item):
         """The versions of a movie or an episode, best first (the addon's order)."""
@@ -2633,6 +2702,19 @@ class TVRoutes(anime.AnimeRoutes, AddonRoutes):
         STATS.watching(self.uid, v, None, pos)
         self.send_json({"ok": True})
 
+    def api_tv_timings(self, qs):
+        """{"items": [{"name", "ms"}]}: what this device saw (a request there and back; Play to the picture), for
+        Profiles & server → Speed. Names are the page's own: a request's path with its ids taken out, or "play: …"."""
+        body = self.read_body()
+        items = body.get("items") if isinstance(body.get("items"), list) else []
+        who = f"Device · {device_of(self.headers.get('User-Agent', ''))}"
+        for x in items[:200]:
+            if not isinstance(x, dict) or not isinstance(x.get("name"), str) or not isinstance(x.get("ms"), (int, float)) or isinstance(x.get("ms"), bool):
+                continue
+            if re.match(r"^(GET|POST|DELETE) /api/[A-Za-z0-9/_*.-]{1,80}$|^play: [a-z ()]{1,40}$", x["name"]) and 0 <= x["ms"] <= 600000:
+                timings.add(who, x["name"], x["ms"] / 1000, x.get("ok") is not False)
+        self.send_json({"ok": True})
+
     def api_tv_position_forget(self, qs, vid):
         if not ADDON_KEY_RE.match(vid):   # (a movie or an episode: a:movie:tt…, or a YouTube video)
             app.need_video_id(vid)
@@ -3124,6 +3206,7 @@ ROUTES = [
     ("GET", r"^/api/tv/positions$", TVRoutes.api_tv_positions, False),
     ("POST", r"^/api/tv/positions$", TVRoutes.api_tv_position_set, False),
     ("DELETE", r"^/api/tv/positions/([^/]+)$", TVRoutes.api_tv_position_forget, False),
+    ("POST", r"^/api/tv/timings$", TVRoutes.api_tv_timings, False),
     ("GET", r"^/api/tv/continue$", TVRoutes.api_tv_continue, False),
     ("GET", r"^/api/tv/queue$", TVRoutes.api_tv_queue, False),
     ("POST", r"^/api/tv/queue$", TVRoutes.api_tv_queue_set, False),
@@ -3147,6 +3230,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/discover/options$", TVRoutes.api_tv_addon_discover_options, False),
     ("GET", r"^/api/tv/addon/discover$", TVRoutes.api_tv_addon_discover, False),
     ("GET", r"^/api/tv/addon/foryou$", TVRoutes.api_tv_addon_foryou, False),
+    ("POST", r"^/api/tv/addon/prefetch$", TVRoutes.api_tv_addon_prefetch, False),
     ("GET", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library, False),
     ("POST", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library_set, False),
     ("GET", r"^/api/tv/addon/credits/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_credits, False),

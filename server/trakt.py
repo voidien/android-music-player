@@ -15,6 +15,8 @@ import time
 import urllib.error
 import urllib.request
 
+import timings
+
 CLIENT_ID = ""       # set on Profiles & server (settings.py)
 CLIENT_SECRET = ""
 BASE = os.environ.get("TRAKT_URL", "https://api.trakt.tv").rstrip("/")
@@ -49,13 +51,17 @@ def _call(method, path, body=None, token=None):
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request((AUTH if path.startswith("/oauth/") else BASE) + path, data=json.dumps(body).encode() if body is not None else None, headers=headers, method=method)
+    t0, ok = time.monotonic(), False
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             data = r.read(4_000_001)
+        ok = True
     except urllib.error.HTTPError as e:
         raise TraktError(f"Trakt answered {e.code}", e.code)
     except (urllib.error.URLError, OSError):
         raise TraktError("Can't reach Trakt right now")
+    finally:
+        timings.add("Trakt", timings.pattern(path), time.monotonic() - t0, ok)
     if not data.strip():
         return {}
     try:

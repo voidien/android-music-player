@@ -18,6 +18,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import timings
+
 BASE = os.environ.get("ANILIST_URL", "https://graphql.anilist.co").rstrip("/")
 OAUTH = os.environ.get("ANILIST_OAUTH_URL", "https://anilist.co/api/v2/oauth").rstrip("/")
 CLIENT_ID = ""       # set on Profiles & server (settings.py)
@@ -76,6 +78,12 @@ def reset_limiter():
 
 
 def gql(query, variables=None, token=None, wait=8):
+    m = re.search(r"\b(?:query|mutation)\s+(\w+)", query or "")
+    with timings.timed("AniList", m.group(1) if m else "query"):
+        return _gql(query, variables, token, wait)
+
+
+def _gql(query, variables=None, token=None, wait=8):
     _slot(wait)
     headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": UA}
     if token:

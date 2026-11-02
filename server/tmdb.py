@@ -10,9 +10,12 @@ the addon for a title's details and versions).
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import timings
 
 KEY = ""            # set on Profiles & server (settings.py)
 BASE = os.environ.get("TMDB_URL", "https://api.themoviedb.org/3").rstrip("/")   # (tests: a fake TMDB)
@@ -56,13 +59,17 @@ def _get(path, **params):
         params["api_key"] = KEY
     qs = urllib.parse.urlencode({k: v for k, v in params.items() if v not in (None, "")})
     req = urllib.request.Request(f"{BASE}{path}?{qs}", headers=headers)
+    t0, ok = time.monotonic(), False
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             data = r.read(4_000_001)
+        ok = True
     except urllib.error.HTTPError as e:
         raise TmdbError("TMDB didn't accept the server's key (TMDB_API_KEY)" if e.code == 401 else f"TMDB answered {e.code}")
     except (urllib.error.URLError, OSError):
         raise TmdbError("Can't reach TMDB right now")
+    finally:
+        timings.add("TMDB", timings.pattern(path), time.monotonic() - t0, ok)
     try:
         out = json.loads(data[:4_000_000])
     except ValueError:

@@ -34,6 +34,7 @@ import sponsorblock  # noqa: E402
 import webauthn  # noqa: E402
 import store  # noqa: E402
 import bandwidth  # noqa: E402
+import timings  # noqa: E402
 import tv  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
@@ -41,7 +42,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.95"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.96"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1322,7 +1323,10 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                     if match:
                         if admin and not self.user["is_admin"]:
                             raise HTTPError(403, "admins only")
-                        return fn(self, qs, *match.groups())
+                        if path.startswith(UNTIMED):   # (streams, pictures, waits that last: not "how long a page took")
+                            return fn(self, qs, *match.groups())
+                        with timings.timed("Server", fn.__name__.removeprefix("api_")):
+                            return fn(self, qs, *match.groups())
             if method in ("GET", "HEAD") and path == "/.well-known/assetlinks.json":
                 return self.serve_assetlinks()
             if method in ("GET", "HEAD") and not path.startswith("/api/"):
@@ -2462,6 +2466,15 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         BW.test_result(self.uid, tv.device_of(self.headers.get("User-Agent", "")), self.conn_path(), float(mbps))
         self.send_json({"ok": True})
 
+    def api_admin_speed(self, qs):
+        """Profiles & server → Speed: how long things take (timings.py)."""
+        self.send_json(timings.snapshot())
+
+    def api_admin_speed_clear(self, qs):
+        timings.clear()
+        log(f"{self.user['username']} cleared the speed timings")
+        self.send_json({"ok": True})
+
     def api_admin_bandwidth(self, qs):
         """What goes through Encore: streams now, recent ones, and the last 14 days (per path)."""
         names = {u["id"]: u["username"] for u in store.list_users()}
@@ -2501,6 +2514,11 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
 load_settings()
 tv.setup(sys.modules[__name__])
 A = True  # admin-only route
+# requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Profiles & server → Speed)
+UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
+           "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/",
+           "/api/tv/android/", "/api/tv/timings", "/api/admin/speed")
+
 ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/auth/state$", Handler.api_auth_state, False),
     ("POST", r"^/api/auth/setup$", Handler.api_auth_setup, False),
@@ -2511,6 +2529,8 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/speedtest$", Handler.api_speedtest, False),
     ("POST", r"^/api/speedtest/result$", Handler.api_speedtest_result, False),
     ("GET", r"^/api/admin/bandwidth$", Handler.api_admin_bandwidth, True),
+    ("GET", r"^/api/admin/speed$", Handler.api_admin_speed, True),
+    ("POST", r"^/api/admin/speed/clear$", Handler.api_admin_speed_clear, True),
     ("POST", r"^/api/me/settings$", Handler.api_me_settings, False),
     ("POST", r"^/api/me/password$", Handler.api_me_password, False),
     ("POST", r"^/api/me/youtube$", Handler.api_youtube_connect, False),

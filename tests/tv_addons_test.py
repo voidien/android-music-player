@@ -314,6 +314,36 @@ def main():
               and an["items"][0]["anime"] and an["items"][0]["kind"] == "series")
         check("Discover: Anime films", a.j("/api/tv/addon/discover?type=animemovie")["items"][0]["name"] == "Anime Film")
         check("a Discover card opens its title (TMDB id -> the addon's IMDb id)", a.j("/api/tv/addon/meta/movie/tmdb:101")["id"] == "tt0000001")
+        # --- versions got ready early (a movie's page, a show's next episode, Continue watching)
+        pf = a.j("/api/tv/addon/prefetch", method="POST", body={"items": [{"kind": "movie", "item": "tt0000003"}, {"kind": "book", "item": "x"},
+                                                                          {"kind": "series", "item": "../x"}]})
+        check("versions ready early: started for the good ones only", pf["started"] == 1)
+        for _ in range(50):
+            if a.j("/api/tv/addon/prefetch", method="POST", body={"items": [{"kind": "movie", "item": "tt0000003"}]})["started"] == 0:
+                break
+            time.sleep(0.1)
+        check("versions ready early: then ready (not asked again), and Play's versions are those",
+              a.j("/api/tv/addon/prefetch", method="POST", body={"items": [{"kind": "movie", "item": "tt0000003"}]})["started"] == 0
+              and len(a.j("/api/tv/addon/streams/movie/tt0000003")["versions"]) >= 1)
+        many = sum(a.j("/api/tv/addon/prefetch", method="POST", body={"items": [{"kind": "movie", "item": f"tt00009{i:02d}"} for i in range(n, n + 3)]})["started"]
+                   for n in range(0, 30, 3))
+        check(f"versions ready early: at most a dozen in 5 minutes per profile ({many})", many <= 12)
+        # --- Speed: how long things take (Profiles & server)
+        a.j("/api/tv/timings", method="POST", body={"items": [{"name": "GET /api/tv/addon/home", "ms": 812}, {"name": "play: a movie (app)", "ms": 2400},
+                                                              {"name": "<script>", "ms": 5}, {"name": "GET /api/x", "ms": -4}, {"name": "GET /api/y", "ms": True}]})
+        sp = a.j("/api/admin/speed")
+        kinds = {(k["group"], k["name"]): k for k in sp["kinds"]}
+        dev = [k for k in sp["kinds"] if k["group"].startswith("Device ·")]
+        check("Speed: the server's own work, by request", ("Server", "tv_addon_search") in kinds and ("Server", "tv_addon_home") in kinds)
+        check("Speed: what it waits on (your addon's searches and lists, TMDB)", ("Your addon", "catalog (search)") in kinds and ("Your addon", "streams") in kinds
+              and any(g == "TMDB" for g, _ in kinds))
+        check("Speed: what the device saw (only well-formed ones)", sorted(k["name"] for k in dev) == ["GET /api/tv/addon/home", "play: a movie (app)"]
+              and next(k for k in dev if k["name"].startswith("play"))["median"] == 2.4)
+        check("Speed: streams and pictures aren't timed as requests", not any("media" in n for _, n in kinds))
+        check("Speed: for admins only", b.req("/api/admin/speed")[0] == 403)
+        a.j("/api/admin/speed/clear", method="POST")
+        check("Speed: start again", not any(k["group"].startswith("Device") for k in a.j("/api/admin/speed")["kinds"]))
+
         # --- where else it streams (when your addon has nothing)
         check("nothing from your addon for this film", a.j("/api/tv/addon/streams/movie/tt0000044")["versions"] == [])
         a.j("/api/me/settings", method="POST", body={"tv_services": [430]})

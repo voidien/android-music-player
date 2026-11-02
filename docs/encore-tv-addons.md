@@ -92,6 +92,21 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
   add it (Profiles & server → Server settings). Cards have ids `tmdb:<n>`; opening one turns it into its IMDb
   id (`tmdb.imdb_of`) before the profile's addon is asked, so titles still play through your AIOStreams.
   Search adds a "More from TMDB" row.
+- **Speed** (`server/timings.py`; Profiles & server → Speed; `/api/admin/speed`): how long things take since the server
+  started, the last 300 of each kind: the server's own work per request (`Server`, by handler; streams, files and
+  listening for screens aren't counted), what it waits on (`Your addon`: catalog, catalog (search), meta, streams;
+  `TMDB`, `Trakt`, `AniList` by call; `YouTube` by ytv function), and what each device saw (`Device · <device>`: each
+  request there and back, and `play: …` from Play to the picture moving; the page sends them a minute at a time,
+  `POST /api/tv/timings`). A device's time much longer than the server's is the connection; a server time close to
+  your addon's is waiting on AIOStreams.
+- **Faster pages**: an addon's rows, search results, catalog pages and title details come back at once when Encore
+  has them (rows up to 6 h old, details up to a day; after 30 min / an hour they're asked again in the background:
+  `tv.swr`); an empty answer isn't kept. Search has its own workers (`SEARCH_POOL`) and a newer search skips an
+  older one's catalogs not started yet. **Versions ready early** (`POST /api/tv/addon/prefetch`, up to 3 at a time,
+  12 per profile in 5 min, two at a time on `VER_POOL`): a movie's page, a show's next episode, an anime's next
+  episode and the first Continue watching cards ask for their versions in the background; Play (and Versions…)
+  then takes them from the cache, or waits for the one already on its way rather than asking again. Lists only
+  (JSON), never the video.
 - **Watch on…** (`server/watchsites.py`): other streaming services, never played by Encore (the links open the
   service's app or site; the TV app hands them to Android). An anime's page lists AniList's streaming pages
   (Crunchyroll, HIDIVE, Netflix…; `externalLinks` of type STREAMING, https only). When your addon finds nothing (the

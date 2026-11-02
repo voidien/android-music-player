@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.95";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.96";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -148,13 +148,35 @@ const Net = (() => {
   return { ok: () => ok, up: () => { ok = true; }, down: () => { ok = false; } };
 })();
 
+// How long things take on this device (Profiles & server → Speed): each request there and back, and Play to the
+// picture; sent to the server a minute at a time (and when the page goes away)
+const Speed = (() => {
+  const buf = [];
+  const name = (method, path) => `${method} ${path.split("?")[0].split("/").map((x, i) => i < 3 ? x : /\d|%|:/.test(x) || x.length > 24 ? "*" : x).join("/")}`.slice(0, 90);
+  const skip = /^\/api\/(tv\/timings|tv\/screens|screens|img|stream|tv\/media|tv\/addon\/media|tv\/file|speedtest|tv\/positions$)/;
+  function add(n, ms, ok = true) { if (buf.length < 300) buf.push({ name: n, ms: Math.round(ms), ok }); }
+  function req(method, path, ms, ok) { if (path.startsWith("/api/") && !skip.test(path)) add(name(method, path), ms, ok); }
+  function flush() {
+    if (!buf.length) return;
+    const items = buf.splice(0, 200);
+    try { fetch("/api/tv/timings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }), keepalive: true }).catch(() => {}); } catch { /* next time */ }
+  }
+  setInterval(flush, 60000);
+  addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+  return { add, req, flush };
+})();
+
 async function api(path, opts = {}) {
   const { timeout = 20000, body, ...rest } = opts;
   const c = new AbortController(), t = setTimeout(() => c.abort(), timeout);
+  const t0 = performance.now();
   let r;
   try {
     r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...rest, body: body === undefined ? undefined : JSON.stringify(body), signal: c.signal });
+    Speed.req(rest.method || "GET", path, performance.now() - t0, r.ok);
   } catch (e) {
+    Speed.req(rest.method || "GET", path, performance.now() - t0, false);
     // gave up waiting: the server is there but slow (YouTube taking its time), not unreachable
     if (c.signal.aborted && e?.name === "AbortError") throw new Error("YouTube is slow to answer right now. Try again in a moment.");
     Net.down();
@@ -1119,6 +1141,7 @@ const Player = (() => {
     savePos();
     const my = ++loadSeq;
     const was = shown;
+    startClock(id, "a video");
     pending = id; shown = null;
     if (Queue.items.some((x) => x.id === id)) Queue.remove(id);   // (picked from the queue, wherever: it's playing now)
     if (opts.queue) { queue = opts.queue; queueOrder = null; qi = Math.max(0, queue.findIndex((v) => v.id === id)); if (shuffled) shuffleAhead(); }
@@ -1175,6 +1198,14 @@ const Player = (() => {
   // suggestions, SponsorBlock or history. a: {kind, item, v (version, or the addon's best), show (what it is)}
   const addonArgs = new Map();
   let addonPlan = null;
+  // Play → picture (Profiles & server → Speed): from asking to play to the time first moving
+  let firstFrame = null;
+  const startClock = (id, what) => { firstFrame = { id, what, t0: performance.now() }; };
+  const clockTick = () => {   // (from the engine's "time", below: it keeps one listener)
+    if (!firstFrame || cur?.id !== firstFrame.id || E.paused || E.buffering || !(E.time > 0)) return;
+    Speed.add(`play: ${firstFrame.what}${E.native ? " (app)" : ""}`, performance.now() - firstFrame.t0);
+    firstFrame = null;
+  };
   async function openAddon(id, a, opts = {}) {
     a = a || addonArgs.get(id);
     if (!a) throw new Error("Open it from its page");
@@ -1182,6 +1213,7 @@ const Player = (() => {
     if (cur?.id === id && !opts.force && addonPlan && (!a.v || a.v === addonPlan.version?.v)) { pending = id; place(); return addonPlan; }
     savePos();
     const my = ++loadSeq, was = shown;
+    startClock(id, a.kind === "series" ? "an episode" : "a movie");
     pending = id; shown = null;
     queue = []; queueOrder = null; qi = -1; related = [];
     played.add(id);
@@ -1455,7 +1487,7 @@ const Player = (() => {
   setInterval(() => beat(), 30000);
   let lastSave = 0;
   E.on("time", () => {
-    beat();
+    beat(); clockTick();
     if (cur && shown === cur.id && E.time > 0) lastGood = { id: cur.id, t: E.time };
     Sponsor.tick(); Controls.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
@@ -2331,7 +2363,17 @@ const Titles = (() => {
     await Player.openAddon(v.id, { kind: v.kind, item: v.item, v: v.version || undefined, show }, { start: at, force: true });
     location.hash = `#/play/${enc(v.id)}${v.version ? `?v=${v.version}` : ""}`;
   }
-  return { key, parse, pending, known, showOf, showFor, lastVersion, pick, play, webOk, whyNot, label, cast, picks, remember, langName, lang2 };
+  // versions got ready in the background (a movie's page, a show's next episode, Continue watching): Play and Versions…
+  // don't wait on your addon then. Each one asked for once in 10 minutes from this page
+  const asked = new Map();
+  function prefetch(list) {
+    const now = Date.now();
+    const items = list.filter((x) => x && x.item && !(now - (asked.get(`${x.kind}:${x.item}`) || 0) < 600000)).slice(0, 3);
+    if (!items.length) return;
+    for (const x of items) asked.set(`${x.kind}:${x.item}`, now);
+    api("/api/tv/addon/prefetch", { method: "POST", body: { items: items.map((x) => ({ kind: x.kind, item: x.item })) } }).catch(() => {});
+  }
+  return { key, parse, pending, known, showOf, showFor, lastVersion, pick, play, webOk, whyNot, label, cast, picks, remember, langName, lang2, prefetch };
 })();
 
 // a catalog's name, saying movies or shows when it doesn't (AIOStreams has "Trending", "Year"… for both)
@@ -2494,6 +2536,7 @@ async function renderMovies(tok, kind = "movie") {
     Positions.merge(h.continue);
     const mine = (x) => (x.kind === "series") === shows;
     const cont = h.continue.filter(mine), picks = (fy?.items || []).filter(mine);
+    Titles.prefetch(cont.slice(0, 3).map((x) => Titles.parse(x.id)));   // (Continue watching: the first ones ready to play)
     const libRow = (lib?.items || []).filter((x) => x.kind === kind && x.status !== "watched").sort((x, y) => ((y.status === "watching") - (x.status === "watching")) || y.updated - x.updated);   // (watching first)
     const rows = h.rows.filter((r) => shows ? ["series", "anime"].includes(r.catalog.type) : !["series", "anime"].includes(r.catalog.type));
     $("#m-search").insertAdjacentHTML("afterend", `<div class="actions">${h.discover ? `<a class="btn" href="#/movies/discover?type=${kind}">${svg("search")} Discover ${word}</a>` : ""}
@@ -2608,6 +2651,9 @@ async function renderTitle(tok, kind, id, season) {
     history.replaceState(history.state, "", a.getAttribute("href"));
   });
   castRow(tok, kind, t);
+  // its versions, got ready while you look: the movie, or the episode you'd play next
+  const upNext = movie ? null : lastEp || t.episodes.find((e) => e.season === sn && !(pos(Titles.key(kind, e.id)) > 0));
+  Titles.prefetch([movie ? { kind, item: t.id } : upNext && { kind, item: upNext.id }]);
   $("#t-lib").onclick = () => Library.menu({ kind, id: t.id, name: t.name, poster: t.poster, year: t.year }, t.library, (st) => {
     t.library = st; $("#t-lib").innerHTML = Library.button(st);
   });
@@ -3194,6 +3240,7 @@ async function renderAnimeShow(tok, id) {
           <span class="small">${esc(x.overview || "")}</span></span></button>`).join("")}</div>`}
       ${a.recommendations.length ? `<h2>More like this</h2>${Anime.row(a.recommendations)}` : ""}
     </div>`;
+    if (p.playable) Titles.prefetch([movie ? { kind: "movie", item: p.item } : nextEp?.id && { kind: "series", item: nextEp.id }]);   // (ready to play)
     const set = async (change, say) => {
       try { e = await Anime.save(a.id, change); if (say) toast(say); draw(); }
       catch (er) { toast(er.message); }
