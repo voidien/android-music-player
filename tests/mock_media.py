@@ -15,6 +15,7 @@ RANGES = []  # every Range header seen, so tests can check chunking
 BIG_SIZE = 5_000_000_123   # /big/film.mkv: bigger than 32 bits and than 9 digits
 BIG_DROP = [0]             # /drop-big/<n>: the next response stops (connection cut) after n bytes
 BIG_RANGES = []
+TS_COUNT = [0]   # /ts-metrics: Tailscale's counters, going up on each look (direct 4 MB, relayed 1 MB)
 
 
 def big_bytes(a, b):
@@ -566,6 +567,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(*addon(u.path, self.headers.get("Host") or "127.0.0.1"))
         if u.path == "/big/film.mkv":
             return self.big()
+        if u.path == "/ts-metrics":
+            TS_COUNT[0] += 1
+            n = TS_COUNT[0]
+            body = (f'# TYPE tailscaled_outbound_bytes_total counter\ntailscaled_outbound_bytes_total{{path="direct_ipv4"}} {n * 4000000}\n'
+                    f'tailscaled_outbound_bytes_total{{path="derp"}} {n * 1000000}\ntailscaled_inbound_bytes_total{{path="derp"}} 5\n')
+            return self.send(200, body.encode(), "text/plain")
         m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)
         if m:   # SponsorBlock, for Encore TV tests
             return self.send(*sponsor_segments(m.group(1)))

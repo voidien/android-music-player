@@ -96,3 +96,30 @@ def test_device_results():
     bw.test_result(1, "TV", "funnel", 5.83)
     bw.test_result(1, "TV", "tailscale", 152.2)
     assert [(t["path"], t["mbps"]) for t in bw.snapshot()["tests"]] == [("tailscale", 152.2), ("funnel", 5.8)]
+
+
+def test_tailscale_paths():
+    text = """# HELP x
+tailscaled_outbound_bytes_total{path="direct_ipv4"} 1e+06
+tailscaled_outbound_bytes_total{path="direct_ipv6"} 500000
+tailscaled_outbound_bytes_total{path="derp"} 250000
+tailscaled_outbound_bytes_total{path="peer_relay_ipv4"} 250000
+tailscaled_inbound_bytes_total{path="derp"} 999
+"""
+    m = bandwidth.parse_metrics(text)
+    assert bandwidth.split_paths(m["outbound"]) == (1500000.0, 500000.0) and m["inbound"]["derp"] == 999
+    c = Clock()
+    n = [0]
+
+    def fetch(url):
+        if "down" in url:
+            raise OSError("refused")
+        n[0] += 1
+        return f'tailscaled_outbound_bytes_total{{path="direct_ipv4"}} {n[0] * 1000000}\ntailscaled_outbound_bytes_total{{path="derp"}} {n[0] * 125000}\n'
+    tp = bandwidth.TailscalePaths([("tv", "http://x/metrics"), ("music", "http://down/metrics")], fetch=fetch, clock=c)
+    first = tp.snapshot()
+    assert first[0]["now_direct_mbps"] is None and first[1] == {"name": "music", "available": False}
+    assert tp.snapshot() is first   # (asked again within 2 s: the same answer)
+    c.t += 2
+    s = tp.snapshot()[0]
+    assert s["now_direct_mbps"] == 4.0 and s["now_relayed_mbps"] == 0.5 and s["since_direct"] == 1000000 and s["since_relayed"] == 125000

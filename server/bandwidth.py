@@ -17,8 +17,10 @@ The path a device came in by (path_of):
 """
 import collections
 import ipaddress
+import re
 import threading
 import time
+import urllib.request
 
 PATHS = ("home", "tailscale", "funnel", "internet", "local")
 WINDOW = 5          # seconds: "now" and "fastest" are over this long
@@ -195,3 +197,68 @@ class MeteredWriter:
 
     def __getattr__(self, name):
         return getattr(self.w, name)
+
+
+# ------------------------------------------------------------------- Tailscale: direct or through its relays
+# Each Tailscale container serves its own counters (TS_ENABLE_METRICS, docker-compose.yml) on this machine:
+# tailscaled_outbound_bytes_total{path="direct_ipv4"|"direct_ipv6"|"derp"|"peer_relay_ipv4"|...}. "derp" and the peer
+# relays are Tailscale's relays: slower, and their speed comes and goes (a device away from home that can't reach the
+# server directly ends up there). Read when the admin page asks, at most every 2 s; rates from one look to the next.
+_METRIC = re.compile(r'^tailscaled_(outbound|inbound)_bytes_total\{[^}]*path="([a-z0-9_]+)"[^}]*\}\s+([0-9.e+]+)\s*$', re.M)
+
+
+def parse_metrics(text):
+    out = {"outbound": {}, "inbound": {}}
+    for way, path, n in _METRIC.findall(text or ""):
+        out[way][path] = out[way].get(path, 0) + float(n)
+    return out
+
+
+def split_paths(counts):
+    """{path: bytes} -> (direct, relayed)"""
+    direct = sum(v for k, v in counts.items() if k.startswith("direct"))
+    return direct, sum(v for k, v in counts.items() if not k.startswith("direct"))
+
+
+def _fetch(url):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(url, timeout=1.5) as r:
+        return r.read(1 << 20).decode("utf-8", "replace")
+
+
+class TailscalePaths:
+    def __init__(self, sources, fetch=_fetch, clock=time.monotonic):
+        self.sources = sources          # [(name, url)]
+        self.fetch, self.clock = fetch, clock
+        self.lock = threading.Lock()
+        self.prev, self.first, self.cache, self.at = {}, {}, None, None
+
+    def snapshot(self):
+        with self.lock:
+            now = self.clock()
+            if self.cache is not None and now - self.at < 2:
+                return self.cache
+            out = []
+            for name, url in self.sources:
+                try:
+                    cur = parse_metrics(self.fetch(url))["outbound"]
+                except Exception:
+                    out.append({"name": name, "available": False})
+                    continue
+                if not cur:   # (answering, but no counters yet: nothing has gone out)
+                    cur = {}
+                first = self.first.setdefault(name, (now, cur))
+                prev = self.prev.get(name)
+                d, r = split_paths(cur)
+                d0, r0 = split_paths(first[1])
+                item = {"name": name, "available": True, "since_direct": int(d - d0), "since_relayed": int(r - r0),
+                        "total_direct": int(d), "total_relayed": int(r), "now_direct_mbps": None, "now_relayed_mbps": None}
+                if prev and now > prev[0]:
+                    pd, pr = split_paths(prev[1])
+                    dt = now - prev[0]
+                    item["now_direct_mbps"] = round(max(0.0, d - pd) * 8 / dt / 1e6, 1)
+                    item["now_relayed_mbps"] = round(max(0.0, r - pr) * 8 / dt / 1e6, 1)
+                self.prev[name] = (now, cur)
+                out.append(item)
+            self.cache, self.at = out, now
+            return out

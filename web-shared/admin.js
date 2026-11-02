@@ -127,6 +127,22 @@ window.AdminKit = (cfg) => {
     return `<div class="bw-row"><div><b>${esc(x.user)}</b> <span class="muted small">${esc(x.device)}</span> <span class="pill bw-${esc(x.path)}">${esc(BW_PATH[x.path] || x.path)}</span><br><span class="small">${what}</span></div>
       <div class="small bw-nums">${speeds}${src}<br><span class="muted">${fmtBytes(x.bytes)} in ${len(x.seconds)}${live ? "" : ` · ${ago(x.last)}${x.requests > 1 ? ` · ${x.requests} requests` : ""}`}</span></div></div>`;
   }
+  // Tailscale's own counters: how much it sends directly and how much through its relays (slower, and it varies)
+  const TS_NAME = { "encore-tv": "Encore TV's name (its videos)", encore: "Encore's name (music)" };
+  function tsPanel(list) {
+    if (!list?.length) return "";
+    const row = (t) => {
+      const name = `<b>${esc(TS_NAME[t.name] || t.name)}</b>`;
+      if (!t.available) return `<div class="bw-row"><div>${name}<br><span class="muted small">Its numbers aren't on: they come with Encore's docker-compose.yml from 0.2.85 (an update restarts Tailscale with them), or TS_ENABLE_METRICS is off.</span></div></div>`;
+      const since = t.since_direct + t.since_relayed, share = since ? Math.round(100 * t.since_relayed / since) : 0;
+      const now = t.now_direct_mbps == null ? '<span class="muted">measuring…</span>'
+        : `now: direct <b>${t.now_direct_mbps}</b> · relayed <b class="${t.now_relayed_mbps >= 1 ? "warn" : ""}">${t.now_relayed_mbps}</b> Mbps`;
+      return `<div class="bw-row"><div>${name}<br><span class="small">${now}</span></div>
+        <div class="small bw-nums"><span class="${share >= 30 ? "warn" : ""}">${share}% relayed</span><br><span class="muted">of ${fmtBytes(since)} since Encore started counting</span></div></div>`;
+    };
+    return `<div class="panel"><h3>Tailscale: direct or relayed</h3>${list.map(row).join("")}
+      <p class="muted small">Relayed: through Tailscale's relay servers, when a device can't reach this server directly (often away from home). They're slower and their speed comes and goes. Funnel's visitors can count as relayed too. A lot relayed: see docs/bandwidth.md (Tailscale's ports on your router).</p></div>`;
+  }
   function bwDraw(el, b) {
     const funnel = [...b.live, ...b.recent].some((x) => x.path === "funnel" && x.kind !== "song");
     const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -138,6 +154,7 @@ window.AdminKit = (cfg) => {
         <div class="stat"><span class="muted small">Last 7 days</span><b>${fmtBytes(week)}</b></div>
       </div>
       ${funnel ? `<p class="note">Some devices come in through <b>Funnel</b> (they aren't on your tailnet): Tailscale's public relay, which has a speed limit it doesn't publish. Devices at home can use the server's home-network address instead, or the Tailscale app; each device's Account page has a speed test.</p>` : ""}
+      ${tsPanel(b.tailscale)}
       <div class="panel"><h3>Speed tests</h3>${b.tests.length ? b.tests.slice(0, 10).map((t) => `<div class="bw-row"><div><b>${esc(t.user)}</b> <span class="muted small">${esc(t.device)}</span> <span class="pill bw-${esc(t.path)}">${esc(BW_PATH[t.path] || t.path)}</span></div>
         <div class="small bw-nums"><b>${t.mbps} Mbps</b><br><span class="muted">${ago(t.at)}</span></div></div>`).join("") : '<p class="muted small">None yet: each device\'s Account page has Test connection.</p>'}
         <p class="muted small">Measured on the device: what really arrived. It's the number to go by.</p></div>

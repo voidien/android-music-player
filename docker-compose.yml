@@ -16,6 +16,7 @@ services:
       TS_SERVE_CONFIG: /config/${TS_SERVE_FILE:-serve.json}
       TS_USERSPACE: "true"            # no root network access needed
       TS_ENABLE_HEALTH_CHECK: "true"
+      TS_ENABLE_METRICS: "true"         # how much goes direct and how much through Tailscale's relays (Bandwidth, admin page)
       TS_LOCAL_ADDR_PORT: 127.0.0.1:41235
     volumes:
       - ./tailscale/state:/var/lib/tailscale
@@ -53,10 +54,12 @@ services:
       TS_AUTH_ONCE: "true"
       # serve-tv.json = public (Funnel on), serve-tv-private.json = tailnet-only (TV_PUBLIC in .env)
       TS_SERVE_CONFIG: /config/${TS_TV_SERVE_FILE:-serve-tv.json}
+      # faster kernel networking for Encore TV's video: docker-compose.tv-kernel.yml (docs/bandwidth.md)
       TS_USERSPACE: "true"
       TS_SOCKET: /tmp/tailscaled-tv.sock
       TS_TAILSCALED_EXTRA_ARGS: "--port=41642"   # the first device uses 41641 in this shared network
       TS_ENABLE_HEALTH_CHECK: "true"
+      TS_ENABLE_METRICS: "true"
       TS_LOCAL_ADDR_PORT: 127.0.0.1:41236
     volumes:
       - ./tailscale/state-tv:/var/lib/tailscale

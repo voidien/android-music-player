@@ -45,7 +45,8 @@ def main():
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
            "ENCORE_FEATURES": "tv_addons", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "",
            "TMDB_API_KEY": "testkey", "TMDB_URL": f"http://127.0.0.1:{MEDIA}/tmdb/3", "TMDB_REGION": "US",
-           "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"http://127.0.0.1:{MEDIA}/trakt"}
+           "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"http://127.0.0.1:{MEDIA}/trakt",
+           "TS_METRICS_URLS": f"encore=http://127.0.0.1:9/metrics,encore-tv=http://127.0.0.1:{MEDIA}/ts-metrics"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
     try:
@@ -211,6 +212,11 @@ def main():
         check("Bandwidth: today's total, per path and per profile", today.get("bytes", 0) >= (3 << 20) + 501000
               and today["paths"].get("funnel") == 3 << 20 and today["users"].get("Alex", 0) >= (3 << 20) and bw["since_start"].get("funnel") == 3 << 20)
         check("Bandwidth: admins only", b.req("/api/admin/bandwidth")[0] == 403)
+        time.sleep(2.1)
+        ts = {t["name"]: t for t in a.j("/api/admin/bandwidth")["tailscale"]}
+        check("Bandwidth: Tailscale's own counters, direct and relayed (a container without them: says so)",
+              ts["encore"]["available"] is False and ts["encore-tv"]["available"] and ts["encore-tv"]["since_direct"] == 4000000
+              and ts["encore-tv"]["since_relayed"] == 1000000 and ts["encore-tv"]["now_direct_mbps"] > 0 and ts["encore-tv"]["now_relayed_mbps"] > 0)
 
         # --- devices fetch it themselves (the profile's choice)
         check("playback: direct", a.j("/api/tv/addon", method="POST", body={"playback": "direct"})["playback"] == "direct")

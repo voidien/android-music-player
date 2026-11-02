@@ -1042,6 +1042,9 @@ LOGINS = LoginGuard(AUTH_MAX_FAILS, "address")
 ACCOUNTS = LoginGuard(ACCOUNT_MAX_FAILS, "profile")
 PROXY_SLOTS = threading.BoundedSemaphore(MAX_PROXY_STREAMS)
 BW = bandwidth.Bandwidth(save_day=lambda *a: store.add_bw_day(*a))   # Profiles & server → Bandwidth
+# Tailscale's own counters (direct or relayed), from its containers on this machine: "name=url,..." ("" turns it off)
+TS_PATHS = bandwidth.TailscalePaths([tuple(x.split("=", 1)) for x in os.environ.get(
+    "TS_METRICS_URLS", "encore=http://127.0.0.1:41235/metrics,encore-tv=http://127.0.0.1:41236/metrics").split(",") if "=" in x])
 SPEED_SLOTS = threading.BoundedSemaphore(2)   # speed tests at once
 SPEED_MAX_MB = 200
 SPEED_BLOCK = os.urandom(1 << 20)   # (random: nothing on the way can squeeze it smaller)
@@ -2435,7 +2438,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             d["paths"][r["path"]] = d["paths"].get(r["path"], 0) + r["bytes"]
             who = names.get(r["user_id"], "?") if r["user_id"] else "(not signed in)"
             d["users"][who] = d["users"].get(who, 0) + r["bytes"]
-        self.send_json({**snap, "days": sorted(days.values(), key=lambda d: d["day"], reverse=True)})
+        self.send_json({**snap, "days": sorted(days.values(), key=lambda d: d["day"], reverse=True), "tailscale": TS_PATHS.snapshot()})
 
     def api_admin_errors_clear(self, qs):
         ERRORS.clear()

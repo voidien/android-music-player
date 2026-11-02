@@ -1,0 +1,21 @@
+# Encore TV's Tailscale (the encore-tv name, which carries its video) in kernel networking mode instead of userspace:
+# less CPU and more speed for video over Tailscale. Optional; see docs/bandwidth.md.
+#
+# Turn on: add this line to .env (next to docker-compose.yml), then restart:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.tv-kernel.yml
+#   docker compose up -d --force-recreate tailscale-tv encore
+# Turn off: remove the line and run the same command.
+#
+# Needs /dev/net/tun on the host (most Linux machines have it: ls /dev/net/tun). Only this one Tailscale container
+# uses it: the music one (encore) stays in userspace, as two kernel-mode Tailscales in one network would fight over
+# the routes. Its interface is called tailscale-tv so it can't clash with a Tailscale on the host itself.
+services:
+  tailscale-tv:
+    environment:
+      TS_USERSPACE: "false"
+      TS_TAILSCALED_EXTRA_ARGS: "--port=41642 --tun=tailscale-tv"
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - net_admin
+      - net_raw

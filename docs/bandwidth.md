@@ -69,7 +69,34 @@ In order of how little it takes:
    upload is the limit. Don't put video through Cloudflare's proxy or free tunnel: their terms don't allow serving
    video that way.
 
-Optional, for Tailscale itself: the server's Tailscale containers run in userspace (`TS_USERSPACE: "true"` in
-`docker-compose.yml`), which costs CPU and speed. Kernel mode (`TS_USERSPACE: "false"`, `devices: [/dev/net/tun]`,
-`cap_add: [net_admin]`) is faster, but Encore's two Tailscale containers share one network, so the second would need
-its own interface (`--tun=tailscale1`) and the two would share routing: not set up here, test it before relying on it.
+## Tailscale: direct or relayed
+
+Both Tailscale containers serve their own counters (`TS_ENABLE_METRICS: "true"` in `docker-compose.yml`, on
+127.0.0.1:41235 and :41236, this machine only). Encore reads them (`bandwidth.TailscalePaths`, `TS_METRICS_URLS`) and
+Bandwidth shows, per Tailscale name, how fast it's sending right now **directly** and through **Tailscale's relays**
+(DERP, peer relays), and the share relayed since Encore started counting. Relayed traffic is slower and its speed
+comes and goes: a device that is intermittently slow over Tailscale is usually being relayed. Funnel's visitors can
+count as relayed too.
+
+To check one device on the server: `docker compose exec tailscale-tv tailscale --socket=/tmp/tailscaled-tv.sock status`
+(its line says `direct …` or `relay "…"`), or `… tailscale ping <device>` ("via DERP" = relayed).
+
+**Mostly relayed for devices away from home:** the server's Tailscale sits behind Docker's NAT and your router's, and
+a direct path often can't be found from outside. Let it be reached: publish its UDP ports on the `tailscale` service
+(`ports:` add `"41641:41641/udp"` and `"41642:41642/udp"`; the second is Encore TV's name) and forward UDP 41641 and
+41642 on your router to the server. Then `tailscale status` shows `direct` for those devices.
+
+## Faster Tailscale (kernel mode, optional)
+
+The Tailscale containers run in userspace (`TS_USERSPACE: "true"`), which costs CPU and tops out lower.
+`docker-compose.tv-kernel.yml` switches **Encore TV's** container (the encore-tv name, which carries the video) to
+kernel networking (`/dev/net/tun`, `net_admin`, its own interface `tailscale-tv`). Only that one: two kernel-mode
+Tailscales in the one network the containers share would fight over the routes, so the music one stays in userspace.
+
+Turn on: add `COMPOSE_FILE=docker-compose.yml:docker-compose.tv-kernel.yml` to `.env`, then
+`docker compose up -d --force-recreate tailscale-tv encore`. Turn off: remove the line, same command. It needs
+`/dev/net/tun` on the host (`ls /dev/net/tun`). Updates (`tools/update.sh`) keep it, as compose reads `COMPOSE_FILE`
+from `.env`. Not tried on a real server from here: if `encore-tv` doesn't come back, `docker compose logs tailscale-tv`
+says why; turning it off restores the userspace setup.
+
+Kernel mode makes direct connections faster; it doesn't stop relaying (that's the ports above).
