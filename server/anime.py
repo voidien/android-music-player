@@ -267,6 +267,14 @@ def likes(uid):
     return out
 
 
+def order_pref(user, item):
+    """An anime's sub or dub (by its Kitsu id): its own, else the profile's."""
+    parts = item.split(":")
+    aid = animemap.anilist_of_kitsu(int(parts[1])) if len(parts) > 1 and parts[1].isdigit() else None
+    e = app.store.anime_entry(user["id"], aid) if aid else None
+    return audio_pref(user, e)
+
+
 def order_streams(user, item, found):
     """An anime's versions: the profile's sub or dub first (the addon's order otherwise)."""
     if not item.startswith("kitsu:") or not on(user):

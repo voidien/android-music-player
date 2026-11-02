@@ -27,6 +27,24 @@ addon.
    its ID and secret on Server settings → Trakt. Each profile then connects its own Trakt on its Account page (a code
    entered at trakt.tv/activate on a phone).
 
+## Audio, subtitles, HDR
+
+- **Picking:** in the Encore TV app, the player's gear (or the big controls' Audio & subtitles button) opens Audio &
+  subtitles for a movie or an episode (`TracksMenu.kt`): the file's sound tracks (language, Dolby Digital+/Atmos,
+  TrueHD, DTS…, channels) and subtitles. In a browser: Subtitles only (browsers can't switch sound tracks); More has
+  Other versions… and Subtitles, nothing of YouTube's (comments, Up next, likes, channel, Watch later).
+- **Subtitles:** the file's own (MKV), plus the version's own subtitles and the addon's `subtitles` resource, as
+  WebVTT through the server (`/api/tv/addon/sub/…?s=`, signed per profile; SRT and gzipped SRT converted; the address
+  checks of the versions). The app gets them as `SubtitleConfiguration`s, a browser as `<track>`s.
+- **What it starts with** (`tracks` in the play plan, `PlayerLink.startTracks`): English audio when there is one;
+  otherwise the original with English subtitles on (decided once the tracks are known); otherwise subtitles off. An
+  anime set to Sub: Japanese audio, English subtitles. What you pick is remembered per show on that device
+  (`Titles.picks`) and wins next time.
+- **HDR:** the app decodes HEVC 10-bit in hardware and sends HDR10 to the TV where the box and TV take it; Dolby
+  Vision where the box has a Dolby Vision decoder (with an HDR10 base layer otherwise). A version that's Dolby Vision
+  only (no HDR10 layer, most WEB-DL "DV") is marked "⚠ Dolby Vision only: wrong colours on this TV" on boxes without
+  one (not moved). Browsers don't play HEVC/MKV ("plays in the Encore TV app").
+
 ## Casting
 
 A movie's or an episode's playing page has **Play on your TV** (phones and computers): the TV, running Encore TV on
@@ -91,8 +109,6 @@ my services, connecting Trakt).
 
 ## Next (not built yet)
 
-- Audio and subtitle tracks: pick them in the player, addon subtitles (SRT/VTT) as `SubtitleConfiguration` and
-  `<track>`, preferred languages per profile.
 - Next episode by itself (the same `bingeGroup`), "still watching?".
 - Watch Later, likes and playlists for titles; casting a title to a TV.
 - Skip intro/recap markers; a full calendar of upcoming episodes; Trakt watchlist and ratings.

@@ -998,6 +998,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "error" && m.id === cur) cb.error?.(m.message || "couldn't play this video");
     else if (m.type === "command") cb.command?.(m.name, m);
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
+    else if (m.type === "tracks" && m.id === cur) Titles.remember(Player.current, m);   // audio or subtitles picked on the app's player
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
     else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);
     else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));
@@ -1011,7 +1012,10 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
       cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [], qualities: p.qualities || [], codec: p.codec || "", live: !!p.live };
       call("play", JSON.stringify({ id: d.id, kind: p.type, live: !!p.live, url: abs(p.url), audio: p.audio ? abs(p.audio) : "", mime: p.mime || "",
         title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
-        duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000) }));
+        duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000),
+        // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
+        ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: Titles.langName(x.lang) || x.label, url: abs(x.url) })),
+          tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: p.remember || {} } } : {}) }));
       if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
         call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [],
           hdr: { available: !!p.hdr_available, on: !!p.hdr } }));   // (the player's gear: an HDR switch)
@@ -1104,6 +1108,7 @@ const Player = (() => {
   }
   async function open(id, opts = {}) {
     if (String(id).startsWith("a:")) return openAddon(id, opts.addon, opts);   // a movie or an episode (Titles)
+    AddonSubs.clear();   // (a movie's subtitles don't stay on for a YouTube video)
     if (cur?.id === id && !opts.force) {
       if (pending !== id) { loadSeq++; pending = id; }   // back to it before another video loaded: that one mustn't take over
       place(); return cur;
@@ -1201,8 +1206,8 @@ const Player = (() => {
     if (my !== loadSeq) return plan;
     loading = true;
     // the app fetches it itself when the profile chose so (a browser always through the server: its page only plays from there)
-    const p = E.native && plan.direct ? { ...plan, url: plan.direct } : plan;
-    try { await E.load(p, opts.start ?? savedPos(id), cur); }
+    const p = { ...(E.native && plan.direct ? { ...plan, url: plan.direct } : plan), remember: Titles.picks(cur) };
+    try { await E.load(p, opts.start ?? savedPos(id), cur); if (!E.native && my === loadSeq) AddonSubs.attach(p); }
     catch (e) { if (my === loadSeq) failed(e.message); }
     finally { if (my === loadSeq) loading = false; }
     if (my === loadSeq) shown = id;
@@ -1291,7 +1296,8 @@ const Player = (() => {
     if (!E.native || !cur || typeof B?.setVideoMeta !== "function") return;
     try {
       B.setVideoMeta(JSON.stringify({ id: cur.id, title: cur.title || "", sub: [cur.channel?.name, meta(cur)].filter(Boolean).join(" • "),
-        liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id, shuffle: shuffled, live: !!cur.live }));
+        liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id, shuffle: shuffled, live: !!cur.live,
+        addon: cur.type === "addon" }));   // (a movie or an episode: no YouTube buttons; Audio & subtitles instead)
     } catch { /* older app */ }
   }
   function forget(match) { related = related.filter((x) => !match(x)); }   // hidden: not played next either
@@ -1809,9 +1815,10 @@ const Controls = (() => {
     $("#ctl-play").setAttribute("aria-label", E().paused ? "Play" : "Pause");
     setIcon($("#ctl-mute"), video.muted || !video.volume ? "muted" : "volume");
     setIcon($("#ctl-full"), document.fullscreenElement ? "unfull" : "full");
-    const cc = E().captions?.() || [];
-    $("#ctl-cc").hidden = !cc.length;
-    $("#ctl-cc").classList.toggle("on", cc.some((c) => c.active));
+    const addon = Player.current?.type === "addon", cc = E().captions?.() || [];
+    $("#ctl-cc").hidden = addon ? !AddonSubs.count : !cc.length;
+    $("#ctl-cc").classList.toggle("on", addon ? AddonSubs.on : cc.some((c) => c.active));
+    $("#ctl-settings").hidden = addon;   // (one file: no qualities to pick; the versions are in More)
   }
   function show() {
     if (!on()) return;
@@ -1893,6 +1900,16 @@ const Controls = (() => {
   function options() {
     const v = Player.current; if (!v) return [];
     const vid = $("#video"), loop = vid.loop, live = E().live, ch = v.channel || {};
+    if (v.type === "addon") {   // a movie or an episode: its versions and subtitles, nothing YouTube's (comments, Up next, likes…)
+      const p = Titles.parse(v.id);
+      return [
+        { k: "play", top: true, icon: E().paused ? "play" : "pause", label: E().paused ? "Play" : "Pause", run: toggle, only: "big" },
+        Pop.can() || document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: Pop.active ? "Back into the page" : "Pop out the player", run: () => $("#ctl-pip").click() } : null,
+        { k: "versions", icon: "film", label: "Other versions…", run: () => Titles.pick(p.kind, p.item, Titles.pending.get(v.id) || { title: v.title, name: v.name }) },
+        AddonSubs.count ? { k: "cc", icon: "cc", on: AddonSubs.on, label: "Subtitles", run: () => AddonSubs.menu() } : null,
+        { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
+      ].filter(Boolean);
+    }
     return [
       { k: "play", top: true, icon: E().paused ? "play" : "pause", label: E().paused ? "Play" : "Pause", run: toggle, only: "big" },
       { k: "next", top: true, icon: "next", label: "Next video", run: () => Player.next(), only: "big" },
@@ -1958,7 +1975,7 @@ const Controls = (() => {
   $("#ctl-nextch").onclick = () => chapter(1);
   $("#ctl-full").onclick = fullscreen;
   $("#ctl-more").onclick = moreMenu;
-  $("#ctl-cc").onclick = () => CC.menu();
+  $("#ctl-cc").onclick = () => (Player.current?.type === "addon" ? AddonSubs.menu() : CC.menu());
   $("#ctl-theater").onclick = () => theater();
   $("#ctl-settings").onclick = () => Quality.toggle();
   // pop out: the whole player (Chrome, Edge), or the browser's own picture-in-picture (just the video)
@@ -2079,7 +2096,8 @@ document.addEventListener("click", (e) => { if (e.target.closest?.("[data-keep-s
 window.addEventListener("hashchange", () => { route(); if (!keepScroll) { window.scrollTo(0, 0); view.scrollTop = 0; } keepScroll = false; });   // (10-foot: the content scrolls, not the page)
 // a page that's only drawn once its data is here: the one before stays (dimmed, a bar running along the top) instead of a blank spinner
 function holdView() {
-  if (!view.children.length || view.querySelector(":scope > .empty")) { view.innerHTML = loading(); return; }
+  // (never a page holding the player's slot: the video would be put back in it, then thrown out with the page)
+  if (!view.children.length || view.querySelector(":scope > .empty, #stage-slot")) { view.innerHTML = loading(); return; }
   view.classList.add("busy");
 }
 // A YouTube link handed over by another app (the Android app: a link opened from a browser or Discord, or Share): where it goes
@@ -2136,8 +2154,33 @@ const Titles = (() => {
   }
   function sub(v) {
     const lines = v.lines.length ? v.lines : [v.name.trim() ? tags(v) : "", v.filename].filter(Boolean);
-    const warn = webOk(v) ? "" : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
+    const warn = webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
+      : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), warn].filter(Boolean).join("\n");
+  }
+  // Dolby Vision without an HDR10 layer (most WEB-DL "DV" files): only boxes with a Dolby Vision decoder show its colours right
+  function dvOnlyHere(v) {
+    if (!v.dv || v.hdr || !window.EncoreTVAndroid) return false;
+    let caps = ""; try { caps = window.EncoreTVAndroid.decoders?.() || ""; } catch { /* older app */ }
+    return !!caps && !/(^|,)dv(:|,|$)/.test(caps);
+  }
+  // the audio and subtitles picked for a show (or a movie), on this device: they start that way next time
+  function pickKey(it) {   // a show's episodes share one; a movie has its own
+    const p = parse(it?.id);
+    return ukey(`tracks:${p?.kind === "series" ? it.show || showOf(p.item) : p?.item}`);
+  }
+  const picks = (it) => (it ? store.get(pickKey(it), {}) : {});
+  function remember(it, m) {
+    if (!it || it.type !== "addon") return;
+    const was = picks(it);
+    store.set(pickKey(it), { ...was, ...(m.audio != null ? { audio: m.audio } : {}), ...(m.text != null ? { text: m.text } : {}) });
+  }
+  const LANG3 = { eng: "en", spa: "es", fre: "fr", fra: "fr", ger: "de", deu: "de", ita: "it", por: "pt", jpn: "ja", rus: "ru", chi: "zh", zho: "zh",
+    kor: "ko", dut: "nl", nld: "nl", swe: "sv", nor: "no", dan: "da", fin: "fi", pol: "pl", tur: "tr", ara: "ar", hin: "hi", gre: "el", ell: "el", heb: "he" };
+  const lang2 = (c) => { const x = String(c || "").toLowerCase().split(/[-_]/)[0]; return LANG3[x] || x; };
+  function langName(c) {
+    if (!c) return "";
+    try { return new Intl.DisplayNames(["en"], { type: "language" }).of(lang2(c)) || c; } catch { return c; }
   }
   // the versions of a movie or an episode: pick one (the first is your addon's best)
   // (the menu opens at once, saying it's looking: addons ask all their sources, which can take a while)
@@ -2172,7 +2215,7 @@ const Titles = (() => {
     await Player.openAddon(v.id, { kind: v.kind, item: v.item, v: v.version || undefined, show }, { start: at, force: true });
     location.hash = `#/play/${enc(v.id)}${v.version ? `?v=${v.version}` : ""}`;
   }
-  return { key, parse, pending, known, showOf, lastVersion, pick, play, webOk, label, cast };
+  return { key, parse, pending, known, showOf, lastVersion, pick, play, webOk, label, cast, picks, remember, langName, lang2 };
 })();
 
 // a catalog's name, saying movies or shows when it doesn't (AIOStreams has "Trending", "Year"… for both)
@@ -2198,6 +2241,39 @@ function acard(a) {
 const posterRow = (items) => `<div class="grid posters row">${items.map(tcard).join("")}</div>`;
 const addonMissing = () => `<div class="empty">Movies and shows come from your own addon, such as your AIOStreams.<br><br>
   <a class="btn accent" href="#/account">Add it on the Account page</a></div>`;
+
+// A movie's or an episode's subtitles in a browser (the app shows them itself): the addon's (WebVTT through the server) as
+// <track>s. They start as remembered for the show, else as the plan says (an anime set to Sub: English on; otherwise off,
+// since a browser can't tell which language the sound is)
+const AddonSubs = (() => {
+  const video = $("#video");
+  let list = [];
+  const els = () => [...video.querySelectorAll("track[data-addon]")];
+  function clear() { els().forEach((t) => t.remove()); list = []; }
+  function select(i) {
+    els().forEach((t, j) => { try { t.track.mode = j === i ? "showing" : "disabled"; } catch { /* old browser */ } });
+  }
+  function attach(plan) {
+    clear();
+    list = plan.subtitles || [];
+    list.forEach((x, i) => {
+      const t = document.createElement("track");
+      t.kind = "subtitles"; t.src = x.url; t.srclang = Titles.lang2(x.lang) || "und"; t.label = Titles.langName(x.lang) || x.label || `Subtitles ${i + 1}`;
+      t.dataset.addon = String(i);
+      video.append(t);
+    });
+    const want = plan.remember?.text || (plan.tracks?.subs && plan.tracks.subs !== "smart" ? plan.tracks.subs : "off");
+    setTimeout(() => select(want === "off" ? -1 : list.findIndex((x) => Titles.lang2(x.lang) === Titles.lang2(want))), 0);
+  }
+  const current = () => els().findIndex((t) => t.track?.mode === "showing");
+  function menu() {
+    const now = current();
+    Menu.show('<div class="menu-title">Subtitles</div>', [{ label: "Off", icon: now < 0 ? "check" : "blank", run: () => { select(-1); Titles.remember(Player.current, { text: "off" }); } },
+      ...list.map((x, i) => ({ label: Titles.langName(x.lang) || x.label || `Subtitles ${i + 1}`, icon: now === i ? "check" : "blank",
+        run: () => { select(i); Titles.remember(Player.current, { text: Titles.lang2(x.lang) || "und" }); } }))]);
+  }
+  return { attach, clear, menu, get count() { return list.length; }, get on() { return current() >= 0; } };
+})();
 
 // Watch (one item in the menu): Movies | Shows | Anime, each its own page; the last one used opens next time
 const WATCH_TABS = [["movies", "Movies", "tv_addons"], ["shows", "Shows", "tv_addons"], ["anime", "Anime", "tv_anime"]];

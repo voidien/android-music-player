@@ -22,6 +22,7 @@ import os
 import re
 import socket
 import urllib.error
+import zlib
 import urllib.parse
 import urllib.request
 
@@ -288,11 +289,68 @@ def clean_stream(s):
     ext = (re.search(r"\.([A-Za-z0-9]{2,4})$", filename or urllib.parse.urlsplit(url).path) or [None, ""])[1].lower()
     req = ((hints.get("proxyHeaders") or {}).get("request") or {}) if isinstance(hints.get("proxyHeaders"), dict) else {}
     headers = {k: str(v)[:500] for k, v in req.items() if isinstance(k, str) and HEADER_OK.match(k) and isinstance(v, (str, int))} if isinstance(req, dict) else {}
+    subs = [x for x in (clean_subtitle(y) for y in (s.get("subtitles") if isinstance(s.get("subtitles"), list) else [])[:30]) if x]
     public = {"v": version_key(s), "name": name, "lines": [ln for ln in (x.strip() for x in desc.splitlines()) if ln][:8],
               "filename": filename, **info, "size": vsize or info["size"], "container": ext if ext in CONTAINERS else "",
               "binge": _s(hints.get("bingeGroup"), 200) or None,
               "subtitles": sum(1 for x in s.get("subtitles") or [] if isinstance(x, dict))}
-    return {"public": public, "url": url, "headers": headers, "mime": CONTAINERS.get(ext, "video/mp4" if not ext else "application/octet-stream")}
+    return {"public": public, "url": url, "headers": headers, "mime": CONTAINERS.get(ext, "video/mp4" if not ext else "application/octet-stream"),
+            "subs": subs}
+
+
+# ------------------------------------------------------------ subtitles (a stream's own, or the addon's subtitles resource)
+SUB_MAX = 3_000_000
+LANG_RE = re.compile(r"^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})?$")
+
+
+def clean_subtitle(s):
+    """{"id", "url", "lang"} (Stremio's shape) -> {"key", "url" (kept on the server), "lang", "label"}, or None."""
+    if not isinstance(s, dict):
+        return None
+    url = s.get("url")
+    if not (isinstance(url, str) and url.startswith(("https://", "http://")) and len(url) < 3000):
+        return None
+    lang = s.get("lang").strip()[:20] if isinstance(s.get("lang"), str) else ""
+    return {"key": hashlib.sha256(url.encode()).hexdigest()[:16], "url": url, "lang": lang if LANG_RE.match(lang) else "",
+            "label": _s(s.get("label") or s.get("lang") or s.get("id"), 60)}
+
+
+def subtitles(base, type_, id_):
+    """The addon's subtitles for a movie or an episode (its "subtitles" resource)."""
+    return [x for x in (clean_subtitle(y) for y in (_get(base, "subtitles", type_, id_).get("subtitles") or [])[:60]) if x]
+
+
+def to_vtt(text):
+    """SRT (or WebVTT) -> WebVTT, what browsers and the app both read."""
+    t = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff").strip()
+    if t.startswith("WEBVTT"):
+        return t + "\n"
+    if "-->" not in t:
+        raise AddonError("that subtitle file isn't one Encore can read (SRT or WebVTT)")
+    return "WEBVTT\n\n" + re.sub(r"(\d{1,2}:\d{2}:\d{2}),(\d{1,3})", r"\1.\2", t) + "\n"
+
+
+def subtitle_vtt(url):
+    """A subtitle file, fetched (the same address checks as everything else), unzipped, as WebVTT text."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        with open_checked(req, TIMEOUT) as r:
+            data = r.read(SUB_MAX + 1)
+    except urllib.error.HTTPError as e:
+        raise AddonError(f"the subtitles' address answered {e.code}")
+    except (urllib.error.URLError, OSError):
+        raise AddonError("can't reach the subtitles' address")
+    if data[:2] == b"\x1f\x8b":   # gzipped (some subtitle addons): at most SUB_MAX once unzipped
+        d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        data = d.decompress(data, SUB_MAX + 1)
+    if len(data) > SUB_MAX:
+        raise AddonError("that subtitle file is too big")
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return to_vtt(data.decode(enc))
+        except UnicodeDecodeError:
+            continue
+    raise AddonError("that subtitle file isn't text")
 
 
 # ------------------------------------------------------------ the addon's resources

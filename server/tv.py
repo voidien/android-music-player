@@ -1560,9 +1560,58 @@ class AddonRoutes:
         relay = f"/api/tv/addon/media/{type_}/{urllib.parse.quote(item, safe=':')}/{p['v']}?s={addon_sig(self.uid, type_, item, p['v'])}"
         plan = {"type": "progressive", "url": relay, "direct": s["url"] if a["playback"] == "direct" else None,
                 "mime": s["mime"], "container": p["container"], "heights": [p["height"]] if p["height"] else [], "audio": None,
-                "codec": p["codec"], "hdr": p["hdr"] or p["dv"], "version": p, "addon": True}
+                "codec": p["codec"], "hdr": p["hdr"] or p["dv"], "version": p, "addon": True,
+                "subtitles": [{k: x[k] for k in ("id", "lang", "label", "url")} for x in self.addon_subs(a, type_, item, s)],
+                "tracks": self.track_defaults(item)}
         STATS.watching(self.uid, {"id": f"a:{type_}:{item}", "title": p["name"]}, plan)
         self.send_json(plan)
+
+    def addon_subs(self, a, type_, item, s=None):
+        """A version's own subtitles and the addon's (its subtitles resource), each with a link through this server."""
+        found = list(s["subs"]) if s else [x for st in self.addon_streams(a, type_, item) for x in st.get("subs") or []]
+        if a["manifest"].get("subtitles"):
+            try:
+                found += addon_cached(("addonsubs", a["key"], type_, item), 3600, addons.subtitles, a["base"], type_, item)
+            except (app.UpstreamError, ValueError) as e:
+                app.log("addon subtitles skipped:", str(e)[:120])
+        out, seen = [], set()
+        for x in found:
+            if x["key"] in seen:
+                continue
+            seen.add(x["key"])
+            sig = addon_sig(self.uid, type_, item, "sub" + x["key"])
+            out.append({**x, "id": x["key"], "src": x["url"], "url": f"/api/tv/addon/sub/{type_}/{urllib.parse.quote(item, safe=':')}/{x['key']}?s={sig}"})
+        return out[:60]
+
+    def track_defaults(self, item):
+        """Which audio and subtitles a movie or an episode starts with: English audio when it has one, else (and for an
+        anime set to Sub) the original with English subtitles; the page and the app remember a show's own picks."""
+        if item.startswith("kitsu:") and anime.on(self.user):
+            if anime.order_pref(self.user, item) == "sub":
+                return {"audio": ["ja", "en"], "subs": "en"}
+        return {"audio": ["en"], "subs": "smart"}
+
+    def api_tv_addon_sub(self, qs, type_, item, key):
+        """A subtitle file as WebVTT: only a link this server made for this profile, fetched from the address the
+        addon gave (the same address checks as the versions)."""
+        app.need_access(self.user, "tv_addons")
+        if not addons.TYPE_RE.match(type_) or not addons.ITEM_ID_RE.match(item) or not re.match(r"^[0-9a-f]{16}$", key):
+            raise ValueError("bad link")
+        if not hmac.compare_digest(addon_sig(self.uid, type_, item, "sub" + key), self.q1(qs, "s")):
+            raise PermissionError("not a link this server made for you")
+        hit = app.CACHE.get(("addonsubfile", key))
+        if hit is None:
+            a = self.addon()
+            x = next((x for x in self.addon_subs(a, type_, item) if x["key"] == key), None)
+            if not x:
+                raise LookupError("those subtitles are gone")
+            hit = app.CACHE.put(("addonsubfile", key), addon_call(addons.subtitle_vtt, x["src"]).encode(), 3600)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/vtt; charset=utf-8")
+        self.send_header("Content-Length", str(len(hit)))
+        self.send_header("Cache-Control", "private, max-age=3600")
+        self.end_headers()
+        self.wfile.write(hit)
 
     def api_tv_addon_media(self, qs, type_, item, v):
         """A version, relayed: only a link this server made for this profile, and only to the addresses
@@ -2856,6 +2905,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/play/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_play, False),
     ("GET", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
     ("HEAD", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
+    ("GET", r"^/api/tv/addon/sub/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_sub, False),
     ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
 ] + anime.ROUTES

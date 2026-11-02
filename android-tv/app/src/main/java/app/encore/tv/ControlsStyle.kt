@@ -84,6 +84,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private var liked = false
     private var later = false
     private var hasChannel = false
+    private var addon = false   // a movie or an episode (from the profile's addon), not a YouTube video
     private var metaId: String? = null
 
     private fun button(desc: String, path: String, what: String): ImageButton = ImageButton(activity).apply {
@@ -120,7 +121,9 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private val comments = button("Comments", ICON_COMMENTS, "comments")
     private val upNext = button("Up next", ICON_UPNEXT, "upnext")
     private val more = button("More", ICON_MORE, "more")
-    private val added = listOf(channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
+    // a movie or an episode: its sound tracks and subtitles (instead of YouTube's buttons)
+    private val tracksB = button("Audio & subtitles", ICON_SUBTITLES, "tracks")
+    private val added = listOf(tracksB, channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
     // over the (black) picture while it's sound only
     private val soundLabel = TextView(activity).apply {
         text = "Sound only"
@@ -198,6 +201,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         liked = o.optBoolean("liked")
         later = o.optBoolean("later")
         hasChannel = o.optBoolean("channel")
+        addon = o.optBoolean("addon")
         shuffled = o.optBoolean("shuffle")
         live = o.optBoolean("live")
         drawButtons()
@@ -209,7 +213,12 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         val page = activity.pageShown   // (a phone sideways: the page isn't on screen, so none of its parts)
         val looping = activity.player.controller?.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE
         val sound = activity.player.audioOnlyChosen
-        val items = listOfNotNull(
+        val items = if (addon) listOfNotNull(   // a movie or an episode: nothing of YouTube's
+            "Audio & subtitles" to "tracks",
+            if (activity.canPip()) "Picture-in-picture" to "pip" else null,
+            "Screen off (the sound plays on)" to "screenoff",
+            (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly",
+        ) else listOfNotNull(
             if (activity.seek.hasChapters) "Chapters" to "chapters" else null,
             if (!live) (if (looping) "Repeat: on (turn off)" else "Repeat this video") to "repeat" else null,
             if (tv || page) (if (shuffled) "Shuffle Up next: on (turn off)" else "Shuffle Up next") to "shuffle" else null,
@@ -248,14 +257,15 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         audioOnly.contentDescription = if (activity.player.audioOnlyChosen) "Sound only: on" else "Sound only"
         val tv = activity.isTV
         fun show(b: View, on: Boolean) { b.visibility = if (on) View.VISIBLE else View.GONE }
-        show(channel, hasChannel)
-        show(like, true); show(laterB, true)
+        show(tracksB, addon)
+        show(channel, hasChannel && !addon)
+        show(like, !addon); show(laterB, !addon)
         // the panel over the video (Up next, queue, info, comments, menus) is on TV boxes
-        for (b in listOf(playlist, queue, infoB, comments, upNext, more, search, shuffle)) show(b, tv)
-        show(repeat, !live)
+        for (b in listOf(playlist, queue, infoB, comments, upNext, more, search, shuffle)) show(b, tv && !addon)
+        show(repeat, !live && !addon)
         show(pip, activity.canPip())
         show(screenOff, true)
-        show(chaptersB, activity.seek.hasChapters)
+        show(chaptersB, activity.seek.hasChapters && !addon)
         show(audioOnly, !live)
     }
 
@@ -263,6 +273,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         val page = { activity.toPage(JSONObject().put("type", "command").put("name", "action").put("what", what)) }
         when (what) {
             "options" -> options()
+            "tracks" -> gear?.performClick()   // (the gear opens Audio & subtitles for a movie or an episode)
             "upnext" -> activity.openOverlay()
             // the panel over the video on TV boxes; on a phone the page (below the video) shows them
             "more", "playlist", "queue", "info", "comments" -> { if (activity.isTV) activity.openOverlay(); page() }
@@ -447,6 +458,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         const val ICON_INFO = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
         const val ICON_COMMENTS = "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"
         const val ICON_CHAPTERS = "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
+        const val ICON_SUBTITLES = "M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"
         const val ICON_SEARCH = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
     }
 }

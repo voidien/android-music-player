@@ -141,7 +141,7 @@ def addon(path, host):
     shows = [{"id": "tt0000002", "type": "series", "name": "Test Show", "poster": f"{base}/img/p2.jpg", "releaseInfo": "2019-2022"}]
     ok = lambda d: (200, json.dumps(d).encode(), "application/json")  # noqa: E731
     if rest == "manifest":
-        return ok({"id": f"test.aiostreams.{cfg}", "version": "2.0.0", "name": f"AIOStreams {cfg}", "resources": ["catalog", "meta", "stream"],
+        return ok({"id": f"test.aiostreams.{cfg}", "version": "2.0.0", "name": f"AIOStreams {cfg}", "resources": ["catalog", "meta", "stream", "subtitles"],
                    "types": ["movie", "series"], "catalogs": [
                        # (like AIOStreams with a debrid service: its own library first, and names shared by movies and shows)
                        {"type": "movie", "id": "e86.realdebrid-downloads", "name": "RealDebrid Downloads"},
@@ -164,6 +164,8 @@ def addon(path, host):
     if rest == "meta/series/kitsu:1":
         return ok({"meta": {**anime[0], "description": "An anime for testing.",
                             "videos": [{"id": f"kitsu:1:{e}", "episode": e, "title": f"Anime episode {e}", "released": f"2020-01-0{e}"} for e in (1, 2, 3)]}})
+    if re.match(r"^subtitles/(movie|series)/", rest):   # the addon's subtitles resource
+        return ok({"subtitles": [{"id": "s3", "url": f"{base}/subs/fr.vtt", "lang": "fre"}, {"id": "s1", "url": f"{base}/subs/en.srt", "lang": "eng"}]})
     mm = re.match(r"^meta/(movie|series)/(tt\d+)$", rest)
     if mm:
         found = next((x for x in movies + shows if x["id"] == mm.group(2)), None)
@@ -190,8 +192,10 @@ def addon(path, host):
         if ms.group(1) == "series" and cfg == "web":   # (the browser test: an addon that takes a moment, as AIOStreams does)
             time.sleep(1.5)
         slug = "addonmovie1" if ms.group(1) == "movie" else "addonshow01"
-        return ok({"streams": [   # (the first formatted the way AIOStreams does: emoji lines)
+        return ok({"streams": [   # (the first formatted the way AIOStreams does: emoji lines; with its own subtitles)
             {"name": "\U0001f680FHD", "description": "\U0001f3ac Test Movie (2021)\n\U0001f3a5 WEB-DL \U0001f39e\ufe0f AVC \n\U0001f4e6 1.2 GB \n\u26a1Ready (RD) \U0001f50dTorrentio ",
+             "subtitles": [{"id": "s1", "url": f"{base}/subs/en.srt", "lang": "eng"}, {"id": "s2", "url": f"{base}/subs/es.srt.gz", "lang": "spa"},
+                           {"id": "bad", "url": "javascript:alert(1)", "lang": "eng"}],
              "url": f"{base}/videoplayback/{slug}.136.mp4",
              "behaviorHints": {"filename": "Test.Movie.2021.1080p.WEB.x264.AAC.mp4", "videoSize": 1200000000, "bingeGroup": "aio|1080p"}},
             {"name": "AIOStreams\n4K", "description": "Test.Movie.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv\n58 GB", "url": f"{base}/videoplayback/addonmovie2.136.mp4",
@@ -498,6 +502,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, anime_map(), "application/json")
         if u.path == "/kitsu/mappings":
             return self.send(*kitsu_mappings(u.query))
+        m = re.match(r"^/subs/(en|es|fr)\.(srt|srt\.gz|vtt)$", u.path)
+        if m:   # subtitle files (SRT, gzipped SRT, WebVTT)
+            import gzip
+            words = {"en": "Hello there", "es": "Hola", "fr": "Bonjour"}[m.group(1)]
+            body = (f"1\r\n00:00:00,500 --> 00:00:02,000\r\n{words}\r\n" if m.group(2) != "vtt" else f"WEBVTT\n\n00:00:00.500 --> 00:00:02.000\n{words}\n").encode()
+            return self.send(200, gzip.compress(body) if m.group(2).endswith("gz") else body, "text/plain")
         if u.path.startswith("/addon/"):   # a fake Stremio addon (Encore TV's movies and shows)
             return self.send(*addon(u.path, self.headers.get("Host") or "127.0.0.1"))
         m = re.match(r"^/api/skipSegments/([0-9a-f]{4})$", u.path)

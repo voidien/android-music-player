@@ -11,7 +11,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
@@ -82,7 +84,9 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
     }
 
     /** A video from the page: {id, kind: dash|hls|progressive, live, url, audio, title, channel, art, duration, startMs,
-     *  mime (a movie's file from the profile's addon: "video/x-matroska", "video/mp4"…; ExoPlayer looks inside the file without it)}. */
+     *  mime (a movie's file from the profile's addon: "video/x-matroska", "video/mp4"…; ExoPlayer looks inside the file without it),
+     *  and for a movie or an episode: subtitles [{id, lang, label, url (WebVTT)}] and
+     *  tracks {audio: ["en", …] in order, subs: "smart" | "off" | a language, remember: {audio, text} picked for the show}}. */
     fun play(o: JSONObject) = with { c ->
         PlaybackService.instance?.takeIf { it.casting }?.castState(null)   // playing here again: the video player back first
         val kind = o.optString("kind")
@@ -97,14 +101,30 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
             .setIsPlayable(true)
             .setIsBrowsable(false)
             .build()
-        val item = MediaItem.Builder()
+        val builder = MediaItem.Builder()
             .setMediaId(o.getString("id"))
             .setUri(o.getString("url"))
             .setMimeType(if (dash) MimeTypes.APPLICATION_MPD else if (kind == "hls") MimeTypes.APPLICATION_M3U8
                 else o.optString("mime").takeIf { it == MimeTypes.VIDEO_MATROSKA || it == MimeTypes.VIDEO_MP4 || it == MimeTypes.VIDEO_WEBM })
             .setMediaMetadata(meta)
-            .build()
+        val subs = o.optJSONArray("subtitles")
+        if (subs != null && subs.length() > 0) {   // the addon's subtitles, next to the file's own
+            val list = mutableListOf<MediaItem.SubtitleConfiguration>()
+            for (i in 0 until subs.length()) {
+                val s = subs.optJSONObject(i) ?: continue
+                val url = s.optString("url").takeIf { it.startsWith("http") } ?: continue
+                list += MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+                    .setMimeType(MimeTypes.TEXT_VTT)
+                    .setLanguage(s.optString("lang").takeIf { it.isNotEmpty() })
+                    .setLabel(s.optString("label").takeIf { it.isNotEmpty() })
+                    .setId(s.optString("id").takeIf { it.isNotEmpty() })
+                    .build()
+            }
+            builder.setSubtitleConfigurations(list)
+        }
+        val item = builder.build()
         endedSent = null
+        startTracks(c, o.getString("id"), o.optJSONObject("tracks"))
         // the picture on (unless sound only is wanted): an older copy of this screen may have left it off
         val off = audioOnlyAsked || hidden || audioOnlyChosen
         if (c.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) != off) {
@@ -113,6 +133,49 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         if (live) c.setMediaItem(item) else c.setMediaItem(item, o.optLong("startMs").coerceAtLeast(0))   // live: from the live edge
         c.prepare()
         c.play()
+    }
+
+    /** Which audio and subtitles a movie or an episode starts with (YouTube videos: as Media3 picks, no subtitles: the
+     *  page draws YouTube's captions). "smart": English audio when there is one; otherwise the original with English
+     *  subtitles on (decided once the file's tracks are known, below). A show's own picks come first. */
+    private var smartFor: String? = null
+
+    private fun startTracks(c: MediaController, id: String, t: JSONObject?) {
+        smartFor = null
+        val b = c.trackSelectionParameters.buildUpon().clearOverrides()
+        if (t == null) {
+            b.setPreferredAudioLanguages().setPreferredTextLanguages().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+        } else {
+            val remember = t.optJSONObject("remember")
+            val audio = mutableListOf<String>()
+            remember?.optString("audio")?.takeIf { it.isNotEmpty() }?.let { audio += it }
+            t.optJSONArray("audio")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotEmpty() }?.let { audio += it } }
+            b.setPreferredAudioLanguages(*audio.distinct().toTypedArray())
+            val text = remember?.optString("text")?.takeIf { it.isNotEmpty() } ?: t.optString("subs", "smart")
+            when (text) {
+                "off" -> b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                "smart" -> { b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true); smartFor = id }
+                else -> b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguages(text).setSelectUndeterminedTextLanguage(false)
+            }
+        }
+        c.trackSelectionParameters = b.build()
+    }
+
+    private fun english(lang: String?) = lang != null && lang != C.LANGUAGE_UNDETERMINED && Util.normalizeLanguageCode(lang).startsWith("en")
+
+    /** "smart": once the sound track is known: not English (and English subtitles there) -> English subtitles on. */
+    private fun smartSubtitles(c: MediaController, tracks: Tracks) {
+        val id = smartFor ?: return
+        if (c.currentMediaItem?.mediaId != id) return
+        val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } ?: return
+        smartFor = null
+        var lang: String? = null
+        for (i in 0 until audio.length) if (audio.isTrackSelected(i)) lang = audio.getTrackFormat(i).language
+        if (lang == null || lang == C.LANGUAGE_UNDETERMINED || english(lang)) return
+        val englishText = tracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { english(g.getTrackFormat(it).language) } }
+        if (!englishText) return
+        c.trackSelectionParameters = c.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguages("en").build()
     }
 
     fun resume() = with { c ->
@@ -168,6 +231,10 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = report()
+
+        override fun onTracksChanged(tracks: Tracks) {
+            controller?.let { smartSubtitles(it, tracks) }
+        }
 
         override fun onPlayerError(error: PlaybackException) {
             val id = controller?.currentMediaItem?.mediaId ?: return

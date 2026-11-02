@@ -138,6 +138,15 @@ def main():
         check("versions: what each one is", vs[0]["height"] == 1080 and vs[0]["container"] == "mp4" and vs[0]["codec"] == "h264"
               and vs[1]["container"] == "mkv" and vs[1]["codec"] == "hevc" and vs[1]["dv"] and vs[1]["audio"] == "atmos")
         plan = a.j("/api/tv/addon/play/movie/tt0000001")
+        subs = plan["subtitles"]
+        check("subtitles: the version's own and the addon's, each once, through this server (a bad address left out)",
+              [x["lang"] for x in subs] == ["eng", "spa", "fre"] and all(x["url"].startswith("/api/tv/addon/sub/movie/tt0000001/") for x in subs)
+              and "/subs/" not in json.dumps(subs))
+        vtt = a.req(subs[0]["url"])
+        check("subtitles as WebVTT (from SRT)", vtt[0] == 200 and vtt[2].startswith(b"WEBVTT") and b"00:00:00.500 --> 00:00:02.000" in vtt[2] and b"Hello there" in vtt[2])
+        check("gzipped SRT and WebVTT too", b"Hola" in a.req(subs[1]["url"])[2] and b"Bonjour" in a.req(subs[2]["url"])[2])
+        check("a subtitle link is this profile's", b.req(subs[0]["url"])[0] == 403 and a.req(subs[0]["url"].replace("?s=", "?s=0"))[0] == 403)
+        check("starts with English audio; subtitles when it isn't English", plan["tracks"] == {"audio": ["en"], "subs": "smart"})
         check("play: the first version, through the server", plan["url"].startswith("/api/tv/addon/media/movie/tt0000001/")
               and plan["direct"] is None and plan["type"] == "progressive" and plan["version"]["v"] == vs[0]["v"])
         code, h, body = a.req(plan["url"])

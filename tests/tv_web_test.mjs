@@ -111,7 +111,7 @@ try {
   const playUrls = [];
   page.on("request", (r) => { if (r.url().includes("/api/tv/play/")) playUrls.push(r.url()); });
   const problems = [];
-  page.on("pageerror", (e) => problems.push("page error: " + e.message));
+  page.on("pageerror", (e) => problems.push("page error: " + e.message + " @ " + (e.stack || "").split("\n").slice(1, 4).join(" <- ")));   // (where, for CI)
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push("console: " + m.text()); });
 
   // --- first visit: create the admin profile from the TV page
@@ -656,6 +656,19 @@ try {
   await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.5; }, null, { timeout: 20000 });
   ok(/\/api\/tv\/addon\/media\//.test(await page.$eval("#video", (v) => v.currentSrc)), "it plays, through the server");
   ok(/Test Movie/.test(await page.textContent("#w-info")) && await page.$("#w-versions"), "the playing page: what it is, and the other versions");
+  await page.waitForFunction(() => document.querySelectorAll("#video track[data-addon]").length === 3);
+  ok(await page.evaluate(() => [...document.querySelectorAll("#video track[data-addon]")].map((t) => `${t.label}:${t.track.mode}`).join()) === "English:disabled,Spanish:disabled,French:disabled",
+    "subtitles: the version's and the addon's, off to start (a browser can't tell the sound's language)");
+  await page.hover("#stage video"); await page.click("#ctl-more");
+  await page.waitForSelector("#menu:not([hidden]) .menu-item");
+  const mo = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
+  ok(mo.includes("Other versions…") && mo.includes("Subtitles") && !mo.some((x) => /Comments|Like|Watch later|Up next|channel|playlist/i.test(x)),
+    "the player's options: versions and subtitles, nothing of YouTube's (" + mo.join(", ") + ")");
+  await page.click('#menu .menu-item:has-text("Subtitles")');
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Spanish")');
+  await page.click('#menu .menu-item:has-text("Spanish")');
+  await page.waitForFunction(() => document.querySelectorAll("#video track[data-addon]")[1].track.mode === "showing");
+  ok(await page.evaluate(() => Titles.picks(Player.current).text === "es") && !(await page.$("#ctl-settings:not([hidden])")), "Subtitles: Spanish on, remembered for this movie");
   await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });   // (its own few seconds aren't kept)
   await sleep(500);
   await page.evaluate(() => fetch("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -666,6 +679,8 @@ try {
   await page.goto(BASE + "/#/title/movie/tt0000001");
   await page.waitForSelector("#t-play");
   ok(/Resume from 25:00/.test(await page.textContent("#t-play")), "its page: Resume from where you stopped");
+  ok(await page.evaluate(() => document.body.contains(document.getElementById("video")) && !document.querySelector("#view.busy")),
+    "from the playing page to the title page: the video player stays in the page (the playing page isn't held while loading)");
 
   // Discover (a fake TMDB): filters in the address, the streaming-service filter, a card opens its title
   await page.goto(BASE + "/#/movies");
@@ -1496,6 +1511,7 @@ try {
   // a movie cast the same way (Movies & shows): the version picked on the phone, the TV's own playing page, the remote
   await page.evaluate((u) => fetch("/api/tv/addon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: u }) }),
     `http://127.0.0.1:${MEDIA}/addon/web/manifest.json`);
+  await phone.waitForFunction(() => !Cast.screen, null, { timeout: 10000 });   // (the casting before is over on the phone too)
   await phone.goto(BASE + "/#/title/movie/tt0000001");
   await phone.waitForSelector("#t-versions");
   await phone.click("#t-versions");
@@ -1510,6 +1526,12 @@ try {
   await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "a:movie:tt0000001"), null, { timeout: 15000 });
   await tvp.waitForFunction(() => location.hash.startsWith("#/play/a%3Amovie%3Att0000001"), null, { timeout: 10000 });
   ok(/Test Movie/.test(await tvp.textContent("#w-info")), "cast a movie: the TV plays it (the version picked on the phone), on its own playing page");
+  const sent = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "a:movie:tt0000001").pop()[1]);
+  ok(sent.subtitles.length === 3 && sent.subtitles.every((x) => /^http:\/\/127\.0\.0\.1:\d+\/api\/tv\/addon\/sub\//.test(x.url)) && sent.subtitles[0].label === "English"
+    && JSON.stringify(sent.tracks) === JSON.stringify({ audio: ["en"], subs: "smart", remember: { text: "es" } }),
+    "the app gets the subtitles, English audio first, and this movie's remembered pick (Spanish subtitles, picked earlier)");
+  await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "tracks", id: "a:movie:tt0000001", audio: "ja", text: "en" })));
+  ok(await tvp.evaluate(() => JSON.stringify(Titles.picks(Player.current))) === JSON.stringify({ text: "en", audio: "ja" }), "audio and subtitles picked on the app's player: remembered for the next time");
   await phone.waitForFunction(() => /Test Movie/.test(document.querySelector("#r-title")?.textContent || ""), null, { timeout: 10000 });
   ok(await phone.evaluate(() => document.querySelector("#video").paused), "and the phone stops, its remote saying what's on");
   await phone.click("#r-stop");

@@ -10,13 +10,16 @@ import androidx.media3.ui.PlayerView
 /**
  * The player's settings (gear) button opens Quality: Auto or one of the video's sizes (from what
  * the stream offers). Media3's own menu behind that button (speed) isn't used. The choice goes to
- * the page too, which remembers it for the profile.
+ * the page too, which remembers it for the profile. A movie or an episode (one file, ids "a:…"):
+ * Audio & subtitles instead (TracksMenu).
  */
 @UnstableApi
 class QualityMenu(private val activity: MainActivity, view: PlayerView, private val player: () -> Player?) {
+    val tracks = TracksMenu(activity, player) { stats() }
+
     init {
         view.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.apply {
-            contentDescription = "Quality"
+            contentDescription = "Quality, or audio and subtitles"
             setOnClickListener { open() }
         }
     }
@@ -44,6 +47,7 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         (if (h >= 2160) "4K" else "${h}p") + (if (fps > 30) "$fps" else "") + (if (h in 1440 until 2160) " (2K)" else "") + if (hdr) " HDR" else ""
 
     fun open() {
+        if (player()?.currentMediaItem?.mediaId?.startsWith("a:") == true) return tracks.open()
         val list = sizes()
         val hdr = hdr()
         val names = (listOf(if (hdr) "Auto (HDR)" else "Auto") + list.map { label(it.first, it.second, hdr) }).toTypedArray()

@@ -116,9 +116,11 @@ def main():
         a.j("/api/me/settings", method="POST", body={"anime_audio": "dub"})
         check("prefer dub: dubbed first", [v["lang"] for v in a.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"]] == ["dub", "dual", None])
         check("play: the preferred one by itself", "English Dub" in a.j("/api/tv/addon/play/series/kitsu:1:1")["version"]["filename"])
+        check("dub: English audio first", a.j("/api/tv/addon/play/series/kitsu:1:1")["tracks"] == {"audio": ["en"], "subs": "smart"})
         e = a.j("/api/tv/anime/list", method="POST", body={"id": 1001, "audio": "sub"})["entry"]
         check("one anime can say otherwise (sub), and that adds it to Plan to watch", e["audio"] == "sub" and e["status"] == "PLANNING")
         check("its versions follow it", a.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"][0]["lang"] == "dual")
+        check("sub: Japanese audio, English subtitles on", a.j("/api/tv/addon/play/series/kitsu:1:1")["tracks"] == {"audio": ["ja", "en"], "subs": "en"})
         check("another profile's order is its own", b.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"][0]["lang"] == "dual"
               and b.j("/api/tv/anime/1001")["entry"] is None)
         check("bad audio refused", a.req("/api/me/settings", "POST", {"anime_audio": "loud"})[0] == 400
