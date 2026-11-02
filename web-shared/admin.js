@@ -74,9 +74,9 @@ window.AdminKit = (cfg) => {
         text("addon_meta_url", "Details for titles your addon has none for", "Stremio's Cinemeta; empty: none.", "https://v3-cinemeta.strem.io"))}
       ${group("tmdb", "Discover and For you: TMDB", 'A free key from themoviedb.org → Settings → API (the API key, or the longer read access token).',
         secret("tmdb_key", "TMDB key") + text("tmdb_region", "Country", `Whose streaming services Discover shows (two letters; empty: ${esc(c.region_default)}).`, c.region_default), "tmdb")}
-      ${group("trakt", "Trakt (optional)", "An app at trakt.tv/oauth/applications. Each profile then connects its own Trakt with a code (on the Account page).",
-        text("trakt_client_id", "Client ID") + secret("trakt_client_secret", "Client secret") +
-        text("trakt_redirect_url", "Redirect URI", "Put this same address in the Trakt app's Redirect URI box (any web address works: Encore signs in with a code, so nothing opens it). An older app set to urn:ietf:wg:oauth:2.0:oob: leave this empty.",
+      ${group("trakt", "Trakt (optional)", "An app at developer.trakt.tv (a Development app is fine). Each profile then connects its own Trakt with a code (on the Account page).",
+        text("trakt_client_id", "Client ID") + secret("trakt_client_secret", "Client secret", "Only for an older app that has one: new Trakt apps (PKCE) have none, leave it empty.") +
+        text("trakt_redirect_url", "Redirect URI", "The same as in the Trakt app's Redirect URIs box. Trakt's Development apps take localhost only, which is fine: Encore signs in with a code, so nothing opens it. (A Development app: only you and the Trakt accounts you add to it can connect.) An older app set to urn:ietf:wg:oauth:2.0:oob: leave this empty.",
           "urn:ietf:wg:oauth:2.0:oob", c.trakt_redirect_suggestion), "trakt")}
       ${group("anilist", "AniList (optional)", "An app at anilist.co/settings/developer. Its redirect URL must be exactly the address below. Each profile then connects its own AniList from a phone.",
         text("anilist_client_id", "Client ID") + secret("anilist_client_secret", "Client secret") +

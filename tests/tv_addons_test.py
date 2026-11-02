@@ -480,6 +480,18 @@ def main():
         check("Continue watching: a movie can be taken off it", a.req("/api/tv/positions/a%3Amovie%3Att0000001", "DELETE")[0] == 200
               and "a:movie:tt0000001" not in a.j("/api/tv/positions")["positions"])
         check("Trakt: disconnect", a.j("/api/tv/trakt", method="DELETE") == {"connected": False} and any(c.get("revoke") == "acc1" for c in calls("trakt")))
+        a.j("/api/admin/settings", method="POST", body={"trakt_client_secret": ""})   # a new Trakt app: no secret (PKCE)
+        check("Trakt: an app with no secret is enough", a.j("/api/tv/trakt")["available"])
+        calls("trakt")
+        a.j("/api/tv/trakt", method="POST", body={"start": True})
+        connected = False
+        for _ in range(5):
+            if a.j("/api/tv/trakt", method="POST", body={"poll": True}).get("connected"):
+                connected = True
+                break
+        check("Trakt: connecting without a secret (the app's ID only)", connected and {"device_token": "no secret"} in calls("trakt"))
+        a.j("/api/tv/trakt", method="DELETE")
+        a.j("/api/admin/settings", method="POST", body={"trakt_client_secret": "tsecret"})
 
         # --- server settings (Profiles & server; they used to be .env lines, copied in once at the first start)
         check("server settings: admins only", b.req("/api/admin/settings")[0] == 403 and b.req("/api/admin/settings", "POST", {"tmdb_region": "GB"})[0] == 403)

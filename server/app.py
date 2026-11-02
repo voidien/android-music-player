@@ -41,7 +41,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.91"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.92"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -2279,7 +2279,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         return {"settings": settings.public(store.get_server_settings()),
                 "features": [{"id": k, "name": n, "description": d} for k, (n, d) in settings.FEATURES.items()],
                 "region_default": settings.region(""), "anilist_redirect_suggestion": f"{self.tv_origin() or 'http://<Encore TV address>'}/al/done",
-                "trakt_redirect_suggestion": f"{self.tv_origin() or 'http://<Encore TV address>'}/"}
+                "trakt_redirect_suggestion": "http://localhost/"}   # (Trakt's Development apps take localhost only; never opened)
 
     def tv_origin(self):
         """Encore TV's address as this browser reaches it (the AniList redirect a phone can follow)."""
@@ -2316,7 +2316,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "message": f"TMDB accepted the key ({n} genres; streaming services for {tmdb.REGION})"})
             if service == "trakt":
                 if not trakt.available():
-                    return self.send_json({"ok": False, "message": "Set the Trakt app's ID and secret"})
+                    return self.send_json({"ok": False, "message": "Set the Trakt app's Client ID (new Trakt apps have no secret: leave that empty)"})
                 trakt.check()
                 return self.send_json({"ok": True, "message": "Trakt accepted the app's ID (the secret is checked when a profile connects)"})
             if service == "anilist":

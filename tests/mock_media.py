@@ -453,8 +453,9 @@ def trakt_api(method, path, body, headers):
         TRAKT_POLLS["dev1"] = 0
         return ok({"device_code": "dev1", "user_code": "ABCD1234", "verification_url": "https://trakt.tv/activate", "expires_in": 600, "interval": 1})
     if p == "/oauth/device/token" and method == "POST":
-        if body.get("client_secret") != "tsecret" or body.get("code") != "dev1":
+        if body.get("client_secret") not in (None, "tsecret") or body.get("code") != "dev1":   # (new apps have no secret)
             return 404, b"{}", "application/json"
+        TRAKT_CALLS.append({"device_token": "secret" if "client_secret" in body else "no secret"})
         TRAKT_POLLS["dev1"] = TRAKT_POLLS.get("dev1", 0) + 1
         if TRAKT_POLLS["dev1"] < 2:
             return 400, b"{}", "application/json"   # pending: the person hasn't approved yet

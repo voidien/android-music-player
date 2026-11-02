@@ -1267,10 +1267,23 @@ def trakt_call(fn, *a):
         raise app.UpstreamError(f"Trakt: {e}")
 
 
+TRAKT_REFRESH_LOCK = threading.Lock()   # (Trakt's refresh tokens work once: two refreshing at once would lose the sign-in)
+
+
 def trakt_token(uid):
     """The profile's Trakt access token (refreshed when it's about to run out), or None. A refused refresh
     (the profile disconnected Encore on trakt.tv) forgets the sign-in."""
     t = app.store.get_trakt(uid)
+    if not t:
+        return None
+    if not trakt.needs_refresh(t):
+        return t["access"]
+    with TRAKT_REFRESH_LOCK:
+        return _trakt_refresh(uid)
+
+
+def _trakt_refresh(uid):
+    t = app.store.get_trakt(uid)   # (again: another thread may have just refreshed it)
     if not t:
         return None
     if trakt.needs_refresh(t):
@@ -1993,7 +2006,7 @@ class AddonRoutes:
         """{"start": true}: begin connecting (a code to enter at trakt.tv/activate); {"poll": true}: connected yet?"""
         app.need_access(self.user, "tv_addons")
         if not trakt.available():
-            raise LookupError("Trakt isn't set up on this server (TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET)")
+            raise LookupError("Trakt isn't set up on this server (its app's Client ID, on Profiles & server)")
         body = self.read_body()
         uid = self.uid
         if body.get("start"):

@@ -2,8 +2,9 @@
 watch history and Trakt's recommendations for it (both feed "For you"), and adds what the profile
 finishes in Encore TV to its Trakt history.
 
-The server's admin makes one Trakt app (trakt.tv/oauth/applications; its Redirect URI: any web address, the same on Profiles & server)
-and enters its ID and secret on Profiles & server. Each profile connects with Trakt's device sign-in: the
+The server's admin makes one Trakt app (developer.trakt.tv; its Redirect URI http://localhost/, the same on Profiles & server)
+and enters its ID on Profiles & server (and its secret, for an older app that has one: Trakt issues none since
+2026-10-01, and the device sign-in doesn't need it). Each profile connects with Trakt's device sign-in: the
 page shows a code to enter at trakt.tv/activate, from a phone, so nothing needs typing on a TV. The
 tokens stay on the server (store.tv_trakt), never sent to a page.
 """
@@ -17,6 +18,8 @@ import urllib.request
 CLIENT_ID = ""       # set on Profiles & server (settings.py)
 CLIENT_SECRET = ""
 BASE = os.environ.get("TRAKT_URL", "https://api.trakt.tv").rstrip("/")
+# signing in, refreshing and revoking go to Trakt's auth host (tests: the same fake as the rest)
+AUTH = (os.environ.get("TRAKT_AUTH_URL") or ("" if not os.environ.get("TRAKT_URL") else BASE) or "https://auth.trakt.tv").rstrip("/")
 TIMEOUT = 12
 OOB = "urn:ietf:wg:oauth:2.0:oob"
 REDIRECT = ""   # the app's Redirect URI as set on Profiles & server (Trakt checks it on a refresh; empty: OOB, as older apps have)
@@ -30,17 +33,22 @@ class TraktError(Exception):
 
 
 def available():
-    return bool(CLIENT_ID and CLIENT_SECRET)
+    return bool(CLIENT_ID)   # (a secret is optional: new Trakt apps have none)
+
+
+def _app(body):
+    """The app's credentials for an /oauth call: its ID, and its secret only when it has one."""
+    return {**body, "client_id": CLIENT_ID, **({"client_secret": CLIENT_SECRET} if CLIENT_SECRET else {})}
 
 
 def _call(method, path, body=None, token=None):
     if not available():
-        raise TraktError("Trakt isn't set up on this server (TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET)")
+        raise TraktError("Trakt isn't set up on this server (its app's Client ID, on Profiles & server)")
     headers = {"Content-Type": "application/json", "trakt-api-version": "2", "trakt-api-key": CLIENT_ID,
                "User-Agent": "Encore TV (self-hosted)"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None, headers=headers, method=method)
+    req = urllib.request.Request((AUTH if path.startswith("/oauth/") else BASE) + path, data=json.dumps(body).encode() if body is not None else None, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             data = r.read(4_000_001)
@@ -67,7 +75,7 @@ def _tokens(d):
 # ------------------------------------------------------------ signing in (device code)
 def device_code():
     """{"device_code" (kept on the server), "user_code", "verification_url", "expires_in", "interval"}."""
-    d = _call("POST", "/oauth/device/code", {"client_id": CLIENT_ID})
+    d = _call("POST", "/oauth/device/code", {"client_id": CLIENT_ID})   # (the ID only, always)
     if not isinstance(d, dict) or not isinstance(d.get("device_code"), str) or not isinstance(d.get("user_code"), str):
         raise TraktError("Trakt's answer didn't look right")
     url = d.get("verification_url") if isinstance(d.get("verification_url"), str) and d["verification_url"].startswith("https://") else "https://trakt.tv/activate"
@@ -79,7 +87,7 @@ def device_token(device_code):
     """Tokens once the person approved on trakt.tv; None while they haven't yet. Raises when it's over
     (expired, denied, already used)."""
     try:
-        d = _call("POST", "/oauth/device/token", {"code": device_code, "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET})
+        d = _call("POST", "/oauth/device/token", _app({"code": device_code}))
     except TraktError as e:
         if e.code in (400, 429):     # waiting for the person (or asked too fast)
             return None
@@ -89,13 +97,14 @@ def device_token(device_code):
 
 
 def refresh(tokens):
-    return _tokens(_call("POST", "/oauth/token", {"refresh_token": tokens["refresh"], "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
-                                                   "redirect_uri": REDIRECT or OOB, "grant_type": "refresh_token"}))
+    """New tokens (a sign-in lasts 7 days). Trakt's refresh tokens work once: store the new ones straight away."""
+    return _tokens(_call("POST", "/oauth/token", _app({"refresh_token": tokens["refresh"], "redirect_uri": REDIRECT or OOB,
+                                                       "grant_type": "refresh_token"})))
 
 
 def revoke(tokens):
     try:
-        _call("POST", "/oauth/revoke", {"token": tokens["access"], "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET})
+        _call("POST", "/oauth/revoke", _app({"token": tokens["access"]}))
     except TraktError:
         pass   # forgotten here either way
 

@@ -1016,8 +1016,8 @@ try {
   ok(await music.isChecked('#set-features [data-feature="tv_addons"]') && await music.isChecked('#set-features [data-feature="tv_anime"]')
     && /ends in|Set/.test(await music.getAttribute('#set-tmdb input[name="tmdb_key"]', "placeholder")) && !(await music.content()).includes("testkey"),
     "Server settings: the features that are on, and the TMDB key as set (not shown)");
-  ok(/^https?:\/\/[^/]+\/$/.test(await music.inputValue('#set-trakt input[name="trakt_redirect_url"]')),
-    "Server settings: Trakt's Redirect URI filled in with Encore TV's address (Trakt wants a web address)");
+  ok(await music.inputValue('#set-trakt input[name="trakt_redirect_url"]') === "http://localhost/",
+    "Server settings: Trakt's Redirect URI filled in with http://localhost/ (all a Development app on Trakt takes)");
   await music.fill('#set-tmdb input[name="tmdb_region"]', "gb");
   await music.click("#set-tmdb button.accent");
   await music.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
