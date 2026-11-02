@@ -73,6 +73,7 @@ const FAKE = () => {
   window.EncoreTVAndroid = {
     appVersion: () => "1.0.test",
     share: (j) => log.push(["share", JSON.parse(j)]),
+    showKeyboard: () => log.push(["showKeyboard"]),
     play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; state(); },
     resume: () => { log.push(["resume"]); P.playing = true; state(); },
     pause: () => { log.push(["pause"]); P.playing = false; state(); },
@@ -1101,7 +1102,11 @@ try {
   ok(await tv.evaluate(() => document.activeElement.dataset.nav === "library"), "and up goes back");
   await tv.focus('.side-nav a[href="#/search"]'); await tv.keyboard.press("Enter");
   await tv.waitForFunction(() => document.activeElement?.id === "page-q");
-  ok(true, "picking Search in the side menu puts the focus in its search box");
+  ok(await tv.evaluate(() => document.activeElement.readOnly && !window.__fake.log.some((l) => l[0] === "showKeyboard")),
+    "picking Search in the side menu puts the focus in its search box, without bringing up the keyboard");
+  await tv.keyboard.press("Enter");
+  ok(await tv.evaluate(() => !document.activeElement.readOnly && document.activeElement.id === "page-q" && window.__fake.log.some((l) => l[0] === "showKeyboard")),
+    "OK on the box: now it takes typing, and the app brings up the keyboard");
   // the suggestions with the remote: Down into them (they stay), along them, Up back to the box, OK searches
   await tv.keyboard.type("cats");
   await tv.waitForSelector("#page-sugg:not([hidden]) [data-s]");
@@ -1121,6 +1126,8 @@ try {
   await tv.waitForFunction(() => document.querySelector("#page-sugg").hidden);
   ok(await lastWanted() === false && await tv.evaluate((h) => location.hash === h && !document.activeElement?.closest?.(".sugg"), hashBefore), "search on TV: Back closes the suggestions and stays on the page (not the app)");
   await tv.focus("#page-q");
+  ok(await tv.evaluate(() => document.activeElement.readOnly), "back on the box after leaving it: read-only again until OK");
+  await tv.keyboard.press("Enter");
   await tv.keyboard.type("x"); await tv.keyboard.press("Backspace");
   await tv.waitForSelector("#page-sugg:not([hidden]) [data-s]");
   await tv.keyboard.press("ArrowDown"); await tv.keyboard.press("ArrowDown"); await tv.keyboard.press("Enter");
@@ -1132,6 +1139,8 @@ try {
   await tv.waitForFunction(() => document.activeElement?.closest?.("#view"));
   const reached = new Set();
   for (let i = 0; i < 70; i++) { reached.add(await tv.evaluate(() => document.activeElement.id || document.activeElement.dataset.sb || document.activeElement.dataset.theme || "")); await tv.keyboard.press("ArrowDown"); }
+  ok(await tv.evaluate(() => [...document.querySelectorAll("#view input:not([type=checkbox])")].every((i) => i.readOnly)),
+    "TV Account: going down past its text boxes doesn't bring up the keyboard (they stay read-only)");
   ok(["upd-check", "acc-out", "acc-layout", "acc-screen", "acc-screen-name", "sponsor", "poi_highlight", "markers"].every((k) => reached.has(k)) &&
     await tv.evaluate(() => document.body.dataset.layout === "tv"), "TV Account: down reaches every setting in turn (" + [...reached].join(",") + "), and arrows never change a drop-down");
   await tv.focus("#acc-layout");

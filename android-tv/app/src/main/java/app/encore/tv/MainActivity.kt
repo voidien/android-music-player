@@ -655,6 +655,13 @@ class MainActivity : Activity() {
         gestures.hdrBrightness(!isTV && fullscreen() && !inPip() && Decoders.playingHdr(player.controller))
     }
 
+    /** The page's text box (now writable, and focused): the keyboard. */
+    fun showKeyboard() {
+        val w = web ?: return
+        w.requestFocus()
+        getSystemService(InputMethodManager::class.java)?.showSoftInput(w, InputMethodManager.SHOW_IMPLICIT)
+    }
+
     private fun keepAwake() {
         val on = videoShown && player.controller?.isPlaying == true
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -29,6 +29,11 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun share(json: String) = ui { activity.share(JSONObject(json)) }
 
+    /** OK on a text box (TV boxes): the page made it writable; bring up the keyboard for it. Moving onto a box
+     *  doesn't (the page keeps it read-only until then). */
+    @JavascriptInterface
+    fun showKeyboard() = ui { activity.showKeyboard() }
+
     /** The page has something Back should close first (the search suggestions): Back goes to it, not out of the app. */
     @JavascriptInterface
     fun backWanted(on: Boolean) { activity.pageWantsBack = on }
