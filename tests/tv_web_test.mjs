@@ -751,8 +751,19 @@ try {
   await page.keyboard.press("Enter");   // OK on it: what to do
   await page.waitForSelector("#menu:not([hidden]) .menu-item");
   const cw = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
-  ok(/^Resume from 25:00/.test(cw[0]) && /^Go to Test Movie/.test(cw[1]) && cw[2] === "Other versions…" && cw[3] === "Remove from Continue watching"
-    , "Continue watching: OK asks: resume, its page, other versions, or take it off (" + cw.join(", ") + ")");
+  ok(/^Resume from 25:00/.test(cw[0]) && /^Go to Test Movie/.test(cw[1]) && cw[2] === "Other versions…" && cw.length === 3,
+    "Continue watching: OK asks: resume, its page, or other versions (" + cw.join(", ") + ")");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  await page.click('#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]', { button: "right" });   // (holding it: a long-press, or OK held on the remote)
+  await page.waitForSelector("#menu:not([hidden]) .menu-item");
+  const held = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
+  ok(held.length === 4 && /^Resume from 25:00/.test(held[0]) && held[3] === "Remove from Continue watching",
+    "Continue watching: holding it: the same, and Remove from Continue watching");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  await page.click('#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]');
+  await page.waitForSelector("#menu:not([hidden]) .menu-item");
   await page.click("#menu .menu-item:nth-of-type(2)");
   await page.waitForFunction(() => location.hash === "#/title/movie/tt0000001" && /Test Movie/.test(document.querySelector(".t-info h1")?.textContent || ""));
   ok(true, "Continue watching: Go to its page");

@@ -107,7 +107,8 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
   (every 15 min at most, when the Library is opened; titles with an IMDb id; nothing already there changes), and
   Want to watch goes onto it, anything else (or removing) takes it off.
 - **Continue watching**: OK on a card (or a new episode, or Next up) asks: Resume (the same version) or Play, Go to
-  its page, Other versions…, Remove from Continue watching.
+  its page, Other versions…. Holding it (long-press, right-click, OK held on the remote) asks the same, and Remove
+  from Continue watching.
 - **Cast** (`tmdb.credits`, `tmdb.person`; routes `/api/tv/addon/credits/<kind>/<id>` and `/api/tv/addon/person/<n>` or
   `?name=`): a title's page shows its cast and crew from TMDB (round photos, their parts in billing order; a film's
   director and writers, a show's creators; a show's cast across all its seasons). Each opens `#/person/<TMDB id>`:

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.89";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.90";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2365,7 +2365,15 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   continueMenu(a);
 });
-function continueMenu(a) {
+// holding it (long-press, right-click, or holding OK on the remote): the same, and Remove from Continue watching
+const cwCard = (el) => { const c = el?.closest?.("a.vcard[data-cw]"); return c && Titles.known.get(c.dataset.cw); };
+document.addEventListener("contextmenu", (e) => { const a = cwCard(e.target); if (a) { e.preventDefault(); continueMenu(a, true); } });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "ContextMenu") return;
+  const a = cwCard(document.activeElement);
+  if (a) { e.preventDefault(); if (!Menu.isOpen()) continueMenu(a, true); }
+});
+function continueMenu(a, held = false) {
   const p = Titles.parse(a.id); if (!p) return;
   const show = Titles.showFor({ ...a, kind: p.kind, item: p.item });
   const at = Positions.get(a.id) || a.pos || 0;
@@ -2378,7 +2386,10 @@ function continueMenu(a) {
     { label: at ? `Resume from ${fmtTime(at)}${v ? " (the same version)" : ""}` : `Play${ep ? ` ${ep}` : ""}`, icon: "play", run: () => Titles.play(p.kind, p.item, show, v) },
     { label: p.kind === "series" ? `Go to ${pageName}` : `Go to ${pageName}'s page`, icon: "film", run: () => { location.hash = page; } },
     { label: "Other versions…", icon: "plList", run: () => Titles.pick(p.kind, p.item, show) },
-    at && !a.next ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(a.id).catch((er) => toast(er.message)); route(); } } : null,
+    held && at && !a.next ? { label: "Remove from Continue watching", icon: "close", danger: true, run: async () => {
+      try { await Positions.forget(a.id); toast("Removed from Continue watching"); } catch (er) { toast(er.message); }
+      route();
+    } } : null,
   ]);
 }
 const addonMissing = () => `<div class="empty">Movies and shows come from your own addon, such as your AIOStreams.<br><br>
