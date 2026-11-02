@@ -586,8 +586,9 @@ try {
   await page.evaluate(() => fetch("/api/tv/admin/live", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: { id: "UCfakechannel00000000001" }, remove: true }) }));
 
   // --- movies and shows (flag tv_addons): this profile's own addon (a fake AIOStreams on the media host)
-  ok(await page.isVisible('.side-nav [data-nav="movies"]') || await page.$('[data-nav="movies"]:not([hidden])'), "Movies & shows is in the menu (the feature is on)");
-  await page.goto(BASE + "/#/movies");
+  ok(await page.$('[data-nav="watch"]:not([hidden])') && !(await page.$('[data-nav="movies"], [data-nav="anime"]')), "Watch is in the menu (one item for movies, shows and anime)");
+  await page.goto(BASE + "/#/watch");
+  await page.waitForFunction(() => location.hash === "#/movies");
   await page.waitForSelector('#m-rows a.btn[href="#/account"]');
   ok(true, "Movies & shows: says to add the addon first");
   await page.goto(BASE + "/#/account");
@@ -603,9 +604,18 @@ try {
     "Account: the addon is added; its link isn't shown again");
   await page.goto(BASE + "/#/movies");
   await page.waitForSelector("#m-rows .tcard");
-  ok((await page.$$eval("#m-rows h2", (h) => h.map((x) => x.textContent))).join("|") === "Popular movies|Popular shows|Trending · Movies|Trending · Shows|RealDebrid Downloads · Movies",
-    "Movies & shows: a row per catalog, saying movies or shows; the debrid library last");
+  ok((await page.$$eval(".watch-tabs .chip", (c) => c.map((x) => x.textContent))).join() === "Movies,Shows,Anime"
+    && await page.$('.watch-tabs .chip.active[href="#/movies"]'), "Watch: Movies | Shows | Anime tabs");
+  ok((await page.$$eval("#m-rows h2", (h) => h.map((x) => x.textContent))).join("|") === "Popular movies|Trending|RealDebrid Downloads",
+    "Movies: the addon's movie rows; the debrid library last");
   await shot(page, "addon-rows");
+  await page.click('.watch-tabs a[href="#/shows"]');
+  await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].map((x) => x.textContent).join("|") === "Popular shows|Trending");
+  ok(true, "Shows: the show rows");
+  await page.goto(BASE + "/#/watch");
+  await page.waitForFunction(() => location.hash === "#/shows");
+  ok(true, "Watch opens the tab used last");
+  await page.waitForSelector("#m-rows .tcard img");
   ok(await page.$eval("#m-rows .tcard img", (i) => i.complete && i.naturalWidth > 0 || i.src.includes("/api/img")), "posters through the server");
   await page.fill("#m-search input", "show");
   await page.press("#m-search input", "Enter");
@@ -615,9 +625,11 @@ try {
   await page.waitForSelector(".episodes .episode");
   ok((await page.$$eval("#t-seasons .chip", (c) => c.map((x) => x.textContent))).join() === "Season 1,Season 2,Specials", "a show's page: its seasons");
   ok(await page.$$eval(".episodes .episode", (e) => e.length) === 3, "and the season's episodes");
+  await page.evaluate(() => { document.querySelector(".t-info").dataset.same = "1"; });
   await page.click("#t-seasons .chip:nth-child(2)");
   await page.waitForFunction(() => /Season 2/.test(document.querySelector("#t-seasons .chip.active")?.textContent || ""));
-  ok(true, "another season");
+  ok(await page.$('.t-info[data-same="1"]') && /s=2$/.test(await page.evaluate(() => location.hash)) && /Episode 1/.test(await page.textContent(".episodes")),
+    "another season: its episodes, in place (no reload), and the address keeps it");
   await page.click(".episodes .episode");   // (this addon takes a moment to answer, as AIOStreams does)
   await page.waitForSelector("#menu:not([hidden]) .menu-head.busy .spinner");
   await shot(page, "addon-versions-loading");
@@ -660,7 +672,7 @@ try {
   await page.waitForFunction(() => /Because you watched Test Movie/.test(document.querySelector("#m-rows")?.textContent || ""), null, { timeout: 30000 });
   ok(await page.$('#m-rows .tcard[href="#/title/movie/tmdb%3A102"]') && !(await page.$('#m-rows .shelf-head + .posters .tcard[href="#/title/movie/tmdb%3A101"]')),
     "For you: like what you watched, saying why (not what you watched)");
-  await page.click('a.btn[href="#/movies/discover"]');
+  await page.click('a.btn[href="#/movies/discover?type=movie"]');
   await page.waitForSelector("#d-grid .tcard");
   ok(await page.$$eval("#d-grid .tcard", (c) => c.length) === 2 && await page.$$eval("#d-svcs [data-svc]", (c) => c.map((x) => x.textContent.trim()).join()) === "Netflix,Disney Plus",
     "Discover: movies, and this country's streaming services (most watched first)");
@@ -680,9 +692,9 @@ try {
   ok(/Test Show/.test(await page.textContent(".t-info h1")) && await page.$(".episodes .episode"), "a Discover card opens the show (from your addon)");
   await page.click("#t-follow");
   await page.waitForFunction(() => document.querySelector("#t-follow").getAttribute("aria-pressed") === "true");
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/#/shows");
   await page.waitForSelector('#m-rows a.vcard[href="#/play/a%3Aseries%3Att0000002%3A2%3A3"]', { timeout: 30000 });
-  ok(/Coming soon/.test(await page.textContent("#m-rows")), "Follow: its new episode on the Movies tab, and what's coming soon");
+  ok(/Coming soon/.test(await page.textContent("#m-rows")), "Follow: its new episode under Watch → Shows, and what's coming soon");
   await page.goto(BASE + "/#/movies/follows");
   await page.waitForSelector('.tcard[href="#/title/series/tt0000002"]');
   ok(true, "Shows you follow");
@@ -711,8 +723,9 @@ try {
   await page.evaluate(() => fetch("/api/tv/addon/follow", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "tt0000002", on: false }) }));
 
   // --- the Anime tab (flag tv_anime; a fake AniList): charts, an anime's page, the list, sub or dub, a score, AniList from a phone
-  ok(await page.$('[data-nav="anime"]:not([hidden])'), "Anime is in the menu");
-  await page.goto(BASE + "/#/anime");
+  await page.goto(BASE + "/#/movies");
+  await page.waitForSelector('.watch-tabs a[href="#/anime"]');
+  await page.click('.watch-tabs a[href="#/anime"]');
   await page.waitForSelector('#an-rows .tcard[href="#/anime/1001"]');
   ok((await page.$$eval("#an-rows h2", (h) => h.map((x) => x.textContent))).includes("Trending"), "Anime: this season and trending");
   await shot(page, "anime-home");
@@ -1479,6 +1492,30 @@ try {
   await phone.click("#r-stop");
   await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").length === 3, null, { timeout: 10000 });
   ok(true, "and stopping again: the TV is back on its own video");
+
+  // a movie cast the same way (Movies & shows): the version picked on the phone, the TV's own playing page, the remote
+  await page.evaluate((u) => fetch("/api/tv/addon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: u }) }),
+    `http://127.0.0.1:${MEDIA}/addon/web/manifest.json`);
+  await phone.goto(BASE + "/#/title/movie/tt0000001");
+  await phone.waitForSelector("#t-versions");
+  await phone.click("#t-versions");
+  await phone.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
+  await phone.click("#menu .menu-item >> nth=0");
+  await phone.waitForSelector("#w-cast", { timeout: 20000 });
+  await phone.click("#w-cast");
+  await phone.waitForSelector("#menu:not([hidden]) .menu-item >> text=Living room TV");
+  await phone.click("#menu .menu-item >> text=Living room TV");
+  await phone.waitForFunction(() => location.hash.startsWith("#/remote/") || /is playing/.test(document.querySelector("#menu:not([hidden]) .menu-title")?.textContent || ""), null, { timeout: 10000 });
+  if (!(await phone.evaluate(() => location.hash.startsWith("#/remote/")))) await phone.click("#menu .menu-item >> text=instead");
+  await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "a:movie:tt0000001"), null, { timeout: 15000 });
+  await tvp.waitForFunction(() => location.hash.startsWith("#/play/a%3Amovie%3Att0000001"), null, { timeout: 10000 });
+  ok(/Test Movie/.test(await tvp.textContent("#w-info")), "cast a movie: the TV plays it (the version picked on the phone), on its own playing page");
+  await phone.waitForFunction(() => /Test Movie/.test(document.querySelector("#r-title")?.textContent || ""), null, { timeout: 10000 });
+  ok(await phone.evaluate(() => document.querySelector("#video").paused), "and the phone stops, its remote saying what's on");
+  await phone.click("#r-stop");
+  await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").length === 4, null, { timeout: 10000 });
+  ok(true, "stopping: the TV is back on its own video");
+  await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
   await cctx.close(); await pctx.close();
 
   // --- layouts picked by hand (per device): 10-foot on a big screen scales up; App on a wide one

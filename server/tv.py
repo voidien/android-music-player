@@ -1039,7 +1039,7 @@ class Screens:
 SCREENS = Screens()
 
 
-def clean_state(st, app="tv"):
+def clean_state(st, app="tv", user=None):
     st = st if isinstance(st, dict) else {}
     num = lambda k, top=10 ** 6: st.get(k) if isinstance(st.get(k), (int, float)) and not isinstance(st.get(k), bool) and 0 <= st.get(k) < top else 0  # noqa: E731
     out = {"pos": num("pos"), "dur": num("dur"), "playing": bool(st.get("playing")), "volume": num("volume", 101), "live": bool(st.get("live"))}
@@ -1049,14 +1049,14 @@ def clean_state(st, app="tv"):
         out["repeat"] = st.get("repeat") if st.get("repeat") in ("off", "all", "one") else "off"
         out["shuffle"] = bool(st.get("shuffle"))
     elif st.get("video"):
-        out["video"] = clean_video(st["video"])
+        out["video"] = clean_item(st["video"], user)   # (a YouTube video, or a movie or an episode)
     return out
 
 
 CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue")
 
 
-def clean_command(c, app="tv"):
+def clean_command(c, app="tv", user=None):
     if not isinstance(c, dict) or c.get("cmd") not in CAST_COMMANDS:
         raise ValueError("unknown command")
     out = {"cmd": c["cmd"]}
@@ -1068,8 +1068,8 @@ def clean_command(c, app="tv"):
             out["shuffle"] = bool(c.get("shuffle"))
             out["radio"] = bool(c.get("radio"))   # a song on its own: the screen adds songs like it
         else:
-            out["video"] = clean_video(c.get("video"))
-            out["queue"] = [clean_video(v) for v in q[:200]]
+            out["video"] = clean_item(c.get("video"), user)   # (a movie or an episode too: the version picked goes with it)
+            out["queue"] = [clean_video(v) for v in q[:200]] if out["video"].get("type") != "addon" else []
     if c["cmd"] == "enqueue":   # "play next" / "add to queue" from the remote (songs only)
         if app != "music":
             raise ValueError("unknown command")
@@ -1206,10 +1206,12 @@ def clean_addon_item(v):
     show = v.get("show") if isinstance(v.get("show"), str) and addons.ITEM_ID_RE.match(v.get("show")) else None
     if m.group(1) == "series" and not show:
         show = show_of(m.group(2))
-    return {"type": "addon", "id": v["id"], "kind": m.group(1), "item": m.group(2), "show": show,
-            "name": _s(v.get("name"), 200) or m.group(2), "episode_name": _s(v.get("episode_name"), 200),
-            "season": num("season", 10000), "episode": num("episode", 100000), "duration": _n(v.get("duration"), 864000) or 0,
-            "poster": img("poster"), "thumb": img("thumb") or img("poster")}
+    name, season, episode, ep_name = _s(v.get("name"), 200) or m.group(2), num("season", 10000), num("episode", 100000), _s(v.get("episode_name"), 200)
+    title = _s(v.get("title"), 300) or (f"{name} · S{season} E{episode}" + (f" · {ep_name}" if ep_name else "") if season is not None else name)
+    version = v.get("version") if isinstance(v.get("version"), str) and addons.VERSION_RE.match(v.get("version")) else None
+    return {"type": "addon", "id": v["id"], "kind": m.group(1), "item": m.group(2), "show": show, "name": name, "title": title,
+            "episode_name": ep_name, "season": season, "episode": episode, "duration": _n(v.get("duration"), 864000) or 0,
+            "poster": img("poster"), "thumb": img("thumb") or img("poster"), "version": version}
 
 
 def show_of(episode_id):
@@ -2524,12 +2526,12 @@ class TVRoutes(anime.AnimeRoutes, AddonRoutes):
                 SCREENS.lock.notify_all()
 
     def api_tv_screen_command(self, qs, sid):
-        SCREENS.command(self.uid, sid, clean_command(self.read_body(), self.screens_app()))
+        SCREENS.command(self.uid, sid, clean_command(self.read_body(), self.screens_app(), self.user))
         self.send_json({"ok": True})
 
     def api_tv_screen_state(self, qs, sid):
         """The screen says what it's playing (only while it's being driven)."""
-        SCREENS.report(self.uid, sid, clean_state(self.read_body(), self.screens_app()))
+        SCREENS.report(self.uid, sid, clean_state(self.read_body(), self.screens_app(), self.user))
         self.send_json({"ok": True})
 
     def api_screen_now(self, qs, sid):

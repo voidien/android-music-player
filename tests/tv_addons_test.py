@@ -102,8 +102,13 @@ def main():
         a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": False})
         check("switched off: Sam's movies and shows stop (the addon is kept)", b.req("/api/tv/addon/home")[0] == 404
               and b.req("/api/tv/positions", "POST", {"video": {"id": "a:movie:tt0000001", "name": "x"}, "pos": 10, "dur": 100})[0] == 404
+              and b"isn't open" not in b.req("/api/tv/screens/samsscreen0001/command", "POST", {"cmd": "play", "video": {"id": "a:movie:tt0000001", "name": "x"}})[2]
               and next(u for u in a.j("/api/admin/users")["users"] if u["id"] == sam["id"])["tv"]["addon"]["configured"])
         a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": True})
+        r = b.req("/api/tv/screens/samsscreen0001/command", "POST", {"cmd": "play", "video": {"id": "a:movie:tt0000001", "name": "Test Movie", "version": "0123456789abcdef"}})
+        check("casting a movie to a TV: allowed once it's switched on (this screen just isn't open)", r[0] == 404 and b"isn't open" in r[2]
+              and b.req("/api/tv/screens/samsscreen0001/command", "POST", {"cmd": "play", "video": {"id": "a:movie:../x", "name": "x"}})[0] == 400)
+
 
         # --- rows, search, a catalog, title pages
         home = a.j("/api/tv/addon/home")

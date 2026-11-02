@@ -18,7 +18,7 @@ addon.
 3. Each profile, Encore TV → Account → **Movies & shows** (unless locked): paste the AIOStreams install link (Save & Install →
    Direct Manifest URL, `…/stremio/<uuid>/<password>/manifest.json`). Pick **Versions play**: *Through Encore*
    (default) or *Directly (app)*.
-4. The **Movies** tab: Continue watching, a row per catalog, search; a title's page has Play / Resume and
+4. **Watch** (one item in the menu; tabs Movies | Shows | Anime, the last one used opens next time). Movies and Shows: Continue watching, a row per catalog, search; a title's page has Play / Resume and
    Versions…; a show's page has its seasons and episodes (an episode opens its versions; OK plays the first).
 5. Optional, for Discover and For you: a free TMDB key (themoviedb.org → Settings → API; the v3 key or the read
    access token), on Server settings → TMDB, with the country whose streaming services Discover shows (default your
@@ -26,6 +26,13 @@ addon.
 6. Optional, Trakt: create an app at trakt.tv/oauth/applications (redirect URI `urn:ietf:wg:oauth:2.0:oob`) and enter
    its ID and secret on Server settings → Trakt. Each profile then connects its own Trakt on its Account page (a code
    entered at trakt.tv/activate on a phone).
+
+## Casting
+
+A movie's or an episode's playing page has **Play on your TV** (phones and computers): the TV, running Encore TV on
+the same profile, plays the same version from the same point on its own playing page, and the phone shows the remote
+(pause, seek, volume, Stop casting, Continue here). `tv.clean_command` / `clean_state` take addon items (the profile
+needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versions are MKV / HEVC / DTS it can't play).
 
 ## Discover, For you, anime, follows, Trakt
 
