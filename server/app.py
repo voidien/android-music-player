@@ -42,7 +42,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.97"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.98"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -191,7 +191,7 @@ def log(*a):
 BACKGROUND = concurrent.futures.ThreadPoolExecutor(int(os.environ.get("BACKGROUND_THREADS", "6")), "background")
 
 
-# The last problems the server had, for the admin page (Profiles & server → Health): its own errors
+# The last problems the server had, for the admin page (Server stats → Health): its own errors
 # and the pages' (window "error" events). No query strings, no request bodies.
 ERRORS = collections.deque(maxlen=50)
 PAGE_ERRORS = collections.deque(maxlen=30)
@@ -1070,7 +1070,7 @@ LOGINS = LoginGuard(AUTH_MAX_FAILS, "address")
 # a second guard per profile, so guessing from many addresses can't brute-force one password
 ACCOUNTS = LoginGuard(ACCOUNT_MAX_FAILS, "profile")
 PROXY_SLOTS = threading.BoundedSemaphore(MAX_PROXY_STREAMS)
-BW = bandwidth.Bandwidth(save_day=lambda *a: store.add_bw_day(*a))   # Profiles & server → Bandwidth
+BW = bandwidth.Bandwidth(save_day=lambda *a: store.add_bw_day(*a))   # Server stats → Bandwidth
 # Tailscale's own counters (direct or relayed), from its containers on this machine: "name=url,..." ("" turns it off)
 TS_PATHS = bandwidth.TailscalePaths([tuple(x.split("=", 1)) for x in os.environ.get(
     "TS_METRICS_URLS", "encore=http://127.0.0.1:41235/metrics,encore-tv=http://127.0.0.1:41236/metrics").split(",") if "=" in x])
@@ -1940,7 +1940,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         return bandwidth.path_of(peer, fwd)
 
     def metered(self, kind, what):
-        """Count what this response sends (Profiles & server → Bandwidth); BW.end(meter) when it's done."""
+        """Count what this response sends (Server stats → Bandwidth); BW.end(meter) when it's done."""
         m = BW.start(getattr(self, "uid", None), tv.device_of(self.headers.get("User-Agent", "")), self.conn_path(), kind, what)
         self.wfile = bandwidth.MeteredWriter(self.wfile, m)
         return m
@@ -2523,7 +2523,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def api_admin_speed(self, qs):
-        """Profiles & server → Speed: how long things take (timings.py)."""
+        """Server stats → Speed: how long things take (timings.py)."""
         self.send_json(timings.snapshot())
 
     def api_admin_speed_clear(self, qs):
@@ -2570,7 +2570,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
 load_settings()
 tv.setup(sys.modules[__name__])
 A = True  # admin-only route
-# requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Profiles & server → Speed)
+# requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
            "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/",
            "/api/tv/android/", "/api/tv/timings", "/api/admin/speed", "/api/admin/diagnostics")
@@ -2696,7 +2696,7 @@ SERVERS = {}   # "music" / "tv" -> its BoundedServer (for the health numbers)
 
 
 def health():
-    """How busy the server is right now (Profiles & server → Health)."""
+    """How busy the server is right now (Server stats → Health)."""
     looked = CACHE.hits + CACHE.misses
     return {"uptime": round(time.time() - STARTED), "threads": threading.active_count(),
             "connections": {k: MAX_CONNECTIONS - v.slots._value for k, v in SERVERS.items()}, "max_connections": MAX_CONNECTIONS,

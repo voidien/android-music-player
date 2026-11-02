@@ -175,7 +175,7 @@ but browsing from the car needs the Android app.
   app can't be used by strangers or as a proxy.
 - Funnel has a speed limit Tailscale doesn't publish: fine for music and the pages, often too slow
   for 4K movies. Devices at home can use the server's home-network address, or the Tailscale app;
-  see [docs/bandwidth.md](docs/bandwidth.md) (and Profiles & server → Bandwidth to measure it), which also covers
+  see [docs/bandwidth.md](docs/bandwidth.md) (and Server stats → Bandwidth to measure it), which also covers
   a VPS of your own as a fast relay and a front door on your domain (Caddy).
 - On a public server the first (admin) profile can only be created with the one-time
   setup code from the server log, so nobody can claim it before you.

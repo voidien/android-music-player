@@ -1050,7 +1050,12 @@ try {
   await page.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "CA"));
   await page.waitForFunction(() => document.querySelector('#set-tmdb input[name="tmdb_region"]')?.value === "CA");
   ok(await page.$("#admin-page"), "and its changes are saved from Encore TV too (the page stays, redrawn in place)");
+  ok(!(await page.$("#bw-panel")) && !(await page.$("#speed-panel")) && await page.getAttribute("#to-stats", "href") === "#/admin/stats",
+    "Profiles & server: Health, Bandwidth, Speed and errors moved to Server stats (a link there)");
+  await shot(page, "tv-admin");
+  await page.click("#to-stats");
   await page.waitForSelector("#speed-panel .sp-row");
+  ok(await page.$("#st-live .stats-tiles") && await page.$("#ss-health .stat") && await page.$("#ss-errors"), "Server stats: who's on, then Health, Bandwidth, Speed and the server's errors");
   const sp = await page.textContent("#speed-panel");
   ok(/Server/.test(sp) && /Your addon/.test(sp) && /Device ·/.test(sp) && /play: a movie/.test(sp) && /GET \/api\/tv\/addon\/home/.test(sp),
     "Speed: the server's work, your addon's, and this device's (there and back, and Play to the picture)");
@@ -1059,7 +1064,6 @@ try {
     "Export: one file with all of it, to save");
   await page.$eval("#speed-panel", (e) => e.scrollIntoView());
   await shot(page, "speed");
-  await shot(page, "tv-admin");
   await page.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
 
   // --- Account → Connection to your server: a speed test; then Profiles & server → Bandwidth lists it
@@ -1071,10 +1075,10 @@ try {
   await page.$eval("#speed", (e) => e.scrollIntoView());
   await shot(page, "tv-speedtest");
   ok(/[\d.]+ Mbps, through this server itself/.test(speedText) && /Enough for: .*4K remux/.test(speedText), "Account: Test connection says the speed, which way it connects and what that's enough for");
-  await page.goto(BASE + "/#/admin");
+  await page.goto(BASE + "/#/admin/stats");
   await page.waitForSelector("#bw-panel .bw-row");
   const bwText = await page.textContent("#bw-panel");
-  ok(/Speed test/.test(bwText) && /This server/.test(bwText) && /Per day/.test(bwText) && /Mbps/.test(bwText), "Profiles & server → Bandwidth: the speed test, its path and speed, today's total");
+  ok(/Speed test/.test(bwText) && /This server/.test(bwText) && /Per day/.test(bwText) && /Mbps/.test(bwText), "Server stats → Bandwidth: the speed test, its path and speed, today's total");
   await page.$eval("#bw-panel", (e) => e.scrollIntoView());
   await shot(page, "tv-bandwidth");
   ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));

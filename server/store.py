@@ -239,7 +239,7 @@ MIGRATIONS = [
     # Server-wide settings changed on Profiles & server (settings.py): features, service keys, addon addresses
     ("CREATE TABLE IF NOT EXISTS server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL)",
      "DROP TABLE IF EXISTS server_settings"),
-    # Profiles & server → Bandwidth: what went through Encore per day, profile and path (bandwidth.py; 90 days)
+    # Server stats → Bandwidth: what went through Encore per day, profile and path (bandwidth.py; 90 days)
     ("CREATE TABLE IF NOT EXISTS bw_days (day TEXT NOT NULL, user_id INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL, "
      "bytes INTEGER NOT NULL DEFAULT 0, secs REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, user_id, path))",
      "DROP TABLE IF EXISTS bw_days"),

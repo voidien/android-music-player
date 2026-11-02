@@ -1,5 +1,5 @@
 """How much goes through Encore, and how fast: every relayed stream (songs, videos, movies and shows) and every speed
-test, for Profiles & server → Bandwidth.
+test, for Server stats → Bandwidth.
 
 Each response that relays a stream has a Meter: the bytes sent to the device, the time spent writing them (the
 device's side: its connection, or its player not asking for more yet) and the rest (the source's side: YouTube or the

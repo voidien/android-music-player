@@ -1,4 +1,4 @@
-"""timings.py: how long things take (Profiles & server → Speed)."""
+"""timings.py: how long things take (Server stats → Speed)."""
 import os
 import sys
 

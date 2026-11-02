@@ -1,4 +1,4 @@
-"""How long things take, for Profiles & server → Speed: the server's own work per request (by route), each outside
+"""How long things take, for Server stats → Speed: the server's own work per request (by route), each outside
 service it waits on (your addon, TMDB, Trakt, AniList, YouTube), and what each device saw (a request there and back,
 and the time from Play to the picture). The last KEEP of each kind, in memory, since the server started.
 

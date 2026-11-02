@@ -3,7 +3,7 @@
 Everything Encore relays (songs, YouTube videos, movies and episodes played *Through Encore*) is counted, and each
 device can run a speed test. Code: `server/bandwidth.py` (meters, paths, sessions), `Handler.metered` /
 `proxy_stream` / `api_speedtest` / `api_admin_bandwidth` in `server/app.py`, `store.bw_days` (per day, 90 days),
-`web-shared/admin.js` (Profiles & server → Bandwidth), `SpeedTest` in `web-tv/app.js` (Account → Connection to your
+`web-shared/admin.js` (Server stats → Bandwidth), `SpeedTest` in `web-tv/app.js` (Account → Connection to your
 server), `QualityMenu.stats` in the Encore TV app (Stats).
 
 ## What you see
@@ -12,7 +12,7 @@ server), `QualityMenu.stats` in the Encore TV app (Stats).
   Encore for up to 10 s (`/api/speedtest?mb=200`, random bytes made up on the server; nothing else is fetched),
   leaving out the first second. It says the speed, **which way this device connects**, what that's enough for (720p
   about 5 Mbps, 1080p 10, 4K web 25, 1080p remux 40, 4K remux 80, each with 20% room) and what to do about it.
-- **Profiles & server → Bandwidth** (admins, Encore and Encore TV): streams now (speed now, average, fastest 5
+- **Server stats → Bandwidth** (admins; Encore TV's Server stats page, linked from Profiles & server): streams now (speed now, average, fastest 5
   seconds, how much of the time Encore waited on the source), recent ones (a device's requests for one thing within
   2 minutes are one session: seeks make new requests), and totals per day, per path and per profile. Redrawn every
   3 s while it's open.

@@ -191,7 +191,7 @@ def main():
         check("big film: its size asked once, then one request per range (to its end), the dropout picked up where it stopped",
               asked == ["bytes=0-0", "bytes=4999999000-4999999999", "bytes=1000000-1499999", "bytes=1100000-1499999"])
 
-        # --- bandwidth: how each device came in, a speed test, and Profiles & server → Bandwidth
+        # --- bandwidth: how each device came in, a speed test, and Server stats → Bandwidth
         check("connection: the server itself", a.j("/api/connection")["path"] == "local")
         check("connection: Tailscale (the last X-Forwarded-For from Tailscale's own proxy counts)",
               a.j("/api/connection", headers={"X-Forwarded-For": "203.0.113.5, 100.101.102.103"})["path"] == "tailscale")
@@ -350,6 +350,8 @@ def main():
         check("Export: no keys, tokens or addon links", b"testkey" not in raw and b"tsecret" not in raw and b"acc1" not in raw
               and b"manifest.json" not in raw and b"/cfgA" not in raw and b"http://" not in raw)   # (its link: its name may show)
         check("Export: for admins only", b.req("/api/admin/diagnostics")[0] == 403)
+        check("Server stats: all of it for admins only", all(b.req(u)[0] == 403 for u in ("/api/admin/bandwidth", "/api/admin/speed", "/api/admin/status",
+                                                                                          "/api/admin/errors", "/api/tv/admin/stats")))
         check("Speed: a failure says what went wrong last", any(k.get("last_error") for k in a.j("/api/admin/speed")["kinds"]))
         a.j("/api/admin/speed/clear", method="POST")
         check("Speed: start again", not any(k["group"].startswith("Device") for k in a.j("/api/admin/speed")["kinds"]))

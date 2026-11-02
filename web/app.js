@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.97";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.98";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1884,6 +1884,7 @@ function renderAppearance(el) {
 
 // Profiles & server (#/admin): shared with Encore TV (web-shared/admin.js)
 const Admin = AdminKit({ $, $$, esc, api, toast, state, Features, fmtBytes, view, route: () => route(), stale, loading, failed,
+  statsUrl: () => (state.tvUrl ? `${state.tvUrl.replace(/\/+$/, "")}/#/admin/stats` : null),   // (Server stats is Encore TV's page)
   version: APP_VERSION, newVersion: () => Updater.check(true) });
 const askPassword = (o) => Admin.askPassword(o);
 

@@ -192,7 +192,7 @@ def local_file(vid, admin=False):
 
 def tv_call(fn, *a, **kw):
     """Run a provider call; turn trouble into one tidy error (like app.call_yt)."""
-    if getattr(fn, "__module__", "") == getattr(tvp, "__name__", "ytv"):   # (YouTube's: timed, for Profiles & server → Speed)
+    if getattr(fn, "__module__", "") == getattr(tvp, "__name__", "ytv"):   # (YouTube's: timed, for Server stats → Speed)
         with timings.timed("YouTube", getattr(fn, "__name__", "call")):
             return _tv_call(fn, *a, **kw)
     return _tv_call(fn, *a, **kw)
@@ -2704,7 +2704,7 @@ class TVRoutes(anime.AnimeRoutes, AddonRoutes):
 
     def api_tv_timings(self, qs):
         """{"items": [{"name", "ms"}]}: what this device saw (a request there and back; Play to the picture), for
-        Profiles & server → Speed. Names are the page's own: a request's path with its ids taken out, or "play: …"."""
+        Server stats → Speed. Names are the page's own: a request's path with its ids taken out, or "play: …"."""
         body = self.read_body()
         items = body.get("items") if isinstance(body.get("items"), list) else []
         who = f"Device · {device_of(self.headers.get('User-Agent', ''))}"

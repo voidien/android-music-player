@@ -218,6 +218,51 @@ window.AdminKit = (cfg) => {
     await tick();
   }
 
+  // Server stats (Encore TV's #/admin/stats; admins): Health, Bandwidth, Speed (with Export) and the server's own errors,
+  // drawn into `el` once; Bandwidth refreshes itself every 3 s, Health and the errors every 10 s, while they're on screen
+  async function serverStats(el) {
+    if (!el) return;
+    el.innerHTML = `<h2>Health</h2><div id="ss-health"><p class="muted small">Loading…</p></div>
+      <h2>Bandwidth</h2>
+      <div id="bw-panel"><p class="muted small">Loading…</p></div>
+      <div class="shelf-head"><h2>Speed</h2><span><button class="btn small" id="sp-refresh">Refresh</button> <button class="btn small" id="sp-clear">Start again</button>
+        <a class="btn small" id="sp-export" href="/api/admin/diagnostics?download=1" download>Export</a></span></div>
+      <p class="muted small">How long things take, since the server started: this server, what it waits on, and what each device saw.
+        Export saves Speed, Bandwidth, the problems, Server stats and the server's last log lines as one file (no keys, tokens or addon links), to look at or send.</p>
+      <div id="speed-panel"><p class="muted small">Loading…</p></div>
+      <div class="shelf-head"><h2>Server errors</h2><button class="btn small" id="clear-problems" hidden>Clear</button></div>
+      <div id="ss-errors"><p class="muted small">Loading…</p></div>`;
+    const problem = (p) => `<div class="problem"><div><b>${esc(p.where)}</b> <span class="muted small">${new Date(p.at * 1000).toLocaleString()}</span></div>
+      <div class="small">${esc(p.error)}</div>${p.trace?.length ? `<div class="muted small mono">${p.trace.map(esc).join("<br>")}</div>` : ""}</div>`;
+    const tick = async () => {
+      if (!el.isConnected) return;
+      try {
+        const [st, probs] = await Promise.all([api("/api/admin/status"), api("/api/admin/errors").catch(() => null)]);
+        if (!el.isConnected) return;
+        const h = st.health || {};
+        $("#ss-health").innerHTML = `<div class="stat-row">
+          <div class="stat"><span class="muted small">Up for</span><b>${esc(fmtUptime(h.uptime))}</b></div>
+          <div class="stat"><span class="muted small">Connections</span><b>${Object.values(h.connections || {}).reduce((a, b) => a + b, 0)} / ${h.max_connections}</b></div>
+          <div class="stat"><span class="muted small">Streams relayed</span><b>${h.relays} / ${h.max_relays}</b></div>
+          <div class="stat"><span class="muted small">Threads</span><b>${h.threads}</b></div>
+          <div class="stat"><span class="muted small">Cache hits</span><b>${h.cache_hit_rate == null ? "–" : Math.round(h.cache_hit_rate * 100) + "%"}</b></div></div>`;
+        const problems = probs ? [...probs.errors, ...probs.page_errors].sort((a, b) => b.at - a.at) : [];
+        $("#ss-errors").innerHTML = `<div class="panel">${problems.length ? problems.slice(0, 30).map(problem).join("") : '<p class="muted small">Nothing went wrong lately.</p>'}</div>`;
+        $("#clear-problems").hidden = !problems.length;
+      } catch (e) { $("#ss-health").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; }
+      setTimeout(tick, 10000);
+    };
+    tick();
+    bandwidth($("#bw-panel"));
+    speed($("#speed-panel"));
+    $("#sp-refresh").onclick = () => speed($("#speed-panel"));
+    $("#sp-clear").onclick = async () => { try { await api("/api/admin/speed/clear", { method: "POST" }); speed($("#speed-panel")); } catch (er) { toast(er.message); } };
+    $("#clear-problems").onclick = async () => {
+      try { await api("/api/admin/errors", { method: "DELETE" }); $("#ss-errors").innerHTML = '<div class="panel"><p class="muted small">Nothing went wrong lately.</p></div>'; $("#clear-problems").hidden = true; }
+      catch (er) { toast(er.message); }
+    };
+  }
+
   async function renderAdmin(tok) {
     if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
     // after a change here, the page stays as it is (and where you'd scrolled to) until it's redrawn
@@ -225,17 +270,13 @@ window.AdminKit = (cfg) => {
     if (!again) view.innerHTML = loading();
     const y = again ? (view.scrollTop || window.scrollY) : 0;
     try {
-      const [{ users, tv_features: tvf = [] }, st, probs, used, conf] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null),
+      const [{ users, tv_features: tvf = [] }, st, used, conf] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"),
         Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null, api("/api/admin/settings").catch(() => null)]);
       const usage = (id) => {   // flag admin_storage: what this profile downloaded to the server
         const u = used?.profiles?.[id]; if (!used) return "";
         const parts = u ? [u.songs && `${u.songs} song${u.songs === 1 ? "" : "s"}, ${fmtBytes(u.songs_bytes)}`, u.videos && `${u.videos} video${u.videos === 1 ? "" : "s"}, ${fmtBytes(u.videos_bytes)}`].filter(Boolean) : [];
         return `<div class="muted small">Downloaded to the server: ${parts.length ? esc(parts.join(" · ")) : "nothing"}</div>`;
       };
-      const h = st.health || {};
-      const problem = (p) => `<div class="problem"><div><b>${esc(p.where)}</b> <span class="muted small">${new Date(p.at * 1000).toLocaleString()}</span></div>
-        <div class="small">${esc(p.error)}</div>${p.trace?.length ? `<div class="muted small mono">${p.trace.map(esc).join("<br>")}</div>` : ""}</div>`;
-      const problems = probs ? [...probs.errors, ...probs.page_errors].sort((a, b) => b.at - a.at) : [];
       if (stale(tok)) return;
       view.innerHTML = `
         <h1 id="admin-page">Profiles & server</h1>
@@ -271,36 +312,16 @@ window.AdminKit = (cfg) => {
           <button class="btn" id="upd" ${st.update.running ? "disabled" : ""}>Check now</button></div>
         <div class="setting"><span>Update Encore from GitHub<br><span class="muted small" id="enc-upd-status">${encoreUpdateText(st.encore_update)}</span></span>
           <button class="btn" id="enc-upd" ${st.encore_update.requested || st.encore_update.status?.state === "updating" ? "disabled" : ""}>Update now</button></div>
-        ${st.health ? `<h2>Health</h2>
-        <div class="stat-row">
-          <div class="stat"><span class="muted small">Up for</span><b>${esc(fmtUptime(h.uptime))}</b></div>
-          <div class="stat"><span class="muted small">Connections</span><b>${Object.values(h.connections || {}).reduce((a, b) => a + b, 0)} / ${h.max_connections}</b></div>
-          <div class="stat"><span class="muted small">Streams relayed</span><b>${h.relays} / ${h.max_relays}</b></div>
-          <div class="stat"><span class="muted small">Threads</span><b>${h.threads}</b></div>
-          <div class="stat"><span class="muted small">Cache hits</span><b>${h.cache_hit_rate == null ? "–" : Math.round(h.cache_hit_rate * 100) + "%"}</b></div>
-        </div>` : ""}
-        <h2>Bandwidth</h2>
-        <div id="bw-panel"><p class="muted small">Loading…</p></div>
-        <div class="shelf-head"><h2>Speed</h2><span><button class="btn small" id="sp-refresh">Refresh</button> <button class="btn small" id="sp-clear">Start again</button>
-          <a class="btn small" id="sp-export" href="/api/admin/diagnostics?download=1" download>Export</a></span></div>
-        <p class="muted small">Export saves Speed, Bandwidth, the problems, Server stats and the server's last log lines as one file (no keys, tokens or addon links), to look at or send.</p>
-        <p class="muted small">How long things take, since the server started: this server, what it waits on, and what each device saw.</p>
-        <div id="speed-panel"><p class="muted small">Loading…</p></div>
-        ${probs ? `<h2>Recent problems</h2>
-        <div class="panel">${problems.length ? problems.slice(0, 30).map(problem).join("") : '<p class="muted small">Nothing went wrong lately.</p>'}</div>
-        ${problems.length ? '<div class="actions"><button class="btn small" id="clear-problems">Clear</button></div>' : ""}` : ""}`;
+        <h2>Server stats</h2>
+        <p class="muted small">Health, Bandwidth, Speed (with Export) and the server's errors are on Server stats${cfg.statsUrl?.() ? "" : " (Encore TV: Account → Server stats)"}.</p>
+        ${cfg.statsUrl?.() ? `<div class="actions"><a class="btn" id="to-stats" href="${esc(cfg.statsUrl())}"${cfg.statsUrl().startsWith("#") ? "" : ' target="_blank" rel="noopener"'}>Server stats</a></div>` : ""}`;
       if (again) { if (view.scrollHeight > view.clientHeight) view.scrollTop = y; else window.scrollTo(0, y); }
-      $("#clear-problems")?.addEventListener("click", async () => { try { await api("/api/admin/errors", { method: "DELETE" }); cfg.route(); } catch (er) { toast(er.message); } });
       $("#new-user").onsubmit = async (e) => {
         e.preventDefault();
         const d = Object.fromEntries(new FormData(e.target));
         try { await api("/api/admin/users", { method: "POST", body: { ...d, is_admin: !!d.is_admin } }); toast(`Profile "${d.username}" added`); cfg.route(); } catch (er) { toast(er.message); }
       };
       if (conf) wireServerSettings();
-      bandwidth($("#bw-panel"));   // (a redraw made a new one: the old one's refresh stops by itself)
-      speed($("#speed-panel"));
-      $("#sp-refresh").onclick = () => speed($("#speed-panel"));
-      $("#sp-clear").onclick = async () => { try { await api("/api/admin/speed/clear", { method: "POST" }); speed($("#speed-panel")); } catch (er) { toast(er.message); } };
       // Encore TV's movies and shows / Anime, per profile: who may use them, the lock, and the profile's addon
       view.querySelector(".panel").onchange = async (e) => {
         const c = e.target.closest("[data-access]"); if (!c) return;
@@ -372,5 +393,5 @@ window.AdminKit = (cfg) => {
     if (u.requested) return "Update requested; starting in a few seconds…";
     return `${s.message || s.state} (${when}). Checked every hour.`;
   }
-  return { renderAdmin, askPassword };
+  return { renderAdmin, askPassword, serverStats };
 };

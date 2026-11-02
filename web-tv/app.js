@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.97";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.98";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -148,7 +148,7 @@ const Net = (() => {
   return { ok: () => ok, up: () => { ok = true; }, down: () => { ok = false; } };
 })();
 
-// How long things take on this device (Profiles & server → Speed): each request there and back, and Play to the
+// How long things take on this device (Server stats → Speed): each request there and back, and Play to the
 // picture; sent to the server a minute at a time (and when the page goes away)
 const Speed = (() => {
   const buf = [];
@@ -1198,7 +1198,7 @@ const Player = (() => {
   // suggestions, SponsorBlock or history. a: {kind, item, v (version, or the addon's best), show (what it is)}
   const addonArgs = new Map();
   let addonPlan = null;
-  // Play → picture (Profiles & server → Speed): from asking to play to the time first moving
+  // Play → picture (Server stats → Speed): from asking to play to the time first moving
   let firstFrame = null;
   const startClock = (id, what) => { firstFrame = { id, what, t0: performance.now() }; };
   const clockTick = () => {   // (from the engine's "time", below: it keeps one listener)
@@ -2188,7 +2188,7 @@ function openLink(u) {
 }
 const stale = (tok) => tok !== routeTok;
 // Profiles & server (#/admin): shared with Encore, the music site (web-shared/admin.js)
-const Admin = AdminKit({ $, $$, esc, api, toast, state, Features, fmtBytes, view, route: () => route(), stale, loading, failed,
+const Admin = AdminKit({ $, $$, esc, api, toast, state, Features, fmtBytes, view, route: () => route(), stale, loading, failed, statsUrl: () => "#/admin/stats",
   version: APP_VERSION, newVersion: () => navigator.serviceWorker?.getRegistration("/").then((r) => r?.update()).catch(() => {}) });
 
 // ------------------------------------------------------------ movies and shows (flag tv_addons)
@@ -3983,8 +3983,10 @@ async function renderAdminStats(tok) {
     try { st = await api("/api/tv/admin/stats"); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); return; }
     if (stale(tok) || location.hash !== "#/admin/stats") return clearInterval(statsTimer);
     const n = st.now, sv = st.server, med = st.start_median;
-    const at = view.contains(document.activeElement) ? $$("#view [tabindex='0']").indexOf(document.activeElement) : -1;   // (kept over the refresh)
-    view.innerHTML = `<h1>Server stats</h1>
+    const live = $("#st-live");
+    if (!live) return clearInterval(statsTimer);
+    const at = live.contains(document.activeElement) ? $$("#st-live [tabindex='0']").indexOf(document.activeElement) : -1;   // (kept over the refresh)
+    live.innerHTML = `
       <div class="stats-tiles">
         <div class="panel stat"><div class="stat-n">${st.online.length}</div><div class="muted small">online now</div></div>
         <div class="panel stat"><div class="stat-n">${st.watching}</div><div class="muted small">watching now${st.paused ? ` <span class="muted">(+${st.paused} paused)</span>` : ""}</div></div>
@@ -4012,11 +4014,15 @@ async function renderAdminStats(tok) {
         <div class="sb-row"><span>Streams relayed now (music and TV): ${sv.streams_all}</span><span class="muted small">${sv.live_checked} channels checked for live · ${sv.recording} recording</span></div>
         <p class="muted small">Since the server started: ${st.totals.plays || 0} video${st.totals.plays === 1 ? "" : "s"} played, ${st.totals.problems || 0} problem${st.totals.problems === 1 ? "" : "s"}. Kept in memory only.</p></div>`;
     // nothing here to press: each tile and row can be reached with the remote, to scroll through them
-    view.querySelectorAll(".stat, .sb-row, .panel > p").forEach((e) => { if (!e.querySelector("a")) e.tabIndex = 0; });   // (a row with a link: the link is the stop)
-    if (at >= 0) $$("#view [tabindex='0']")[at]?.focus({ preventScroll: true });
+    live.querySelectorAll(".stat, .sb-row, .panel > p").forEach((e) => { if (!e.querySelector("a")) e.tabIndex = 0; });   // (a row with a link: the link is the stop)
+    if (at >= 0) $$("#st-live [tabindex='0']")[at]?.focus({ preventScroll: true });
   }
-  view.innerHTML = loading();
+  // the live part (who's on, problems, video starts, the server) every 10 s; Health, Bandwidth, Speed (with Export) and the
+  // server's errors below it, each refreshing itself (web-shared/admin.js)
+  view.innerHTML = `<h1>Server stats</h1><div id="st-live">${loading()}</div><div id="st-server"></div>`;
   await draw();
+  if (stale(tok)) return;
+  Admin.serverStats($("#st-server"));
   statsTimer = setInterval(draw, 10000);
 }
 
@@ -4033,7 +4039,7 @@ const SpeedTest = (() => {
     home: "Straight to your server on your home network: the fastest way. A slow result here is the Wi-Fi or the device itself.",
     internet: "Straight to your server over the internet (a port forward or a reverse proxy): your home upload speed is the limit.",
     local: "",
-    proxy: "Through your own server in front of Encore (a VPS): the slower of its connection to you and its connection to Encore over Tailscale is the limit. Profiles & server → Bandwidth shows whether that one goes direct.",
+    proxy: "Through your own server in front of Encore (a VPS): the slower of its connection to you and its connection to Encore over Tailscale is the limit. Server stats → Bandwidth shows whether that one goes direct.",
   };
   const fmt = (n) => (n >= 100 ? Math.round(n) : n.toFixed(1));
   const panel = () => `<div class="panel" id="speed"><h2 class="panel-h">Connection to your server</h2>
@@ -4073,7 +4079,7 @@ const SpeedTest = (() => {
     api("/api/speedtest/result", { method: "POST", body: { mbps: Math.round(rate * 10) / 10 } }).catch(() => {});   // (for Bandwidth: what really arrived)
     more.innerHTML = `<p style="margin:.4em 0">Enough for: ${NEEDS.map(([n, need]) => `<span class="${rate >= need * 1.2 ? "" : "warn"}">${rate >= need * 1.2 ? "✓" : "✗"} ${n} <span class="muted">(about ${need} Mbps)</span></span>`).join(" · ")}</p>
       ${ADVICE[path] ? `<p class="muted" style="margin:.4em 0">${ADVICE[path]}</p>` : ""}
-      <p class="muted" style="margin:.4em 0">This is Encore to this device. A movie also has to come from your debrid service to Encore${state.me?.is_admin ? ": Profiles &amp; server → Bandwidth shows that side too" : ""}.</p>`;
+      <p class="muted" style="margin:.4em 0">This is Encore to this device. A movie also has to come from your debrid service to Encore${state.me?.is_admin ? ": Server stats → Bandwidth shows that side too" : ""}.</p>`;
   }
   const wire = () => { const el = $("#speed"); el?.querySelector("#speed-go").addEventListener("click", () => run(el)); };
   return { panel, wire, run };

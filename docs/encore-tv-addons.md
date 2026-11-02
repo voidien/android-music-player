@@ -92,7 +92,7 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
   add it (Profiles & server → Server settings). Cards have ids `tmdb:<n>`; opening one turns it into its IMDb
   id (`tmdb.imdb_of`) before the profile's addon is asked, so titles still play through your AIOStreams.
   Search adds a "More from TMDB" row.
-- **Speed** (`server/timings.py`; Profiles & server → Speed; `/api/admin/speed`): how long things take since the server
+- **Speed** (`server/timings.py`; Server stats → Speed; `/api/admin/speed`): how long things take since the server
   started, the last 300 of each kind: the server's own work per request (`Server`, by handler; streams, files and
   listening for screens aren't counted), what it waits on (`Your addon`: catalog, catalog (search), meta, streams;
   `TMDB`, `Trakt`, `AniList` by call; `YouTube` by ytv function), and what each device saw (`Device · <device>`: each
