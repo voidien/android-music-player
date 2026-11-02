@@ -672,3 +672,7 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 a.soon-row { color: inherit; text-decoration: none; display: block; }
 .menu-head.busy { grid-template-columns: 28px 1fr; }
 .w-version { white-space: pre-line; line-height: 1.45; }
+.an-seasons { flex-wrap: nowrap; overflow-x: auto; margin: 14px 0 6px; padding-bottom: 4px; }
+.an-tab { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; max-width: 220px; text-decoration: none; }
+.an-tab small { color: var(--muted); font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.an-tab.active small { color: inherit; opacity: .8; }

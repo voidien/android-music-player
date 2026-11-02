@@ -155,6 +155,7 @@ def clean_media(d):
             "status": d.get("status") if isinstance(d.get("status"), str) and re.match(r"^[A-Z_]{3,20}$", d["status"]) else None,
             "episodes": _int(d.get("episodes"), 100000), "duration": _int(d.get("duration"), 10000),
             "season": d.get("season") if d.get("season") in SEASONS else None, "year": _int(d.get("seasonYear"), 3000) or _int(start.get("year"), 3000),
+            "start": (_int(start.get("year"), 3000) or 9999) * 10000 + (_int(start.get("month"), 13) or 0) * 100 + (_int(start.get("day"), 32) or 0),
             "poster": _img(cover.get("extraLarge")) or _img(cover.get("large")), "banner": _img(d.get("bannerImage")),
             "genres": [g for g in (d.get("genres") or []) if isinstance(g, str)][:6], "score": round(score / 10, 1) if score else None,
             "popularity": _int(d.get("popularity")), "description": _text(d.get("description")),
@@ -234,6 +235,26 @@ def media(anime_id):
     recs = [c for c in (clean_media((n or {}).get("mediaRecommendation")) for n in ((d.get("recommendations") or {}).get("nodes") or [])
                         if isinstance(n, dict)) if c]
     return {**card, "relations": rel[:20], "recommendations": recs}
+
+
+def related(ids):
+    """Several anime's relations at once: {id: [(relation type, card)]} (anime only, 50 to a call)."""
+    out = {}
+    ids = [int(i) for i in ids]
+    q = f"""query Related($ids: [Int]) {{ Page(page: 1, perPage: 50) {{ media(id_in: $ids, type: ANIME) {{ id
+        relations {{ edges {{ relationType(version: 2) node {{ type {MEDIA} }} }} }} }} }} }}"""
+    for i in range(0, len(ids), 50):
+        for m in (gql(q, {"ids": ids[i:i + 50]}).get("Page") or {}).get("media") or []:
+            if not isinstance(m, dict) or _int(m.get("id")) is None:
+                continue
+            edges = []
+            for e in ((m.get("relations") or {}).get("edges") or []):
+                node = e.get("node") if isinstance(e, dict) else None
+                c = clean_media(node) if isinstance(node, dict) and node.get("type") == "ANIME" else None
+                if c and RELATIONS.get(e.get("relationType")):
+                    edges.append((e["relationType"], c))
+            out[m["id"]] = edges
+    return out
 
 
 def medias(ids):

@@ -23,7 +23,7 @@ TIMEOUT = 30
 UA = "Encore TV (self-hosted)"
 
 _LOCK = threading.Lock()
-_STATE = {"loaded": 0.0, "tried": 0.0, "by_anilist": {}, "by_kitsu": {}, "by_imdb": {}}
+_STATE = {"loaded": 0.0, "tried": 0.0, "by_anilist": {}, "by_kitsu": {}, "by_imdb": {}, "by_group": {}}
 _EXTRA = {}   # anilist id -> kitsu id, from Kitsu's own mappings (what the file didn't have)
 DIR = [None]
 LOG = [print]
@@ -69,7 +69,7 @@ def index(rows):
         s = season.get("tmdb") if isinstance(season.get("tmdb"), int) else season.get("tvdb") if isinstance(season.get("tvdb"), int) else None
         imdbs = [x for x in _strs(r.get("imdb_id")) if x.startswith("tt")]
         e = {"anilist": a, "kitsu": k, "mal": (_ints(r.get("mal_id")) or [None])[0], "imdb": imdbs[:3],
-             "type": r.get("type") if isinstance(r.get("type"), str) else None, "season": s}
+             "type": r.get("type") if isinstance(r.get("type"), str) else None, "season": s, "group": group_key(r)}
         by_anilist.setdefault(a, e)
         if k:
             by_kitsu.setdefault(k, e)
@@ -78,10 +78,29 @@ def index(rows):
     return by_anilist, by_kitsu, by_imdb
 
 
+def group_key(r):
+    """The TV series an entry is a season (or special) of, as TVDB / TMDB count them: one show in the Anime tab."""
+    tvdb = (_ints(r.get("tvdb_id")) or _ints(r.get("thetvdb_id")) or [None])[0]
+    if tvdb:
+        return f"tvdb:{tvdb}"
+    t = r.get("themoviedb_id")
+    tv = (_ints(t.get("tv")) or [None])[0] if isinstance(t, dict) else (t if isinstance(t, int) and not isinstance(t, bool) and r.get("type") != "MOVIE" else None)
+    return f"tmdbtv:{tv}" if tv else None
+
+
+def groups(by_anilist):
+    out = {}
+    for e in by_anilist.values():
+        if e.get("group"):
+            out.setdefault(e["group"], []).append(e["anilist"])
+    return out
+
+
 def _install(rows):
     a, k, i = index(rows)
+    g = groups(a)
     with _LOCK:
-        _STATE.update(by_anilist=a, by_kitsu=k, by_imdb=i, loaded=time.time())
+        _STATE.update(by_anilist=a, by_kitsu=k, by_imdb=i, by_group=g, loaded=time.time())
 
 
 def _download():
@@ -143,6 +162,16 @@ def kitsu_of(anilist_id):
     k = _kitsu_lookup(anilist_id)
     _EXTRA[anilist_id] = k
     return k
+
+
+def group_of(anilist_id):
+    """The show an AniList entry belongs to ("tvdb:…"), or None (not grouped in the file)."""
+    e = _STATE["by_anilist"].get(anilist_id)
+    return e.get("group") if e else None
+
+
+def group_members(key):
+    return list(_STATE["by_group"].get(key) or [])
 
 
 def anilist_of_kitsu(kitsu_id):

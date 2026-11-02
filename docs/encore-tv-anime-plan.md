@@ -25,6 +25,14 @@ To switch it on (0.2.79): music site → Profiles & server → Server settings �
 to play), then per profile above it (admins have it). For AniList: create an app at anilist.co/settings/developer with
 the redirect URL that Server settings → AniList suggests, and enter its ID, secret and that URL there.
 
+**One card per show (0.2.81, asked for after using it):** browsing, search, home and My list show one card per show,
+named for the show ("SPY x FAMILY", with "Season 3" underneath). The show's page has a tab per season (Season 1, 2…,
+AniList's name underneath) and per related entry (films, OVAs, specials, spin-offs, side stories), each tab that
+entry's own episodes and its own status, progress and score (still one AniList entry each, so sync stays exact).
+Seasons come from the id file's TV series (`tvdb_id`, else TMDB's TV id: `animemap.group_of`) plus AniList's
+sequel / prequel chain (`anime.show_group`, one batched `Related` query a level, cached a day); everything else
+AniList relates to them is an extra. My list puts a show under the status of its season changed last.
+
 The rest of this file is the plan as approved (still how it works). Playing needs `tv_addons` and an anime-capable addon in the
 profile's AIOStreams; the Anime tab's browsing and lists work without it.
 

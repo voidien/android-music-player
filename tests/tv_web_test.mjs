@@ -719,7 +719,15 @@ try {
   await page.click('#an-rows .tcard[href="#/anime/1001"]');
   await page.waitForSelector("#an-status");
   ok(/Add to my list/.test(await page.textContent("#an-status")) && await page.$$eval(".episodes .episode", (e) => e.length) === 3
-    && await page.$('.anime-page .tcard[href="#/anime/1002"]'), "an anime's page: its episodes (from your addon) and its sequel");
+    && (await page.$$eval("#an-seasons .an-tab b", (t) => t.map((x) => x.textContent))).join() === "Season 1,Season 2,Film · Side story"
+    && /Test Anime/.test(await page.textContent(".t-info h1")), "an anime's page: its episodes (from your addon), and its show's seasons and film as tabs");
+  await page.click('#an-seasons a[href="#/anime/1002"]');
+  await page.waitForFunction(() => document.querySelector('#an-seasons a.active')?.getAttribute("href") === "#/anime/1002"
+    && /Test Anime Season 2/.test(document.querySelector(".t-info")?.textContent || ""));
+  await shot(page, "anime-show-tabs");
+  ok(/^Test Anime$/.test((await page.textContent(".t-info h1")).trim()), "Season 2's tab: the same show, that season's episodes and list entry");
+  await page.click('#an-seasons a[href="#/anime/1001"]');
+  await page.waitForFunction(() => document.querySelector('#an-seasons a.active')?.getAttribute("href") === "#/anime/1001");
   await page.click("#an-status");
   await page.waitForSelector("#menu .menu-item");
   await page.click('#menu .menu-item:has-text("Plan to watch")');

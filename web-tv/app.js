@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.80";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.81";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2432,17 +2432,17 @@ const Anime = (() => {
     return `in ${days} days`;
   }
   function sub(c) {
-    const e = c.entry;
+    const e = c.entry, part = c.part ? `${c.part} · ` : "";
     const eps = c.episodes ? ` / ${c.episodes}` : "";
-    if (e && (e.status === "CURRENT" || e.status === "REPEATING")) return `Ep ${e.progress}${eps}`;
-    if (e) return `${STATUS[e.status]}${e.score ? ` · ★ ${e.score}` : ""}`;
+    if (e && (e.status === "CURRENT" || e.status === "REPEATING")) return `${part}Ep ${e.progress}${eps}`;
+    if (e) return `${part}${STATUS[e.status]}${e.score ? ` · ★ ${e.score}` : ""}`;
     return [c.year, c.format === "MOVIE" ? "Film" : c.format, c.episodes ? `${c.episodes} eps` : ""].filter(Boolean).join(" · ");
   }
   function card(c) {
     const badge = c.next?.at ? `<span class="badge">Ep ${c.next.episode} ${esc(airs(c.next.at))}</span>` : c.score ? `<span class="badge">★ ${esc(c.score)}</span>` : "";
     return `<a class="tcard acard-anime" href="#/anime/${c.id}" data-anime="${c.id}">
       <div class="poster"><img loading="lazy" src="${img(c.poster, 544)}" alt="">${badge}</div>
-      <div class="v-title">${esc(c.name)}</div><div class="v-sub">${esc(sub(c))}${c.relation ? ` · ${esc(c.relation)}` : ""}</div></a>`;
+      <div class="v-title">${esc(c.show_name || c.name)}</div><div class="v-sub">${esc(sub(c))}${c.relation ? ` · ${esc(c.relation)}` : ""}</div></a>`;
   }
   const row = (items) => `<div class="grid posters row">${items.map(card).join("")}</div>`;
   const gridOf = (items) => `<div class="grid posters">${items.map(card).join("")}</div>`;
@@ -2566,8 +2566,8 @@ async function renderAnimeShow(tok, id) {
     view.innerHTML = `<div class="title-page anime-page">
       ${a.banner ? `<div class="t-backdrop" style="background-image:url('${esc(img(a.banner, 1080))}')"></div>` : ""}
       <div class="t-top"><img class="t-poster" src="${img(a.poster, 544)}" alt="">
-        <div class="t-info"><h1>${esc(a.name)}</h1>
-          ${a.romaji && a.romaji !== a.name ? `<div class="muted small">${esc(a.romaji)}</div>` : ""}
+        <div class="t-info"><h1>${esc(p.show.name)}</h1>
+          <div class="muted small">${esc([a.name !== p.show.name ? a.name : "", a.romaji && a.romaji !== a.name ? a.romaji : ""].filter(Boolean).join(" · "))}</div>
           <div class="muted">${esc([a.year, a.format === "MOVIE" ? "Film" : a.format, a.episodes ? `${a.episodes} episodes` : "", a.studio, a.genres.join(", "), a.score ? `★ ${a.score}` : ""].filter(Boolean).join(" · "))}</div>
           ${a.next?.at ? `<div class="note">Episode ${a.next.episode} comes out ${esc(Anime.airs(a.next.at))}</div>` : ""}
           <p>${esc(a.description)}</p>
@@ -2581,11 +2581,13 @@ async function renderAnimeShow(tok, id) {
           </div>
           ${p.playable ? "" : `<p class="muted small">${p.kitsu ? 'To play it, add your addon (AIOStreams) link on the <a href="#/account">Account</a> page.' : "Encore can't find this one in anime addons yet."}</p>`}
         </div></div>
+      ${p.show.seasons.length + p.show.extras.length > 1 ? `<div class="chips an-seasons" id="an-seasons">${[...p.show.seasons, ...p.show.extras].map((x) =>
+        `<a class="chip an-tab ${x.id === a.id ? "active" : ""}" href="#/anime/${x.id}" aria-current="${x.id === a.id}"><b>${esc(x.label)}</b>
+          <small>${esc(x.name)}${x.entry ? ` · ${esc(x.entry.status === "CURRENT" || x.entry.status === "REPEATING" ? `Ep ${x.entry.progress}` : Anime.STATUS[x.entry.status])}` : ""}</small></a>`).join("")}</div>` : ""}
       ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2><div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" ${p.playable && x.id ? "" : "disabled"}>
           <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
           <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
           <span class="small">${esc(x.overview || "")}</span></span></button>`).join("")}</div>`}
-      ${a.relations.length ? `<h2>Other seasons and stories</h2>${Anime.row(a.relations)}` : ""}
       ${a.recommendations.length ? `<h2>More like this</h2>${Anime.row(a.recommendations)}` : ""}
     </div>`;
     const set = async (change, say) => {

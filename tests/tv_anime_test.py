@@ -79,7 +79,7 @@ def main():
 
         # --- browsing (AniList, no sign-in)
         h = a.j("/api/tv/anime/home")
-        check("home: this season and trending, from AniList", [c["id"] for c in h["season"]] == [1001, 1002, 1003]
+        check("home: this season and trending, from AniList; one card per show (seasons 1 and 2 are one)", [c["id"] for c in h["season"]] == [1001, 1003]
               and [c["id"] for c in h["trending"]] == [1004, 1001] and h["season_name"].split()[0] in ("Winter", "Spring", "Summer", "Fall"))
         c0 = h["season"][0]
         check("cards: English title, poster, episodes, score out of 10, no list entry yet",
@@ -91,13 +91,17 @@ def main():
               and q["sort"] == ["SCORE_DESC"] and q["season"] == "FALL" and q["year"] == 2026)
         for bad in ("season=AUTUMN", "year=1800", "sort=best", "format=CARTOON", "genre=Nope", "page=99"):
             check(f"season chart: refused ({bad})", a.req(f"/api/tv/anime/season?{bad}")[0] == 400)
-        check("search", [c["id"] for c in a.j("/api/tv/anime/search?q=season%202")["items"]] == [1002])
+        found = a.j("/api/tv/anime/search?q=season%202")["items"]
+        check("search: a season finds its show", [(c["id"], c["show_name"], c["part"]) for c in found] == [(1002, "Test Anime", "Season 2")])
         p = a.j("/api/tv/anime/1001")
         an = p["anime"]
         check("an anime's page: details without AniList's HTML", an["name"] == "Test Anime" and an["description"] == "An anime for testing."
               and an["studio"] == "Studio Test" and an["format"] == "TV")
-        check("its other seasons (sequel) and more like it", [(c["id"], c["relation"]) for c in an["relations"]] == [(1002, "Sequel")]
-              and [c["id"] for c in an["recommendations"]] == [1004])
+        check("its show: the seasons in order, the film it relates to as an extra, and more like it",
+              [(c["id"], c["label"]) for c in p["show"]["seasons"]] == [(1001, "Season 1"), (1002, "Season 2")] and p["show"]["name"] == "Test Anime"
+              and [(c["id"], c["label"]) for c in p["show"]["extras"]] == [(1003, "Film · Side story")] and [c["id"] for c in an["recommendations"]] == [1004])
+        p3 = a.j("/api/tv/anime/1003")
+        check("the film's page is in the same show", [c["id"] for c in p3["show"]["seasons"]] == [1001, 1002] and [c["id"] for c in p3["show"]["extras"]] == [1003])
         check("plays from your addon by its Kitsu id, episodes from the addon", p["kitsu"] == 1 and p["playable"] and p["episodes_from_addon"]
               and [e["id"] for e in p["episodes"]] == ["kitsu:1:1", "kitsu:1:2", "kitsu:1:3"] and p["audio"] == "sub")
         p2 = a.j("/api/tv/anime/1002")
@@ -157,11 +161,13 @@ def main():
             check(f"refused: {json.dumps(bad)}", a.req("/api/tv/anime/list", "POST", bad)[0] == 400)
         check("an unknown anime", a.req("/api/tv/anime/list", "POST", {"id": 99999, "status": "PLANNING"})[0] == 404)
         a.j("/api/tv/anime/list", method="POST", body={"id": 1004, "status": "PAUSED"})
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1004, "score": 7})
         lst = a.j("/api/tv/anime/list")
-        check("the list, newest first, with counts", [c["id"] for c in lst["items"]][:1] == [1004] and lst["counts"]["COMPLETED"] == 1
-              and lst["counts"]["PAUSED"] == 1)
-        check("by status", [c["id"] for c in a.j("/api/tv/anime/list?status=COMPLETED")["items"]] == [1001])
-        check("by score", a.j("/api/tv/anime/list?sort=score")["items"][0]["id"] == 1001)
+        check("the list: one per show (the season changed last), newest first, with counts", [c["id"] for c in lst["items"]] == [1004, 1006, 1002]
+              and lst["counts"] == {"PAUSED": 1, "CURRENT": 2} and lst["items"][2]["show_name"] == "Test Anime" and lst["items"][2]["part"] == "Season 2")
+        check("by status", [c["id"] for c in a.j("/api/tv/anime/list?status=PAUSED")["items"]] == [1004])
+        check("by score", a.j("/api/tv/anime/list?sort=score")["items"][0]["id"] == 1004)
+        check("season 1 keeps its own entry inside the show", a.j("/api/tv/anime/1002")["show"]["seasons"][0]["entry"]["status"] == "COMPLETED")
         a.j("/api/tv/anime/list", method="POST", body={"id": 1004, "remove": True})
         check("remove", 1004 not in [c["id"] for c in a.j("/api/tv/anime/list")["items"]])
 

@@ -114,3 +114,18 @@ def test_the_rate_limit(monkeypatch):
     with pytest.raises(anilist.AniListError):
         anilist._slot(0.2)
     anilist.reset_limiter()
+
+
+def test_one_show_many_seasons():
+    import anime
+    assert anime.show_name("SPY x FAMILY Season 3") == "SPY x FAMILY" and anime.season_part("SPY x FAMILY Season 3") == "Season 3"
+    assert anime.show_name("Attack on Titan: The Final Season Part 2") == "Attack on Titan" and anime.show_name("Attack on Titan Final Season") == "Attack on Titan"
+    assert anime.season_part("Attack on Titan: The Final Season Part 2") == "The Final Season Part 2"
+    assert anime.show_name("Mushoku Tensei: Jobless Reincarnation Part 2") == "Mushoku Tensei: Jobless Reincarnation"
+    assert anime.show_name("Re:ZERO 2nd Season") == "Re:ZERO" and anime.show_name("Frieren") == "Frieren" and anime.season_part("Frieren") == ""
+    rows = [{"type": "TV", "anilist_id": 1, "tvdb_id": 500, "season": {"tvdb": 1}}, {"type": "TV", "anilist_id": 2, "thetvdb_id": 500},
+            {"type": "TV", "anilist_id": 3, "themoviedb_id": {"tv": 77}}, {"type": "TV", "anilist_id": 4, "themoviedb_id": 77},
+            {"type": "MOVIE", "anilist_id": 5, "themoviedb_id": 99}, {"type": "TV", "anilist_id": 6}]
+    by_a, _k, _i = animemap.index(rows)
+    g = animemap.groups(by_a)
+    assert g == {"tvdb:500": [1, 2], "tmdbtv:77": [3, 4]} and by_a[5]["group"] is None and by_a[6]["group"] is None

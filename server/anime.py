@@ -4,6 +4,7 @@ kept in step with the profile's AniList list. Playing goes through the profile's
 Kitsu ids, so it needs tv_addons too. Design: docs/encore-tv-anime-plan.md.
 """
 import html
+import re
 import secrets
 import threading
 import time
@@ -65,6 +66,108 @@ def cards_of(ids, wait_ok=True):
     return out
 
 
+# ------------------------------------------------------------ one show, its seasons inside (AniList keeps each season as its own anime)
+SEASON_FORMATS = ("TV", "TV_SHORT", "ONA")
+SEASON_RE = re.compile(r"\s*[:\-–]?\s*((Season|Part|Cour)\s*\d+\b.*|\d+(st|nd|rd|th)\s+Season\b.*|(The\s+)?Final Season\b.*)$", re.I)
+FORMAT_NAMES = {"MOVIE": "Film", "OVA": "OVA", "ONA": "ONA", "SPECIAL": "Special", "TV_SHORT": "Shorts", "TV": "Series", "MUSIC": "Music"}
+
+
+def show_name(name):
+    """ "SPY x FAMILY Season 3" -> "SPY x FAMILY" (the show, not the season)."""
+    return SEASON_RE.sub("", name or "").strip() or name
+
+
+def season_part(name):
+    m = SEASON_RE.search(name or "")
+    return m.group(1).strip() if m else ""
+
+
+def show_key(aid):
+    """Which show an anime belongs to: its TV series in the id file ("tvdb:…"), else itself."""
+    return (animemap.group_of(aid) if animemap.loaded() else None) or f"al:{aid}"
+
+
+def dedupe(cards):
+    """One card per show (the first of its seasons in the list), named for the show."""
+    out, seen = [], set()
+    for c in cards:
+        k = show_key(c["id"])
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({**c, "show_name": show_name(c.get("name")), "part": season_part(c.get("name"))})
+    return out
+
+
+def relations_of(ids):
+    """{id: [(relation, card)]}: from the cache, the rest in one AniList call. The cards are kept too."""
+    out, missing = {}, []
+    for i in dict.fromkeys(ids):
+        hit = app.CACHE.get(("alrel", i))
+        if hit is not None:
+            out[i] = hit
+        else:
+            missing.append(i)
+    if missing:
+        got = call(anilist.related, missing)
+        for i in missing:
+            out[i] = app.CACHE.put(("alrel", i), got.get(i, []), 86400)
+            for _t, c in out[i]:
+                if app.CACHE.get(("alcard", c["id"])) is None:
+                    app.CACHE.put(("alcard", c["id"]), c, 3 * 3600)
+    return out
+
+
+def show_group(aid):
+    """An anime's show: its seasons in order (the TV series in the id file, and AniList's sequel / prequel chain), and
+    everything else AniList relates to them (films, OVAs, specials, spin-offs, side stories) as extras."""
+    key = show_key(aid)
+    hit = app.CACHE.get(("alshow", key))
+    if hit is not None and (aid in hit["ids"]):
+        return hit
+    start = cards_of([aid]).get(aid)
+    if start and start.get("format") not in SEASON_FORMATS:   # a film or OVA: the show it's of, when AniList says so
+        for t, c in relations_of([aid]).get(aid, []):
+            if t in ("PARENT", "PREQUEL", "SEQUEL", "SIDE_STORY", "SUMMARY") and c.get("format") in SEASON_FORMATS:
+                g = show_group(c["id"])
+                if aid not in g["ids"]:
+                    g = {**g, "ids": g["ids"] + [aid], "extras": g["extras"] + [{**start, "relation": "Related"}]}
+                return g
+    members = [m for m in animemap.group_members(key) if m != aid] if not key.startswith("al:") else []
+    ids, frontier = list(dict.fromkeys([aid] + members)), [aid] + members
+    for _ in range(6):   # the sequel / prequel chain, a level per AniList call (cached)
+        if not frontier or len(ids) >= 40:
+            break
+        nxt = []
+        for edges in relations_of(frontier).values():
+            for t, c in edges:
+                if t in ("PREQUEL", "SEQUEL") and c.get("format") in SEASON_FORMATS and c["id"] not in ids:
+                    ids.append(c["id"])
+                    nxt.append(c["id"])
+        frontier = nxt
+    cards = cards_of(ids)
+    rel = relations_of(ids)
+    seasons = sorted((cards[i] for i in ids if i in cards and cards[i].get("format") in SEASON_FORMATS), key=lambda c: (c.get("start") or 99999999, c["id"]))
+    extras, in_show = {}, {c["id"] for c in seasons}
+    for i in ids:   # the id file's specials and films of this show
+        c = cards.get(i)
+        if c and i not in in_show:
+            extras[i] = {**c, "relation": "Special" if c.get("format") in ("SPECIAL", "OVA") else "Related"}
+    for i in ids:
+        for t, c in rel.get(i, []):
+            if c["id"] not in in_show and c["id"] not in extras:
+                extras[c["id"]] = {**c, "relation": anilist.RELATIONS.get(t) or "Related"}
+    ex = sorted(extras.values(), key=lambda c: (c.get("start") or 99999999, c["id"]))[:40]
+    first = seasons[0] if seasons else (cards.get(aid) or start or {})
+    g = {"key": key, "name": show_name(first.get("name")), "poster": first.get("poster"), "ids": [c["id"] for c in seasons] + [c["id"] for c in ex],
+         "seasons": [{**c, "label": f"Season {n}"} for n, c in enumerate(seasons, 1)],
+         "extras": [{**c, "label": f"{FORMAT_NAMES.get(c.get('format'), 'Extra')}" + (f" · {c['relation']}" if c["relation"] not in ("Related", "Special") else "")}
+                    for c in ex]}
+    for c in seasons:
+        app.CACHE.put(("alshow", show_key(c["id"])), g, 12 * 3600)
+    return app.CACHE.put(("alshow", key), g, 12 * 3600)
+
+
 def title_of(card, kitsu=None):
     """What the list keeps of an anime (shown without asking AniList)."""
     return {k: card.get(k) for k in ("name", "poster", "episodes", "format", "status", "year", "season")} | (
@@ -87,6 +190,22 @@ def list_card(e, card=None):
     base = card or {"type": "anime", "id": e["anilist_id"], **{k: e["title"].get(k) for k in ("name", "poster", "episodes", "format", "status",
                                                                                           "year", "season")}, "next": None}
     return with_entry(base, e)
+
+
+def by_show(entries):
+    """A profile's list entries, one per show: the one changed last (entries come newest first)."""
+    out, seen = [], set()
+    for e in entries:
+        k = show_key(e["anilist_id"])
+        if k not in seen:
+            seen.add(k)
+            out.append(e)
+    return out
+
+
+def show_card(c):
+    """A card shown as its show ("SPY x FAMILY", and which part of it: "Season 3")."""
+    return {**c, "show_name": show_name(c.get("name")), "part": season_part(c.get("name"))}
 
 
 def audio_pref(user, e=None):
@@ -267,8 +386,8 @@ class AnimeRoutes:
         if t and time.time() - (t.get("pulled") or 0) > PULL_EVERY:
             app.background(pull, uid)
         mine = app.store.anime_list(uid)
-        watching = [e for e in mine if e["status"] in ("CURRENT", "REPEATING")]
-        planning = [e for e in mine if e["status"] == "PLANNING"]
+        watching = by_show([e for e in mine if e["status"] in ("CURRENT", "REPEATING")])
+        planning = by_show([e for e in mine if e["status"] == "PLANNING"])
         errors = []
         try:
             cards = cards_of([e["anilist_id"] for e in (watching + planning)[:100]])
@@ -277,13 +396,13 @@ class AnimeRoutes:
         cont = []
         for e in watching:
             c = cards.get(e["anilist_id"])
-            card = list_card(e, c)
+            card = show_card(list_card(e, c))
             aired = anilist.aired_episodes(c) if c else card.get("episodes")
             card["next_episode"] = e["progress"] + 1 if aired is None or e["progress"] < aired else None
             cont.append(card)
         cont.sort(key=lambda c: (c["next_episode"] is None, -(c["entry"]["updated"] or 0)))
         now = time.time()
-        airing = sorted((list_card(e, cards[e["anilist_id"]]) for e in watching + planning
+        airing = sorted((show_card(list_card(e, cards[e["anilist_id"]])) for e in watching + planning
                          if cards.get(e["anilist_id"]) and (cards[e["anilist_id"]].get("next") or {}).get("at")
                          and now - 3600 < cards[e["anilist_id"]]["next"]["at"] < now + 7 * 86400), key=lambda c: c["next"]["at"])
         year, season = anilist.season_of()
@@ -296,9 +415,9 @@ class AnimeRoutes:
                 rows[name] = []
                 errors.append(str(er))
         mine_ids = {e["anilist_id"]: e for e in mine}
-        self.send_json({"continue": cont, "airing": airing, "planning": [list_card(e, cards.get(e["anilist_id"])) for e in planning][:30],
-                        "season": [with_entry(c, mine_ids.get(c["id"])) for c in rows["season"]], "season_name": f"{season.title()} {year}",
-                        "trending": [with_entry(c, mine_ids.get(c["id"])) for c in rows["trending"]],
+        self.send_json({"continue": cont, "airing": airing, "planning": [show_card(list_card(e, cards.get(e["anilist_id"]))) for e in planning][:30],
+                        "season": [with_entry(c, mine_ids.get(c["id"])) for c in dedupe(rows["season"])], "season_name": f"{season.title()} {year}",
+                        "trending": [with_entry(c, mine_ids.get(c["id"])) for c in dedupe(rows["trending"])],
                         "counts": app.store.anime_counts(uid), "anilist": {"available": anilist.available(), "connected": bool(t)},
                         "playable": app.has_feature(self.user, "tv_addons") and bool(app.store.get_addon(uid)), "error": errors[0] if errors else None})
 
@@ -317,7 +436,7 @@ class AnimeRoutes:
         r = cached(("alseason", int(year), season, sort, fmt, genre, int(page_)), 6 * 3600, anilist.season, int(year), season, sort, fmt, genre,
                    int(page_))
         mine = {e["anilist_id"]: e for e in app.store.anime_list(self.uid)}
-        self.send_json({**r, "items": [with_entry(c, mine.get(c["id"])) for c in r["items"]], "year": int(year), "season": season,
+        self.send_json({**r, "items": [with_entry(c, mine.get(c["id"])) for c in dedupe(r["items"])], "year": int(year), "season": season,
                         "seasons": list(anilist.SEASONS), "sorts": [{"id": "popular", "name": "Popular"}, {"id": "score", "name": "Top rated"},
                                                                      {"id": "trending", "name": "Trending"}, {"id": "newest", "name": "Newest"}],
                         "formats": list(anilist.FORMATS), "genres": list(anilist.GENRES)})
@@ -329,7 +448,7 @@ class AnimeRoutes:
             raise ValueError("search for something")
         found = cached(("alsearch", q.lower()), 1800, anilist.search, q)
         mine = {e["anilist_id"]: e for e in app.store.anime_list(self.uid)}
-        self.send_json({"items": [with_entry(c, mine.get(c["id"])) for c in found]})
+        self.send_json({"items": [with_entry(c, mine.get(c["id"])) for c in dedupe(found)]})
 
     def api_tv_anime_list(self, qs):
         self.anime_need()
@@ -339,12 +458,16 @@ class AnimeRoutes:
         sort = self.q1(qs, "sort", "updated")
         if sort not in ("updated", "score", "title"):
             raise ValueError("sort is updated, score or title")
-        items = [list_card(e) for e in app.store.anime_list(self.uid, status)]
+        shows = by_show(app.store.anime_list(self.uid))   # (a show is in the tab of its season changed last)
+        items = [show_card(list_card(e)) for e in shows if not status or e["status"] == status]
         if sort == "score":
             items.sort(key=lambda c: -(c["entry"]["score"] or 0))
         elif sort == "title":
-            items.sort(key=lambda c: (c.get("name") or "").lower())
-        self.send_json({"items": items, "counts": app.store.anime_counts(self.uid),
+            items.sort(key=lambda c: (c.get("show_name") or "").lower())
+        counts = {}
+        for e in shows:
+            counts[e["status"]] = counts.get(e["status"], 0) + 1
+        self.send_json({"items": items, "counts": counts,
                         "statuses": [{"id": s, "name": animelist.NAMES[s]} for s in animelist.STATUSES]})
 
     def api_tv_anime_show(self, qs, aid):
@@ -354,6 +477,12 @@ class AnimeRoutes:
         app.CACHE.put(("alcard", aid), {k: v for k, v in card.items() if k not in ("relations", "recommendations")}, 3 * 3600)
         e = app.store.anime_entry(self.uid, aid)
         mine = {x["anilist_id"]: x for x in app.store.anime_list(self.uid)}
+        try:
+            g = show_group(aid)
+        except (app.UpstreamError, LookupError) as er:   # (AniList busy: this season alone)
+            app.log("anime show grouping skipped:", str(er)[:120])
+            g = {"name": show_name(card["name"]), "seasons": [{**card, "label": "Season 1"}], "extras": []}
+        tab = lambda c: {k: c.get(k) for k in ("id", "label", "name", "format", "year", "episodes", "poster")} | {"entry": public_entry(mine.get(c["id"]))}  # noqa: E731
         kitsu = animemap.kitsu_of(aid)
         playable = app.has_feature(self.user, "tv_addons") and bool(app.store.get_addon(self.uid)) and bool(kitsu)
         kind = "movie" if card["movie"] else "series"
@@ -370,8 +499,10 @@ class AnimeRoutes:
             count = anilist.aired_episodes(card) or card.get("episodes") or 0
             episodes = [{"n": n, "id": f"kitsu:{kitsu}:{n}" if kitsu else None, "name": "", "released": "", "thumb": None, "overview": ""}
                         for n in range(1, min(count, 2000) + 1)]
+        in_show = {c["id"] for c in g["seasons"] + g["extras"]}
         self.send_json({"anime": {**card, "relations": [with_entry(c, mine.get(c["id"])) for c in card["relations"]],
-                                  "recommendations": [with_entry(c, mine.get(c["id"])) for c in card["recommendations"]]},
+                                  "recommendations": [with_entry(c, mine.get(c["id"])) for c in dedupe(card["recommendations"]) if c["id"] not in in_show]},
+                        "show": {"name": g["name"], "seasons": [tab(c) for c in g["seasons"]], "extras": [tab(c) for c in g["extras"]]},
                         "entry": public_entry(e), "kitsu": kitsu, "kind": kind, "item": f"kitsu:{kitsu}" if kitsu else None,
                         "playable": playable, "episodes": episodes, "episodes_from_addon": from_addon,
                         "audio": audio_pref(self.user, e), "statuses": [{"id": s, "name": animelist.NAMES[s]} for s in animelist.STATUSES]})

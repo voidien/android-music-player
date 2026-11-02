@@ -202,6 +202,7 @@ def addon(path, host):
 
 
 ANILIST_CALLS = []   # what Encore asked the fake AniList (operation, variables), for tests to check
+AL_RELATIONS = {1001: [("SEQUEL", 1002)], 1002: [("PREQUEL", 1001), ("SIDE_STORY", 1003)], 1003: [("PARENT", 1002)]}
 
 
 def _al_media(i, host):
@@ -221,7 +222,7 @@ def _al_media(i, host):
             "coverImage": {"extraLarge": f"{base}/img/al{i}.jpg", "large": f"{base}/img/al{i}s.jpg"}, "bannerImage": f"{base}/img/alb{i}.jpg",
             "genres": genres, "averageScore": 81, "popularity": 5000 - i, "isAdult": False,
             "description": "An <i>anime</i> for testing.<br><br>(Source: Test)", "studios": {"nodes": [{"name": "Studio Test"}]},
-            "startDate": {"year": 2026, "month": 10, "day": 1}, "nextAiringEpisode": nxt, "type": "ANIME"}
+            "startDate": {"year": 2025 if i == 1001 else 2026, "month": 10, "day": 1}, "nextAiringEpisode": nxt, "type": "ANIME"}
 
 
 def anilist_api(body, headers, host):
@@ -248,11 +249,14 @@ def anilist_api(body, headers, host):
         return page([i for i in (1001, 1002, 1003, 1004) if (v.get("q") or "").lower() in _al_media(i, host)["title"]["english"].lower()])
     if op == "Many":
         return page(v.get("ids") or [])
+    if op == "Related":
+        return ok({"Page": {"media": [{"id": i, "relations": {"edges": [{"relationType": t, "node": _al_media(r, host)} for t, r in AL_RELATIONS.get(i, [])]}}
+                                      for i in v.get("ids") or [] if _al_media(i, host)]}})
     if op == "Anime":
         d = _al_media(v.get("id"), host)
         if not d:
             return 404, json.dumps({"data": {"Media": None}, "errors": [{"message": "Not Found.", "status": 404}]}).encode(), "application/json"
-        rel = {1001: [("SEQUEL", 1002)], 1002: [("PREQUEL", 1001)]}.get(d["id"], [])
+        rel = AL_RELATIONS.get(d["id"], [])
         d["relations"] = {"edges": [{"relationType": t, "node": _al_media(i, host)} for t, i in rel]}
         d["recommendations"] = {"nodes": [{"mediaRecommendation": _al_media(1004, host)}]}
         return ok({"Media": d})
@@ -295,8 +299,8 @@ def anime_map():
     """A fake Fribb anime-lists file."""
     import json
     return json.dumps([
-        {"type": "TV", "anilist_id": 1001, "kitsu_id": 1, "mal_id": 5001},
-        {"type": "TV", "anilist_id": 1002, "kitsu_id": 2, "mal_id": 5002},
+        {"type": "TV", "anilist_id": 1001, "kitsu_id": 1, "mal_id": 5001, "tvdb_id": 500, "season": {"tvdb": 1}},   # (one show, two seasons)
+        {"type": "TV", "anilist_id": 1002, "kitsu_id": 2, "mal_id": 5002, "tvdb_id": 500, "season": {"tvdb": 2}},
         {"type": "MOVIE", "anilist_id": 1003, "kitsu_id": 3, "imdb_id": ["tt0000099"], "themoviedb_id": {"movie": [99]}},
         {"type": "TV", "anilist_id": 1006, "kitsu_id": 6, "imdb_id": "tt0000002", "themoviedb_id": 301, "season": {"tmdb": 2, "tvdb": 2}},
         {"type": "TV", "anilist_id": 1007, "kitsu_id": 7, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}},
