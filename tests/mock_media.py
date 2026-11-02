@@ -460,6 +460,12 @@ def trakt_api(method, path, body, headers):
     if p.startswith("/sync/history") and method == "POST":
         TRAKT_CALLS.append(body)
         return ok({"added": {"movies": len(body.get("movies") or []), "episodes": 1 if body.get("shows") else 0}}, 201)
+    if p == "/sync/watchlist" and method == "GET":
+        return ok([{"type": "movie", "movie": {"title": "Another Film", "year": 1999, "ids": {"imdb": "tt0000003", "tmdb": 103}}},
+                   {"type": "season", "season": {"number": 1}}, {"type": "show", "show": {"title": "No Ids"}}])
+    if p in ("/sync/watchlist", "/sync/watchlist/remove") and method == "POST":
+        TRAKT_CALLS.append({"watchlist": "remove" if p.endswith("remove") else "add", **body})
+        return ok({}, 201)
     if p.startswith("/recommendations/movies"):
         return ok([{"title": "Trakt Pick", "year": 2020, "ids": {"imdb": "tt0000009", "tmdb": 109}}])
     if p.startswith("/recommendations/shows"):

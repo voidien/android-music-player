@@ -422,7 +422,10 @@ h2 .badge, .job .badge { position: static; display: inline-block; vertical-align
 .remote .muted svg { width: 16px; height: 16px; display: inline; vertical-align: -3px; }
 
 /* ---- Compact list: rows with a small thumbnail, title, channel, date and length; most per screen */
-body[data-layout="compact"] .grid:not(.channels) { grid-template-columns: 1fr; gap: 4px; }
+body[data-layout="compact"] .grid:not(.channels):not(.posters) { grid-template-columns: 1fr; gap: 4px; }
+/* (posters stay posters on a phone or tablet: three or more across, not one the width of the screen) */
+body[data-layout="compact"] .grid.posters:not(.row) { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 10px; }
+body[data-layout="compact"] .grid.posters.row { grid-auto-columns: 116px; }
 body[data-layout="compact"] .grid:not(.channels) .vcard { display: grid; grid-template-columns: 136px minmax(0, 1fr); column-gap: 12px;
   align-items: center; padding: 4px; border-radius: 10px; }
 body[data-layout="compact"] .grid:not(.channels) .vcard:hover { background: var(--bg2); }

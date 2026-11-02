@@ -164,3 +164,26 @@ def add_history(token, item):
         body = {"shows": [{"ids": {"imdb": item["imdb"]}, "seasons": [{"number": item["season"], "episodes": [{"number": item["episode"]}]}]}]}
     _call("POST", "/sync/history", body, token=token)
     return True
+
+
+def watchlist(token):
+    """The profile's Trakt watchlist (movies and shows; with an IMDb id): [{kind, imdb, tmdb, name, year}]."""
+    out = []
+    for w in _call("GET", "/sync/watchlist", token=token) or []:
+        if not isinstance(w, dict) or w.get("type") not in ("movie", "show"):
+            continue
+        thing = w.get(w["type"])
+        imdb, tmdb_id = _ids(thing)
+        if imdb:
+            out.append({"kind": "movie" if w["type"] == "movie" else "series", "imdb": imdb, "tmdb": tmdb_id,
+                        "name": str(thing.get("title") or "")[:200], "year": thing.get("year") if isinstance(thing.get("year"), int) else None})
+    return out[:2000]
+
+
+def set_watchlist(token, kind, imdb, on):
+    """Add a movie or show to the Trakt watchlist, or take it off."""
+    if not IMDB_RE.match(imdb or ""):
+        return False
+    body = {"movies" if kind == "movie" else "shows": [{"ids": {"imdb": imdb}}]}
+    _call("POST", "/sync/watchlist" if on else "/sync/watchlist/remove", body, token=token)
+    return True

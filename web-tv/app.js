@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.87";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.88";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2108,6 +2108,7 @@ function route() {
   if (path === "/movies/discover") return done(renderDiscover(tok, qs));
   if (path === "/movies/foryou") return done(renderTitlesForYou(tok, qs.get("fresh") === "1"));
   if (path === "/movies/follows") return done(renderFollows(tok));
+  if (path === "/movies/library") return done(renderTitleLibrary(tok, qs));
   if ((r = path.match(/^\/movies\/catalog\/([^/]+)\/([^/]+)$/))) return done(renderAddonCatalog(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.get("genre") || ""));
   if ((r = path.match(/^\/title\/([^/]+)\/([^/]+)$/))) return done(renderTitle(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.has("s") ? +qs.get("s") : null));
   if ((r = path.match(/^\/play\/([^/]+)$/))) return done(renderPlay(tok, decodeURIComponent(r[1]), qs));
@@ -2321,7 +2322,7 @@ const Titles = (() => {
     await Player.openAddon(v.id, { kind: v.kind, item: v.item, v: v.version || undefined, show }, { start: at, force: true });
     location.hash = `#/play/${enc(v.id)}${v.version ? `?v=${v.version}` : ""}`;
   }
-  return { key, parse, pending, known, showOf, lastVersion, pick, play, webOk, whyNot, label, cast, picks, remember, langName, lang2 };
+  return { key, parse, pending, known, showOf, showFor, lastVersion, pick, play, webOk, whyNot, label, cast, picks, remember, langName, lang2 };
 })();
 
 // a catalog's name, saying movies or shows when it doesn't (AIOStreams has "Trending", "Year"… for both)
@@ -2341,10 +2342,36 @@ function acard(a) {
   const bar = a.pos && a.dur ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * a.pos / a.dur))}%"></span>` : "";
   const ep = a.season != null ? `S${a.season} · E${a.episode}${a.episode_name ? ` · ${a.episode_name}` : ""}` : "";
   const badge = a.next ? '<span class="badge">Next up</span>' : a.released && !a.pos ? `<span class="badge">${esc(a.released)}</span>` : "";
-  return `<a class="vcard" href="#/play/${enc(a.id)}"><div class="thumb"><img loading="lazy" src="${img(a.thumb || a.poster, 544)}" alt="">${badge}${bar}</div>
+  return `<a class="vcard" data-cw="${esc(a.id)}" href="#/play/${enc(a.id)}"><div class="thumb"><img loading="lazy" src="${img(a.thumb || a.poster, 544)}" alt="">${badge}${bar}</div>
     <div class="v-title">${esc(a.name)}</div><div class="v-sub">${esc(ep)}</div></a>`;
 }
 const posterRow = (items) => `<div class="grid posters row">${items.map(tcard).join("")}</div>`;
+// OK on a Continue watching card (or a new episode, or Next up): resume it (the same version), go to its page, another
+// version, or take it off Continue watching
+document.addEventListener("click", (e) => {
+  const el = e.target.closest?.("a.vcard[data-cw]");
+  if (!el || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const a = Titles.known.get(el.dataset.cw);
+  if (!a) return;   // (not known here: it just plays)
+  e.preventDefault();
+  continueMenu(a);
+});
+function continueMenu(a) {
+  const p = Titles.parse(a.id); if (!p) return;
+  const show = Titles.showFor({ ...a, kind: p.kind, item: p.item });
+  const at = Positions.get(a.id) || a.pos || 0;
+  const ep = a.season != null ? `S${a.season} E${a.episode}` : "";
+  const v = Titles.lastVersion(p.kind, p.item) || a.version || undefined;
+  const page = show.back, pageName = a.name || "it";
+  const head = `<div class="menu-head"><img src="${img(a.thumb || a.poster, 120)}" alt=""><div><div class="t-title">${esc(show.title)}</div>
+    <div class="t-sub">${esc(at ? `Stopped at ${fmtTime(at)}${a.dur ? ` of ${fmtTime(a.dur)}` : ""}` : a.next ? "Next up" : a.released ? `Out ${a.released}` : "")}</div></div></div>`;
+  Menu.show(head, [
+    { label: at ? `Resume from ${fmtTime(at)}${v ? " (the same version)" : ""}` : `Play${ep ? ` ${ep}` : ""}`, icon: "play", run: () => Titles.play(p.kind, p.item, show, v) },
+    { label: p.kind === "series" ? `Go to ${pageName}` : `Go to ${pageName}'s page`, icon: "film", run: () => { location.hash = page; } },
+    { label: "Other versions…", icon: "plList", run: () => Titles.pick(p.kind, p.item, show) },
+    at && !a.next ? { label: "Remove from Continue watching", icon: "close", run: async () => { await Positions.forget(a.id).catch((er) => toast(er.message)); route(); } } : null,
+  ]);
+}
 const addonMissing = () => `<div class="empty">Movies and shows come from your own addon, such as your AIOStreams.<br><br>
   <a class="btn accent" href="#/account">Add it on the Account page</a></div>`;
 
@@ -2439,13 +2466,15 @@ async function renderMovies(tok, kind = "movie") {
   try {
     const fyP = api("/api/tv/addon/foryou", { timeout: 60000 }).catch(() => null);
     const neP = shows ? api("/api/tv/addon/new-episodes", { timeout: 60000 }).catch(() => null) : Promise.resolve(null);
+    const libP = api("/api/tv/addon/library").catch(() => null);
     const h = await api("/api/tv/addon/home", { timeout: 60000 });
     if (stale(tok)) return;
-    const [fy, ne] = await Promise.all([fyP, neP]);
+    const [fy, ne, lib] = await Promise.all([fyP, neP, libP]);
     if (stale(tok)) return;
     Positions.merge(h.continue);
     const mine = (x) => (x.kind === "series") === shows;
     const cont = h.continue.filter(mine), picks = (fy?.items || []).filter(mine);
+    const libRow = (lib?.items || []).filter((x) => x.kind === kind && x.status !== "watched").sort((x, y) => ((y.status === "watching") - (x.status === "watching")) || y.updated - x.updated);   // (watching first)
     const rows = h.rows.filter((r) => shows ? ["series", "anime"].includes(r.catalog.type) : !["series", "anime"].includes(r.catalog.type));
     $("#m-search").insertAdjacentHTML("afterend", `<div class="actions">${h.discover ? `<a class="btn" href="#/movies/discover?type=${kind}">${svg("search")} Discover ${word}</a>` : ""}
       ${picks.length ? `<a class="btn" href="#/movies/foryou">${svg("spark")} For you</a>` : ""}
@@ -2457,6 +2486,7 @@ async function renderMovies(tok, kind = "movie") {
       `<div class="soon-row"><b>${esc(e.released)}</b> <span>${esc(e.name)} · S${e.season} E${e.episode}${e.episode_name ? ` · ${esc(e.episode_name)}` : ""}</span></div>`).join("")}</div>` : "";
     $("#m-rows").innerHTML = (cont.length ? `<h2>Continue watching</h2>${grid(cont, { shelf: true })}` : "") +
       (ne?.new?.length ? `<div class="shelf-head"><h2>New episodes</h2><a class="chip small" href="#/movies/follows">Shows you follow</a></div>${grid(ne.new, { shelf: true })}` : "") +
+      (libRow.length ? `<div class="shelf-head"><h2>Your library</h2><a class="chip small" href="#/movies/library?kind=${kind}">See all</a></div><div class="grid posters row">${libRow.slice(0, 20).map(Library.card).join("")}</div>` : "") +
       (picks.length ? `<div class="shelf-head"><h2>For you</h2><a class="chip small" href="#/movies/foryou">See all</a></div>${posterRow(picks.slice(0, 20))}` : "") +
       (shows && fy?.anime?.length ? `<h2>Anime for you</h2>${posterRow(fy.anime)}` : "") + soon +
       (rows.map((r) => `<div class="shelf-head"><h2>${esc(r.catalog.name || r.catalog.id)}</h2><a class="chip small" href="#/movies/catalog/${enc(r.catalog.type)}/${enc(r.catalog.id)}">See all</a></div>${posterRow(r.items)}`).join("")
@@ -2537,6 +2567,7 @@ async function renderTitle(tok, kind, id, season) {
         <div class="actions">
           ${movie ? `<button class="btn accent" id="t-play">${svg("play")} ${resumeAt ? `Resume from ${fmtTime(resumeAt)}` : "Play"}</button>
             <button class="btn" id="t-versions">Versions…</button>` : ""}
+          <button class="btn" id="t-lib" aria-haspopup="menu">${Library.button(t.library)}</button>
           ${movie ? "" : `<button class="btn" id="t-follow" aria-pressed="${!!t.following}">${svg(t.following ? "check" : "bell")} ${t.following ? "Following" : "Follow"}</button>`}
           ${t.trailer ? `<a class="btn" href="#/watch/${enc(t.trailer)}">Trailer</a>` : ""}
         </div></div></div>
@@ -2553,6 +2584,9 @@ async function renderTitle(tok, kind, id, season) {
     history.replaceState(history.state, "", a.getAttribute("href"));
   });
   castRow(tok, kind, t);
+  $("#t-lib").onclick = () => Library.menu({ kind, id: t.id, name: t.name, poster: t.poster, year: t.year }, t.library, (st) => {
+    t.library = st; $("#t-lib").innerHTML = Library.button(st);
+  });
   if (movie) {
     $("#t-play").onclick = () => Titles.play(kind, t.id, show(null), Titles.lastVersion(kind, t.id));
     $("#t-versions").onclick = () => Titles.pick(kind, t.id, show(null));
@@ -2812,6 +2846,56 @@ async function renderPerson(tok, id, name) {
     const open = $("#pp-bio").classList.toggle("open");
     e.currentTarget.textContent = open ? "Less" : "More"; e.currentTarget.setAttribute("aria-expanded", String(open));
   });
+}
+
+// The Library (movies and shows): what a profile keeps, each want to watch, watching or watched (watching moves it along by
+// itself: started -> watching; a movie finished -> watched); with Trakt connected, its watchlist comes in and what you want
+// to watch goes to it
+const Library = (() => {
+  const NAMES = { want: "Want to watch", watching: "Watching", watched: "Watched" };
+  const button = (st) => st ? `${svg("check")} ${NAMES[st]}` : `${svg("plus")} Library`;
+  function menu(t, cur, done) {
+    const head = `<div class="menu-head">${t.poster ? `<img src="${img(t.poster, 120)}" alt="">` : ""}<div><div class="t-title">${esc(t.name)}</div>
+      <div class="t-sub">${cur ? `In your Library: ${NAMES[cur]}` : "Add to your Library"}</div></div></div>`;
+    const set = async (body, msg) => {
+      try { const r = await api("/api/tv/addon/library", { method: "POST", body: { kind: t.kind, id: t.id, ...body } }); done?.(r.status); toast(msg); }
+      catch (e) { toast(e.message); }
+    };
+    Menu.show(head, [...Object.entries(NAMES).map(([k, n]) => ({ label: `${k === cur ? "✓ " : ""}${n}`, icon: k === "want" ? "clock" : k === "watching" ? "play" : "check",
+      run: () => set({ status: k, name: t.name, poster: t.poster, year: typeof t.year === "number" ? t.year : parseInt(t.year) || undefined },
+        cur ? `Now: ${n}` : `In your Library: ${n}`) })),
+      cur ? { label: "Remove from your Library", icon: "trash", danger: true, run: () => set({ remove: true }, "Removed from your Library") } : null]);
+  }
+  const card = (x) => tcard({ ...x, why: NAMES[x.status] + (x.source === "trakt" ? " · from Trakt" : "") });
+  return { NAMES, button, menu, card };
+})();
+
+// #/movies/library?status=want&kind=series: the Library, by status and movies or shows (chips; the address keeps them)
+async function renderTitleLibrary(tok, qs) {
+  const f = { status: qs.get("status") || "", kind: qs.get("kind") || "" };
+  view.innerHTML = `<h1>Your library</h1>${loading()}`;
+  let r;
+  try { r = await api("/api/tv/addon/library"); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Your library</h1>${failed(e)}`; return; }
+  if (stale(tok)) return;
+  view.innerHTML = `<h1>Your library</h1>
+    <p class="muted small">Add a movie or show with Library on its page. Watching moves it along by itself${r.trakt ? "; your Trakt watchlist comes in as Want to watch, and what you want to watch goes to it" : ""}.</p>
+    <div class="chips" id="lib-status">${[["", "All"], ...Object.entries(Library.NAMES)].map(([k, nm]) => `<button class="chip" data-status="${k}">${nm} <span class="vf-n" data-n="${k}"></span></button>`).join("")}</div>
+    <div class="chips" id="lib-kind">${[["", "Movies and shows"], ["movie", "Movies"], ["series", "Shows"]].map(([k, nm]) => `<button class="chip" data-kind="${k}">${nm}</button>`).join("")}</div>
+    <div id="lib-grid"></div>`;
+  const draw = () => {
+    const inKind = r.items.filter((x) => !f.kind || x.kind === f.kind);
+    for (const b of $$("#lib-status [data-status]")) { const on = b.dataset.status === f.status; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); }
+    for (const b of $$("#lib-kind [data-kind]")) { const on = b.dataset.kind === f.kind; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); }
+    for (const el of $$("#lib-status [data-n]")) el.textContent = String(inKind.filter((x) => !el.dataset.n || x.status === el.dataset.n).length);
+    const list = inKind.filter((x) => !f.status || x.status === f.status);
+    $("#lib-grid").innerHTML = list.length ? `<div class="grid posters">${list.map(Library.card).join("")}</div>`
+      : `<div class="empty">${r.items.length ? "Nothing here." : "Nothing in your Library yet: add a movie or show with Library on its page."}</div>`;
+    const q = new URLSearchParams(); if (f.status) q.set("status", f.status); if (f.kind) q.set("kind", f.kind);
+    history.replaceState(history.state, "", `#/movies/library${q.toString() ? `?${q}` : ""}`);
+  };
+  $("#lib-status").onclick = (e) => { const b = e.target.closest("[data-status]"); if (b) { f.status = b.dataset.status; draw(); } };
+  $("#lib-kind").onclick = (e) => { const b = e.target.closest("[data-kind]"); if (b) { f.kind = b.dataset.kind; draw(); } };
+  draw();
 }
 
 // For you (movies and shows): what's like what this profile watched (here, and on Trakt), saying why
@@ -3465,7 +3549,7 @@ async function renderLibrary(tok) {
       <a class="btn" href="#/later">${svg("clock")} Watch later <span class="muted">${state.later.size}</span></a>
       <a class="btn" href="#/liked">${svg("heart")} Liked videos</a>
       <a class="btn" href="#/history">${svg("history")} History</a>
-      ${Features.has("tv_addons") ? `<a class="btn" href="#/movies/follows">${svg("film")} Shows you follow</a>` : ""}
+      ${Features.has("tv_addons") ? `<a class="btn" href="#/movies/library">${svg("film")} Movies &amp; shows</a><a class="btn" href="#/movies/follows">${svg("bell")} Shows you follow</a>` : ""}
       ${state.me?.is_admin ? `<a class="btn" href="#/downloads">${svg("download")} Downloads</a>` : ""}
     </div>
     <div class="shelf-head"><h2>Your playlists</h2><button class="btn small" id="lib-new">New playlist</button></div>

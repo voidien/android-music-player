@@ -90,6 +90,16 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
   add it (Profiles & server → Server settings). Cards have ids `tmdb:<n>`; opening one turns it into its IMDb
   id (`tmdb.imdb_of`) before the profile's addon is asked, so titles still play through your AIOStreams.
   Search adds a "More from TMDB" row.
+- **Library** (`tv_title_library`; `GET|POST /api/tv/addon/library`; `#/movies/library?status=&kind=`): movies and
+  shows a profile keeps, each Want to watch, Watching or Watched. Library on a title's page adds it or changes it;
+  watching moves it along by itself, never back (started: Watching; a movie finished: Watched; a show stays Watching
+  until you say Watched; `store.library_progress`). Library → Movies & shows lists it (status and movies/shows
+  chips, in the address); the Movies and Shows tabs have a "Your library" row (watching first, not the watched
+  ones). Separate from Follow (new episodes). With Trakt connected: the Trakt watchlist comes in as Want to watch
+  (every 15 min at most, when the Library is opened; titles with an IMDb id; nothing already there changes), and
+  Want to watch goes onto it, anything else (or removing) takes it off.
+- **Continue watching**: OK on a card (or a new episode, or Next up) asks: Resume (the same version) or Play, Go to
+  its page, Other versions…, Remove from Continue watching.
 - **Cast** (`tmdb.credits`, `tmdb.person`; routes `/api/tv/addon/credits/<kind>/<id>` and `/api/tv/addon/person/<n>` or
   `?name=`): a title's page shows its cast and crew from TMDB (round photos, their parts in billing order; a film's
   director and writers, a show's creators; a show's cast across all its seasons). Each opens `#/person/<TMDB id>`:

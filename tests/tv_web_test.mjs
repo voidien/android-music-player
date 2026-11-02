@@ -734,6 +734,40 @@ try {
   await page.goto(BASE + "/#/movies");
   await page.waitForSelector('#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]');
   ok(true, "Continue watching: the movie, where you stopped");
+  await page.focus('#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]');
+  await page.keyboard.press("Enter");   // OK on it: what to do
+  await page.waitForSelector("#menu:not([hidden]) .menu-item");
+  const cw = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
+  ok(/^Resume from 25:00/.test(cw[0]) && /^Go to Test Movie/.test(cw[1]) && cw[2] === "Other versions…" && cw[3] === "Remove from Continue watching"
+    , "Continue watching: OK asks: resume, its page, other versions, or take it off (" + cw.join(", ") + ")");
+  await page.click("#menu .menu-item:nth-of-type(2)");
+  await page.waitForFunction(() => location.hash === "#/title/movie/tt0000001" && /Test Movie/.test(document.querySelector(".t-info h1")?.textContent || ""));
+  ok(true, "Continue watching: Go to its page");
+  // the Library: add from the page, its row on the Movies tab, the Library page
+  await page.waitForSelector("#t-lib");
+  ok(/Library/.test(await page.textContent("#t-lib")), "a movie's page: + Library");
+  await page.click("#t-lib");
+  await page.waitForSelector("#menu:not([hidden]) .menu-item");
+  ok((await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()).join())) === "Want to watch,Watching,Watched", "Library: pick a status");
+  await page.click("#menu .menu-item:nth-of-type(1)");
+  await page.waitForFunction(() => /Want to watch/.test(document.querySelector("#t-lib").textContent));
+  ok(true, "Library: added, the button says how");
+  await page.goto(BASE + "/#/movies");
+  await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].some((h) => h.textContent === "Your library"), null, { timeout: 30000 });
+  ok(/Want to watch/.test(await page.textContent('#m-rows .tcard[href="#/title/movie/tt0000001"]')), "the Movies tab: Your library, saying how each one stands");
+  await page.goto(BASE + "/#/library");
+  await page.waitForSelector('a.btn[href="#/movies/library"]');
+  await page.click('a.btn[href="#/movies/library"]');
+  await page.waitForSelector("#lib-grid .tcard");
+  ok(/1/.test(await page.textContent('#lib-status [data-status="want"]')), "the Library page: counts per status");
+  await page.click('#lib-status [data-status="watched"]');
+  await page.waitForFunction(() => location.hash === "#/movies/library?status=watched" && /Nothing here/.test(document.querySelector("#lib-grid").textContent));
+  await page.click('#lib-kind [data-kind="movie"]');
+  await page.click('#lib-status [data-status="want"]');
+  await page.waitForFunction(() => location.hash === "#/movies/library?status=want&kind=movie" && document.querySelector('#lib-grid .tcard[href="#/title/movie/tt0000001"]'));
+  ok(true, "the Library page: by status and movies or shows (in the address)");
+  await shot(page, "library");
+  await page.evaluate(() => fetch("/api/tv/addon/library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "movie", id: "tt0000001", remove: true }) }));
   await page.goto(BASE + "/#/title/movie/tt0000001");
   await page.waitForSelector("#t-play");
   ok(/Resume from 25:00/.test(await page.textContent("#t-play")), "its page: Resume from where you stopped");
@@ -785,6 +819,9 @@ try {
     && await page.$eval('#d-genres [data-v="35"]', (b) => b.classList.contains("not")) && await page.$eval('#d-networks [data-v="49"]', (b) => b.classList.contains("active")),
     "and a reload keeps them");
   await shot(page, "discover");
+  const widths = await page.evaluate(() => { const was = document.body.dataset.layout; document.body.dataset.layout = "compact";
+    const w = [...document.querySelectorAll("#d-grid .tcard")].map((c) => c.getBoundingClientRect().width); document.body.dataset.layout = was; return w; });
+  ok(widths.length && widths.every((w) => w > 60 && w < 260), "Discover on a phone or tablet: posters, not one the width of the screen (" + widths.map(Math.round).join() + ")");
   await page.click("#d-clear");
   await page.waitForFunction(() => location.hash === "#/movies/discover?type=series" && !document.querySelector("#d-panel .chip.active:not([data-v='']):not([data-f=sort]):not([data-f=match])"));
   ok(/everything/.test(await page.textContent("#d-summary")), "Discover: Clear takes every filter off");

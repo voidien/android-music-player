@@ -243,6 +243,12 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS bw_days (day TEXT NOT NULL, user_id INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL, "
      "bytes INTEGER NOT NULL DEFAULT 0, secs REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, user_id, path))",
      "DROP TABLE IF EXISTS bw_days"),
+    # Encore TV movies and shows: each profile's Library: want to watch, watching, watched (moved along by itself as the
+    # profile watches; source "trakt": it came from the Trakt watchlist)
+    ("CREATE TABLE IF NOT EXISTS tv_title_library (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "title_key TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, added REAL NOT NULL, "
+     "updated REAL NOT NULL, source TEXT NOT NULL DEFAULT 'encore', PRIMARY KEY (user_id, title_key))",
+     "DROP TABLE IF EXISTS tv_title_library"),
 ]
 
 
@@ -1055,6 +1061,83 @@ def follow_title(uid, show_key, title, on):
 def followed_titles(uid):
     return [{**json.loads(r["title"]), "key": r["show_key"]} for r in conn().execute(
         "SELECT show_key, title FROM tv_title_follows WHERE user_id=? ORDER BY created DESC", (uid,))]
+
+
+LIBRARY_MAX = 2000
+LIBRARY_STATUSES = ("want", "watching", "watched")
+
+
+def _row_library(r):
+    return {**json.loads(r["title"]), "key": r["title_key"], "kind": r["kind"], "status": r["status"], "added": r["added"],
+            "updated": r["updated"], "source": r["source"]}
+
+
+def library_set(uid, key, kind, title, status, source="encore"):
+    """Add a movie or show to the Library, or change its status (title: {id, name, poster, year})."""
+    if status not in LIBRARY_STATUSES:
+        raise ValueError("status is want, watching or watched")
+    now = time.time()
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT * FROM tv_title_library WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+        if not r and c.execute("SELECT COUNT(*) FROM tv_title_library WHERE user_id=?", (uid,)).fetchone()[0] >= LIBRARY_MAX:
+            raise ValueError(f"the Library holds up to {LIBRARY_MAX} movies and shows")
+        t = {**(json.loads(r["title"]) if r else {}), **{k: v for k, v in title.items() if v not in (None, "")}}
+        c.execute("INSERT OR REPLACE INTO tv_title_library (user_id, title_key, kind, status, title, added, updated, source) VALUES (?,?,?,?,?,?,?,?)",
+                  (uid, key, kind, status, json.dumps(t), r["added"] if r else now, now, r["source"] if r else source))
+
+
+def library_remove(uid, key):
+    _tx("DELETE FROM tv_title_library WHERE user_id=? AND title_key=?", (uid, key))
+
+
+def library_get(uid, key):
+    r = conn().execute("SELECT * FROM tv_title_library WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+    return _row_library(r) if r else None
+
+
+def library(uid):
+    return [_row_library(r) for r in conn().execute("SELECT * FROM tv_title_library WHERE user_id=? ORDER BY updated DESC", (uid,))]
+
+
+def library_progress(uid, key, finished):
+    """Watching moves a Library title along by itself (never back): started -> watching; a movie finished -> watched.
+    Returns the new status, or None."""
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT status, kind FROM tv_title_library WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+        if not r:
+            return None
+        new = "watched" if finished and r["kind"] == "movie" else "watching"
+        if LIBRARY_STATUSES.index(new) <= LIBRARY_STATUSES.index(r["status"]):
+            return None
+        c.execute("UPDATE tv_title_library SET status=?, updated=? WHERE user_id=? AND title_key=?", (new, time.time(), uid, key))
+        return new
+
+
+def library_import(uid, rows):
+    """The Trakt watchlist: titles not in the Library yet come in as want to watch. rows: [{kind, imdb, name, year}].
+    Returns how many came in."""
+    n, now = 0, time.time()
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        have = c.execute("SELECT COUNT(*) FROM tv_title_library WHERE user_id=?", (uid,)).fetchone()[0]
+        for x in rows:
+            if have >= LIBRARY_MAX:
+                break
+            key = f"{x['kind']}:{x['imdb']}"
+            if c.execute("SELECT 1 FROM tv_title_library WHERE user_id=? AND title_key=?", (uid, key)).fetchone():
+                continue
+            t = {"type": "title", "id": x["imdb"], "kind": x["kind"], "name": x.get("name") or x["imdb"], "year": x.get("year"),
+                 "poster": f"https://images.metahub.space/poster/medium/{x['imdb']}/img"}
+            c.execute("INSERT INTO tv_title_library (user_id, title_key, kind, status, title, added, updated, source) VALUES (?,?,?,?,?,?,?,?)",
+                      (uid, key, x["kind"], "want", json.dumps(t), now, now, "trakt"))
+            n += 1
+            have += 1
+    return n
 
 
 def get_trakt(uid):

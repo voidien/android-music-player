@@ -1308,6 +1308,29 @@ def trakt_send(uid, item):
             app.log("Trakt mark watched skipped:", str(e)[:120])
 
 
+WATCHLIST_AT = {}          # profile -> when its Trakt watchlist was last brought in (this run of the server)
+WATCHLIST_EVERY = 15 * 60
+
+
+def trakt_watchlist_import(uid):
+    """The profile's Trakt watchlist into its Library (as want to watch; nothing already there changes)."""
+    tok = trakt_token(uid)
+    if tok:
+        try:
+            app.store.library_import(uid, trakt.watchlist(tok))
+        except trakt.TraktError as e:
+            app.log("Trakt watchlist skipped:", str(e)[:120])
+
+
+def trakt_watchlist_send(uid, kind, imdb, on):
+    tok = trakt_token(uid)
+    if tok:
+        try:
+            trakt.set_watchlist(tok, kind, imdb, on)
+        except trakt.TraktError as e:
+            app.log("Trakt watchlist change skipped:", str(e)[:120])
+
+
 def build_title_recs(uid):
     """For you (movies and shows): see titlerecs.py."""
     t = app.store.get_trakt(uid)
@@ -1532,7 +1555,9 @@ class AddonRoutes:
         t = self.show_meta(a, type_, item)
         if type_ == "movie" and t.get("video_id"):   # its versions are under this id (AIOStreams: "tmdb:155" -> "tt0468569")
             t = {**t, "id": t["video_id"]}
-        self.send_json({**t, "following": type_ == "series" and any(f["key"] == f"series:{t['id']}" for f in app.store.followed_titles(self.uid))})
+        lib = app.store.library_get(self.uid, f"{type_}:{t['id']}")
+        self.send_json({**t, "following": type_ == "series" and any(f["key"] == f"series:{t['id']}" for f in app.store.followed_titles(self.uid)),
+                        "library": lib["status"] if lib else None})
 
     def show_meta(self, a, type_, item):
         return addon_cached(("addonmeta", a["key"], type_, item), 3600, addons.meta, a["base"], type_, item, a["manifest"].get("meta", True))
@@ -1689,6 +1714,43 @@ class AddonRoutes:
         app.store.follow_title(self.uid, f"series:{sid}", {"id": sid, "kind": "series", "name": _s(body.get("name"), 200) or sid,
                                                            "poster": poster, "type": "title"}, body.get("on", True) is not False)
         self.send_json({"ok": True, "following": body.get("on", True) is not False})
+
+    # -- the Library: movies and shows a profile keeps, want to watch / watching / watched (and its Trakt watchlist)
+    def api_tv_addon_library(self, qs):
+        app.need_access(self.user, "tv_addons")
+        uid = self.uid
+        t = app.store.get_trakt(uid)
+        if t and trakt.available() and time.time() - WATCHLIST_AT.get(uid, 0) > WATCHLIST_EVERY:
+            WATCHLIST_AT[uid] = time.time()
+            app.background(trakt_watchlist_import, uid)
+        items = app.store.library(uid)
+        self.send_json({"items": items, "counts": {s: sum(1 for x in items if x["status"] == s) for s in app.store.LIBRARY_STATUSES},
+                        "trakt": bool(t)})
+
+    def api_tv_addon_library_set(self, qs):
+        """{"kind", "id", "name", "poster", "year", "status": want|watching|watched} or {"kind", "id", "remove": true}"""
+        app.need_access(self.user, "tv_addons")
+        body = self.read_body()
+        kind, tid = body.get("kind"), body.get("id")
+        if kind not in ("movie", "series"):
+            raise ValueError("kind is movie or series")
+        if not isinstance(tid, str) or not addons.ITEM_ID_RE.match(tid) or tid.count(":") > 1:
+            raise ValueError("bad title id")
+        key = f"{kind}:{tid}"
+        if body.get("remove") is True:
+            app.store.library_remove(self.uid, key)
+            status = None
+        else:
+            status = body.get("status")
+            if status not in app.store.LIBRARY_STATUSES:
+                raise ValueError("status is want, watching or watched")
+            poster = body.get("poster") if isinstance(body.get("poster"), str) and app.allowed_host(body["poster"], app.IMG_HOSTS) else None
+            year = body.get("year") if isinstance(body.get("year"), int) and 1800 < body["year"] < 2200 else None
+            app.store.library_set(self.uid, key, kind, {"type": "title", "id": tid, "kind": kind, "name": _s(body.get("name"), 200) or tid,
+                                                        "poster": poster, "year": year}, status)
+        if tid.startswith("tt") and app.store.get_trakt(self.uid) and trakt.available():   # Trakt's watchlist: what you want to watch
+            app.background(trakt_watchlist_send, self.uid, kind, tid, status == "want")
+        self.send_json({"ok": True, "status": status})
 
     def api_tv_addon_follows(self, qs):
         app.need_access(self.user, "tv_addons")
@@ -2468,6 +2530,8 @@ class TVRoutes(anime.AnimeRoutes, AddonRoutes):
         app.store.set_position(self.uid, v, pos, dur)
         if v.get("type") == "addon":   # a movie or an episode: For you and Next Up learn from it; Trakt hears when it's finished
             done, changed = app.store.note_title_watch(self.uid, v, pos, dur)
+            lib_key = f"{v['kind']}:{v['show'] if v['kind'] == 'series' and v.get('show') else v['item']}"
+            app.store.library_progress(self.uid, lib_key, bool(dur) and pos >= 0.9 * dur)
             if changed:
                 swr_drop(("titlerecs", self.uid))
             if done and app.store.get_trakt(self.uid):
@@ -2480,7 +2544,8 @@ class TVRoutes(anime.AnimeRoutes, AddonRoutes):
         self.send_json({"ok": True})
 
     def api_tv_position_forget(self, qs, vid):
-        app.need_video_id(vid)
+        if not ADDON_KEY_RE.match(vid):   # (a movie or an episode: a:movie:tt…, or a YouTube video)
+            app.need_video_id(vid)
         app.store.forget_position(self.uid, vid)
         self.send_json({"ok": True})
 
@@ -2992,6 +3057,8 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/discover/options$", TVRoutes.api_tv_addon_discover_options, False),
     ("GET", r"^/api/tv/addon/discover$", TVRoutes.api_tv_addon_discover, False),
     ("GET", r"^/api/tv/addon/foryou$", TVRoutes.api_tv_addon_foryou, False),
+    ("GET", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library, False),
+    ("POST", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library_set, False),
     ("GET", r"^/api/tv/addon/credits/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_credits, False),
     ("GET", r"^/api/tv/addon/person$", TVRoutes.api_tv_addon_person, False),
     ("GET", r"^/api/tv/addon/person/(\d{1,9})$", TVRoutes.api_tv_addon_person, False),

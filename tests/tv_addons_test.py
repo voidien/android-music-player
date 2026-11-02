@@ -414,6 +414,57 @@ def main():
         a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:1:3", "episode": 3}, "pos": 2396, "dur": 2400})
         time.sleep(0.5)
         check("Trakt: only once", not [c for c in calls("trakt") if "shows" in c])
+        # --- the Library: want to watch, watching, watched; the Trakt watchlist both ways
+        lib = a.j("/api/tv/addon/library")
+        for _ in range(50):
+            if any(x["key"] == "movie:tt0000003" for x in lib["items"]):
+                break
+            time.sleep(0.1)
+            lib = a.j("/api/tv/addon/library")
+        w = next((x for x in lib["items"] if x["key"] == "movie:tt0000003"), None)
+        check("Library: the Trakt watchlist comes in as Want to watch (with a poster; seasons and titles without ids left out)",
+              w and w["status"] == "want" and w["source"] == "trakt" and w["name"] == "Another Film" and "metahub.space" in w["poster"]
+              and len(lib["items"]) == 1 and lib["trakt"])
+        calls("trakt")
+        r = a.j("/api/tv/addon/library", method="POST", body={"kind": "movie", "id": "tt0000001", "name": "Test Movie", "year": 2021, "status": "want",
+                                                             "poster": "http://evil.example/p.jpg"})
+        sent = []
+        for _ in range(50):
+            sent += [c for c in calls("trakt") if c.get("watchlist")]
+            if sent:
+                break
+            time.sleep(0.1)
+        check("Library: added (Want to watch), and onto the Trakt watchlist", r["status"] == "want"
+              and sent and sent[0]["watchlist"] == "add" and sent[0]["movies"][0]["ids"]["imdb"] == "tt0000001")
+        check("Library: its page says so; a poster from anywhere isn't kept", a.j("/api/tv/addon/meta/movie/tt0000001")["library"] == "want"
+              and next(x for x in a.j("/api/tv/addon/library")["items"] if x["key"] == "movie:tt0000001").get("poster") is None)
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:movie:tt0000001", "name": "Test Movie"}, "pos": 300, "dur": 6000})
+        check("Library: started -> Watching, by itself", a.j("/api/tv/addon/meta/movie/tt0000001")["library"] == "watching")
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:movie:tt0000001", "name": "Test Movie"}, "pos": 5950, "dur": 6000})
+        check("Library: a movie finished -> Watched", a.j("/api/tv/addon/meta/movie/tt0000001")["library"] == "watched")
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:movie:tt0000001", "name": "Test Movie"}, "pos": 30, "dur": 6000})
+        check("Library: never back by itself (watching it again)", a.j("/api/tv/addon/meta/movie/tt0000001")["library"] == "watched")
+        a.j("/api/tv/addon/library", method="POST", body={"kind": "series", "id": "tt0000002", "name": "Test Show", "status": "want"})
+        a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:2:1", "season": 2, "episode": 1}, "pos": 2390, "dur": 2400})
+        check("Library: a show with an episode finished -> Watching (Watched is yours to say)", a.j("/api/tv/addon/meta/series/tt0000002")["library"] == "watching")
+        lib = a.j("/api/tv/addon/library")
+        check("Library: counts per status", lib["counts"] == {"want": 1, "watching": 1, "watched": 1})
+        calls("trakt")
+        a.j("/api/tv/addon/library", method="POST", body={"kind": "movie", "id": "tt0000003", "remove": True})
+        sent = []
+        for _ in range(50):
+            sent += [c for c in calls("trakt") if c.get("watchlist")]
+            if sent:
+                break
+            time.sleep(0.1)
+        check("Library: removed, and off the Trakt watchlist", sent and sent[0]["watchlist"] == "remove"
+              and not any(x["key"] == "movie:tt0000003" for x in a.j("/api/tv/addon/library")["items"]))
+        check("Library: other profiles have their own", b.j("/api/tv/addon/library")["items"] == [])
+        for bad in ({"kind": "book", "id": "tt1", "status": "want"}, {"kind": "movie", "id": "../x", "status": "want"},
+                    {"kind": "movie", "id": "tt0000001", "status": "loved"}, {"kind": "movie", "id": "a:b:c", "status": "want"}):
+            check(f"Library: refused ({bad})", a.req("/api/tv/addon/library", "POST", bad)[0] == 400)
+        check("Continue watching: a movie can be taken off it", a.req("/api/tv/positions/a%3Amovie%3Att0000001", "DELETE")[0] == 200
+              and "a:movie:tt0000001" not in a.j("/api/tv/positions")["positions"])
         check("Trakt: disconnect", a.j("/api/tv/trakt", method="DELETE") == {"connected": False} and any(c.get("revoke") == "acc1" for c in calls("trakt")))
 
         # --- server settings (Profiles & server; they used to be .env lines, copied in once at the first start)
