@@ -190,6 +190,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   video of one profile, per process): no cookie, CORS and `Cross-Origin-Resource-Policy: cross-origin`
   for the Chromecast, the audio, or an Encore TV manifest (H.264 ≤ 1080p, AAC, no subtitles) and its
   pieces re-pointed through the same prefix. Live streams can't be cast yet.
+- **The corner player in the app (0.2.84):** browsing with a video playing, the app draws the video itself, live,
+  where the page's corner player shows its picture: the page sends that box (`videoCorner`, in its own pixels with
+  its width and height; `null` while a menu is open, on the watch page or with nothing playing) and the app moves the
+  `PlayerView` over the page there (not focusable; a tap opens the video). Reaching it with the remote: hold
+  Play/Pause while browsing (a press still pauses or plays, on key up), or Right past the end of a row (or Down past
+  the bottom): Back to the video, Pause, Next, Stop (nothing plays).
 - **Text boxes with the remote (0.2.84):** in remote mode (Encore TV's `SpatialNav`, and Encore's `TvBox` on a TV
   box) every text box on every page is read-only until OK (or a tap) on it, so moving down a page (Account, Profiles
   & server) never brings up the keyboard: OK makes it writable and asks the app for the keyboard (`showKeyboard` in

@@ -1236,6 +1236,37 @@ const Player = (() => {
     E.showVideo?.(!!slot);
     Controls.placed((!!slot || popped) && !!cur);
     document.body.classList.toggle("has-dock", !dock.hidden);
+    corner();
+  }
+  // the app (TV): its video keeps playing in the corner while you browse, drawn by the app where the page shows the
+  // corner player's picture. The page says where (in its own pixels and size) or "null" (no corner: a menu is open,
+  // nothing plays, the watch page). Some WebViews measure a zoomed page (the 10-foot layout) in unzoomed units: f.
+  let cornerSent = "";
+  const cornerApp = () => (E.native && typeof window.EncoreTVAndroid?.videoCorner === "function" ? window.EncoreTVAndroid : null);
+  function corner() {
+    const B = cornerApp();
+    if (!B) return;
+    document.body.classList.add("corner-live");
+    const th = $("#dock-thumb");
+    let msg = "null";
+    if (cur && !dock.hidden && th && !Menu.isOpen() && !document.hidden) {
+      const r = th.getBoundingClientRect(), hw = document.documentElement.getBoundingClientRect().width;
+      const f = hw > 0 ? innerWidth / hw : 1;
+      if (r.width > 0 && r.height > 0) msg = JSON.stringify({ x: r.left * f, y: r.top * f, w: r.width * f, h: r.height * f, vw: innerWidth, vh: innerHeight });
+    }
+    if (msg === cornerSent) return;
+    cornerSent = msg;
+    try { B.videoCorner(msg); } catch { /* an older app */ }
+  }
+  addEventListener("resize", () => corner());
+  document.addEventListener("visibilitychange", () => corner());
+  if ($("#menu")) new MutationObserver(() => corner()).observe($("#menu"), { attributes: true, attributeFilter: ["hidden"] });
+  // the remote: holding Play/Pause (or Right at the end of a row) goes to the corner player: back to the video, pause, next, stop
+  function focusDock() {
+    if (dock.hidden || !cur) return false;
+    const b = $("#dock-open");
+    b.focus({ preventScroll: true });
+    return true;
   }
   // before a page is redrawn: take the video out of it first, in the same step, or the browser
   // sees it leave the page and pauses it
@@ -1327,6 +1358,7 @@ const Player = (() => {
     $("#dock-title").textContent = cur?.title || "";
     $("#dock-sub").textContent = cur?.channel?.name || "";
     setIcon($("#dock-play"), E.paused ? "play" : "pause");
+    corner();
   }
   function mediaSession() {
     if (!("mediaSession" in navigator) || !cur) return;
@@ -1347,6 +1379,7 @@ const Player = (() => {
     beat(true);
     dock.hidden = true; document.body.classList.remove("has-dock");
     $("#nav-now").hidden = true;
+    corner();
   }
   E.on("ended", () => {
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
@@ -1381,6 +1414,8 @@ const Player = (() => {
     }
     else if (name === "overlay") { if (cmd?.on) Overlay.show(); else Overlay.hide(false); }   // TV: Down while watching
     else if (name === "hold") SpatialNav.held(true);
+    else if (name === "dock") { if (!focusDock()) toast("Nothing is playing"); }   // TV: Play/Pause held while browsing
+    else if (name === "dockOpen") $("#dock-open")?.click();   // a tap on the app's video in the corner
     else if (name === "action" && cur) {   // the buttons on the app's big controls
       const w = cmd?.what;
       if (w === "like") setLike(cur, !state.likes.has(cur.id));
@@ -1442,7 +1477,7 @@ const Player = (() => {
     if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
     else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
   });
-  return { open, openAddon, next, stop, place, park, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
+  return { open, openAddon, next, stop, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
 })();
 
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
@@ -3877,7 +3912,11 @@ const SpatialNav = (() => {
       if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" }); return true; }
     }
     // past the top or the bottom of the page: on to the top bar, or the corner player
-    const next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
+    let next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
+    // nothing further right in a row (or below the page): the corner player, while something plays
+    if ((!next || (key === "ArrowDown" && !next.closest("#view, #dock"))) && (key === "ArrowRight" || key === "ArrowDown") && cur?.closest("#view") && !$("#dock").hidden) {
+      next = $("#dock-open");
+    }
     if (!next) {
       if (key === "ArrowUp" && Overlay.isOpen() && !Menu.isOpen()) { Overlay.hide(true); return true; }   // above its top: back to the video
       return false;

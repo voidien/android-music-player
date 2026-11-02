@@ -19,6 +19,7 @@ import android.text.InputType
 import android.util.Rational
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -87,6 +88,7 @@ class MainActivity : Activity() {
 
     /** TV: the page's panel over the playing video (Down while watching; Back or Up closes it). */
     private var overlayShown = false
+    private var playHeld = false   // browsing: Play/Pause held went to the corner player (its key up doesn't pause)
 
     /** The page wants the Back key first (its search suggestions are open): set by the page, cleared on each page load. */
     @Volatile
@@ -385,6 +387,19 @@ class MainActivity : Activity() {
         // background: pause or play, and a word on screen (pausing would otherwise bring the player's controls up,
         // and the focus with them, and the arrows would have nothing to move)
         val browsing = !videoShown && player.controller?.currentMediaItem != null
+        // Browsing, Play/Pause held: the page's corner player (back to the video, pause, next, stop); pressed: on key up
+        if (isTV && browsing && !overlayShown && event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) playHeld = false
+            else if (event.action == KeyEvent.ACTION_DOWN && !playHeld) {
+                playHeld = true
+                toPage(JSONObject().put("type", "command").put("name", "dock"))
+            } else if (event.action == KeyEvent.ACTION_UP && !playHeld) player.controller?.let {
+                val play = !it.playWhenReady
+                if (play) it.play() else it.pause()
+                Toast.makeText(this, if (play) "Playing (hold Play/Pause for the corner player)" else "Paused (hold Play/Pause for the corner player)", Toast.LENGTH_SHORT).show()
+            }
+            return true
+        }
         if (isTV && !overlayShown && (browsing || (videoShown && fullscreen() && !video.isControllerFullyVisible)) && (event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
                 event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || event.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) player.controller?.let {
@@ -614,10 +629,14 @@ class MainActivity : Activity() {
             settingFullButton = true
             try { video.setFullscreenButtonState(full) } finally { settingFullButton = false }
         }
-        val lp = video.layoutParams as LinearLayout.LayoutParams
-        if (!videoShown) {
+        val inCorner = cornerWanted()
+        placeVideo(inCorner)
+        if (inCorner) {
+            cornerLayout()
+        } else if (!videoShown) {
             video.visibility = View.GONE
         } else {
+            val lp = video.layoutParams as LinearLayout.LayoutParams
             video.visibility = View.VISIBLE
             if (full) {
                 lp.height = 0
@@ -628,10 +647,10 @@ class MainActivity : Activity() {
                 // (a tablet held sideways: the page keeps room below the video)
                 if (tablet) lp.height = minOf(lp.height, resources.displayMetrics.heightPixels * 58 / 100)
             }
+            video.layoutParams = lp
         }
-        video.layoutParams = lp
         column.setPadding(0, 0, if (isTV && overlayShown && overlaySide) resources.displayMetrics.widthPixels * 36 / 100 else 0, 0)
-        video.useController = !inPip()
+        video.useController = !inPip() && !inCorner
         applyControlsStyle()
         if (!full) gestures.resetBrightness()
         hdrBrightness()
@@ -662,8 +681,59 @@ class MainActivity : Activity() {
         getSystemService(InputMethodManager::class.java)?.showSoftInput(w, InputMethodManager.SHOW_IMPLICIT)
     }
 
+    // ---- the corner player (browsing with a video playing): the page says where its corner picture is
+    // (videoCorner), and the video is drawn there, live, over the page; not focusable (the remote stays on the page)
+    private var corner: JSONObject? = null
+
+    fun setCorner(o: JSONObject?) {
+        corner = o
+        layoutViews()
+    }
+
+    private fun cornerWanted() = !videoShown && corner != null && !inPip() && web != null &&
+        ::player.isInitialized && player.controller?.currentMediaItem != null
+
+    /** The video into the corner (over the page: the root's last view) or back above the page (the column). */
+    private fun placeVideo(inCorner: Boolean) {
+        if (inCorner && video.parent !== root) {
+            (video.parent as? ViewGroup)?.removeView(video)
+            root.addView(video, FrameLayout.LayoutParams(1, 1))
+            video.isFocusable = false
+            video.setControllerAutoShow(false)
+            video.hideController()
+            video.setOnTouchListener { _, e ->   // (a tap on it: back to the video, as on the page's corner player)
+                if (e.action == MotionEvent.ACTION_UP) toPage(JSONObject().put("type", "command").put("name", "dockOpen"))
+                true
+            }
+            appLock.restack()
+            video.post { reattachVideo() }
+        } else if (!inCorner && video.parent !== column) {
+            (video.parent as? ViewGroup)?.removeView(video)
+            column.addView(video, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
+            video.isFocusable = true
+            video.setOnTouchListener(gestures)
+            video.setControllerAutoShow(videoShown && !overlayShown)
+            video.post { reattachVideo() }
+        }
+    }
+
+    /** Where the page's corner picture is, in this screen's pixels: the page's own pixels times its width here. */
+    private fun cornerLayout() {
+        val o = corner ?: return
+        val w = web ?: return
+        val vw = o.optDouble("vw", 0.0)
+        if (vw <= 0 || w.width <= 0) { w.post { if (corner === o) layoutViews() }; return }
+        val s = w.width / vw
+        val lp = FrameLayout.LayoutParams((o.optDouble("w") * s).toInt().coerceAtLeast(1), (o.optDouble("h") * s).toInt().coerceAtLeast(1))
+        lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        lp.leftMargin = w.left + (o.optDouble("x") * s).toInt()
+        lp.topMargin = w.top + (o.optDouble("y") * s).toInt()
+        video.layoutParams = lp
+        video.visibility = View.VISIBLE
+    }
+
     private fun keepAwake() {
-        val on = videoShown && player.controller?.isPlaying == true
+        val on = (videoShown || cornerWanted()) && player.controller?.isPlaying == true
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }

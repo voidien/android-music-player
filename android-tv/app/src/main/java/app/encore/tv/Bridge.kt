@@ -133,6 +133,11 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun showVideo(on: Boolean) = ui { activity.showVideo(on) }
 
+    /** Browsing with a video playing: where the page's corner player shows it ({x, y, w, h, vw, vh} in the page's
+     *  pixels), or "null": the video is drawn there, live. */
+    @JavascriptInterface
+    fun videoCorner(json: String) = ui { activity.setCorner(if (json == "null") null else JSONObject(json)) }
+
     @JavascriptInterface
     fun setQuality(height: Int) = ui { activity.player.setQuality(height) }
 

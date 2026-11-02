@@ -74,6 +74,7 @@ const FAKE = () => {
     appVersion: () => "1.0.test",
     share: (j) => log.push(["share", JSON.parse(j)]),
     showKeyboard: () => log.push(["showKeyboard"]),
+    videoCorner: (j) => log.push(["videoCorner", j === "null" ? null : JSON.parse(j)]),
     play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; state(); },
     resume: () => { log.push(["resume"]); P.playing = true; state(); },
     pause: () => { log.push(["pause"]); P.playing = false; state(); },
@@ -1092,6 +1093,21 @@ try {
   await tv.keyboard.press("Escape");
   await tv.waitForFunction((h) => document.querySelector("#menu").hidden && (document.activeElement.getAttribute("href") || "").startsWith(h), bare(firstVideo));
   ok(true, "closing the menu puts the focus back on the video");
+  // the corner player: the app draws the video there, live (the page says where); the remote gets to it
+  const corners = () => tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "videoCorner").map((l) => l[1]));
+  await tv.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1]);
+  const cs = await corners(), c = cs.at(-1);
+  ok(c.w > 100 && c.h > 50 && Math.abs(c.w / c.h - 16 / 9) < 0.05 && c.x + c.w <= c.vw + 1 && c.y + c.h <= c.vh + 1 && c.x > c.vw / 2 && c.y > c.vh / 3,
+    `browsing: the app is told where the corner player is, to draw the video there live (${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.w)}×${Math.round(c.h)} of ${c.vw}×${c.vh})`);
+  ok(cs.slice(0, -1).includes(null), "while a menu was open over it, the video left the corner (and came back)");
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "dock" })));
+  ok(await tv.evaluate(() => document.activeElement?.id === "dock-open"), "Play/Pause held (the app tells the page): the focus goes to the corner player");
+  await tv.keyboard.press("ArrowRight"); await tv.keyboard.press("ArrowRight"); await tv.keyboard.press("ArrowRight");
+  ok(await tv.evaluate(() => document.activeElement?.id === "dock-close"), "along the corner player's buttons with the remote: back to the video, pause, next, stop");
+  await tv.focus(`a[href^=${JSON.stringify(bare(firstVideo))}]`);
+  for (let i = 0; i < 12 && !(await tv.evaluate(() => document.activeElement?.id === "dock-open")); i++) await tv.keyboard.press("ArrowRight");
+  ok(await tv.evaluate(() => document.activeElement?.id === "dock-open"), "Right past the end of a row also gets to the corner player");
+  await shot(tv, "tv-corner");
   await tv.goto(BASE + "/#/");
   await tv.waitForSelector("#home-q");
   await tv.focus("#home-q"); await tv.keyboard.press("ArrowLeft");

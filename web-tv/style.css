@@ -686,3 +686,5 @@ a.soon-row { color: inherit; text-decoration: none; display: block; }
 .watch-tabs .chip { font-size: 1.05rem; font-weight: 650; padding: 8px 18px; text-decoration: none; }
 .stage { overflow: hidden; }   /* (a movie zoomed past its black bars: Picture) */
 #speed-more .warn { color: var(--accent); }
+/* the app draws the live video over the corner player's picture (TV): its box is always there, black until then */
+body.native.corner-live[data-layout="tv"] .dock-thumb { display: block; background: #000; }
