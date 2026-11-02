@@ -221,3 +221,97 @@ def details(kind, tmdb_id):
 def recommendations(kind, tmdb_id):
     tv = kind == "series"
     return [t for t in (clean_tmdb_title(x, tv) for x in (_get(f"/{'tv' if tv else 'movie'}/{int(tmdb_id)}/recommendations", language="en-US").get("results") or [])[:20]) if t]
+
+
+# ------------------------------------------------------------------- cast and crew, and a person's page
+_SELF = re.compile(r"^(self|himself|herself|themselves|narrator \(voice\)|host)\b", re.I)
+_NOT_ROLES = {10767, 10763}   # talk shows and news: appearances, not roles
+
+
+def _person(p, role):
+    if not isinstance(p, dict) or not isinstance(p.get("id"), int):
+        return None
+    return {"id": p["id"], "name": _s(p.get("name"), 100) or "?", "role": _s(role, 120), "photo": _img(p.get("profile_path"), "w185")}
+
+
+def credits(kind, tmdb_id):
+    """A title's cast (in billing order, with their characters; a show's across all its seasons) and the people who
+    made it (directors and writers; a show's creators): {"cast": [...], "crew": [...]}, each {id, name, role, photo}."""
+    tv = kind == "series"
+    d = _get(f"/{'tv' if tv else 'movie'}/{int(tmdb_id)}", append_to_response="aggregate_credits" if tv else "credits", language="en-US")
+    c = d.get("aggregate_credits" if tv else "credits") or {}
+    cast = []
+    for p in (c.get("cast") or [])[:40]:
+        if tv:
+            roles = [r.get("character") for r in p.get("roles") or [] if isinstance(r, dict) and r.get("character")]
+            role = " / ".join(roles[:2])
+        else:
+            role = p.get("character")
+        x = _person(p, role if isinstance(role, str) else "")
+        if x and all(y["id"] != x["id"] for y in cast):
+            cast.append(x)
+    crew = []
+    if tv:
+        crew = [x for x in (_person(p, "Creator") for p in d.get("created_by") or []) if x]
+    else:
+        for want in ("Director", "Screenplay", "Writer", "Novel"):
+            for p in c.get("crew") or []:
+                if isinstance(p, dict) and p.get("job") == want:
+                    x = _person(p, want)
+                    if x and all(y["id"] != x["id"] for y in crew):
+                        crew.append(x)
+    return {"cast": cast[:20], "crew": crew[:6]}
+
+
+def person(pid):
+    """A person's page: who they are, and their movies and shows (as an actor, else as crew: a director's films), each
+    card saying their part; "known_for" the most watched of them."""
+    d = _get(f"/person/{int(pid)}", append_to_response="combined_credits", language="en-US")
+    if not isinstance(d.get("id"), int):
+        raise TmdbError("TMDB doesn't know that person")
+    cc = d.get("combined_credits") or {}
+
+    def work(rows, part):
+        out = {}
+        for x in rows or []:
+            if not isinstance(x, dict) or set(x.get("genre_ids") or []) & _NOT_ROLES:
+                continue
+            role = part(x)
+            if role is None:
+                continue
+            t = clean_tmdb_title(x)
+            if not t:
+                continue
+            k = (t["kind"], t["tmdb"])
+            if k in out:   # (a show: several parts, or jobs)
+                if role and role not in out[k]["why"]:
+                    out[k]["why"] = _s(f"{out[k]['why']}, {role}", 160)
+                continue
+            date = x.get("first_air_date") if t["kind"] == "series" else x.get("release_date")
+            out[k] = {**t, "why": role, "_date": date if isinstance(date, str) else "", "_votes": x.get("vote_count") if isinstance(x.get("vote_count"), int) else 0}
+        return list(out.values())
+
+    def acted(x):
+        ch = x.get("character") if isinstance(x.get("character"), str) else ""
+        if _SELF.match(ch.strip()):
+            return None
+        return f"as {_s(ch, 80)}" if ch.strip() else ""
+    cast = work(cc.get("cast"), acted)
+    crew = work(cc.get("crew"), lambda x: _s(x.get("job"), 40) if isinstance(x.get("job"), str) else "")
+    dept = _s(d.get("known_for_department"), 40)
+    acting = dept == "Acting" or len(cast) >= len(crew)
+    titles = cast if acting else crew
+    known = sorted(titles, key=lambda t: -t["_votes"])[:12]
+    titles = sorted(titles, key=lambda t: t["_date"] or "9999", reverse=True)   # newest first (no date yet: coming, first)
+    clean = lambda ts: [{k: v for k, v in t.items() if not k.startswith("_")} for t in ts]  # noqa: E731
+    return {"id": d["id"], "name": _s(d.get("name"), 100) or "?", "photo": _img(d.get("profile_path"), "h632"),
+            "bio": _s(d.get("biography"), 4000), "born": _s(d.get("birthday"), 10), "died": _s(d.get("deathday"), 10),
+            "place": _s(d.get("place_of_birth"), 120), "department": dept, "as": "acting" if acting else "crew",
+            "known_for": clean(known), "titles": clean(titles[:300])}
+
+
+def find_person(name):
+    """The TMDB id of the best match for a name (the addon's cast lists names only), or None."""
+    res = _get("/search/person", query=name[:100], include_adult="false").get("results") or []
+    res = [p for p in res if isinstance(p, dict) and isinstance(p.get("id"), int)]
+    return res[0]["id"] if res else None

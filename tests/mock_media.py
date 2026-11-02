@@ -395,9 +395,32 @@ def tmdb(path, query, host):
     if p == "/search/multi":
         return ok({"results": [{**m(101, "Test Movie (TMDB)"), "media_type": "movie"}, {"id": 9, "media_type": "person", "name": "Someone"},
                                {**tv(201, "Discover Anime", (16,), "ja"), "media_type": "tv"}]})
+    actor = {"id": 501, "name": "Test Actor", "profile_path": "/actor.jpg"}
     md = re.match(r"^/movie/(\d+)$", p)
     if md:
-        return ok({**m(int(md.group(1)), f"Film {md.group(1)}"), "genres": [{"id": 18, "name": "Drama"}]})
+        d = {**m(int(md.group(1)), f"Film {md.group(1)}"), "genres": [{"id": 18, "name": "Drama"}]}
+        if q.get("append_to_response") == "credits" and md.group(1) == "101":
+            d["credits"] = {"cast": [{**actor, "character": "Hero", "order": 0}, {"id": 503, "name": "No Photo", "character": "Sidekick", "order": 1}],
+                            "crew": [{"id": 502, "name": "Test Director", "job": "Director", "profile_path": None}, {"id": 509, "name": "Grip", "job": "Grip"}]}
+        return ok(d)
+    if p == "/tv/301" and q.get("append_to_response") == "aggregate_credits":
+        return ok({**tv(301, "Test Show (TMDB)"), "created_by": [{"id": 504, "name": "Show Maker", "profile_path": "/maker.jpg"}],
+                   "aggregate_credits": {"cast": [{**actor, "roles": [{"character": "Detective", "episode_count": 6}]}]}})
+    if p == "/person/501":
+        return ok({"id": 501, "name": "Test Actor", "profile_path": "/actor.jpg", "biography": "An actor made for testing.\n\nThey are in films and shows.",
+                   "birthday": "1980-02-03", "place_of_birth": "Testville", "known_for_department": "Acting",
+                   "combined_credits": {"cast": [{**m(101, "Test Movie (TMDB)"), "media_type": "movie", "character": "Hero"},
+                                                 {**tv(301, "Test Show (TMDB)"), "media_type": "tv", "character": "Detective"},
+                                                 {**tv(399, "Late Talk", (10767,)), "media_type": "tv", "character": "Self - Guest"},
+                                                 {**m(398, "Making Of", (99,)), "media_type": "movie", "character": "Himself"},
+                                                 {**m(105, "Old Film", year="1990"), "media_type": "movie", "character": "Kid"}],
+                                        "crew": [{**m(104, "Fourth Film"), "media_type": "movie", "job": "Director"}]}})
+    if p == "/person/502":
+        return ok({"id": 502, "name": "Test Director", "known_for_department": "Directing",
+                   "combined_credits": {"cast": [], "crew": [{**m(101, "Test Movie (TMDB)"), "media_type": "movie", "job": "Director"},
+                                                             {**m(101, "Test Movie (TMDB)"), "media_type": "movie", "job": "Writer"}]}})
+    if p == "/search/person":
+        return ok({"results": [{**actor, "known_for_department": "Acting"}] if q.get("query", "").lower() in ("test actor", "a. actor") else []})
     return 404, b'{"status_message": "not found"}', "application/json"
 
 

@@ -310,6 +310,24 @@ def main():
               and an["items"][0]["anime"] and an["items"][0]["kind"] == "series")
         check("Discover: Anime films", a.j("/api/tv/addon/discover?type=animemovie")["items"][0]["name"] == "Anime Film")
         check("a Discover card opens its title (TMDB id -> the addon's IMDb id)", a.j("/api/tv/addon/meta/movie/tmdb:101")["id"] == "tt0000001")
+        cr = a.j("/api/tv/addon/credits/movie/tt0000001")
+        check("cast: a movie's (by its IMDb id), in billing order with their parts and photos; its director, not every job",
+              [(x["id"], x["role"]) for x in cr["cast"]] == [(501, "Hero"), (503, "Sidekick")] and cr["cast"][0]["photo"].endswith("/w185/actor.jpg")
+              and cr["cast"][1]["photo"] is None and [(x["name"], x["role"]) for x in cr["crew"]] == [("Test Director", "Director")] and cr["available"])
+        cr = a.j("/api/tv/addon/credits/series/tt0000002")
+        check("cast: a show's (all its seasons), and who made it", [(x["name"], x["role"]) for x in cr["cast"]] == [("Test Actor", "Detective")]
+              and cr["crew"][0]["role"] == "Creator")
+        check("cast: by TMDB id too; a title TMDB doesn't know: none", a.j("/api/tv/addon/credits/movie/tmdb:101")["cast"][0]["id"] == 501
+              and a.j("/api/tv/addon/credits/movie/tt0000777")["cast"] == [])
+        pp = a.j("/api/tv/addon/person/501")
+        check("a person's page: who they are, their movies and shows newest first, saying their part (no talk shows, no 'Himself')",
+              pp["name"] == "Test Actor" and pp["born"] == "1980-02-03" and pp["as"] == "acting" and "testing" in pp["bio"]
+              and [(x["id"], x["why"]) for x in pp["titles"]] == [("tmdb:101", "as Hero"), ("tmdb:301", "as Detective"), ("tmdb:105", "as Kid")]
+              and pp["known_for"] and pp["photo"].endswith("/h632/actor.jpg"))
+        pd = a.j("/api/tv/addon/person/502")
+        check("a director's page: their work, each job once per title", pd["as"] == "crew" and [(x["id"], x["why"]) for x in pd["titles"]] == [("tmdb:101", "Director, Writer")])
+        check("a person found by name (the addon's cast is names)", a.j("/api/tv/addon/person?name=Test%20Actor")["id"] == 501
+              and a.req("/api/tv/addon/person?name=Nobody%20Known")[0] == 404 and a.req("/api/tv/addon/credits/book/tt0000001")[0] == 400)
         found = a.j("/api/tv/addon/search?q=test")["rows"]
         more = next((r for r in found if r["catalog"]["id"] == "tmdb"), None)
         check("search: TMDB too, no people, anime marked", more and len(more["items"]) == 2 and any(i["anime"] for i in more["items"]))
@@ -414,6 +432,8 @@ def main():
         check("the right one again, and another country", a.j("/api/tv/addon/discover/options?type=movie")["region"] == "GB")
         a.j("/api/admin/settings", method="POST", body={"tmdb_region": ""})
         a.j("/api/admin/settings", method="POST", body={"tmdb_key": ""})
+        check("a key cleared: no cast from TMDB (the page keeps the addon's names)", a.j("/api/tv/addon/credits/movie/tt0000001") == {"available": False, "cast": [], "crew": []}
+              and a.req("/api/tv/addon/person/501")[0] == 404)
         check("a key cleared: Discover is off", a.req("/api/tv/addon/discover/options?type=movie")[0] in (404, 502)
               and not a.j("/api/admin/settings")["settings"]["tmdb_key"]["set"])
         a.j("/api/admin/settings", method="POST", body={"tmdb_key": "testkey"})

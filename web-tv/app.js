@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.86";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.87";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2102,7 +2102,9 @@ function route() {
   if (path === "/anime/list") return done(renderAnimeList(tok, qs.get("status") || "", qs.get("sort") || "updated"));
   if (path === "/anime/season") return done(renderAnimeSeason(tok, qs));
   if ((r = path.match(/^\/anime\/(\d{1,8})$/))) return done(renderAnimeShow(tok, r[1]));
-  if (path === "/movies/search") return done(renderMoviesSearch(tok, qs.get("q") || ""));
+  if (path === "/movies/search") return done(renderMoviesSearch(tok, qs.get("q") || "", qs.get("cast") === "1"));
+  if (path === "/person") return done(renderPerson(tok, null, qs.get("name") || ""));
+  if ((r = path.match(/^\/person\/(\d{1,9})$/))) return done(renderPerson(tok, r[1], ""));
   if (path === "/movies/discover") return done(renderDiscover(tok, qs));
   if (path === "/movies/foryou") return done(renderTitlesForYou(tok, qs.get("fresh") === "1"));
   if (path === "/movies/follows") return done(renderFollows(tok));
@@ -2157,6 +2159,25 @@ const Admin = AdminKit({ $, $$, esc, api, toast, state, Features, fmtBytes, view
   version: APP_VERSION, newVersion: () => navigator.serviceWorker?.getRegistration("/").then((r) => r?.update()).catch(() => {}) });
 
 // ------------------------------------------------------------ movies and shows (flag tv_addons)
+// what a version is, for the versions list's chips (from what the server read of it, and the addon's words for it)
+const VF = (() => {
+  const GB = 1e9;
+  const groups = [
+    { k: "res", name: "Resolution", chips: [{ v: "4k", name: "4K" }, { v: "1080", name: "1080p" }, { v: "720", name: "720p" }, { v: "sd", name: "SD" }] },
+    { k: "hdr", name: "HDR", chips: [{ v: "dv", name: "Dolby Vision" }, { v: "hdr", name: "HDR10" }, { v: "sdr", name: "SDR" }] },
+    { k: "src", name: "Source", chips: [{ v: "remux", name: "Remux" }, { v: "bluray", name: "BluRay" }, { v: "web", name: "WEB" }] },
+    { k: "size", name: "Size", chips: [{ v: "s", name: "Under 10 GB" }, { v: "m", name: "10–30 GB" }, { v: "l", name: "Over 30 GB" }] }];
+  function of(v) {
+    const h = v.height || 0, text = [v.name, ...(v.lines || []), v.filename].join(" ").toLowerCase();
+    return {
+      res: !h ? [] : [h >= 2000 ? "4k" : h >= 1000 ? "1080" : h >= 700 ? "720" : "sd"],
+      hdr: v.dv || v.hdr ? [v.dv ? "dv" : "", v.hdr ? "hdr" : ""].filter(Boolean) : ["sdr"],
+      src: /remux/.test(text) ? ["remux"] : /blu-?ray|bdrip|brrip|bd-?rip/.test(text) ? ["bluray"] : /web-?dl|webrip|web-?rip|\bweb\b/.test(text) ? ["web"] : [],
+      size: !v.size ? [] : [v.size < 10 * GB ? "s" : v.size <= 30 * GB ? "m" : "l"] };
+  }
+  return { groups, of };
+})();
+
 // From each profile's own Stremio addon (its AIOStreams): rows, title pages, versions (server/addons.py). An item
 // plays under the id "a:<type>:<addon id>" (an episode: "a:series:tt…:1:2"), kept like a video's for Continue watching.
 const Titles = (() => {
@@ -2255,7 +2276,33 @@ const Titles = (() => {
     catch (e) { if (mine()) { Menu.close(); toast(e.message); } return; }
     if (!mine()) return;   // closed meanwhile (Back, Cancel), or another menu is open now
     if (!vs.length) { Menu.close(); return toast("Your addon found nothing to play for this"); }
-    Menu.update(menu, head(`${vs.length} version${vs.length === 1 ? "" : "s"}`), vs.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v) })));
+    // chips at the top: resolution, HDR, source, size (several in a row: any of them; rows together: all), remembered on this device
+    const groups = VF.groups.map((g) => ({ ...g, chips: g.chips.map((c) => ({ ...c, n: vs.filter((v) => VF.of(v)[g.k].includes(c.v)).length })).filter((c) => c.n) }))
+      .filter((g) => g.chips.length > 1 || (g.chips.length === 1 && g.chips[0].n < vs.length));
+    let on = store.get(ukey("verFilter"), {});
+    const draw = (focus) => {
+      const want = Object.fromEntries(groups.map((g) => [g.k, (on[g.k] || []).filter((v) => g.chips.some((c) => c.v === v))]));
+      const any = Object.values(want).some((x) => x.length);
+      const hit = vs.filter((v) => { const t = VF.of(v); return groups.every((g) => !want[g.k].length || want[g.k].some((x) => t[g.k].includes(x))); });
+      const list = hit.length ? hit : vs;
+      const n = `${vs.length} version${vs.length === 1 ? "" : "s"}`;
+      const line = !any ? n : hit.length ? `${hit.length} of ${n}` : `${n} · none match your chips, so here are all of them`;
+      const chips = groups.length ? `<div class="vf" id="vf">${groups.map((g) => `<div class="chips wrap vf-row"><span class="muted small vf-lab">${g.name}</span>${g.chips.map((c) =>
+        `<button class="chip small ${want[g.k].includes(c.v) ? "active" : ""}" data-vf="${g.k}" data-vv="${c.v}" aria-pressed="${want[g.k].includes(c.v)}">${esc(c.name)} <span class="vf-n">${c.n}</span></button>`).join("")}</div>`).join("")}
+        ${any ? '<div class="chips vf-row"><button class="chip small" data-vf="clear">Clear</button></div>' : ""}</div>` : "";
+      Menu.update(menu, head(line).replace(/<\/div><\/div>$/, `${chips}</div></div>`),
+        list.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v) })));
+      const vf = $("#vf");
+      if (vf) vf.onclick = (e) => {
+        const b = e.target.closest("[data-vf]"); if (!b) return;
+        if (b.dataset.vf === "clear") on = {};
+        else { const k = b.dataset.vf, v = b.dataset.vv, cur = on[k] || []; on = { ...on, [k]: cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v] }; }
+        store.set(ukey("verFilter"), on);
+        draw(b.dataset.vf === "clear" ? '[data-vf]' : `[data-vf="${b.dataset.vf}"][data-vv="${b.dataset.vv}"]`);
+      };
+      if (focus) $(`#vf ${focus}`)?.focus({ preventScroll: true });
+    };
+    draw();
   }
   function play(kind, item, show, v) {
     const k = key(kind, item);
@@ -2417,9 +2464,11 @@ async function renderMovies(tok, kind = "movie") {
   } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
 }
 
-async function renderMoviesSearch(tok, q) {
+async function renderMoviesSearch(tok, q, cast) {
   view.innerHTML = `<h1>Movies &amp; shows</h1>
     <form class="search-box" id="m-search" role="search"><span class="ts-icon">${svg("search")}</span><input name="q" value="${esc(q)}" placeholder="Search movies and shows" autocomplete="off"></form>
+    ${cast ? `<p class="muted small d-nokey">What your addon finds for ${esc(q)} (some of its catalogs know people, some don't). A TMDB key on the server gives each cast member a page with
+      their photo, who they are and everything they're in${state.me?.is_admin ? ': <a href="#/admin">Profiles &amp; server</a> → Server settings' : ""}.</p>` : ""}
     <div id="m-rows">${loading()}</div>`;
   $("#m-search").onsubmit = (e) => { e.preventDefault(); const v = new FormData(e.target).get("q").trim(); if (v) location.hash = `#/movies/search?q=${enc(v)}`; };
   try {
@@ -2484,13 +2533,14 @@ async function renderTitle(tok, kind, id, season) {
       <div class="t-info"><h1>${esc(t.name)}</h1>
         <div class="muted">${esc([t.year, t.runtime, t.genres.join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · "))}</div>
         <p>${esc(t.description)}</p>
-        ${t.cast.length ? `<p class="muted small">${esc(t.cast.join(", "))}</p>` : ""}
+        ${t.cast.length ? `<p class="muted small" id="t-names">${esc(t.cast.join(", "))}</p>` : ""}
         <div class="actions">
           ${movie ? `<button class="btn accent" id="t-play">${svg("play")} ${resumeAt ? `Resume from ${fmtTime(resumeAt)}` : "Play"}</button>
             <button class="btn" id="t-versions">Versions…</button>` : ""}
           ${movie ? "" : `<button class="btn" id="t-follow" aria-pressed="${!!t.following}">${svg(t.following ? "check" : "bell")} ${t.following ? "Following" : "Follow"}</button>`}
           ${t.trailer ? `<a class="btn" href="#/watch/${enc(t.trailer)}">Trailer</a>` : ""}
         </div></div></div>
+    <div id="t-cast"></div>
     ${movie ? "" : `<div class="chips" id="t-seasons">${seasons.map((x) => `<a class="chip ${x === sn ? "active" : ""}" data-season="${x}" href="#/title/${enc(kind)}/${enc(t.id)}?s=${x}">${x === 0 ? "Specials" : `Season ${x}`}</a>`).join("")}</div>
       <div class="episodes">${episodesOf(sn)}</div>`}
   </div>`;
@@ -2502,6 +2552,7 @@ async function renderTitle(tok, kind, id, season) {
     view.querySelector(".episodes").innerHTML = episodesOf(+a.dataset.season);
     history.replaceState(history.state, "", a.getAttribute("href"));
   });
+  castRow(tok, kind, t);
   if (movie) {
     $("#t-play").onclick = () => Titles.play(kind, t.id, show(null), Titles.lastVersion(kind, t.id));
     $("#t-versions").onclick = () => Titles.pick(kind, t.id, show(null));
@@ -2700,6 +2751,68 @@ async function renderDiscover(tok, qs) {
   reload();
 }
 function tmdbTv(type) { return type === "series" || type === "anime"; }   // (Discover's types that are TMDB's shows)
+
+// a title's cast (TMDB: photos, their parts, in billing order; directors, writers or a show's creators too), each opening
+// their page; without TMDB (no key, or it doesn't know the title) the addon's names, as links: their page found by name,
+// or (no key) a search of your addon
+async function castRow(tok, kind, t) {
+  let c = null;
+  try { c = await api(`/api/tv/addon/credits/${enc(kind)}/${enc(t.id)}?name=${enc(t.name)}&year=${enc(t.year || "")}`, { timeout: 30000 }); } catch { /* the names stay */ }
+  if (stale(tok)) return;
+  const people = c ? [...c.crew, ...c.cast] : [];
+  if (people.length) {
+    $("#t-names")?.remove();
+    $("#t-cast").innerHTML = `<h2>Cast &amp; crew</h2><div class="people row">${people.map((p) => `<a class="person" href="#/person/${p.id}">
+      <span class="p-photo">${p.photo ? `<img loading="lazy" src="${img(p.photo, 185)}" alt="">` : `<span class="p-initial">${esc((p.name || "?")[0])}</span>`}</span>
+      <b>${esc(p.name)}</b><span class="muted small">${esc(p.role || "")}</span></a>`).join("")}</div>`;
+    return;
+  }
+  const names = $("#t-names");
+  if (!names || !t.cast.length) return;
+  const to = (n) => c?.available ? `#/person?name=${enc(n)}` : `#/movies/search?q=${enc(n)}&cast=1`;
+  names.innerHTML = t.cast.map((n) => `<a class="cast-link" href="${to(n)}">${esc(n)}</a>`).join(", ");
+}
+
+// a cast member's page (#/person/<TMDB id>, or ?name=): photo, who they are, what they're known for, then all their movies
+// and shows newest first (Movies / Shows chips), each card saying their part; cards open the title like Discover's
+async function renderPerson(tok, id, name) {
+  view.innerHTML = `<h1>${esc(name || "")}</h1>${loading()}`;
+  let p;
+  try { p = await api(id ? `/api/tv/addon/person/${id}` : `/api/tv/addon/person?name=${enc(name)}`, { timeout: 45000 }); }
+  catch (e) {
+    if (stale(tok)) return;
+    view.innerHTML = `<h1>${esc(name || "")}</h1>${failed(e)}${name ? `<div class="actions"><a class="btn" href="#/movies/search?q=${enc(name)}&cast=1">${svg("search")} Search your addon for ${esc(name)}</a></div>` : ""}`;
+    return;
+  }
+  if (stale(tok)) return;
+  if (!id) history.replaceState(history.state, "", `#/person/${p.id}`);
+  const age = (from, to) => { const a = new Date(from), b = to ? new Date(to) : new Date(); let y = b.getFullYear() - a.getFullYear(); if (b < new Date(b.getFullYear(), a.getMonth(), a.getDate())) y--; return y; };
+  const life = [p.born ? `Born ${p.born}${p.died ? "" : ` (${age(p.born)})`}` : "", p.died ? `died ${p.died}${p.born ? ` (${age(p.born, p.died)})` : ""}` : "", p.place].filter(Boolean).join(" · ");
+  const kinds = { all: p.titles, movie: p.titles.filter((x) => x.kind === "movie"), series: p.titles.filter((x) => x.kind === "series") };
+  const paras = (p.bio || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+  view.innerHTML = `<div class="person-page">
+    <div class="pp-top">${p.photo ? `<img class="pp-photo" src="${img(p.photo, 544)}" alt="">` : ""}
+      <div class="pp-info"><h1>${esc(p.name)}</h1>
+        <div class="muted">${esc([p.department, life].filter(Boolean).join(" · "))}</div>
+        ${paras.length ? `<div class="pp-bio ${paras.join(" ").length > 500 ? "clamp" : ""}" id="pp-bio">${paras.map((x) => `<p>${esc(x)}</p>`).join("")}</div>
+          ${paras.join(" ").length > 500 ? '<button class="btn small" id="pp-more" aria-expanded="false">More</button>' : ""}` : ""}</div></div>
+    ${p.known_for.length ? `<h2>Known for</h2>${posterRow(p.known_for)}` : ""}
+    <div class="shelf-head"><h2>${p.as === "acting" ? "Movies and shows" : "Their work"}</h2>
+      <div class="chips" id="pp-kinds">${[["all", "All"], ["movie", "Movies"], ["series", "Shows"]].filter(([k]) => kinds[k].length || k === "all")
+        .map(([k, n]) => `<button class="chip ${k === "all" ? "active" : ""}" data-k="${k}" aria-pressed="${k === "all"}">${n} <span class="vf-n">${kinds[k].length}</span></button>`).join("")}</div></div>
+    <div id="pp-grid"></div></div>`;
+  const grid = (k) => { $("#pp-grid").innerHTML = kinds[k].length ? `<div class="grid posters">${kinds[k].map(tcard).join("")}</div>` : '<div class="empty">Nothing here.</div>'; };
+  grid("all");
+  $("#pp-kinds").onclick = (e) => {
+    const b = e.target.closest("[data-k]"); if (!b) return;
+    $$("#pp-kinds .chip").forEach((x) => { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+    grid(b.dataset.k);
+  };
+  $("#pp-more")?.addEventListener("click", (e) => {
+    const open = $("#pp-bio").classList.toggle("open");
+    e.currentTarget.textContent = open ? "Less" : "More"; e.currentTarget.setAttribute("aria-expanded", String(open));
+  });
+}
 
 // For you (movies and shows): what's like what this profile watched (here, and on Trakt), saying why
 async function renderTitlesForYou(tok, fresh) {

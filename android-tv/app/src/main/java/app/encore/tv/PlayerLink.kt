@@ -7,11 +7,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -19,6 +21,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import org.json.JSONObject
+
+/** A sound track's name that says it's an audio description (for the blind) or a commentary: not one to start with. */
+private val SPECIAL_WORDS = Regex("(?i)\\b(descriptive|description|described|narrat(ed|ion)|commentary|visually impaired)\\b")
 
 /**
  * The app's connection to PlaybackService (adapted from the Encore music app). Turns the web
@@ -141,8 +146,13 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
      *  subtitles on (decided once the file's tracks are known, below). A show's own picks come first. */
     private var smartFor: String? = null
 
+    /** A movie or an episode whose sound track is still to be checked: an audio-description or commentary track (some
+     *  files mark one as the default) gives way to a plain one, in the same language when there is one. */
+    private var plainFor: String? = null
+
     private fun startTracks(c: MediaController, id: String, t: JSONObject?) {
         smartFor = null
+        plainFor = if (t != null) id else null
         val b = c.trackSelectionParameters.buildUpon().clearOverrides()
         if (t == null) {
             b.setPreferredAudioLanguages().setPreferredTextLanguages().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -163,6 +173,29 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
     }
 
     private fun english(lang: String?) = lang != null && lang != C.LANGUAGE_UNDETERMINED && Util.normalizeLanguageCode(lang).startsWith("en")
+
+    private fun special(f: Format): Boolean {
+        if ((f.roleFlags and (C.ROLE_FLAG_DESCRIBES_VIDEO or C.ROLE_FLAG_COMMENTARY)) != 0) return true
+        val label = f.label ?: return false
+        return SPECIAL_WORDS.containsMatchIn(label) || Regex("\\bAD\\b").containsMatchIn(label)
+    }
+
+    private fun plainAudio(c: MediaController, tracks: Tracks) {
+        val id = plainFor ?: return
+        if (c.currentMediaItem?.mediaId != id) return
+        val sel = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } ?: return
+        plainFor = null
+        val i = (0 until sel.length).firstOrNull { sel.isTrackSelected(it) } ?: return
+        val now = sel.getTrackFormat(i)
+        if (!special(now)) return
+        val lang = now.language?.let { Util.normalizeLanguageCode(it) }
+        val plain = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { g -> (0 until g.length).map { g to it } }
+            .filter { (g, k) -> g.isTrackSupported(k) && !special(g.getTrackFormat(k)) }
+        val pick = plain.firstOrNull { (g, k) -> lang != null && g.getTrackFormat(k).language?.let { Util.normalizeLanguageCode(it) } == lang }
+            ?: plain.firstOrNull() ?: return
+        c.trackSelectionParameters = c.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(pick.first.mediaTrackGroup, pick.second)).build()
+    }
 
     /** "smart": once the sound track is known: not English (and English subtitles there) -> English subtitles on. */
     private fun smartSubtitles(c: MediaController, tracks: Tracks) {
@@ -258,7 +291,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            controller?.let { smartSubtitles(it, tracks) }
+            controller?.let { plainAudio(it, tracks); smartSubtitles(it, tracks) }
             onTracks?.invoke()
         }
 

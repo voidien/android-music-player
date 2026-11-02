@@ -90,6 +90,22 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
   add it (Profiles & server → Server settings). Cards have ids `tmdb:<n>`; opening one turns it into its IMDb
   id (`tmdb.imdb_of`) before the profile's addon is asked, so titles still play through your AIOStreams.
   Search adds a "More from TMDB" row.
+- **Cast** (`tmdb.credits`, `tmdb.person`; routes `/api/tv/addon/credits/<kind>/<id>` and `/api/tv/addon/person/<n>` or
+  `?name=`): a title's page shows its cast and crew from TMDB (round photos, their parts in billing order; a film's
+  director and writers, a show's creators; a show's cast across all its seasons). Each opens `#/person/<TMDB id>`:
+  photo, who they are (born, died, from), the bio (More for a long one), Known for (their most watched), then all
+  their movies and shows newest first with All / Movies / Shows chips, each card saying their part. Talk shows, news
+  and "Self"/"Himself" parts are left out; someone known for directing or writing gets their work instead. Without
+  TMDB for the title, the addon's names stay, as links to `#/person?name=` (found by name); without a TMDB key, they
+  search your addon (`#/movies/search?q=…&cast=1`, with a note that a key gives the full profile).
+- **The versions list's chips** (`VF` in web-tv/app.js): resolution, HDR (Dolby Vision, HDR10, SDR), source (Remux,
+  BluRay, WEB, from the addon's words) and size (under 10 GB, 10 to 30, over 30), each with how many versions it has;
+  only the rows where the versions differ show. Several in a row: any of them; rows together: all of them. Remembered
+  on that device per profile (`verFilter`); when nothing matches, the list says so and shows them all. They only
+  filter the list: Play still starts the addon's first (best) version.
+- **Sound track**: the Encore TV app doesn't start with an audio description or a commentary (marked so in the file,
+  or named "Descriptive", "Audio Description", "AD", "Commentary"…): it switches to a plain track, in the same
+  language when there is one (`PlayerLink.plainAudio`). Picking one in Audio still works for that time.
 - **Watching** (`tv_title_watch`, one row per movie or show): every saved position of an addon item updates it
   (`store.note_title_watch`: progress, finished at 90%, a show's finished episodes and its latest one).
 - **For you** (`server/titlerecs.py`, `tv.build_title_recs`): up to 15 seeds (recent and finished count more:

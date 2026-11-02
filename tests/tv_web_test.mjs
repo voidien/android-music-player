@@ -652,6 +652,25 @@ try {
   await page.goto(BASE + "/#/title/movie/tt0000001");
   await page.waitForFunction(() => /Test Movie \(web\)/.test(document.querySelector(".t-info h1")?.textContent || "") && !document.querySelector("#view.busy"));
   ok(await page.$("#t-versions"), "a movie's page");
+  await page.waitForSelector('#t-cast .person[href="#/person/501"]');
+  ok(await page.$$eval("#t-cast .person", (x) => x.map((p) => p.innerText.replace(/\s+/g, " ").trim()).join("|")) === "T Test Director Director|Test Actor Hero|N No Photo Sidekick"
+    && !(await page.$("#t-names")), "cast & crew: photos (a letter when there's none) and their parts, instead of the addon's names");
+  await page.click('#t-cast .person[href="#/person/501"]');
+  await page.waitForFunction(() => /Test Actor/.test(document.querySelector(".person-page h1")?.textContent || ""));
+  ok(/Acting/.test(await page.textContent(".pp-info")) && /Born 1980-02-03/.test(await page.textContent(".pp-info")) && /made for testing/.test(await page.textContent("#pp-bio"))
+    && await page.$$eval("#pp-grid .tcard", (c) => c.length) === 3, "a cast member's page: who they are, and what they're in");
+  await page.click('#pp-kinds [data-k="series"]');
+  ok(await page.$$eval("#pp-grid .tcard", (c) => c.map((x) => x.getAttribute("href")).join()) === "#/title/series/tmdb%3A301"
+    && /as Detective/.test(await page.textContent("#pp-grid")), "a cast member's page: just their shows, saying their part");
+  await shot(page, "person");
+  await page.click('#pp-grid .tcard[href="#/title/series/tmdb%3A301"]');
+  await page.waitForFunction(() => /Test Show/.test(document.querySelector(".t-info h1")?.textContent || ""));
+  ok(true, "and a card opens that show");
+  await page.goto(BASE + "/#/person?name=A.%20Actor");
+  await page.waitForFunction(() => location.hash === "#/person/501" && /Test Actor/.test(document.querySelector(".person-page h1")?.textContent || ""));
+  ok(true, "a cast member found by name (when TMDB doesn't know the title)");
+  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.waitForFunction(() => /Test Movie \(web\)/.test(document.querySelector(".t-info h1")?.textContent || "") && !document.querySelector("#view.busy"));
   await page.click("#t-versions");
   await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
   const vers = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.innerText));
@@ -660,6 +679,30 @@ try {
   ok(/^\u{1F680}FHD\n\u{1F3AC} Test Movie \(2021\)\n\u{1F3A5} WEB-DL \u{1F39E}\uFE0F AVC\n\u{1F4E6} 1\.2 GB\n\u26A1Ready \(RD\) \u{1F50D}Torrentio$/u.test(vers[0].trim()),
     "versions as the addon formats them (AIOStreams' name and lines)");
   await shot(page, "addon-versions");
+  // chips at the top: resolution, HDR, source, size; remembered on this device
+  ok(await page.$$eval("#vf [data-vf=res]", (b) => b.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join()) === "4K 1,1080p 1,720p 1"
+    && await page.$('#vf [data-vf=hdr][data-vv=dv]') && await page.$('#vf [data-vf=src][data-vv=web]') && await page.$('#vf [data-vf=size][data-vv=l]'),
+    "versions: chips for resolution, HDR, source and size, with how many each");
+  await page.click('#vf [data-vf=res][data-vv="4k"]');
+  ok(await page.$$eval("#menu .menu-item", (b) => b.length) === 1 && /1 of 3 versions/.test(await page.textContent("#menu .t-sub"))
+    && await page.evaluate(() => document.activeElement?.dataset.vv === "4k"), "versions: 4K only (the remote stays on the chip)");
+  await page.click('#vf [data-vf=res][data-vv="1080"]');
+  ok(await page.$$eval("#menu .menu-item", (b) => b.length) === 2, "versions: two in a row: either of them");
+  await page.click('#vf [data-vf=size][data-vv="s"]');
+  ok(await page.$$eval("#menu .menu-item", (b) => b.length) === 1 && /FHD/.test(await page.textContent("#menu .menu-item")), "versions: rows together: all of them");
+  await page.click('#vf [data-vf=res][data-vv="1080"]');
+  ok(await page.$$eval("#menu .menu-item", (b) => b.length) === 3 && /none match/.test(await page.textContent("#menu .t-sub")), "versions: nothing matches: it says so, and lists them all");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  await page.click("#t-versions");
+  await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy) #vf");
+  ok(await page.$eval('#vf [data-vf=res][data-vv="4k"]', (b) => b.classList.contains("active")), "versions: the chips are remembered");
+  await page.click('#vf [data-vf=clear]');
+  ok(await page.$$eval("#menu .menu-item", (b) => b.length) === 3 && !(await page.$("#vf .chip.active")), "versions: Clear");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  await page.click("#t-versions");
+  await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
   await page.keyboard.press("Enter");   // the first one (focused), like OK on a remote
   await page.waitForFunction(() => location.hash.startsWith("#/play/a%3Amovie%3Att0000001"));
   await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.5; }, null, { timeout: 20000 });
@@ -769,6 +812,12 @@ try {
   await page.waitForSelector(".d-nokey", { timeout: 30000 });
   ok(/TMDB key/.test(await page.textContent(".d-nokey")) && await page.$('.d-nokey a[href="#/admin"]') && !(await page.$('a.btn[href^="#/movies/discover"]')),
     "no TMDB key: the Movies tab says Discover needs one, and where to add it");
+  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.waitForSelector('#t-names a.cast-link[href="#/movies/search?q=A.%20Actor&cast=1"]');
+  await page.click("#t-names a.cast-link");
+  await page.waitForSelector("#m-rows .tcard, #m-rows .empty", { timeout: 30000 });
+  ok(/TMDB key/.test(await page.textContent(".d-nokey")) && await page.$eval('#m-search input', (x) => x.value) === "A. Actor",
+    "no TMDB key: a cast name searches your addon, saying a key gives the full profile");
   await setKey("testkey");
 
   // Account: my streaming services, and Trakt (a fake: approved on the second ask)

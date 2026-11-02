@@ -1821,6 +1821,48 @@ class AddonRoutes:
             r = {**r, "items": keep, "hidden": len(r["items"]) - len(keep)}
         self.send_json(r)
 
+    # -- cast and crew (TMDB): a title's, with photos and parts, and a person's page with their movies and shows
+    def api_tv_addon_credits(self, qs, type_, item):
+        """?name=&year= for titles TMDB can't look up by id (an anime by its Kitsu id). Without a TMDB key:
+        {"available": false} (the page keeps the addon's names, as links to search)."""
+        app.need_access(self.user, "tv_addons")
+        if type_ not in ("movie", "series"):
+            raise ValueError("type is movie or series")
+        if not tmdb.available():
+            return self.send_json({"available": False, "cast": [], "crew": []})
+        n = None
+        try:
+            m = re.match(r"^tmdb:(\d{1,9})$", item)
+            if m:
+                n = int(m.group(1))
+            elif re.match(r"^tt\d{5,10}$", item):
+                card = tmdb_cached(("tmdbfind", item, type_), 7 * 86400, tmdb.tmdb_of, item, type_)
+                n = card and card["tmdb"]
+            elif self.q1(qs, "name"):
+                year = self.q1(qs, "year")
+                card = tmdb_cached(("tmdbname", self.q1(qs, "name")[:100].lower(), int(year) if year.isdigit() else None, type_), 7 * 86400,
+                                   tmdb.find_by_name, self.q1(qs, "name")[:100], int(year) if year.isdigit() else None, type_)
+                n = card and card["tmdb"]
+            c = tmdb_cached(("tmdbcredits", type_, n), 86400, tmdb.credits, type_, n) if n else {"cast": [], "crew": []}
+        except app.UpstreamError as e:   # (TMDB away: the addon's names still show)
+            app.log("cast not from TMDB:", str(e)[:120])
+            c = {"cast": [], "crew": []}
+        self.send_json({"available": True, "tmdb": n, **c})
+
+    def api_tv_addon_person(self, qs, pid=None):
+        """A person by TMDB id, or ?name= (the addon's cast is names only): their page."""
+        app.need_access(self.user, "tv_addons")
+        if not tmdb.available():
+            raise LookupError("Cast pages need a TMDB key on the server (TMDB_API_KEY)")
+        if pid is None:
+            name = self.q1(qs, "name").strip()[:100]
+            if not name:
+                raise ValueError("whose page?")
+            pid = tmdb_cached(("tmdbperson?", name.lower()), 7 * 86400, tmdb.find_person, name)
+            if not pid:
+                raise LookupError(f"TMDB doesn't know {name}")
+        self.send_json(tmdb_cached(("tmdbperson", int(pid)), 86400, tmdb.person, int(pid)))
+
     # -- For you: from what this profile watched (in Encore TV and Trakt), and Trakt's own picks
     def api_tv_addon_foryou(self, qs):
         app.need_access(self.user, "tv_addons")
@@ -2950,6 +2992,9 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/discover/options$", TVRoutes.api_tv_addon_discover_options, False),
     ("GET", r"^/api/tv/addon/discover$", TVRoutes.api_tv_addon_discover, False),
     ("GET", r"^/api/tv/addon/foryou$", TVRoutes.api_tv_addon_foryou, False),
+    ("GET", r"^/api/tv/addon/credits/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_credits, False),
+    ("GET", r"^/api/tv/addon/person$", TVRoutes.api_tv_addon_person, False),
+    ("GET", r"^/api/tv/addon/person/(\d{1,9})$", TVRoutes.api_tv_addon_person, False),
     ("GET", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt, False),
     ("POST", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt_set, False),
     ("DELETE", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt_clear, False),
