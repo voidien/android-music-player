@@ -8,16 +8,22 @@ import collections
 HALF_LIFE_DAYS = 30
 
 
-def seeds(watches, now, most=15):
+def seeds(watches, now, most=15, likes=None):
     """The titles to build picks from: [{"w": watch, "weight"}], strongest first. A movie watched to the end
-    counts 1.5, past a fifth 1.0, just started 0.5; a show by how many episodes were finished; older ones fade."""
+    counts 1.5, past a fifth 1.0, just started 0.5; a show by how many episodes were finished; older ones fade.
+    likes ({watch key: "liked" | "dropped"}, from the Anime tab's scores): liked counts 1.5 times, dropped not at all."""
     out = []
+    likes = likes or {}
     for w in watches:
+        if likes.get(w["key"]) == "dropped":
+            continue
         if w["kind"] == "series":
             n = w.get("episodes_done") or 0
             base = 1.5 if n >= 3 else 1.0 if n >= 1 else 0.5
         else:
             base = 1.5 if w["finished"] else 1.0 if (w.get("progress") or 0) > 0.2 else 0.5
+        if likes.get(w["key"]) == "liked":
+            base *= 1.5
         days = max(0.0, (now - (w.get("last") or now)) / 86400)
         out.append({"w": w, "weight": round(base * 0.5 ** (days / HALF_LIFE_DAYS), 4)})
     out.sort(key=lambda s: -s["weight"])

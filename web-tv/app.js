@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.77";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.78";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -121,6 +121,10 @@ const ICONS = {
   history: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 1 0 2.4-5.7M4 4.5v3.8h3.8M12 8v4.5l3 2"/>',
   trash: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   bell: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>',
+  star: '<path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>',
+  plus: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/>',
+  calendar: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4"/>',
+  anime: '<circle cx="12" cy="6.4" r="3.1"/><circle cx="17.4" cy="10.3" r="3.1"/><circle cx="15.3" cy="16.6" r="3.1"/><circle cx="8.7" cy="16.6" r="3.1"/><circle cx="6.6" cy="10.3" r="3.1"/><circle cx="12" cy="12" r="2.2" fill="var(--bg, #000)"/>',
   spark: '<path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9z"/><path d="M18.5 15l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/>',
   hide: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 18L18 6"/>',
   refresh: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/>',
@@ -251,7 +255,8 @@ const Positions = (() => {
     store.set(key(), m);
     if (!sync) return;
     if (keep(t, d)) server[video.id] = { pos: Math.floor(t), dur: d, updated: Date.now() / 1000 }; else delete server[video.id];
-    api("/api/tv/positions", { method: "POST", body: { video, pos: Math.floor(t), dur: Math.floor(d || 0) }, keepalive: true }).catch(() => {});
+    api("/api/tv/positions", { method: "POST", body: { video, pos: Math.floor(t), dur: Math.floor(d || 0) }, keepalive: true })
+      .then((r) => { if (r?.anime) Anime.moved(r.anime); }).catch(() => {});   // (an anime's list entry moved by itself)
   }
   async function forget(id) {
     delete server[id];
@@ -682,6 +687,7 @@ async function start(user) {
   state.me = user;
   Gate.app(true);
   $$('[data-nav="movies"]').forEach((a) => { a.hidden = !Features.has("tv_addons"); });
+  $$('[data-nav="anime"]').forEach((a) => { a.hidden = !Features.has("tv_anime"); });
   drawAvatar();
   try { await refreshMine(); } catch { /* the pages say what's wrong */ }
   route();
@@ -2008,13 +2014,18 @@ function route() {
   if (!path.startsWith("/remote/")) leaveRemote();   // the cast bar keeps listening while casting
   const watching = path.startsWith("/watch/") || path.startsWith("/play/");
   Player.park(watching);
-  const nav = /^\/(movies|title|play)\b/.test(path) ? "movies" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
+  const nav = /^\/(movies|title|play)\b/.test(path) ? "movies" : /^\/anime\b/.test(path) ? "anime" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", watching);
   let r;
   const done = (p) => Promise.resolve(p).finally(() => { if (!stale(tok)) { Player.place(); if (SpatialNav.on) SpatialNav.settle(); } });
   if (path === "/") return done(renderHome(tok));
   if (path === "/movies") return done(renderMovies(tok));
+  if (path === "/anime") return done(renderAnime(tok));
+  if (path === "/anime/search") return done(renderAnimeSearch(tok, qs.get("q") || ""));
+  if (path === "/anime/list") return done(renderAnimeList(tok, qs.get("status") || "", qs.get("sort") || "updated"));
+  if (path === "/anime/season") return done(renderAnimeSeason(tok, qs));
+  if ((r = path.match(/^\/anime\/(\d{1,8})$/))) return done(renderAnimeShow(tok, r[1]));
   if (path === "/movies/search") return done(renderMoviesSearch(tok, qs.get("q") || ""));
   if (path === "/movies/discover") return done(renderDiscover(tok, qs));
   if (path === "/movies/foryou") return done(renderTitlesForYou(tok, qs.get("fresh") === "1"));
@@ -2373,6 +2384,254 @@ async function renderPlay(tok, k, qs) {
     <div class="actions"><a class="btn" href="${show.back}">Back to ${esc(show.name)}</a><button class="btn" id="w-versions">Other versions…</button></div>`;
   $("#w-versions").onclick = () => Titles.pick(p.kind, p.item, show);
 }
+
+// ------------------------------------------------------------ Anime (flag tv_anime): AniList's charts, this profile's anime list
+// (the AniList way: one entry per season or part, a status, progress, a 1-10 score, sub or dub), played through the profile's addon
+const Anime = (() => {
+  const STATUS = { CURRENT: "Watching", PLANNING: "Plan to watch", COMPLETED: "Completed", PAUSED: "On hold", DROPPED: "Dropped", REPEATING: "Rewatching" };
+  const ORDER = ["CURRENT", "PLANNING", "COMPLETED", "REPEATING", "PAUSED", "DROPPED"];
+  // when the next episode comes out: "today 18:00", "Thu 18:00", "in 9 days"
+  function airs(at) {
+    const d = new Date(at * 1000), now = new Date(), days = Math.round((d - now) / 86400000);
+    const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === now.toDateString()) return `today ${hm}`;
+    if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${hm}`;
+    return `in ${days} days`;
+  }
+  function sub(c) {
+    const e = c.entry;
+    const eps = c.episodes ? ` / ${c.episodes}` : "";
+    if (e && (e.status === "CURRENT" || e.status === "REPEATING")) return `Ep ${e.progress}${eps}`;
+    if (e) return `${STATUS[e.status]}${e.score ? ` · ★ ${e.score}` : ""}`;
+    return [c.year, c.format === "MOVIE" ? "Film" : c.format, c.episodes ? `${c.episodes} eps` : ""].filter(Boolean).join(" · ");
+  }
+  function card(c) {
+    const badge = c.next?.at ? `<span class="badge">Ep ${c.next.episode} ${esc(airs(c.next.at))}</span>` : c.score ? `<span class="badge">★ ${esc(c.score)}</span>` : "";
+    return `<a class="tcard acard-anime" href="#/anime/${c.id}" data-anime="${c.id}">
+      <div class="poster"><img loading="lazy" src="${img(c.poster, 544)}" alt="">${badge}</div>
+      <div class="v-title">${esc(c.name)}</div><div class="v-sub">${esc(sub(c))}${c.relation ? ` · ${esc(c.relation)}` : ""}</div></a>`;
+  }
+  const row = (items) => `<div class="grid posters row">${items.map(card).join("")}</div>`;
+  const gridOf = (items) => `<div class="grid posters">${items.map(card).join("")}</div>`;
+  async function save(id, change) {
+    const r = await api("/api/tv/anime/list", { method: "POST", body: { id, ...change } });
+    return r.entry;
+  }
+  // after the last episode: how was it?
+  function askScore(a) {
+    const head = `<div class="menu-head"><div><div class="t-title">How was ${esc(a.name)}?</div><div class="t-sub">Completed · score it out of 10</div></div></div>`;
+    Menu.show(head, [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => ({ label: `${n}`, icon: "star", run: async () => {
+      try { await save(a.id, { score: n }); toast(`Scored ${n}`); } catch (e) { toast(e.message); }
+    } })).concat([{ label: "Skip", icon: "close", run: () => {} }]));
+  }
+  // the server moved the list (an episode finished): say so; ask for a score once it's completed
+  function moved(a) {
+    if (a.ask_score) return askScore(a);
+    toast(a.completed ? `${a.name}: completed` : `${a.name}: ${a.progress} watched`);
+  }
+  return { STATUS, ORDER, airs, card, row, gridOf, save, askScore, moved };
+})();
+
+async function renderAnime(tok) {
+  view.innerHTML = `<h1>Anime</h1>
+    <form class="search-box" id="an-search" role="search"><span class="ts-icon">${svg("search")}</span><input name="q" placeholder="Search anime" autocomplete="off"></form>
+    <div class="actions"><a class="btn" href="#/anime/list">${svg("library")} My list</a><a class="btn" href="#/anime/season">${svg("calendar")} Seasons</a></div>
+    <div id="an-rows">${loading()}</div>`;
+  $("#an-search").onsubmit = (e) => { e.preventDefault(); const q = new FormData(e.target).get("q").trim(); if (q) location.hash = `#/anime/search?q=${enc(q)}`; };
+  let h;
+  try { h = await api("/api/tv/anime/home", { timeout: 60000 }); } catch (e) { if (!stale(tok)) $("#an-rows").innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  const airing = h.airing.length ? `<h2>Airing this week</h2><div class="soon">${h.airing.map((c) =>
+    `<a class="soon-row" href="#/anime/${c.id}"><b>${esc(Anime.airs(c.next.at))}</b> <span>${esc(c.name)} · Ep ${c.next.episode}</span></a>`).join("")}</div>` : "";
+  $("#an-rows").innerHTML = (h.playable ? "" : `<div class="note">To play anime, add your addon (AIOStreams) link on the <a href="#/account">Account</a> page. The lists work without it.</div>`) +
+    (h.error ? `<div class="note">${esc(h.error)}</div>` : "") +
+    (h.continue.length ? `<div class="shelf-head"><h2>Continue watching</h2><a class="chip small" href="#/anime/list?status=CURRENT">See all</a></div>${Anime.row(h.continue)}` : "") +
+    airing +
+    (h.planning.length ? `<div class="shelf-head"><h2>Plan to watch</h2><a class="chip small" href="#/anime/list?status=PLANNING">See all</a></div>${Anime.row(h.planning)}` : "") +
+    (h.season.length ? `<div class="shelf-head"><h2>${esc(h.season_name)}</h2><a class="chip small" href="#/anime/season">See all</a></div>${Anime.row(h.season)}` : "") +
+    (h.trending.length ? `<h2>Trending</h2>${Anime.row(h.trending)}` : "") ||
+    '<div class="empty">Nothing to show yet.</div>';
+}
+
+async function renderAnimeSearch(tok, q) {
+  view.innerHTML = `<h1>Anime</h1>
+    <form class="search-box" id="an-search" role="search"><span class="ts-icon">${svg("search")}</span><input name="q" value="${esc(q)}" placeholder="Search anime" autocomplete="off"></form>
+    <div id="an-rows">${loading()}</div>`;
+  $("#an-search").onsubmit = (e) => { e.preventDefault(); const v = new FormData(e.target).get("q").trim(); if (v) location.hash = `#/anime/search?q=${enc(v)}`; };
+  try {
+    const r = await api(`/api/tv/anime/search?q=${enc(q)}`, { timeout: 45000 });
+    if (stale(tok)) return;
+    $("#an-rows").innerHTML = r.items.length ? Anime.gridOf(r.items) : `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
+  } catch (e) { if (!stale(tok)) $("#an-rows").innerHTML = failed(e); }
+}
+
+// My list: a tab per status, sorted by last changed, score or title (#/anime/list?status=COMPLETED&sort=score)
+async function renderAnimeList(tok, status, sort) {
+  view.innerHTML = `<h1>My anime</h1><div id="al-tabs"></div><div id="al-grid">${loading()}</div>`;
+  let r;
+  try { r = await api(`/api/tv/anime/list?${new URLSearchParams({ ...(status ? { status } : {}), sort })}`); } catch (e) { if (!stale(tok)) $("#al-grid").innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  const all = Object.values(r.counts).reduce((a, b) => a + b, 0);
+  const href = (s, o = sort) => `#/anime/list?${new URLSearchParams({ ...(s ? { status: s } : {}), ...(o !== "updated" ? { sort: o } : {}) })}`;
+  $("#al-tabs").innerHTML = `<div class="chips wrap" id="al-status"><a class="chip ${status ? "" : "active"}" href="${href("")}">All (${all})</a>${Anime.ORDER.map((s) =>
+    `<a class="chip ${status === s ? "active" : ""}" data-status="${s}" href="${href(s)}">${Anime.STATUS[s]} (${r.counts[s] || 0})</a>`).join("")}</div>
+    <div class="d-row"><label class="d-sel"><span class="muted small">Sort</span><select id="al-sort" class="field select" aria-label="Sort">${[["updated", "Last changed"], ["score", "Score"], ["title", "Title"]].map(([v, n]) =>
+      `<option value="${v}" ${v === sort ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>`;
+  $("#al-sort").onchange = (e) => { location.hash = href(status, e.target.value); };
+  $("#al-grid").innerHTML = r.items.length ? Anime.gridOf(r.items)
+    : '<div class="empty">Nothing here yet. Add anime from its page (Status), or watch an episode: it goes on your list by itself.</div>';
+}
+
+// the season charts (#/anime/season?year=2026&season=FALL&format=TV&genre=Action&sort=popular)
+async function renderAnimeSeason(tok, qs) {
+  view.innerHTML = `<h1>Seasons</h1><div id="as-filters">${loading()}</div><div id="as-grid"></div><div class="more-row" id="as-more" hidden><button class="btn">More</button></div>`;
+  const f = { year: qs.get("year") || "", season: qs.get("season") || "", format: qs.get("format") || "", genre: qs.get("genre") || "", sort: qs.get("sort") || "popular" };
+  let page = 1, r;
+  const url = () => `/api/tv/anime/season?${new URLSearchParams(Object.fromEntries(Object.entries({ ...f, page: String(page) }).filter(([, v]) => v)))}`;
+  try { r = await api(url(), { timeout: 45000 }); } catch (e) { if (!stale(tok)) $("#as-filters").innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  const go = (patch) => {
+    const n = { ...f, year: String(r.year), season: r.season, ...patch };
+    location.hash = `#/anime/season?${new URLSearchParams(Object.fromEntries(Object.entries(n).filter(([k, v]) => v && !(k === "sort" && v === "popular"))))}`;
+  };
+  const si = r.seasons.indexOf(r.season);
+  const step = (d) => { let i = si + d, y = r.year; if (i < 0) { i = 3; y -= 1; } if (i > 3) { i = 0; y += 1; } return { year: String(y), season: r.seasons[i] }; };
+  const sel = (id, label, opts, val) => `<label class="d-sel"><span class="muted small">${label}</span><select id="${id}" class="field select" aria-label="${label}">${opts.map(([v, n]) =>
+    `<option value="${esc(v)}" ${v === val ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+  $("#as-filters").innerHTML = `<div class="actions"><button class="btn" id="as-prev">‹ Previous</button><b id="as-name">${esc(r.season[0] + r.season.slice(1).toLowerCase())} ${r.year}</b><button class="btn" id="as-next">Next ›</button></div>
+    <div class="d-row">${sel("as-format", "Format", [["", "Any"], ...r.formats.map((x) => [x, x === "TV_SHORT" ? "TV short" : x === "MOVIE" ? "Film" : x])], f.format)}
+      ${sel("as-genre", "Genre", [["", "Any"], ...r.genres.map((g) => [g, g])], f.genre)}
+      ${sel("as-sort", "Sort", r.sorts.map((x) => [x.id, x.name]), f.sort)}</div>`;
+  $("#as-prev").onclick = () => go(step(-1));
+  $("#as-next").onclick = () => go(step(1));
+  for (const [id, k] of [["as-format", "format"], ["as-genre", "genre"], ["as-sort", "sort"]]) $(`#${id}`).onchange = (e) => go({ [k]: e.target.value });
+  let items = r.items;
+  const draw = (more) => { $("#as-grid").innerHTML = items.length ? Anime.gridOf(items) : '<div class="empty">Nothing matches these filters.</div>'; $("#as-more").hidden = !more; };
+  draw(r.more);
+  $("#as-more button").onclick = async (e) => {
+    e.target.disabled = true; page += 1;
+    try { const n = await api(url(), { timeout: 45000 }); items = items.concat(n.items); draw(n.more); } catch (er) { toast(er.message); }
+    e.target.disabled = false;
+  };
+}
+
+// an anime's page: what it is, your list entry (status, progress, score, sub or dub), its episodes, its other seasons
+async function renderAnimeShow(tok, id) {
+  view.innerHTML = loading();
+  let p;
+  try { p = await api(`/api/tv/anime/${id}`, { timeout: 60000 }); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); return; }
+  if (stale(tok)) return;
+  const a = p.anime, movie = p.kind === "movie";
+  let e = p.entry;
+  const epShow = (x) => ({ title: `${a.name} · Ep ${x.n}${x.name ? ` · ${x.name}` : ""}`, name: a.name, show: p.item, season: 1, episode: x.n, episode_name: x.name,
+    poster: a.poster, thumb: x.thumb || a.banner || a.poster, back: `#/anime/${a.id}` });
+  const movieShow = () => ({ title: a.name, name: a.name, poster: a.poster, thumb: a.banner || a.poster, back: `#/anime/${a.id}` });
+  const draw = () => {
+    const prog = e?.progress || 0;
+    const nextEp = movie ? null : p.episodes.find((x) => x.n === prog + 1) || (!e ? p.episodes[0] : null);
+    const audio = e?.audio || p.audio;
+    view.innerHTML = `<div class="title-page anime-page">
+      ${a.banner ? `<div class="t-backdrop" style="background-image:url('${esc(img(a.banner, 1080))}')"></div>` : ""}
+      <div class="t-top"><img class="t-poster" src="${img(a.poster, 544)}" alt="">
+        <div class="t-info"><h1>${esc(a.name)}</h1>
+          ${a.romaji && a.romaji !== a.name ? `<div class="muted small">${esc(a.romaji)}</div>` : ""}
+          <div class="muted">${esc([a.year, a.format === "MOVIE" ? "Film" : a.format, a.episodes ? `${a.episodes} episodes` : "", a.studio, a.genres.join(", "), a.score ? `★ ${a.score}` : ""].filter(Boolean).join(" · "))}</div>
+          ${a.next?.at ? `<div class="note">Episode ${a.next.episode} comes out ${esc(Anime.airs(a.next.at))}</div>` : ""}
+          <p>${esc(a.description)}</p>
+          <div class="actions" id="an-actions">
+            ${p.playable && (movie || nextEp) ? `<button class="btn accent" id="an-play">${svg("play")} ${movie ? "Play" : prog ? `Play episode ${nextEp.n}` : "Play episode 1"}</button>` : ""}
+            <button class="btn" id="an-status">${svg(e ? "check" : "plus")} ${e ? esc(Anime.STATUS[e.status]) : "Add to my list"}</button>
+            ${e && !movie ? `<span class="an-prog"><button class="btn small" id="an-minus" aria-label="One episode less">−</button>
+              <b id="an-progress">Ep ${prog}${a.episodes ? ` / ${a.episodes}` : ""}</b><button class="btn small" id="an-plus" aria-label="One episode more">+</button></span>` : ""}
+            <button class="btn" id="an-score">★ ${e?.score ? `${e.score}` : "Score"}</button>
+            <button class="btn" id="an-audio" aria-pressed="${audio === "dub"}">${audio === "dub" ? "Dub" : "Sub"}</button>
+          </div>
+          ${p.playable ? "" : `<p class="muted small">${p.kitsu ? 'To play it, add your addon (AIOStreams) link on the <a href="#/account">Account</a> page.' : "Encore can't find this one in anime addons yet."}</p>`}
+        </div></div>
+      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2><div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" ${p.playable && x.id ? "" : "disabled"}>
+          <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
+          <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
+          <span class="small">${esc(x.overview || "")}</span></span></button>`).join("")}</div>`}
+      ${a.relations.length ? `<h2>Other seasons and stories</h2>${Anime.row(a.relations)}` : ""}
+      ${a.recommendations.length ? `<h2>More like this</h2>${Anime.row(a.recommendations)}` : ""}
+    </div>`;
+    const set = async (change, say) => {
+      try { e = await Anime.save(a.id, change); if (say) toast(say); draw(); }
+      catch (er) { toast(er.message); }
+    };
+    $("#an-play")?.addEventListener("click", () => movie ? Titles.pick("movie", p.item, movieShow()) : Titles.pick("series", nextEp.id, epShow(nextEp)));
+    $("#an-status").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">On my list as…</div></div></div>`,
+      Anime.ORDER.map((s) => ({ label: Anime.STATUS[s], icon: e?.status === s ? "check" : "plus", run: () => set({ status: s }, Anime.STATUS[s]) }))
+        .concat(e ? [{ label: "Remove from my list", icon: "trash", danger: true, run: () => set({ remove: true }, "Removed from your list") }] : []));
+    $("#an-minus")?.addEventListener("click", () => prog > 0 && set({ progress: prog - 1 }));
+    $("#an-plus")?.addEventListener("click", () => (!a.episodes || prog < a.episodes) && set({ progress: prog + 1 }));
+    $("#an-score").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">Score ${esc(a.name)}</div><div class="t-sub">Out of 10</div></div></div>`,
+      [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => ({ label: `${n}`, icon: e?.score === n ? "check" : "star", run: () => set({ score: n }, `Scored ${n}`) }))
+        .concat(e?.score ? [{ label: "Clear the score", icon: "close", run: () => set({ score: 0 }) }] : []));
+    $("#an-audio").onclick = () => set({ audio: audio === "dub" ? "sub" : "dub" }, audio === "dub" ? "Subtitled versions first" : "Dubbed versions first");
+    view.querySelector(".episodes")?.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-ep]"); if (!b) return;
+      const x = p.episodes.find((y) => y.n === +b.dataset.ep);
+      if (x?.id) Titles.pick("series", x.id, epShow(x));
+    });
+  };
+  draw();
+}
+
+// Account → Anime: sub or dub first, and AniList (connect from a phone: a QR code and a short link)
+async function animePanel(el) {
+  let t;
+  try { t = await api("/api/tv/anilist"); } catch { el.innerHTML = ""; return; }
+  if (!el.isConnected) return;
+  const pref = state.me.settings?.anime_audio || "sub";
+  el.innerHTML = `<h2 class="panel-h">Anime</h2>
+    <label class="sb-row"><span>Play first<br><span class="muted small">Unless an anime's page says otherwise</span></span>
+      <select id="an-pref" class="field select" style="max-width:200px"><option value="sub" ${pref === "sub" ? "selected" : ""}>Subtitled (sub)</option>
+      <option value="dub" ${pref === "dub" ? "selected" : ""}>Dubbed (dub)</option></select></label>
+    <div id="an-anilist"></div>`;
+  el.querySelector("#an-pref").onchange = async (e) => {
+    try { state.me = await api("/api/me/settings", { method: "POST", body: { anime_audio: e.target.value } }); toast("Saved"); } catch (er) { toast(er.message); }
+  };
+  const box = el.querySelector("#an-anilist");
+  if (!t.available && !t.connected) { box.innerHTML = '<p class="muted small">AniList sync isn\'t set up on this server (ANILIST_CLIENT_ID, ANILIST_CLIENT_SECRET, ANILIST_REDIRECT_URL).</p>'; return; }
+  if (t.connected) {
+    box.innerHTML = `<div class="sb-row"><span>AniList<br><span class="muted small">${t.expired ? "The sign-in ran out: connect again."
+      : `Connected as ${esc(t.username)}: your list is kept in step with AniList.${t.imported ? "" : " Importing…"}`}</span></span>
+      <span class="actions"><button class="btn small" id="al-pull">Read again</button><button class="btn small" id="al-off">Disconnect</button></span></div>`;
+    box.querySelector("#al-pull").onclick = async () => { try { await api("/api/tv/anilist", { method: "POST", body: { pull: true } }); toast("Reading your AniList list"); } catch (e) { toast(e.message); } };
+    box.querySelector("#al-off").onclick = async () => { try { await api("/api/tv/anilist", { method: "DELETE" }); toast("AniList disconnected (your list stays here)"); animePanel(el); } catch (e) { toast(e.message); } };
+    if (t.expired) box.insertAdjacentHTML("beforeend", '<button class="btn small" id="al-on">Connect again</button><div id="al-code"></div>');
+  } else {
+    box.innerHTML = `<div class="sb-row"><span>AniList<br><span class="muted small">Optional: your anime list on AniList and here, kept in step.</span></span>
+      <button class="btn small" id="al-on">Connect AniList</button></div><div id="al-code"></div>`;
+  }
+  box.querySelector("#al-on")?.addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    let s;
+    try { s = await api("/api/tv/anilist", { method: "POST", body: { start: true } }); } catch (er) { toast(er.message); ev.target.disabled = false; return; }
+    if (!el.isConnected) return;
+    const code = box.querySelector("#al-code");
+    code.innerHTML = `<div class="qr-row"><div class="qr" id="al-qr"></div><div><p>On your phone, scan the code or open</p><div class="code-big small-code">${esc(s.url.replace(/^https?:\/\//, ""))}</div>
+      <p class="muted small">Then approve Encore on AniList. Your phone needs to reach this server (e.g. on Tailscale). The link lasts ${Math.round(s.expires_in / 60)} minutes.</p></div></div>`;
+    try {
+      await loadScript("/vendor/qrcode.js");
+      const q = window.qrcode(0, "M"); q.addData(s.url); q.make();
+      code.querySelector("#al-qr").innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+    } catch { /* the link is there to type */ }
+    const until = Date.now() + s.expires_in * 1000;
+    const poll = async () => {
+      if (!el.isConnected) return;
+      if (Date.now() > until) { code.innerHTML = '<p class="muted small">The link ran out. Connect again for a new one.</p>'; ev.target.disabled = false; return; }
+      try { const n = await api("/api/tv/anilist"); if (n.connected && !n.expired) { toast(`AniList connected (${n.username})`); return animePanel(el); } } catch { /* try again */ }
+      setTimeout(poll, 3000);
+    };
+    setTimeout(poll, 3000);
+  });
+}
+const loadScript = (src) => new Promise((ok, no) => {
+  if (document.querySelector(`script[src="${src}"]`)) return ok();
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s);
+});
 
 // ------------------------------------------------------------------ pages
 async function renderHome(tok) {
@@ -3125,9 +3384,11 @@ async function renderAccount(tok) {
     ${CC.panel()}
     ${sponsorPanel()}
     ${Features.has("tv_addons") ? '<div class="panel" id="addon-panel"></div>' : ""}
+    ${Features.has("tv_anime") ? '<div class="panel" id="anime-panel"></div>' : ""}
     <p class="muted small">Encore TV ${APP_VERSION}</p>`;
   Updates.wire(() => route());
   if ($("#addon-panel")) addonPanel($("#addon-panel"));
+  if ($("#anime-panel")) animePanel($("#anime-panel"));
   wireLink();
   CC.wire();
   renderAppearance($("#appearance"));

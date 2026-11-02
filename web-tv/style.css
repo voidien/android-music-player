@@ -314,13 +314,13 @@ body.tvmode :focus { outline: 3px solid var(--accent); outline-offset: 3px; }
    (Layout sets the zoom), so it looks the same on every TV. A rail on the left instead of the top
    bar, four big tiles per row, a big focus ring, margins clear of TV overscan, nothing hover-only. */
 body[data-layout="tv"] { --rail: 88px; --nav-h: 0px; }
-body[data-layout="tv"] .topbar { position: fixed; inset: 0 auto 0 0; width: var(--rail); flex-direction: column; gap: 14px;
-  padding: 22px 8px; border-bottom: 0; border-right: 1px solid var(--line); backdrop-filter: none; background: var(--bg2); }
+body[data-layout="tv"] .topbar { position: fixed; inset: 0 auto 0 0; width: var(--rail); flex-direction: column; gap: 10px;
+  padding: 16px 8px; border-bottom: 0; border-right: 1px solid var(--line); backdrop-filter: none; background: var(--bg2); }
 body[data-layout="tv"] .brand span { display: none; }
 body[data-layout="tv"] .logo { width: 40px; height: 40px; }
-body[data-layout="tv"] .side-nav { flex-direction: column; gap: 6px; width: 100%; }
-body[data-layout="tv"] .side-nav a { flex-direction: column; gap: 4px; padding: 10px 2px; border-radius: 14px; font-size: .72rem; font-weight: 650; }
-body[data-layout="tv"] .side-nav .ni svg { width: 26px; height: 26px; }
+body[data-layout="tv"] .side-nav { flex-direction: column; gap: 4px; width: 100%; }   /* (seven items fit in 540 lines) */
+body[data-layout="tv"] .side-nav a { flex-direction: column; gap: 2px; padding: 6px 2px; border-radius: 14px; font-size: .72rem; font-weight: 650; }
+body[data-layout="tv"] .side-nav .ni svg { width: 24px; height: 24px; }
 body[data-layout="tv"] .top-search { display: none; }
 body[data-layout="tv"] .avatar { margin-top: auto; width: 44px; height: 44px; }
 body[data-layout="tv"] .bottom-nav { display: none !important; }
@@ -662,3 +662,10 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .v-sub.why { color: var(--accent2); }
 .soon { display: grid; gap: 6px; margin-bottom: 20px; }
 .soon-row { background: var(--card); border-radius: 8px; padding: 8px 12px; }
+.an-prog { display: inline-flex; align-items: center; gap: 8px; }
+.episode.seen { opacity: .72; }
+.qr-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 8px 0; }
+.qr { width: 180px; height: 180px; background: #fff; border-radius: 8px; padding: 6px; }
+.qr svg { width: 100%; height: 100%; display: block; }
+.code-big.small-code { font-size: 1.2rem; letter-spacing: .02em; word-break: break-all; }
+a.soon-row { color: inherit; text-decoration: none; display: block; }

@@ -1,4 +1,4 @@
-# Encore TV: an Anime section, tracked the anime way (plan, 2026-11-01)
+# Encore TV: an Anime section, tracked the anime way (built in 0.2.78; planned 2026-11-01)
 
 Asked for: "an anime section that keeps track of anime differently than TV shows".
 
@@ -16,7 +16,15 @@ Owner's answers (2026-11-01):
 - **Overlap:** anime **still shows in Movies & shows** (Discover's Anime, For you, Follow, Next Up and Trakt
   stay as they are); the Anime tab adds its own tracking on top.
 
-Not built yet. Behind a new flag, `tv_anime`. Playing needs `tv_addons` and an anime-capable addon in the
+**Built** (0.2.78), behind the flag `tv_anime`: `server/anime.py` (routes, sync), `server/anilist.py`, `server/animemap.py`,
+`server/animelist.py`, `web-tv/app.js` (`Anime`, `renderAnime…`, `animePanel`). What changed from the plan while building:
+the phone's callback is `/al/done` (not under `/api/`, since the phone isn't signed in to Encore), so
+`ANILIST_REDIRECT_URL` is e.g. `http://encore-tv:8082/al/done`; Account → Anime has "Read again" (pull now).
+
+To switch it on: `ENCORE_FEATURES=…,tv_addons,tv_anime`. For AniList: create an app at anilist.co/settings/developer
+with that redirect URL, then set `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`, `ANILIST_REDIRECT_URL`.
+
+The rest of this file is the plan as approved (still how it works). Playing needs `tv_addons` and an anime-capable addon in the
 profile's AIOStreams; the Anime tab's browsing and lists work without it.
 
 ## Where the data comes from
@@ -74,7 +82,7 @@ profile's AIOStreams; the Anime tab's browsing and lists work without it.
 
 - **Phone-link sign-in**:
   1. The owner registers a free AniList app with redirect URL `ANILIST_REDIRECT_URL`, Encore's address as the
-     phone reaches it, e.g. `http://encore-tv:8082/api/tv/anilist/callback`. AniList accepts any URI; this needs
+     phone reaches it, e.g. `http://encore-tv:8082/al/done`. AniList accepts any URI; this needs
      checking with a real app. `ANILIST_CLIENT_ID` and `ANILIST_CLIENT_SECRET` go on the server.
   2. Account → Anime → Connect AniList shows a QR code and a short link, `…/al/<code>`. The code lasts
      10 minutes and works once.
@@ -114,7 +122,7 @@ profile's AIOStreams; the Anime tab's browsing and lists work without it.
 - `POST /api/tv/anime/list` `{id, status?, progress?, score?, audio?, remove?}`, checked against the
   whitelist and ranges
 - `GET|POST|DELETE /api/tv/anilist`: state; `{start:true}` → `{code, url, qr_text, expires_in}`; disconnect
-- `GET /al/<code>` and `GET /api/tv/anilist/callback`: the phone's side, without Encore sign-in, codes only
+- `GET /al/<code>` and `GET /al/done`: the phone's side, without Encore sign-in, codes only
 - Position saves: in `api_tv_position_set`, an addon item with a `kitsu:` id, or an IMDb id plus a season that
   the mapping file can resolve without doubt, also updates `tv_anime_list` (see Tracking rules) and marks it
   dirty.

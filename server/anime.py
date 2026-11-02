@@ -127,6 +127,26 @@ def note_watch(uid, user, v, pos, dur):
             "ask_score": completed and not e.get("score")}
 
 
+def likes(uid):
+    """For you (movies and shows) learns from the anime list: {watch key: "liked" (scored 8 or more) | "dropped"}."""
+    if not on():
+        return {}
+    out = {}
+    for e in app.store.anime_list(uid):
+        verdict = "dropped" if e["status"] == "DROPPED" else "liked" if e["score"] >= 80 else None
+        if not verdict:
+            continue
+        m = animemap.entry(e["anilist_id"]) or {}
+        kitsu = e["title"].get("kitsu") or m.get("kitsu")
+        movie = e["title"].get("format") == "MOVIE"
+        if kitsu:
+            out[f"{'movie' if movie else 'series'}:kitsu:{kitsu}"] = verdict
+        for imdb in m.get("imdb") or []:   # (a whole show: a liked season makes it count more; one dropped season doesn't drop it)
+            if verdict == "liked":
+                out.setdefault(f"{'movie' if movie else 'series'}:{imdb}", verdict)
+    return out
+
+
 def order_streams(user, item, found):
     """An anime's versions: the profile's sub or dub first (the addon's order otherwise)."""
     if not on() or not item.startswith("kitsu:"):

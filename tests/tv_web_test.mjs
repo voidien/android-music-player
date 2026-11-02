@@ -45,10 +45,13 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
-  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons",
+  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons,tv_anime",
   TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "",
   TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US",   // a fake TMDB and Trakt, on the media host
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
+  ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000",   // a fake AniList
+  ANILIST_CLIENT_ID: "alid", ANILIST_CLIENT_SECRET: "alsecret", ANILIST_REDIRECT_URL: `http://127.0.0.1:${TV}/al/done`,
+  ANIME_MAP_URL: `http://127.0.0.1:${MEDIA}/anime-map.json`, KITSU_URL: `http://127.0.0.1:${MEDIA}/kitsu`,
   RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
@@ -691,6 +694,69 @@ try {
   await page.waitForFunction(() => location.hash.includes("services=337"));
   ok(true, "Discover: My services");
   await page.evaluate(() => fetch("/api/tv/addon/follow", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "tt0000002", on: false }) }));
+
+  // --- the Anime tab (flag tv_anime; a fake AniList): charts, an anime's page, the list, sub or dub, a score, AniList from a phone
+  ok(await page.$('[data-nav="anime"]:not([hidden])'), "Anime is in the menu");
+  await page.goto(BASE + "/#/anime");
+  await page.waitForSelector('#an-rows .tcard[href="#/anime/1001"]');
+  ok((await page.$$eval("#an-rows h2", (h) => h.map((x) => x.textContent))).includes("Trending"), "Anime: this season and trending");
+  await shot(page, "anime-home");
+  await page.click('#an-rows .tcard[href="#/anime/1001"]');
+  await page.waitForSelector("#an-status");
+  ok(/Add to my list/.test(await page.textContent("#an-status")) && await page.$$eval(".episodes .episode", (e) => e.length) === 3
+    && await page.$('.anime-page .tcard[href="#/anime/1002"]'), "an anime's page: its episodes (from your addon) and its sequel");
+  await page.click("#an-status");
+  await page.waitForSelector("#menu .menu-item");
+  await page.click('#menu .menu-item:has-text("Plan to watch")');
+  await page.waitForFunction(() => /Plan to watch/.test(document.querySelector("#an-status")?.textContent || ""));
+  ok(true, "Status: Plan to watch");
+  await shot(page, "anime-page");
+  await page.click("#an-audio");
+  await page.waitForFunction(() => document.querySelector("#an-audio")?.getAttribute("aria-pressed") === "true");
+  ok(/Dub/.test(await page.textContent("#an-audio")), "Sub / Dub: this anime dubbed");
+  await page.click("#an-play");
+  await page.waitForSelector("#menu .menu-item");
+  ok(/English Dub/.test(await page.textContent("#menu .menu-item")), "its versions: dubbed first");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  await page.evaluate(() => Positions.save({ id: "a:movie:kitsu:3", name: "Anime Film" }, 5000, 5000, true));   // (the film, watched to the end)
+  await page.waitForFunction(() => /How was Anime Film/.test(document.querySelector("#menu:not([hidden])")?.textContent || ""));
+  ok(true, "the last of an anime: Completed, and it asks for a score");
+  await page.click('#menu .menu-item:has-text("9")');
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  await page.goto(BASE + "/#/anime/list");
+  await page.waitForSelector('#al-status [data-status="COMPLETED"]');
+  ok(/Completed \(1\)/.test(await page.textContent('#al-status [data-status="COMPLETED"]')) && /Plan to watch \(1\)/.test(await page.textContent('#al-status [data-status="PLANNING"]')),
+    "My list: a tab per status, with counts");
+  await page.click('#al-status [data-status="COMPLETED"]');
+  await page.waitForFunction(() => location.hash.includes("status=COMPLETED") && document.querySelector('#al-grid .tcard[href="#/anime/1003"]'));
+  ok(/★ 9/.test(await page.textContent("#al-grid .tcard")), "Completed: the film, with its score");
+  await page.goto(BASE + "/#/anime/season");
+  await page.waitForSelector("#as-grid .tcard");
+  await page.selectOption("#as-format", "MOVIE");
+  await page.waitForFunction(() => location.hash.includes("format=MOVIE") && document.querySelectorAll("#as-grid .tcard").length === 1);
+  const seasonName = await page.textContent("#as-name");
+  await page.click("#as-prev");
+  await page.waitForFunction((n) => document.querySelector("#as-name") && document.querySelector("#as-name").textContent !== n, seasonName);
+  ok(true, "Seasons: a format, and the season before");
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector("#an-pref");
+  await page.selectOption("#an-pref", "dub");
+  await page.waitForFunction(() => fetch("/api/auth/state").then((r) => r.json()).then((s) => s.user.settings.anime_audio === "dub"));
+  ok(true, "Account → Anime: dubbed first");
+  await page.click("#al-on");
+  await page.waitForSelector("#al-qr svg");
+  const alLink = await page.textContent("#al-code .code-big");
+  ok(/\/al\/[a-z0-9]+$/.test(alLink), "AniList: a QR code and a short link for the phone");
+  await shot(page, "anime-anilist-qr");
+  const phoneDone = await (await fetch("http://" + alLink.trim())).text();   // the phone: on to AniList (approves), back to Encore
+  ok(/Connected as ani_tester/.test(phoneDone), "the phone: connected");
+  await page.waitForFunction(() => /Connected as ani_tester/.test(document.querySelector("#an-anilist")?.textContent || ""), null, { timeout: 15000 });
+  ok(true, "the TV sees it by itself");
+  await page.click("#al-off");
+  await page.waitForSelector("#al-on");
+  ok(true, "AniList: disconnect");
+
   await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
   await page.goto(BASE + "/#/");
 

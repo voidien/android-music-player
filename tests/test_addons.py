@@ -131,6 +131,14 @@ def test_rank_and_mix():
     assert [c["id"] for c in m] == ["tmdb:1", "tmdb:2", "tmdb:7", "tmdb:3"], "two of Encore's, then Trakt's next new one"
 
 
+def test_anime_scores_count():
+    now = time.time()
+    ws = [watch("series:kitsu:1", "Loved", 0, kind="series", done=1), watch("series:kitsu:2", "Dropped", 0, kind="series", done=5),
+          watch("movie:a", "A", 0, finished=True)]
+    s = titlerecs.seeds(ws, now, likes={"series:kitsu:1": "liked", "series:kitsu:2": "dropped"})
+    assert sorted((x["w"]["key"], x["weight"]) for x in s) == [("movie:a", 1.5), ("series:kitsu:1", 1.5)], "liked 1.0 -> 1.5; dropped left out"
+
+
 def test_anime_watchers_get_anime_first():
     now = time.time()
     s = titlerecs.seeds([watch("series:k", "Frieren", 0, kind="series", done=3, anime=True)], now)

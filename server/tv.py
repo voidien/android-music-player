@@ -1312,7 +1312,7 @@ def build_title_recs(uid):
     if t and time.time() - (t.get("imported") or 0) > TRAKT_IMPORT_EVERY:
         trakt_import(uid)
     watches = app.store.title_watches(uid, 80)
-    seed_list = titlerecs.seeds(watches, time.time()) if tmdb.available() else []
+    seed_list = titlerecs.seeds(watches, time.time(), likes=anime.likes(uid)) if tmdb.available() else []
     recs_of = {}
 
     def one(s):
@@ -1354,8 +1354,8 @@ def build_title_recs(uid):
             except trakt.TraktError as e:
                 app.log("Trakt picks skipped:", str(e)[:120])
     items = titlerecs.mix(encore, picks)
-    anime = [c for c in items if c.get("anime")] if titlerecs.anime_share(seed_list) >= 0.3 else []
-    return {"items": items[:60], "anime": anime[:30] if len(anime) >= 6 else [], "seeds": len(seed_list), "trakt": bool(tok),
+    anime_items = [c for c in items if c.get("anime")] if titlerecs.anime_share(seed_list) >= 0.3 else []
+    return {"items": items[:60], "anime": anime_items[:30] if len(anime_items) >= 6 else [], "seeds": len(seed_list), "trakt": bool(tok),
             "discover": tmdb.available()}
 
 
