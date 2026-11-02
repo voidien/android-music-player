@@ -640,9 +640,16 @@ try {
     && /3 versions/.test(await page.textContent("#menu .t-sub")), "then its versions, under the show and episode in full");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
-  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.goto(BASE + "/#/title/movie/tmdb:777");   // (listed by its TMDB id, as AIOStreams' catalogs do)
   await page.waitForSelector("#t-versions");
-  ok(/Test Movie \(web\)/.test(await page.textContent(".t-info h1")), "a movie's page");
+  await page.click("#t-versions");
+  await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
+  ok(/3 versions/.test(await page.textContent("#menu .t-sub")), "a movie listed by its TMDB id finds its versions (under its IMDb id)");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.waitForFunction(() => /Test Movie \(web\)/.test(document.querySelector(".t-info h1")?.textContent || "") && !document.querySelector("#view.busy"));
+  ok(await page.$("#t-versions"), "a movie's page");
   await page.click("#t-versions");
   await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
   const vers = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.innerText));

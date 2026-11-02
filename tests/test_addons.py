@@ -64,7 +64,12 @@ def test_titles_and_episodes():
                            "videos": [{"id": "tt0903747:0:1", "season": 0, "episode": 1}, {"id": "tt0903747:2:1", "season": 2, "episode": 1},
                                       {"id": "tt0903747:1:2", "season": 1, "number": 2}, {"id": "bad id", "season": 1, "episode": 1}]}, "series")
     assert [e["id"] for e in m["episodes"]] == ["tt0903747:1:2", "tt0903747:2:1", "tt0903747:0:1"], "in order, specials last"
-    assert m["trailer"] == "HhesaQXLuRY"
+    assert m["trailer"] == "HhesaQXLuRY" and m["video_id"] is None
+    mv = addons.clean_meta({"id": "tmdb:155", "type": "movie", "name": "The Dark Knight", "imdb_id": "tt0468569",
+                            "behaviorHints": {"defaultVideoId": "tt0468569"}}, "movie")
+    assert mv["id"] == "tmdb:155" and mv["video_id"] == "tt0468569", "a movie's versions are under its defaultVideoId (Stremio's rule)"
+    assert addons.clean_meta({"id": "tmdb:1", "type": "movie", "name": "x", "imdb_id": "tt0000009"}, "movie")["video_id"] == "tt0000009"
+    assert addons.clean_meta({"id": "tmdb:1", "type": "movie", "name": "x", "behaviorHints": {"defaultVideoId": "../etc"}}, "movie")["video_id"] is None
 
 
 def test_the_manifest():

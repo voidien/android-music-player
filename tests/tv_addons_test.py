@@ -131,6 +131,10 @@ def main():
         check("a show's page: episodes in order, specials last",
               [e["id"] for e in show["episodes"]][:2] == ["tt0000002:1:1", "tt0000002:1:2"] and show["episodes"][-1]["season"] == 0)
         check("an id that isn't one", a.req("/api/tv/addon/meta/movie/..%2Fetc")[0] in (400, 404))
+        tm = a.j("/api/tv/addon/meta/movie/tmdb:777")
+        check("a movie listed by its TMDB id (AIOStreams' catalogs): its page uses the id its versions are under (defaultVideoId)",
+              tm["id"] == "tt0000001" and tm["name"] == "Test Movie (TMDB id)" and a.j("/api/tv/addon/streams/movie/tt0000001")["versions"]
+              and a.j("/api/tv/addon/streams/movie/tmdb:777")["versions"] == [])
 
         # --- versions and playing
         vs = a.j("/api/tv/addon/streams/movie/tt0000001")["versions"]

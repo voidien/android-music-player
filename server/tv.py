@@ -1525,8 +1525,13 @@ class AddonRoutes:
         a = self.addon()
         m = re.match(r"^tmdb:(\d{1,9})$", item)
         if m and tmdb.available():   # from Discover or For you: the addon and Stremio know titles by their IMDb id
-            item = tmdb_cached(("tmdbimdb", type_, m.group(1)), 7 * 86400, tmdb.imdb_of, type_, m.group(1)) or item
+            try:
+                item = tmdb_cached(("tmdbimdb", type_, m.group(1)), 7 * 86400, tmdb.imdb_of, type_, m.group(1)) or item
+            except app.UpstreamError as e:   # (TMDB away or doesn't know it: the addon may)
+                app.log("TMDB id not turned into IMDb's:", str(e)[:120])
         t = self.show_meta(a, type_, item)
+        if type_ == "movie" and t.get("video_id"):   # its versions are under this id (AIOStreams: "tmdb:155" -> "tt0468569")
+            t = {**t, "id": t["video_id"]}
         self.send_json({**t, "following": type_ == "series" and any(f["key"] == f"series:{t['id']}" for f in app.store.followed_titles(self.uid))})
 
     def show_meta(self, a, type_, item):

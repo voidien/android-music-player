@@ -223,6 +223,13 @@ def clean_meta(d, kind):
                     "released": _s(v.get("released"), 30), "thumb": _img(v.get("thumbnail")), "overview": _s(v.get("overview") or v.get("description"), 500)})
     eps.sort(key=lambda e: (e["season"] == 0, e["season"], e["episode"]))   # specials last
     t["episodes"] = eps[:3000]
+    # where a movie's versions are (Stremio's own rule): its behaviorHints.defaultVideoId, else its IMDb id. AIOStreams'
+    # TMDB catalogs list movies as "tmdb:155" but find versions only by "tt0468569"
+    hints = d.get("behaviorHints") if isinstance(d.get("behaviorHints"), dict) else {}
+    vid = hints.get("defaultVideoId") if isinstance(hints.get("defaultVideoId"), str) and ITEM_ID_RE.match(hints["defaultVideoId"]) else None
+    if not vid and isinstance(d.get("imdb_id"), str) and re.match(r"^tt\d{5,10}$", d["imdb_id"]):
+        vid = d["imdb_id"]
+    t["video_id"] = vid if vid and vid != t["id"] else None
     return t
 
 

@@ -166,6 +166,11 @@ def addon(path, host):
                             "videos": [{"id": f"kitsu:1:{e}", "episode": e, "title": f"Anime episode {e}", "released": f"2020-01-0{e}"} for e in (1, 2, 3)]}})
     if re.match(r"^subtitles/(movie|series)/", rest):   # the addon's subtitles resource
         return ok({"subtitles": [{"id": "s3", "url": f"{base}/subs/fr.vtt", "lang": "fre"}, {"id": "s1", "url": f"{base}/subs/en.srt", "lang": "eng"}]})
+    if rest == "meta/movie/tmdb:777":   # like AIOStreams' TMDB catalogs: a movie by its TMDB id, its versions under its IMDb id
+        return ok({"meta": {"id": "tmdb:777", "type": "movie", "name": "Test Movie (TMDB id)", "releaseInfo": "2021", "imdb_id": "tt0000001",
+                            "behaviorHints": {"defaultVideoId": "tt0000001", "hasScheduledVideos": False}}})
+    if rest == "stream/movie/tmdb:777":   # (asked by the TMDB id: only AIOStreams' error entries, nothing to play)
+        return ok({"streams": [{"name": "[x] aiosubtitle", "description": "Addon is no longer hosted", "externalUrl": "stremio:///"}]})
     mm = re.match(r"^meta/(movie|series)/(tt\d+)$", rest)
     if mm:
         found = next((x for x in movies + shows if x["id"] == mm.group(2)), None)

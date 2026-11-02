@@ -92,6 +92,9 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
   Server settings → "Addons on your network", redirects included (`addons.url_ok`, `_CheckedRedirects`, and `app.upstream`'s host check).
   A name can still be pointed elsewhere between the check and the connection (DNS rebinding); keep the instance
   tailnet-only if that matters to you.
+- A movie's versions are asked for under its `behaviorHints.defaultVideoId` (else its `imdb_id`), as Stremio does:
+  AIOStreams' TMDB catalogs list movies as `tmdb:155`, and its sources only find them by `tt0468569`
+  (`addons.clean_meta` → `video_id`; the title page then uses that id).
 - Where you stopped: `tv_positions` under ids `a:<type>:<addon id>` (`a:series:tt0903747:1:2`), through
   `tv.clean_item`. YouTube's Continue watching leaves them out; `/api/tv/addon/continue` (and the Movies tab) has them.
 - The Android app: `PlayerLink` takes the plan's `mime` (MKV); `Decoders.caps` also lists `hevc`, `hevchdr`, `dv`,
