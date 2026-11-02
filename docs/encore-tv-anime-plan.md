@@ -1,0 +1,213 @@
+# Encore TV: an Anime section, tracked the anime way (plan, 2026-11-01)
+
+Asked for: "an anime section that keeps track of anime differently than TV shows".
+
+Owner's answers (2026-11-01):
+- **Tracking:** status lists (Watching, Plan to watch, Completed, On hold, Dropped, Rewatching) with progress
+  such as 7/12; a **score** 1–10; **sub or dub** per anime.
+- **Sync:** **AniList**, each profile its own account.
+- **Entries:** **match AniList**: each season or part is its own entry with its own status, score and progress.
+  An anime's page groups its other seasons (sequel, prequel, side stories).
+- **Sign-in:** a **phone link**: the TV shows a QR code and a short link to the Encore server. You open it on
+  the phone, approve on AniList, and the TV connects.
+- **Progress:** **automatic**. Finishing an episode raises the progress, and the status becomes Watching. After
+  the last episode it becomes Completed, and Encore asks for a score.
+- **Where:** **its own Anime tab** in the side menu.
+- **Overlap:** anime **still shows in Movies & shows** (Discover's Anime, For you, Follow, Next Up and Trakt
+  stay as they are); the Anime tab adds its own tracking on top.
+
+Not built yet. Behind a new flag, `tv_anime`. Playing needs `tv_addons` and an anime-capable addon in the
+profile's AIOStreams; the Anime tab's browsing and lists work without it.
+
+## Where the data comes from
+
+- **AniList GraphQL** (`https://graphql.anilist.co`; set `ANILIST_URL` for tests): the season charts, trending,
+  search, an anime's details, its relations (other seasons), recommendations and airing times. Browsing needs
+  no key; a profile's list needs its AniList sign-in.
+  - **The rate limit is shared by the whole server**: 90 requests a minute, cut to **30 a minute** while AniList
+    is in its current degraded state. So:
+    - one server-wide limiter, about 25 a minute, which queues requests and honours `Retry-After`
+    - batched queries (`Page { media(id_in: [...]) }`, up to 50 at a time)
+    - caches: details for a day, season charts 6 h, airing 1 h, a list pull at most every 15 min per profile
+    - nothing polled by devices (the standing energy rule)
+- **Id mapping**: AniList ids ↔ the **Kitsu** ids that anime addons play by, plus MAL, IMDb and TMDB with
+  the season. This comes from the Fribb `anime-lists` file (`anime-list-mini.json`, a few MB), downloaded at
+  start and then daily into `DATA_DIR` (`ANIME_MAP_URL` overrides it). Kitsu's own mappings API is the fallback for a
+  miss. Each Kitsu entry is one season or part with its own episodes numbered 1..N, the same as AniList, so
+  playing an AniList entry means asking the profile's addon for `kitsu:<id>` and `kitsu:<id>:<n>`.
+- **Playing**: unchanged, through the profile's own AIOStreams (relay or direct), `a:series:kitsu:<id>:<n>` ids,
+  positions in `tv_positions`.
+
+## Storage (`store.MIGRATIONS`, reversible)
+
+- **`tv_anime_list`** `(user_id, anilist_id, status, progress, score, rewatches, audio, title JSON, started,
+  completed, updated, dirty, PK(user_id, anilist_id))`
+  - `status`: AniList's own `CURRENT|PLANNING|COMPLETED|PAUSED|DROPPED|REPEATING`.
+  - `score`: 0–100, the same as AniList's `scoreRaw`, so any AniList score format works. The page shows 1–10.
+  - `audio`: `sub` | `dub` | null (null means the profile's default).
+  - `dirty`: the entry is waiting to go to AniList.
+- **`tv_anilist`** `(user_id PK, token, expires, anilist_user, username, imported, pulled, updated)`
+  - This is a secret like `tv_trakt`: never in `public_user`, never sent to a page.
+  - Tokens last a year and can't be refreshed; when one is about to run out, Account says "Connect again".
+- **`tv_anilist_login`** `(code PK, user_id, state, created, used)`: a phone-link code, which lasts 10 minutes and
+  works once.
+- **Settings**: `anime_audio` (default `sub`) goes in the profile's settings through the `api_me_settings` whitelist.
+
+## Tracking rules (`server/animelist.py`, pure functions, unit-tested)
+
+- **Finishing an episode** (90%, the same as now) of an anime whose AniList entry is known:
+  - The progress becomes max(progress, n).
+  - The status becomes Watching when it was empty, Plan to watch, On hold or Dropped.
+  - On the last episode, when the episode count is known and the anime has finished airing, the status becomes
+    Completed and the finish date is set. The page then asks for a score (a 1–10 picker that can be skipped).
+  - When the status is Rewatching, finishing the last episode adds one rewatch and sets the status back to
+    Completed.
+  - Watching an episode again, or an earlier one, never lowers the progress.
+- **By hand**, on the anime's page: the status, progress − / +, the score, sub or dub, and Remove.
+- **Sub or dub orders the versions; it doesn't hide any.** `addons.describe` learns the audio from the
+  version's name, description and file name: `dub`/`dubbed`/`english audio` → dub, `dual audio`/`multi` → both,
+  Japanese-only or nothing said → sub. The preferred ones come first, each version gets a Sub, Dub or Dual
+  badge, and the rest keep today's order. It can only be as good as the addon's naming (AIOStreams has its own
+  language filters too).
+
+## AniList sync (`server/anilist.py`)
+
+- **Phone-link sign-in**:
+  1. The owner registers a free AniList app with redirect URL `ANILIST_REDIRECT_URL`, Encore's address as the
+     phone reaches it, e.g. `http://encore-tv:8082/api/tv/anilist/callback`. AniList accepts any URI; this needs
+     checking with a real app. `ANILIST_CLIENT_ID` and `ANILIST_CLIENT_SECRET` go on the server.
+  2. Account → Anime → Connect AniList shows a QR code and a short link, `…/al/<code>`. The code lasts
+     10 minutes and works once.
+  3. The phone opens the link. No Encore sign-in is needed, because the code stands for the profile. It is sent
+     on to `anilist.co/api/v2/oauth/authorize` with a random `state`. AniList sends it back to the callback, and
+     the server exchanges the code for a token (the secret stays on the server). The phone sees "Connected:
+     go back to your TV".
+  4. The TV asks `GET /api/tv/anilist` every 3 s while the panel is open, for at most 10 minutes.
+  5. Security: `state` is checked and used once; codes are bound to the profile, expire, and are rate-limited.
+     The callback page never shows the token, and wrong or old codes say so.
+- **On connecting**: the anime list (`MediaListCollection(type: ANIME)`) is imported and merged. For an entry
+  on both sides, the one changed more recently wins; entries only in Encore go up to AniList.
+- **After that**: each change in Encore marks the entry `dirty`. A background sender on the existing
+  `app.background` pool sends `SaveMediaListEntry` (or `DeleteMediaListEntry`) through the limiter, retrying
+  later on errors. Opening the Anime tab pulls changes made on AniList when the last pull is over 15 minutes
+  old (one query, server-side).
+- **Disconnect** forgets the token (AniList has no revoke) and keeps the Encore list.
+
+## Routes (`tv.AnimeRoutes`, all `need_feature("tv_anime")`)
+
+- `GET /api/tv/anime/home`:
+  - Continue (Watching, with "Ep 8 of 12" and the next episode)
+  - Airing this week (your Watching and Plan to watch, by weekday, from `airingSchedule`)
+  - This season (popular)
+  - Trending
+  - Plan to watch
+- `GET /api/tv/anime/season?year=&season=WINTER|SPRING|SUMMER|FALL&sort=&format=&genre=&page=`
+- `GET /api/tv/anime/search?q=`
+- `GET /api/tv/anime/<anilist id>`:
+  - the details, with the next episode's time
+  - the list entry
+  - relations, grouped as the other seasons
+  - recommendations
+  - the Kitsu id
+  - the episodes, from the addon's meta for the Kitsu id, else numbered 1..N
+- `GET /api/tv/anime/list?status=&sort=`
+- `POST /api/tv/anime/list` `{id, status?, progress?, score?, audio?, remove?}`, checked against the
+  whitelist and ranges
+- `GET|POST|DELETE /api/tv/anilist`: state; `{start:true}` → `{code, url, qr_text, expires_in}`; disconnect
+- `GET /al/<code>` and `GET /api/tv/anilist/callback`: the phone's side, without Encore sign-in, codes only
+- Position saves: in `api_tv_position_set`, an addon item with a `kitsu:` id, or an IMDb id plus a season that
+  the mapping file can resolve without doubt, also updates `tv_anime_list` (see Tracking rules) and marks it
+  dirty.
+
+## Web (web-tv)
+
+- **Side menu: Anime** (hidden unless `tv_anime`), `#/anime`. It shows the shelves listed for
+  `/api/tv/anime/home`, and search.
+  - Cards: the poster, the title (English, else romaji), "Ep 7 / 12", and an "Ep 8 in 2 days" badge while airing.
+- **`#/anime/list`**: a tab per status, with counts, and sorting by last updated, score or title. A row shows the
+  poster, the title, the progress, the score, and sub or dub.
+- **`#/anime/season`**: season and year arrows, plus format (TV, Movie, ONA, OVA), genre and sort.
+- **`#/anime/<id>`** (the anime's page):
+  - the banner, poster, synopsis, genres, studio, format, the episode count, and when the next episode comes out
+  - the controls: a Status menu, Progress − / +, a 1–10 Score menu, Sub / Dub, Play next (episode n+1) or
+    Resume
+  - the episodes, with what you've watched marked, and "Other seasons" from the relations
+  - "More like this" from AniList's recommendations
+  - All the controls are `Menu` pickers and buttons for the remote and `SpatialNav`, the same as now.
+- **After the last episode**: a "How was it?" 1–10 picker on the playing page, which can be skipped.
+- **Account → Anime**:
+  - Prefer: Sub / Dub
+  - AniList: Connect shows the QR code and the short link; once connected, the name, Import again and
+    Disconnect
+- **QR code**: a small vendored encoder in `web-tv/vendor/` (MIT, no CDN), since the repo has none.
+- **The Android app**: no change needed. The same player and pages; the badges and pickers are web.
+
+## Anime in both places
+
+- Movies & shows stays as it is: Discover's Anime, For you, Follow, Next Up and Trakt.
+- Playing from the Anime tab is an addon item too, so it also lands in `tv_title_watch` and in For you, as now.
+- What you finish in Movies & shows, by a Kitsu id or by IMDb id plus season when the mapping can resolve it,
+  also moves the anime list.
+- For you gains one input: scores from the anime list. An 8 or more makes a title count more as a seed;
+  Dropped counts as not liked.
+- Trakt keeps getting what it gets today. A Kitsu-only anime isn't sent to Trakt, because Trakt needs an
+  IMDb, TMDB or TVDB episode.
+
+## Tests
+
+- **`tests/mock_media.py`** gets:
+  - a fake AniList GraphQL, answering by the query's operation name, with OAuth authorize, token and a recorded
+    `SaveMediaListEntry`
+  - a fake mapping file
+  - fake anime addon metas and streams named "Dual audio", "English dub" and plain
+- **Unit tests** (`tests/test_anime.py`):
+  - the status changes, including Rewatching and "never lower progress"
+  - completing an anime only once its episode count is known and it has finished airing
+  - score conversion
+  - the mapping lookups, including a doubtful IMDb plus season, which is skipped
+  - sub/dub detection and ordering
+  - the rate limiter
+- **`tests/tv_anime_test.py`** (end to end):
+  - the phone link: code to authorize to callback to connected; the code works once and expires; `state` is
+    checked; another profile isn't affected; the token never reaches a page
+  - the import merge, with the newer side winning
+  - finishing an episode raises the progress and sends one mutation; the last episode completes the anime,
+    then the score is sent
+  - sub/dub ordering on the versions
+  - the Movies & shows overlap
+  - with the flag off, or without `ANILIST_*`, those parts 404 and the rest still works
+- **`tests/tv_web_test.mjs`**:
+  - the Anime tab's shelves
+  - the list tabs
+  - the anime page's controls with the keyboard
+  - the score prompt after the last episode
+  - the Account panel showing a QR code, then connected
+- **CI**: the same `checks.yml`.
+
+## Order
+
+1. Anime tab, AniList browsing, the mapping file, Encore's own list (status, progress, score, sub/dub), and
+   automatic progress, without sync.
+2. AniList sign-in (phone link) and two-way sync.
+3. The airing calendar, Movies & shows overlap by IMDb plus season, scores in For you, docs, and the version bump.
+
+Each step gets tests, a commit and a push on the session branch; nothing goes to main until the owner says so.
+
+## Settings
+
+- **The owner registers once**: create an app at anilist.co/settings/developer with the redirect
+  `ANILIST_REDIRECT_URL`. Then set `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET` and `ANILIST_REDIRECT_URL`.
+- **For tests**: `ANILIST_URL` and `ANIME_MAP_URL`.
+- docker-compose passes the three settings through.
+
+## Risks and things to check
+
+- **AniList's rate limit is shared by the whole server** (30 a minute while degraded). With several profiles
+  importing large lists at once, the queue makes them slow but not broken. The import is shown as "Importing…".
+- **The redirect URL must be reachable from the phone**, for example on Tailscale. An `http://` tailnet address
+  should be accepted ("any valid URI"); this needs checking when the app is registered.
+- **The mapping file is community-made.** A wrong or missing mapping means an anime can't be played from the
+  Anime tab ("Not found in your addon"), or a Movies & shows watch doesn't move the list. When in doubt, the
+  mapping is skipped rather than guessed.
+- **The profile's AIOStreams needs an addon that finds streams by Kitsu id** (most anime addons do). The
+  Account page says so when none of the profile's anime plays.
