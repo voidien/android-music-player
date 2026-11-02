@@ -1,6 +1,7 @@
 package app.encore.tv
 
 import android.app.AlertDialog
+import android.os.Build
 import android.view.View
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -86,12 +87,25 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
             (if (f.bitrate > 0) ", ${f.bitrate / 1000} kbps" else "")
         lines += "Colours: " + colours(f)
         lines += "This screen takes HDR10: " + if (runCatching { Decoders.screenHdr10(activity) }.getOrDefault(false)) "yes" else "no"
+        lines += "Screen right now: " + screenNow()
         lines += "This device can play: " + Decoders.caps(activity).ifEmpty { "(not known)" }
         AlertDialog.Builder(activity)
             .setTitle("Stats")
             .setMessage(lines.joinToString("\n"))
             .setPositiveButton("OK", null)
             .show()
+    }
+
+    /** Whether the screen is showing HDR at this moment: Android 14+ tells how much brighter than white it lets highlights
+     * go (1 = not HDR). Android only does that while an HDR video fills at least half the screen. */
+    private fun screenNow(): String {
+        if (Build.VERSION.SDK_INT < 34) return "Android 14 or newer tells this"
+        val d = activity.display ?: return "not known"
+        if (!d.isHdrSdrRatioAvailable) return if (activity.isTV) "the TV shows it (its HDR badge or picture mode)" else "this screen doesn't tell"
+        val r = d.hdrSdrRatio
+        return if (r > 1.05f) "HDR, highlights up to ${String.format(java.util.Locale.US, "%.1f", r)}× brighter than white"
+        else "not HDR" + if (activity.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE && !activity.isTV)
+            " (Android shows HDR when the video fills the screen: try full screen)" else ""
     }
 
     private fun colours(f: androidx.media3.common.Format?): String {

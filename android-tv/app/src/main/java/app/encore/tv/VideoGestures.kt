@@ -30,6 +30,9 @@ import kotlin.math.roundToInt
  *    (works on the watch page and full screen; Android keeps picture-in-picture taps to itself)
  *  - full screen only: drag up/down on the right half for the phone's media volume, on the
  *    left half for brightness (this window only; back to normal when you leave full screen)
+ *  - an HDR video full screen (phones): brightness goes to full by itself, so HDR's highlights get the
+ *    room they need (Android's own HDR boost starts from the brightness the screen is at); a drag still
+ *    changes it, and the phone's own brightness comes back on leaving full screen or for a video that isn't HDR
  * A single tap still shows or hides the player's controls, and its buttons and seek bar get
  * their touches first (this only sees touches the controls didn't take).
  */
@@ -55,6 +58,8 @@ class VideoGestures(
     private var drag = Drag.NONE
     private var startLevel = 0f
     private var startVolume = 0
+    private var manual = false   // dragged since full screen started: that level stands
+    private var autoFull = false  // full brightness set here for an HDR video
 
     private enum class Drag { NONE, BRIGHTNESS, VOLUME, IGNORED }
 
@@ -140,6 +145,8 @@ class VideoGestures(
             when (drag) {
                 Drag.BRIGHTNESS -> {
                     val level = (startLevel + moved).coerceIn(0.01f, 1f)
+                    manual = true
+                    autoFull = false
                     activity.window.attributes = activity.window.attributes.apply { screenBrightness = level }
                     show("☀  ${(level * 100).roundToInt()}%", Gravity.CENTER)
                 }
@@ -164,8 +171,19 @@ class VideoGestures(
             .getOrDefault(0.5f).coerceIn(0.01f, 1f)
     }
 
+    /** An HDR video full screen (want): full brightness, unless brightness was dragged; otherwise undo it. */
+    fun hdrBrightness(want: Boolean) {
+        if (manual || want == autoFull) return
+        autoFull = want
+        activity.window.attributes = activity.window.attributes.apply {
+            screenBrightness = if (want) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+    }
+
     /** Leaving full screen: the phone's own brightness again. */
     fun resetBrightness() {
+        manual = false
+        autoFull = false
         val a = activity.window.attributes
         if (a.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
             activity.window.attributes = a.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }

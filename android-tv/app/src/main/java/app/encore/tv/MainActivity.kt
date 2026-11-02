@@ -136,6 +136,7 @@ class MainActivity : Activity() {
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(video, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         player = PlayerLink(this) { toPage(it) }
+        player.onTracks = { hdrBrightness() }
         player.onReady = { c ->
             video.player = c
             c.addListener(object : Player.Listener {
@@ -633,6 +634,7 @@ class MainActivity : Activity() {
         video.useController = !inPip()
         applyControlsStyle()
         if (!full) gestures.resetBrightness()
+        hdrBrightness()
         web?.visibility = if (full && !overlayShown) View.GONE else View.VISIBLE
         // over the video, the page is see-through: only its panel shows
         web?.setBackgroundColor(if (overlayShown) Color.TRANSPARENT else Color.parseColor("#0F0F10"))
@@ -645,6 +647,12 @@ class MainActivity : Activity() {
         }
         root.requestApplyInsets()
         keepAwake()
+    }
+
+    /** Phones: an HDR video full screen gets full brightness (VideoGestures). */
+    private fun hdrBrightness() {
+        if (!::gestures.isInitialized || !::player.isInitialized) return
+        gestures.hdrBrightness(!isTV && fullscreen() && !inPip() && Decoders.playingHdr(player.controller))
     }
 
     private fun keepAwake() {

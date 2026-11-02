@@ -6,7 +6,9 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
 import android.view.Display
+import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -65,6 +67,17 @@ object Decoders {
         val long = max(w, h)
         val short = min(w, h)
         return min(short, long * 9 / 16)
+    }
+
+    /** The video track playing now is HDR (HDR10, HLG, or Dolby Vision 7/8 played as its HDR10 layer). */
+    fun playingHdr(p: Player?): Boolean {
+        val f = p?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_VIDEO }
+            ?.firstNotNullOfOrNull { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+            ?: return false
+        val t = f.colorInfo?.colorTransfer
+        val codecs = f.codecs ?: ""
+        return t == C.COLOR_TRANSFER_ST2084 || t == C.COLOR_TRANSFER_HLG || codecs.contains(".16.09.") ||
+            Regex("^(dvhe|dvh1)\\.0[78]").containsMatchIn(codecs)
     }
 
     /** The screen takes HDR10 (a TV box: the TV it's plugged into, as HDMI tells it). */

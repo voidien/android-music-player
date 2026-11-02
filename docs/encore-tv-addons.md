@@ -46,6 +46,12 @@ addon.
   the video's frame for "bars"); browser: `Picture` (object-fit and a CSS scale).
 - **Stats** (the gear → Stats) say what the colours really are: a Dolby Vision file on a device without a Dolby
   Vision decoder plays its HDR10 layer ("HDR10 (the HDR10 layer of Dolby Vision profile 8…)"); profile 5 has none.
+  "Screen right now" (Android 14+, `Display.getHdrSdrRatio`) says whether the screen is showing HDR at that moment
+  and how far above white its highlights go; 1 means it isn't (Android only does it while an HDR video fills at
+  least half the screen). TVs don't report it: the TV's own HDR badge does.
+- **HDR brightness (phones):** an HDR video full screen sets the window to full brightness (`VideoGestures.hdrBrightness`),
+  since Android's own HDR boost starts from the brightness the screen is at. A brightness drag still wins; the phone's
+  own brightness comes back on leaving full screen, in picture-in-picture, or for a video that isn't HDR.
 - **HDR:** the app decodes HEVC 10-bit in hardware and sends HDR10 to the TV where the box and TV take it; Dolby
   Vision where the box has a Dolby Vision decoder (with an HDR10 base layer otherwise). A version that's Dolby Vision
   only (no HDR10 layer, most WEB-DL "DV") is marked "⚠ Dolby Vision only: wrong colours on this TV" on boxes without

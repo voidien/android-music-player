@@ -229,11 +229,15 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, off).build()
     }
 
+    /** The video's tracks changed (another video, or its HDR copy): MainActivity's HDR brightness. */
+    var onTracks: (() -> Unit)? = null
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = report()
 
         override fun onTracksChanged(tracks: Tracks) {
             controller?.let { smartSubtitles(it, tracks) }
+            onTracks?.invoke()
         }
 
         override fun onPlayerError(error: PlaybackException) {
