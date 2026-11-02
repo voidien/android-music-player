@@ -4,6 +4,8 @@
 // (pages draw new ones all the time: a watcher keeps up), and goes back to read-only once you move off it.
 //   TextLock.start(bridge)   in remote mode only; bridge: the app's (showKeyboard), or none in a browser
 //   TextLock.locked(el)      the arrows treat a locked box like a button (left/right move on, not along its text)
+//   TextLock.open(el)        a box opened on purpose (a search box that appears after OK on a button): focus it,
+//                            ready to type, with the keyboard
 window.TextLock = (() => {
   const TEXT = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden]):not([type=file]), textarea";
   let bridge = null, unlocking = false, on = false;
@@ -41,5 +43,9 @@ window.TextLock = (() => {
       lock(e.target);
     });
   }
-  return { start, locked };
+  function open(el) {
+    el.focus({ preventScroll: true });
+    if (on && !el.dataset.typing && (locked(el) || (el.matches?.(TEXT) && !el.readOnly))) unlock(el);   // (not a box that's read-only by design)
+  }
+  return { start, locked, open };
 })();

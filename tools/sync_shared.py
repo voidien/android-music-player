@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KT = {"android": "app/encore/android", "android-tv": "app/encore/tv"}
 GIZZ_KT = "app/gizztapes/android"
 # source (in Encore) -> path in Gizz Tapes; Kotlin files get their package line swapped
-WEB = {"web-shared/passkey.js": "web/passkey.js", "web-shared/cast.js": "web/cast.js"}
+WEB = {"web-shared/passkey.js": "web/passkey.js", "web-shared/cast.js": "web/cast.js", "web-shared/textlock.js": "web/textlock.js"}
 KOTLIN = ["Passkeys.kt"]
 
 
