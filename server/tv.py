@@ -1221,10 +1221,10 @@ def show_of(episode_id):
     return ":".join(parts[:-2] if len(parts) >= 4 else parts[:-1] if len(parts) == 3 else parts)
 
 
-def clean_item(v):
-    """A video, or (flag tv_addons) a movie or an episode: for where you stopped."""
+def clean_item(v, user=None):
+    """A video, or (flag tv_addons, on for this profile) a movie or an episode: for where you stopped."""
     if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"].startswith("a:"):
-        app.need_feature("tv_addons")
+        app.need_access(user, "tv_addons")
         return clean_addon_item(v)
     return clean_video(v)
 
@@ -1359,11 +1359,52 @@ def build_title_recs(uid):
             "discover": tmdb.available()}
 
 
+def addon_public(a):
+    """A profile's addon as pages see it (never the link: it holds the configuration's password)."""
+    if not a:
+        return {"configured": False, "playback": "relay"}
+    m = a["manifest"]
+    return {"configured": True, "name": m.get("name"), "version": m.get("version"), "host": addons.masked(a["url"]),
+            "playback": a["playback"], "catalogs": [{k: c[k] for k in ("type", "id", "name", "search")} for c in m.get("catalogs", [])],
+            "streams": m.get("streams", False)}
+
+
+def set_addon(uid, body, who):
+    """{"url"?, "playback"?} for a profile's addon (the profile itself, or an admin for it)."""
+    playback = body.get("playback")
+    if playback is not None and playback not in app.store.ADDON_PLAYBACK:
+        raise ValueError("playback is relay or direct")
+    if body.get("url") is not None:
+        url, _ = addons.base_of(body.get("url"))
+        try:
+            m = addons.manifest(url)
+        except addons.AddonError as e:
+            raise ValueError(f"Couldn't use that link: {e}")
+        if not m["streams"] and not m["catalogs"]:
+            raise ValueError("That addon has no catalogs or streams for Encore TV to use")
+        old = app.store.get_addon(uid)
+        app.store.set_addon(uid, url, m, playback or (old or {}).get("playback") or "relay")
+        app.log(f"{who} set an addon for movies and shows ({m['name']})")
+    elif playback:
+        if not app.store.get_addon(uid):
+            raise ValueError("Add the addon link first")
+        app.store.set_addon_playback(uid, playback)
+    else:
+        raise ValueError("url or playback")
+
+
+def admin_view(row):
+    """What Profiles & server shows of a profile's Encore TV: who may use what, and its addon (not the link)."""
+    acc = app.store.tv_access(row)
+    a = addon_public(app.store.get_addon(row["id"]))
+    return {**acc, "addon": {k: a.get(k) for k in ("configured", "name", "host", "playback")}}
+
+
 class AddonRoutes:
     """Mixed into TVRoutes."""
 
     def addon(self):
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         a = app.store.get_addon(self.uid)
         if not a:
             raise ValueError("Add your addon (AIOStreams) link on the Account page first")
@@ -1372,46 +1413,49 @@ class AddonRoutes:
         return a
 
     def addon_state(self):
-        a = app.store.get_addon(self.uid)
-        if not a:
-            return {"configured": False, "playback": "relay"}
-        m = a["manifest"]
-        return {"configured": True, "name": m.get("name"), "version": m.get("version"), "host": addons.masked(a["url"]),
-                "playback": a["playback"], "catalogs": [{k: c[k] for k in ("type", "id", "name", "search")} for c in m.get("catalogs", [])],
-                "streams": m.get("streams", False)}
+        return {**addon_public(app.store.get_addon(self.uid)), "locked": app.store.tv_access(self.user)["locked"] and not self.user["is_admin"]}
 
     def api_tv_addon(self, qs):
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         self.send_json(self.addon_state())
 
     def api_tv_addon_set(self, qs):
         """{"url": "https://…/manifest.json", "playback": "relay"|"direct"}: either or both."""
-        app.need_feature("tv_addons")
-        body = self.read_body()
-        playback = body.get("playback")
-        if playback is not None and playback not in app.store.ADDON_PLAYBACK:
-            raise ValueError("playback is relay or direct")
-        if body.get("url") is not None:
-            url, _ = addons.base_of(body.get("url"))
-            try:
-                m = addons.manifest(url)
-            except addons.AddonError as e:
-                raise ValueError(f"Couldn't use that link: {e}")
-            if not m["streams"] and not m["catalogs"]:
-                raise ValueError("That addon has no catalogs or streams for Encore TV to use")
-            old = app.store.get_addon(self.uid)
-            app.store.set_addon(self.uid, url, m, playback or (old or {}).get("playback") or "relay")
-            app.log(f"{self.user['username']} set an addon for movies and shows ({m['name']})")
-        elif playback:
-            if not app.store.get_addon(self.uid):
-                raise ValueError("Add your addon link first")
-            app.store.set_addon_playback(self.uid, playback)
+        app.need_access(self.user, "tv_addons")
+        self.need_unlocked()
+        set_addon(self.uid, self.read_body(), self.user["username"])
         self.send_json(self.addon_state())
 
     def api_tv_addon_clear(self, qs):
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
+        self.need_unlocked()
         app.store.clear_addon(self.uid)
         self.send_json(self.addon_state())
+
+    def need_unlocked(self):
+        if app.store.tv_access(self.user)["locked"] and not self.user["is_admin"]:
+            raise PermissionError("Your admin manages this profile's addon")
+
+    # --- the admin's side (Profiles & server): who may use movies and shows / Anime, and a profile's addon
+    def admin_profile(self, uid):
+        row = app.store.get_user(int(uid))
+        if not row:
+            raise LookupError("no such profile")
+        if "tv_addons" not in app.FEATURES:
+            raise LookupError("not found")
+        return row
+
+    def api_admin_tv_addon_set(self, qs, uid):
+        """{"url"?, "playback"?}: set up a profile's addon for them (the link is never shown again, to anyone)."""
+        row = self.admin_profile(uid)
+        set_addon(row["id"], self.read_body(), f"{self.user['username']} (admin) for {row['username']}")
+        self.send_json(self.admin_users())
+
+    def api_admin_tv_addon_clear(self, qs, uid):
+        row = self.admin_profile(uid)
+        app.store.clear_addon(row["id"])
+        app.log(f"{self.user['username']} removed {row['username']}'s addon")
+        self.send_json(self.admin_users())
 
     def addon_rows(self, a, cats, **kw):
         """Several catalogs at once (on the shared threads), each [] when its addon fails."""
@@ -1512,7 +1556,7 @@ class AddonRoutes:
     def api_tv_addon_media(self, qs, type_, item, v):
         """A version, relayed: only a link this server made for this profile, and only to the addresses
         addons.url_ok allows (redirects too)."""
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         if not addons.TYPE_RE.match(type_) or not addons.ITEM_ID_RE.match(item) or not addons.VERSION_RE.match(v):
             raise ValueError("bad link")
         if not hmac.compare_digest(addon_sig(self.uid, type_, item, v), self.q1(qs, "s")):
@@ -1571,7 +1615,7 @@ class AddonRoutes:
 
     def api_tv_addon_follow(self, qs):
         """{"id": "tt…", "name", "poster", "on"}: follow a show (its new episodes show on the Movies tab)."""
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         body = self.read_body()
         sid = body.get("id")
         if not isinstance(sid, str) or not addons.ITEM_ID_RE.match(sid) or sid.count(":") > 1:
@@ -1582,7 +1626,7 @@ class AddonRoutes:
         self.send_json({"ok": True, "following": body.get("on", True) is not False})
 
     def api_tv_addon_follows(self, qs):
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         self.send_json({"items": app.store.followed_titles(self.uid)})
 
     def api_tv_addon_new_episodes(self, qs):
@@ -1622,7 +1666,7 @@ class AddonRoutes:
         return genres, services
 
     def api_tv_addon_discover_options(self, qs):
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         kind = self.q1(qs, "type", "movie")
         if kind not in tmdb.KINDS:
             raise ValueError("type is movie, series, anime or animemovie")
@@ -1637,7 +1681,7 @@ class AddonRoutes:
 
     def api_tv_addon_discover(self, qs):
         """?type=movie|series|anime|animemovie &genre= &from= &to= (years) &rating= &services=8,337 &sort= &page="""
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         kind = self.q1(qs, "type", "movie")
         if kind not in tmdb.KINDS:
             raise ValueError("type is movie, series, anime or animemovie")
@@ -1665,7 +1709,7 @@ class AddonRoutes:
 
     # -- For you: from what this profile watched (in Encore TV and Trakt), and Trakt's own picks
     def api_tv_addon_foryou(self, qs):
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         uid = self.uid
         if self.q1(qs, "fresh") == "1":
             swr_drop(("titlerecs", uid))
@@ -1673,14 +1717,14 @@ class AddonRoutes:
 
     # -- Trakt (optional, per profile)
     def api_tv_trakt(self, qs):
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         t = app.store.get_trakt(self.uid)
         self.send_json({"available": trakt.available(), "connected": bool(t), "username": (t or {}).get("username") or None,
                         "imported": (t or {}).get("imported") or None})
 
     def api_tv_trakt_set(self, qs):
         """{"start": true}: begin connecting (a code to enter at trakt.tv/activate); {"poll": true}: connected yet?"""
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         if not trakt.available():
             raise LookupError("Trakt isn't set up on this server (TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET)")
         body = self.read_body()
@@ -1718,7 +1762,7 @@ class AddonRoutes:
         raise ValueError("say start or poll")
 
     def api_tv_trakt_clear(self, qs):
-        app.need_feature("tv_addons")
+        app.need_access(self.user, "tv_addons")
         t = app.store.get_trakt(self.uid)
         if t:
             trakt.revoke(t)
@@ -2261,7 +2305,7 @@ class TVRoutes(anime.AnimeRoutes, AddonRoutes):
         """{"video": {...}, "pos": seconds, "dur": seconds}. Sent on pause, on leaving a video, and
         once a minute while playing (not more: fewer writes)."""
         body = self.read_body()
-        v = clean_item(body.get("video"))
+        v = clean_item(body.get("video"), self.user)
         pos, dur = body.get("pos"), body.get("dur")
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
             raise ValueError("pos and dur are seconds")
@@ -2801,5 +2845,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/play/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_play, False),
     ("GET", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
     ("HEAD", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
+    ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
+    ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
 ] + anime.ROUTES
 

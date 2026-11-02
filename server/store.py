@@ -231,6 +231,11 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_anilist_login (code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "state TEXT NOT NULL UNIQUE, created REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0)",
      "DROP TABLE IF EXISTS tv_anilist_login"),
+    # Encore TV's movies and shows / Anime, per profile (the admin decides; no row: admins only). locked: only an
+    # admin changes the profile's addon link and playback
+    ("CREATE TABLE IF NOT EXISTS tv_access (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "addons INTEGER, anime INTEGER, locked INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_access"),
 ]
 
 
@@ -1253,3 +1258,26 @@ def anilist_login_pending(uid):
     r = conn().execute("SELECT created FROM tv_anilist_login WHERE user_id=? AND used=0 AND created>?",
                        (uid, time.time() - ANILIST_LOGIN_LIFE)).fetchone()
     return bool(r)
+
+
+# --------------------------------------------------------------- who may use Encore TV's movies and shows / Anime
+ACCESS_COLUMNS = {"tv_addons": "addons", "tv_anime": "anime"}
+
+
+def tv_access(row):
+    """{"tv_addons": bool, "tv_anime": bool, "locked": bool} for a profile (users row): what the admin chose, else admins only."""
+    r = conn().execute("SELECT * FROM tv_access WHERE user_id=?", (row["id"],)).fetchone()
+    out = {f: bool(r[c]) if r and r[c] is not None else bool(row["is_admin"]) for f, c in ACCESS_COLUMNS.items()}
+    out["locked"] = bool(r and r["locked"])
+    return out
+
+
+def set_tv_access(uid, **change):
+    """change: tv_addons / tv_anime / locked, each a bool."""
+    c = conn()
+    with c:
+        c.execute("INSERT OR IGNORE INTO tv_access (user_id, updated) VALUES (?, ?)", (uid, time.time()))
+        for k, v in change.items():
+            col = ACCESS_COLUMNS.get(k) or ("locked" if k == "locked" else None)
+            if col:
+                c.execute(f"UPDATE tv_access SET {col}=?, updated=? WHERE user_id=?", (int(bool(v)), time.time(), uid))

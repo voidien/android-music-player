@@ -1905,11 +1905,30 @@ function renderAppearance(el) {
 }
 
 // --- admin: profiles and server
+// Profiles & server → a profile's Encore TV (flags tv_addons / tv_anime): switch movies and shows / Anime on for them, lock their
+// addon so only admins change it, and set up their addon (the link is never shown again, here either)
+function tvAccess(u, tvf) {
+  const t = u.tv, a = t.addon || {};
+  const box = (k, label) => `<label class="toggle"><input type="checkbox" data-access="${k}" ${t[k] ? "checked" : ""}> ${label}</label>`;
+  const has = (f) => tvf.includes(f);   // (switched on for the server)
+  return `<div class="tv-access"><span class="muted small">Encore TV</span>
+    ${has("tv_addons") ? box("tv_addons", "Movies &amp; shows") : ""}${has("tv_anime") ? box("tv_anime", "Anime") : ""}
+    ${has("tv_addons") ? `${box("locked", "Only admins change their addon")}
+    <span class="muted small tv-addon-line">${a.configured ? `Addon: ${esc(a.name || "")} <span class="mono">${esc(a.host || "")}</span> · ${a.playback === "direct" ? "Directly (app)" : "Through Encore"}` : "No addon yet"}</span>
+    <button class="btn small" data-act="tv-addon">${a.configured ? "Change addon…" : "Set up addon…"}</button>
+    ${a.configured ? '<button class="btn small" data-act="tv-addon-remove">Remove addon</button>' : ""}
+    <form class="row-form tv-addon-form" hidden autocomplete="off">
+      <input class="field" name="url" type="url" inputmode="url" placeholder="${a.configured ? "New install link (empty: keep the current one)" : "AIOStreams install link …/manifest.json"}" ${a.configured ? "" : "required"}>
+      <select class="field" name="playback" aria-label="Versions play">${[["relay", "Through Encore"], ["direct", "Directly (app)"]].map(([k, n]) =>
+        `<option value="${k}" ${(a.playback || "relay") === k ? "selected" : ""}>${n}</option>`).join("")}</select>
+      <button class="btn accent small">Save</button><div class="err" role="alert"></div></form>` : ""}</div>`;
+}
+
 async function renderAdmin(tok) {
   if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
   view.innerHTML = loading();
   try {
-    const [{ users }, st, probs, used] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null),
+    const [{ users, tv_features: tvf = [] }, st, probs, used] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null),
       Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null]);
     const usage = (id) => {   // flag admin_storage: what this profile downloaded to the server
       const u = used?.profiles?.[id]; if (!used) return "";
@@ -1932,7 +1951,7 @@ async function renderAdmin(tok) {
             <button class="btn small" data-act="rename">Rename</button>
             ${u.id === state.me.id ? "" : `<button class="btn small" data-act="admin">${u.is_admin ? "Remove admin" : "Make admin"}</button>
               <button class="btn small danger" data-act="del">Delete</button>`}
-          </div></div>`).join("")}</div>
+          </div>${tvf.length && u.tv ? tvAccess(u, tvf) : ""}</div>`).join("")}</div>
       <h2>Add a profile</h2>
       <form class="panel row-form" id="new-user" autocomplete="off">
         <input class="field" name="username" placeholder="Profile name" required maxlength="32" autocapitalize="none">
@@ -1971,6 +1990,23 @@ async function renderAdmin(tok) {
       const d = Object.fromEntries(new FormData(e.target));
       try { await api("/api/admin/users", { method: "POST", body: { ...d, is_admin: !!d.is_admin } }); toast(`Profile "${d.username}" added`); route(); } catch (er) { toast(er.message); }
     };
+    // Encore TV's movies and shows / Anime, per profile: who may use them, the lock, and the profile's addon
+    view.querySelector(".panel").onchange = async (e) => {
+      const c = e.target.closest("[data-access]"); if (!c) return;
+      const uid = +c.closest("[data-uid]").dataset.uid;
+      try { await api(`/api/admin/users/${uid}`, { method: "POST", body: { [c.dataset.access]: c.checked } }); toast("Saved"); }
+      catch (er) { toast(er.message); c.checked = !c.checked; }
+    };
+    view.querySelector(".panel").onsubmit = async (e) => {
+      const f = e.target.closest(".tv-addon-form"); if (!f) return;
+      e.preventDefault();
+      const uid = +f.closest("[data-uid]").dataset.uid, d = Object.fromEntries(new FormData(f));
+      const body = { playback: d.playback, ...(d.url.trim() ? { url: d.url.trim() } : {}) };
+      f.querySelector(".err").textContent = "";
+      f.querySelector("button.accent").disabled = true;
+      try { await api(`/api/admin/users/${uid}/addon`, { method: "POST", body, timeout: 45000 }); toast("Addon saved"); route(); }
+      catch (er) { f.querySelector(".err").textContent = er.message; f.querySelector("button.accent").disabled = false; }
+    };
     view.querySelector(".panel").onclick = async (e) => {
       const b = e.target.closest("[data-act]"); if (!b) return;
       const uid = +b.closest("[data-uid]").dataset.uid, u = users.find((x) => x.id === uid);
@@ -1983,6 +2019,11 @@ async function renderAdmin(tok) {
           await api(`/api/admin/users/${uid}`, { method: "POST", body: { username: name.trim() } });
         } else if (b.dataset.act === "admin") {
           await api(`/api/admin/users/${uid}`, { method: "POST", body: { is_admin: !u.is_admin } });
+        } else if (b.dataset.act === "tv-addon") {
+          const f = b.closest("[data-uid]").querySelector(".tv-addon-form"); f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").focus(); return;
+        } else if (b.dataset.act === "tv-addon-remove") {
+          if (!confirm(`Remove ${u.username}'s addon? Where they stopped in its movies and shows is kept.`)) return;
+          await api(`/api/admin/users/${uid}/addon`, { method: "DELETE" });
         } else if (b.dataset.act === "del") {
           if (!confirm(`Delete ${u.username}? Their likes, playlists and history go too. Songs they downloaded stay on the server.`)) return;
           await api(`/api/admin/users/${uid}`, { method: "DELETE" });

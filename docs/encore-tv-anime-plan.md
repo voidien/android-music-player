@@ -21,7 +21,7 @@ Owner's answers (2026-11-01):
 the phone's callback is `/al/done` (not under `/api/`, since the phone isn't signed in to Encore), so
 `ANILIST_REDIRECT_URL` is e.g. `http://encore-tv:8082/al/done`; Account → Anime has "Read again" (pull now).
 
-To switch it on: `ENCORE_FEATURES=…,tv_addons,tv_anime`. For AniList: create an app at anilist.co/settings/developer
+To switch it on: `ENCORE_FEATURES=…,tv_addons,tv_anime`, then per profile on the music site's Profiles & server (admins have it). For AniList: create an app at anilist.co/settings/developer
 with that redirect URL, then set `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`, `ANILIST_REDIRECT_URL`.
 
 The rest of this file is the plan as approved (still how it works). Playing needs `tv_addons` and an anime-capable addon in the

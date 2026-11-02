@@ -685,6 +685,7 @@ const Gate = (() => {
 
 async function start(user) {
   state.me = user;
+  if (user.features) Features.set(user.features);   // (signing in: what's switched on for this profile)
   Gate.app(true);
   $$('[data-nav="movies"]').forEach((a) => { a.hidden = !Features.has("tv_addons"); });
   $$('[data-nav="anime"]').forEach((a) => { a.hidden = !Features.has("tv_anime"); });
@@ -3419,18 +3420,18 @@ async function addonPanel(el) {
   el.innerHTML = `<h2 class="panel-h">Movies &amp; shows</h2>
     <p class="muted small" style="margin-top:0">From your own Stremio addon, such as your AIOStreams: paste its install link (Save &amp; Install → Direct Manifest URL, ending in /manifest.json). Each profile has its own. The link holds your configuration's password: it stays on your server and isn't shown again.</p>
     ${st.configured ? `<div class="sb-row"><span><b>${esc(st.name)}</b> <span class="muted small">${esc(st.host)}${st.version ? ` · ${esc(st.version)}` : ""} · ${st.catalogs.length} catalog${st.catalogs.length === 1 ? "" : "s"}</span></span>
-      <button class="btn small" id="addon-remove">Remove</button></div>` : ""}
-    <form class="row-form" id="addon-form" autocomplete="off">
+      ${st.locked ? "" : '<button class="btn small" id="addon-remove">Remove</button>'}</div>` : ""}
+    ${st.locked ? `<p class="note" id="addon-locked">Your admin manages this profile's addon${st.configured ? "" : ": ask them to add it"}.</p>` : `<form class="row-form" id="addon-form" autocomplete="off">
       <input class="field" name="url" type="url" inputmode="url" placeholder="${st.configured ? "Paste a new link to replace it" : "https://…/manifest.json"}" ${st.configured ? "" : "required"}>
-      <button class="btn accent">${st.configured ? "Replace" : "Add"}</button></form>
+      <button class="btn accent">${st.configured ? "Replace" : "Add"}</button></form>`}
     <div class="err" id="addon-err" role="alert"></div>
-    ${st.configured ? `<label class="sb-row"><span>Versions play<br><span class="muted small">Through Encore: your server fetches them (your debrid service sees one address; uses your server's upload). Directly: the Encore TV app fetches them itself (a browser always goes through Encore).</span></span>
+    ${st.configured && !st.locked ? `<label class="sb-row"><span>Versions play<br><span class="muted small">Through Encore: your server fetches them (your debrid service sees one address; uses your server's upload). Directly: the Encore TV app fetches them itself (a browser always goes through Encore).</span></span>
       <select id="addon-playback" aria-label="Versions play">${[["relay", "Through Encore"], ["direct", "Directly (app)"]].map(([k, n]) =>
         `<option value="${k}" ${st.playback === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}
     <div id="addon-services"></div><div id="addon-trakt"></div>`;
   myServicesPanel($("#addon-services"));
   traktPanel($("#addon-trakt"));
-  $("#addon-form").onsubmit = async (e) => {
+  if ($("#addon-form")) $("#addon-form").onsubmit = async (e) => {
     e.preventDefault();
     const url = new FormData(e.target).get("url").trim();
     if (!url) return;

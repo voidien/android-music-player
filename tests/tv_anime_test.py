@@ -67,8 +67,13 @@ def main():
         a.j("/api/auth/setup", method="POST", body={"username": "Alex", "password": "long enough pw"})
         a.j("/api/admin/users", method="POST", body={"username": "Sam", "password": "password99"})
         b.j("/api/auth/login", method="POST", body={"username": "Sam", "password": "password99"})
-        check("the feature is on", "tv_anime" in anon.j("/api/auth/state")["features"])
+        check("the feature is on, for admins", "tv_anime" in a.j("/api/auth/state")["features"])
         check("needs a session", anon.req("/api/tv/anime/home")[0] == 401)
+        check("not for others until an admin switches it on", b.req("/api/tv/anime/home")[0] == 404 and b.req("/api/tv/anilist")[0] == 404
+              and "tv_anime" not in b.j("/api/auth/state")["features"])
+        sam = next(u for u in a.j("/api/admin/users")["users"] if u["username"] == "Sam")
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": True, "tv_anime": True})
+        check("switched on for Sam", "tv_anime" in b.j("/api/auth/state")["features"] and b.req("/api/tv/anime/home")[0] == 200)
         a.j("/api/tv/addon", method="POST", body={"url": f"{m}/addon/cfgA/manifest.json"})
         b.j("/api/tv/addon", method="POST", body={"url": f"{m}/addon/cfgB/manifest.json"})
 

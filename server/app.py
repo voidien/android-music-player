@@ -101,6 +101,25 @@ def need_feature(name):
         raise LookupError("not found")
 
 
+PROFILE_FEATURES = ("tv_addons", "tv_anime")   # switched on for the server, then per profile by an admin (store.tv_access)
+
+
+def has_feature(user, name):
+    """Is the feature on for this profile (users row)?"""
+    if name not in FEATURES:
+        return False
+    return name not in PROFILE_FEATURES or bool(user and store.tv_access(user)[name])
+
+
+def need_access(user, name):
+    if not has_feature(user, name):
+        raise LookupError("not found")
+
+
+def features_for(user):
+    return sorted(f for f in FEATURES if has_feature(user, f))
+
+
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
@@ -1339,12 +1358,13 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         row = row or store.get_user(self.uid)
         u = store.public_user(row)
         u["settings"] = user_settings(row)
+        u["features"] = features_for(row)   # (the ones an admin switched on for this profile too)
         return u
 
     def api_auth_state(self, qs):
         row = store.session_user(self.token())
         self.send_json({"setup_needed": store.user_count() == 0, "setup_code": bool(SETUP_CODE),
-                        "user": self.me(row) if row else None, "version": APP_VERSION, "features": sorted(FEATURES),
+                        "user": self.me(row) if row else None, "version": APP_VERSION, "features": features_for(row),
                         **({"music_url": tv.music_url(self.headers.get("Host", ""))} if self.site == "tv"
                            else {"tv_url": tv.tv_url(self.headers.get("Host", ""))})})
 
@@ -2139,7 +2159,16 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ admin
     def api_admin_users(self, qs):
-        self.send_json({"users": store.list_users()})
+        self.send_json(self.admin_users())
+
+    def admin_users(self):
+        """The profiles, and (Encore TV's movies and shows / Anime switched on) who may use them, with each one's addon."""
+        users = store.list_users()
+        tv_features = [f for f in PROFILE_FEATURES if f in FEATURES]
+        if tv_features:
+            for u in users:
+                u["tv"] = tv.admin_view(store.get_user(u["id"]))
+        return {"users": users, "tv_features": tv_features}
 
     def api_admin_storage(self, qs):
         """What each profile has downloaded to the server (flag admin_storage)."""
@@ -2170,7 +2199,13 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             if not flag and row["is_admin"] and store.admin_count() <= 1:
                 raise ValueError("there has to be at least one admin")
             store.set_admin(uid, flag)
-        self.send_json({"users": store.list_users()})
+        access = {k: body[k] for k in ("tv_addons", "tv_anime", "locked") if k in body}   # Encore TV, for this profile
+        if access:
+            if not all(isinstance(v, bool) for v in access.values()):
+                raise ValueError("tv_addons, tv_anime and locked are true or false")
+            store.set_tv_access(uid, **access)
+            log(f"{self.user['username']} changed Encore TV access for {row['username']}: {access}")
+        self.send_json(self.admin_users())
 
     def api_admin_user_delete(self, qs, uid):
         uid = int(uid)
@@ -2183,7 +2218,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             raise ValueError("there has to be at least one admin")
         store.delete_user(uid)
         drop_cookie_file(uid)
-        self.send_json({"users": store.list_users()})
+        self.send_json(self.admin_users())
 
     def api_admin_status(self, qs):
         usage = shutil.disk_usage(DATA_DIR)

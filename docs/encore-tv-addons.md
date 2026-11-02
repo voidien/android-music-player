@@ -8,15 +8,20 @@ addon.
 
 1. Server `.env`: `ENCORE_FEATURES=…,tv_addons`. If your AIOStreams runs on your home network or over plain http,
    list it: `TV_ADDON_HOSTS=192.168.1.10:3000` (host:port). Then `docker compose up -d`.
-2. Each profile, Encore TV → Account → **Movies & shows**: paste the AIOStreams install link (Save & Install →
+2. **Who may use it**: music site → Profiles & server. Each profile has **Movies & shows** and **Anime** switches
+   (off for new and existing profiles, on for admins), **Only admins change their addon** (a lock), and
+   **Set up addon…** (the admin pastes the profile's link and picks how versions play; the link isn't shown again,
+   to anyone). Without the switch, the profile's pages don't show the tab and the server answers 404
+   (`store.tv_access`, `app.has_feature`).
+3. Each profile, Encore TV → Account → **Movies & shows** (unless locked): paste the AIOStreams install link (Save & Install →
    Direct Manifest URL, `…/stremio/<uuid>/<password>/manifest.json`). Pick **Versions play**: *Through Encore*
    (default) or *Directly (app)*.
-3. The **Movies** tab: Continue watching, a row per catalog, search; a title's page has Play / Resume and
+4. The **Movies** tab: Continue watching, a row per catalog, search; a title's page has Play / Resume and
    Versions…; a show's page has its seasons and episodes (an episode opens its versions; OK plays the first).
-4. Optional, for Discover and For you: a free TMDB key on the server, `TMDB_API_KEY` (themoviedb.org → Settings →
+5. Optional, for Discover and For you: a free TMDB key on the server, `TMDB_API_KEY` (themoviedb.org → Settings →
    API; the v3 key or the read access token). Streaming services are for `TMDB_REGION` (default your `YT_LOCATION`,
    else US).
-5. Optional, Trakt: create an app at trakt.tv/oauth/applications (redirect URI `urn:ietf:wg:oauth:2.0:oob`) and set
+6. Optional, Trakt: create an app at trakt.tv/oauth/applications (redirect URI `urn:ietf:wg:oauth:2.0:oob`) and set
    `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET`. Each profile then connects its own Trakt on its Account page (a code
    entered at trakt.tv/activate on a phone).
 

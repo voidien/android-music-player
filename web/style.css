@@ -499,3 +499,5 @@ body.tvmode .grip { visibility: hidden; }   /* the remote moves songs with the r
 .pw-form label { display: grid; gap: 6px; font-size: .9rem; color: var(--muted); }
 .pw-err { margin: 0; color: var(--danger); font-size: .9rem; }
 .pw-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.tv-access { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 4px; }
+.tv-access .tv-addon-form { flex-basis: 100%; margin: 4px 0 0; }

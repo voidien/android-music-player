@@ -28,8 +28,9 @@ def setup(app_module):
         app.background(animemap.refresh)
 
 
-def on():
-    return "tv_anime" in app.FEATURES
+def on(user=None):
+    """The Anime tab is on for the server (and, given a profile, for that profile)."""
+    return app.has_feature(user, "tv_anime") if user is not None else "tv_anime" in app.FEATURES
 
 
 # ------------------------------------------------------------ AniList, cached
@@ -97,7 +98,7 @@ def note_watch(uid, user, v, pos, dur):
     """A movie or episode's position was saved (tv.api_tv_position_set). When it's finished (90%) and it's an anime
     on AniList (a Kitsu id, or an IMDb id and season that can only be one anime), the list moves. Returns what
     the page says ({id, name, progress, completed, ask_score}) or None."""
-    if not (on() and dur and pos >= 0.9 * dur):
+    if not (on(user) and dur and pos >= 0.9 * dur):
         return None
     item, kind = v.get("item") or "", v.get("kind")
     aid, n = None, None
@@ -129,7 +130,7 @@ def note_watch(uid, user, v, pos, dur):
 
 def likes(uid):
     """For you (movies and shows) learns from the anime list: {watch key: "liked" (scored 8 or more) | "dropped"}."""
-    if not on():
+    if not on(app.store.get_user(uid)):
         return {}
     out = {}
     for e in app.store.anime_list(uid):
@@ -149,7 +150,7 @@ def likes(uid):
 
 def order_streams(user, item, found):
     """An anime's versions: the profile's sub or dub first (the addon's order otherwise)."""
-    if not on() or not item.startswith("kitsu:"):
+    if not item.startswith("kitsu:") or not on(user):
         return found
     parts = item.split(":")
     aid = animemap.anilist_of_kitsu(int(parts[1])) if len(parts) > 1 and parts[1].isdigit() else None
@@ -257,7 +258,7 @@ class AnimeRoutes:
     """Mixed into tv.TVRoutes."""
 
     def anime_need(self):
-        app.need_feature("tv_anime")
+        app.need_access(self.user, "tv_anime")
 
     def api_tv_anime_home(self, qs):
         self.anime_need()
@@ -299,7 +300,7 @@ class AnimeRoutes:
                         "season": [with_entry(c, mine_ids.get(c["id"])) for c in rows["season"]], "season_name": f"{season.title()} {year}",
                         "trending": [with_entry(c, mine_ids.get(c["id"])) for c in rows["trending"]],
                         "counts": app.store.anime_counts(uid), "anilist": {"available": anilist.available(), "connected": bool(t)},
-                        "playable": "tv_addons" in app.FEATURES and bool(app.store.get_addon(uid)), "error": errors[0] if errors else None})
+                        "playable": app.has_feature(self.user, "tv_addons") and bool(app.store.get_addon(uid)), "error": errors[0] if errors else None})
 
     def api_tv_anime_season(self, qs):
         self.anime_need()
@@ -354,7 +355,7 @@ class AnimeRoutes:
         e = app.store.anime_entry(self.uid, aid)
         mine = {x["anilist_id"]: x for x in app.store.anime_list(self.uid)}
         kitsu = animemap.kitsu_of(aid)
-        playable = "tv_addons" in app.FEATURES and bool(app.store.get_addon(self.uid)) and bool(kitsu)
+        playable = app.has_feature(self.user, "tv_addons") and bool(app.store.get_addon(self.uid)) and bool(kitsu)
         kind = "movie" if card["movie"] else "series"
         episodes, from_addon = [], False
         if playable and kind == "series":
@@ -440,7 +441,7 @@ class AnimeRoutes:
         if not on() or not anilist.available():
             return page(self, "Not available", "AniList sign-in isn't set up on this Encore server.", 404)
         login = app.store.anilist_login(code=code)
-        if not login:
+        if not login or not on(app.store.get_user(login["user_id"])):
             return page(self, "This link has run out", "Start again on your TV: Account → Anime → Connect AniList.", 410)
         self.send_response(302)
         self.send_header("Location", anilist.authorize_url(login["state"]))
@@ -455,7 +456,7 @@ class AnimeRoutes:
             return page(self, "Not available", "AniList sign-in isn't set up on this Encore server.", 404)
         state, code = self.q1(qs, "state")[:100], self.q1(qs, "code")[:2000]
         login = app.store.anilist_login(state=state) if state else None
-        if not login:
+        if not login or not on(app.store.get_user(login["user_id"])):
             return page(self, "This link has run out", "Start again on your TV: Account → Anime → Connect AniList.", 410)
         if self.q1(qs, "error") or not code:
             app.store.use_anilist_login(state)

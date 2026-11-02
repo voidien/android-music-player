@@ -54,11 +54,22 @@ def main():
         a.j("/api/auth/setup", method="POST", body={"username": "Alex", "password": "long enough pw"})
         a.j("/api/admin/users", method="POST", body={"username": "Sam", "password": "password99"})
         b.j("/api/auth/login", method="POST", body={"username": "Sam", "password": "password99"})
-        check("the feature is on", "tv_addons" in anon.j("/api/auth/state")["features"])
+        check("the feature is on, for admins", "tv_addons" in a.j("/api/auth/state")["features"] and "tv_addons" in a.j("/api/me")["features"])
+        check("not for other profiles until an admin switches it on", "tv_addons" not in b.j("/api/auth/state")["features"]
+              and b.req("/api/tv/addon")[0] == 404 and b.req("/api/tv/addon", "POST", {"url": link("cfgB")})[0] == 404
+              and "tv_addons" not in anon.j("/api/auth/state")["features"])
         check("needs a session", anon.req("/api/tv/addon")[0] == 401)
+        sam = next(u for u in a.j("/api/admin/users")["users"] if u["username"] == "Sam")
+        check("Profiles & server: who may use it", sam["tv"]["tv_addons"] is False and sam["tv"]["locked"] is False
+              and next(u for u in a.j("/api/admin/users")["users"] if u["username"] == "Alex")["tv"]["tv_addons"] is True)
+        check("only admins switch it on", b.req(f"/api/admin/users/{sam['id']}", "POST", {"tv_addons": True})[0] == 403)
+        check("a switch is true or false", a.req(f"/api/admin/users/{sam['id']}", "POST", {"tv_addons": "yes"})[0] == 400)
+        r = a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": True})
+        check("an admin switches it on for Sam", next(u for u in r["users"] if u["id"] == sam["id"])["tv"]["tv_addons"]
+              and "tv_addons" in b.j("/api/auth/state")["features"] and b.j("/api/tv/addon")["configured"] is False)
 
         # --- each profile's own link
-        check("nothing set up yet", a.j("/api/tv/addon") == {"configured": False, "playback": "relay"})
+        check("nothing set up yet", a.j("/api/tv/addon") == {"configured": False, "playback": "relay", "locked": False})
         check("rows need a link first", a.req("/api/tv/addon/home")[0] == 400)
         for bad in ("https://example.com/configure", f"http://127.0.0.1:{MEDIA + 1}/addon/x/manifest.json",
                     "http://127.0.0.2/addon/x/manifest.json", "http://10.0.0.1/manifest.json", "file:///etc/passwd"):
@@ -69,6 +80,30 @@ def main():
               and s["host"] == f"127.0.0.1:{MEDIA}" and "manifest.json" not in json.dumps(s) and s["playback"] == "relay")
         check("the link isn't in the profile either", "cfgA" not in json.dumps(a.j("/api/me")) and "cfgA" not in json.dumps(a.j("/api/auth/state")))
         b.j("/api/tv/addon", method="POST", body={"url": link("cfgB"), "playback": "relay"})
+
+        # --- the admin manages a profile's addon (Profiles & server)
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"locked": True})
+        check("locked: Sam can't change or remove the addon", b.req("/api/tv/addon", "POST", {"url": link("cfgA")})[0] == 403
+              and b.req("/api/tv/addon", "POST", {"playback": "direct"})[0] == 403 and b.req("/api/tv/addon", "DELETE")[0] == 403
+              and b.j("/api/tv/addon")["locked"] and b.j("/api/tv/addon")["name"] == "AIOStreams cfgB")
+        check("the lock doesn't stop admins' own", a.j("/api/tv/addon")["locked"] is False)
+        r = a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgC"), "playback": "direct"})
+        u = next(x for x in r["users"] if x["id"] == sam["id"])
+        check("an admin sets up Sam's addon; the link isn't shown, even to the admin",
+              u["tv"]["addon"] == {"configured": True, "name": "AIOStreams cfgC", "host": f"127.0.0.1:{MEDIA}", "playback": "direct"}
+              and "manifest.json" not in json.dumps(r) and "cfgC" not in json.dumps(r).replace("AIOStreams cfgC", ""))
+        check("Sam has it", b.j("/api/tv/addon")["name"] == "AIOStreams cfgC")
+        check("an admin: a link Encore mustn't use is refused", a.req(f"/api/admin/users/{sam['id']}/addon", "POST", {"url": "http://10.0.0.1/manifest.json"})[0] == 400)
+        check("only admins set others' addons", b.req(f"/api/admin/users/{sam['id']}/addon", "POST", {"url": link("cfgB")})[0] == 403)
+        check("an admin removes it", a.req(f"/api/admin/users/{sam['id']}/addon", "DELETE")[0] == 200 and not b.j("/api/tv/addon")["configured"])
+        a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgB"), "playback": "relay"})
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"locked": False})
+        check("unlocked: Sam changes it again", b.j("/api/tv/addon", method="POST", body={"playback": "relay"})["locked"] is False)
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": False})
+        check("switched off: Sam's movies and shows stop (the addon is kept)", b.req("/api/tv/addon/home")[0] == 404
+              and b.req("/api/tv/positions", "POST", {"video": {"id": "a:movie:tt0000001", "name": "x"}, "pos": 10, "dur": 100})[0] == 404
+              and next(u for u in a.j("/api/admin/users")["users"] if u["id"] == sam["id"])["tv"]["addon"]["configured"])
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": True})
 
         # --- rows, search, a catalog, title pages
         home = a.j("/api/tv/addon/home")

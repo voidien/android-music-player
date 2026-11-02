@@ -766,6 +766,28 @@ try {
   await music.waitForSelector("#topbar:not([hidden]), #gate-form");
   ok(await music.title() === "Encore", "the music site is its own site");
   ok(await page.evaluate(() => fetch("/api/auth/state").then((r) => r.json()).then((s) => s.music_url === "http://127.0.0.1:8081")), "Encore TV knows the music site's address");
+
+  // --- Profiles & server (on the music site): an admin gives a profile Encore TV's movies and shows / Anime, and sets up its addon
+  await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "kid", password: "password99" }) }));
+  const kidId = await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "kid").id));
+  await music.goto(MUSIC + "/#/admin");
+  const kidRow = `.user-row[data-uid="${kidId}"]`;
+  await music.waitForSelector(`${kidRow} .tv-access`);
+  ok(!(await music.isChecked(`${kidRow} [data-access="tv_addons"]`)) && !(await music.isChecked(`${kidRow} [data-access="tv_anime"]`))
+    && await music.isChecked('.user-row:has(.pill) [data-access="tv_addons"]'), "Profiles & server: Movies & shows and Anime are off for a new profile (on for admins)");
+  await music.check(`${kidRow} [data-access="tv_addons"]`);
+  await music.waitForFunction((id) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.id === id).tv.tv_addons), kidId);
+  await music.click(`${kidRow} [data-act="tv-addon"]`);
+  await music.fill(`${kidRow} .tv-addon-form input[name="url"]`, `http://127.0.0.1:${MEDIA}/addon/kid/manifest.json`);
+  await music.click(`${kidRow} .tv-addon-form button.accent`);
+  await music.waitForFunction((r) => /Addon: AIOStreams kid/.test(document.querySelector(`${r} .tv-addon-line`)?.textContent || ""), kidRow, { timeout: 20000 });
+  ok(!(await music.innerHTML(kidRow)).includes("/addon/kid/"), "an admin switches it on for them and sets up their addon (the link isn't shown)");
+  await music.check(`${kidRow} [data-access="locked"]`);
+  await music.waitForFunction((id) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.id === id).tv.locked), kidId);
+  const kid = await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "kid")));
+  ok(kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon.name === "AIOStreams kid", "and locks it: only admins change it");
+  await music.reload(); await music.waitForSelector(`${kidRow} .tv-access`); await shot(music, "admin-tv-access");
+  await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), kid.id);
   ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));
 
   // --- a device that decodes VP9 in hardware (like most TV boxes): VP9 streams
