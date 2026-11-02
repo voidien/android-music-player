@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.78";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.79";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1924,12 +1924,72 @@ function tvAccess(u, tvf) {
       <button class="btn accent small">Save</button><div class="err" role="alert"></div></form>` : ""}</div>`;
 }
 
+// Profiles & server → Server settings: new features, and the keys and addresses Encore TV's movies and shows / Anime use
+// (they used to be .env lines). Keys are never shown again: "set, ends in …", Replace, Clear, Test.
+function serverSettings(c) {
+  const v = c.settings;
+  const secret = (k, label, help) => `<label class="set-row"><span>${label}${help ? `<br><span class="muted small">${help}</span>` : ""}</span>
+    <span class="set-field"><input class="field" type="password" name="${k}" autocomplete="new-password" placeholder="${v[k].set ? `Set${v[k].ends ? ` · ends in ${esc(v[k].ends)}` : ""} (type to replace)` : "Not set"}">
+    ${v[k].set ? `<button type="button" class="btn small" data-clear="${k}">Clear</button>` : ""}</span></label>`;
+  const text = (k, label, help, ph = "") => `<label class="set-row"><span>${label}${help ? `<br><span class="muted small">${help}</span>` : ""}</span>
+    <span class="set-field"><input class="field" name="${k}" value="${esc(Array.isArray(v[k]) ? v[k].join(", ") : v[k])}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"></span></label>`;
+  const group = (id, title, intro, body, test) => `<form class="panel set-group" id="set-${id}" autocomplete="off"><h3>${title}</h3>${intro ? `<p class="muted small">${intro}</p>` : ""}${body}
+    <div class="actions"><button class="btn accent small">Save</button>${test ? `<button type="button" class="btn small" data-test="${test}">Test</button>` : ""}<span class="muted small set-msg" role="status"></span></div></form>`;
+  return `<h2>Server settings</h2>
+    <div class="panel" id="set-features"><h3>New features</h3><p class="muted small">Off until switched on here. Movies &amp; shows and Anime are then switched on per profile above.</p>
+      ${c.features.map((f) => `<label class="set-row"><span>${esc(f.name)}<br><span class="muted small">${esc(f.description)}</span></span>
+        <input type="checkbox" data-feature="${f.id}" ${v.features.includes(f.id) ? "checked" : ""}></label>`).join("")}</div>
+    ${group("addons", "Movies &amp; shows: addresses", "Which addresses Encore TV may reach for each profile's addon.",
+      text("addon_hosts", "Addons on your network", "Your AIOStreams if it's on the home network or plain http: host:port, comma-separated (e.g. 192.168.1.10:3000). Public https addons need nothing here.", "192.168.1.10:3000") +
+      text("addon_img_hosts", "Where posters may come from", "Domains, comma-separated.") +
+      text("addon_meta_url", "Details for titles your addon has none for", "Stremio's Cinemeta; empty: none.", "https://v3-cinemeta.strem.io"))}
+    ${group("tmdb", "Discover and For you: TMDB", 'A free key from themoviedb.org → Settings → API (the API key, or the longer read access token).',
+      secret("tmdb_key", "TMDB key") + text("tmdb_region", "Country", `Whose streaming services Discover shows (two letters; empty: ${esc(c.region_default)}).`, c.region_default), "tmdb")}
+    ${group("trakt", "Trakt (optional)", "An app at trakt.tv/oauth/applications with the redirect urn:ietf:wg:oauth:2.0:oob. Each profile then connects its own Trakt.",
+      text("trakt_client_id", "Client ID") + secret("trakt_client_secret", "Client secret"), "trakt")}
+    ${group("anilist", "AniList (optional)", "An app at anilist.co/settings/developer. Its redirect URL must be exactly the address below. Each profile then connects its own AniList from a phone.",
+      text("anilist_client_id", "Client ID") + secret("anilist_client_secret", "Client secret") +
+      text("anilist_redirect_url", "Redirect URL", "Encore TV's address as your phone reaches it, then /al/done.", c.anilist_redirect_suggestion), "anilist")}`;
+}
+function wireServerSettings() {
+  const save = async (body, msg) => {
+    try {
+      await api("/api/admin/settings", { method: "POST", body });
+      if (body.features) Features.set((await api("/api/auth/state")).features);   // (this page's switched-on features too)
+      toast("Saved"); route();
+    }
+    catch (er) { if (msg) msg.textContent = er.message; else toast(er.message); return false; }
+    return true;
+  };
+  $("#set-features").onchange = (e) => {
+    if (!e.target.dataset.feature) return;
+    save({ features: $$("#set-features [data-feature]").filter((x) => x.checked).map((x) => x.dataset.feature) });
+  };
+  $$(".set-group").forEach((f) => {
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const body = {};
+      for (const i of f.querySelectorAll("input[name]")) if (i.type !== "password" || i.value.trim()) body[i.name] = i.value.trim();
+      if (Object.keys(body).length) save(body, f.querySelector(".set-msg"));
+    };
+    f.onclick = async (e) => {
+      const c = e.target.closest("[data-clear]"), t = e.target.closest("[data-test]");
+      if (c && confirm("Clear this key? What uses it stops until a new one is set.")) save({ [c.dataset.clear]: "" }, f.querySelector(".set-msg"));
+      if (t) {
+        const m = f.querySelector(".set-msg"); m.textContent = "Testing…";
+        try { const r = await api("/api/admin/settings/test", { method: "POST", body: { service: t.dataset.test }, timeout: 30000 }); m.textContent = (r.ok ? "✓ " : "✗ ") + r.message; }
+        catch (er) { m.textContent = er.message; }
+      }
+    };
+  });
+}
+
 async function renderAdmin(tok) {
   if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Admins only.</div>'; return; }
   view.innerHTML = loading();
   try {
-    const [{ users, tv_features: tvf = [] }, st, probs, used] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null),
-      Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null]);
+    const [{ users, tv_features: tvf = [] }, st, probs, used, conf] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"), api("/api/admin/errors").catch(() => null),
+      Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null, api("/api/admin/settings").catch(() => null)]);
     const usage = (id) => {   // flag admin_storage: what this profile downloaded to the server
       const u = used?.profiles?.[id]; if (!used) return "";
       const parts = u ? [u.songs && `${u.songs} song${u.songs === 1 ? "" : "s"}, ${fmtBytes(u.songs_bytes)}`, u.videos && `${u.videos} video${u.videos === 1 ? "" : "s"}, ${fmtBytes(u.videos_bytes)}`].filter(Boolean) : [];
@@ -1960,6 +2020,7 @@ async function renderAdmin(tok) {
         <button class="btn accent">Add profile</button>
       </form>
       <p class="muted small">There's no sign-up page: only admins can add profiles. Tell the person their profile name and password.</p>
+      ${conf ? serverSettings(conf) : ""}
       <h2>Server</h2>
       <div class="stat-row">
         <div class="stat"><span class="muted small">Encore</span><b>${esc(st.version)}</b></div>
@@ -1990,6 +2051,7 @@ async function renderAdmin(tok) {
       const d = Object.fromEntries(new FormData(e.target));
       try { await api("/api/admin/users", { method: "POST", body: { ...d, is_admin: !!d.is_admin } }); toast(`Profile "${d.username}" added`); route(); } catch (er) { toast(er.message); }
     };
+    if (conf) wireServerSettings();
     // Encore TV's movies and shows / Anime, per profile: who may use them, the lock, and the profile's addon
     view.querySelector(".panel").onchange = async (e) => {
       const c = e.target.closest("[data-access]"); if (!c) return;

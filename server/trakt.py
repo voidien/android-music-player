@@ -3,7 +3,7 @@ watch history and Trakt's recommendations for it (both feed "For you"), and adds
 finishes in Encore TV to its Trakt history.
 
 The server's admin makes one Trakt app (trakt.tv/oauth/applications, redirect urn:ietf:wg:oauth:2.0:oob)
-and sets TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET. Each profile connects with Trakt's device sign-in: the
+and enters its ID and secret on Profiles & server. Each profile connects with Trakt's device sign-in: the
 page shows a code to enter at trakt.tv/activate, from a phone, so nothing needs typing on a TV. The
 tokens stay on the server (store.tv_trakt), never sent to a page.
 """
@@ -14,8 +14,8 @@ import time
 import urllib.error
 import urllib.request
 
-CLIENT_ID = os.environ.get("TRAKT_CLIENT_ID", "").strip()
-CLIENT_SECRET = os.environ.get("TRAKT_CLIENT_SECRET", "").strip()
+CLIENT_ID = ""       # set on Profiles & server (settings.py)
+CLIENT_SECRET = ""
 BASE = os.environ.get("TRAKT_URL", "https://api.trakt.tv").rstrip("/")
 TIMEOUT = 12
 OOB = "urn:ietf:wg:oauth:2.0:oob"
@@ -97,6 +97,11 @@ def revoke(tokens):
         _call("POST", "/oauth/revoke", {"token": tokens["access"], "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET})
     except TraktError:
         pass   # forgotten here either way
+
+
+def check():
+    """Is the app's ID one Trakt knows? (Any public list needs it.)"""
+    _call("GET", "/movies/trending?limit=1")
 
 
 def needs_refresh(tokens, now=None):

@@ -282,6 +282,38 @@ def main():
         check("Trakt: only once", not [c for c in calls("trakt") if "shows" in c])
         check("Trakt: disconnect", a.j("/api/tv/trakt", method="DELETE") == {"connected": False} and any(c.get("revoke") == "acc1" for c in calls("trakt")))
 
+        # --- server settings (Profiles & server; they used to be .env lines, copied in once at the first start)
+        check("server settings: admins only", b.req("/api/admin/settings")[0] == 403 and b.req("/api/admin/settings", "POST", {"tmdb_region": "GB"})[0] == 403)
+        conf = a.j("/api/admin/settings")
+        check("server settings: what .env had, copied in; keys never shown", conf["settings"]["tmdb_key"]["set"] and conf["settings"]["trakt_client_secret"]["set"]
+              and "testkey" not in json.dumps(conf) and "tsecret" not in json.dumps(conf) and conf["settings"]["features"] == ["tv_addons"]
+              and conf["settings"]["addon_hosts"] == [f"127.0.0.1:{MEDIA}"] and conf["settings"]["trakt_client_id"] == "tid")
+        check("Test: TMDB", a.j("/api/admin/settings/test", method="POST", body={"service": "tmdb"})["ok"])
+        check("Test: Trakt", a.j("/api/admin/settings/test", method="POST", body={"service": "trakt"})["ok"])
+        a.j("/api/admin/settings", method="POST", body={"tmdb_key": "wrongkey"})
+        t = a.j("/api/admin/settings/test", method="POST", body={"service": "tmdb"})
+        check("a new key takes effect at once (a wrong one says so)", not t["ok"] and "didn't accept" in t["message"]
+              and a.req("/api/tv/addon/discover?type=series&page=9")[0] == 502)
+        a.j("/api/admin/settings", method="POST", body={"tmdb_key": "testkey", "tmdb_region": "gb"})
+        check("the right one again, and another country", a.j("/api/tv/addon/discover/options?type=movie")["region"] == "GB")
+        a.j("/api/admin/settings", method="POST", body={"tmdb_region": ""})
+        a.j("/api/admin/settings", method="POST", body={"tmdb_key": ""})
+        check("a key cleared: Discover is off", a.req("/api/tv/addon/discover/options?type=movie")[0] in (404, 502)
+              and not a.j("/api/admin/settings")["settings"]["tmdb_key"]["set"])
+        a.j("/api/admin/settings", method="POST", body={"tmdb_key": "testkey"})
+        for bad in ({"tmdb_region": "USA"}, {"addon_hosts": "evil host"}, {"features": ["nope"]}, {"nope": 1}, {}, {"tmdb_key": "ok", "tmdb_region": "X1"}):
+            check(f"server settings: refused {json.dumps(bad)}", a.req("/api/admin/settings", "POST", bad)[0] == 400)
+        check("a refused change changes nothing", a.j("/api/admin/settings")["settings"]["tmdb_key"]["set"])
+        a.j("/api/admin/settings", method="POST", body={"features": []})
+        check("a feature switched off: at once, for everyone", a.req("/api/tv/addon")[0] == 404 and "tv_addons" not in a.j("/api/auth/state")["features"]
+              and "tv_features" in a.j("/api/admin/users") and a.j("/api/admin/users")["tv_features"] == [])
+        a.j("/api/admin/settings", method="POST", body={"features": ["tv_addons"]})
+        check("and on again", a.j("/api/tv/addon")["configured"])
+        a.j("/api/admin/settings", method="POST", body={"addon_hosts": ""})
+        check("an addon on the home network: refused once it's not listed", a.req("/api/tv/addon", "POST", {"url": link("cfgZ")})[0] == 400)
+        a.j("/api/admin/settings", method="POST", body={"addon_hosts": f"127.0.0.1:{MEDIA}"})
+        check("listed again", a.req("/api/tv/addon", "POST", {"url": link("cfgA")})[0] == 200)
+
         # --- removing it
         check("remove the link", a.j("/api/tv/addon", method="DELETE")["configured"] is False)
         check("rows need it again", a.req("/api/tv/addon/home")[0] == 400 and b.req("/api/tv/addon/home")[0] == 200)

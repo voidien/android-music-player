@@ -103,6 +103,7 @@ python3 tests/tv_smoke_test.py                     # Encore TV end to end (fake_
 python3 -m pytest -q tests/test_addons.py          # Encore TV movies and shows: addons.py shapes and address checks (unit)
 python3 tests/tv_addons_test.py                    # Encore TV movies and shows end to end (a fake Stremio addon, TMDB and Trakt on mock_media.py)
 python3 -m pytest -q tests/test_anime.py           # Encore TV Anime tab: list rules, id mapping, AniList shapes, sub/dub (unit)
+python3 -m pytest -q tests/test_settings.py        # Server settings (Profiles & server): checks, copied once from .env, secrets hidden (unit)
 python3 tests/tv_anime_test.py                     # Encore TV Anime tab end to end (a fake AniList, sign-in, id file and Kitsu on mock_media.py)
 node tests/tv_web_test.mjs                         # Encore TV page in Chromium (needs ffmpeg for test clips)
 python3 -m pytest -q tests/test_webauthn.py         # passkey signatures against the `cryptography` package (unit)

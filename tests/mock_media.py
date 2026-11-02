@@ -387,6 +387,8 @@ def trakt_api(method, path, body, headers):
         return ok({"access_token": "acc1", "refresh_token": "ref1", "expires_in": 7776000, "created_at": int(time.time())})
     if p == "/oauth/token" and method == "POST":
         return ok({"access_token": "acc2", "refresh_token": "ref2", "expires_in": 7776000, "created_at": int(time.time())})
+    if p.startswith("/movies/trending"):   # (the admin page's Test: the app's ID)
+        return ok([{"watchers": 1, "movie": {"title": "Trending", "ids": {"imdb": "tt0000001"}}}])
     if p == "/oauth/revoke":
         TRAKT_CALLS.append({"revoke": body.get("token")})
         return ok({})

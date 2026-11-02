@@ -1,13 +1,15 @@
 # Encore TV: movies and shows (Stremio addons, such as your AIOStreams)
 
-Flag `tv_addons` (off until `ENCORE_FEATURES` lists it). Replaces Stremio for watching what your own AIOStreams
+Flag `tv_addons` (off until switched on in Profiles & server → Server settings, then per profile). Replaces Stremio for watching what your own AIOStreams
 (or any Stremio addon with links, not torrents) finds, inside Encore TV, with each Encore profile using its own
 addon.
 
 ## Using it
 
-1. Server `.env`: `ENCORE_FEATURES=…,tv_addons`. If your AIOStreams runs on your home network or over plain http,
-   list it: `TV_ADDON_HOSTS=192.168.1.10:3000` (host:port). Then `docker compose up -d`.
+1. Music site → Profiles & server → **Server settings**: switch on **Movies & shows** under New features. If your
+   AIOStreams runs on your home network or over plain http, list it under "Addons on your network" (host:port, e.g.
+   `192.168.1.10:3000`). (Before 0.2.79 these were `.env` lines, `ENCORE_FEATURES` and `TV_ADDON_HOSTS`; a value still
+   there is copied to the page once. `settings.py`, `store.server_settings`; applied at once, no restart.)
 2. **Who may use it**: music site → Profiles & server. Each profile has **Movies & shows** and **Anime** switches
    (off for new and existing profiles, on for admins), **Only admins change their addon** (a lock), and
    **Set up addon…** (the admin pastes the profile's link and picks how versions play; the link isn't shown again,
@@ -18,11 +20,11 @@ addon.
    (default) or *Directly (app)*.
 4. The **Movies** tab: Continue watching, a row per catalog, search; a title's page has Play / Resume and
    Versions…; a show's page has its seasons and episodes (an episode opens its versions; OK plays the first).
-5. Optional, for Discover and For you: a free TMDB key on the server, `TMDB_API_KEY` (themoviedb.org → Settings →
-   API; the v3 key or the read access token). Streaming services are for `TMDB_REGION` (default your `YT_LOCATION`,
-   else US).
-6. Optional, Trakt: create an app at trakt.tv/oauth/applications (redirect URI `urn:ietf:wg:oauth:2.0:oob`) and set
-   `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET`. Each profile then connects its own Trakt on its Account page (a code
+5. Optional, for Discover and For you: a free TMDB key (themoviedb.org → Settings → API; the v3 key or the read
+   access token), on Server settings → TMDB, with the country whose streaming services Discover shows (default your
+   `YT_LOCATION`, else US). **Test** says whether TMDB takes the key.
+6. Optional, Trakt: create an app at trakt.tv/oauth/applications (redirect URI `urn:ietf:wg:oauth:2.0:oob`) and enter
+   its ID and secret on Server settings → Trakt. Each profile then connects its own Trakt on its Account page (a code
    entered at trakt.tv/activate on a phone).
 
 ## Discover, For you, anime, follows, Trakt
@@ -62,7 +64,7 @@ addon.
   taken from the request. With *Directly*, the plan also has `direct` (the link itself); the Android app plays
   that, a browser always uses the relay (its page only plays from its own server).
 - Addresses (SSRF): the server only fetches public https hosts (resolved, every address global) or hosts in
-  `TV_ADDON_HOSTS`, redirects included (`addons.url_ok`, `_CheckedRedirects`, and `app.upstream`'s host check).
+  Server settings → "Addons on your network", redirects included (`addons.url_ok`, `_CheckedRedirects`, and `app.upstream`'s host check).
   A name can still be pointed elsewhere between the check and the connection (DNS rebinding); keep the instance
   tailnet-only if that matters to you.
 - Where you stopped: `tv_positions` under ids `a:<type>:<addon id>` (`a:series:tt0903747:1:2`), through

@@ -195,12 +195,22 @@ def main():
         a.j("/api/tv/anime/list", method="POST", body={"id": 1003, "remove": True})
         dl = until(lambda: [c for c in calls() if c["op"] == "Delete"] or None) or []
         check("removing goes to AniList", [c["vars"]["id"] for c in dl] == [603] or [c["vars"]["id"] for c in dl] == [502])
+        check("Test: AniList", a.j("/api/admin/settings/test", method="POST", body={"service": "anilist"})["ok"])
         check("disconnect: the list stays", a.j("/api/tv/anilist", method="DELETE") == {"connected": False}
               and 1004 in [c["id"] for c in a.j("/api/tv/anime/list")["items"]])
         calls()
         a.j("/api/tv/anime/list", method="POST", body={"id": 1004, "progress": 2})
         time.sleep(0.5)
         check("and nothing more goes to AniList", not calls())
+
+        # --- .env is copied once: a restart with other .env values keeps what the admin page has
+        a.j("/api/admin/settings", method="POST", body={"anilist_client_id": "changed-on-page"})
+        procs[1].terminate()
+        procs[1].wait(10)
+        procs[1] = subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env={**env, "ANILIST_CLIENT_ID": "from-env", "ENCORE_FEATURES": ""})
+        st.wait(lambda: anon.j("/api/auth/state"))
+        conf = a.j("/api/admin/settings")["settings"]
+        check("after a restart: the admin page's values, not .env's", conf["anilist_client_id"] == "changed-on-page" and conf["features"] == ["tv_addons", "tv_anime"])
     finally:
         for p in procs:
             p.terminate()

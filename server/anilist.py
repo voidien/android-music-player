@@ -2,8 +2,8 @@
 its other seasons, recommendations and airing times, and (per profile, optional) the profile's AniList list.
 
 Browsing needs no key. Signing in needs an AniList app the server's admin makes once
-(anilist.co/settings/developer) with the redirect ANILIST_REDIRECT_URL (Encore's own callback, as a phone
-reaches it): ANILIST_CLIENT_ID, ANILIST_CLIENT_SECRET. Tokens last a year (AniList has no refresh) and stay
+(anilist.co/settings/developer) with Encore's own callback as
+the redirect (as a phone reaches it), entered on Profiles & server with the app's ID and secret. Tokens last a year (AniList has no refresh) and stay
 on the server (store.tv_anilist), never sent to a page.
 
 AniList's rate limit is for the whole server (90 a minute, 30 while AniList is "degraded"), so every call goes
@@ -20,9 +20,9 @@ import urllib.request
 
 BASE = os.environ.get("ANILIST_URL", "https://graphql.anilist.co").rstrip("/")
 OAUTH = os.environ.get("ANILIST_OAUTH_URL", "https://anilist.co/api/v2/oauth").rstrip("/")
-CLIENT_ID = os.environ.get("ANILIST_CLIENT_ID", "").strip()
-CLIENT_SECRET = os.environ.get("ANILIST_CLIENT_SECRET", "").strip()
-REDIRECT = os.environ.get("ANILIST_REDIRECT_URL", "").strip()
+CLIENT_ID = ""       # set on Profiles & server (settings.py)
+CLIENT_SECRET = ""
+REDIRECT = ""
 RATE = max(1, int(os.environ.get("ANILIST_RATE", "25") or 25))   # a minute, for the whole server
 TIMEOUT = 15
 UA = "Encore TV (self-hosted)"

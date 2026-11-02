@@ -236,6 +236,9 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_access (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
      "addons INTEGER, anime INTEGER, locked INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)",
      "DROP TABLE IF EXISTS tv_access"),
+    # Server-wide settings changed on Profiles & server (settings.py): features, service keys, addon addresses
+    ("CREATE TABLE IF NOT EXISTS server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS server_settings"),
 ]
 
 
@@ -1281,3 +1284,15 @@ def set_tv_access(uid, **change):
             col = ACCESS_COLUMNS.get(k) or ("locked" if k == "locked" else None)
             if col:
                 c.execute(f"UPDATE tv_access SET {col}=?, updated=? WHERE user_id=?", (int(bool(v)), time.time(), uid))
+
+
+# --------------------------------------------------------------- server-wide settings (settings.py; secrets: never to a page)
+def get_server_settings():
+    return {r["key"]: json.loads(r["value"]) for r in conn().execute("SELECT key, value FROM server_settings")}
+
+
+def set_server_settings(values):
+    c = conn()
+    with c:
+        for k, v in values.items():
+            c.execute("INSERT OR REPLACE INTO server_settings (key, value, updated) VALUES (?,?,?)", (k, json.dumps(v), time.time()))

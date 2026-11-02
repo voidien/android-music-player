@@ -33,8 +33,13 @@ import sponsorblock  # noqa: E402
 import webauthn  # noqa: E402
 import store  # noqa: E402
 import tv  # noqa: E402
+import addons  # noqa: E402
+import anilist  # noqa: E402
+import settings  # noqa: E402
+import tmdb  # noqa: E402
+import trakt  # noqa: E402
 
-APP_VERSION = "0.2.78"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.79"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -70,10 +75,10 @@ SOCKET_TIMEOUT = 60
 STREAM_CHUNK = int(os.environ.get("STREAM_CHUNK_KB", "4096")) * 1024  # googlevideo throttles big open-ended ranges; fetch in pieces
 # Hosts the server will fetch audio from. Only URLs yt-dlp hands back are ever used.
 STREAM_HOSTS = tuple(h.strip().lower() for h in os.environ.get("STREAM_HOSTS", "googlevideo.com").split(",") if h.strip())
-IMG_HOSTS = tuple(h.strip().lower() for h in os.environ.get(
-    "IMG_HOSTS", "googleusercontent.com,ggpht.com,ytimg.com").split(",") if h.strip()) + tuple(
-    # Encore TV's movies and shows: the posters addons point at (Stremio's, TMDB's, IMDb's; AniList's for anime)
-    h.strip().lower() for h in os.environ.get("TV_ADDON_IMG_HOSTS", "metahub.space,image.tmdb.org,m.media-amazon.com,anilist.co,kitsu.app,kitsu.io").split(",") if h.strip())
+BASE_IMG_HOSTS = tuple(h.strip().lower() for h in os.environ.get(
+    "IMG_HOSTS", "googleusercontent.com,ggpht.com,ytimg.com").split(",") if h.strip())
+# ...plus Encore TV's movies and shows: the posters addons point at (Stremio's, TMDB's, IMDb's; AniList's), Profiles & server
+IMG_HOSTS = BASE_IMG_HOSTS + settings.DEFAULT_IMG
 
 os.umask(0o077)  # everything we write (database, cookies, downloads) is for this app only
 LIB_DIR = os.path.join(DATA_DIR, "library")
@@ -90,10 +95,34 @@ store.init(os.path.join(DATA_DIR, "encore.db"))
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,100}$")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,31}$")
-# New features that start switched off: ENCORE_FEATURES=a,b (docs/feature-ideas.md). The pages get the
-# list from /api/auth/state; a feature's routes answer 404 while it's off.
-KNOWN_FEATURES = ("tv_subs_import", "retry_downloads", "tv_speed", "admin_storage", "tv_addons", "tv_anime")
-FEATURES = frozenset(f.strip() for f in os.environ.get("ENCORE_FEATURES", "").split(",") if f.strip() in KNOWN_FEATURES)
+# New features that start switched off, switched on on Profiles & server (settings.py; docs/feature-ideas.md). The
+# pages get the list from /api/auth/state; a feature's routes answer 404 while it's off.
+KNOWN_FEATURES = tuple(settings.FEATURES)
+FEATURES = frozenset()
+
+
+def apply_settings():
+    """The server-wide settings (Profiles & server) into the modules that use them: at start, and after each change."""
+    global FEATURES, IMG_HOSTS
+    v = settings.effective(store.get_server_settings())
+    FEATURES = frozenset(v["features"])
+    IMG_HOSTS = BASE_IMG_HOSTS + tuple(v["addon_img_hosts"])
+    tmdb.KEY, tmdb.REGION = v["tmdb_key"], settings.region(v["tmdb_region"])
+    trakt.CLIENT_ID, trakt.CLIENT_SECRET = v["trakt_client_id"], v["trakt_client_secret"]
+    anilist.CLIENT_ID, anilist.CLIENT_SECRET, anilist.REDIRECT = v["anilist_client_id"], v["anilist_client_secret"], v["anilist_redirect_url"]
+    addons.ALLOW, addons.META_FALLBACK = tuple(v["addon_hosts"]), v["addon_meta_url"]
+    return v
+
+
+def load_settings():
+    """At start: what's still only in .env is copied in, once (then the admin page is the only place)."""
+    new, problems = settings.seed(store.get_server_settings(), os.environ)
+    for p in problems:
+        log(f"not copied from .env to Profiles & server: {p}")
+    if new:
+        store.set_server_settings(new)
+        log("copied from .env to Profiles & server (change them there from now on): " + ", ".join(settings.SPEC[k][0] for k in new))
+    apply_settings()
 
 
 def need_feature(name):
@@ -2161,6 +2190,61 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
     def api_admin_users(self, qs):
         self.send_json(self.admin_users())
 
+    # --- server-wide settings (settings.py): features, service keys, addon addresses
+    def admin_settings(self):
+        return {"settings": settings.public(store.get_server_settings()),
+                "features": [{"id": k, "name": n, "description": d} for k, (n, d) in settings.FEATURES.items()],
+                "region_default": settings.region(""), "anilist_redirect_suggestion": f"{self.tv_origin() or 'http://<Encore TV address>'}/al/done"}
+
+    def tv_origin(self):
+        """Encore TV's address as this browser reaches it (the AniList redirect a phone can follow)."""
+        host = self.headers.get("Host", "")
+        if self.site == "tv":
+            return f"{'https' if self.headers.get('X-Forwarded-Proto') == 'https' else 'http'}://{host}" if re.match(r"^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$", host) else None
+        return tv.tv_url(host)
+
+    def api_admin_settings(self, qs):
+        self.send_json(self.admin_settings())
+
+    def api_admin_settings_set(self, qs):
+        """{"key": value, ...}: only the ones given change. A secret: "" clears it (they're never sent back)."""
+        body = self.read_body()
+        if not isinstance(body, dict) or not body:
+            raise ValueError("send the settings to change")
+        new = {k: settings.clean(k, v) for k, v in body.items()}   # (all checked before any is kept)
+        was_anime = "tv_anime" in FEATURES
+        store.set_server_settings(new)
+        apply_settings()
+        if "tv_anime" in FEATURES and not was_anime:
+            background(tv.anime.animemap.refresh)
+        log(f"{self.user['username']} changed server settings: {', '.join(sorted(new))}")
+        self.send_json(self.admin_settings())
+
+    def api_admin_settings_test(self, qs):
+        """{"service": "tmdb" | "trakt" | "anilist"}: does it work with what's set?"""
+        service = self.read_body().get("service")
+        try:
+            if service == "tmdb":
+                if not tmdb.available():
+                    return self.send_json({"ok": False, "message": "No TMDB key set"})
+                n = len(tmdb.genres("movie"))
+                return self.send_json({"ok": True, "message": f"TMDB accepted the key ({n} genres; streaming services for {tmdb.REGION})"})
+            if service == "trakt":
+                if not trakt.available():
+                    return self.send_json({"ok": False, "message": "Set the Trakt app's ID and secret"})
+                trakt.check()
+                return self.send_json({"ok": True, "message": "Trakt accepted the app's ID (the secret is checked when a profile connects)"})
+            if service == "anilist":
+                anilist.trending(1)
+                if not anilist.available():
+                    return self.send_json({"ok": False, "message": "AniList answers (browsing works); for sign-in, set the app's ID, secret and redirect address"})
+                if not urllib.parse.urlsplit(anilist.REDIRECT).path.endswith("/al/done"):
+                    return self.send_json({"ok": False, "message": "The redirect address should end in /al/done (Encore TV's address as a phone reaches it)"})
+                return self.send_json({"ok": True, "message": "AniList answers. The ID and secret are checked when a profile connects; the redirect must match the AniList app's exactly"})
+        except (tmdb.TmdbError, trakt.TraktError, anilist.AniListError) as e:
+            return self.send_json({"ok": False, "message": str(e)})
+        raise ValueError("service is tmdb, trakt or anilist")
+
     def admin_users(self):
         """The profiles, and (Encore TV's movies and shows / Anime switched on) who may use them, with each one's addon."""
         users = store.list_users()
@@ -2272,6 +2356,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
 
+load_settings()
 tv.setup(sys.modules[__name__])
 A = True  # admin-only route
 ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
@@ -2326,6 +2411,9 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/android/apk$", Handler.api_android_apk, False),
     ("HEAD", r"^/api/file/([^/]+)$", Handler.api_file, False),
     ("GET", r"^/api/admin/users$", Handler.api_admin_users, A),
+    ("GET", r"^/api/admin/settings$", Handler.api_admin_settings, A),
+    ("POST", r"^/api/admin/settings$", Handler.api_admin_settings_set, A),
+    ("POST", r"^/api/admin/settings/test$", Handler.api_admin_settings_test, A),
     ("POST", r"^/api/admin/users$", Handler.api_admin_user_create, A),
     ("POST", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_update, A),
     ("DELETE", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_delete, A),

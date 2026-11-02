@@ -29,9 +29,9 @@ UA = "Encore TV (self-hosted; Stremio addon client)"
 TIMEOUT = float(os.environ.get("TV_ADDON_TIMEOUT", "20"))   # streams can take a while: AIOStreams asks all its sources
 JSON_MAX = 8_000_000
 # hosts (or host:port) allowed even when private, and allowed over plain http: your own AIOStreams
-ALLOW = tuple(h.strip().lower() for h in os.environ.get("TV_ADDON_HOSTS", "").split(",") if h.strip())
+ALLOW = ()   # hosts (host or host:port) on the home network or plain http the admin allows (Profiles & server)
 # details for titles when the addon has none (Stremio's own, public)
-META_FALLBACK = os.environ.get("TV_ADDON_META_URL", "https://v3-cinemeta.strem.io").rstrip("/")
+META_FALLBACK = "https://v3-cinemeta.strem.io"   # Profiles & server ("" for none)
 
 TYPE_RE = re.compile(r"^[a-z]{1,12}$")
 # a title's id as addons give it: "tt0111161", "tmdb:603", "kitsu:1"; an episode adds ":season:episode"
@@ -318,7 +318,7 @@ def catalog(base, type_, cid, search=None, skip=0, genre=None):
 
 
 def meta(base, type_, id_, has_meta=True):
-    """The addon's details for a title; Stremio's public ones (TV_ADDON_META_URL) when it has none."""
+    """The addon's details for a title; Stremio's public ones (Profiles & server) when it has none."""
     d = None
     if has_meta:
         try:

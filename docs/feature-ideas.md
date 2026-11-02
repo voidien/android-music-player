@@ -1,6 +1,6 @@
 # Feature ideas (2026-10-21)
 
-Found while fixing the audit. Implemented ones are behind flags in `ENCORE_FEATURES` (comma-separated,
+Found while fixing the audit. Implemented ones are behind flags, switched on in Profiles & server → Server settings (were `ENCORE_FEATURES`, comma-separated,
 server environment; off by default). Ranked by value/effort.
 
 | # | Problem | Who benefits | Evidence from the code | Effort | Risk | Status |
@@ -18,7 +18,7 @@ server environment; off by default). Ranked by value/effort.
 
 ## How to turn the built ones on
 
-`ENCORE_FEATURES=tv_subs_import,retry_downloads,tv_speed,admin_storage,tv_addons,tv_anime` in `.env` (docker-compose passes it to
+Profiles & server → Server settings → New features (0.2.79; before that `ENCORE_FEATURES=tv_subs_import,retry_downloads,tv_speed,admin_storage,tv_addons,tv_anime` in `.env`, copied to that page once; docker-compose passes it to
 the server), then `docker compose up -d`. `/api/auth/state` lists the ones on (`features`); the pages show
 them only then, and their routes answer 404 while off.
 

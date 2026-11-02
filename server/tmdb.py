@@ -2,8 +2,8 @@
 JustWatch's data on TMDB), search and suggestions. Titles still play through each profile's own addon
 (AIOStreams); TMDB only finds them.
 
-One key for the server: TMDB_API_KEY (a v3 key, or the longer read access token). Countries' streaming
-services: TMDB_REGION (default the YT_LOCATION country, else US). Everything comes out in the same card
+One key for the server, set on Profiles & server (a v3 key, or the longer read access token), and the country
+whose streaming services Discover shows (default the YT_LOCATION country, else US). Everything comes out in the same card
 shape as addons.clean_title, with ids "tmdb:<n>" (tv.AddonRoutes turns them into IMDb ids before asking
 the addon for a title's details and versions).
 """
@@ -14,9 +14,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-KEY = os.environ.get("TMDB_API_KEY", "").strip()
-BASE = os.environ.get("TMDB_URL", "https://api.themoviedb.org/3").rstrip("/")
-REGION = (os.environ.get("TMDB_REGION") or os.environ.get("YT_LOCATION") or "US").strip().upper()[:2] or "US"
+KEY = ""            # set on Profiles & server (settings.py)
+BASE = os.environ.get("TMDB_URL", "https://api.themoviedb.org/3").rstrip("/")   # (tests: a fake TMDB)
+REGION = "US"       # settings.py: the admin's choice, else the YouTube country, else US
 IMG = "https://image.tmdb.org/t/p"
 TIMEOUT = 12
 UA = "Encore TV (self-hosted)"

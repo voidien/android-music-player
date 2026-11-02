@@ -501,3 +501,10 @@ body.tvmode .grip { visibility: hidden; }   /* the remote moves songs with the r
 .pw-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .tv-access { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 4px; }
 .tv-access .tv-addon-form { flex-basis: 100%; margin: 4px 0 0; }
+.set-group h3, #set-features h3 { margin: 0 0 4px; font-size: 1rem; }
+.set-group, #set-features { margin-bottom: 10px; }
+.set-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.set-row > span:first-child { flex: 1 1 260px; }
+.set-field { display: flex; gap: 6px; flex: 1 1 280px; }
+.set-field .field { flex: 1; min-width: 0; }
+.set-msg { align-self: center; }

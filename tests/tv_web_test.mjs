@@ -788,6 +788,22 @@ try {
   ok(kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon.name === "AIOStreams kid", "and locks it: only admins change it");
   await music.reload(); await music.waitForSelector(`${kidRow} .tv-access`); await shot(music, "admin-tv-access");
   await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), kid.id);
+
+  // --- Profiles & server → Server settings (they used to be .env lines): a country for Discover, a Test, the keys never shown
+  await music.goto(MUSIC + "/#/admin");
+  await music.waitForSelector("#set-tmdb");
+  ok(await music.isChecked('#set-features [data-feature="tv_addons"]') && await music.isChecked('#set-features [data-feature="tv_anime"]')
+    && /ends in|Set/.test(await music.getAttribute('#set-tmdb input[name="tmdb_key"]', "placeholder")) && !(await music.content()).includes("testkey"),
+    "Server settings: the features that are on, and the TMDB key as set (not shown)");
+  await music.fill('#set-tmdb input[name="tmdb_region"]', "gb");
+  await music.click("#set-tmdb button.accent");
+  await music.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
+  await music.waitForSelector("#set-tmdb");
+  await music.click('#set-tmdb [data-test="tmdb"]');
+  await music.waitForFunction(() => /✓ TMDB accepted the key/.test(document.querySelector("#set-tmdb .set-msg")?.textContent || ""));
+  ok(/GB/.test(await music.textContent("#set-tmdb .set-msg")), "Save a country, and Test the key (it says it works)");
+  await shot(music, "admin-server-settings");
+  await page.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
   ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));
 
   // --- a device that decodes VP9 in hardware (like most TV boxes): VP9 streams
