@@ -972,6 +972,19 @@ def title_watches(uid, limit=60):
     return [_row_watch(r) for r in conn().execute("SELECT * FROM tv_title_watch WHERE user_id=? ORDER BY last DESC LIMIT ?", (uid, limit))]
 
 
+def watched_marks(uid):
+    """What this profile has watched (any of it, here or on Trakt), to leave out of Discover: (kind, TMDB id), and
+    (kind, name, year) for ones whose TMDB id isn't known yet."""
+    ids, names = set(), set()
+    for r in conn().execute("SELECT kind, tmdb, title FROM tv_title_watch WHERE user_id=?", (uid,)):
+        if r["tmdb"]:
+            ids.add((r["kind"], r["tmdb"]))
+        t = json.loads(r["title"])
+        if t.get("name"):
+            names.add((r["kind"], str(t["name"]).lower(), str(t.get("year") or "")))
+    return ids, names
+
+
 def episodes_done(uid, kind, show):
     r = conn().execute("SELECT title FROM tv_title_watch WHERE user_id=? AND title_key=?", (uid, f"{kind}:{show}")).fetchone()
     return set(json.loads(r["title"]).get("done") or []) if r else set()

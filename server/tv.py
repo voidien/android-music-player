@@ -1722,35 +1722,54 @@ class AddonRoutes:
         soon.sort(key=lambda e: e["released"])
         self.send_json({"new": new[:60], "soon": soon[:60], "follows": len(follows)})
 
-    # -- Discover (TMDB: genres, years, rating, streaming services)
+    # -- Discover (TMDB: genres, years, rating, age rating, language, length, streaming services, and for shows their
+    # status and network; and leaving out what this profile watched)
     def discover_options(self, kind):
         if not tmdb.available():
             raise LookupError("Discover needs a TMDB key on the server (TMDB_API_KEY)")
         genres = tmdb_cached(("tmdbgenres", tmdb.KINDS[kind]), 86400, tmdb.genres, kind)
         services = tmdb_cached(("tmdbproviders", tmdb.KINDS[kind], tmdb.REGION), 86400, tmdb.providers, kind)
-        return genres, services
+        try:
+            certs = tmdb_cached(("tmdbcerts", tmdb.KINDS[kind], tmdb.REGION), 7 * 86400, tmdb.certifications, kind)
+        except (app.UpstreamError, tmdb.TmdbError, LookupError):
+            certs = []   # (no age ratings for now: everything else still works)
+        if kind.startswith("anime"):
+            genres = {k: v for k, v in genres.items() if k != tmdb.ANIMATION}
+        return genres, services, certs
 
     def api_tv_addon_discover_options(self, qs):
         app.need_access(self.user, "tv_addons")
         kind = self.q1(qs, "type", "movie")
         if kind not in tmdb.KINDS:
             raise ValueError("type is movie, series, anime or animemovie")
-        genres, services = self.discover_options(kind)
+        genres, services, certs = self.discover_options(kind)
+        tv = tmdb.KINDS[kind] == "tv"
         mine = [s for s in (app.user_settings(self.user).get("tv_services") or []) if any(x["id"] == s for x in services)]
+        title = "name" if tv else "title"
+        lengths = {"movie": ["Under 90 min", "90 to 150 min", "Over 150 min"], "tv": ["Episodes under 30 min", "30 to 60 min", "Over 60 min"]}
         self.send_json({"types": [{"id": "movie", "name": "Movies"}, {"id": "series", "name": "Shows"}, {"id": "anime", "name": "Anime"},
                                   {"id": "animemovie", "name": "Anime films"}],
-                        "genres": [{"id": k, "name": v} for k, v in sorted(genres.items(), key=lambda x: x[1]) if not (kind.startswith("anime") and k == tmdb.ANIMATION)],
+                        "genres": [{"id": k, "name": v} for k, v in sorted(genres.items(), key=lambda x: x[1])],
+                        "match": ["all"] if kind.startswith("anime") else ["all", "any"],   # (anime must be animation as well)
                         "services": services, "region": tmdb.REGION, "my_services": mine,
-                        "sorts": [{"id": "popular", "name": "Popular"}, {"id": "rated", "name": "Top rated"}, {"id": "newest", "name": "Newest"}],
-                        "ratings": [0, 5, 6, 7, 8]})
+                        "sorts": [{"id": "popular", "name": "Popular"}, {"id": "rated", "name": "Top rated"}, {"id": "newest", "name": "Newest"},
+                                  {"id": "oldest", "name": "Oldest"}, {"id": "votes", "name": "Most rated"}, {"id": "title", "name": f"A to Z ({title})"}],
+                        "ratings": [0, 5, 6, 7, 8], "certs": certs,
+                        "languages": [] if kind.startswith("anime") else [{"id": k, "name": v} for k, v in tmdb.LANGUAGES],
+                        "runtimes": [{"id": k, "name": n} for k, n in zip(("short", "mid", "long"), lengths[tmdb.KINDS[kind]])],
+                        "statuses": [{"id": "running", "name": "Still running"}, {"id": "ended", "name": "Ended"}] if tv else [],
+                        "networks": [{"id": k, "name": v} for k, v in tmdb.NETWORKS] if tv else []})
 
     def api_tv_addon_discover(self, qs):
-        """?type=movie|series|anime|animemovie &genre= &from= &to= (years) &rating= &services=8,337 &sort= &page="""
+        """?type=movie|series|anime|animemovie &genres=18,35 &match=all|any &without=27 &from= &to= (years) &rating=
+        &cert=PG-13 (films) &lang=ko &runtime=short|mid|long &status=running|ended &network=213 (shows) &services=8,337
+        &unseen=1 &sort= &page= (genre=: one genre, as older links have it)"""
         app.need_access(self.user, "tv_addons")
         kind = self.q1(qs, "type", "movie")
         if kind not in tmdb.KINDS:
             raise ValueError("type is movie, series, anime or animemovie")
-        genres, services = self.discover_options(kind)
+        tv = tmdb.KINDS[kind] == "tv"
+        genres, services, certs = self.discover_options(kind)
 
         def num(k, lo, hi):
             v = self.q1(qs, k)
@@ -1759,18 +1778,48 @@ class AddonRoutes:
             if not v.isdigit() or not lo <= int(v) <= hi:
                 raise ValueError(f"{k} must be {lo} to {hi}")
             return int(v)
-        genre, y0, y1, rating, page = num("genre", 1, 10 ** 6), num("from", 1900, 2100), num("to", 1900, 2100), num("rating", 0, 9), num("page", 1, 500) or 1
-        if genre and genre not in genres:
-            raise ValueError("no such genre")
+
+        def ids(k, known, what, most=10):
+            out = []
+            for x in [x for x in self.q1(qs, k).split(",") if x][:most]:
+                if not x.isdigit() or int(x) not in known:
+                    raise ValueError(f"no such {what}")
+                if int(x) not in out:
+                    out.append(int(x))
+            return out
+
+        def one(k, allowed, what):
+            v = self.q1(qs, k)
+            if v and v not in allowed:
+                raise ValueError(f"no such {what}" + ("" if allowed else " here"))
+            return v or None
+        y0, y1, rating, page = num("from", 1900, 2100), num("to", 1900, 2100), num("rating", 0, 9), num("page", 1, 500) or 1
+        want = ids("genres", genres, "genre") + ids("genre", genres, "genre", 1)
+        want = list(dict.fromkeys(want))
+        without = [x for x in ids("without", genres, "genre") if x not in want]
+        match = one("match", ("all",) if kind.startswith("anime") else ("all", "any"), "way to match genres") or "all"
         sort = self.q1(qs, "sort", "popular")
         if sort not in tmdb.SORTS:
-            raise ValueError("sort is popular, rated or newest")
-        ids = [x for x in self.q1(qs, "services").split(",") if x][:10]
-        known = {x["id"] for x in services}
-        if not all(x.isdigit() and int(x) in known for x in ids):
-            raise ValueError("no such streaming service here")
-        self.send_json(tmdb_cached(("tmdbdiscover", kind, genre, y0, y1, rating, tuple(ids), sort, page, tmdb.REGION), 1800,
-                                   tmdb.discover, kind, genre, y0, y1, rating or None, [int(x) for x in ids], sort, page))
+            raise ValueError("no such sort")
+        cert = one("cert", certs, "age rating")
+        lang = one("lang", () if kind.startswith("anime") else [k for k, _ in tmdb.LANGUAGES], "language")
+        runtime = one("runtime", tmdb.RUNTIMES["movie"], "length")
+        status = one("status", tmdb.STATUS if tv else (), "status")
+        network = num("network", 1, 10 ** 6)
+        if network and (not tv or network not in dict(tmdb.NETWORKS)):
+            raise ValueError("no such network here")
+        svc = ids("services", {x["id"] for x in services}, "streaming service here")
+        unseen = one("unseen", ("0", "1"), "unseen") == "1"
+        r = tmdb_cached(("tmdbdiscover", kind, tuple(want), match, tuple(without), y0, y1, rating, cert, lang, runtime, status, network,
+                         tuple(svc), sort, page, tmdb.REGION), 1800,
+                        tmdb.discover, kind, want, y0, y1, rating or None, svc, sort, page, match=match, without=without, cert=cert,
+                        lang=lang, runtime=runtime, status=status, network=network)
+        if unseen:
+            seen_ids, seen_names = app.store.watched_marks(self.uid)
+            keep = [i for i in r["items"] if (i["kind"], i.get("tmdb")) not in seen_ids
+                    and (i["kind"], (i.get("name") or "").lower(), str(i.get("year") or "")) not in seen_names]
+            r = {**r, "items": keep, "hidden": len(r["items"]) - len(keep)}
+        self.send_json(r)
 
     # -- For you: from what this profile watched (in Encore TV and Trakt), and Trakt's own picks
     def api_tv_addon_foryou(self, qs):

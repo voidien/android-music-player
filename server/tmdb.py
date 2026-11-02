@@ -23,7 +23,18 @@ UA = "Encore TV (self-hosted)"
 
 ANIMATION = 16                       # TMDB's genre id for animation (the same for films and series)
 KINDS = {"movie": "movie", "series": "tv", "anime": "tv", "animemovie": "movie"}   # Discover's types -> TMDB's
-SORTS = {"popular": "popularity.desc", "rated": "vote_average.desc", "newest": None}   # newest: by kind, below
+SORTS = {"popular": "popularity.desc", "rated": "vote_average.desc", "newest": None, "oldest": None, "votes": "vote_count.desc",
+         "title": None}   # newest, oldest, title: by kind, below
+# Discover's other filters. Lengths: a film's running time, or a show's episodes (minutes, from, to)
+RUNTIMES = {"movie": {"short": (None, 89), "mid": (90, 150), "long": (151, None)},
+            "tv": {"short": (None, 29), "mid": (30, 60), "long": (61, None)}}
+STATUS = {"running": "0|2", "ended": "3|4"}   # TMDB: 0 returning, 2 in production; 3 ended, 4 canceled
+LANGUAGES = [("en", "English"), ("ja", "Japanese"), ("ko", "Korean"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
+             ("it", "Italian"), ("hi", "Hindi"), ("zh", "Chinese"), ("cn", "Cantonese"), ("pt", "Portuguese"), ("sv", "Swedish"),
+             ("da", "Danish"), ("no", "Norwegian"), ("tr", "Turkish"), ("th", "Thai"), ("ru", "Russian"), ("pl", "Polish")]
+NETWORKS = [(213, "Netflix"), (49, "HBO"), (1024, "Prime Video"), (2739, "Disney+"), (2552, "Apple TV+"), (453, "Hulu"),
+            (3186, "Max"), (4330, "Paramount+"), (3353, "Peacock"), (174, "AMC"), (88, "FX"), (67, "Showtime"), (318, "Starz"),
+            (80, "Adult Swim"), (6, "NBC"), (16, "CBS"), (2, "ABC"), (19, "FOX"), (71, "The CW"), (4, "BBC One")]   # where a show first aired
 MONETIZATION = "flatrate|free|ads"   # included with a subscription, or free: not rent / buy
 
 
@@ -117,25 +128,53 @@ def providers(kind, region=None):
     return [p for _, p in out[:60]]
 
 
-def discover(kind, genre=None, year_from=None, year_to=None, rating=None, services=(), sort="popular", page=1, region=None):
+def certifications(kind, region=None):
+    """A country's age ratings for films, lowest first (["G", "PG", "PG-13", "R", "NC-17"]); TMDB's Discover takes them for
+    films only. "NR" (not rated) isn't one to pick."""
+    if KINDS.get(kind, "movie") != "movie":
+        return []
+    d = _get("/certification/movie/list").get("certifications") or {}
+    rows = d.get(region or REGION) or []
+    out = sorted((c for c in rows if isinstance(c, dict) and isinstance(c.get("certification"), str) and isinstance(c.get("order"), int)
+                  and c["certification"].strip() and c["certification"] not in ("NR", "Unrated")), key=lambda c: c["order"])
+    return [_s(c["certification"], 12) for c in out][:12]
+
+
+def discover(kind, genres=(), year_from=None, year_to=None, rating=None, services=(), sort="popular", page=1, region=None,
+             match="all", without=(), cert=None, lang=None, runtime=None, status=None, network=None):
     """One page of Discover. kind: movie | series | anime (series) | animemovie. Already-checked values only
-    (tv.AddonRoutes checks them against the options)."""
+    (tv.AddonRoutes checks them against the options). genres: all of them (match "all") or any; without: none of these."""
     tmdb_kind = KINDS[kind]
     tv = tmdb_kind == "tv"
+    anime = kind in ("anime", "animemovie")
     date = "first_air_date" if tv else "primary_release_date"
-    g = [ANIMATION] if kind in ("anime", "animemovie") else []
-    if genre:
-        g.append(genre)
-    p = {"sort_by": SORTS.get(sort) or f"{date}.desc", "page": page, "include_adult": "false", "language": "en-US",
-         "with_genres": ",".join(str(x) for x in g), "vote_average.gte": rating,
+    g = [ANIMATION] if anime else []
+    g += [x for x in genres if x not in g]
+    joined = ("|" if match == "any" and not anime else ",").join(str(x) for x in g)   # (anime: always all, it must be animation)
+    by = {"newest": f"{date}.desc", "oldest": f"{date}.asc", "title": "name.asc" if tv else "title.asc"}
+    p = {"sort_by": SORTS.get(sort) or by[sort], "page": page, "include_adult": "false", "language": "en-US",
+         "with_genres": joined, "without_genres": ",".join(str(x) for x in without), "vote_average.gte": rating,
          f"{date}.gte": f"{year_from}-01-01" if year_from else None, f"{date}.lte": f"{year_to}-12-31" if year_to else None}
-    if kind in ("anime", "animemovie"):
+    if anime:
         p["with_original_language"] = "ja"
+    elif lang:
+        p["with_original_language"] = lang
     if sort == "rated":
         p["vote_count.gte"] = 200
-    if sort == "newest":
+    elif sort in ("oldest", "title"):   # (otherwise: thousands nobody has heard of first)
+        p["vote_count.gte"] = 50
+    if sort in ("newest", "oldest", "votes", "title"):
         import time
         p[f"{date}.lte"] = p[f"{date}.lte"] or time.strftime("%Y-%m-%d")   # not ones that haven't come out
+    if runtime:
+        lo, hi = RUNTIMES[tmdb_kind][runtime]
+        p["with_runtime.gte"], p["with_runtime.lte"] = lo, hi
+    if cert and not tv:
+        p.update({"certification_country": region or REGION, "certification.lte": cert})
+    if tv and status:
+        p["with_status"] = STATUS[status]
+    if tv and network:
+        p["with_networks"] = network
     if services:
         p.update({"with_watch_providers": "|".join(str(s) for s in services), "watch_region": region or REGION,
                   "with_watch_monetization_types": MONETIZATION})

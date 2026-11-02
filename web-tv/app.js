@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.85";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.86";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2402,7 +2402,10 @@ async function renderMovies(tok, kind = "movie") {
     const rows = h.rows.filter((r) => shows ? ["series", "anime"].includes(r.catalog.type) : !["series", "anime"].includes(r.catalog.type));
     $("#m-search").insertAdjacentHTML("afterend", `<div class="actions">${h.discover ? `<a class="btn" href="#/movies/discover?type=${kind}">${svg("search")} Discover ${word}</a>` : ""}
       ${picks.length ? `<a class="btn" href="#/movies/foryou">${svg("spark")} For you</a>` : ""}
-      ${shows ? `<a class="btn" href="#/movies/follows">${svg("bell")} Shows you follow</a>` : ""}</div>`);
+      ${shows ? `<a class="btn" href="#/movies/follows">${svg("bell")} Shows you follow</a>` : ""}</div>
+      ${h.discover ? "" : `<p class="muted small d-nokey">Discover (by genre, streaming service, age rating, language and more) needs a free TMDB key on the server:
+        ${state.me?.is_admin ? `<a href="#/admin">Profiles &amp; server</a> → Server settings → Discover and For you: TMDB (from themoviedb.org → Settings → API)` : "ask whoever runs this Encore to add one"}.
+        The rows below come from your addon.</p>`}`);
     const soon = ne?.soon?.length ? `<h2>Coming soon</h2><div class="soon">${ne.soon.slice(0, 12).map((e) =>
       `<div class="soon-row"><b>${esc(e.released)}</b> <span>${esc(e.name)} · S${e.season} E${e.episode}${e.episode_name ? ` · ${esc(e.episode_name)}` : ""}</span></div>`).join("")}</div>` : "";
     $("#m-rows").innerHTML = (cont.length ? `<h2>Continue watching</h2>${grid(cont, { shelf: true })}` : "") +
@@ -2518,61 +2521,185 @@ async function renderTitle(tok, kind, id, season) {
   });
 }
 
-// Discover (TMDB): movies, shows or anime by genre, years, rating and the streaming services they're on; the filters live in
-// the address (#/movies/discover?type=series&genre=18&services=8,337…), so Back and a reload keep them
+// Discover (TMDB): movies, shows or anime by genres (with, without; all or any), years, rating, age rating, language, length,
+// the streaming services they're on, and for shows whether they're still running and where they first aired; leaving out what
+// this profile watched. Each filter is a row of chips, toggled with OK; a line says what's on, Clear takes them all off. The
+// filters live in the address (#/movies/discover?type=series&genres=18,35&services=8…), so Back and a reload keep them; a change
+// rewrites the address in place (no new page: the remote's place stays) and the results follow a moment later
 async function renderDiscover(tok, qs) {
-  const f = { type: qs.get("type") || "movie", genre: qs.get("genre") || "", from: qs.get("from") || "", to: qs.get("to") || "",
-    rating: qs.get("rating") || "", sort: qs.get("sort") || "popular", services: (qs.get("services") || "").split(",").filter(Boolean) };
+  const list = (k) => (qs.get(k) || "").split(",").filter(Boolean);
+  const f = { type: qs.get("type") || "movie", sort: qs.get("sort") || "popular", genres: [...new Set([...list("genres"), ...list("genre")])],
+    without: list("without"), match: qs.get("match") === "any" ? "any" : "all", from: qs.get("from") || "", to: qs.get("to") || "",
+    rating: qs.get("rating") || "", cert: qs.get("cert") || "", lang: qs.get("lang") || "", runtime: qs.get("runtime") || "",
+    status: qs.get("status") || "", network: qs.get("network") || "", services: list("services"), unseen: qs.get("unseen") === "1" };
   view.innerHTML = `<h1>Discover</h1><div id="d-filters">${loading()}</div><div id="d-grid"></div><div class="more-row" id="d-more" hidden><button class="btn">More</button></div>`;
   let o;
   try { o = await api(`/api/tv/addon/discover/options?type=${enc(f.type)}`); } catch (e) { if (!stale(tok)) $("#d-filters").innerHTML = failed(e); return; }
   if (stale(tok)) return;
-  const go = (patch) => {
-    const n = { ...f, ...patch };
-    const q = new URLSearchParams();
-    for (const k of ["type", "genre", "from", "to", "rating", "sort"]) if (n[k]) q.set(k, n[k]);
-    if (n.services.length) q.set("services", n.services.join(","));
-    location.hash = `#/movies/discover?${q}`;
+  const query = (n, extra = {}) => {
+    const q = new URLSearchParams({ type: n.type });
+    for (const k of ["sort", "from", "to", "rating", "cert", "lang", "runtime", "status", "network"]) if (n[k] && !(k === "sort" && n[k] === "popular")) q.set(k, n[k]);
+    for (const k of ["genres", "without", "services"]) if (n[k].length) q.set(k, n[k].join(","));
+    if (n.match === "any" && n.genres.length > 1) q.set("match", "any");
+    if (n.unseen) q.set("unseen", "1");
+    for (const [k, v] of Object.entries(extra)) q.set(k, v);
+    return q;
   };
+  const year = new Date().getFullYear();
   const decades = [2020, 2010, 2000, 1990, 1980, 1970, 1960, 1950];
-  const sel = (id, label, opts, val) => `<label class="d-sel"><span class="muted small">${label}</span><select id="${id}" class="field select" aria-label="${label}">${opts.map(([v, n]) =>
-    `<option value="${esc(v)}" ${String(v) === String(val) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
-  const mine = o.my_services || [];
+  const names = (all) => Object.fromEntries((all || []).map((x) => [String(x.id), x.name]));
+  const G = names(o.genres), S = names(o.services), N = names(o.networks), L = names(o.languages), R = names(o.runtimes);
+  const sortName = names(o.sorts), typeName = names(o.types), statusName = names(o.statuses);
+  const mine = (o.my_services || []).map(String);
+  const chip = (fk, v, label, extra = "") => `<button class="chip${extra}" data-f="${fk}" data-v="${esc(String(v))}">${label}</button>`;
+  const row = (id, label, body, note = "") => `<div class="d-f" id="${id}"><span class="d-lab">${label}</span><div class="chips wrap">${body}</div>${note}</div>`;
+  const radio = (fk, opts) => chip(fk, "", "Any") + opts.map(([v, n]) => chip(fk, v, esc(n))).join("");
+  let open = true;
+  try { open = localStorage.getItem("tv.discover.open") !== "0"; } catch {}
   $("#d-filters").innerHTML = `<div class="chips" id="d-types">${o.types.map((t) => `<button class="chip ${t.id === f.type ? "active" : ""}" data-type="${t.id}">${esc(t.name)}</button>`).join("")}</div>
-    <div class="d-row">
-      ${sel("d-genre", "Genre", [["", "Any"], ...o.genres.map((g) => [g.id, g.name])], f.genre)}
-      ${sel("d-from", "From", [["", "Any year"], ...decades.map((d) => [d, `${d}`])], f.from)}
-      ${sel("d-to", "To", [["", "Now"], ...decades.map((d) => [d + 9, `${d + 9}`])], f.to)}
-      ${sel("d-rating", "Rating", o.ratings.map((r) => [r || "", r ? `${r}+` : "Any"]), f.rating)}
-      ${sel("d-sort", "Sort", o.sorts.map((x) => [x.id, x.name]), f.sort)}
-    </div>
-    <div class="chips wrap" id="d-svcs"><span class="muted small">On (${esc(o.region)}):</span>
-      ${mine.length ? `<button class="chip ${mine.length && mine.every((x) => f.services.includes(String(x))) && f.services.length === mine.length ? "active" : ""}" data-mine>My services</button>` : ""}
-      ${o.services.slice(0, 24).map((x) => `<button class="chip svc ${f.services.includes(String(x.id)) ? "active" : ""}" data-svc="${x.id}" aria-pressed="${f.services.includes(String(x.id))}">
-        ${x.logo ? `<img src="${img(x.logo, 60)}" alt="">` : ""}${esc(x.name)}</button>`).join("")}</div>`;
-  $("#d-types").onclick = (e) => { const b = e.target.closest("[data-type]"); if (b) go({ type: b.dataset.type, genre: "" }); };
-  for (const [id, k] of [["d-genre", "genre"], ["d-from", "from"], ["d-to", "to"], ["d-rating", "rating"], ["d-sort", "sort"]]) $(`#${id}`).onchange = (e) => go({ [k]: e.target.value });
-  $("#d-svcs").onclick = (e) => {
-    if (e.target.closest("[data-mine]")) return go({ services: mine.map(String) });
-    const b = e.target.closest("[data-svc]"); if (!b) return;
-    const id = b.dataset.svc;
-    go({ services: f.services.includes(id) ? f.services.filter((x) => x !== id) : [...f.services, id] });
+    <div class="d-sum"><span id="d-summary"></span><span class="d-sum-btns"><button class="btn small" id="d-toggle" aria-expanded="${open}"></button>
+      <button class="btn small" id="d-clear">Clear</button></span></div>
+    <div id="d-panel" ${open ? "" : "hidden"}>
+      ${row("d-sorts", "Sort", o.sorts.map((x) => chip("sort", x.id, esc(x.name))).join(""))}
+      ${row("d-genres", "Genres", o.genres.map((g) => chip("genre", g.id, `<span class="d-mark" aria-hidden="true"></span>${esc(g.name)}`)).join(""),
+        `<div class="chips d-match">${o.match.length > 1 ? `<span class="muted small d-has">Has</span>${chip("match", "all", "All of them")}${chip("match", "any", "Any of them")}` : ""}
+          <span class="muted small">OK once: with it · twice: without it · again: off</span></div>`)}
+      ${row("d-years", "Years", chip("decade", "", "Any") + decades.map((d) => chip("decade", d, `${d}s`)).join(""))}
+      ${row("d-ratings", "Rating", o.ratings.map((r) => chip("rating", r || "", r ? `${r}+` : "Any")).join(""))}
+      ${o.certs.length ? row("d-certs", `Age rating (${esc(o.region)})`, chip("cert", "", "Any") + o.certs.map((c) => chip("cert", c, `Up to ${esc(c)}`)).join("")) : ""}
+      ${o.languages.length ? row("d-langs", "Language", radio("lang", o.languages.map((x) => [x.id, x.name]))) : ""}
+      ${row("d-runtimes", tmdbTv(f.type) ? "Episode length" : "Length", radio("runtime", o.runtimes.map((x) => [x.id, x.name])))}
+      ${o.statuses.length ? row("d-statuses", "Status", radio("status", o.statuses.map((x) => [x.id, x.name]))) : ""}
+      ${o.networks.length ? row("d-networks", "First aired on", radio("network", o.networks.map((x) => [x.id, x.name]))) : ""}
+      <div class="d-f" id="d-svcs"><span class="d-lab">On (${esc(o.region)})</span><div class="chips wrap">
+        ${mine.length ? `<button class="chip" data-mine>My services</button>` : ""}
+        ${o.services.slice(0, 24).map((x) => `<button class="chip svc" data-svc="${x.id}">${x.logo ? `<img src="${img(x.logo, 60)}" alt="">` : ""}${esc(x.name)}</button>`).join("")}</div></div>
+      ${row("d-more-f", "Also", chip("unseen", "1", "Hide what I've watched"))}
+    </div>`;
+  const genreState = (id) => f.genres.includes(id) ? "on" : f.without.includes(id) ? "not" : "";
+  const inYears = (d) => (!f.from || d + 9 >= +f.from) && (!f.to || d <= +f.to) && (f.from || f.to);
+  const yearsText = () => f.from && f.to ? (f.from === f.to ? f.from : `${f.from}–${f.to}`) : f.from ? `since ${f.from}` : f.to ? `up to ${f.to}` : "";
+  const andOr = (arr, word) => arr.length < 2 ? arr.join("") : `${arr.slice(0, -1).join(", ")} ${word} ${arr[arr.length - 1]}`;
+  const count = () => [f.genres.length || f.without.length, f.from || f.to, f.rating, f.cert, f.lang, f.runtime, f.status, f.network, f.services.length, f.unseen]
+    .filter(Boolean).length;
+  const summary = () => {
+    const what = `${sortName[f.sort] || "Popular"} · ${(typeName[f.type] || "").toLowerCase()}`;
+    const parts = [];
+    if (f.genres.length) parts.push(andOr(f.genres.map((x) => G[x] || x), f.match === "any" ? "or" : "and"));
+    if (f.without.length) parts.push(`not ${andOr(f.without.map((x) => G[x] || x), "or")}`);
+    if (yearsText()) parts.push(yearsText());
+    if (f.rating) parts.push(`${f.rating}+ rating`);
+    if (f.cert) parts.push(`up to ${f.cert}`);
+    if (f.lang) parts.push(`in ${L[f.lang] || f.lang}`);
+    if (f.runtime) parts.push((R[f.runtime] || "").toLowerCase());
+    if (f.status) parts.push((statusName[f.status] || "").toLowerCase());
+    if (f.network) parts.push(`first aired on ${N[f.network] || f.network}`);
+    if (f.services.length) parts.push(`on ${andOr(f.services.map((x) => S[x] || x), "or")}`);
+    if (f.unseen) parts.push("not ones you've watched");
+    return parts.length ? `${what}: ${parts.join(" · ")}` : `${what}, everything`;
   };
-  let page = 0, items = [];
-  const more = async () => {
-    const q = new URLSearchParams({ type: f.type, sort: f.sort, page: String(page + 1) });
-    for (const k of ["genre", "from", "to", "rating"]) if (f[k]) q.set(k, f[k]);
-    if (f.services.length) q.set("services", f.services.join(","));
-    const r = await api(`/api/tv/addon/discover?${q}`, { timeout: 45000 });
-    page = r.page; items = items.concat(r.items);
-    if (stale(tok)) return;
-    $("#d-grid").innerHTML = items.length ? `<div class="grid posters">${items.map(tcard).join("")}</div>` : '<div class="empty">Nothing matches these filters.</div>';
-    $("#d-more").hidden = !r.more;
+  const paint = () => {
+    for (const b of $$("#d-panel [data-f]")) {
+      const k = b.dataset.f, v = b.dataset.v;
+      let on;
+      if (k === "genre") {
+        const st = genreState(v);
+        b.classList.toggle("active", st === "on"); b.classList.toggle("not", st === "not");
+        b.setAttribute("aria-pressed", st === "on" ? "true" : st === "not" ? "mixed" : "false");
+        b.setAttribute("aria-label", `${G[v]}${st === "on" ? ", with it" : st === "not" ? ", without it" : ""}`);
+        b.querySelector(".d-mark").textContent = st === "on" ? "✓ " : st === "not" ? "✕ " : "";
+        continue;
+      }
+      if (k === "decade") on = v ? !!inYears(+v) : !f.from && !f.to;
+      else if (k === "unseen") on = f.unseen;
+      else on = String(f[k] || "") === v || (k === "sort" && !f[k] && v === "popular");
+      b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+    }
+    for (const b of $$("#d-svcs [data-svc]")) { const on = f.services.includes(b.dataset.svc); b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); }
+    const m = $("#d-svcs [data-mine]");
+    if (m) { const on = f.services.length === mine.length && mine.every((x) => f.services.includes(x)); m.classList.toggle("active", on); m.setAttribute("aria-pressed", String(on)); }
+    $$("#d-genres .d-match :is([data-f=match], .d-has)").forEach((b) => { b.hidden = f.genres.length < 2; });
+    $("#d-summary").textContent = summary();
+    const n = count();
+    $("#d-toggle").textContent = `${$("#d-panel").hidden ? "Show filters" : "Hide filters"}${n ? ` (${n} on)` : ""}`;
+    $("#d-toggle").setAttribute("aria-expanded", String(!$("#d-panel").hidden));
+    $("#d-clear").disabled = !n && f.sort === "popular";
+  };
+  const change = (patch) => {
+    Object.assign(f, patch);
+    history.replaceState(history.state, "", `#/movies/discover?${query(f)}`);
+    paint();
+    clearTimeout(timer); timer = setTimeout(() => { if (!stale(tok)) reload(); }, 350);
+  };
+  $("#d-types").onclick = (e) => {
+    const b = e.target.closest("[data-type]"); if (!b || b.dataset.type === f.type) return;
+    const n = { ...f, type: b.dataset.type, genres: [], without: [], match: "all", network: "", status: "" };
+    if (tmdbTv(n.type) || n.type === "animemovie") n.cert = "";   // (age ratings: films; anime: always Japanese)
+    if (n.type.startsWith("anime")) n.lang = "";
+    if (tmdbTv(n.type) !== tmdbTv(f.type)) n.runtime = "";     // (a film's length, or an episode's)
+    location.hash = `#/movies/discover?${query(n)}`;
+  };
+  $("#d-panel").onclick = (e) => {
+    if (e.target.closest("[data-mine]")) return change({ services: mine.slice() });
+    const s = e.target.closest("[data-svc]");
+    if (s) { const id = s.dataset.svc; return change({ services: f.services.includes(id) ? f.services.filter((x) => x !== id) : [...f.services, id] }); }
+    const b = e.target.closest("[data-f]"); if (!b) return;
+    const k = b.dataset.f, v = b.dataset.v;
+    if (k === "genre") {   // off → with it → without it → off
+      const st = genreState(v), gs = f.genres.filter((x) => x !== v), ws = f.without.filter((x) => x !== v);
+      return change(st === "" ? { genres: [...gs, v], without: ws } : st === "on" ? { genres: gs, without: [...ws, v] } : { genres: gs, without: ws });
+    }
+    if (k === "decade") {
+      if (!v) return change({ from: "", to: "" });
+      const d = +v, end = (x) => (x + 9 >= year ? "" : String(x + 9));
+      const lo = f.from ? +f.from : null, hi = f.to ? +f.to : (f.from ? year : null);
+      if (lo === null && hi === null) return change({ from: String(d), to: end(d) });
+      if (lo !== null && Math.floor(lo / 10) * 10 === d && (hi === null || hi <= d + 9)) return change({ from: "", to: "" });   // that decade alone: off
+      if (lo !== null && d < lo) return change({ from: String(d) });                                                          // earlier: the years reach back to it
+      if (hi !== null && d > hi) return change({ to: end(d) });                                                               // later: forward
+      return change({ from: String(d), to: end(d) });                                                                         // inside: just that decade
+    }
+    if (k === "unseen") return change({ unseen: !f.unseen });
+    if (k === "sort") return change({ sort: v || "popular" });
+    if (k === "match") return change({ match: v });
+    change({ [k]: String(f[k] || "") === v ? "" : v });   // (OK on the one that's on: Any again)
+  };
+  $("#d-toggle").onclick = () => {
+    const p = $("#d-panel"); p.hidden = !p.hidden;
+    try { localStorage.setItem("tv.discover.open", p.hidden ? "0" : "1"); } catch {}
+    paint();
+  };
+  $("#d-clear").onclick = () => change({ sort: "popular", genres: [], without: [], match: "all", from: "", to: "", rating: "", cert: "", lang: "", runtime: "",
+    status: "", network: "", services: [], unseen: false });
+  let timer, seq = 0, page = 0, items = [], hidden = 0;
+  const draw = (more) => {
+    $("#d-grid").innerHTML = items.length ? `${hidden ? `<p class="muted small">${hidden} you've watched left out.</p>` : ""}<div class="grid posters">${items.map(tcard).join("")}</div>`
+      : '<div class="empty">Nothing matches these filters.</div>';
+    $("#d-more").hidden = !more;
+  };
+  const fetchPage = async (n) => {
+    const r = await api(`/api/tv/addon/discover?${query(f, { page: String(page + 1) })}`, { timeout: 45000 });
+    if (n !== seq || stale(tok)) return null;
+    page = r.page; items = items.concat(r.items); hidden += r.hidden || 0;
+    return r;
+  };
+  const more = async () => {   // (hiding what you've watched can leave a page nearly empty: a couple more then)
+    const n = seq;
+    let r = await fetchPage(n);
+    for (let i = 0; r && f.unseen && r.more && items.length < 12 && i < 2; i++) r = await fetchPage(n);
+    if (r) draw(r.more);
+  };
+  const reload = async () => {
+    const n = ++seq;
+    page = 0; items = []; hidden = 0;
+    $("#d-grid").innerHTML = loading(); $("#d-more").hidden = true;
+    try { await more(); } catch (e) { if (n === seq && !stale(tok)) $("#d-grid").innerHTML = failed(e); }
   };
   $("#d-more button").onclick = async (e) => { e.target.disabled = true; try { await more(); } catch (er) { toast(er.message); } e.target.disabled = false; };
-  $("#d-grid").innerHTML = loading();
-  try { await more(); } catch (e) { if (!stale(tok)) $("#d-grid").innerHTML = failed(e); }
+  paint();
+  reload();
 }
+function tmdbTv(type) { return type === "series" || type === "anime"; }   // (Discover's types that are TMDB's shows)
 
 // For you (movies and shows): what's like what this profile watched (here, and on Trakt), saying why
 async function renderTitlesForYou(tok, fresh) {

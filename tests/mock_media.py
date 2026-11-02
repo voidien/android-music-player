@@ -361,6 +361,10 @@ def tmdb(path, query, host):
     if p in ("/watch/providers/movie", "/watch/providers/tv"):
         return ok({"results": [{"provider_id": 337, "provider_name": "Disney Plus", "logo_path": "/dp.jpg", "display_priorities": {"US": 2}},
                                {"provider_id": 8, "provider_name": "Netflix", "logo_path": "/nf.jpg", "display_priorities": {"US": 1}}]})
+    if p == "/certification/movie/list":
+        return ok({"certifications": {"US": [{"certification": "R", "order": 4}, {"certification": "NR", "order": 0}, {"certification": "G", "order": 1},
+                                             {"certification": "PG", "order": 2}, {"certification": "PG-13", "order": 3}],
+                                      "GB": [{"certification": "U", "order": 1}, {"certification": "15", "order": 5}]}})
     if p in ("/discover/movie", "/discover/tv"):
         if q.get("with_original_language") == "ja":
             res = [tv(201, "Discover Anime", (16, 18), "ja")] if p.endswith("tv") else [m(211, "Anime Film", (16,), "ja")]

@@ -66,12 +66,30 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
 
 ## Discover, For you, anime, follows, Trakt
 
-- **Discover** (`#/movies/discover`, `server/tmdb.py`): Movies / Shows / Anime / Anime films, genre, years, rating,
-  sort, and the streaming services a title is on in your country (TMDB's JustWatch data, subscription or free
-  only, not rent/buy). "My services" picks the ones chosen on the Account page (`settings.tv_services`). The filters
-  live in the address, so Back and reload keep them. Cards have ids `tmdb:<n>`; opening one turns it into its IMDb
+- **Discover** (`#/movies/discover`, `server/tmdb.py`): Movies / Shows / Anime / Anime films. Each filter is a row
+  of chips, toggled with OK; a line above says what's on, with Clear and Hide filters (folded or not: remembered on
+  that device). A change rewrites the address in place (`history.replaceState`: no new page, so the remote stays on
+  the chip) and the results follow 350 ms later. The filters:
+  - Sort: popular, top rated (200+ votes), newest, oldest, most rated, A to Z (50+ votes for oldest and A to Z, and
+    none that haven't come out).
+  - Genres: OK once with it, twice without it, again off; with two or more, all of them (`,`) or any (`|`). Anime is
+    always animation (16) in Japanese, so it's all of them there, and it has no Animation chip or language row.
+  - Years by decade (two decades: the years between), rating, language (the title's original one, a short list).
+  - Age rating, films only: the country's certifications (`/certification/movie/list`, lowest first, "NR" left
+    out), "up to" one (`certification.lte`). TMDB's Discover has none for shows: Kids and Family are genres there.
+  - Length: a film's (under 90, 90 to 150, over 150 min) or a show's episodes (under 30, 30 to 60, over 60).
+  - Shows: status (still running: TMDB's returning and in production; ended: ended and canceled) and the network it
+    first aired on (`tmdb.NETWORKS`, a fixed list of TMDB ids).
+  - The streaming services a title is on in your country (TMDB's JustWatch data, subscription or free only, not
+    rent/buy). "My services" picks the ones chosen on the Account page (`settings.tv_services`).
+  - Hide what I've watched (`unseen=1`): anything this profile watched (here, or from Trakt), by TMDB id or by name
+    and year (`store.watched_marks`), left out after TMDB's answer (that's cached for everyone, 30 min); a page left
+    nearly empty fetches up to two more.
+  Every value is checked against the options before it goes to TMDB (`tv.AddonRoutes.api_tv_addon_discover`); an
+  older link's `genre=` still works. Without a TMDB key the Movies and Shows tabs say Discover needs one and where to
+  add it (Profiles & server → Server settings). Cards have ids `tmdb:<n>`; opening one turns it into its IMDb
   id (`tmdb.imdb_of`) before the profile's addon is asked, so titles still play through your AIOStreams.
-  Anime is TMDB's animation genre (16) in Japanese; search adds a "More from TMDB" row.
+  Search adds a "More from TMDB" row.
 - **Watching** (`tv_title_watch`, one row per movie or show): every saved position of an addon item updates it
   (`store.note_title_watch`: progress, finished at 90%, a show's finished episodes and its latest one).
 - **For you** (`server/titlerecs.py`, `tv.build_title_recs`): up to 15 seeds (recent and finished count more:

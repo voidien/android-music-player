@@ -658,6 +658,20 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .d-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
 .d-sel { display: grid; gap: 2px; min-width: 130px; }
 .chip.svc { display: inline-flex; align-items: center; gap: 6px; }
+/* Discover's filters: a row of chips each, a line saying what's on */
+.d-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 4px 0 8px; font-weight: 600; }
+.d-sum-btns { display: flex; gap: 8px; }
+.d-f { display: grid; grid-template-columns: 9.5rem 1fr; align-items: start; gap: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+.d-f .chips { margin: 0 0 6px; }
+.d-f .chip { white-space: nowrap; }
+.d-lab { color: var(--muted); font-size: .9rem; padding-top: 7px; }
+.d-match { grid-column: 2; align-items: center; margin: 0 0 6px; }
+.d-match .muted { flex: none; }
+.chip.not { background: transparent; border-style: dashed; border-color: var(--danger); color: var(--danger); text-decoration: line-through; }
+.d-nokey { margin: 4px 0 12px; max-width: 60rem; }
+body[data-layout="compact"] .d-f { grid-template-columns: 1fr; gap: 2px; }
+body[data-layout="compact"] .d-lab { padding-top: 0; }
+body[data-layout="compact"] .d-match { grid-column: 1; }
 .chip.svc img { width: 20px; height: 20px; border-radius: 4px; }
 .chips.wrap { flex-wrap: wrap; }
 .v-sub.why { color: var(--accent2); }

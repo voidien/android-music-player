@@ -261,7 +261,17 @@ def main():
         o = a.j("/api/tv/addon/discover/options?type=movie")
         check("Discover options: genres, this country's services (most watched first), sorts",
               [g["name"] for g in o["genres"]] == ["Animation", "Comedy", "Drama"] and [x["id"] for x in o["services"]] == [8, 337]
-              and o["region"] == "US" and o["my_services"] == [] and [x["id"] for x in o["sorts"]] == ["popular", "rated", "newest"])
+              and o["region"] == "US" and o["my_services"] == [] and [x["id"] for x in o["sorts"]] == ["popular", "rated", "newest", "oldest", "votes", "title"])
+        check("Discover options: this country's age ratings, lowest first (not 'not rated'), languages, lengths; no show-only ones for films",
+              o["certs"] == ["G", "PG", "PG-13", "R"] and {"id": "ko", "name": "Korean"} in o["languages"] and [x["id"] for x in o["runtimes"]] == ["short", "mid", "long"]
+              and o["statuses"] == [] and o["networks"] == [] and o["match"] == ["all", "any"])
+        os_ = a.j("/api/tv/addon/discover/options?type=series")
+        check("Discover options for shows: status and networks, episode lengths, no age ratings",
+              os_["certs"] == [] and [x["id"] for x in os_["statuses"]] == ["running", "ended"] and {"id": 213, "name": "Netflix"} in os_["networks"]
+              and os_["runtimes"][0]["name"].startswith("Episodes"))
+        oa = a.j("/api/tv/addon/discover/options?type=anime")
+        check("Discover options for anime: no Animation genre, no language, genres all at once", oa["languages"] == [] and oa["match"] == ["all"]
+              and "Animation" not in [g["name"] for g in oa["genres"]])
         calls("tmdb")
         d = a.j("/api/tv/addon/discover?type=movie&genre=18&from=2000&to=2024&rating=7&services=8&sort=rated&page=2")
         q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/movie"))["query"]
@@ -272,7 +282,27 @@ def main():
               and q.get("page") == "2" and "flatrate" in q.get("with_watch_monetization_types", ""))
         check("Discover: what's on that service", [i["id"] for i in d["items"]] == ["tmdb:101"] and d["more"] and d["page"] == 2)
         check("Discover: all services", len(a.j("/api/tv/addon/discover?type=movie")["items"]) == 2)
-        for bad in ("type=book", "services=999", "genre=99", "from=1800", "sort=random", "page=0", "rating=x"):
+        calls("tmdb")
+        a.j("/api/tv/addon/discover?type=movie&genres=18,35&match=any&without=16&cert=PG-13&lang=ko&runtime=mid&sort=title&unseen=0")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/movie"))["query"]
+        check("Discover: several genres (any of them), without one, age rating, language, length, A to Z",
+              q.get("with_genres") == "18|35" and q.get("without_genres") == "16" and q.get("certification.lte") == "PG-13"
+              and q.get("certification_country") == "US" and q.get("with_original_language") == "ko" and q.get("with_runtime.gte") == "90"
+              and q.get("with_runtime.lte") == "150" and q.get("sort_by") == "title.asc" and q.get("vote_count.gte") == "50")
+        a.j("/api/tv/addon/discover?type=movie&genres=18,35&without=18,16")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/movie"))["query"]
+        check("Discover: all of the genres; one both wanted and not: wanted", q.get("with_genres") == "18,35" and q.get("without_genres") == "16")
+        a.j("/api/tv/addon/discover?type=series&status=ended&network=49&runtime=short&sort=oldest&genre=18")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
+        check("Discover shows: ended, first aired on HBO, short episodes, oldest first (an older link's one genre still works)",
+              q.get("with_status") == "3|4" and q.get("with_networks") == "49" and q.get("with_runtime.lte") == "29" and "with_runtime.gte" not in q
+              and q.get("sort_by") == "first_air_date.asc" and q.get("with_genres") == "18" and "certification.lte" not in q)
+        a.j("/api/tv/addon/discover?type=anime&genres=18,35&sort=votes")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
+        check("Discover anime: animation and all the genres, most rated", q.get("with_genres") == "16,18,35" and q.get("sort_by") == "vote_count.desc")
+        for bad in ("type=book", "services=999", "genre=99", "from=1800", "sort=random", "page=0", "rating=x", "genres=18,99", "without=x",
+                    "match=some", "cert=X", "cert=TV-MA", "lang=xx", "runtime=epic", "status=ended", "network=213", "type=series&network=5",
+                    "type=series&cert=PG", "type=anime&lang=en", "type=anime&genres=18,35&match=any", "unseen=yes"):
             check(f"Discover: a filter it doesn't know is refused ({bad})", a.req(f"/api/tv/addon/discover?{bad}")[0] == 400)
         an = a.j("/api/tv/addon/discover?type=anime&genre=18")
         q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
@@ -307,6 +337,9 @@ def main():
                                                       "pos": 1390, "dur": 1400})
         fy = a.j("/api/tv/addon/foryou?fresh=1")
         check("For you: an anime by its Kitsu id brings anime (found on TMDB by name)", "tmdb:202" in [i["id"] for i in fy["items"]])
+        d = a.j("/api/tv/addon/discover?type=movie&unseen=1")
+        check("Discover: hide what I've watched (by its TMDB id)", [i["id"] for i in d["items"]] == ["tmdb:102"] and d["hidden"] == 1)
+        check("Discover: and only for the profile that watched it", len(b.j("/api/tv/addon/discover?type=movie&unseen=1")["items"]) == 2)
 
         # --- shows you follow, new episodes, Next Up
         check("follow a show", a.j("/api/tv/addon/follow", method="POST", body={"id": "tt0000002", "name": "Test Show", "on": True})["following"])

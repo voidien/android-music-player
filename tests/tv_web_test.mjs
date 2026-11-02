@@ -711,12 +711,45 @@ try {
   ok(await page.$('#d-grid .tcard[href="#/title/movie/tmdb%3A101"]'), "Discover: what's on Netflix (the filter is in the address)");
   await page.click('#d-types [data-type="series"]');
   await page.waitForFunction(() => location.hash.includes("type=series") && document.querySelector('#d-grid .tcard[href="#/title/series/tmdb%3A301"]'));
-  await page.selectOption("#d-genre", "18");
-  await page.waitForFunction(() => /genre=18/.test(location.hash) && /services=8/.test(location.hash) && document.querySelector("#d-grid .tcard"));
-  ok(await page.$eval("#d-genre", (x) => x.value) === "18", "Discover: shows, a genre; the other filters stay");
+  const histLen = await page.evaluate(() => history.length);
+  await page.focus('#d-genres [data-f="genre"][data-v="18"]');
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /genres=18/.test(location.hash) && /services=8/.test(location.hash) && document.querySelector("#d-grid .tcard"));
+  ok(await page.$eval('#d-genres [data-v="18"]', (b) => b.classList.contains("active") && b.getAttribute("aria-pressed") === "true")
+    && await page.evaluate(() => document.activeElement?.dataset.v === "18") && await page.evaluate(() => history.length) === histLen,
+    "Discover: shows, a genre chip (OK on it); the other filters stay, the remote stays on it (no new page)");
+  ok(/Drama/.test(await page.textContent("#d-summary")) && /Netflix/.test(await page.textContent("#d-summary")) && /2 on/.test(await page.textContent("#d-toggle")),
+    "Discover: a line says what's on");
+  await page.click('#d-genres [data-f="genre"][data-v="35"]');
+  await page.waitForFunction(() => /genres=18%2C35|genres=18,35/.test(location.hash));
+  ok(await page.$eval('#d-genres [data-f="match"][data-v="any"]', (b) => !b.hidden), "Discover: two genres, all or any of them");
+  await page.click('#d-genres [data-f="match"][data-v="any"]');
+  await page.click('#d-genres [data-f="genre"][data-v="35"]');   // twice: without it
+  await page.waitForFunction(() => /without=35/.test(location.hash) && /genres=18(&|$)/.test(location.hash.split("?")[1] + "&"));
+  ok(await page.$eval('#d-genres [data-v="35"]', (b) => b.classList.contains("not") && b.getAttribute("aria-pressed") === "mixed")
+    && /not Comedy/.test(await page.textContent("#d-summary")), "Discover: OK twice on a genre: without it");
+  await page.click('#d-statuses [data-f="status"][data-v="ended"]');
+  await page.click('#d-networks [data-f="network"][data-v="49"]');
+  await page.click('#d-years [data-f="decade"][data-v="2000"]');
+  await page.click('#d-years [data-f="decade"][data-v="1990"]');
+  await page.waitForFunction(() => /status=ended/.test(location.hash) && /network=49/.test(location.hash) && /from=1990/.test(location.hash) && /to=2009/.test(location.hash));
+  ok(/1990–2009/.test(await page.textContent("#d-summary")) && /first aired on HBO/.test(await page.textContent("#d-summary")),
+    "Discover shows: ended, first aired on HBO, two decades");
+  await page.waitForFunction(() => document.querySelector('#d-grid .tcard[href="#/title/series/tmdb%3A301"]'));
   await page.reload();
   await page.waitForSelector('#d-grid .tcard[href="#/title/series/tmdb%3A301"]');
-  ok(await page.$eval('#d-svcs [data-svc="8"]', (b) => b.classList.contains("active")) && await page.$eval("#d-genre", (x) => x.value) === "18", "and a reload keeps them");
+  ok(await page.$eval('#d-svcs [data-svc="8"]', (b) => b.classList.contains("active")) && await page.$eval('#d-genres [data-v="18"]', (b) => b.classList.contains("active"))
+    && await page.$eval('#d-genres [data-v="35"]', (b) => b.classList.contains("not")) && await page.$eval('#d-networks [data-v="49"]', (b) => b.classList.contains("active")),
+    "and a reload keeps them");
+  await shot(page, "discover");
+  await page.click("#d-clear");
+  await page.waitForFunction(() => location.hash === "#/movies/discover?type=series" && !document.querySelector("#d-panel .chip.active:not([data-v='']):not([data-f=sort]):not([data-f=match])"));
+  ok(/everything/.test(await page.textContent("#d-summary")), "Discover: Clear takes every filter off");
+  await page.click("#d-toggle");
+  ok(await page.$eval("#d-panel", (x) => x.hidden) && /Show filters/.test(await page.textContent("#d-toggle")), "Discover: the filters fold away");
+  await page.click("#d-toggle");
+  await page.goto(BASE + "/#/movies/discover?type=series&genres=18&services=8");
+  await page.waitForSelector('#d-grid .tcard[href="#/title/series/tmdb%3A301"]');
   await page.click('#d-grid .tcard[href="#/title/series/tmdb%3A301"]');
   await page.waitForSelector("#t-follow");
   ok(/Test Show/.test(await page.textContent(".t-info h1")) && await page.$(".episodes .episode"), "a Discover card opens the show (from your addon)");
@@ -728,6 +761,15 @@ try {
   await page.goto(BASE + "/#/movies/follows");
   await page.waitForSelector('.tcard[href="#/title/series/tt0000002"]');
   ok(true, "Shows you follow");
+
+  // no TMDB key: the Movies tab says what Discover needs, and where to add it
+  const setKey = (k) => page.evaluate((k) => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_key: k }) }), k);
+  await setKey("");
+  await page.goto(BASE + "/#/movies");
+  await page.waitForSelector(".d-nokey", { timeout: 30000 });
+  ok(/TMDB key/.test(await page.textContent(".d-nokey")) && await page.$('.d-nokey a[href="#/admin"]') && !(await page.$('a.btn[href^="#/movies/discover"]')),
+    "no TMDB key: the Movies tab says Discover needs one, and where to add it");
+  await setKey("testkey");
 
   // Account: my streaming services, and Trakt (a fake: approved on the second ask)
   await page.goto(BASE + "/#/account");
