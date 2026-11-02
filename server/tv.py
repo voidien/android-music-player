@@ -33,6 +33,7 @@ import sponsorblock
 import titlerecs
 import tmdb
 import trakt
+import watchsites
 
 app = None   # the server module (app.py), set by setup()
 tvp = None   # the TV provider module (ytv.py)
@@ -1883,6 +1884,54 @@ class AddonRoutes:
             r = {**r, "items": keep, "hidden": len(r["items"]) - len(keep)}
         self.send_json(r)
 
+    # -- where else it streams (when your addon finds nothing): TMDB's providers, each opening a search on that site;
+    # without TMDB, a search on JustWatch
+    def api_tv_addon_where(self, qs, type_, item):
+        app.need_access(self.user, "tv_addons")
+        if type_ not in ("movie", "series"):
+            raise ValueError("type is movie or series")
+        name = self.q1(qs, "name").strip()[:120]
+        year = self.q1(qs, "year")
+        mine = app.user_settings(self.user).get("tv_services") or []
+        out = {"anywhere": watchsites.anywhere(name, tmdb.REGION) if name else None, "sites": [], "link": None, "region": tmdb.REGION}
+        if tmdb.available():
+            try:
+                m = re.match(r"^tmdb:(\d{1,9})$", item)
+                n = int(m.group(1)) if m else None
+                if not n and re.match(r"^tt\d{5,10}$", item):
+                    card = tmdb_cached(("tmdbfind", item, type_), 7 * 86400, tmdb.tmdb_of, item, type_)
+                    n = card and card["tmdb"]
+                if not n and name:
+                    y = int(year) if year.isdigit() else None
+                    card = tmdb_cached(("tmdbname", name.lower(), y, type_), 7 * 86400, tmdb.find_by_name, name, y, type_)
+                    n = card and card["tmdb"]
+                    name = name or (card or {}).get("name", "")
+                if n:
+                    w = tmdb_cached(("tmdbwhere", type_, n, tmdb.REGION), 12 * 3600, tmdb.watch_providers, type_, n)
+                    out["link"] = w["link"]
+                    out["sites"] = watchsites.mark([{**p, "url": watchsites.search_url(p["id"], name) or w["link"]} for p in w["providers"]
+                                                    if watchsites.search_url(p["id"], name) or w["link"]], mine)
+            except app.UpstreamError as e:
+                app.log("where to watch skipped:", str(e)[:120])
+        self.send_json(out)
+
+    def api_tv_addon_services(self, qs):
+        """The streaming services to pick from (Account → My streaming services): TMDB's for the country, or Encore's own
+        short list when the server has no TMDB key."""
+        app.need_access(self.user, "tv_addons")
+        services = None
+        if tmdb.available():
+            try:
+                services = tmdb_cached(("tmdbproviders", "movie", tmdb.REGION), 86400, tmdb.providers, "movie")
+            except app.UpstreamError:
+                services = None
+        if not services:
+            services = watchsites.known()
+        else:   # (and Encore's own, such as HIDIVE, when TMDB's list for the country leaves them out)
+            have = {x["id"] for x in services}
+            services = services + [x for x in watchsites.known() if x["id"] not in have]
+        self.send_json({"services": services, "region": tmdb.REGION, "tmdb": tmdb.available()})
+
     # -- cast and crew (TMDB): a title's, with photos and parts, and a person's page with their movies and shows
     def api_tv_addon_credits(self, qs, type_, item):
         """?name=&year= for titles TMDB can't look up by id (an anime by its Kitsu id). Without a TMDB key:
@@ -3061,6 +3110,8 @@ ROUTES = [
     ("POST", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library_set, False),
     ("GET", r"^/api/tv/addon/credits/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_credits, False),
     ("GET", r"^/api/tv/addon/person$", TVRoutes.api_tv_addon_person, False),
+    ("GET", r"^/api/tv/addon/where/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_where, False),
+    ("GET", r"^/api/tv/addon/services$", TVRoutes.api_tv_addon_services, False),
     ("GET", r"^/api/tv/addon/person/(\d{1,9})$", TVRoutes.api_tv_addon_person, False),
     ("GET", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt, False),
     ("POST", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt_set, False),

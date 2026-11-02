@@ -13,6 +13,7 @@ import urllib.parse
 import anilist
 import animelist
 import animemap
+import watchsites
 
 app = None   # the server module (app.py), set by setup()
 
@@ -513,6 +514,7 @@ class AnimeRoutes:
                         "show": {"name": g["name"], "seasons": [tab(c) for c in g["seasons"]], "extras": [tab(c) for c in g["extras"]]},
                         "entry": public_entry(e), "kitsu": kitsu, "kind": kind, "item": f"kitsu:{kitsu}" if kitsu else None,
                         "playable": playable, "episodes": episodes, "episodes_from_addon": from_addon,
+                        "sites": watchsites.mark(card.get("sites") or [], app.user_settings(self.user).get("tv_services")),
                         "audio": audio_pref(self.user, e), "statuses": [{"id": s, "name": animelist.NAMES[s]} for s in animelist.STATUSES]})
 
     def api_tv_anime_list_set(self, qs):

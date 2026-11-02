@@ -730,3 +730,8 @@ body[data-layout="tv"] .person:focus { outline: 3px solid var(--accent); outline
 .pp-bio.clamp.open { max-height: none; -webkit-mask-image: none; mask-image: none; }
 .pp-bio p { margin: .5em 0; }
 body[data-layout="compact"] .pp-top { grid-template-columns: 110px 1fr; gap: 14px; }
+
+/* Watch on (other streaming services) */
+.where .btn img, .where-more img { width: 20px; height: 20px; border-radius: 4px; vertical-align: -5px; margin-right: 6px; }
+.where-more { align-items: center; margin-top: 4px; }
+.where-more .muted { flex: none; }

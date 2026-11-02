@@ -178,6 +178,10 @@ def addon(path, host):
     if rest == "meta/movie/tmdb:777":   # like AIOStreams' TMDB catalogs: a movie by its TMDB id, its versions under its IMDb id
         return ok({"meta": {"id": "tmdb:777", "type": "movie", "name": "Test Movie (TMDB id)", "releaseInfo": "2021", "imdb_id": "tt0000001",
                             "behaviorHints": {"defaultVideoId": "tt0000001", "hasScheduledVideos": False}}})
+    if rest == "meta/movie/tt0000044":   # a film your addon has nothing to play for
+        return ok({"meta": {"id": "tt0000044", "type": "movie", "name": "Nothing Film", "releaseInfo": "2020", "poster": f"{base}/img/p1.jpg"}})
+    if rest == "stream/movie/tt0000044":
+        return ok({"streams": []})
     if rest == "stream/movie/tmdb:777":   # (asked by the TMDB id: only AIOStreams' error entries, nothing to play)
         return ok({"streams": [{"name": "[x] aiosubtitle", "description": "Addon is no longer hosted", "externalUrl": "stremio:///"}]})
     mm = re.match(r"^meta/(movie|series)/(tt\d+)$", rest)
@@ -279,6 +283,11 @@ def anilist_api(body, headers, host):
         rel = AL_RELATIONS.get(d["id"], [])
         d["relations"] = {"edges": [{"relationType": t, "node": _al_media(i, host)} for t, i in rel]}
         d["recommendations"] = {"nodes": [{"mediaRecommendation": _al_media(1004, host)}]}
+        if d["id"] == 1001:   # where it streams (and links that aren't: left out)
+            d["externalLinks"] = [{"site": "Crunchyroll", "url": "https://www.crunchyroll.com/series/test-anime", "type": "STREAMING"},
+                                  {"site": "HIDIVE", "url": "https://www.hidive.com/tv/test-anime", "type": "STREAMING"},
+                                  {"site": "Twitter", "url": "https://twitter.com/testanime", "type": "SOCIAL"},
+                                  {"site": "Evil", "url": "javascript:alert(1)", "type": "STREAMING"}]
         return ok({"Media": d})
     auth = headers.get("authorization") or ""
     if auth != "Bearer altoken1":
@@ -380,6 +389,14 @@ def tmdb(path, query, host):
         return ok({"movie_results": [m(101, "Test Movie (TMDB)")], "tv_results": []})
     if p == "/find/tt0000002":
         return ok({"movie_results": [], "tv_results": [tv(301, "Test Show (TMDB)")]})
+    if p == "/find/tt0000044":
+        return ok({"movie_results": [m(144, "Nothing Film")], "tv_results": []})
+    if p in ("/movie/144/watch/providers", "/movie/101/watch/providers"):
+        return ok({"results": {"US": {"link": "https://www.themoviedb.org/movie/144-nothing-film/watch?locale=US",
+                                      "flatrate": [{"provider_id": 8, "provider_name": "Netflix", "logo_path": "/nf.jpg", "display_priority": 1},
+                                                   {"provider_id": 430, "provider_name": "HIDIVE", "logo_path": "/hd.jpg", "display_priority": 9}],
+                                      "rent": [{"provider_id": 2, "provider_name": "Apple TV", "display_priority": 3}],
+                                      "free": [{"provider_id": 999, "provider_name": "Odd Service", "display_priority": 20}]}}})
     if p == "/find/tt0000003":
         return ok({"movie_results": [m(103, "Another Film", year="1999")], "tv_results": []})
     if p == "/movie/101/recommendations":

@@ -94,6 +94,11 @@ def main():
         found = a.j("/api/tv/anime/search?q=season%202")["items"]
         check("search: a season finds its show", [(c["id"], c["show_name"], c["part"]) for c in found] == [(1002, "Test Anime", "Season 2")])
         p = a.j("/api/tv/anime/1001")
+        check("an anime's streaming pages (AniList's: streaming only, https only)", [(x["name"], x["url"]) for x in p["sites"]] ==
+              [("Crunchyroll", "https://www.crunchyroll.com/series/test-anime"), ("HIDIVE", "https://www.hidive.com/tv/test-anime")])
+        a.j("/api/me/settings", method="POST", body={"tv_services": [430]})
+        check("yours first (My streaming services)", [(x["name"], x["mine"]) for x in a.j("/api/tv/anime/1001")["sites"]] == [("HIDIVE", True), ("Crunchyroll", False)])
+        a.j("/api/me/settings", method="POST", body={"tv_services": []})
         an = p["anime"]
         check("an anime's page: details without AniList's HTML", an["name"] == "Test Anime" and an["description"] == "An anime for testing."
               and an["studio"] == "Studio Test" and an["format"] == "TV")

@@ -310,6 +310,20 @@ def main():
               and an["items"][0]["anime"] and an["items"][0]["kind"] == "series")
         check("Discover: Anime films", a.j("/api/tv/addon/discover?type=animemovie")["items"][0]["name"] == "Anime Film")
         check("a Discover card opens its title (TMDB id -> the addon's IMDb id)", a.j("/api/tv/addon/meta/movie/tmdb:101")["id"] == "tt0000001")
+        # --- where else it streams (when your addon has nothing)
+        check("nothing from your addon for this film", a.j("/api/tv/addon/streams/movie/tt0000044")["versions"] == [])
+        a.j("/api/me/settings", method="POST", body={"tv_services": [430]})
+        w = a.j("/api/tv/addon/where/movie/tt0000044?name=Nothing%20Film")
+        check("where to watch: the services that have it (not rent or buy), yours first, each a search on that site; others: TMDB's page",
+              [(x["name"], x["mine"]) for x in w["sites"]] == [("HIDIVE", True), ("Netflix", False), ("Odd Service", False)]
+              and w["sites"][0]["url"] == "https://www.hidive.com/search?q=Nothing%20Film" and w["sites"][2]["url"].startswith("https://www.themoviedb.org/")
+              and w["anywhere"] == "https://www.justwatch.com/us/search?q=Nothing%20Film")
+        check("where to watch: unknown to TMDB: a search on JustWatch", a.j("/api/tv/addon/where/movie/tt0000045?name=Lost")["sites"] == []
+              and a.req("/api/tv/addon/where/book/tt0000044")[0] == 400)
+        sv = a.j("/api/tv/addon/services")
+        check("my streaming services: TMDB's, and HIDIVE even when TMDB's list leaves it out", 8 in [x["id"] for x in sv["services"]]
+              and 430 in [x["id"] for x in sv["services"]] and sv["tmdb"])
+        a.j("/api/me/settings", method="POST", body={"tv_services": []})
         cr = a.j("/api/tv/addon/credits/movie/tt0000001")
         check("cast: a movie's (by its IMDb id), in billing order with their parts and photos; its director, not every job",
               [(x["id"], x["role"]) for x in cr["cast"]] == [(501, "Hero"), (503, "Sidekick")] and cr["cast"][0]["photo"].endswith("/w185/actor.jpg")
@@ -483,6 +497,11 @@ def main():
         check("the right one again, and another country", a.j("/api/tv/addon/discover/options?type=movie")["region"] == "GB")
         a.j("/api/admin/settings", method="POST", body={"tmdb_region": ""})
         a.j("/api/admin/settings", method="POST", body={"tmdb_key": ""})
+        sv = a.j("/api/tv/addon/services")
+        check("no TMDB key: my streaming services from Encore's own list (Crunchyroll, HIDIVE…)", not sv["tmdb"]
+              and {"Crunchyroll", "HIDIVE", "Netflix"} <= {x["name"] for x in sv["services"]})
+        check("no TMDB key: where to watch is a search on JustWatch", a.j("/api/tv/addon/where/movie/tt0000044?name=Nothing%20Film") ==
+              {"anywhere": "https://www.justwatch.com/us/search?q=Nothing%20Film", "sites": [], "link": None, "region": "US"})
         check("a key cleared: no cast from TMDB (the page keeps the addon's names)", a.j("/api/tv/addon/credits/movie/tt0000001") == {"available": False, "cast": [], "crew": []}
               and a.req("/api/tv/addon/person/501")[0] == 404)
         check("a key cleared: Discover is off", a.req("/api/tv/addon/discover/options?type=movie")[0] in (404, 502)

@@ -90,6 +90,14 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
   add it (Profiles & server → Server settings). Cards have ids `tmdb:<n>`; opening one turns it into its IMDb
   id (`tmdb.imdb_of`) before the profile's addon is asked, so titles still play through your AIOStreams.
   Search adds a "More from TMDB" row.
+- **Watch on…** (`server/watchsites.py`): other streaming services, never played by Encore (the links open the
+  service's app or site; the TV app hands them to Android). An anime's page lists AniList's streaming pages
+  (Crunchyroll, HIDIVE, Netflix…; `externalLinks` of type STREAMING, https only). When your addon finds nothing (the
+  versions list, or the playing page), Encore says where else it streams: TMDB's providers for the country
+  (subscription or free, `tmdb.watch_providers`, `/api/tv/addon/where/<kind>/<id>`), each opening a search for the
+  title on that site (or TMDB's page of them), and a search on JustWatch for anything else (or without a TMDB key).
+  The profile's own services ("My streaming services", TMDB provider ids; without a TMDB key Encore's own list,
+  `/api/tv/addon/services`) come first.
 - **Library** (`tv_title_library`; `GET|POST /api/tv/addon/library`; `#/movies/library?status=&kind=`): movies and
   shows a profile keeps, each Want to watch, Watching or Watched. Library on a title's page adds it or changes it;
   watching moves it along by itself, never back (started: Watching; a movie finished: Watched; a show stays Watching

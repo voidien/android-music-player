@@ -216,7 +216,7 @@ RELATIONS = {"PREQUEL": "Prequel", "SEQUEL": "Sequel", "PARENT": "Main story", "
 
 def media(anime_id):
     """One anime with its other seasons (relations, anime only) and AniList's recommendations."""
-    q = f"""query Anime($id: Int) {{ Media(id: $id, type: ANIME) {{ {MEDIA}
+    q = f"""query Anime($id: Int) {{ Media(id: $id, type: ANIME) {{ {MEDIA} externalLinks {{ site url type }}
         relations {{ edges {{ relationType(version: 2) node {{ type {MEDIA} }} }} }}
         recommendations(sort: [RATING_DESC], perPage: 12) {{ nodes {{ mediaRecommendation {{ {MEDIA} }} }} }} }} }}"""
     d = gql(q, {"id": int(anime_id)}).get("Media")
@@ -234,7 +234,12 @@ def media(anime_id):
     rel.sort(key=lambda c: (order.get(c["relation"], 3), c.get("year") or 0))
     recs = [c for c in (clean_media((n or {}).get("mediaRecommendation")) for n in ((d.get("recommendations") or {}).get("nodes") or [])
                         if isinstance(n, dict)) if c]
-    return {**card, "relations": rel[:20], "recommendations": recs}
+    sites = []
+    for x in d.get("externalLinks") or []:   # where it streams (Crunchyroll, HIDIVE, Netflix…): their own pages
+        if isinstance(x, dict) and x.get("type") == "STREAMING" and isinstance(x.get("url"), str) and re.match(r"^https://[A-Za-z0-9.-]+/[^\s\"'<>]{0,300}$", x["url"]) \
+                and _s(x.get("site"), 60) and all(y["name"] != _s(x.get("site"), 60) for y in sites):
+            sites.append({"name": _s(x.get("site"), 60), "url": x["url"]})
+    return {**card, "relations": rel[:20], "recommendations": recs, "sites": sites[:12]}
 
 
 def related(ids):

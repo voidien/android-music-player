@@ -315,3 +315,17 @@ def find_person(name):
     res = _get("/search/person", query=name[:100], include_adult="false").get("results") or []
     res = [p for p in res if isinstance(p, dict) and isinstance(p.get("id"), int)]
     return res[0]["id"] if res else None
+
+
+def watch_providers(kind, tmdb_id, region=None):
+    """Where a title streams in the country (TMDB's JustWatch data: with a subscription, or free): {"link": TMDB's page
+    of them, "providers": [{id, name, logo}]}."""
+    region = region or REGION
+    d = (_get(f"/{'tv' if kind == 'series' else 'movie'}/{int(tmdb_id)}/watch/providers").get("results") or {}).get(region) or {}
+    out = []
+    for k in ("flatrate", "free", "ads"):
+        for p in sorted((x for x in d.get(k) or [] if isinstance(x, dict) and isinstance(x.get("provider_id"), int)), key=lambda x: x.get("display_priority", 999)):
+            if all(o["id"] != p["provider_id"] for o in out):
+                out.append({"id": p["provider_id"], "name": _s(p.get("provider_name"), 60), "logo": _img(p.get("logo_path"), "w92")})
+    link = d.get("link") if isinstance(d.get("link"), str) and d["link"].startswith("https://www.themoviedb.org/") else None
+    return {"link": link, "providers": out[:12]}

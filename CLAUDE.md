@@ -5,7 +5,7 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users.
 - `server/app.py` HTTP server, auth, relay, downloads (shared) · `store.py` SQLite (`app=""` music, `app="tv"` Encore TV)
 - Music: `server/yt.py` (ytmusicapi + yt-dlp) · `web/` · `android/`
 - Encore TV: `server/tv.py` (routes; its site on port 8082 = Tailscale name `encore-tv`) · `server/ytv.py` (all YouTube video code, yt-dlp) · `server/dash.py` · `web-tv/` · `android-tv/`
-- Encore TV movies and shows (flag `tv_addons`): `server/addons.py` (Stremio addon client: each profile's own AIOStreams) · routes in `tv.py` (`AddonRoutes`) · design: `docs/encore-tv-addons.md`
+- Encore TV movies and shows (flag `tv_addons`): `server/addons.py` (Stremio addon client: each profile's own AIOStreams) · routes in `tv.py` (`AddonRoutes`) · `tmdb.py`, `trakt.py`, `watchsites.py` (Watch on other services) · design: `docs/encore-tv-addons.md`
 - Server-wide settings (features, TMDB/Trakt/AniList keys, addon addresses; were .env): `server/settings.py`, the admin page Profiles & server (`web-shared/admin.js`, `admin.css`: the same page in Encore and Encore TV at #/admin)
 - Bandwidth (every relayed stream, speed tests, per day; Profiles & server → Bandwidth): `server/bandwidth.py` · getting off Funnel: `docs/bandwidth.md`
 - Tests: `tests/` (fake providers `fake_provider.py`, `fake_tv.py`; fake media host `mock_media.py`)

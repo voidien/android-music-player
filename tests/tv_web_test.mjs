@@ -669,6 +669,19 @@ try {
   await page.goto(BASE + "/#/person?name=A.%20Actor");
   await page.waitForFunction(() => location.hash === "#/person/501" && /Test Actor/.test(document.querySelector(".person-page h1")?.textContent || ""));
   ok(true, "a cast member found by name (when TMDB doesn't know the title)");
+  // nothing from your addon: where else it streams
+  await page.goto(BASE + "/#/title/movie/tt0000044");
+  await page.waitForSelector("#t-versions");
+  await page.click("#t-versions");
+  await page.waitForFunction(() => /Watch it on/.test(document.querySelector("#menu .t-sub")?.textContent || ""), null, { timeout: 30000 });
+  ok((await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()))).join() === "Watch on Netflix,Watch on HIDIVE,Watch on Odd Service,Somewhere else? Search JustWatch",
+    "versions: nothing from your addon: watch it on the services that have it");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  await page.goto(BASE + "/#/play/a%3Amovie%3Att0000044");
+  await page.waitForSelector("#w-info .where a.btn", { timeout: 30000 });
+  ok(/found nothing/.test(await page.textContent("#w-info")) && await page.$('#w-info .where a.btn[href="https://www.netflix.com/search?q=Nothing%20Film"]'),
+    "playing it: nothing from your addon, so Watch on Netflix (a search there)…");
   await page.goto(BASE + "/#/title/movie/tt0000001");
   await page.waitForFunction(() => /Test Movie \(web\)/.test(document.querySelector(".t-info h1")?.textContent || "") && !document.querySelector("#view.busy"));
   await page.click("#t-versions");
@@ -892,6 +905,9 @@ try {
   ok(/Add to my list/.test(await page.textContent("#an-status")) && await page.$$eval(".episodes .episode", (e) => e.length) === 3
     && (await page.$$eval("#an-seasons .an-tab b", (t) => t.map((x) => x.textContent))).join() === "Season 1,Season 2,Film · Side story"
     && /Test Anime/.test(await page.textContent(".t-info h1")), "an anime's page: its episodes (from your addon), and its show's seasons and film as tabs");
+  ok(await page.$$eval(".t-info .where a.btn", (a) => a.map((x) => `${x.textContent.trim()}>${x.getAttribute("href")}`).join()) ===
+    "Watch on Crunchyroll>https://www.crunchyroll.com/series/test-anime,Watch on HIDIVE>https://www.hidive.com/tv/test-anime"
+    && await page.$eval(".t-info .where a.btn", (a) => a.target === "_blank"), "an anime's page: Watch on Crunchyroll, HIDIVE (AniList's pages, opening outside Encore)");
   await page.click('#an-seasons a[href="#/anime/1002"]');
   await page.waitForFunction(() => document.querySelector('#an-seasons a.active')?.getAttribute("href") === "#/anime/1002"
     && /Test Anime Season 2/.test(document.querySelector(".t-info")?.textContent || ""));

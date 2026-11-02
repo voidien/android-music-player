@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.88";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.89";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2276,7 +2276,16 @@ const Titles = (() => {
     try { vs = (await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 })).versions; }
     catch (e) { if (mine()) { Menu.close(); toast(e.message); } return; }
     if (!mine()) return;   // closed meanwhile (Back, Cancel), or another menu is open now
-    if (!vs.length) { Menu.close(); return toast("Your addon found nothing to play for this"); }
+    if (!vs.length) {   // nothing from your addon: where else it streams
+      Menu.update(menu, head("Your addon found nothing to play. Looking where else it streams…", true), []);
+      const anime = (show.back || "").match(/^#\/anime\/(\d+)/)?.[1];
+      let w = null;
+      try { w = await Where.sites({ kind, id: kind === "series" ? show.show || showOf(item) : item, name: show.name || show.title, anime }); } catch { /* none */ }
+      if (!mine()) return;
+      const items = Where.menuItems(w);
+      if (!items.filter(Boolean).length) { Menu.close(); return toast("Your addon found nothing to play for this"); }
+      return Menu.update(menu, head("Your addon found nothing to play. Watch it on:"), items);
+    }
     // chips at the top: resolution, HDR, source, size (several in a row: any of them; rows together: all), remembered on this device
     const groups = VF.groups.map((g) => ({ ...g, chips: g.chips.map((c) => ({ ...c, n: vs.filter((v) => VF.of(v)[g.k].includes(c.v)).length })).filter((c) => c.n) }))
       .filter((g) => g.chips.length > 1 || (g.chips.length === 1 && g.chips[0].n < vs.length));
@@ -2848,6 +2857,35 @@ async function renderPerson(tok, id, name) {
   });
 }
 
+// Where else it streams (Crunchyroll, HIDIVE, Netflix…): an anime's streaming pages (AniList's), or for a movie or show the
+// services TMDB says have it, each opening a search on that site; your own services first ("My streaming services").
+// Encore doesn't play these: the TV app hands the link to Android, which opens the service's app when it's there
+const Where = (() => {
+  const out = (u) => { const a = document.createElement("a"); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; document.body.append(a); a.click(); a.remove(); };
+  async function sites({ kind, id, name, year, anime }) {
+    if (anime) {
+      try { const p = await api(`/api/tv/anime/${anime}`, { timeout: 30000 }); if (p.sites?.length) return { sites: p.sites, anywhere: null }; } catch { /* below */ }
+    }
+    return api(`/api/tv/addon/where/${enc(kind)}/${enc(id)}?name=${enc(name || "")}&year=${enc(year || "")}`, { timeout: 30000 });
+  }
+  // a row of buttons: yours ("Watch on HIDIVE"), then the others smaller; nothing known: a search on JustWatch
+  function row(w, opt = {}) {
+    const list = w?.sites || [];
+    const mine = list.filter((x) => x.mine), rest = mine.length ? list.filter((x) => !x.mine) : list.slice(4), first = mine.length ? mine : list.slice(0, 4);
+    const btn = (x, cls) => `<a class="${cls}" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${x.logo ? `<img src="${img(x.logo, 60)}" alt="">` : ""}${cls === "btn" ? "Watch on " : ""}${esc(x.name)}</a>`;
+    if (!list.length) return w?.anywhere && opt.anywhere !== false ? `<div class="actions where"><a class="btn" href="${esc(w.anywhere)}" target="_blank" rel="noopener noreferrer">${svg("search")} Find where to watch it</a></div>` : "";
+    return `<div class="actions where">${first.map((x) => btn(x, "btn")).join("")}</div>
+      ${rest.length ? `<div class="chips wrap where-more"><span class="muted small">Also on</span>${rest.map((x) => btn(x, "chip svc")).join("")}</div>` : ""}`;
+  }
+  // the menu for when your addon has nothing to play
+  function menuItems(w) {
+    const list = w?.sites || [];
+    return [...list.map((x) => ({ label: `Watch on ${x.name}${x.mine ? " (yours)" : ""}`, icon: "play", run: () => out(x.url) })),
+      w?.anywhere ? { label: list.length ? "Somewhere else? Search JustWatch" : "Find where to watch it (JustWatch)", icon: "search", run: () => out(w.anywhere) } : null];
+  }
+  return { sites, row, menuItems, out };
+})();
+
 // The Library (movies and shows): what a profile keeps, each want to watch, watching or watched (watching moves it along by
 // itself: started -> watching; a movie finished -> watched); with Trakt connected, its watchlist comes in and what you want
 // to watch goes to it
@@ -2946,7 +2984,16 @@ async function renderPlay(tok, k, qs) {
   const v = qs.get("v") || Titles.lastVersion(p.kind, p.item);
   let plan;
   try { plan = await Player.openAddon(k, { kind: p.kind, item: p.item, v, show }); }
-  catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); return; }
+  catch (e) {
+    if (stale(tok)) return;
+    $("#w-info").innerHTML = failed(e);
+    if (/found nothing/i.test(e.message)) {   // nothing from your addon: where else it streams
+      const anime = (show.back || "").match(/^#\/anime\/(\d+)/)?.[1];
+      const w = await Where.sites({ kind: p.kind, id: p.kind === "series" ? show.show || Titles.showOf(p.item) : p.item, name: show.name, anime }).catch(() => null);
+      if (!stale(tok) && w) $("#w-info").insertAdjacentHTML("beforeend", `<h2>Watch it elsewhere</h2>${Where.row(w)}`);
+    }
+    return;
+  }
   if (stale(tok)) return;
   const ver = plan?.version;
   $("#w-info").innerHTML = `<h1 class="w-title">${esc(show.title)}</h1>
@@ -3120,6 +3167,7 @@ async function renderAnimeShow(tok, id) {
             <button class="btn" id="an-score">★ ${e?.score ? `${e.score}` : "Score"}</button>
             <button class="btn" id="an-audio" aria-pressed="${audio === "dub"}">${audio === "dub" ? "Dub" : "Sub"}</button>
           </div>
+          ${p.sites?.length ? Where.row({ sites: p.sites }) : ""}
           ${p.playable ? "" : `<p class="muted small">${p.kitsu ? 'To play it, add your addon (AIOStreams) link on the <a href="#/account">Account</a> page.' : "Encore can't find this one in anime addons yet."}</p>`}
         </div></div>
       ${p.show.seasons.length + p.show.extras.length > 1 ? `<div class="chips an-seasons" id="an-seasons">${[...p.show.seasons, ...p.show.extras].map((x) =>
@@ -4088,10 +4136,10 @@ async function addonPanel(el) {
 // Account → Movies & shows → My streaming services: Discover's "My services" (and nothing else: no account needed)
 async function myServicesPanel(el) {
   let o;
-  try { o = await api("/api/tv/addon/discover/options?type=movie"); } catch { el.innerHTML = ""; return; }   // (no TMDB key on the server)
+  try { o = await api("/api/tv/addon/services"); } catch { el.innerHTML = ""; return; }
   if (!el.isConnected) return;
   const mine = new Set(state.me.settings?.tv_services || []);
-  el.innerHTML = `<div class="sb-row"><span>My streaming services<br><span class="muted small">Discover's "My services" picks these (${esc(o.region)}).</span></span></div>
+  el.innerHTML = `<div class="sb-row"><span>My streaming services<br><span class="muted small">They come first under "Watch on" (an anime's page, and when your addon finds nothing)${o.tmdb ? `, and Discover's "My services" picks them (${esc(o.region)})` : ""}.</span></span></div>
     <div class="chips wrap" id="svc-mine">${o.services.slice(0, 30).map((x) => `<button class="chip svc ${mine.has(x.id) ? "active" : ""}" data-svc="${x.id}" aria-pressed="${mine.has(x.id)}">
       ${x.logo ? `<img src="${img(x.logo, 60)}" alt="">` : ""}${esc(x.name)}</button>`).join("")}</div>`;
   el.querySelector("#svc-mine").onclick = async (e) => {
