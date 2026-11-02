@@ -37,10 +37,16 @@ window.TextLock = (() => {
       unlock(e.target);
     }, true);
     document.addEventListener("click", (e) => { if (locked(e.target)) unlock(e.target); });   // (a tap, or a mouse)
+    // moved off the box: read-only again. Not when the window itself lost focus (the TV's keyboard opening over the
+    // app does that, and the box blurs too): the box is still the page's focus then, and is kept as it is
     document.addEventListener("focusout", (e) => {
-      if (unlocking || !e.target.dataset?.typing) return;
-      delete e.target.dataset.typing;
-      lock(e.target);
+      const el = e.target;
+      if (unlocking || !el.dataset?.typing) return;
+      setTimeout(() => {
+        if (document.activeElement === el || !el.dataset.typing) return;
+        delete el.dataset.typing;
+        lock(el);
+      }, 0);
     });
   }
   function open(el) {

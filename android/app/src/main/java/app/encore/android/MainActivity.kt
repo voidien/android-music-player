@@ -214,7 +214,7 @@ class MainActivity : Activity() {
     /** OK on a text box (TV boxes): the page made it writable and focused; bring up the keyboard for it. */
     fun showKeyboard() {
         val w = web ?: return
-        w.requestFocus()
+        if (!w.hasFocus()) w.requestFocus()   // (already focused: asking again can move the page's focus elsewhere)
         getSystemService(InputMethodManager::class.java)?.showSoftInput(w, InputMethodManager.SHOW_IMPLICIT)
     }
 

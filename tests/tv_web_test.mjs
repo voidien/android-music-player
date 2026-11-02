@@ -1125,6 +1125,10 @@ try {
   await tv.keyboard.press("Enter");
   ok(await tv.evaluate(() => !document.activeElement.readOnly && document.activeElement.id === "page-q" && window.__fake.log.some((l) => l[0] === "showKeyboard")),
     "OK on the box: now it takes typing, and the app brings up the keyboard");
+  // the TV's keyboard opening over the app takes the window's focus: the box blurs but is still the page's focus
+  await tv.evaluate(() => document.activeElement.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  await tv.waitForTimeout(50);
+  ok(await tv.evaluate(() => document.activeElement.id === "page-q" && !document.activeElement.readOnly), "the keyboard opening (the window losing focus) doesn't lock the box again");
   // the suggestions with the remote: Down into them (they stay), along them, Up back to the box, OK searches
   await tv.keyboard.type("cats");
   await tv.waitForSelector("#page-sugg:not([hidden]) [data-s]");
