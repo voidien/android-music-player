@@ -1552,6 +1552,15 @@ try {
   ok(sent.subtitles.length === 3 && sent.subtitles.every((x) => /^http:\/\/127\.0\.0\.1:\d+\/api\/tv\/addon\/sub\//.test(x.url)) && sent.subtitles[0].label === "English"
     && JSON.stringify(sent.tracks) === JSON.stringify({ audio: ["en"], subs: "smart", remember: { text: "es" } }),
     "the app gets the subtitles, English audio first, and this movie's remembered pick (Spanish subtitles, picked earlier)");
+  const why = await tvp.evaluate(() => {   // (a phone like the one in the report: HEVC HDR and Dolby Digital, no DTS, no Dolby Vision)
+    window.EncoreTVAndroid.decoders = () => "hevchdr:1440p60,hevc:1440p60,h264:1440p60,opus,ac3,eac3";
+    const v = { codec: "hevc", audio: "dts", dv: true, hdr: true, container: "mkv" };
+    const out = [Titles.whyNot(v), Titles.whyNot({ ...v, audio: "eac3", hdr: false }), Titles.whyNot({ ...v, audio: "eac3" })];
+    delete window.EncoreTVAndroid.decoders;
+    return out;
+  });
+  ok(/doesn't decode DTS sound.*Audio & subtitles/.test(why[0]) && /Dolby Vision only/.test(why[1]) && why[2] === null,
+    "in the app, a version's note says why: DTS sound it can't decode, or Dolby Vision only (not 'a browser')");
   await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "tracks", id: "a:movie:tt0000001", audio: "ja", text: "en" })));
   ok(await tvp.evaluate(() => JSON.stringify(Titles.picks(Player.current))) === JSON.stringify({ text: "en", audio: "ja" }), "audio and subtitles picked on the app's player: remembered for the next time");
   await phone.waitForFunction(() => /Test Movie/.test(document.querySelector("#r-title")?.textContent || ""), null, { timeout: 10000 });

@@ -96,11 +96,26 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
 
     private fun colours(f: androidx.media3.common.Format?): String {
         val c = f?.colorInfo
+        val codecs = f?.codecs ?: ""
+        // Dolby Vision ("dvhe.08.06": profile 8): with no Dolby Vision decoder, Media3 plays its base layer with the HEVC
+        // decoder (profiles 8 and 7: HDR10; 5 has none, its colours come out wrong)
+        val dv = Regex("^(dvhe|dvh1|dav1|dvav|dva1)\\.(\\d{2})").find(codecs)
+        if (dv != null || f?.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION) {
+            val profile = dv?.groupValues?.get(2)?.toIntOrNull()
+            val hasDv = Regex("(^|,)dv(:|,|$)").containsMatchIn(Decoders.caps(activity))
+            return when {
+                hasDv -> "Dolby Vision" + (profile?.let { " (profile $it)" } ?: "")
+                profile == 5 -> "Dolby Vision profile 5: this device has no Dolby Vision decoder, so its colours are wrong (pick another version)"
+                else -> "HDR10 (the HDR10 layer of Dolby Vision" + (profile?.let { " profile $it" } ?: "") + "; this device has no Dolby Vision decoder)"
+            }
+        }
         return when {
             c?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10 (PQ, BT.2020)"
             c?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HDR (HLG)"
-            (f?.codecs ?: "").contains(".16.09.") -> "HDR10 (PQ, BT.2020; from the stream's codecs)"
+            codecs.contains(".16.09.") -> "HDR10 (PQ, BT.2020; from the stream's codecs)"
             f == null -> "?"
+            // HEVC Main 10 ("hvc1.2…") with no colours in the file's labels: the video itself says (HDR10 copies do)
+            c == null && Regex("^(hvc1|hev1)\\.2\\.").containsMatchIn(codecs) -> "10-bit HEVC, not labelled in the file (HDR10 if the video stream carries it)"
             else -> "SDR"
         }
     }

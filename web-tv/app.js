@@ -2146,6 +2146,18 @@ const Titles = (() => {
     if ((v.audio === "ac3" || v.audio === "eac3" || v.audio === "atmos") && !t('audio/mp4; codecs="ec-3"')) return false;
     return true;
   }
+  // why a version may not play right here, in words (null: it should)
+  function whyNot(v) {
+    if (webOk(v)) return dvOnlyHere(v) ? "This version is Dolby Vision only and this device has no Dolby Vision decoder: its colours will be wrong (pick another version)." : null;
+    if (!window.EncoreTVAndroid) return "This version may not play in a browser: the Encore TV app plays it (or pick another version).";
+    let caps = ""; try { caps = window.EncoreTVAndroid.decoders?.() || ""; } catch { /* older app */ }
+    const has = (x) => new RegExp(`(^|,)${x}(hdr)?(:|,|$)`).test(caps);
+    const sound = v.audio === "truehd" && !has("truehd") ? "TrueHD" : (v.audio === "dts" || v.audio === "dts-hd") && !has("dts") ? "DTS" : "";
+    const picture = v.codec === "hevc" && !has("hevc");
+    return [picture ? "This device may not decode this version's HEVC picture (pick another version)." : "",
+      sound ? `This device doesn't decode ${sound} sound: if there's none, pick another audio track (the gear → Audio & subtitles) or another version.` : ""]
+      .filter(Boolean).join(" ") || null;
+  }
   const size = (n) => (n ? fmtBytes(n) : "");
   // a version as the addon formats it (AIOStreams: its name, "🔥4K UHD", and its description's lines); what Encore
   // reads from it only when the addon says nothing
@@ -2219,7 +2231,7 @@ const Titles = (() => {
     await Player.openAddon(v.id, { kind: v.kind, item: v.item, v: v.version || undefined, show }, { start: at, force: true });
     location.hash = `#/play/${enc(v.id)}${v.version ? `?v=${v.version}` : ""}`;
   }
-  return { key, parse, pending, known, showOf, lastVersion, pick, play, webOk, label, cast, picks, remember, langName, lang2 };
+  return { key, parse, pending, known, showOf, lastVersion, pick, play, webOk, whyNot, label, cast, picks, remember, langName, lang2 };
 })();
 
 // a catalog's name, saying movies or shows when it doesn't (AIOStreams has "Trending", "Year"… for both)
@@ -2543,7 +2555,7 @@ async function renderPlay(tok, k, qs) {
   const ver = plan?.version;
   $("#w-info").innerHTML = `<h1 class="w-title">${esc(show.title)}</h1>
     ${ver ? `<div class="muted small w-version"><b>${esc(Titles.label(ver))}</b>${ver.lines.length ? `\n${esc(ver.lines.map((x) => x.trim()).join("\n"))}` : ""}</div>` : ""}
-    ${ver && !Titles.webOk(ver) ? '<div class="note">This version may not play in a browser: the Encore TV app plays it (or pick another version).</div>' : ""}
+    ${ver && Titles.whyNot(ver) ? `<div class="note">${esc(Titles.whyNot(ver))}</div>` : ""}
     <div class="actions"><a class="btn" href="${show.back}">Back to ${esc(show.name)}</a><button class="btn" id="w-versions">Other versions…</button>
       ${tvMode ? "" : `<button class="btn" id="w-cast" aria-label="Play on your TV">${svg("cast")} Play on your TV</button>`}</div>`;
   $("#w-versions").onclick = () => Titles.pick(p.kind, p.item, show);
