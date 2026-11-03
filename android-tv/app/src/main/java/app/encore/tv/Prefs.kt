@@ -16,6 +16,20 @@ object Prefs {
 
     fun setAskedNotifications(c: Context) = sp(c).edit().putBoolean("askedNotifications", true).apply()
 
+    /** Alerts on this phone (Alerts.kt): on unless switched off in Account. */
+    fun alerts(c: Context): Boolean = sp(c).getBoolean("alerts", true)
+
+    fun setAlerts(c: Context, on: Boolean) = sp(c).edit().putBoolean("alerts", on).apply()
+
+    fun askedAlerts(c: Context): Boolean = sp(c).getBoolean("askedAlerts", false)
+
+    fun setAskedAlerts(c: Context) = sp(c).edit().putBoolean("askedAlerts", true).apply()
+
+    /** The newest alert told here (the server's clock); 0: not checked yet on this phone. */
+    fun alertsSince(c: Context): Double = sp(c).getString("alertsSince", null)?.toDoubleOrNull() ?: 0.0
+
+    fun setAlertsSince(c: Context, at: Double) = sp(c).edit().putString("alertsSince", at.toString()).apply()
+
     fun server(c: Context): String? = sp(c).getString("server", null)
 
     fun setServer(c: Context, url: String?) = sp(c).edit().putString("server", url).apply()

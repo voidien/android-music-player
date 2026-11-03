@@ -321,7 +321,11 @@ profile turns that on. SponsorBlock's sponsor segments ("ads") are always skippe
    - **Built (0.2.110):** Home's rows are chosen and ordered by each profile with Edit Home, at the bottom of Home (not Account: the owner's choice). YouTube's rows come first by default.
    - The rows: one Continue watching across YouTube, movies, shows and anime (newest first); Live now and Coming up; New from your subscriptions; For you; Watch later; New episodes; Anime airing this week; Your library; Anime: plan to watch.
    - Saved as settings `tv_home` `[{id, on}]` (server/app.py `TV_HOME_ROWS`: known rows only, once each). A row the profile hasn't saved yet (a new one) shows at the end. Each row loads by itself; one that fails or is empty doesn't show.
-   - Alerts, decided: checked about every hour, quiet 22:00–08:00; for followed shows, anime you're Watching, and YouTube channels you put a bell on.
+   - **Alerts, built (0.2.111; the phone part needs the app update):** checked about every hour, quiet 22:00–08:00 (what came at night is told at the first check after 8); for followed shows, anime you're Watching, and YouTube channels you put a bell on (a Bell button next to Subscribe on a channel's page).
+     - Server `alerts.py`: `GET /api/tv/alerts` (the last week's, each with "at", when Encore first saw it; table `tv_alerts`, 30 days), `POST /api/tv/alerts/seen`. The first look for a profile is quiet (what was out already is at 0). Collected at most every 10 minutes per profile; only catalog and episode lists from the addon, never a stream.
+     - Page: the bell at the top (the TV rail's bottom, over Account) with how many are new since you last looked; New for you (#/alerts) lists them and clears the count; a "New for you" Home row (after YouTube's rows).
+     - App, phones only (`Alerts.kt`, WorkManager): notifies what came after the last one it told; the first check on a phone tells nothing. A tap opens the episode, anime or video. Account → Alerts → Tell me on this phone (on by default; turning it on asks for the notification permission, or opens Android's settings for it).
+     - Anime: an episode counts as out a week before AniList's next one airs (weekly shows), when it's past where you are.
    - Alerts: an Android notification from the Encore TV app on phones when a followed show, or an anime on the list (Watching), gets an episode. Tap it to play.
    - Also a "New" badge and row in the app.
 2. **Up next card and sleep timer.**

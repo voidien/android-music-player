@@ -1094,6 +1094,7 @@ class MainActivity : Activity() {
         w.loadUrl(startUrl(server))
         if (isTV) w.requestFocus()
         Updater.maybeCheck(this)
+        Alerts.schedule(this)   // (phones: new episodes and videos, about hourly)
         appLock.restack()
         root.requestApplyInsets()
     }
@@ -1131,5 +1132,22 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         Prefs.setAskedNotifications(this)
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_PERMISSION)
+    }
+
+    /** Alerts switched on in Account: they need the notification permission, so it's asked for (again) if missing; once
+     *  Android stops asking, its settings page for this app opens instead. */
+    fun askNotificationsAgain() {
+        if (isTV) return
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            Prefs.setAskedNotifications(this)
+            if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) || !Prefs.askedAlerts(this)) {
+                Prefs.setAskedAlerts(this)
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_PERMISSION)
+                return
+            }
+        }
+        if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)) }
+        }
     }
 }

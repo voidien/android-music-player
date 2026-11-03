@@ -334,6 +334,9 @@ body[data-layout="tv"] .side-nav a { flex-direction: column; gap: 2px; padding: 
 body[data-layout="tv"] .side-nav .ni svg { width: 24px; height: 24px; }
 body[data-layout="tv"] .top-search { display: none; }
 body[data-layout="tv"] .avatar { margin-top: auto; width: 44px; height: 44px; }
+body[data-layout="tv"] .top-alerts:not([hidden]) { margin-top: auto; }   /* (the bell, then Account, at the bottom of the rail) */
+body[data-layout="tv"] .top-alerts:not([hidden]) ~ .avatar { margin-top: 0; }
+body[data-layout="tv"] .top-alerts:focus { outline: 3px solid var(--accent); outline-offset: 3px; }
 body[data-layout="tv"] .bottom-nav { display: none !important; }
 body[data-layout="tv"] main { max-width: none; margin-left: var(--rail); padding: 26px 40px 48px 30px; }
 body[data-layout="tv"] h1 { font-size: 1.6rem; }
@@ -831,3 +834,18 @@ body[data-layout="tv"] :is(.chips, .grid.posters.row, .grid.row, .people.row, .a
   padding: 9px; margin-left: -9px; margin-right: -9px; scroll-padding-inline: 9px; }
 body[data-layout="tv"] .chips.wrap { overflow: visible; }   /* (wrapping chips don't scroll: nothing to clip) */
 body[data-layout="tv"] .tvc-cards { padding: 10px 14px 12px; }
+
+/* Alerts (New for you): the top bar's bell with its count, and the list */
+.top-alerts { position: relative; text-decoration: none; }
+.alert-n { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent);
+  color: var(--on-accent); font-size: .7rem; font-weight: 800; line-height: 18px; text-align: center; }
+.alert-list { display: grid; gap: 8px; max-width: 980px; }
+.alert-row { display: flex; gap: 14px; align-items: center; padding: 8px; border-radius: 12px; text-decoration: none; color: var(--text); background: var(--bg2); }
+.alert-row.fresh { background: var(--card); }
+.alert-pic { flex: none; width: 128px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--card); display: grid; place-items: center; }
+.alert-pic img { width: 100%; height: 100%; object-fit: cover; }
+.alert-txt { display: grid; gap: 2px; min-width: 0; }
+.alert-txt b, .alert-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alert-sub { color: var(--muted); }
+.alert-dot { color: var(--accent); }
+.bell-btn[aria-pressed="true"] { color: var(--accent); }

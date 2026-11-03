@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 
 import addons
+import alerts
 import anime
 import dash
 import sponsorblock
@@ -84,6 +85,7 @@ def tv_url(host):
 def setup(app_module):
     global app, tvp, TV_LIB_DIR, EXPORT_DIR
     app = app_module
+    alerts.setup(app_module)
     tvp = importlib.import_module(os.environ.get("TV_PROVIDER_MODULE", "ytv"))
     TV_LIB_DIR = os.path.join(app.DATA_DIR, "videos")
     os.makedirs(TV_LIB_DIR, exist_ok=True)
@@ -1864,13 +1866,13 @@ class AddonRoutes:
         app.need_access(self.user, "tv_addons")
         self.send_json({"items": app.store.followed_titles(self.uid)})
 
-    def api_tv_addon_new_episodes(self, qs):
-        """Shows you follow: episodes out in the last 21 days you haven't finished ("new", newest first), and the ones
-        coming in the next 14 ("soon", soonest first)."""
+    def followed_episodes(self, back_days=21, ahead_days=14):
+        """Shows the profile follows: episodes out in the last [back_days] it hasn't finished (newest first), and the
+        ones coming in the next [ahead_days] (soonest first). (New episodes; alerts.)"""
         a = self.addon()
         follows = app.store.followed_titles(self.uid)[:40]
         now = time.time()
-        today, back, ahead = (time.strftime("%Y-%m-%d", time.gmtime(now + d * 86400)) for d in (0, -21, 14))
+        today, back, ahead = (time.strftime("%Y-%m-%d", time.gmtime(now + d * 86400)) for d in (0, -back_days, ahead_days))
 
         def of(f):
             try:
@@ -1890,7 +1892,11 @@ class AddonRoutes:
                 soon += j.result()[1]
         new.sort(key=lambda e: e["released"], reverse=True)
         soon.sort(key=lambda e: e["released"])
-        self.send_json({"new": new[:60], "soon": soon[:60], "follows": len(follows)})
+        return new, soon
+
+    def api_tv_addon_new_episodes(self, qs):
+        new, soon = self.followed_episodes()
+        self.send_json({"new": new[:60], "soon": soon[:60], "follows": len(app.store.followed_titles(self.uid)[:40])})
 
     # -- Discover (TMDB: genres, years, rating, age rating, language, length, streaming services, and for shows their
     # status and network; and leaving out what this profile watched)
@@ -2148,7 +2154,7 @@ class AddonRoutes:
         self.send_json({"connected": False})
 
 
-class TVRoutes(anime.AnimeRoutes, AddonRoutes):
+class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, AddonRoutes):
     """Mixed into app.Handler, so these run with the same session, limits and helpers."""
 
     def tv_cookie(self):
@@ -3257,5 +3263,5 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/sub/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_sub, False),
     ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
-] + anime.ROUTES
+] + anime.ROUTES + alerts.ROUTES
 

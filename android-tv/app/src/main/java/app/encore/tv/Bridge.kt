@@ -103,6 +103,17 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setAppLock(on: Boolean) = ui { activity.appLock.set(on) }
 
+    /** Alerts on this phone (Alerts.kt): new episodes and videos, about hourly, not at night. A TV box: never. */
+    @JavascriptInterface
+    fun alertsOn(): Boolean = !activity.isTV && Prefs.alerts(activity)
+
+    @JavascriptInterface
+    fun setAlerts(on: Boolean) = ui {
+        Prefs.setAlerts(activity, on)
+        Alerts.schedule(activity)
+        if (on) activity.askNotificationsAgain()
+    }
+
     /** A TV box (no touch screen): the page turns on remote-control navigation. */
     @JavascriptInterface
     fun isTV(): Boolean = activity.isTV

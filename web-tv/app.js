@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.110";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.111";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -735,6 +735,7 @@ async function start(user) {
   try { await refreshMine(); } catch { /* the pages say what's wrong */ }
   route();
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
+  Alerts.start();   // new episodes and videos: the badge on New (top bar)
   Cast.resume();    // this phone was playing on a TV
   $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
   $("#top-cast").onclick = () => castFirst();
@@ -2300,6 +2301,7 @@ function route() {
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/later") return done(renderLater(tok));
+  if (path === "/alerts") return done(renderAlerts(tok));
   if (path === "/admin") return done(Admin.renderAdmin(tok)).then(() => TvCards.start(tok));   // Profiles & server: the same page as Encore's (web-shared/admin.js)
   if (path === "/admin/live") return done(renderAdminLive(tok));
   if (path === "/admin/stats") return done(renderAdminStats(tok)).then(() => TvCards.start(tok));
@@ -3895,6 +3897,7 @@ const HomeRows = (() => {
     { id: "subs", name: "New from your subscriptions", what: "YouTube" },
     { id: "foryou", name: "For you", what: "YouTube's picks and what you watch here" },
     { id: "later", name: "Watch later", what: "YouTube" },
+    { id: "alerts", name: "New for you", what: "New episodes, anime and videos from channels with a bell" },
     { id: "newEpisodes", name: "New episodes", what: "Shows you follow", need: "tv_addons" },
     { id: "airing", name: "Anime airing this week", what: "Anime on your list", need: "tv_anime" },
     { id: "library", name: "Your library", what: "Movies and shows you want to watch or are watching", need: "tv_addons" },
@@ -3920,6 +3923,10 @@ const HomeRows = (() => {
       const items = [...vids, ...ti.items].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 16);
       if (ti.items.length) Titles.prefetch(ti.items.slice(0, 2).map((x) => Titles.parse(x.id)));
       return items.length ? `<h2>Continue watching</h2>${grid(items, { ...sh, meta: { single: true } })}` : "";
+    }
+    if (id === "alerts") {
+      const r = await Alerts.load();
+      return r.items.length ? head("New for you", "#/alerts") + Alerts.list(r.items.slice(0, 6), r.seen) : "";
     }
     if (id === "live") {
       const ln = await api("/api/tv/live-now");
@@ -4175,6 +4182,7 @@ async function renderChannel(tok, id, tab, sort = "newest", q = "") {
       ${c.banner ? `<div class="banner"><img src="${img(c.banner, 1080)}" alt=""></div>` : ""}
       <div class="ch-head"><img class="ch-avatar" src="${img(c.thumb, 226)}" alt="">
         <div><h1>${esc(c.name)}</h1>${subButton({ id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" })}
+        ${/^UC/.test(c.id) ? Alerts.bellButton({ id: c.id, title: c.name }) : ""}
         ${state.me.is_admin && /^UC/.test(c.id) ? `<button class="btn small" id="ch-record">${svg("rec")} Record live streams</button>` : ""}<div class="muted small">${[c.handle, c.subscribers != null ? n0(c.subscribers) + " subscribers" : ""].filter(Boolean).map(esc).join(" • ")}</div>
         ${c.description ? `<details class="w-desc small"><summary>About</summary><p>${linkify(c.description, false)}</p></details>` : ""}</div></div>
       <div class="chips">${tabs.map(([v, l]) => `<a class="chip ${tab === v && !q ? "active" : ""}" href="#/channel/${enc(id)}?tab=${v}">${l}</a>`).join("")}</div>
@@ -4190,6 +4198,7 @@ async function renderChannel(tok, id, tab, sort = "newest", q = "") {
       <div id="ch-items">${grid(c.items, { empty: q ? "No videos match." : "Nothing here." })}</div>
       ${c.more ? '<div class="more-row"><button class="btn" id="ch-more">Load more</button></div>' : ""}`;
     wireSub(view, { id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" });
+    Alerts.wireBell(view, { id: c.id, title: c.name });
     $("#ch-record")?.addEventListener("click", async () => {
       try {
         await api("/api/tv/admin/live", { method: "POST", body: { channel: { id: c.id, title: c.name, thumb: c.thumb }, height: "1080", keep: 5 } });
@@ -4274,6 +4283,74 @@ async function renderAdminLive(tok) {
     };
   };
   try { const a = await api("/api/tv/admin/live"); if (!stale(tok)) draw(a); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
+// Alerts (server alerts.py): new episodes of shows you follow, anime you're Watching, and new videos from channels with a
+// bell. The top bar's bell shows how many came since you last looked; the Encore TV app on phones notifies (about hourly,
+// not 22:00–08:00: Android/Alerts.kt)
+const Alerts = (() => {
+  let last = null, timer = 0;
+  const bells = () => state.me?.settings?.tv_bells || [];
+  function badge() {
+    const n = last?.unread || 0, b = $("#alert-n");
+    $("#top-alerts").hidden = false;
+    if (!b) return;
+    b.textContent = n > 9 ? "9+" : String(n); b.hidden = !n;
+    $("#top-alerts").setAttribute("aria-label", n ? `New for you: ${n}` : "New for you");
+  }
+  async function load() { last = await api("/api/tv/alerts", { timeout: 60000 }); badge(); return last; }
+  function start() {
+    clearInterval(timer);
+    load().catch(() => { $("#top-alerts").hidden = false; });
+    timer = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 30 * 60000);
+  }
+  async function markSeen() {
+    if (!last || !last.unread) return;
+    try { await api("/api/tv/alerts/seen", { method: "POST", body: { at: last.now } }); last = { ...last, seen: last.now, unread: 0 }; badge(); } catch { /* next time */ }
+  }
+  const KIND = { episode: "New episode", anime: "Anime", video: "New video" };
+  function when(a) {
+    const t = a.at || (a.item?.published) || (a.released ? Date.parse(a.released) / 1000 : 0);
+    return t ? ago(t) : "";
+  }
+  function row(a, seen) {
+    const fresh = a.at > seen;
+    return `<a class="alert-row ${fresh ? "fresh" : ""}" href="${esc(a.link)}">
+      <span class="alert-pic">${a.thumb ? `<img src="${img(a.thumb, 320)}" alt="" loading="lazy">` : svg("bell")}</span>
+      <span class="alert-txt"><span class="muted small">${fresh ? '<b class="alert-dot">New</b> ' : ""}${esc(KIND[a.kind] || "")}${when(a) ? " · " + esc(when(a)) : ""}</span>
+        <b>${esc(a.title)}</b><span class="alert-sub">${esc(a.sub)}</span></span></a>`;
+  }
+  const list = (items, seen = last?.seen || 0) => `<div class="alert-list">${items.map((a) => row(a, seen)).join("")}</div>`;
+  // a channel's bell (its page, next to Subscribe): its new videos are alerts
+  const bellButton = (c) => { const on = bells().includes(c.id);
+    return `<button class="btn small bell-btn" data-bell="${esc(c.id)}" aria-pressed="${on}" aria-label="${on ? "Alerts on for this channel" : "Alert me to new videos"}">${svg("bell")} ${on ? "Bell on" : "Bell"}</button>`; };
+  function wireBell(root, c) {
+    const b = root.querySelector(`[data-bell="${CSS.escape(c.id)}"]`); if (!b) return;
+    b.onclick = async () => {
+      const on = !bells().includes(c.id);
+      const next = on ? [...bells(), c.id] : bells().filter((x) => x !== c.id);
+      try {
+        state.me = await api("/api/me/settings", { method: "POST", body: { tv_bells: next } });
+        toast(on ? `You'll be told about ${c.title}'s new videos` : `No more alerts for ${c.title}`);
+        const had = document.activeElement === b;
+        b.outerHTML = bellButton(c); wireBell(root, c);
+        if (had) root.querySelector(`[data-bell="${CSS.escape(c.id)}"]`)?.focus({ preventScroll: true });
+      } catch (e) { toast(e.message); }
+    };
+  }
+  return { start, load, badge, markSeen, list, bellButton, wireBell, get last() { return last; } };
+})();
+
+async function renderAlerts(tok) {
+  const head = `<h1>New for you</h1><p class="muted small">New episodes of shows you follow, anime you're watching, and new videos from
+    channels you put a bell on (on a channel's page). The Encore TV app on your phone tells you about them too, about once an hour, never between 10 pm and 8 am.</p>`;
+  view.innerHTML = head + loading();
+  try {
+    const r = await Alerts.load();
+    if (stale(tok)) return;
+    view.innerHTML = head + (r.items.length ? Alerts.list(r.items, r.seen) : '<div class="empty">Nothing new this week.</div>');
+    Alerts.markSeen();
+  } catch (e) { if (!stale(tok)) view.innerHTML = head + failed(e); }
 }
 
 async function renderLater(tok) {
@@ -4773,6 +4850,11 @@ async function renderAccount(tok) {
       <p class="muted small">Phones signed in to this profile can send videos to this device while Encore TV is open on it (Cast button on a video).</p>
       <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
       <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label></div>
+    <div class="panel"><h2 class="panel-h">Alerts</h2>
+      <p class="muted small">New episodes of shows you follow, anime you're watching, and new videos from channels you put a bell on (on a
+        channel's page) show under the bell at the top. ${window.EncoreTVAndroid?.alertsOn && !tvMode ? "This phone tells you about them too, about once an hour, never between 10 pm and 8 am." : "The Encore TV app on your phone tells you about them too, about once an hour, never between 10 pm and 8 am."}</p>
+      ${window.EncoreTVAndroid?.alertsOn && !tvMode ? `<label class="sb-row"><span>Tell me on this phone</span><input type="checkbox" id="acc-alerts" ${window.EncoreTVAndroid.alertsOn() ? "checked" : ""}></label>` : ""}
+      <p><a class="btn small" href="#/alerts">${svg("bell")} New for you</a></p></div>
     ${CC.panel()}
     ${sponsorPanel()}
     ${Features.has("tv_addons") ? '<div class="panel" id="addon-panel"></div>' : ""}
@@ -4789,6 +4871,7 @@ async function renderAccount(tok) {
   $("#acc-out").onclick = signOut;
   SpeedTest.wire();
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
+  $("#acc-alerts")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setAlerts(e.target.checked); toast(e.target.checked ? "This phone will tell you about new episodes and videos" : "No alerts on this phone"); });
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
   $("#acc-ctl-web")?.addEventListener("change", (e) => { store.set("tv.ctlStyle", e.target.value); Controls.drawBig(); toast("Saved on this device"); });

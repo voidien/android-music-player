@@ -43,7 +43,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.110"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.111"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -170,7 +170,7 @@ def features_for(user):
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 # Encore TV's Home rows (web-tv/app.js HOME_ROWS has their names and order)
-TV_HOME_ROWS = ("continue", "live", "subs", "foryou", "later", "newEpisodes", "airing", "library", "animePlan")
+TV_HOME_ROWS = ("continue", "live", "subs", "foryou", "later", "alerts", "newEpisodes", "airing", "library", "animePlan")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
                     "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS),
                     "anime_skip": dict(aniskip.DEFAULTS), "tv_sound": "off"}
@@ -1783,6 +1783,9 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                     seen.add(rid)
                     clean.append({"id": rid, "on": r.get("on") is not False})
             patch["tv_home"] = clean
+        if "tv_bells" in body:   # Encore TV alerts: YouTube channels whose new videos ping (alerts.py)
+            patch["tv_bells"] = tv.alerts.clean_bells(body["tv_bells"])
+            CACHE.drop(("tvalerts", self.uid))   # (the next look has them)
         if "tv_sound" in body:   # Encore TV's Sound where a show hasn't its own (the player's Sound button)
             if body["tv_sound"] not in ("off", "even", "dialogue", "night"):
                 raise ValueError("tv_sound: off, even, dialogue or night")

@@ -9,6 +9,7 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users.
 - Server-wide settings (features, TMDB/Trakt/AniList keys, addon addresses; were .env): `server/settings.py`, the admin page Profiles & server (`web-shared/admin.js`, `admin.css`: the same page in Encore and Encore TV at #/admin); its Health, Bandwidth, Speed and errors are on Encore TV's Server stats (#/admin/stats, `Admin.serverStats`)
 - Bandwidth (every relayed stream, speed tests, per day; Server stats → Bandwidth): `server/bandwidth.py` · getting off Funnel: `docs/bandwidth.md`
 - Speed (how long things take: server, addon/TMDB/Trakt/AniList/YouTube, each device; Server stats → Speed): `server/timings.py`
+- Encore TV alerts (new episodes, anime, bell channels; phone notifications): `server/alerts.py` · app `android-tv/.../Alerts.kt` · page `Alerts` in `web-tv/app.js`
 - Tests: `tests/` (fake providers `fake_provider.py`, `fake_tv.py`; fake media host `mock_media.py`)
 - Encore TV design, decisions and TODOs: `docs/encore-tv.md`; next features, planned: `docs/encore-tv-plan.md`
 - Encore TV Anime tab (flag `tv_anime`): `server/anime.py` (routes, sync) · `anilist.py` · `animemap.py` (AniList ↔ Kitsu ids) · `animelist.py` (list rules) · `aniskip.py` (Skip intro / recap / credits) · design: `docs/encore-tv-anime-plan.md`

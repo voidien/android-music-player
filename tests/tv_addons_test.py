@@ -459,6 +459,20 @@ def main():
         check("New episodes: out lately, not finished", [e["id"] for e in ne["new"]] == ["a:series:tt0000002:2:3"])
         check("Coming soon: next week's", [e["id"] for e in ne["soon"]] == ["a:series:tt0000002:2:4"] and ne["follows"] == 1)
         check("others don't follow it", b.j("/api/tv/addon/follows")["items"] == [] and b.j("/api/tv/addon/new-episodes")["new"] == [])
+        # --- alerts: the first look is quiet (what was out already); seen clears the badge; bells are channel ids
+        al = a.j("/api/tv/alerts")
+        ep_al = [x for x in al["items"] if x["kind"] == "episode"]
+        check("alerts: a followed show's new episode, to play", [x["key"] for x in ep_al] == ["ep:a:series:tt0000002:2:3"]
+              and ep_al[0]["link"] == "#/play/a%3Aseries%3Att0000002%3A2%3A3" and ep_al[0]["sub"].startswith("S2 E3"))
+        check("alerts: the first look doesn't ping for the past", ep_al[0]["at"] == 0 and al["unread"] == 0 and al["now"] > 0)
+        check("alerts: others' are their own", [x for x in b.j("/api/tv/alerts")["items"] if x["kind"] == "episode"] == [])
+        check("alerts: seen needs a time", a.req("/api/tv/alerts/seen", "POST", {"at": "soon"})[0] == 400
+              and a.req("/api/tv/alerts/seen", "POST", {"at": time.time() + 3600})[0] == 400)
+        check("alerts: seen", a.j("/api/tv/alerts/seen", method="POST", body={})["ok"] and a.j("/api/tv/alerts")["seen"] > 0)
+        bell = "UC" + "b" * 22
+        check("bells: channel ids only, once each", a.j("/api/me/settings", method="POST", body={"tv_bells": [bell, bell, "nope"]})["settings"]["tv_bells"] == [bell]
+              and a.req("/api/me/settings", "POST", {"tv_bells": bell})[0] == 400)
+        a.j("/api/me/settings", method="POST", body={"tv_bells": []})
         check("a follow needs a show id", a.req("/api/tv/addon/follow", "POST", {"id": "../x", "on": True})[0] == 400)
         ep2 = {"id": "a:series:tt0000002:1:2", "show": "tt0000002", "name": "Test Show", "episode_name": "Episode 2", "season": 1, "episode": 2}
         a.j("/api/tv/positions", method="POST", body={"video": ep2, "pos": 2390, "dur": 2400})

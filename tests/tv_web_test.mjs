@@ -439,6 +439,25 @@ try {
   await page.waitForFunction(() => document.querySelector('#home-more [data-row="subs"]') && document.querySelector('#home-more [data-row="live"]'));
   ok((await rowIds()).slice(0, 5).join() === "continue,live,subs,foryou,later", "Edit Home: back to the usual rows");
   await page.waitForSelector('#home-more [data-row="subs"] h2');
+  // alerts: the top bar's bell counts what's new since you last looked; New for you lists it and clears the count
+  const fakeAlerts = { now: 2000, seen: 1000, unread: 1, items: [
+    { key: "ep:a:series:tt0000002:2:3", kind: "episode", title: "Test Show", sub: "S2 E3 · Episode 3", thumb: null, link: "#/play/a%3Aseries%3Att0000002%3A2%3A3", at: 1500 },
+    { key: "yt:vvvvvvvvvv2", kind: "video", title: "Fake Channel", sub: "Second Video", thumb: null, link: "#/watch/vvvvvvvvvv2", at: 0 }] };
+  let seenAt = null;
+  await page.route("**/api/tv/alerts", (r) => r.fulfill({ json: fakeAlerts }));
+  await page.route("**/api/tv/alerts/seen", (r) => { seenAt = r.request().postDataJSON().at; r.fulfill({ json: { ok: true } }); });
+  await page.reload();
+  await page.waitForSelector("#alert-n:not([hidden])");
+  ok(await page.textContent("#alert-n") === "1" && /New for you: 1/.test(await page.getAttribute("#top-alerts", "aria-label")), "alerts: the bell at the top counts what's new");
+  await page.click("#top-alerts");
+  await page.waitForFunction(() => location.hash === "#/alerts" && document.querySelector("#view h1")?.textContent === "New for you" && document.querySelector("#view .alert-row"));
+  const rows = await page.$$eval("#view .alert-row", (r) => r.map((x) => [x.getAttribute("href"), x.classList.contains("fresh"), x.textContent.replace(/\s+/g, " ").trim()]));
+  ok(rows.length === 2 && rows[0][0] === "#/play/a%3Aseries%3Att0000002%3A2%3A3" && rows[0][1] && /New New episode/.test(rows[0][2]) && !rows[1][1],
+    "alerts: New for you, newest first, the new ones marked (" + JSON.stringify(rows) + ")");
+  await page.waitForSelector("#alert-n[hidden]", { state: "attached" });
+  ok(seenAt === 2000, "alerts: looking clears the count (seen up to the server's now)");
+  await page.unroute("**/api/tv/alerts/seen"); await page.unroute("**/api/tv/alerts");
+  await page.goto(BASE + "/#/");
   // stopped half-way on another device (the test clips are too short to leave part-way here)
   await page.evaluate(async () => {
     const v = await (await fetch("/api/tv/watch/vvvvvvvvvv1")).json();
@@ -601,6 +620,13 @@ try {
   // --- go-live: Live now on Home (after the server has looked); admins record channels
   await page.goto(BASE + "/#/channel/UCfakechannel00000000001");
   await page.waitForSelector("#ch-record");
+  // the channel's bell: its new videos are alerts (settings tv_bells)
+  await page.click('[data-bell="UCfakechannel00000000001"]');
+  await page.waitForSelector('[data-bell="UCfakechannel00000000001"][aria-pressed="true"]');
+  ok((await (await page.request.get(BASE + "/api/me")).json()).settings.tv_bells.includes("UCfakechannel00000000001"), "bell: on for the channel, saved to the profile");
+  await page.click('[data-bell="UCfakechannel00000000001"]');
+  await page.waitForSelector('[data-bell="UCfakechannel00000000001"][aria-pressed="false"]');
+  ok((await (await page.request.get(BASE + "/api/me")).json()).settings.tv_bells.length === 0, "bell: and off again");
   await page.click("#ch-record");
   await page.waitForFunction(() => /will be recorded/.test(document.querySelector("#toast").textContent));
   await page.goto(BASE + "/#/admin/live");
@@ -1301,7 +1327,8 @@ try {
   await music.check(`${kidRow} [data-access="locked"]`);
   await music.waitForFunction((id) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.id === id).tv.locked), kidId);
   const kid = await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "kid")));
-  ok(kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon.name === "AIOStreams kid", "and locks it: only admins change it");
+  ok(kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon?.name === "AIOStreams kid", "and locks it: only admins change it"
+    + (kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon?.name === "AIOStreams kid" ? "" : " " + JSON.stringify({ ...kid.tv, addon: kid.tv.addon && { name: kid.tv.addon.name } })));
   await music.reload(); await music.waitForSelector(`${kidRow} .tv-access`); await shot(music, "admin-tv-access");
   await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), kid.id);
 
@@ -1623,8 +1650,10 @@ try {
   await tv.focus("#home-q"); await tv.keyboard.press("ArrowLeft");
   ok(await tv.evaluate(() => !!document.activeElement.closest(".side-nav")), "left from an empty search box goes to the side menu");
   await tv.focus('.side-nav a[data-nav="library"]'); await tv.keyboard.press("ArrowDown");
-  ok(await tv.evaluate(() => document.activeElement.id === "avatar"), "down from the side menu's last item reaches Account (settings), not the videos");
-  await tv.keyboard.press("ArrowUp");
+  ok(await tv.evaluate(() => document.activeElement.id === "top-alerts"), "down from the side menu's last item: the bell (New for you), not the videos");
+  await tv.keyboard.press("ArrowDown");
+  ok(await tv.evaluate(() => document.activeElement.id === "avatar"), "then Account (settings)");
+  await tv.keyboard.press("ArrowUp"); await tv.keyboard.press("ArrowUp");
   ok(await tv.evaluate(() => document.activeElement.dataset.nav === "library"), "and up goes back");
   await tv.focus('.side-nav a[href="#/search"]'); await tv.keyboard.press("Enter");
   await tv.waitForFunction(() => document.activeElement?.id === "page-q");

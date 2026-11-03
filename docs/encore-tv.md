@@ -534,6 +534,13 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Alerts (0.2.111)
+
+- What: new episodes of shows you follow, anime you're watching (an episode past where you are), and new videos from YouTube channels with a bell (Bell, next to Subscribe on a channel's page; settings `tv_bells`, up to 100). The last week's.
+- Where: the bell at the top of every page (on a TV, at the bottom of the rail, above Account) counts what's new since you last looked; New for you (#/alerts) lists them, newest first, and clears the count; Home has a New for you row.
+- Phones: the Encore TV app checks about once an hour (WorkManager) and notifies, never between 22:00 and 08:00 on the phone's clock. Pictures come through the server's own picture proxy. A TV box never checks. Account → Alerts switches it off for that phone.
+- "New" means when Encore first saw it (server `tv_alerts`), not the release date: release dates of episodes are days, not times. A profile's very first look counts everything already out as old, and so does a phone's first check, so turning alerts on never brings a burst of old ones.
+
 ## "Still watching?" (0.2.108)
 
 Episodes that play on by themselves (Autoplay) ask before the next one starts once 3 in a row have started with

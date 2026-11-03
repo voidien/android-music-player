@@ -249,6 +249,11 @@ MIGRATIONS = [
      "title_key TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, added REAL NOT NULL, "
      "updated REAL NOT NULL, source TEXT NOT NULL DEFAULT 'encore', PRIMARY KEY (user_id, title_key))",
      "DROP TABLE IF EXISTS tv_title_library"),
+    # Encore TV alerts (alerts.py): when Encore first saw each new episode or video for a profile ("_start": when its
+    # alerts began; what was out before that is 0). Kept 30 days
+    ("CREATE TABLE IF NOT EXISTS tv_alerts (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "key TEXT NOT NULL, first_seen REAL NOT NULL, added REAL NOT NULL, PRIMARY KEY (user_id, key))",
+     "DROP TABLE IF EXISTS tv_alerts"),
 ]
 
 
@@ -1056,6 +1061,30 @@ def follow_title(uid, show_key, title, on):
             raise ValueError(f"you can follow up to {FOLLOWS_MAX} shows")
         c.execute("INSERT OR REPLACE INTO tv_title_follows (user_id, show_key, title, created) VALUES (?,?,?,?)",
                   (uid, show_key, json.dumps(title), time.time()))
+
+
+ALERTS_KEEP = 30 * 86400
+
+
+def alerts_mark(uid, keys, now=None):
+    """Encore TV alerts: when each of [keys] was first seen for the profile ({key: time}; 0: it was out before the
+    profile's alerts began, so the first look doesn't ping for the past)."""
+    now = now or time.time()
+    keys = list(dict.fromkeys(keys))[:500]
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        fresh = c.execute("SELECT 1 FROM tv_alerts WHERE user_id=? AND key='_start'", (uid,)).fetchone() is None
+        c.execute("INSERT OR REPLACE INTO tv_alerts (user_id, key, first_seen, added) VALUES (?,?,?,?)", (uid, "_start", now, now))
+        c.executemany("INSERT OR IGNORE INTO tv_alerts (user_id, key, first_seen, added) VALUES (?,?,?,?)",
+                      [(uid, k, 0 if fresh else now, now) for k in keys])
+        c.execute("DELETE FROM tv_alerts WHERE user_id=? AND added<? AND key!='_start'", (uid, now - ALERTS_KEEP))
+        out = {}
+        for i in range(0, len(keys), 400):
+            part = keys[i:i + 400]
+            out.update({r["key"]: r["first_seen"] for r in c.execute(
+                f"SELECT key, first_seen FROM tv_alerts WHERE user_id=? AND key IN ({','.join('?' * len(part))})", (uid, *part))})
+    return out
 
 
 def followed_titles(uid):
