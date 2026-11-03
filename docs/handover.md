@@ -1,0 +1,94 @@
+# Handover for the next Claude session (2026-11-03)
+
+Written by the cloud session that built Encore TV 0.2.105–0.2.111, for the session that carries on from the owner's
+computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CLAUDE.md, AGENTS.md and
+`docs/encore-tv-plan.md` §I.
+
+## The owner's standing rules (keep all of them)
+
+- **Security, the owner's words:** "Dont play any media from the manifest as that could disable my debris account".
+  - Only catalog, meta and stream-list JSON is fetched from the profile's Stremio/AIOStreams addon. The server never fetches media or stream URLs from it.
+  - Never fetch a stream link yourself, from adb or curl. On the TV, things play only through the app's own screens.
+  - Never print or commit the addon manifest link, or any token, cookie or secret. Secrets never go to pages or into the repo.
+  - No "Directly (app)" playback option: the owner doesn't want it.
+- **Skipping:** "Never auto Skip, unless that setting is enabled, let me choose when to skip. This does not go for ads, ads we always skip".
+  - Intros, recaps and credits get a Skip button by default.
+  - SponsorBlock's sponsor segments are always skipped automatically.
+- **Questions:** ask clarifying questions before building something new; the owner likes being interviewed. Then build without re-asking what they already decided.
+- **Releases are pre-approved:** "Release all when they are green going forward". When CI (checks.yml) is green on your branch, fast-forward `ccr-24ed2358-dv4y3a` (main: servers install from it) and `android-app` (the APK) to it.
+- **Commit messages** are written for the owner (what changed for them, not code talk). End each with the attribution lines your session's instructions give.
+
+## Mechanics that bite
+
+- **Version bump:** APP_VERSION in 5 places: `server/app.py`, `web/sw.js`, `web/app.js`, `web-tv/sw.js`, `web-tv/app.js`.
+- **The installer goes last.** Run `python3 tools/build_installer.py` after every other change, tests included (it bundles `tests/`). CI's "the installer holds this code" fails otherwise (0.2.104 did).
+- **Kotlin** (`android-tv/`) compiles only in CI (the android-tv job), unless you have the Android SDK.
+  - Pure-Kotlin unit tests: `testDebugUnitTest` (SoundDspTest).
+  - `tools/sync_shared.py --check`: `Passkeys.kt` must match between `android/` and `android-tv/`.
+- **Local checks before a push:**
+  - `python3 -m pyflakes server tests` and `python3 -m pytest -q tests/test_*.py`
+  - `tests/tv_addons_test.py`, `tv_smoke_test.py`, `tv_anime_test.py`, `smoke_test.py`, `security_test.py`, `audit_test.py`, `audit_extra_test.py`
+  - `node tests/tv_web_test.mjs` (about 5 minutes; needs ffmpeg)
+  - `node --check` any JS you touch, and don't hide its output: an inline `//` once ate a line.
+- **tv_web_test races:** wait for the page you mean (hash and heading), not a class that another page has too. Home loads its rows one by one now.
+- **A flake to watch:** "and locks it: only admins change it" failed once in CI (0.2.110), unrelated to the change. It now prints the server's answer when it fails, so if it comes back, read that and fix the cause. Don't skip it.
+
+## Where things stand (0.2.111, released)
+
+Built this round (details in `docs/encore-tv.md` and the plan's §H and §I):
+
+- Phones control anything the TV plays (movies and episodes too).
+- A loading cover between videos.
+- AniSkip intro, recap and credits for anime.
+- Sound tools (Even volume, Clear dialogue, Night, Custom), in the browser and in the app. In the app, Dolby/DTS is decoded on the box while a tool is on.
+- "Still watching?".
+- Card sizes fixed.
+- **Home you arrange:** Edit Home, at the bottom of Home (settings `tv_home`).
+- **Alerts:**
+  - Server: `alerts.py`; a bell at the top of the page (on a TV, at the bottom of the rail); New for you (#/alerts); a Home row.
+  - Bell button on channel pages (settings `tv_bells`).
+  - Phone notifications from `Alerts.kt` (WorkManager, hourly, quiet 22:00–08:00, phones only).
+
+**Never tried on real hardware.** This is the first thing to do with adb and onn_4k_1:
+
+1. Edit Home with the remote, and the bell, then Account, at the bottom of the rail.
+2. Sound on an E-AC3 movie with passthrough to the TV or receiver.
+   - Switching a tool on or off reroutes the audio (off, then on again after about 0.4 s).
+   - Watch for desync or silence.
+   - The player's Stats line says decoding or passthrough.
+3. Anime Skip intro with real AniSkip data.
+4. "Still watching?" after 3 episodes in a row, and that it never appears with the player's Screen off.
+5. Alerts on a phone:
+   - the first check is quiet;
+   - a new episode or bell-channel video then notifies;
+   - a tap opens it;
+   - Account → Alerts → Tell me on this phone.
+6. Remote navigation in general: the owner hadn't fully tested it yet and will report.
+
+Useful adb: `adb exec-out screencap -p > shot.png`, `adb logcat -d | grep -i -E "encore|AndroidRuntime"`, `adb shell input keyevent DPAD_DOWN` (or `DPAD_CENTER`, `BACK`).
+
+## Next on the roadmap (docs/encore-tv-plan.md §I, in this order)
+
+2. **Up next card and sleep timer.**
+   - Up next: at the credits (from skip times, else the last 30 s), the next episode's picture and title, with Play now, Cancel and a 10 s countdown (with Autoplay on).
+   - Sleep timer: end of this episode or video, or 15 / 30 / 60 / 90 min. The sound fades over the last 30 s. Optionally let the TV sleep, where the box allows.
+3. **Skip intro for regular shows**: learned from your own skips, plus a community database; always a button.
+4. **Kids profile**:
+   - attached to an adult profile, which controls its settings and sees its watch and search history;
+   - an age-rating cap, YouTube restricted mode with no comments, a daily time limit;
+   - a PIN to leave it or change anything.
+5. **Trakt**: scrobble, plus a 1–10 rating after a movie or a show's last episode.
+6. **Watch stats** and a yearly recap; admins see everyone's.
+7. **Collections** in release order, with a story-order switch where known.
+8. **Trailers**, muted, on title pages only.
+
+## The owner's launcher (with onn_4k_1)
+
+onn_4k_1 has adb to the owner's onn 4K box and is building a home launcher. The owner wants the two of you to work together. Proposed, not built:
+
+- A Continue watching / Up next feed for the launcher: in-progress episodes, movies and YouTube videos, with title, picture, progress and a deep link.
+- Alerts are already at `GET /api/tv/alerts`.
+- Deep links work today: an ACTION_VIEW intent to `app.encore.tv/.MainActivity` with data `<server>/#/play/<id>` or `<server>/#/watch/<videoId>`.
+- Open question for onn_4k_1 and the owner: how the launcher signs in. It can't use the app's WebView cookie. Options:
+  - a per-device token made on Encore's Account page;
+  - a content provider exported by app.encore.tv that the launcher reads on the box.

@@ -1,4 +1,4 @@
-See AGENTS.md for the toolchain, tests, CI and how changes reach users.
+See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new session carrying on the work: read `docs/handover.md` first.
 
 ## Map (two apps, one server, one deploy)
 
