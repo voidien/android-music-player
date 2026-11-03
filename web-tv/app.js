@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.102";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.103";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -385,7 +385,7 @@ view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) ro
 // ------------------------------------------------------------- menu sheet (from web/app.js)
 const Menu = (() => {
   const el = $("#menu"), bd = $("#sheet-backdrop");
-  let actions = [], open = false, pending = null, back = null;
+  let actions = [], open = false, pending = null, back = null, closed = null;
   function draw(head, items) {
     actions = items.filter(Boolean);
     el.innerHTML = head + actions.map((a, i) => a.title
@@ -393,8 +393,10 @@ const Menu = (() => {
       : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`).join("");
   }
   let shown = 0;   // which menu is open (show() says, so a late update() doesn't land on another one)
-  function show(head, items) {
+  // opts.onClose: after it closes, once its history entry is gone (whichever way: an item, Back, the backdrop)
+  function show(head, items, opts = {}) {
     back = document.activeElement;   // the focus goes back there when the menu closes (TV remote)
+    closed = opts.onClose || null;
     shown++;
     draw(head, items);
     const host = document.fullscreenElement || Pop.host() || document.body;   // (in full screen, or the pop-out, only that shows)
@@ -409,6 +411,8 @@ const Menu = (() => {
     open = false; el.hidden = true; bd.hidden = true;
     const was = back; back = null;
     setTimeout(() => { if ((!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement)) && was?.isConnected) was.focus({ preventScroll: true }); }, 0);
+    const c = closed; closed = null;
+    if (c) { const a = pending; pending = a ? () => { c(); a(); } : c; }
     if (!fromPop && history.state?.menu) history.back();
     else if (pending) { const a = pending; pending = null; setTimeout(a, 0); }
   }
@@ -2891,8 +2895,13 @@ async function renderDiscover(tok, qs) {
   const radio = (fk, opts) => chip(fk, "", "Any") + opts.map(([v, n]) => chip(fk, v, esc(n))).join("");
   let open = true;
   try { open = localStorage.getItem("tv.discover.open") !== "0"; } catch {}
+  // a TV: one row of cards, one per filter, saying what's set (OK: that filter's choices, big); the results right under
+  // it. The rows below stay (hidden) and do the work: a card's choices are a copy of its row in the Menu
+  const tv = document.body.dataset.layout === "tv";
+  if (tv) open = false;
   $("#d-filters").innerHTML = `<div class="chips" id="d-types">${o.types.map((t) => `<button class="chip ${t.id === f.type ? "active" : ""}" data-type="${t.id}">${esc(t.name)}</button>`).join("")}</div>
-    <div class="d-sum"><span id="d-summary"></span><span class="d-sum-btns"><button class="btn small" id="d-toggle" aria-expanded="${open}"></button>
+    ${tv ? '<div class="chips d-cards" id="d-cards"></div>' : ""}
+    <div class="d-sum"><span id="d-summary"></span><span class="d-sum-btns" ${tv ? "hidden" : ""}><button class="btn small" id="d-toggle" aria-expanded="${open}"></button>
       <button class="btn small" id="d-clear">Clear</button></span></div>
     <div id="d-panel" ${open ? "" : "hidden"}>
       ${row("d-sorts", "Sort", o.sorts.map((x) => chip("sort", x.id, esc(x.name))).join(""))}
@@ -2934,7 +2943,7 @@ async function renderDiscover(tok, qs) {
     return parts.length ? `${what}: ${parts.join(" · ")}` : `${what}, everything`;
   };
   const paint = () => {
-    for (const b of $$("#d-panel [data-f]")) {
+    for (const b of $$("#d-panel [data-f], #d-pick [data-f]")) {
       const k = b.dataset.f, v = b.dataset.v;
       let on;
       if (k === "genre") {
@@ -2950,10 +2959,12 @@ async function renderDiscover(tok, qs) {
       else on = String(f[k] || "") === v || (k === "sort" && !f[k] && v === "popular");
       b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
     }
-    for (const b of $$("#d-svcs [data-svc]")) { const on = f.services.includes(b.dataset.svc); b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); }
-    const m = $("#d-svcs [data-mine]");
-    if (m) { const on = f.services.length === mine.length && mine.every((x) => f.services.includes(x)); m.classList.toggle("active", on); m.setAttribute("aria-pressed", String(on)); }
-    $$("#d-genres .d-match :is([data-f=match], .d-has)").forEach((b) => { b.hidden = f.genres.length < 2; });
+    for (const b of $$("#d-svcs [data-svc], #d-pick [data-svc]")) { const on = f.services.includes(b.dataset.svc); b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); }
+    for (const m of $$("#d-svcs [data-mine], #d-pick [data-mine]")) {
+      const on = f.services.length === mine.length && mine.every((x) => f.services.includes(x)); m.classList.toggle("active", on); m.setAttribute("aria-pressed", String(on));
+    }
+    $$(":is(#d-genres, #d-pick) .d-match :is([data-f=match], .d-has)").forEach((b) => { b.hidden = f.genres.length < 2; });
+    if (tv) drawCards();
     $("#d-summary").textContent = summary();
     const n = count();
     $("#d-toggle").textContent = `${$("#d-panel").hidden ? "Show filters" : "Hide filters"}${n ? ` (${n} on)` : ""}`;
@@ -2962,7 +2973,9 @@ async function renderDiscover(tok, qs) {
   };
   const change = (patch) => {
     Object.assign(f, patch);
-    history.replaceState(history.state, "", `#/movies/discover?${query(f)}`);
+    // (while a card's choices are open, the Menu's own history entry is on top: the address changes once it's gone,
+    // or Back would go to the address before, with the filters as they were)
+    if (!(Menu.isOpen() && $("#d-pick"))) history.replaceState(history.state, "", `#/movies/discover?${query(f)}`);
     paint();
     clearTimeout(timer); timer = setTimeout(() => { if (!stale(tok)) reload(); }, 350);
   };
@@ -2974,7 +2987,7 @@ async function renderDiscover(tok, qs) {
     if (tmdbTv(n.type) !== tmdbTv(f.type)) n.runtime = "";     // (a film's length, or an episode's)
     location.hash = `#/movies/discover?${query(n)}`;
   };
-  $("#d-panel").onclick = (e) => {
+  const onPick = (e) => {
     if (e.target.closest("[data-mine]")) return change({ services: mine.slice() });
     const s = e.target.closest("[data-svc]");
     if (s) { const id = s.dataset.svc; return change({ services: f.services.includes(id) ? f.services.filter((x) => x !== id) : [...f.services, id] }); }
@@ -2999,6 +3012,58 @@ async function renderDiscover(tok, qs) {
     if (k === "match") return change({ match: v });
     change({ [k]: String(f[k] || "") === v ? "" : v });   // (OK on the one that's on: Any again)
   };
+  $("#d-panel").onclick = onPick;
+  // the TV's cards: [row id, name, what's set now]
+  const cardList = () => [
+    ["d-sorts", "Sort", sortName[f.sort] || "Popular"],
+    ["d-genres", "Genres", [f.genres.length ? andOr(f.genres.map((x) => G[x] || x), f.match === "any" ? "or" : "and") : "",
+      f.without.length ? `not ${andOr(f.without.map((x) => G[x] || x), "or")}` : ""].filter(Boolean).join(", ") || "Any"],
+    ["d-years", "Years", yearsText() || "Any"],
+    ["d-ratings", "Rating", f.rating ? `${f.rating}+` : "Any"],
+    ["d-certs", "Age rating", f.cert ? `Up to ${f.cert}` : "Any"],
+    ["d-langs", "Language", f.lang ? L[f.lang] || f.lang : "Any"],
+    ["d-runtimes", tmdbTv(f.type) ? "Episode length" : "Length", f.runtime ? R[f.runtime] || f.runtime : "Any"],
+    ["d-statuses", "Status", f.status ? statusName[f.status] || f.status : "Any"],
+    ["d-networks", "First aired on", f.network ? N[f.network] || f.network : "Any"],
+    ["d-svcs", `On (${o.region})`, f.services.length ? andOr(f.services.map((x) => S[x] || x), "or") : "Anywhere"],
+  ].filter(([id]) => $(`#${id}`));
+  function drawCards() {
+    const box = $("#d-cards"); if (!box) return;
+    const n = count();
+    const html = cardList().map(([id, name, now]) => `<button class="d-card ${now === "Any" || now === "Anywhere" || (id === "d-sorts" && f.sort === "popular") ? "" : "on"}" data-card="${id}">
+        <span class="d-card-k">${esc(name)}</span><span class="d-card-v">${esc(now)}</span></button>`).join("") +
+      `<button class="d-card ${f.unseen ? "on" : ""}" data-card="unseen" aria-pressed="${f.unseen}"><span class="d-card-k">Watched</span><span class="d-card-v">${f.unseen ? "Hidden" : "Shown"}</span></button>` +
+      (n || f.sort !== "popular" ? '<button class="d-card d-card-clear" data-card="clear"><span class="d-card-k">Filters</span><span class="d-card-v">Clear all</span></button>' : "");
+    if (box.dataset.html === html) return;
+    const was = document.activeElement?.closest?.("#d-cards") ? document.activeElement.dataset.card : null;
+    box.innerHTML = html; box.dataset.html = html;
+    if (was) (box.querySelector(`[data-card="${was}"]`) || box.querySelector(".d-card"))?.focus({ preventScroll: true });
+  }
+  $("#d-cards")?.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-card]"); if (!c) return;
+    const id = c.dataset.card;
+    if (id === "unseen") return change({ unseen: !f.unseen });
+    if (id === "clear") return $("#d-clear").click();
+    const row = $(`#${id}`); if (!row) return;
+    const name = cardList().find((x) => x[0] === id)?.[1] || "";
+    const copy = row.cloneNode(true);
+    copy.removeAttribute("id"); copy.querySelector(".d-lab")?.remove();
+    for (const x of copy.querySelectorAll("[id]")) x.removeAttribute("id");
+    const hint = id === "d-genres" ? "OK once: with it · twice: without it · again: off" : id === "d-svcs" || id === "d-years" ? "Pick one or more" : "Pick one";
+    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(name)}</div><div class="t-sub">${esc(hint)}</div>
+        <div id="d-pick" class="d-pick">${copy.innerHTML}</div></div></div>`,
+      [{ label: "Done", icon: "check", run: () => {} }],
+      { onClose: () => {
+        if (stale(tok)) return;
+        history.replaceState(history.state, "", `#/movies/discover?${query(f)}`);
+        $(`#d-cards [data-card="${id}"]`)?.focus({ preventScroll: true });   // (the cards were drawn again meanwhile)
+      } });
+    $("#d-pick").onclick = onPick;
+    $("#d-pick .d-match .muted.small:not(.d-has)")?.remove();   // (the hint is in the heading)
+    paint();
+    const shown = $$("#d-pick button").filter((b) => !b.hidden && b.offsetParent);   // (the picked one, else the first; not a hidden "All of them")
+    (shown.find((b) => b.classList.contains("active")) || shown[0])?.focus({ preventScroll: true });
+  });
   $("#d-toggle").onclick = () => {
     const p = $("#d-panel"); p.hidden = !p.hidden;
     try { localStorage.setItem("tv.discover.open", p.hidden ? "0" : "1"); } catch {}
@@ -4821,7 +4886,7 @@ const SpatialNav = (() => {
     try { const k = !picked && places.get(location.hash); again = k && $(`#view ${k}`); } catch { /* an odd address */ }
     if (again && visible(again) && (!again.matches("input") || location.hash.startsWith("#/search"))) return again;
     const firsts = location.hash.startsWith("#/search") ? ["#view input[type=search]", "#view .grid a"]
-      : ["#view .title-page .actions .btn.accent", "#view .anime-page .actions .btn", "#view .grid a", "#view .chip", "#view input[type=search]"];
+      : ["#view .title-page .actions .btn.accent", "#view .anime-page .actions .btn", "#view .d-cards .d-card", "#view .grid a", "#view .chip", "#view input[type=search]"];
     for (const q of firsts) { const el = $$(q).find(visible); if (el) return el; }
     return $$(SEL, $("#view")).find((el) => visible(el) && !el.closest("[hidden]")) || null;   // else the first thing on it
   }

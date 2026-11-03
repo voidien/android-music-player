@@ -729,6 +729,7 @@ try {
     await fctx.addInitScript(FAKE);
     await fctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
     const fp = await fctx.newPage();
+    fp.on("pageerror", (e) => console.log("PAGEERROR (TV page)", e.message));
     const audit = () => fp.evaluate(() => {
       const SEL = ["a[href]", "button:not([disabled])", "input:not([type=hidden])", "select", "summary", "[tabindex='0']"].map((x) => `#view ${x}`).join(", ");
       const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden]"); };
@@ -782,6 +783,34 @@ try {
       const at = await fp.evaluate(() => ({ top: document.querySelector("#view").scrollTop, el: document.activeElement?.id || document.activeElement?.className || "",
         inTop: !!document.activeElement?.closest(".t-info") }));
       ok(at.inTop && at.top < 80, `TV: ${h} opens at the top, on its own buttons (${at.el}, scrolled ${Math.round(at.top)} px)`);
+    }
+    {   // Discover on a TV: one row of filter cards (what each is set to), the results right under them
+      await fp.goto(BASE + "/#/movies/discover?type=movie");
+      await fp.waitForSelector("#d-cards .d-card", { timeout: 20000 });
+      await fp.waitForSelector("#d-grid .tcard", { timeout: 20000 });
+      await sleep(800);
+      const lay = await fp.evaluate(() => ({ cards: [...document.querySelectorAll("#d-cards .d-card")].map((c) => c.innerText.replace(/\s+/g, " ").trim()),
+        panel: document.querySelector("#d-panel").hidden, first: document.querySelector("#d-grid .tcard").getBoundingClientRect().top, h: innerHeight,
+        on: document.activeElement?.closest?.("#d-cards") ? document.activeElement.dataset.card : document.activeElement?.className }));
+      ok(lay.panel && lay.cards.length >= 8 && lay.cards[0] === "Sort Popular" && lay.cards.includes("Genres Any") && lay.first < lay.h - 100 && lay.on === "d-sorts",
+        `TV Discover: one row of filter cards, the results on the first screen (top at ${Math.round(lay.first)} of ${lay.h}), the remote on the first card: ${lay.cards.join(" | ")}`);
+      const hash0 = await fp.evaluate(() => location.hash);
+      await fp.click('#d-cards [data-card="d-genres"]');
+      await fp.waitForSelector('#menu:not([hidden]) #d-pick [data-f="genre"]');
+      const g = await fp.evaluate(() => { const b = document.querySelector('#d-pick [data-f="genre"]'); return { v: b.dataset.v, name: b.textContent.replace(/[✓✕]/g, "").trim(),
+        focus: !!document.activeElement?.closest?.("#d-pick") }; });
+      await fp.click(`#d-pick [data-f="genre"][data-v="${g.v}"]`);
+      await fp.waitForFunction((v) => document.querySelector(`#d-pick [data-f="genre"][data-v="${v}"]`).classList.contains("active"), g.v);
+      const mid = await fp.evaluate(() => ({ hash: location.hash, open: !document.querySelector("#menu").hidden }));
+      ok(g.focus && mid.hash === hash0 && mid.open,
+        "TV Discover: OK on a card: just that filter's choices, big (the remote on them); picking one keeps them open" + (g.focus && mid.hash === hash0 && mid.open ? "" : " " + JSON.stringify({ ...mid, hash0, focus: g.focus })));
+      await fp.keyboard.press("Escape");   // Back
+      await fp.waitForFunction((v) => document.querySelector("#menu").hidden && new URLSearchParams(location.hash.split("?")[1]).get("genres") === v, g.v);
+      await sleep(900);   // (nothing goes back to the filters as they were)
+      const after = await fp.evaluate(() => ({ v: document.querySelector('#d-cards [data-card="d-genres"] .d-card-v')?.textContent, on: document.activeElement?.dataset?.card,
+        hash: location.hash }));
+      ok(after.v === g.name && after.on === "d-genres" && after.hash.includes("genres="),
+        `TV Discover: Back: the card says what's picked (${after.v}), the address keeps it, the remote back on the card`);
     }
     await fctx.close();
     if (process.env.FOCUS_ONLY) throw new Error("FOCUS_ONLY: stopping here");

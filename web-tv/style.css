@@ -672,6 +672,19 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .d-sel { display: grid; gap: 2px; min-width: 130px; }
 .chip.svc { display: inline-flex; align-items: center; gap: 6px; }
 /* Discover's filters: a row of chips each, a line saying what's on */
+/* a TV: Discover's filters as one row of cards (each opens its choices in the Menu), the results right under them */
+.d-cards { margin: 4px 0 6px; gap: 12px; }
+.d-card { flex: 0 0 auto; display: grid; gap: 3px; min-width: 9.5rem; max-width: 17rem; padding: 10px 16px; border-radius: 14px; text-align: left;
+  background: var(--card, rgba(255, 255, 255, .06)); border: 1px solid var(--line); color: inherit; font: inherit; cursor: pointer; }
+.d-card-k { font-size: .8rem; color: var(--muted); }
+.d-card-v { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-card.on { border-color: var(--accent); }
+.d-card.on .d-card-v { color: var(--accent); }
+.d-card-clear .d-card-v { color: var(--muted); }
+.d-pick { margin-top: 12px; }
+.d-pick .chips { margin: 0; }
+.d-pick .d-match { margin-top: 8px; }
+body[data-layout="tv"] #d-filters .d-sum { font-weight: 500; color: var(--muted); font-size: .9rem; margin: 0 0 4px; }
 .d-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 4px 0 8px; font-weight: 600; }
 .d-sum-btns { display: flex; gap: 8px; }
 .d-f { display: grid; grid-template-columns: 9.5rem 1fr; align-items: start; gap: 8px; border-top: 1px solid var(--line); padding-top: 6px; }

@@ -90,7 +90,12 @@ needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versio
 - **Discover** (`#/movies/discover`, `server/tmdb.py`): Movies / Shows / Anime / Anime films. Each filter is a row
   of chips, toggled with OK; a line above says what's on, with Clear and Hide filters (folded or not: remembered on
   that device). A change rewrites the address in place (`history.replaceState`: no new page, so the remote stays on
-  the chip) and the results follow 350 ms later. The filters:
+  the chip) and the results follow 350 ms later. **On a TV** the rows are hidden and stand behind **one row of filter
+  cards** (Sort, Genres, Years, Rating, Age rating, Language, Length, Status, First aired on, On, Watched, Clear all),
+  each saying what's set ("Genres: Drama, not Horror"), with the results right under them; the remote lands on the
+  first card. OK on a card opens just that filter's choices in the Menu (a copy of its row, worked by the same code);
+  Back or Done closes it, and only then does the address change (the Menu's history entry is on top while it's open,
+  and Back would otherwise go to the address with the filters as they were). The filters:
   - Sort: popular, top rated (200+ votes), newest, oldest, most rated, A to Z (50+ votes for oldest and A to Z, and
     none that haven't come out).
   - Genres: OK once with it, twice without it, again off; with two or more, all of them (`,`) or any (`|`). Anime is
