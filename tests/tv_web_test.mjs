@@ -80,6 +80,8 @@ const FAKE = () => {
     setSleep: (j) => log.push(["setSleep", j === "null" ? null : JSON.parse(j)]),
     sleepNow: (ms) => { log.push(["sleepNow", ms]); P.playing = false; state(); },
     sleepCancel: () => log.push(["sleepCancel"]),
+    frameRate: () => P.fps || "all",
+    setFrameRate: (v) => { log.push(["setFrameRate", v]); P.fps = v; },
     resume: () => { log.push(["resume"]); P.playing = true; state(); },
     pause: () => { log.push(["pause"]); P.playing = false; state(); },
     seek: (ms) => { log.push(["seek", ms]); P.pos = ms / 1000; state(); },
@@ -711,6 +713,8 @@ try {
     await page.waitForFunction(() => /That version wouldn't play: trying/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 30000 });
     await page.waitForFunction((v) => Player.castable()?.version === v && document.querySelector("#video").currentTime > 0.3, fhd.v, { timeout: 30000 });
     ok(/FHD/.test(await page.textContent("#toast")), "a version that won't play: Encore tries the next best one by itself, and says which");
+    await page.waitForFunction(() => /Version: .*FHD/.test(document.querySelector("#w-ver")?.textContent || ""), null, { timeout: 10000 });
+    ok(true, "the playing page then names the version that plays");
     await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
     await sleep(300);
   }
@@ -721,6 +725,14 @@ try {
     ok(e2[0].v !== e3[1].v && /2160p/.test(e3[0].filename) && web(e3) === e3[1], "(the test show: each episode's own files; S1E3's addon order has the 4K first)");
     await page.goto(BASE + `/#/play/${encodeURIComponent("a:series:tt0000002:1:2")}?v=${web(e2).v}`);
     await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.3; }, null, { timeout: 30000 });
+    // under the player: when it aired and how long, the show (year, rating), the version in one line, the rest of the season
+    await page.waitForSelector('#w-season [data-ep="tt0000002:1:3"]', { timeout: 20000 });
+    {
+      const info = await page.evaluate(() => ({ about: document.querySelector("#w-about").innerText, ver: document.querySelector("#w-ver summary")?.innerText || "",
+        open: document.querySelector("#w-ver details")?.open, season: [...document.querySelectorAll("#w-season [data-ep]")].map((b) => b.dataset.ep) }));
+      ok(/Aired /.test(info.about) && /Test Show/.test(info.about) && /^Version: .*FHD/.test(info.ver) && info.open === false && info.season.join() === "tt0000002:1:3",
+        "the playing page: when the episode aired, the show, the version folded into one line, and the rest of the season " + JSON.stringify(info));
+    }
     await page.hover("#stage video"); await page.click("#ctl-more");
     await page.waitForSelector("#menu:not([hidden]) .menu-item");
     ok(!(await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()))).includes("Next episode"), "(Next episode is the big controls' button: not in More)");
@@ -1020,6 +1032,21 @@ try {
   {
     const st = await page.evaluate(() => ({ p: Titles.picks(Player.current), id: Player.current?.id, gear: !document.querySelector("#ctl-settings").hidden }));
     ok(st.p.text === "es" && !st.gear, "Subtitles: Spanish on, remembered for this movie" + (st.p.text === "es" && !st.gear ? "" : " " + JSON.stringify(st)));
+  }
+  // Subtitle timing: + twice is half a second earlier, every cue moved, remembered for this version; As it is puts it back
+  await page.waitForFunction(() => document.querySelectorAll("#video track[data-addon]")[1].track.cues?.length > 0, null, { timeout: 10000 });
+  {
+    const before = await page.evaluate(() => document.querySelectorAll("#video track[data-addon]")[1].track.cues[0].startTime);
+    await page.evaluate(() => AddonSubs.timing());
+    await page.waitForSelector('#menu:not([hidden]) [data-ts="1"]');
+    await page.click('#menu [data-ts="1"]'); await page.click('#menu [data-ts="1"]');
+    const after = await page.evaluate(() => ({ t: document.querySelectorAll("#video track[data-addon]")[1].track.cues[0].startTime, label: document.querySelector("#ts-v").textContent,
+      kept: SubShift.get(Player.castable().version) }));
+    ok(Math.abs(before - after.t - 0.5) < 0.01 && after.label === "0.5 s earlier" && after.kept === 500, "Subtitle timing: half a second earlier, remembered for this version " + JSON.stringify({ before, ...after }));
+    await page.click('#menu .menu-item:has-text("As it is")');
+    await page.waitForFunction(() => document.querySelector("#menu").hidden);
+    ok(await page.evaluate((b) => Math.abs(document.querySelectorAll("#video track[data-addon]")[1].track.cues[0].startTime - b) < 0.01 && SubShift.get(Player.castable().version) === 0, before),
+      "Subtitle timing: As it is puts it back");
   }
   await page.hover("#stage video"); await page.click("#ctl-aspect");
   await page.waitForSelector("#menu:not([hidden]) .menu-item");
@@ -2349,6 +2376,13 @@ try {
     ok(sl.ms > 10000 && sl.ms <= 15000 && sl.cards === 0, "sleep timer, at the end of this one: the app fades the sound over what's left, then sleeps; no Up next " + JSON.stringify(sl));
     await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sleep", done: true })));
     ok(await tvp.evaluate(() => !Sleep.on), "sleep timer: off once it's done");
+    // Subtitle timing on the app's player: remembered for the version, and sent with it the next time it plays
+    await tvp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "subshift", id, ms: -750 })), E2);
+    ok(await tvp.evaluate(() => SubShift.get(Player.castable().version) === -750), "Subtitle timing on the app's player: remembered for this version");
+    await tvp.evaluate((id) => { window.__fake.log.length = 0; Player.openAddon(id, null, { force: true, start: 0 }); }, E2);   // (the same episode, started again)
+    await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 20000 });
+    ok(await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").pop()[1].subShift === -750), "and the app gets it with that version the next time");
+    await tvp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "subshift", id, ms: 0 })), E2);
     // the app's own Sleep timer list: its pick reaches the page
     await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sleep", value: "60" })));
     ok(await tvp.evaluate(() => Sleep.state()?.mode === "time" && Math.round(Sleep.state().left / 60) === 60 && /60 min left/.test(Sleep.label())), "sleep timer: picked on the app's player");
@@ -2358,6 +2392,12 @@ try {
     await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "sleepCancel"), null, { timeout: 10000 });
     ok(await tvp.evaluate(() => !Sleep.on), "sleep timer: a press during the fade keeps you watching (the timer goes off)");
     await tvp.evaluate(() => { delete window.EncoreTVAndroid.idleMs; window.__fake.P.hold = false; });
+    // Account → Match the TV's frame rate (the app on a TV): everything by default; movies & shows only
+    await tvp.goto(BASE + "/#/account");
+    await tvp.waitForSelector("#acc-fps", { state: "attached" });
+    ok(await tvp.inputValue("#acc-fps") === "all", "Account: Match the TV's frame rate, for everything by default (the app)");
+    await tvp.evaluate(() => { const el = document.querySelector("#acc-fps"); el.value = "movies"; el.dispatchEvent(new Event("change")); });   // (a TV: inside its card)
+    ok(await tvp.evaluate(() => window.__fake.log.some((l) => l[0] === "setFrameRate" && l[1] === "movies")), "Account: frame rate for movies & shows only, saved on that TV");
   }
   await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
   await cctx.close(); await pctx.close();

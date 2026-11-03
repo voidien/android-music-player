@@ -143,6 +143,22 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun askStillWatching(json: String) = ui { activity.askStillWatching(if (json == "null") null else JSONObject(json)) }
 
+    /** Account → Match the TV's frame rate (TV boxes): "all", "movies" or "off"; "" where it doesn't apply (a phone). */
+    @JavascriptInterface
+    fun frameRate(): String = if (activity.isTV) Prefs.frameRate(activity) else ""
+
+    @JavascriptInterface
+    fun setFrameRate(v: String) = ui {
+        if (v in listOf("all", "movies", "off")) {
+            Prefs.setFrameRate(activity, v)
+            if (v == "off") activity.frameRate.reset() else activity.frameRate.onTracks(activity.player.controller)
+        }
+    }
+
+    /** The subtitle timing of what's playing (ms, positive: earlier), from the page's Audio & subtitles. */
+    @JavascriptInterface
+    fun setSubShift(ms: Int) { Sync.setSubsMs(ms) }
+
     /** Up next over the player: {id, title, sub, art, seconds}, or "null"; the answer comes back as {type: "upnext", id, go}. */
     @JavascriptInterface
     fun upNext(json: String) = ui { activity.upNext.set(if (json == "null") null else JSONObject(json)) }
@@ -177,7 +193,7 @@ class Bridge(private val activity: MainActivity) {
     fun seek(ms: Long) = ui { activity.player.seek(ms) }
 
     @JavascriptInterface
-    fun stop() = ui { activity.cover.set(null); activity.player.stop() }
+    fun stop() = ui { activity.cover.set(null); activity.player.stop(); activity.frameRate.reset() }
 
     /** The watch page is open (show the picture above the page) or not (sound carries on). */
     @JavascriptInterface

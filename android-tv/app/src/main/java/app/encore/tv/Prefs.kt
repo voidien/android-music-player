@@ -16,6 +16,16 @@ object Prefs {
 
     fun setAskedNotifications(c: Context) = sp(c).edit().putBoolean("askedNotifications", true).apply()
 
+    /** Match the TV's frame rate (FrameRate.kt): "all" (YouTube too), "movies" (movies, shows and anime), "off". */
+    fun frameRate(c: Context): String = sp(c).getString("frame_rate", "all")?.takeIf { it in listOf("all", "movies", "off") } ?: "all"
+
+    fun setFrameRate(c: Context, v: String) = sp(c).edit().putString("frame_rate", v).apply()
+
+    /** The audio's delay against the picture on this device (Sync), in ms: a receiver or Bluetooth that lags. */
+    fun audioDelay(c: Context): Int = sp(c).getInt("audio_delay_ms", 0)
+
+    fun setAudioDelay(c: Context, ms: Int) = sp(c).edit().putInt("audio_delay_ms", ms).apply()
+
     /** Alerts on this phone (Alerts.kt): on unless switched off in Account. */
     fun alerts(c: Context): Boolean = sp(c).getBoolean("alerts", true)
 

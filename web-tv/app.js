@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.114";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.115";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1040,6 +1040,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "tracks" && m.id === cur) Titles.remember(Player.current, m);   // audio or subtitles picked on the app's player
     else if (m.type === "picture" && m.id === cur) Titles.remember(Player.current, { picture: m.mode });   // picture size, likewise
     else if (m.type === "stillwatching") Still.answer(m);   // the app's "Still watching?": Keep watching or Stop
+    else if (m.type === "subshift" && m.id === cur) SubShift.set(Player.castable()?.version, m.ms);   // Subtitle timing on the app's player
     else if (m.type === "upnext") UpNext.answer(m);   // the app's Up next card: Play now, Cancel, or its countdown ran out
     else if (m.type === "sleep") Sleep.fromApp(m);   // the app's Sleep timer list, or its fade finished
     else if (m.type === "sound" && m.id === cur && m.sound) { Sound.remember(Player.current, m.sound); Controls.tick?.(); }   // Sound, on the app's player
@@ -1061,7 +1062,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
         // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
         ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: Titles.langName(x.lang) || x.label, url: abs(x.url) })),
           tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: (({ sound, ...r }) => r)(p.remember || {}) },   // eslint-disable-line no-unused-vars
-          picture: p.remember?.picture || "fit" } : {}) }));
+          picture: p.remember?.picture || "fit", subShift: SubShift.get(p.version?.v) } : {}) }));
       if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
         call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [],
           hdr: { available: !!p.hdr_available, on: !!p.hdr } }));   // (the player's gear: an HDR switch)
@@ -1188,7 +1189,9 @@ const Player = (() => {
       api("/api/tv/report", { method: "POST", body: { video: { id, title: cur.title }, message: `This version wouldn't play (${String(m || "").slice(0, 200)}); trying another`,
         engine: E.native ? "app" : "web", recovered: true } }).catch(() => {});
       toast(`That version wouldn't play: trying ${Titles.label(next)}`, 6000);
-      openAddon(id, { ...a, v: next.v }, { force: true, start }).catch((e) => failed(e.message));
+      openAddon(id, { ...a, v: next.v }, { force: true, start })
+        .then((plan) => { const el = $("#w-ver"); if (el && cur?.id === id && plan?.version) el.innerHTML = versionLine(plan.version); })
+        .catch((e) => failed(e.message));
     })();
     return true;
   }
@@ -2647,7 +2650,7 @@ const Titles = (() => {
     for (const x of items) asked.set(`${x.kind}:${x.item}`, now);
     api("/api/tv/addon/prefetch", { method: "POST", body: { items: items.map((x) => ({ kind: x.kind, item: x.item })) } }).catch(() => {});
   }
-  return { key, parse, pending, known, showOf, showFor, lastVersion, similar, best, after, noteVersion, pick, play, webOk, whyNot, label, cast, picks, remember,
+  return { key, parse, pending, known, showOf, showFor, lastVersion, similar, best, after, noteVersion, pick, play, webOk, whyNot, label, tags, cast, picks, remember,
     langName, lang2, prefetch };
 })();
 
@@ -2715,6 +2718,24 @@ const addonMissing = () => `<div class="empty">Movies and shows come from your o
 // A movie's or an episode's subtitles in a browser (the app shows them itself): the addon's (WebVTT through the server) as
 // <track>s. They start as remembered for the show, else as the plan says (an anime set to Sub: English on; otherwise off,
 // since a browser can't tell which language the sound is)
+// Subtitle timing per version (a movie's or an episode's file: versions are timed differently), ms (positive: earlier).
+// On this device (localStorage: the last 300); the app gets it with each video and says when it's changed there
+const SubShift = (() => {
+  const KEY = "tv.subshift";
+  const all = () => store.get(ukey(KEY), {}) || {};
+  const get = (v) => (v && Number.isFinite(all()[v]) ? all()[v] : 0);
+  function set(v, ms) {
+    if (!v || !Number.isFinite(ms)) return;
+    const m = all(); delete m[v];
+    if (ms) m[v] = Math.round(ms);
+    const keys = Object.keys(m); for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete m[k];
+    store.set(ukey(KEY), m);
+  }
+  const trim = (x) => String(Math.round(x * 100) / 100);
+  const label = (ms) => (!ms ? "as it is" : `${trim(Math.abs(ms) / 1000)} s ${ms > 0 ? "earlier" : "later"}`);
+  return { get, set, label };
+})();
+
 const AddonSubs = (() => {
   const video = $("#video");
   let list = [];
@@ -2723,13 +2744,27 @@ const AddonSubs = (() => {
   function select(i) {
     els().forEach((t, j) => { try { t.track.mode = j === i ? "showing" : "disabled"; } catch { /* old browser */ } });
   }
+  // Subtitle timing (this version's, SubShift): every cue moved by it (their own times kept, so it can change again)
+  let shiftMs = 0;
+  const orig = new WeakMap();
+  function shiftAll() {
+    for (const t of els()) {
+      for (const c of [...(t.track?.cues || [])]) {
+        if (!orig.has(c)) orig.set(c, [c.startTime, c.endTime]);
+        const [a, b] = orig.get(c);
+        c.startTime = Math.max(0, a - shiftMs / 1000); c.endTime = Math.max(0, b - shiftMs / 1000);
+      }
+    }
+  }
   function attach(plan) {
     clear();
+    shiftMs = SubShift.get(plan.version?.v);
     list = plan.subtitles || [];
     list.forEach((x, i) => {
       const t = document.createElement("track");
       t.kind = "subtitles"; t.src = x.url; t.srclang = Titles.lang2(x.lang) || "und"; t.label = Titles.langName(x.lang) || x.label || `Subtitles ${i + 1}`;
       t.dataset.addon = String(i);
+      t.addEventListener("load", () => { if (shiftMs) shiftAll(); });
       video.append(t);
     });
     const want = plan.remember?.text || (plan.tracks?.subs && plan.tracks.subs !== "smart" ? plan.tracks.subs : "off");
@@ -2740,9 +2775,27 @@ const AddonSubs = (() => {
     const now = current();
     Menu.show('<div class="menu-title">Subtitles</div>', [{ label: "Off", icon: now < 0 ? "check" : "blank", run: () => { select(-1); Titles.remember(Player.current, { text: "off" }); } },
       ...list.map((x, i) => ({ label: Titles.langName(x.lang) || x.label || `Subtitles ${i + 1}`, icon: now === i ? "check" : "blank",
-        run: () => { select(i); Titles.remember(Player.current, { text: Titles.lang2(x.lang) || "und" }); } }))]);
+        run: () => { select(i); Titles.remember(Player.current, { text: Titles.lang2(x.lang) || "und" }); } })),
+      { label: `Subtitle timing: ${SubShift.label(shiftMs)}…`, icon: "clock", run: () => setTimeout(timing, 0) }]);
   }
-  return { attach, clear, menu, get count() { return list.length; }, get on() { return current() >= 0; } };
+  // − and + (a remote can't drag a slider): 0.25 s a press, seen at once, remembered for this version
+  function timing() {
+    const head = () => `<div class="menu-head"><div><div class="t-title">Subtitle timing</div><div class="t-sub">Remembered for this version</div>
+      <div class="fx-custom"><div class="sb-row"><span>Subtitles</span><span class="fx-step"><button class="btn small" data-ts="-1" aria-label="Later">−</button>
+      <b id="ts-v">${esc(SubShift.label(shiftMs))}</b><button class="btn small" data-ts="1" aria-label="Earlier">+</button></span></div>
+      <div class="muted small">−: later · +: earlier</div></div></div></div>`;
+    const items = [{ label: "Done", icon: "check", run: () => {} }, { label: "As it is", icon: "close", run: () => set(0) }];
+    function set(ms) {
+      shiftMs = Math.max(-10000, Math.min(10000, ms));
+      shiftAll();
+      SubShift.set(Player.castable()?.version, shiftMs);
+      const v = $("#ts-v"); if (v) v.textContent = SubShift.label(shiftMs);
+    }
+    Menu.show(head(), items);
+    $("#menu").querySelectorAll("[data-ts]").forEach((b) => { b.onclick = () => set(shiftMs + Number(b.dataset.ts) * 250); });
+    $("#menu [data-ts='1']")?.focus({ preventScroll: true });
+  }
+  return { attach, clear, menu, timing, get count() { return list.length; }, get on() { return current() >= 0; }, get shiftMs() { return shiftMs; } };
 })();
 
 // A movie's picture size in a browser (the app does it itself, PictureSize.kt): fit, fill (crop to fill), bars (also zoom
@@ -3819,13 +3872,65 @@ async function renderPlay(tok, k, qs) {
   if (stale(tok)) return;
   const ver = plan?.version;
   $("#w-info").innerHTML = `<h1 class="w-title">${esc(show.title)}</h1>
-    ${ver ? `<div class="muted small w-version"><b>${esc(Titles.label(ver))}</b>${ver.lines.length ? `\n${esc(ver.lines.map((x) => x.trim()).join("\n"))}` : ""}</div>` : ""}
-    ${ver && Titles.whyNot(ver) ? `<div class="note">${esc(Titles.whyNot(ver))}</div>` : ""}
+    <div id="w-about"></div>
+    <div id="w-ver">${versionLine(ver)}</div>
     <div class="actions"><a class="btn" href="${show.back}">Back to ${esc(show.name)}</a><button class="btn" id="w-versions">Other versions…</button>
-      ${tvMode ? "" : `<button class="btn" id="w-cast" aria-label="Play on your TV">${svg("cast")} Play on your TV</button>`}</div>`;
+      ${tvMode ? "" : `<button class="btn" id="w-cast" aria-label="Play on your TV">${svg("cast")} Play on your TV</button>`}</div>
+    <div id="w-season"></div>`;
+  aboutPlay(tok, k, p, show);
   $("#w-versions").onclick = () => Titles.pick(p.kind, p.item, show);
   $("#w-cast")?.addEventListener("click", () => castMenu({ type: "addon", id: k, kind: p.kind, item: p.item, title: show.title, name: show.name, show: show.show,
     season: show.season, episode: show.episode, episode_name: show.episode_name, poster: show.poster, thumb: show.thumb, version: ver?.v }));
+}
+
+// the play page's version, in one line ("Version: FHD · 1080p · HEVC · 430 MB"), its addon's own lines when opened (drawn
+// again when another version takes over: Player's otherVersion)
+function versionLine(ver) {
+  if (!ver) return "";
+  const label = Titles.label(ver), tags = Titles.tags(ver);
+  return `<details class="w-version muted small"><summary>Version: <b>${esc(label)}</b>${tags && !label.includes(tags) ? ` · ${esc(tags)}` : ""}</summary>
+      ${ver.lines.length ? `<div class="w-version-lines">${esc(ver.lines.map((x) => x.trim()).join("\n"))}</div>` : ""}${ver.filename ? `<div class="w-version-lines">${esc(ver.filename)}</div>` : ""}</details>
+    ${Titles.whyNot(ver) ? `<div class="note">${esc(Titles.whyNot(ver))}</div>` : ""}`;
+}
+
+// Under the player, for a movie or an episode: its description, when it aired and how long it is, a line about the show
+// (or movie: year, genres, rating), and for an episode the rest of its season (a tap plays one, in the version most like
+// this one). From the title's page (the server keeps it); nothing shows if it can't be had
+async function aboutPlay(tok, k, p, show) {
+  let t;
+  try { t = await api(`/api/tv/addon/meta/${enc(p.kind)}/${enc(p.kind === "series" ? show.show || Titles.showOf(p.item) : p.item)}`, { timeout: 60000 }); }
+  catch { return; }
+  if (stale(tok) || !$("#w-about")) return;
+  const ep = p.kind === "series" ? t.episodes.find((x) => x.id === p.item) : null;
+  const day = (d) => { const x = d && new Date(d); return x && !isNaN(x) ? x.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""; };
+  const facts = ep ? [ep.released ? `Aired ${day(ep.released)}` : "", t.runtime].filter(Boolean)
+    : [t.year, t.runtime, t.genres.join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean);
+  const about = ep ? ep.overview : t.description;
+  const showLine = ep ? [t.year, t.genres.join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · ") : "";
+  $("#w-about").innerHTML = `${facts.length ? `<div class="muted">${esc(facts.join(" · "))}</div>` : ""}
+    ${about ? `<p class="w-about">${esc(about)}</p>` : ""}
+    ${ep ? `<div class="w-show"><a href="${esc(show.back || `#/title/series/${enc(t.id)}`)}"><b>${esc(t.name)}</b></a>${showLine ? ` <span class="muted">· ${esc(showLine)}</span>` : ""}
+      ${t.description ? `<p class="muted small w-show-about">${esc(t.description)}</p>` : ""}</div>` : ""}`;
+  $("#w-about .w-show-about")?.addEventListener("click", (e) => e.currentTarget.classList.toggle("open"));
+  if (!ep) return;
+  // the rest of the season: what's out after this one (watched ones marked)
+  const rest = t.episodes.filter((e) => e.season === ep.season && e.episode > ep.episode && !(e.released && Date.parse(e.released) > Date.now())).slice(0, 40);
+  if (!rest.length) return;
+  const showOf = (e) => ({ title: `${t.name} · S${e.season} E${e.episode}${e.name ? ` · ${e.name}` : ""}`, name: t.name, show: t.id, season: e.season,
+    episode: e.episode, episode_name: e.name, poster: t.poster, thumb: e.thumb || t.background || t.poster, back: show.back || `#/title/series/${enc(t.id)}` });
+  $("#w-season").innerHTML = `<h2>${ep.season === 0 ? "More specials" : `More in season ${ep.season}`}</h2><div class="episodes">${rest.map((e) => {
+    const key = Titles.key("series", e.id), at = Positions.get(key), seen = Seen.has(key);
+    return `<button class="episode ${seen ? "seen" : ""}" data-ep="${esc(e.id)}"><img loading="lazy" src="${img(e.thumb || t.background || t.poster, 544)}" alt="">
+      <span class="ep-text"><b>${e.episode}. ${esc(e.name || `Episode ${e.episode}`)}</b><span class="muted small">${esc([e.released ? day(e.released) : "", seen ? "Watched" : at ? `stopped at ${fmtTime(at)}` : ""].filter(Boolean).join(" · "))}</span>
+      <span class="small">${esc(e.overview)}</span></span></button>`;
+  }).join("")}</div>`;
+  $("#w-season").onclick = (e) => {
+    const b = e.target.closest("[data-ep]"); if (!b) return;
+    const n = rest.find((x) => x.id === b.dataset.ep); if (!n) return;
+    const key = Titles.key("series", n.id);
+    Titles.pending.set(key, showOf(n));
+    location.hash = `#/play/${enc(key)}`;   // (in the version most like this one: Titles.similar)
+  };
 }
 
 // ------------------------------------------------------------ Anime (flag tv_anime): AniList's charts, this profile's anime list
@@ -5076,6 +5181,10 @@ async function renderAccount(tok) {
     ${window.EncoreTVAndroid?.setControlsDim ? `<div class="panel"><label class="sb-row"><span>Darken the video under the player's controls</span>
       <select id="acc-dim" aria-label="Darken the video under the player's controls">${[["off", "Not at all"], ["light", "A little"], ["normal", "More (easier to read)"]].map(([k, n]) =>
         `<option value="${k}" ${window.EncoreTVAndroid.controlsDim() === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>` : ""}
+    ${window.EncoreTVAndroid?.frameRate?.() ? `<div class="panel"><label class="sb-row"><span>Match the TV's frame rate<br><span class="muted small">A film at 24 frames a second
+      plays at 24 Hz instead of juddering at 60 (the TV may go black for a second or two as it switches; playback waits)</span></span>
+      <select id="acc-fps" aria-label="Match the TV's frame rate">${[["all", "Everything (YouTube too)"], ["movies", "Movies & shows only"], ["off", "Off"]].map(([k, n]) =>
+        `<option value="${k}" ${window.EncoreTVAndroid.frameRate() === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>` : ""}
     ${window.EncoreTVAndroid?.pauseWhenTvOff && tvMode ? `<div class="panel"><label class="sb-row"><span>Pause when the TV is switched off</span>
       <input type="checkbox" id="acc-tvoff" ${window.EncoreTVAndroid.pauseWhenTvOff() ? "checked" : ""}></label></div>` : ""}
     <div class="panel"><h2 class="panel-h">Sound</h2><label class="sb-row"><span>Sound for videos, movies and shows<br><span class="muted small">Where you haven't picked one for a show or movie (the player's Sound button): even volume, clearer voices, or quiet at night. In the app, a Sound choice decodes Dolby and DTS sound on this device (no passthrough to a receiver while it's on).</span></span>
@@ -5112,6 +5221,7 @@ async function renderAccount(tok) {
   $("#acc-ctl-web")?.addEventListener("change", (e) => { store.set("tv.ctlStyle", e.target.value); Controls.drawBig(); toast("Saved on this device"); });
   $("#acc-ctl")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsStyle(e.target.value); toast("Saved"); });
   $("#acc-dim")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsDim(e.target.value); toast("Saved"); });
+  $("#acc-fps")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setFrameRate(e.target.value); toast("Saved on this TV"); });
   $("#acc-sound").addEventListener("change", async (e) => {
     try {
       state.me = await api("/api/me/settings", { method: "POST", body: { tv_sound: e.target.value } }); toast("Saved");

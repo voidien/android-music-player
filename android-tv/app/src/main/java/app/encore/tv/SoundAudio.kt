@@ -75,6 +75,12 @@ class SoundSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         return if (Sound.settings.active && Sound.canDecode(mime)) AudioSink.SINK_FORMAT_UNSUPPORTED else support
     }
 
+    /** The clock the picture follows, moved by the audio delay (Sync.audioUs): negative brings the sound earlier. */
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val p = super.getCurrentPositionUs(sourceEnded)
+        return if (p == AudioSink.CURRENT_POSITION_NOT_SET || Sync.audioUs == 0L) p else (p + Sync.audioUs).coerceAtLeast(0)
+    }
+
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         Sound.inputFormat = inputFormat
         Sound.passthroughNow = inputFormat.sampleMimeType != MimeTypes.AUDIO_RAW

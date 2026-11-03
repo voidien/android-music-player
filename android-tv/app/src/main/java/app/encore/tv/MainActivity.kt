@@ -141,7 +141,7 @@ class MainActivity : Activity() {
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(video, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         player = PlayerLink(this) { toPage(it) }
-        player.onTracks = { hdrBrightness() }
+        player.onTracks = { hdrBrightness(); frameRate.onTracks(player.controller) }
         player.onReady = { c ->
             video.player = c
             c.addListener(object : Player.Listener {
@@ -164,11 +164,13 @@ class MainActivity : Activity() {
         player.hidden = false
         reattachVideo()   // (setting the same player again would do nothing: the surface wouldn't be set again)
         appLock.onStart()
+        if (::player.isInitialized) frameRate.onTracks(player.controller)   // (back in Encore while a film plays: its rate again)
     }
 
     /** Out of sight (and not in picture-in-picture): sound only, so no video is downloaded for nothing. */
     override fun onStop() {
         started = false
+        frameRate.reset()   // (the TV's own refresh rate back: Encore isn't showing)
         appLock.onStop()
         if (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode) {
             player.hidden = true
@@ -315,6 +317,7 @@ class MainActivity : Activity() {
     lateinit var captions: CaptionLook
     lateinit var cover: LoadingCover
     lateinit var upNext: UpNextCard
+    val frameRate by lazy { FrameRate(this) }
 
     /** The sleep timer, as the page has it (it keeps the time): {mode: "end" | "time", until: ms since 1970}, or null. */
     @Volatile var sleepState: JSONObject? = null

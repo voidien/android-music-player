@@ -862,3 +862,15 @@ body[data-layout="tv"] .tvc-cards { padding: 10px 14px 12px; }
 .sleep-dark { position: fixed; inset: 0; z-index: 9999; background: #000; cursor: none; display: grid; place-items: center; }
 .sleep-dark span { color: rgba(255, 255, 255, .4); animation: sleep-hint 0.8s 3s forwards; }
 @keyframes sleep-hint { to { opacity: 0; } }
+
+/* the play page (a movie or an episode): its description, the show, the version folded into one line, the rest of the season */
+.w-about { margin: 6px 0 10px; line-height: 1.45; }
+.w-show { margin: 4px 0 10px; }
+.w-show a { color: inherit; }
+.w-show-about { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 0 0; cursor: pointer; }
+.w-show-about.open { display: block; }
+.w-version { margin: 6px 0 4px; }
+.w-version summary { cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.w-version-lines { white-space: pre-line; margin-top: 4px; overflow-wrap: anywhere; }
+#w-season h2 { margin-top: 18px; }
+.episode.seen img { opacity: .6; }

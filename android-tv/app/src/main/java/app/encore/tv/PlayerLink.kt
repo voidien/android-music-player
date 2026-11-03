@@ -97,6 +97,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         PlaybackService.instance?.takeIf { it.casting }?.castState(null)   // playing here again: the video player back first
         unfade(c)   // (the video before may have been fading out)
         Sound.forPlay(o.getString("id"), o.optJSONObject("sound"))   // (its Sound, before it's prepared: passthrough or not, at once)
+        Sync.setSubsMs(o.optInt("subShift", 0))   // (this version's subtitle timing, as the page remembers it)
         val kind = o.optString("kind")
         val dash = kind == "dash"
         val live = o.optBoolean("live")

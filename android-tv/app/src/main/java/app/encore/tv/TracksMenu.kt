@@ -81,7 +81,7 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
         val a = audio.firstOrNull { it.selected }?.name ?: if (audio.isEmpty()) "none" else "automatic"
         val t = if (textOff) "Off" else text.firstOrNull { it.selected }?.name ?: "Off"
         val items = arrayOf("Audio: $a", "Subtitles: $t", "Picture size: " + (PictureSize.NAMES[activity.picture.mode] ?: "Fit"),
-            "Sound: " + Sound.name(Sound.settings.mode))
+            "Sound: " + Sound.name(Sound.settings.mode), "Subtitle timing: " + Sync.subsLabel(), "Audio delay: " + Sync.audioLabel())
         AlertDialog.Builder(activity)
             .setTitle("Audio, subtitles, picture & sound")
             .setItems(items) { d, which ->
@@ -90,7 +90,9 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
                     0 -> pickAudio(audio)
                     1 -> pickText(text, textOff)
                     2 -> pickPicture()
-                    else -> activity.soundMenu.open()
+                    3 -> activity.soundMenu.open()
+                    4 -> sync(subs = true)
+                    else -> sync(subs = false)
                 }
             }
             .setNegativeButton("Stats") { _, _ -> stats() }
@@ -110,15 +112,13 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
     fun openPicture() = pickPicture()
 
     private fun pickAudio(list: List<Choice>) {
-        if (list.size < 2) {
-            Toast.makeText(activity, if (list.isEmpty()) "This version has no sound track Encore can play here" else "This version has one sound track", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (list.isEmpty()) Toast.makeText(activity, "This version has no sound track Encore can play here", Toast.LENGTH_SHORT).show()
         val checked = list.indexOfFirst { it.selected }
         AlertDialog.Builder(activity)
             .setTitle("Audio")
-            .setSingleChoiceItems(list.map { it.name }.toTypedArray(), checked) { d, which ->
+            .setSingleChoiceItems((list.map { it.name } + "Audio delay: ${Sync.audioLabel()}…").toTypedArray(), checked) { d, which ->
                 d.dismiss()
+                if (which == list.size) { sync(subs = false); return@setSingleChoiceItems }
                 val p = player() ?: return@setSingleChoiceItems
                 val c = list[which]
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
@@ -134,7 +134,7 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
             Toast.makeText(activity, "No subtitles for this version", Toast.LENGTH_SHORT).show()
             return
         }
-        val extra = if (look) listOf("Subtitle style…", "Move subtitles…") else emptyList()
+        val extra = if (look) listOf("Subtitle style…", "Move subtitles…", "Subtitle timing: ${Sync.subsLabel()}…") else emptyList()
         val names = (listOf(if (list.isEmpty()) "Off (this version has none)" else "Off") + list.map { it.name } + extra).toTypedArray()
         val sel = list.indexOfFirst { it.selected }
         val checked = if (off || sel < 0) 0 else sel + 1
@@ -142,8 +142,8 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
             .setTitle("Subtitles")
             .setSingleChoiceItems(names, checked) { d, which ->
                 d.dismiss()
-                if (which > list.size) {   // (the look: Account → Captions; or moving them)
-                    if (which == list.size + 1) activity.openCaptionStyle() else activity.captions.move()
+                if (which > list.size) {   // (the look: Account → Captions; moving them; their timing)
+                    when (which - list.size) { 1 -> activity.openCaptionStyle(); 2 -> activity.captions.move(); else -> sync(subs = true) }
                     return@setSingleChoiceItems
                 }
                 val p = player() ?: return@setSingleChoiceItems
@@ -161,6 +161,59 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
                 }
             }
             .show()
+    }
+
+    /** Subtitle timing (per version: the page remembers it) or the audio delay (this device): a bar the remote moves
+     *  with left and right, heard and seen at once; Done keeps it, "As it is" puts it back to 0. */
+    fun sync(subs: Boolean) {
+        val step = if (subs) Sync.SUB_STEP_MS else Sync.AUDIO_STEP_MS
+        val max = if (subs) Sync.SUB_MAX_MS else Sync.AUDIO_MAX_MS
+        val steps = max / step
+        val start = if (subs) Sync.subsMs else Sync.audioMs
+        val dp = { n: Int -> (n * activity.resources.displayMetrics.density).toInt() }
+        val value = android.widget.TextView(activity).apply { textSize = 18f; gravity = android.view.Gravity.CENTER }
+        val note = android.widget.TextView(activity).apply {
+            textSize = 13f; setTextColor(0xB3FFFFFF.toInt())
+            text = if (subs) "Left: later. Right: earlier. Remembered for this version."
+            else "Left: the sound earlier (a receiver or Bluetooth that lags). Right: later. For this device."
+        }
+        fun label(ms: Int) = if (subs) Sync.subsLabel(ms) else Sync.audioLabel(ms)
+        fun setMs(ms: Int) { if (subs) Sync.setSubsMs(ms) else Sync.setAudioMs(ms); value.text = label(ms) }
+        val bar = android.widget.SeekBar(activity).apply {
+            this.max = steps * 2
+            progress = start / step + steps
+            keyProgressIncrement = 1
+            isFocusable = true
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar, p: Int, fromUser: Boolean) = setMs((p - steps) * step)
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
+            })
+        }
+        value.text = label(start)
+        val box = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(value)
+            addView(bar)
+            addView(note)
+        }
+        val keep = {
+            val ms = if (subs) Sync.subsMs else Sync.audioMs
+            if (subs) {
+                val id = player()?.currentMediaItem?.mediaId ?: ""
+                activity.toPage(org.json.JSONObject().put("type", "subshift").put("id", id).put("ms", ms))   // (remembered for this version)
+            } else Prefs.setAudioDelay(activity, ms)
+        }
+        val d = AlertDialog.Builder(activity)
+            .setTitle(if (subs) "Subtitle timing" else "Audio delay")
+            .setView(box)
+            .setPositiveButton("Done") { _, _ -> keep() }
+            .setNeutralButton("As it is", null)
+            .setOnCancelListener { keep() }   // (Back keeps what you see and hear)
+            .show()
+        d.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { bar.progress = steps }
+        bar.requestFocus()
     }
 
     private fun pickPicture() {

@@ -22,6 +22,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
@@ -57,6 +60,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        Sync.setAudioMs(Prefs.audioDelay(this))   // (this device's audio delay: a receiver or Bluetooth that lags)
         // video decoded in hardware (Decoders.hardwareFirst); the server only sends codecs the hardware has
         // (the audio goes out through the Sound tools: SoundSink, SoundProcessor; Off: exactly as before)
         val renderers = object : DefaultRenderersFactory(this) {
@@ -66,6 +70,12 @@ class PlaybackService : MediaSessionService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf<AudioProcessor>(SoundProcessor()))
                     .build())
+
+            // subtitles earlier or later (Sync: Audio & subtitles → Subtitle timing)
+            override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int,
+                                            out: java.util.ArrayList<Renderer>) {
+                out.add(ShiftedText(TextRenderer(output, outputLooper)))
+            }
         }.setMediaCodecSelector(Decoders.hardwareFirst).setEnableDecoderFallback(true)
         exo = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(

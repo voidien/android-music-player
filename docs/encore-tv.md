@@ -534,6 +534,13 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Frame rate, sync nudges, and the playing page (0.2.115)
+
+- **Match the TV's frame rate** (`FrameRate.kt`, TV boxes): once the video's frame rate is known (its track), the TV switches to the display mode with the same resolution whose refresh rate is the nearest whole multiple (within 0.5 %; 24 Hz before 48 or 120), through the window's `preferredDisplayModeId`. Playback pauses until the display says it switched (or 4 s), then plays on. The TV's own mode comes back when Encore is left, the player stops, or the setting goes off. Account → Match the TV's frame rate: everything (default, YouTube too), movies & shows only, off (per TV, `Prefs.frameRate`).
+- **Subtitle timing** (per version): the app's subtitle renderer gets a clock moved by the offset (`Sync.kt`, `ShiftedText`, in PlaybackService's renderers), for subtitles in the file and the addon's; a browser moves each cue (`AddonSubs.timing`). 0.25 s steps, ±10 s. Remembered on the device per version (`SubShift`, the last 300), sent to the app with each video (`subShift`); the app's changes come back as `{type: "subshift"}`.
+- **Audio delay** (per device, the app): the audio output reports its position moved by the delay (`SoundSink.getCurrentPositionUs`), and the picture follows that clock, so the sound can go earlier (a receiver or Bluetooth that lags) or later; passthrough too. 50 ms steps, ±1 s. In the app's Audio & subtitles, its Audio list.
+- **The playing page** (a movie or an episode, `renderPlay`, `aboutPlay`): when the episode aired and how long it is, its description, a line about the show (year, genres, rating; its summary, two lines, a tap for all), the version folded into one line that opens to the addon's own lines (`versionLine`, drawn again when another version takes over), and the rest of the season (a tap plays one, in the version most like this one; watched ones marked).
+
 ## A version that won't play: the next one by itself (0.2.114)
 
 - `otherVersion` in the player (web-tv/app.js): a movie's or an episode's version that fails goes on to the best of the rest (`Titles.best`: the most like it, only ones this device plays, `Titles.webOk`), from where it was, with a toast naming it, and a line on Server stats ("trying another").
