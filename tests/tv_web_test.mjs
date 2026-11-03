@@ -1365,6 +1365,17 @@ try {
   // --- phone in a browser: screen off = sound only, then back to video
   const mctx = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
   const m = await mctx.newPage();
+  {   // a phone: every poster in a row the same size (the first one was squeezed in a long row, stretched in a short one)
+    const pg = await mctx.newPage();
+    for (const h of ["#/anime"]) {   // (Movies, by now in this run, has no addon rows)
+      await pg.goto(BASE + "/" + h);
+      await pg.waitForSelector(".grid.posters.row .tcard", { timeout: 30000 });
+      await sleep(600);
+      const rows = await pg.$$eval(".grid.posters.row", (rs) => rs.map((r) => [...r.children].map((c) => Math.round(c.getBoundingClientRect().width))));
+      ok(rows.length && rows.every((w) => w.every((x) => x === w[0])), `phone: ${h}'s rows of posters, every card the same width (${rows.map((w) => w.join("/")).join(" | ")})`);
+    }
+    await pg.close();
+  }
   await m.goto(BASE + "/#/watch/vvvvvvvvvv1");
   await m.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
   await m.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });

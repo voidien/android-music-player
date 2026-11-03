@@ -646,6 +646,9 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .grid.posters { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 14px; }
 .grid.posters.row { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 150px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; }
 .grid.posters.row > * { scroll-snap-align: start; }
+/* (phones: ".grid" is one full-width column there, a stronger rule; a row of posters must keep none, or its first card
+   took that column: squeezed in a full row, stretched in a short one) */
+.grid.grid.posters.row { grid-template-columns: none; }   /* (the doubled class outranks it, whatever the layout) */
 .tcard { text-decoration: none; display: block; min-width: 0; border-radius: var(--radius); outline-offset: 4px; }
 .tcard:focus-visible { outline: 3px solid var(--accent); }
 .poster { position: relative; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: var(--card); margin-bottom: 8px; }

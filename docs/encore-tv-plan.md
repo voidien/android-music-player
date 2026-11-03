@@ -312,6 +312,43 @@ the app build (the first tests there: `testDebugUnitTest` in android-tv.yml).
 **Order when it's built:** Sound button and memory, then Clear dialogue (the matrix: the biggest win for dubs), then
 Even volume and Night (the compressor), then Custom with its EQ, then YouTube's loudness value.
 
+## I. Roadmap from the owner's interview (2026-11-03), in this order
+
+**Skipping, a standing rule.** Intros, recaps and credits get a Skip button, never an automatic skip unless the
+profile turns that on. SponsorBlock's sponsor segments ("ads") are always skipped.
+
+1. **Home you arrange, and new-episode alerts.**
+   - Home's rows are chosen and ordered by each profile (Account), for example hiding Live or putting Anime first.
+   - The rows include one Continue watching across YouTube, movies, shows and anime.
+   - Alerts: an Android notification from the Encore TV app on phones when a followed show, or an anime on the list (Watching), gets an episode. Tap it to play.
+   - Also a "New" badge and row in the app.
+2. **Up next card and sleep timer.**
+   - **Up next card:** at the credits (from skip times; else the last 30 s), the next episode's picture and title, with Play now, Cancel, and a 10 s countdown (with Autoplay on).
+   - **Sleep timer:**
+     - Stop at the end of this episode or video, or after 15 / 30 / 60 / 90 minutes. The sound fades out over the last 30 s.
+     - Optionally let the TV sleep too, where the box allows.
+3. **Skip intro for regular shows.**
+   - Learned from your own skips: a skip forward early in an episode is remembered for that show.
+   - Plus a community database of TV intro times where it has the show.
+   - Always a button (see the standing rule).
+4. **Kids profile.**
+   - It must be attached to an adult profile. That adult controls its settings, and sees what it watched and its search history.
+   - **Limits:**
+     - An age-rating cap on movies, shows and anime (TMDB certifications; anything higher or unrated is hidden and won't play).
+     - YouTube restricted mode, with no comments and no live chat.
+     - A daily time limit; an adult's PIN gives more time.
+   - A PIN is needed to leave it or to change anything.
+5. **Trakt.**
+   - Live progress (scrobble) while watching.
+   - "How was it?" 1-10 after a movie or a show's last episode, sent to Trakt, with Skip.
+6. **Watch stats.**
+   - Per profile: hours, top shows, genres, streaks, and a yearly recap.
+   - Admins also see everyone's, on a household page.
+7. **Collections and watch order.** TMDB collections in release order, with a story-order switch where known, and what you've seen ticked.
+8. **Trailers on the title page.** A title's page plays its trailer muted behind the details after 2 s. Cards stay still.
+
+Also: the owner hasn't tested TV remote navigation fully yet, and will report.
+
 ## Later / not planned now
 HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); auto frame rate;
 captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;
