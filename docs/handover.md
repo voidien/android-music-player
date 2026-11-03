@@ -31,7 +31,7 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
   - `node tests/tv_web_test.mjs` (about 5 minutes; needs ffmpeg)
   - `node --check` any JS you touch, and don't hide its output: an inline `//` once ate a line.
 - **tv_web_test races:** wait for the page you mean (hash and heading), not a class that another page has too. Home loads its rows one by one now.
-- **A flake to watch:** "and locks it: only admins change it" failed once in CI (0.2.110), unrelated to the change. It now prints the server's answer when it fails, so if it comes back, read that and fix the cause. Don't skip it.
+- **waitForFunction doesn't wait on a fetch:** a predicate that returns a Promise counts as true at once. To wait on the server, use the tests' `waitFor(page, fn, arg, opts)`, which asks again until it's true. This was the "and locks it: only admins change it" flake (0.2.110, 0.2.120): it read the profile before the lock had been sent.
 
 ## Where things stand (0.2.111, released)
 

@@ -18,9 +18,21 @@ try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const MEDIA = 9296, APP = 8296, TV = 8294, MUSIC = `http://127.0.0.1:${APP}`, BASE = `http://127.0.0.1:${TV}`;   // BASE: Encore TV's own address
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Asks the page again until the answer is true. (page.waitForFunction doesn't wait on a Promise, a fetch: a Promise
+// counts as true at once, so it went straight on: the "and locks it" flake.) Same arguments as waitForFunction.
+async function waitFor(pg, fn, arg, opts = {}) {
+  const end = Date.now() + (opts.timeout ?? 30000), every = typeof opts.polling === "number" ? opts.polling : 100;
+  for (;;) {
+    const v = await pg.evaluate(fn, arg).catch(() => false);   // (a page that's moving on: ask again)
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${String(fn).slice(0, 160)}`);
+    await sleep(every);
+  }
+}
 // TV_SHOTS=<folder>: also save screenshots, to look at the layout
 const shot = async (pg, name) => { if (process.env.TV_SHOTS) await pg.screenshot({ path: path.join(process.env.TV_SHOTS, name + ".png") }); };
-const ok = (cond, msg) => { if (!cond) throw new Error("FAILED: " + msg); console.log("✓ " + msg); };
+let lastOk = "";   // (the last check that passed: where a page error happened)
+const ok = (cond, msg) => { if (!cond) throw new Error("FAILED: " + msg); console.log("✓ " + msg); lastOk = msg; };
 
 // 6-second clips laid out like YouTube's DASH files (header, index, then media)
 const clips = mkdtempSync(path.join(tmpdir(), "encore-tv-clips-"));
@@ -123,7 +135,8 @@ try {
   const playUrls = [];
   page.on("request", (r) => { if (r.url().includes("/api/tv/play/")) playUrls.push(r.url()); });
   const problems = [];
-  page.on("pageerror", (e) => problems.push("page error: " + e.message + " @ " + (e.stack || "").split("\n").slice(1, 4).join(" <- ")));   // (where, for CI)
+  page.on("pageerror", (e) => problems.push("page error: " + e.message + " @ " + (e.stack || "").split("\n").slice(1, 4).join(" <- ")
+    + ` [on ${page.url().split("#")[1] || "/"}, after "${lastOk.slice(0, 80)}"]`));   // (where, for CI)
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push("console: " + m.text()); });
 
   // --- first visit: create the admin profile from the TV page
@@ -489,7 +502,7 @@ try {
   await page.waitForSelector("#home-more [data-row] h2");
   ok(true, "PIN lock: typed on a keyboard, the right PIN unlocks, and the page carries on");
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
-  await page.waitForFunction(async () => (await (await fetch("/api/lock/state")).json()).locked === true, null, { timeout: 5000 });
+  await waitFor(page, async () => (await (await fetch("/api/lock/state")).json()).locked === true, null, { timeout: 5000 });
   ok(true, "PIN lock: the tab out of sight with nothing playing locks it");
   await page.evaluate(() => { delete document.hidden; });
   await page.evaluate(() => fetch("/api/lock/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468" }) }));
@@ -1435,7 +1448,7 @@ try {
   await page.goto(BASE + "/#/account");
   await page.waitForSelector("#an-pref");
   await page.selectOption("#an-pref", "dub");
-  await page.waitForFunction(() => fetch("/api/auth/state").then((r) => r.json()).then((s) => s.user.settings.anime_audio === "dub"));
+  await waitFor(page, () => fetch("/api/auth/state").then((r) => r.json()).then((s) => s.user.settings.anime_audio === "dub"));
   ok(true, "Account → Anime: dubbed first");
   await page.click("#al-on");
   await page.waitForSelector("#al-qr svg");
@@ -1469,14 +1482,14 @@ try {
   ok(!(await music.isChecked(`${kidRow} [data-access="tv_addons"]`)) && !(await music.isChecked(`${kidRow} [data-access="tv_anime"]`))
     && await music.isChecked('.user-row:has(.pill) [data-access="tv_addons"]'), "Profiles & server: Movies & shows and Anime are off for a new profile (on for admins)");
   await music.check(`${kidRow} [data-access="tv_addons"]`);
-  await music.waitForFunction((id) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.id === id).tv.tv_addons), kidId);
+  await waitFor(music, (id) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.id === id).tv.tv_addons), kidId);
   await music.click(`${kidRow} [data-act="tv-addon"]`);
   await music.fill(`${kidRow} .tv-addon-form input[name="url"]`, `http://127.0.0.1:${MEDIA}/addon/kid/manifest.json`);
   await music.click(`${kidRow} .tv-addon-form button.accent`);
   await music.waitForFunction((r) => /Addon: AIOStreams kid/.test(document.querySelector(`${r} .tv-addon-line`)?.textContent || ""), kidRow, { timeout: 20000 });
   ok(!(await music.innerHTML(kidRow)).includes("/addon/kid/"), "an admin switches it on for them and sets up their addon (the link isn't shown)");
   await music.check(`${kidRow} [data-access="locked"]`);
-  await music.waitForFunction((id) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.id === id).tv.locked), kidId);
+  await waitFor(music, (id) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.id === id).tv.locked), kidId);
   const kid = await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "kid")));
   ok(kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon?.name === "AIOStreams kid", "and locks it: only admins change it"
     + (kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon?.name === "AIOStreams kid" ? "" : " " + JSON.stringify({ ...kid.tv, addon: kid.tv.addon && { name: kid.tv.addon.name } })));
@@ -1493,7 +1506,7 @@ try {
     "Server settings: Trakt's Redirect URI filled in with http://localhost/ (all a Development app on Trakt takes)");
   await music.fill('#set-tmdb input[name="tmdb_region"]', "gb");
   await music.click("#set-tmdb button.accent");
-  await music.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
+  await waitFor(music, () => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
   await music.waitForFunction(() => document.querySelector('#set-tmdb input[name="tmdb_region"]')?.value === "GB");   // (redrawn after the save)
   await music.click('#set-tmdb [data-test="tmdb"]');
   await music.waitForFunction(() => /✓ TMDB accepted the key/.test(document.querySelector("#set-tmdb .set-msg")?.textContent || ""));
@@ -1503,7 +1516,7 @@ try {
 
   // --- the same Profiles & server page in Encore TV (web-shared/admin.js), from its Account page
   await page.evaluate(() => Speed.flush());   // (this page's own timings: sent now rather than in a minute)
-  await page.waitForFunction(() => fetch("/api/admin/speed").then((r) => r.json()).then((d) => d.kinds.some((k) => k.group.startsWith("Device") && k.name.startsWith("play:"))
+  await waitFor(page, () => fetch("/api/admin/speed").then((r) => r.json()).then((d) => d.kinds.some((k) => k.group.startsWith("Device") && k.name.startsWith("play:"))
     && d.kinds.some((k) => k.group.startsWith("Device") && k.name === "GET /api/tv/addon/home")));
   await page.goto(BASE + "/#/account");
   await page.waitForSelector('a.btn[href="#/admin"]');
@@ -1513,7 +1526,7 @@ try {
     && /Update Encore from GitHub/.test(await page.textContent("#view")), "Encore TV: Profiles & server, the same page as Encore's (profiles, server settings, updates)");
   await page.fill('#set-tmdb input[name="tmdb_region"]', "ca");
   await page.click("#set-tmdb button.accent");
-  await page.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "CA"));
+  await waitFor(page, () => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "CA"));
   await page.waitForFunction(() => document.querySelector('#set-tmdb input[name="tmdb_region"]')?.value === "CA");
   ok(await page.$("#admin-page"), "and its changes are saved from Encore TV too (the page stays, redrawn in place)");
   ok(!(await page.$("#bw-panel")) && !(await page.$("#speed-panel")) && await page.getAttribute("#to-stats", "href") === "#/admin/stats",
@@ -1628,12 +1641,12 @@ try {
   await page.waitForFunction(() => /Saved \(from the next video\)/.test(document.querySelector("#toast").textContent));
   ok((await (await page.request.get(BASE + "/api/me")).json()).settings.sponsorblock.outro === "auto", "sponsorblock: a change is saved to the profile");
   await page.selectOption("#acc-sound", "even");
-  await page.waitForFunction(async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "even");
+  await waitFor(page, async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "even");
   ok(await page.waitForFunction(() => Sound.forItem({ type: "addon", id: "a:movie:tt0000077" }).mode === "even", null, { timeout: 5000 }).then(() => true, () => false),
     "Account → Sound: the profile's default, for anything without its own");
   ok((await page.request.post(BASE + "/api/me/settings", { data: { tv_sound: "loud" }, headers: { Origin: BASE } })).status() === 400, "Account → Sound: only its choices");
   await page.selectOption("#acc-sound", "off");
-  await page.waitForFunction(async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "off");
+  await waitFor(page, async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "off");
   await page.selectOption('[data-sb="outro"]', "button");
   await page.waitForFunction(() => /Saved \(from the next video\)/.test(document.querySelector("#toast").textContent) && document.querySelector('[data-sb="outro"]').value === "button");
   await sleep(300);
@@ -1712,7 +1725,7 @@ try {
   await a.goto(BASE + "/#/watch/vvvvvvvvvv1");
   await a.waitForFunction(() => window.__fake.P.id === "vvvvvvvvvv1", null, { timeout: 15000 });
   await a.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "stall", id: "vvvvvvvvvv1", why: "network changed" })));
-  await a.waitForFunction(async () => (await (await fetch("/api/tv/admin/stats")).json()).problems.some((p) => /Stalled \(network changed\)/.test(p.message) && p.recovered && p.engine === "app"), null, { timeout: 8000, polling: 500 });
+  await waitFor(a, async () => (await (await fetch("/api/tv/admin/stats")).json()).problems.some((p) => /Stalled \(network changed\)/.test(p.message) && p.recovered && p.engine === "app"), null, { timeout: 8000, polling: 500 });
   ok(true, "app: a stall it recovered from is reported (Server stats)");
   // Share in the app: Android's share sheet (the bridge), with where you are
   await a.waitForSelector("#w-share");
@@ -2132,7 +2145,7 @@ try {
   await tvc.focus('.tvc-card[data-ctl="tmdb_region"]'); await tvc.keyboard.press("Enter");
   await tvc.waitForFunction(() => /gb/.test(document.querySelector('.tvc-card[data-ctl="tmdb_region"]')?.textContent || ""));
   await focusInP(tvc, "Discover and For you: TMDB", '.tvc-card[aria-label^="Save changes"]'); await tvc.keyboard.press("Enter");
-  await tvc.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
+  await waitFor(tvc, () => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
   ok(true, "TV Profiles & server: a setting's text card, then its Save card: saved");
   await tvc.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
   await shot(tvc, "tv-admin-cards");
@@ -2424,7 +2437,7 @@ try {
       "Still watching?: after two episodes in a row by themselves, the third asks first; Keep watching starts it " + JSON.stringify(still));
     ok(still.youtube === 3 && still.screenOff === 5 && still.askedOff === 0, "Still watching?: YouTube only after 3 hours; never with the screen off on purpose");
   }
-  await phone.waitForFunction(async () => (await (await fetch("/api/tv/screens")).json()).screens.some((x) => x.now?.video?.id === "a:movie:tt0000001"), null, { timeout: 40000, polling: 1000 });
+  await waitFor(phone, async () => (await (await fetch("/api/tv/screens")).json()).screens.some((x) => x.now?.video?.id === "a:movie:tt0000001"), null, { timeout: 40000, polling: 1000 });
   {   // a TV playing a movie: phones see it ("Playing: Test Movie"), with what they need to take it over
     const sc = (await (await phone.request.get(BASE + "/api/tv/screens")).json()).screens.find((x) => x.now?.video?.id === "a:movie:tt0000001");
     ok(sc.now.video.type === "addon" && sc.now.video.kind === "movie" && /Test Movie/.test(sc.now.video.title),

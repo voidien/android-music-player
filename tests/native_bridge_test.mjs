@@ -22,6 +22,17 @@ for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) dele
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
   spawn("python3", [path.join(ROOT, "server/app.py")], { env, stdio: "inherit" })];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Asks the page again until the answer is true. (page.waitForFunction doesn't wait on a Promise, a fetch: a Promise
+// counts as true at once, so it went straight on: the "and locks it" flake.) Same arguments as waitForFunction.
+async function waitFor(pg, fn, arg, opts = {}) {
+  const end = Date.now() + (opts.timeout ?? 30000), every = typeof opts.polling === "number" ? opts.polling : 100;
+  for (;;) {
+    const v = await pg.evaluate(fn, arg).catch(() => false);   // (a page that's moving on: ask again)
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${String(fn).slice(0, 160)}`);
+    await sleep(every);
+  }
+}
 const ok = (cond, msg) => { if (!cond) throw new Error("FAILED: " + msg); console.log("✓ " + msg); };
 
 // the pretend phone player: plays 3-second "songs", moves on to the next one by itself
@@ -260,7 +271,7 @@ async function main() {
   await page.waitForSelector("[data-retry-job]", { timeout: 15000 });
   const jobsBefore = await page.evaluate(async () => (await (await fetch("/api/downloads")).json()).jobs.length);
   await page.$eval("[data-retry-job]", (b) => b.click());
-  await page.waitForFunction(async (n) => (await (await fetch("/api/downloads")).json()).jobs.length > n, jobsBefore, { timeout: 8000 });
+  await waitFor(page, async (n) => (await (await fetch("/api/downloads")).json()).jobs.length > n, jobsBefore, { timeout: 8000 });
   ok(true, "a failed download has Retry, and it queues the song again");
 
   // follow an artist: the button, Library's list, and their new music on Home

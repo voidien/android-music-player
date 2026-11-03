@@ -985,6 +985,7 @@ const Prefetch = (() => {
 const WebEngine = (() => {
   const video = $("#video"), audio = $("#audio");
   let sp = null, plan = null, audioOnly = false;
+  let loads = 0, heldQ = null;   // (a video loading in shaka: its number; a quality picked meanwhile)
   const cb = {};
   const media = () => (audioOnly ? audio : video);
   for (const el of [video, audio]) {
@@ -998,6 +999,19 @@ const WebEngine = (() => {
       if (el !== media() || !plan || plan.type === "dash" || plan.type === "hls" || !el.getAttribute("src")) return;
       cb.error?.(el.error?.code === 4 ? "This version wouldn't play here" : `couldn't play this version (${el.error?.message || "error " + (el.error?.code || "")})`);
     });
+  }
+  // a quality: h (none: Auto). fresh: the person just picked it (show it now, dropping what's buffered); otherwise (a
+  // page drawn again, the video back from the corner) only if it isn't what's playing already
+  function setQuality(h, fresh = false) {
+    if (!sp) return;
+    if (loads) { heldQ = [h, fresh || !!heldQ?.[1]]; return; }   // (a video still loading: once it's in)
+    if (!h) { if (!sp.getConfiguration().abr.enabled) sp.configure({ abr: { enabled: true } }); return; }
+    try {
+      const tracks = sp.getVariantTracks(), active = tracks.find((x) => x.active);
+      if (!fresh && active?.height === h && !sp.getConfiguration().abr.enabled) return;
+      const t = tracks.filter((x) => x.height === h).sort((a, b) => b.bandwidth - a.bandwidth)[0];
+      if (t) { sp.configure({ abr: { enabled: false } }); sp.selectVariantTrack(t, fresh); }
+    } catch (e) { console.warn("quality", e); }   // (the video went meanwhile: the next one gets it as it loads)
   }
   async function shakaPlayer() {
     if (sp) return sp;
@@ -1018,9 +1032,13 @@ const WebEngine = (() => {
       plan = p; audioOnly = false;
       audio.pause(); audio.removeAttribute("src");
       const player = p.type === "dash" || p.type === "hls" ? await shakaPlayer() : null;
-      // live: start at the live edge (null); HLS by its type, the address doesn't say
-      if (player) await player.load(p.url, p.live ? null : startAt || 0, p.type === "hls" ? "application/x-mpegurl" : undefined);
-      else {
+      // live: start at the live edge (null); HLS by its type, the address doesn't say. A quality picked meanwhile waits for
+      // it (switching while shaka changes videos threw inside it: "Cannot read properties of null")
+      if (player) {
+        const mine = ++loads;
+        try { await player.load(p.url, p.live ? null : startAt || 0, p.type === "hls" ? "application/x-mpegurl" : undefined); }
+        finally { if (mine === loads) { loads = 0; const q = heldQ; heldQ = null; if (q && plan === p) setQuality(...q); } }
+      } else {
         if (sp) await sp.unload();
         video.src = p.type === "dash" ? p.audio : p.url;   // old browser without MSE: at least the sound (Safari plays HLS itself)
         if (!p.live) video.currentTime = startAt || 0;
@@ -1048,16 +1066,7 @@ const WebEngine = (() => {
     fps: (h) => (plan?.qualities || []).filter((q) => q.height === h).reduce((m, q) => Math.max(m, q.fps), 30),
     get codec() { return plan?.codec || ""; },
     playingHeight: () => { try { return sp?.getVariantTracks().find((t) => t.active)?.height || 0; } catch { return 0; } },
-    // fresh: the person just picked it (show it now, dropping what's buffered); otherwise (a page
-    // drawn again, the video back from the corner) only if it isn't what's playing already
-    setQuality(h, fresh = false) {
-      if (!sp) return;
-      if (!h) { if (!sp.getConfiguration().abr.enabled) sp.configure({ abr: { enabled: true } }); return; }
-      const tracks = sp.getVariantTracks(), active = tracks.find((x) => x.active);
-      if (!fresh && active?.height === h && !sp.getConfiguration().abr.enabled) return;
-      const t = tracks.filter((x) => x.height === h).sort((a, b) => b.bandwidth - a.bandwidth)[0];
-      if (t) { sp.configure({ abr: { enabled: false } }); sp.selectVariantTrack(t, fresh); }
-    },
+    setQuality: (h, fresh) => setQuality(h, fresh),
     // captions (from the manifest; off until picked)
     // (shaka 5: the selected text track is the one shown; none selected = off)
     captions: () => { try { return sp ? sp.getTextTracks().map((t) => ({ id: t.id, label: t.label || t.language, active: !!t.active })) : []; } catch { return []; } },
