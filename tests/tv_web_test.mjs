@@ -704,6 +704,16 @@ try {
     && /3 versions/.test(await page.textContent("#menu .t-sub")), "then its versions, under the show and episode in full");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  {   // a version that won't play: the next best one by itself (the most like it, of those that play here), saying so
+    const mv = (await (await page.request.get(BASE + "/api/tv/addon/streams/movie/tt0000001")).json()).versions;
+    const dead = mv.find((v) => v.name === "Elsewhere"), fhd = mv.find((v) => /FHD/.test(v.name));
+    await page.goto(BASE + `/#/play/${encodeURIComponent("a:movie:tt0000001")}?v=${dead.v}`);
+    await page.waitForFunction(() => /That version wouldn't play: trying/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 30000 });
+    await page.waitForFunction((v) => Player.castable()?.version === v && document.querySelector("#video").currentTime > 0.3, fhd.v, { timeout: 30000 });
+    ok(/FHD/.test(await page.textContent("#toast")), "a version that won't play: Encore tries the next best one by itself, and says which");
+    await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
+    await sleep(300);
+  }
   {   // Next on an episode: the episode after it, in the version most like the one playing (each episode has its own files)
     const vers = async (id) => (await (await page.request.get(BASE + `/api/tv/addon/streams/series/${id}`)).json()).versions;
     const [e2, e3, f1] = await Promise.all([vers("tt0000002:1:2"), vers("tt0000002:1:3"), vers("tt0000002:2:1")]);

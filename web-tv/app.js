@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.113";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.114";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -932,6 +932,11 @@ const WebEngine = (() => {
     for (const t of ["play", "pause", "playing", "waiting"]) el.addEventListener(t, () => { if (el === media()) cb.state?.(); });
     el.addEventListener("waiting", () => { if (el === media()) cb.buffering?.(true); });
     el.addEventListener("playing", () => { if (el === media()) cb.buffering?.(false); });
+    // a file played as it is (a movie's or an episode's version): its errors (shaka reports its own)
+    el.addEventListener("error", () => {
+      if (el !== media() || !plan || plan.type === "dash" || plan.type === "hls" || !el.getAttribute("src")) return;
+      cb.error?.(el.error?.code === 4 ? "This version wouldn't play here" : `couldn't play this version (${el.error?.message || "error " + (el.error?.code || "")})`);
+    });
   }
   async function shakaPlayer() {
     if (sp) return sp;
@@ -959,7 +964,11 @@ const WebEngine = (() => {
         video.src = p.type === "dash" ? p.audio : p.url;   // old browser without MSE: at least the sound (Safari plays HLS itself)
         if (!p.live) video.currentTime = startAt || 0;
       }
-      return video.play().catch(() => {});
+      // (autoplay refused: fine, it waits for Play; a file that won't load at all: the player hears it, as a failed start)
+      return video.play().catch(() => {
+        const err = !player && video.error;
+        if (err) throw new Error(err.code === 4 ? "This version wouldn't play here" : `couldn't play this version (${err.message || "error " + err.code})`);
+      });
     },
     play: () => media().play().catch(() => {}),
     pause: () => media().pause(),
@@ -1158,8 +1167,35 @@ const Player = (() => {
     for (const l of Lists.values()) { const x = l.items.find((v) => v.id === id); if (x) return x; }
     return null;
   }
+  // a movie's or an episode's version that won't play: the next best one by itself (the most like it, of those that
+  // play here), from where it was, saying so; up to 3 versions in a row, then the error and Versions…. One that played
+  // and then failed is first tried once more as it is (a dropped connection), one that never started isn't
+  const triedVs = new Map();   // id -> the versions tried since one last played
+  function otherVersion(m) {
+    if (cur?.type !== "addon" || !addonPlan?.version) return false;
+    const id = cur.id, now = addonPlan.version, p = Titles.parse(id), a = addonArgs.get(id);
+    if (!p || !a) return false;
+    const tried = triedVs.get(id) || new Set([now.v]); triedVs.set(id, tried);
+    if (tried.size >= 3) { triedVs.delete(id); return false; }
+    const start = at();
+    (async () => {
+      let vs = [];
+      try { vs = (await api(`/api/tv/addon/streams/${p.kind}/${enc(p.item)}`, { timeout: 60000 })).versions || []; } catch { /* the error below */ }
+      if (cur?.id !== id) return;
+      const next = Titles.best(vs.filter((v) => !tried.has(v.v) && Titles.webOk(v)), now);   // (only ones that play on this device)
+      if (!next) { triedVs.delete(id); message(`${String(m || "This version wouldn't play")}${tried.size > 1 ? ` (${tried.size} versions tried)` : ""}. Pick another version: Versions… on its page.`); return; }
+      tried.add(next.v);
+      api("/api/tv/report", { method: "POST", body: { video: { id, title: cur.title }, message: `This version wouldn't play (${String(m || "").slice(0, 200)}); trying another`,
+        engine: E.native ? "app" : "web", recovered: true } }).catch(() => {});
+      toast(`That version wouldn't play: trying ${Titles.label(next)}`, 6000);
+      openAddon(id, { ...a, v: next.v }, { force: true, start }).catch((e) => failed(e.message));
+    })();
+    return true;
+  }
   function failed(m) {
     const again = cur && !(retried.id === cur.id && Date.now() - retried.at < 60000);
+    // a version that never started, or failed again: another version (no reporting it twice: otherVersion says)
+    if (cur?.type === "addon" && (lastGood.id !== cur.id || !again) && Net.ok() && !/Can't reach your server|HTTP 50[234]/i.test(String(m)) && otherVersion(m)) return;
     // the admin's Server stats lists these (and whether they came right by themselves)
     if (cur) api("/api/tv/report", { method: "POST", body: { video: { id: cur.id, title: cur.title }, message: String(m || "").slice(0, 300),
       engine: E.native ? "app" : "web", recovered: !!again } }).catch(() => {});
@@ -1605,7 +1641,7 @@ const Player = (() => {
     // the page's own player: the cover goes once it plays. The app takes its own away at the first picture: its first
     // reports ("playing" at the start, before any picture) came too soon, and the cover went before the video showed
     if (!E.native && Cover.id && cur?.id === Cover.id && shown === cur.id && E.time > 0 && !E.paused && !E.buffering) Cover.hide();
-    if (cur && shown === cur.id && E.time > 0) lastGood = { id: cur.id, t: E.time };
+    if (cur && shown === cur.id && E.time > 0) { lastGood = { id: cur.id, t: E.time }; if (E.time > 5 && triedVs.has(cur.id)) triedVs.delete(cur.id); }
     // a movie or an episode, once its length is known: an anime's skips (intro, recap, credits)
     if (cur?.type === "addon" && shown === cur.id && E.duration > 0 && skipsFor !== cur.id && Features.has("tv_anime")) { skipsFor = cur.id; Sponsor.loadAnime(cur, E.duration); }
     Sponsor.tick(); Controls.tick(); UpNext.tick();

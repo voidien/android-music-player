@@ -534,6 +534,14 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## A version that won't play: the next one by itself (0.2.114)
+
+- `otherVersion` in the player (web-tv/app.js): a movie's or an episode's version that fails goes on to the best of the rest (`Titles.best`: the most like it, only ones this device plays, `Titles.webOk`), from where it was, with a toast naming it, and a line on Server stats ("trying another").
+- Up to 3 versions in a row; then the error, with how many were tried and "Versions… on its page". The count starts again once one has played 5 s.
+- A version that never started goes straight to the next; one that played and then failed is first tried once more as it is (a dropped connection), as before. Losing the server itself (HTTP 502–504, offline) still reconnects instead.
+- Browsers: a file that won't load now counts as a failed start (it used to sit black with no message).
+- The next episodes then start in the version that worked (it becomes the one to be like).
+
 ## Up next card and sleep timer (0.2.112)
 
 - **Up next** (`UpNext` in web-tv/app.js; the app's own card `UpNextCard.kt`):

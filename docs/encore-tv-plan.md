@@ -357,7 +357,7 @@ Also: the owner hasn't tested TV remote navigation fully yet, and will report.
 
 **The order now (the owner, 2026-11-03, after item 2):** these first, from the ease-of-use suggestions, then item 3 and the rest of the list:
 
-1. **Fall back to the next version** when one won't start: the next best (closest in quality and sound) by itself, saying so. The app plays it as usual (no fetching media on the server).
+1. **Built (0.2.114).** **Fall back to the next version** when one won't start: the next best (closest in quality and sound) by itself, saying so. The app plays it as usual (no fetching media on the server).
 2. **Match the TV's frame rate** for movies (24p on a 60 Hz TV judders): the app switches the TV's refresh rate while a film plays, where Android allows (11+). A setting: On, Movies only, Off.
 3. **Sync nudges:** subtitles earlier / later in 0.25 s steps, remembered per movie or show; audio delay for a receiver or Bluetooth that lags, remembered per device.
 4. **Skip intro for regular shows** (item 3 above).
