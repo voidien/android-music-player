@@ -43,7 +43,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.106"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.107"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -171,7 +171,7 @@ DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
                     "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS),
-                    "anime_skip": dict(aniskip.DEFAULTS)}
+                    "anime_skip": dict(aniskip.DEFAULTS), "tv_sound": "off"}
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
@@ -1770,6 +1770,10 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             patch["anime_audio"] = body["anime_audio"]
         if "sponsorblock" in body:   # Encore TV
             patch["sponsorblock"] = sponsorblock.clean_settings(body["sponsorblock"])
+        if "tv_sound" in body:   # Encore TV's Sound where a show hasn't its own (the player's Sound button)
+            if body["tv_sound"] not in ("off", "even", "dialogue", "night"):
+                raise ValueError("tv_sound: off, even, dialogue or night")
+            patch["tv_sound"] = body["tv_sound"]
         if "anime_skip" in body:   # Encore TV's anime: Skip intro / recap / credits (aniskip.py)
             patch["anime_skip"] = aniskip.clean_settings(body["anime_skip"])
         store.update_settings(self.uid, patch)

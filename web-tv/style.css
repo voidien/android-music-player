@@ -683,6 +683,10 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .d-card.on .d-card-v { color: var(--accent); }
 .d-card-clear .d-card-v { color: var(--muted); }
 .d-pick { margin-top: 12px; }
+/* Sound → Custom: − value + per row (a remote can't drag a slider) */
+.fx-custom { margin-top: 10px; display: grid; gap: 4px; }
+.fx-step { display: inline-flex; align-items: center; gap: 8px; }
+.fx-step b { min-width: 5.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .d-pick .chips { margin: 0; }
 .d-pick .d-match { margin-top: 8px; }
 body[data-layout="tv"] #d-filters .d-sum { font-weight: 500; color: var(--muted); font-size: .9rem; margin: 0 0 4px; }

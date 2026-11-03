@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.106";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.107";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -124,6 +124,7 @@ const ICONS = {
   star: '<path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>',
   plus: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/>',
   aspect: '<path d="M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z"/>',
+  eq: '<path d="M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"/>',
   calendar: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4"/>',
   anime: '<circle cx="12" cy="6.4" r="3.1"/><circle cx="17.4" cy="10.3" r="3.1"/><circle cx="15.3" cy="16.6" r="3.1"/><circle cx="8.7" cy="16.6" r="3.1"/><circle cx="6.6" cy="10.3" r="3.1"/><circle cx="12" cy="12" r="2.2" fill="var(--bg, #000)"/>',
   spark: '<path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9z"/><path d="M18.5 15l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/>',
@@ -1028,6 +1029,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
     else if (m.type === "tracks" && m.id === cur) Titles.remember(Player.current, m);   // audio or subtitles picked on the app's player
     else if (m.type === "picture" && m.id === cur) Titles.remember(Player.current, { picture: m.mode });   // picture size, likewise
+    else if (m.type === "sound" && m.id === cur && m.sound) { Sound.remember(Player.current, m.sound); Controls.tick?.(); }   // Sound, on the app's player
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
     else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);
     else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));
@@ -1042,9 +1044,10 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
       call("play", JSON.stringify({ id: d.id, kind: p.type, live: !!p.live, url: abs(p.url), audio: p.audio ? abs(p.audio) : "", mime: p.mime || "",
         title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
         duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000),
+        sound: Sound.forItem(d),   // (Sound: what this show / movie / YouTube plays with; older apps leave it)
         // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
         ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: Titles.langName(x.lang) || x.label, url: abs(x.url) })),
-          tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: p.remember || {} },
+          tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: (({ sound, ...r }) => r)(p.remember || {}) },   // eslint-disable-line no-unused-vars
           picture: p.remember?.picture || "fit" } : {}) }));
       if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
         call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [],
@@ -1245,6 +1248,7 @@ const Player = (() => {
       let start = opts.start ?? savedPos(id);
       if (opts.start == null && d.duration > 0 && start > d.duration - 10) start = 0;
       Cover.step(id, "Starting…");
+      Sound.start(d);
       try { await E.load(plan, start, d); } finally { if (my === loadSeq) loading = false; }
       if (my === loadSeq) shown = id;
       place();
@@ -1312,6 +1316,7 @@ const Player = (() => {
     // the app fetches it itself when the profile chose so (a browser always through the server: its page only plays from there)
     const p = { ...(E.native && plan.direct ? { ...plan, url: plan.direct } : plan), remember: Titles.picks(cur) };
     Cover.step(id, "Starting…");
+    Sound.start(cur);
     try { await E.load(p, opts.start ?? savedPos(id), cur); if (!E.native && my === loadSeq) { AddonSubs.attach(p); Picture.set(p.remember?.picture); } }
     catch (e) { if (my === loadSeq) failed(e.message); }
     finally { if (my === loadSeq) loading = false; }
@@ -2023,6 +2028,9 @@ const Controls = (() => {
     $("#ctl-cc").classList.toggle("on", addon ? AddonSubs.on : cc.some((c) => c.active));
     $("#ctl-settings").hidden = addon;   // (one file: no qualities to pick; the versions are in More)
     $("#ctl-aspect").hidden = !addon;
+    $("#ctl-fx").hidden = !!E().live;
+    $("#ctl-fx").classList.toggle("on", Sound.now.mode !== "off");
+    $("#ctl-fx").setAttribute("aria-label", `Sound: ${Sound.label(Sound.now)}`);
     $("#ctl-aspect").classList.toggle("on", addon && Picture.mode !== "fit");
   }
   function show() {
@@ -2114,6 +2122,7 @@ const Controls = (() => {
         { k: "versions", icon: "film", label: "Other versions…", run: () => Titles.pick(p.kind, p.item, Titles.pending.get(v.id) || { title: v.title, name: v.name }) },
         AddonSubs.count ? { k: "cc", icon: "cc", on: AddonSubs.on, label: "Subtitles", run: () => AddonSubs.menu() } : null,
         { k: "picture", top: true, icon: "aspect", on: Picture.mode !== "fit", label: `Picture size: ${Picture.name}`, run: () => Picture.menu() },
+        { k: "fx", top: true, icon: "eq", on: Sound.now.mode !== "off", label: `Sound: ${Sound.label(Sound.now)}`, run: () => Sound.menu() },
         { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
       ].filter(Boolean);
     }
@@ -2128,6 +2137,7 @@ const Controls = (() => {
       live || !E().hasAudio ? null : { k: "sound", top: true, icon: "headphones", on: E().audioOnly, label: E().audioOnly ? "Sound only: on (picture back)" : "Sound only",
         run: () => { E().setAudioOnly(!E().audioOnly); toast(E().audioOnly ? "Sound only" : "Picture back on"); update(); } },
       { k: "search", top: true, icon: "search", label: "Search", run: async () => { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); location.hash = "#/search"; } },
+      live ? null : { k: "fx", top: true, icon: "eq", on: Sound.now.mode !== "off", label: `Sound: ${Sound.label(Sound.now)}`, run: () => Sound.menu() },
       ch.id ? { k: "channel", icon: "user", label: "Go to the channel", run: async () => { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); location.hash = `#/channel/${enc(ch.id)}`; } } : null,
       { k: "like", icon: state.likes.has(v.id) ? "heartOn" : "heart", on: state.likes.has(v.id), label: state.likes.has(v.id) ? "Liked (unlike)" : "Like", run: async () => { await setLike(v, !state.likes.has(v.id)); update(); } },
       { k: "later", icon: "clock", on: state.later.has(v.id), label: state.later.has(v.id) ? "In Watch later (remove)" : "Save to Watch later", run: async () => { await setLater(v, !state.later.has(v.id)); update(); } },
@@ -2184,6 +2194,7 @@ const Controls = (() => {
   $("#ctl-more").onclick = moreMenu;
   $("#ctl-cc").onclick = () => (Player.current?.type === "addon" ? AddonSubs.menu() : CC.menu());
   $("#ctl-aspect").onclick = () => Picture.menu();   // (each size with what it does)
+  $("#ctl-fx").onclick = () => Sound.menu();
   $("#ctl-theater").onclick = () => theater();
   $("#ctl-settings").onclick = () => Quality.toggle();
   // pop out: the whole player (Chrome, Edge), or the browser's own picture-in-picture (just the video)
@@ -2499,7 +2510,7 @@ const Titles = (() => {
     if (!it || it.type !== "addon") return;
     const was = picks(it);
     store.set(pickKey(it), { ...was, ...(m.audio != null ? { audio: m.audio } : {}), ...(m.text != null ? { text: m.text } : {}),
-      ...(m.picture != null ? { picture: m.picture } : {}) });
+      ...(m.picture != null ? { picture: m.picture } : {}), ...(m.sound != null ? { sound: m.sound } : {}) });
   }
   const LANG3 = { eng: "en", spa: "es", fre: "fr", fra: "fr", ger: "de", deu: "de", ita: "it", por: "pt", jpn: "ja", rus: "ru", chi: "zh", zho: "zh",
     kor: "ko", dut: "nl", nld: "nl", swe: "sv", nor: "no", dan: "da", fin: "fi", pol: "pl", tur: "tr", ara: "ar", hin: "hi", gre: "el", ell: "el", heb: "he" };
@@ -2714,6 +2725,170 @@ const Picture = (() => {
   window.addEventListener("resize", apply);
   document.addEventListener("fullscreenchange", () => setTimeout(apply, 50));
   return { set, menu, get mode() { return mode; }, get name() { return NAMES[mode]; } };
+})();
+
+// Sound (the player's Sound button; docs/encore-tv-plan.md §H): Even volume, Clear dialogue, Night, Custom, for dubs and
+// oddly mixed films. Remembered per show or movie (Titles.picks(...).sound), YouTube one for all videos (ukey "sound:yt"),
+// else the profile's default (Account → Sound, settings tv_sound). The app does it in its player (SoundDsp.kt, with
+// the same presets); a browser with Web Audio (WebFx, below)
+const Sound = (() => {
+  const MODES = ["off", "even", "dialogue", "night", "custom"];
+  const NAMES = { off: "Off", even: "Even volume", dialogue: "Clear dialogue", night: "Night", custom: "Custom" };
+  const SHORT = { off: "Off", even: "Even", dialogue: "Dialogue", night: "Night", custom: "Custom" };
+  const WHAT = { off: "The sound as it was mixed",
+    even: "Quiet parts and quiet dubs come up, loud ones come down, slowly: about the same volume all through, and from one title to the next",
+    dialogue: "Voices brought forward: the centre channel up on surround sound, the voice range lifted on stereo, less rumble",
+    night: "Loud moments squashed and quiet ones lifted, voices kept clear: nothing makes you reach for the remote",
+    custom: "Your own: voices, bass and treble, and how much to even out the volume" };
+  const EVEN = ["off", "little", "lot"], EVEN_NAMES = { off: "Off", little: "A little", lot: "A lot" };
+  const clamp = (n) => Math.max(-6, Math.min(6, Math.round(+n || 0)));
+  function clean(s) {
+    const mode = MODES.includes(s?.mode) ? s.mode : "off";
+    return mode !== "custom" ? { mode } : { mode, voice: clamp(s.voice), bass: clamp(s.bass), treble: clamp(s.treble), even: EVEN.includes(s.even) ? s.even : "off" };
+  }
+  const def = () => clean({ mode: state.me?.settings?.tv_sound || "off" });
+  const forItem = (it) => clean(it?.type === "addon" ? Titles.picks(it).sound || def() : store.get(ukey("sound:yt"), null) || def());
+  // the numbers each choice means (the app has the same table)
+  function params(s) {
+    s = clean(s);
+    const agc = (t, up, down, upR, downR) => ({ target: t, up, down, upRate: upR, downRate: downR, gate: -45 });
+    if (s.mode === "even") return { centre: 0, surr: 0, lfe: 0, hpf: 0, peak: 0, low: 0, high: 0, agc: agc(-16, 10, -12, 2, 6), comp: null, ceil: -1 };
+    if (s.mode === "dialogue") return { centre: 6, surr: -2, lfe: -3, hpf: 90, peak: 4, low: -2, high: 0, agc: null, comp: null, ceil: -1 };
+    if (s.mode === "night") return { centre: 6, surr: -3, lfe: -6, hpf: 90, peak: 3, low: -3, high: 0, agc: agc(-18, 12, -15, 4, 20), comp: { thr: -26, ratio: 3, att: 0.005, rel: 0.15 }, ceil: -2 };
+    if (s.mode === "custom") return { centre: Math.min(9, s.voice * 1.5), surr: 0, lfe: 0, hpf: s.voice > 0 ? 80 : 0, peak: s.voice, low: s.bass, high: s.treble,
+      agc: s.even === "little" ? agc(-16, 6, -6, 2, 6) : s.even === "lot" ? agc(-18, 12, -15, 4, 20) : null,
+      comp: s.even === "lot" ? { thr: -26, ratio: 3, att: 0.005, rel: 0.15 } : null, ceil: -1 };
+    return null;
+  }
+  const label = (s) => s.mode === "custom" ? `Custom (voices ${s.voice >= 0 ? "+" : ""}${s.voice}, bass ${s.bass >= 0 ? "+" : ""}${s.bass}, treble ${s.treble >= 0 ? "+" : ""}${s.treble})` : NAMES[s.mode];
+  let now = { mode: "off" };   // what's on for what plays now
+  function apply(it, s) {
+    now = clean(s);
+    const E = Player.engine, B = window.EncoreTVAndroid;
+    if (E.native) { if (typeof B?.setSound === "function" && it) { try { B.setSound(JSON.stringify({ id: it.id, sound: now })); } catch { /* older app */ } } }
+    else WebFx.set(params(now));
+    Controls.tick?.();
+  }
+  function remember(it, s) {
+    s = clean(s);
+    if (!it) return;
+    if (it.type === "addon") Titles.remember(it, { sound: s });
+    else store.set(ukey("sound:yt"), s);
+    if (Player.current?.id === it.id) now = s;
+  }
+  function choose(s) {
+    const it = Player.current;
+    remember(it, s); apply(it, s);
+    toast(`Sound: ${label(clean(s))}${it ? ` (${it.type === "addon" ? (it.season != null ? "this show" : "this movie") : "YouTube videos"})` : ""}`);
+  }
+  function menu() {
+    const it = Player.current, cur = it ? forItem(it) : now;
+    const whose = !it ? "" : it.type === "addon" ? (it.season != null ? "for this show" : "for this movie") : "for YouTube videos";
+    Menu.show(`<div class="menu-title">Sound ${whose}${E().audioOnly ? " · off while it's sound only" : ""}</div>`,
+      MODES.map((m) => ({ label: NAMES[m], sub: WHAT[m], icon: m === cur.mode ? "check" : "blank",
+        run: () => (m === "custom" ? customMenu(cur.mode === "custom" ? cur : { mode: "custom", voice: 0, bass: 0, treble: 0, even: "off" }) : choose({ mode: m })) })));
+  }
+  const E = () => Player.engine;
+  // Custom: − and + for each (a remote can't drag a slider), heard at once; Done keeps it, Flat sets all back to 0
+  function customMenu(s) {
+    s = clean(s);
+    const row = (k, name) => `<div class="sb-row fx-row"><span>${name}</span><span class="fx-step"><button class="btn small" data-fx="${k}" data-by="-1" aria-label="${name} down">−</button>
+      <b data-fxv="${k}">${k === "even" ? EVEN_NAMES[s.even] : `${s[k] > 0 ? "+" : ""}${s[k]} dB`}</b><button class="btn small" data-fx="${k}" data-by="1" aria-label="${name} up">+</button></span></div>`;
+    Menu.show(`<div class="menu-head"><div><div class="t-title">Custom sound</div><div class="t-sub">Changes are heard at once</div>
+      <div class="fx-custom" id="fx-custom">${row("voice", "Voices")}${row("bass", "Bass")}${row("treble", "Treble")}${row("even", "Even out the volume")}</div></div></div>`,
+      [{ label: "Done", icon: "check", run: () => choose(s) }, { label: "Flat (all back to 0)", icon: "close", run: () => choose({ mode: "custom", voice: 0, bass: 0, treble: 0, even: "off" }) }]);
+    const box = $("#fx-custom");
+    box.onclick = (e) => {
+      const b = e.target.closest("[data-fx]"); if (!b) return;
+      const k = b.dataset.fx, by = +b.dataset.by;
+      if (k === "even") s.even = EVEN[Math.max(0, Math.min(2, EVEN.indexOf(s.even) + by))];
+      else s[k] = clamp(s[k] + by);
+      box.querySelector(`[data-fxv="${k}"]`).textContent = k === "even" ? EVEN_NAMES[s.even] : `${s[k] > 0 ? "+" : ""}${s[k]} dB`;
+      remember(Player.current, s); apply(Player.current, s);
+    };
+    box.querySelector("button")?.focus({ preventScroll: true });
+  }
+  // what a video starts with (the page's own player; the app gets it with the video)
+  function start(it) { now = forItem(it); if (!Player.engine.native) WebFx.set(params(now)); }
+  return { MODES, NAMES, SHORT, WHAT, clean, forItem, params, remember, apply, choose, menu, start, label, get now() { return now; } };
+})();
+
+// Sound in a browser: Web Audio on the page's own <video> (only once a tool is on: never touched otherwise). Centre /
+// surround / LFE gains (6 channels; stereo fills the first two), a high-pass, the voice peak, bass and treble shelves,
+// the slow "even out" gain (measured 4 times a second, moved a few dB a second), a compressor (Night) and a limiter.
+// Routed only into a running AudioContext (a suspended one would be silence); Off after that is a bypass. Not in
+// sound-only (#audio): browsers stop audio graphs in the background
+const WebFx = (() => {
+  let ctx = null, src = null, nodes = null, want = null, timer = null, gain = 0;
+  const db = (x) => Math.pow(10, x / 20);
+  const ok = () => typeof window.AudioContext === "function" || typeof window.webkitAudioContext === "function";
+  function build() {
+    const C = window.AudioContext || window.webkitAudioContext;
+    ctx = ctx || new C();
+    if (ctx.state !== "running") { ctx.resume?.().catch(() => {}); return false; }
+    if (!src) src = ctx.createMediaElementSource($("#video"));
+    if (!nodes) {
+      const split = ctx.createChannelSplitter(6), merge = ctx.createChannelMerger(6);
+      const g = [...Array(6)].map(() => ctx.createGain());
+      g.forEach((x, i) => { split.connect(x, i); x.connect(merge, 0, i); });
+      const f = (type, freq, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = freq; if (q) b.Q.value = q; return b; };
+      const hpf = f("highpass", 20, 0.707), peak = f("peaking", 2500, 0.9), low = f("lowshelf", 150), high = f("highshelf", 6000);
+      const meter = ctx.createAnalyser(); meter.fftSize = 2048;
+      const agc = ctx.createGain(), comp = ctx.createDynamicsCompressor(), lim = ctx.createDynamicsCompressor();
+      lim.ratio.value = 20; lim.knee.value = 0; lim.attack.value = 0.001; lim.release.value = 0.1;
+      merge.connect(hpf); hpf.connect(peak); peak.connect(low); low.connect(high); high.connect(meter); high.connect(agc); agc.connect(comp); comp.connect(lim); lim.connect(ctx.destination);
+      nodes = { split, g, hpf, peak, low, high, meter, agc, comp, lim };
+    }
+    return true;
+  }
+  function route(on) {
+    try { src.disconnect(); } catch { /* not yet */ }
+    src.connect(on ? nodes.split : ctx.destination);
+  }
+  function setParams(p) {
+    const t = ctx.currentTime, n = nodes, to = (param, v) => param.setTargetAtTime(v, t, 0.05);
+    [0, 0, p.centre, p.lfe, p.surr, p.surr].forEach((x, i) => to(n.g[i].gain, db(x)));
+    n.hpf.frequency.setTargetAtTime(p.hpf || 20, t, 0.05);
+    to(n.peak.gain, p.peak); to(n.low.gain, p.low); to(n.high.gain, p.high);
+    const boost = Math.max(0, p.peak, p.low, p.high, p.centre);
+    if (!p.agc) { gain = boost ? -Math.min(6, boost) / 2 : 0; to(n.agc.gain, db(gain)); }   // (room for the boosts: the limiter isn't busy)
+    if (p.comp) { n.comp.threshold.value = p.comp.thr; n.comp.ratio.value = p.comp.ratio; n.comp.attack.value = p.comp.att; n.comp.release.value = p.comp.rel; n.comp.knee.value = 6; }
+    else { n.comp.threshold.value = 0; n.comp.ratio.value = 1; }
+    n.lim.threshold.value = p.ceil;
+    clearInterval(timer); timer = null;
+    if (p.agc) {
+      const buf = new Float32Array(n.meter.fftSize);
+      timer = setInterval(() => {   // the slow gain: toward the target, a few dB a second at most; held in near silence
+        n.meter.getFloatTimeDomainData(buf);
+        let sum = 0; for (const x of buf) sum += x * x;
+        const level = 10 * Math.log10(sum / buf.length + 1e-12) + 3;   // (+3: a sine's RMS vs its peak, roughly LUFS-ish)
+        if (level < p.agc.gate) return;
+        const goal = Math.max(p.agc.down, Math.min(p.agc.up, p.agc.target - level));
+        const step = (goal > gain ? p.agc.upRate : p.agc.downRate) * 0.25;
+        gain += Math.max(-step, Math.min(step, goal - gain));
+        n.agc.gain.setTargetAtTime(db(gain), ctx.currentTime, 0.1);
+      }, 250);
+    }
+  }
+  // p: Sound.params(...) or null (off)
+  function set(p) {
+    want = p;
+    if (!ok() || (!p && !src)) return;   // (off and never routed: nothing touched)
+    if (!build()) { waitForGesture(); return; }
+    route(!!p);
+    if (p) setParams(p); else { clearInterval(timer); timer = null; }
+  }
+  let waiting = false;
+  function waitForGesture() {   // a browser starts audio only after a key or a tap on the page
+    if (waiting) return;
+    waiting = true;
+    const go = () => { waiting = false; removeEventListener("pointerdown", go, true); removeEventListener("keydown", go, true);
+      ctx?.resume?.().then(() => set(want)).catch(() => {}); };
+    addEventListener("pointerdown", go, true); addEventListener("keydown", go, true);
+  }
+  const debug = () => ({ routed: !!src && !!nodes, ctx: ctx?.state || null, on: !!want, centre: nodes ? Math.round(20 * Math.log10(nodes.g[2].gain.value || 1e-9) * 10) / 10 : null,
+    peak: nodes?.peak.gain.value ?? null, hpf: nodes?.hpf.frequency.value ?? null, threshold: nodes?.comp.threshold.value ?? null, limiter: nodes?.lim.threshold.value ?? null, agc: !!timer });
+  return { set, debug };
 })();
 
 // Watch (one item in the menu): Movies | Shows | Anime, each its own page; the last one used opens next time
@@ -4440,6 +4615,9 @@ async function renderAccount(tok) {
         `<option value="${k}" ${window.EncoreTVAndroid.controlsDim() === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>` : ""}
     ${window.EncoreTVAndroid?.pauseWhenTvOff && tvMode ? `<div class="panel"><label class="sb-row"><span>Pause when the TV is switched off</span>
       <input type="checkbox" id="acc-tvoff" ${window.EncoreTVAndroid.pauseWhenTvOff() ? "checked" : ""}></label></div>` : ""}
+    <div class="panel"><h2 class="panel-h">Sound</h2><label class="sb-row"><span>Sound for videos, movies and shows<br><span class="muted small">Where you haven't picked one for a show or movie (the player's Sound button): even volume, clearer voices, or quiet at night. In the app, a Sound choice decodes Dolby and DTS sound on this device (no passthrough to a receiver while it's on).</span></span>
+      <select id="acc-sound" aria-label="Sound for videos, movies and shows">${["off", "even", "dialogue", "night"].map((k) =>
+        `<option value="${k}" ${(state.me.settings?.tv_sound || "off") === k ? "selected" : ""}>${Sound.NAMES[k]}</option>`).join("")}</select></label></div>
     <div class="panel"><h2 class="panel-h">Play from your phone</h2>
       <p class="muted small">Phones signed in to this profile can send videos to this device while Encore TV is open on it (Cast button on a video).</p>
       <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
@@ -4465,6 +4643,13 @@ async function renderAccount(tok) {
   $("#acc-ctl-web")?.addEventListener("change", (e) => { store.set("tv.ctlStyle", e.target.value); Controls.drawBig(); toast("Saved on this device"); });
   $("#acc-ctl")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsStyle(e.target.value); toast("Saved"); });
   $("#acc-dim")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsDim(e.target.value); toast("Saved"); });
+  $("#acc-sound").addEventListener("change", async (e) => {
+    try {
+      state.me = await api("/api/me/settings", { method: "POST", body: { tv_sound: e.target.value } }); toast("Saved");
+      const it = Player.current;   // (playing something with no Sound of its own: it changes now)
+      if (it && !(it.type === "addon" ? Titles.picks(it).sound : store.get(ukey("sound:yt"), null))) Sound.apply(it, Sound.forItem(it));
+    } catch (er) { toast(er.message); }
+  });
   $("#acc-tvoff")?.addEventListener("change", (e) => window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked));
   $("#acc-hdr")?.addEventListener("change", (e) => { Caps.setHdr(e.target.checked); toast(e.target.checked ? "HDR on (from the next video)" : "HDR off (from the next video)"); });
   view.querySelectorAll("[data-sb]").forEach((el) => el.addEventListener("change", async () => {

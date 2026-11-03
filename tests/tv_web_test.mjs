@@ -83,6 +83,7 @@ const FAKE = () => {
     showVideo: (on) => { log.push(["showVideo", on]); P.shown = on; },
     loading: (j) => log.push(["loading", j === "null" ? null : JSON.parse(j)]),
     fadeOut: (ms) => { log.push(["fadeOut", ms]); P.playing = false; state(); },
+    setSound: (j) => log.push(["setSound", JSON.parse(j)]),
     setQuality: (h) => log.push(["setQuality", h]),
     setAudioOnly: (on) => log.push(["setAudioOnly", on]),
     state: () => JSON.stringify(P.id ? { id: P.id, pos: P.pos, dur: 6, playing: P.playing } : null),
@@ -962,6 +963,36 @@ try {
   const zoom = await page.evaluate(() => document.querySelector("#video").style.transform);
   ok(/^scale\(1\.3\d*\)$/.test(zoom) && await page.evaluate(() => Titles.picks(Player.current).picture === "bars"),
     "Remove black bars: a 16:9 file zoomed so a 2.39:1 film inside it fills the screen (" + zoom + "), remembered for this movie");
+  {   // Sound: a list saying what each does; Clear dialogue sets the Web Audio chain; Custom by steps; per movie, YouTube apart
+    await page.hover("#stage video"); await page.click("#ctl-fx");
+    await page.waitForSelector("#menu:not([hidden]) .menu-item");
+    const items = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.innerText.split("\n")));
+    ok(items.map((x) => x[0]).join() === "Off,Even volume,Clear dialogue,Night,Custom" && items.every((x) => x.length > 1) && /for this movie/.test(await page.textContent("#menu")),
+      "Sound: a list, each saying what it does (for this movie)");
+    await page.click('#menu .menu-item:has-text("Clear dialogue")');
+    await page.waitForFunction(() => { const d = WebFx.debug(); return d.routed && d.ctx === "running" && Math.abs(d.centre - 6) < 0.3 && Math.abs(d.peak - 4) < 0.2 && d.hpf > 85; }, null, { timeout: 5000 });
+    ok(await page.evaluate(() => Titles.picks(Player.current).sound?.mode === "dialogue" && document.querySelector("#ctl-fx").classList.contains("on")),
+      "Clear dialogue: the centre channel +6 dB, the voice range +4 dB, less rumble (Web Audio), remembered for this movie");
+    await page.click("#ctl-fx");
+    await page.click('#menu .menu-item:has-text("Custom")');
+    await page.waitForSelector('#fx-custom [data-fx="voice"][data-by="1"]');
+    await page.click('#fx-custom [data-fx="voice"][data-by="1"]'); await page.click('#fx-custom [data-fx="voice"][data-by="1"]');
+    await page.click('#fx-custom [data-fx="bass"][data-by="-1"]'); await page.click('#fx-custom [data-fx="even"][data-by="1"]');
+    await page.waitForFunction(() => Math.abs(WebFx.debug().peak - 2) < 0.2 && WebFx.debug().agc, null, { timeout: 5000 });
+    ok(/\+2 dB/.test(await page.textContent('#fx-custom [data-fxv="voice"]')) && /A little/.test(await page.textContent('#fx-custom [data-fxv="even"]')),
+      "Custom: − and + for voices, bass, treble and evening out, heard at once");
+    await page.click('#menu .menu-item:has-text("Done")');
+    ok(await page.evaluate(() => JSON.stringify(Titles.picks(Player.current).sound) === JSON.stringify({ mode: "custom", voice: 2, bass: -1, treble: 0, even: "little" })),
+      "Custom: kept for this movie");
+    ok(await page.evaluate(() => { Sound.remember({ type: "video", id: "vvvvvvvvvv1" }, { mode: "even" });
+      return Sound.forItem({ type: "video", id: "zzzzzzzzzz9" }).mode === "even" && Sound.forItem(Player.current).mode === "custom"; }),
+      "Sound: YouTube videos have one of their own, apart from this movie's");
+    await page.click("#ctl-fx");
+    await page.click('#menu .menu-item:has-text("Off")');
+    await page.waitForFunction(() => !WebFx.debug().on && !WebFx.debug().agc);
+    ok(true, "Sound off: the chain is bypassed");
+    await page.evaluate(() => store.set(ukey("sound:yt"), null));
+  }
   await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });   // (its own few seconds aren't kept)
   await sleep(500);
   await page.evaluate(() => fetch("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -1378,6 +1409,13 @@ try {
   await page.selectOption('[data-sb="outro"]', "auto");
   await page.waitForFunction(() => /Saved \(from the next video\)/.test(document.querySelector("#toast").textContent));
   ok((await (await page.request.get(BASE + "/api/me")).json()).settings.sponsorblock.outro === "auto", "sponsorblock: a change is saved to the profile");
+  await page.selectOption("#acc-sound", "even");
+  await page.waitForFunction(async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "even");
+  ok(await page.waitForFunction(() => Sound.forItem({ type: "addon", id: "a:movie:tt0000077" }).mode === "even", null, { timeout: 5000 }).then(() => true, () => false),
+    "Account → Sound: the profile's default, for anything without its own");
+  ok((await page.request.post(BASE + "/api/me/settings", { data: { tv_sound: "loud" }, headers: { Origin: BASE } })).status() === 400, "Account → Sound: only its choices");
+  await page.selectOption("#acc-sound", "off");
+  await page.waitForFunction(async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "off");
   await page.selectOption('[data-sb="outro"]', "button");
   await page.waitForFunction(() => /Saved \(from the next video\)/.test(document.querySelector("#toast").textContent) && document.querySelector('[data-sb="outro"]').value === "button");
   await sleep(300);
@@ -2098,6 +2136,14 @@ try {
   ok(sent.subtitles.length === 3 && sent.subtitles.every((x) => /^http:\/\/127\.0\.0\.1:\d+\/api\/tv\/addon\/sub\//.test(x.url)) && sent.subtitles[0].label === "English"
     && JSON.stringify(sent.tracks) === JSON.stringify({ audio: ["en"], subs: "smart", remember: { text: "es", picture: "bars" } }),
     "the app gets the subtitles, English audio first, and this movie's remembered pick (Spanish subtitles, picked earlier)");
+  ok(JSON.stringify(sent.sound) === JSON.stringify({ mode: "off" }), "the app gets the movie's Sound (none picked: the profile's default, Off)");
+  {   // Sound picked on the app's player: remembered for the movie; picked on the page (or the Account default): handed to the app
+    await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sound", id: "a:movie:tt0000001", sound: { mode: "night" } })));
+    ok(await tvp.evaluate(() => Titles.picks(Player.current).sound?.mode === "night"), "Sound picked on the app's player: remembered for this movie");
+    await tvp.evaluate(() => Sound.choose({ mode: "dialogue" }));
+    ok(await tvp.evaluate(() => { const l = window.__fake.log.filter((x) => x[0] === "setSound").pop()?.[1];
+      return l?.id === "a:movie:tt0000001" && l.sound.mode === "dialogue"; }), "Sound picked on the page: the app's player gets it at once");
+  }
   await phone.waitForFunction(async () => (await (await fetch("/api/tv/screens")).json()).screens.some((x) => x.now?.video?.id === "a:movie:tt0000001"), null, { timeout: 40000, polling: 1000 });
   {   // a TV playing a movie: phones see it ("Playing: Test Movie"), with what they need to take it over
     const sc = (await (await phone.request.get(BASE + "/api/tv/screens")).json()).screens.find((x) => x.now?.video?.id === "a:movie:tt0000001");
@@ -2114,7 +2160,8 @@ try {
   ok(/doesn't decode DTS sound.*Audio & subtitles/.test(why[0]) && /Dolby Vision only/.test(why[1]) && why[2] === null,
     "in the app, a version's note says why: DTS sound it can't decode, or Dolby Vision only (not 'a browser')");
   await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "tracks", id: "a:movie:tt0000001", audio: "ja", text: "en" })));
-  ok(await tvp.evaluate(() => JSON.stringify(Titles.picks(Player.current))) === JSON.stringify({ text: "en", picture: "bars", audio: "ja" }), "audio and subtitles picked on the app's player: remembered for the next time");
+  ok(await tvp.evaluate(() => (({ sound, ...r }) => JSON.stringify(r))(Titles.picks(Player.current))) === JSON.stringify({ text: "en", picture: "bars", audio: "ja" }),   // eslint-disable-line no-unused-vars
+    "audio and subtitles picked on the app's player: remembered for the next time");
   ok(sent.picture === "bars", "the app gets this movie's remembered picture size (Remove black bars, picked earlier)");
   await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "picture", id: "a:movie:tt0000001", mode: "fill" })));
   ok(await tvp.evaluate(() => Titles.picks(Player.current).picture === "fill"), "a picture size picked on the app's player: remembered for this movie");
