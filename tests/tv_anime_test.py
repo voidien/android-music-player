@@ -56,7 +56,7 @@ def main():
            "ENCORE_FEATURES": "tv_addons,tv_anime", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "",
            "ANILIST_URL": f"{m}/anilist/graphql", "ANILIST_OAUTH_URL": f"{m}/anilist/oauth", "ANILIST_RATE": "1000",
            "ANILIST_CLIENT_ID": "alid", "ANILIST_CLIENT_SECRET": "alsecret", "ANILIST_REDIRECT_URL": f"http://127.0.0.1:{TV}/al/done",
-           "ANIME_MAP_URL": f"{m}/anime-map.json", "KITSU_URL": f"{m}/kitsu"}
+           "ANIME_MAP_URL": f"{m}/anime-map.json", "KITSU_URL": f"{m}/kitsu", "ANISKIP_URL": f"{m}/aniskip"}
     for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
         env.pop(k, None)
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
@@ -128,6 +128,18 @@ def main():
         check("sub: Japanese audio, English subtitles on", a.j("/api/tv/addon/play/series/kitsu:1:1")["tracks"] == {"audio": ["ja", "en"], "subs": "en"})
         check("another profile's order is its own", b.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"][0]["lang"] == "dual"
               and b.j("/api/tv/anime/1001")["entry"] is None)
+        # Skip intro / recap / credits (AniSkip, by MyAnimeList id: kitsu 1 = AniList 1001 = MAL 5001)
+        sk = a.j("/api/tv/anime/skips/series/kitsu:1:1?len=1420")["items"]
+        check("anime skips: the intro and credits made for this cut (by its length), junk left out",
+              [(x["category"], x["start"], x["end"]) for x in sk] == [("intro", 90.0, 180.0), ("outro", 1300.0, 1390.0)])
+        sk6 = a.j("/api/tv/anime/skips/series/kitsu:1:1?len=6")["items"]
+        check("anime skips: a short file gets its own (recap, then intro)", [x["category"] for x in sk6] == ["recap", "intro"] and sk6[1]["start"] == 2.0)
+        check("anime skips: an anime without any, or not an anime: none (and no error)",
+              a.j("/api/tv/anime/skips/series/kitsu:2:1")["items"] == [] and a.j("/api/tv/anime/skips/movie/tt0000001")["items"] == [])
+        check("anime skips: bad ids refused", a.req("/api/tv/anime/skips/series/kitsu:1:..%2Fx")[0] in (400, 404))
+        me = a.j("/api/me/settings", method="POST", body={"anime_skip": {"intro": "auto", "recap": "off", "outro": "nonsense", "x": 1}})
+        check("anime skips: the profile's choices, cleaned", me["settings"]["anime_skip"] == {"intro": "auto", "recap": "off", "outro": "button"})
+
         check("bad audio refused", a.req("/api/me/settings", "POST", {"anime_audio": "loud"})[0] == 400
               and a.req("/api/tv/anime/list", "POST", {"id": 1001, "audio": "loud"})[0] == 400)
 

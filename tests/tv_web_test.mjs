@@ -51,7 +51,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
   ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000",   // a fake AniList
   ANILIST_CLIENT_ID: "alid", ANILIST_CLIENT_SECRET: "alsecret", ANILIST_REDIRECT_URL: `http://127.0.0.1:${TV}/al/done`,
-  ANIME_MAP_URL: `http://127.0.0.1:${MEDIA}/anime-map.json`, KITSU_URL: `http://127.0.0.1:${MEDIA}/kitsu`,
+  ANIME_MAP_URL: `http://127.0.0.1:${MEDIA}/anime-map.json`, KITSU_URL: `http://127.0.0.1:${MEDIA}/kitsu`, ANISKIP_URL: `http://127.0.0.1:${MEDIA}/aniskip`,
   RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
@@ -1165,6 +1165,16 @@ try {
   ok(/English Dub/.test(await page.textContent("#menu .menu-item")), "its versions: dubbed first");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  {   // an anime episode playing: AniSkip's recap and intro for this file's length, marked on the bar, with a Skip button
+    await page.goto(BASE + "/#/play/" + encodeURIComponent("a:series:kitsu:1:1"));
+    await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.2 && v.duration > 1; }, null, { timeout: 30000 });
+    await page.evaluate(() => { const v = document.querySelector("#video"); v.pause(); v.currentTime = 2.5; v.play(); });
+    await page.waitForFunction(() => /Skip intro/.test(document.querySelector("#sb-skip:not([hidden])")?.textContent || ""), null, { timeout: 10000 });
+    ok(await page.$$eval("#ctl-marks i", (x) => x.length) === 2, "anime: Skip intro while it's on (AniSkip, the timestamps for this cut), recap and intro marked on the bar");
+    await page.click("#sb-skip");
+    ok(await page.evaluate(() => document.querySelector("#video").currentTime >= 3.9), "Skip intro: past it");
+    await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
+  }
   await page.evaluate(() => Positions.save({ id: "a:movie:kitsu:3", name: "Anime Film" }, 5000, 5000, true));   // (the film, watched to the end)
   await page.waitForFunction(() => /How was Anime Film/.test(document.querySelector("#menu:not([hidden])")?.textContent || ""));
   ok(true, "the last of an anime: Completed, and it asks for a score");

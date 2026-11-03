@@ -31,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sponsorblock  # noqa: E402
+import aniskip  # noqa: E402
 import webauthn  # noqa: E402
 import store  # noqa: E402
 import bandwidth  # noqa: E402
@@ -42,7 +43,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.105"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.106"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -169,7 +170,8 @@ def features_for(user):
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
-                    "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS)}
+                    "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS),
+                    "anime_skip": dict(aniskip.DEFAULTS)}
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
@@ -1768,6 +1770,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             patch["anime_audio"] = body["anime_audio"]
         if "sponsorblock" in body:   # Encore TV
             patch["sponsorblock"] = sponsorblock.clean_settings(body["sponsorblock"])
+        if "anime_skip" in body:   # Encore TV's anime: Skip intro / recap / credits (aniskip.py)
+            patch["anime_skip"] = aniskip.clean_settings(body["anime_skip"])
         store.update_settings(self.uid, patch)
         self.send_json(self.me())
 

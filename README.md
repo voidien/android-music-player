@@ -226,6 +226,7 @@ If playback breaks, that button is the first thing to try.
 | `TV_LIVE_IDLE_HOURS` | `2` | Channels only non-admin profiles follow are looked at only while Encore TV was used this recently (admins' channels: always) |
 | `TV_RECORD_MAX_HOURS` | `12` | Longest live recording |
 | `SPONSORBLOCK_URL` | `https://sponsor.ajay.app` | SponsorBlock service Encore TV asks (a mirror works too) |
+| `ANISKIP_URL` | `https://api.aniskip.com` | AniSkip, for anime's Skip intro / recap / credits (a mirror works too) |
 | `TS_TV_SERVE_FILE` | `serve-tv.json` | `serve-tv.json` = Funnel on, `serve-tv-private.json` = tailnet-only |
 | `SETUP_CODE` | empty | Code to create the first (admin) profile; random and printed in the logs when public |
 | `YT_LOCATION` | empty | Country for charts/recommendations (e.g. `US`) |

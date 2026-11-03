@@ -228,3 +228,20 @@ Each step gets tests, a commit and a push on the session branch; nothing goes to
   mapping is skipped rather than guessed.
 - **The profile's AIOStreams needs an addon that finds streams by Kitsu id** (most anime addons do). The
   Account page says so when none of the profile's anime plays.
+
+## Skip intro, recap and credits (0.2.106)
+
+An anime episode (or film) played from the profile's addon gets AniSkip's crowd-sourced timestamps
+(`server/aniskip.py`, route `/api/tv/anime/skips/<kind>/<item>?len=`, in `anime.py`):
+- Which anime: a Kitsu id, or an IMDb id and season that can only be one anime (`anime.episode_of`, also used when a
+  watch moves the list), then its MyAnimeList id (the id file's `mal_id`, else AniList's `idMal`).
+- AniSkip is asked by MyAnimeList id and episode number, only once the episode plays and its length is known. Several
+  submissions for the same kind are different cuts of the episode: the one whose length is nearest the file's (within
+  30 s) wins. Junk (backwards, under 1 s, over 10 minutes) is left out. Cached 12 h; AniSkip down: none for 2 minutes.
+- They become the same segments SponsorBlock gives YouTube (`Sponsor.loadAnime` on the page): the app's Skip button
+  and auto-skip (`Sponsor.kt`, no app update needed), the page's button and the marks on its bar.
+- Account → Anime: Intros, Recaps, Credits, each Show a Skip button (default) / Skip automatically / Do nothing
+  (settings `anime_skip`, `aniskip.clean_settings`).
+- Tests: `test_anime.py` (picking, settings), `tv_anime_test.py` (the route against a fake AniSkip on mock_media),
+  `tv_web_test.mjs` (Skip intro on a playing episode).
+

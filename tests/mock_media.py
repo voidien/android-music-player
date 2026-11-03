@@ -233,6 +233,7 @@ def addon(path, host):
     return 404, b"", "text/plain"
 
 
+ANISKIP_CALLS = []   # what Encore asked the fake AniSkip (mal, episode, query)
 ANILIST_CALLS = []   # what Encore asked the fake AniList (operation, variables), for tests to check
 AL_RELATIONS = {1001: [("SEQUEL", 1002)], 1002: [("PREQUEL", 1001), ("SIDE_STORY", 1003)], 1003: [("PARENT", 1002)]}
 
@@ -620,6 +621,18 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, anime_map(), "application/json")
         if u.path == "/kitsu/mappings":
             return self.send(*kitsu_mappings(u.query))
+        m = re.match(r"^/aniskip/v2/skip-times/(\d+)/(\d+)$", u.path)
+        if m:   # a fake AniSkip: Test Anime (MAL 5001) episodes have an intro (two cuts), a recap and credits
+            import json
+            ANISKIP_CALLS.append((int(m.group(1)), int(m.group(2)), u.query))
+            if m.group(1) != "5001":
+                return self.send(404, json.dumps({"found": False, "results": [], "message": "No skip times found"}).encode(), "application/json")
+            r = [{"interval": {"startTime": 90.0, "endTime": 180.0}, "skipType": "op", "skipId": "op-tv", "episodeLength": 1420.0},
+                 {"interval": {"startTime": 2.0, "endTime": 4.0}, "skipType": "op", "skipId": "op-short", "episodeLength": 6.0},
+                 {"interval": {"startTime": 0.5, "endTime": 1.8}, "skipType": "recap", "skipId": "recap-1", "episodeLength": 6.0},
+                 {"interval": {"startTime": 1300.0, "endTime": 1390.0}, "skipType": "ed", "skipId": "ed-tv", "episodeLength": 1420.0},
+                 {"interval": {"startTime": 9.0, "endTime": 5.0}, "skipType": "ed", "skipId": "bad", "episodeLength": 0}]
+            return self.send(200, json.dumps({"found": True, "results": r, "message": "Successfully found skip times"}).encode(), "application/json")
         m = re.match(r"^/subs/(en|es|fr)\.(srt|srt\.gz|vtt)$", u.path)
         if m:   # subtitle files (SRT, gzipped SRT, WebVTT)
             import gzip

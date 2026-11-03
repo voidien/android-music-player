@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.105";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.106";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1593,6 +1593,8 @@ const Player = (() => {
     // reports ("playing" at the start, before any picture) came too soon, and the cover went before the video showed
     if (!E.native && Cover.id && cur?.id === Cover.id && shown === cur.id && E.time > 0 && !E.paused && !E.buffering) Cover.hide();
     if (cur && shown === cur.id && E.time > 0) lastGood = { id: cur.id, t: E.time };
+    // a movie or an episode, once its length is known: an anime's skips (intro, recap, credits)
+    if (cur?.type === "addon" && shown === cur.id && E.duration > 0 && skipsFor !== cur.id && Features.has("tv_anime")) { skipsFor = cur.id; Sponsor.loadAnime(cur, E.duration); }
     Sponsor.tick(); Controls.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
     // 30 s before the end: get the next video ready, so autoplay starts it at once
@@ -1604,7 +1606,7 @@ const Player = (() => {
       Titles.after(cur).then((n) => n && Titles.prefetch([{ kind: "series", item: n.item }])).catch(() => {});
     }
   });
-  let aheadFor = null;
+  let aheadFor = null, skipsFor = null;
   $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());
   $("#dock-next").onclick = next;
   $("#dock-close").onclick = stop;
@@ -1880,6 +1882,27 @@ const Sponsor = (() => {
     }
     if (!native) drawBar(p.markers ? segs : [], d.duration);
   }
+  // an anime episode (or film): its intro, recap and credits, from AniSkip (by the episode and the file's length), with
+  // the profile's choices (Account → Anime); then the same Skip button / skipping as SponsorBlock's
+  const ANIME = { intro: ["Intro", SB.intro[1]], recap: ["Recap", SB.preview[1]], outro: ["Credits", SB.outro[1]] };
+  async function loadAnime(it, dur) {
+    const p = parsedKind(it.id); if (!p) return;
+    const my = ++seq, choice = { intro: "button", recap: "button", outro: "button", ...(state.me?.settings?.anime_skip || {}) };
+    let items = [];
+    try { items = (await api(`/api/tv/anime/skips/${p.kind}/${enc(p.item)}?len=${Math.round(dur)}`)).items || []; } catch { return; }
+    if (my !== seq || Player.current?.id !== it.id) return;
+    id = it.id; started = Date.now();
+    segs = items.map((x) => ({ ...x, action: choice[x.category] || "off", label: ANIME[x.category]?.[0] || x.category })).filter((x) => x.action !== "off");
+    if (!segs.length) return;
+    const B = window.EncoreTVAndroid;
+    native = !!(E().native && typeof B?.setSegments === "function");
+    if (native) {
+      try { B.setSegments(JSON.stringify({ id, markers: true, items: segs.map((x) => ({ ...x, color: ANIME[x.category]?.[1] || "#fff" })) })); }
+      catch { native = false; }
+    }
+    if (!native) drawBar(segs.map((x) => ({ ...x, category: x.category === "recap" ? "preview" : x.category })), dur);
+  }
+  const parsedKind = (k) => { const m = /^a:([a-z]{1,12}):(.+)$/.exec(k || ""); return m ? { kind: m[1], item: m[2] } : null; };
   function drawBar(list, dur) {
     bar.hidden = !list.length || !dur;
     bar.innerHTML = bar.hidden ? "" : list.map((x) => {
@@ -1891,7 +1914,7 @@ const Sponsor = (() => {
   // ~25 s before a skip: the server fetches what comes right after it, so the jump doesn't stall
   function warm(t) {
     for (const x of segs) {
-      if (x.category === "poi_highlight" || undone.has(x.id) || warmed.has(x.id)) continue;
+      if (x.category === "poi_highlight" || undone.has(x.id) || warmed.has(x.id) || String(id).startsWith("a:")) continue;   // (YouTube's pieces only)
       if (t < x.start - 25 || t >= x.start) continue;
       warmed.add(x.id);
       api(`/api/tv/warm/${enc(id)}`, { method: "POST", body: { t: x.end } }).catch(() => {});
@@ -1929,7 +1952,7 @@ const Sponsor = (() => {
     try { return ((await api(`/api/tv/segments/${enc(vid)}`)).items || []).filter((x) => p[x.category] === "auto" && x.category !== "poi_highlight" && x.end > x.start)
       .map((x) => ({ ...x, label: SB[x.category]?.[0] || x.category })); } catch { return []; }
   }
-  return { load, tick, clear, castSegments };
+  return { load, loadAnime, tick, clear, castSegments };
 })();
 
 // --------------------------------------------------- the page's own player controls
@@ -3552,7 +3575,17 @@ async function animePanel(el) {
     <label class="sb-row"><span>Play first<br><span class="muted small">Unless an anime's page says otherwise</span></span>
       <select id="an-pref" class="field select" style="max-width:200px"><option value="sub" ${pref === "sub" ? "selected" : ""}>Subtitled (sub)</option>
       <option value="dub" ${pref === "dub" ? "selected" : ""}>Dubbed (dub)</option></select></label>
+    ${[["intro", "Intros", "The opening song"], ["recap", "Recaps", "What happened last time"], ["outro", "Credits", "The ending song and credits"]].map(([k, name, what]) => {
+      const v = (state.me.settings?.anime_skip || {})[k] || "button";
+      return `<label class="sb-row"><span>${name}<br><span class="muted small">${what} (AniSkip's timestamps, where people have added them)</span></span>
+        <select class="field select" data-askip="${k}" aria-label="${name}" style="max-width:240px">${[["button", "Show a Skip button"], ["auto", "Skip automatically"], ["off", "Do nothing"]]
+          .map(([o, n]) => `<option value="${o}" ${o === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
+    }).join("")}
     <div id="an-anilist"></div>`;
+  el.querySelectorAll("[data-askip]").forEach((sel) => { sel.onchange = async () => {
+    const anime_skip = Object.fromEntries([...el.querySelectorAll("[data-askip]")].map((x) => [x.dataset.askip, x.value]));
+    try { state.me = await api("/api/me/settings", { method: "POST", body: { anime_skip } }); toast("Saved"); } catch (er) { toast(er.message); }
+  }; });
   el.querySelector("#an-pref").onchange = async (e) => {
     try { state.me = await api("/api/me/settings", { method: "POST", body: { anime_audio: e.target.value } }); toast("Saved"); } catch (er) { toast(er.message); }
   };

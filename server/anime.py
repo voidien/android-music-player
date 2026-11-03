@@ -11,6 +11,7 @@ import time
 import urllib.parse
 
 import anilist
+import aniskip
 import animelist
 import animemap
 import watchsites
@@ -214,6 +215,29 @@ def audio_pref(user, e=None):
 
 
 # ------------------------------------------------------------ the profile's list moving by itself
+def episode_of(kind, item):
+    """(AniList id, episode number) of a movie or an episode played from the addon, when it's an anime Encore knows:
+    a Kitsu id ("kitsu:123:5"), or an IMDb id and season that can only be one anime ("tt…:1:5"). Else (None, None)."""
+    parts = (item or "").split(":")
+    if parts[0] == "kitsu" and len(parts) >= 2 and parts[1].isdigit():
+        n = int(parts[-1]) if kind == "series" and len(parts) >= 3 and parts[-1].isdigit() else 1
+        return animemap.anilist_of_kitsu(int(parts[1])), n
+    if kind == "series" and parts[0].startswith("tt") and len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+        return animemap.imdb_season(parts[0], int(parts[1])), int(parts[2])
+    return None, None
+
+
+def mal_of(aid):
+    """An AniList anime's MyAnimeList id (AniSkip's): from the id file, else AniList itself."""
+    e = animemap.entry(aid)
+    if e and e.get("mal"):
+        return e["mal"]
+    try:
+        return (cards_of([aid]).get(aid) or {}).get("mal")
+    except (app.UpstreamError, LookupError):
+        return None
+
+
 def note_watch(uid, user, v, pos, dur):
     """A movie or episode's position was saved (tv.api_tv_position_set). When it's finished (90%) and it's an anime
     on AniList (a Kitsu id, or an IMDb id and season that can only be one anime), the list moves. Returns what
@@ -221,14 +245,9 @@ def note_watch(uid, user, v, pos, dur):
     if not (on(user) and dur and pos >= 0.9 * dur):
         return None
     item, kind = v.get("item") or "", v.get("kind")
-    aid, n = None, None
-    parts = item.split(":")
-    if parts[0] == "kitsu" and len(parts) >= 2 and parts[1].isdigit():
-        aid = animemap.anilist_of_kitsu(int(parts[1]))
-        n = int(parts[-1]) if kind == "series" and len(parts) >= 3 and parts[-1].isdigit() else 1
-    elif kind == "series" and (v.get("show") or "").startswith("tt") and v.get("season") and v.get("episode"):
-        aid = animemap.imdb_season(v["show"], v["season"])
-        n = v["episode"]
+    aid, n = episode_of(kind, item)
+    if not aid and kind == "series" and (v.get("show") or "").startswith("tt") and v.get("season") and v.get("episode"):
+        aid, n = animemap.imdb_season(v["show"], v["season"]), v["episode"]
     if not aid or not n:
         return None
     try:
@@ -387,6 +406,29 @@ class AnimeRoutes:
 
     def anime_need(self):
         app.need_access(self.user, "tv_anime")
+
+    def api_tv_anime_skips(self, qs, kind, item):
+        """An anime episode's intro, recap and credits (AniSkip), as the players' skip segments: {"items": [...]}.
+        ?len= the file's length in seconds (it picks the timestamps made for that cut). Not an anime: no items."""
+        self.anime_need()
+        app.need_access(self.user, "tv_addons")
+        aid, n = episode_of(kind, item)
+        mal = mal_of(aid) if aid else None
+        if not mal:
+            return self.send_json({"items": []})
+        length = self.q1(qs, "len", "")
+        length = int(length) if length.isdigit() and 0 < int(length) < 100000 else None
+        key = ("aniskip", mal, n, length // 30 if length else None)
+        hit = app.CACHE.get(key)
+        if hit is None:
+            try:
+                hit = {"items": aniskip.fetch(mal, n, length)}
+                app.CACHE.put(key, hit, 12 * 3600)
+            except Exception as e:   # AniSkip down or slow: the episode plays as it is (asked again in 2 min)
+                app.log("aniskip:", repr(e)[:200])
+                hit = {"items": [], "error": "AniSkip didn't answer"}
+                app.CACHE.put(key, hit, 120)
+        self.send_json(hit)
 
     def api_tv_anime_home(self, qs):
         self.anime_need()
@@ -621,6 +663,7 @@ ROUTES = [
     ("GET", r"^/api/tv/anime/list$", AnimeRoutes.api_tv_anime_list, False),
     ("POST", r"^/api/tv/anime/list$", AnimeRoutes.api_tv_anime_list_set, False),
     ("GET", r"^/api/tv/anime/(\d{1,8})$", AnimeRoutes.api_tv_anime_show, False),
+    ("GET", r"^/api/tv/anime/skips/(movie|series)/([A-Za-z0-9._-]{1,40}(?::[A-Za-z0-9._-]{1,40}){0,3})$", AnimeRoutes.api_tv_anime_skips, False),
     ("GET", r"^/api/tv/anilist$", AnimeRoutes.api_tv_anilist, False),
     ("POST", r"^/api/tv/anilist$", AnimeRoutes.api_tv_anilist_set, False),
     ("DELETE", r"^/api/tv/anilist$", AnimeRoutes.api_tv_anilist_clear, False),

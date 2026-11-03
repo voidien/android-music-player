@@ -129,3 +129,30 @@ def test_one_show_many_seasons():
     by_a, _k, _i = animemap.index(rows)
     g = animemap.groups(by_a)
     assert g == {"tvdb:500": [1, 2], "tmdbtv:77": [3, 4]} and by_a[5]["group"] is None and by_a[6]["group"] is None
+
+
+# ------------------------------------------------------------ AniSkip (intro / recap / credits)
+def test_aniskip_pick_nearest_cut_and_junk():
+    import aniskip
+    r = [{"interval": {"startTime": 90, "endTime": 180}, "skipType": "op", "skipId": "a", "episodeLength": 1420},
+         {"interval": {"startTime": 80, "endTime": 170}, "skipType": "op", "skipId": "b", "episodeLength": 1400},
+         {"interval": {"startTime": 5, "endTime": 3}, "skipType": "ed", "skipId": "bad", "episodeLength": 1420},
+         {"interval": {"startTime": 0, "endTime": 900}, "skipType": "recap", "skipId": "long", "episodeLength": 1420},
+         {"interval": {"startTime": 1300, "endTime": 1390}, "skipType": "mixed-ed", "skipId": "c", "episodeLength": 1421},
+         {"interval": {"startTime": 10, "endTime": 20}, "skipType": "nonsense", "skipId": "d"}, "junk"]
+    out = aniskip.pick(r, 1419)
+    assert [(x["category"], x["id"]) for x in out] == [("intro", "a"), ("outro", "c")]
+    assert [x["id"] for x in aniskip.pick(r, 1401)] == ["b", "c"]
+    assert aniskip.pick(r, 600) == []   # (no cut near this length)
+    assert [x["category"] for x in aniskip.pick(r)] == ["intro", "outro"]   # (length unknown: the first of each)
+    assert aniskip.pick(None) == [] and aniskip.pick({"x": 1}) == []
+
+
+def test_aniskip_settings_and_ids():
+    import aniskip
+    import pytest
+    assert aniskip.clean_settings(None) == {"intro": "button", "recap": "button", "outro": "button"}
+    assert aniskip.clean_settings({"intro": "auto", "recap": "off", "outro": "x", "y": 1}) == {"intro": "auto", "recap": "off", "outro": "button"}
+    for bad in ((0, 1), (5001, 0), ("5001", 1), (True, 1)):
+        with pytest.raises(ValueError):
+            aniskip.fetch(*bad)
