@@ -528,11 +528,35 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 
 ## Home you arrange (0.2.110)
 
-- Home is a list of rows (`HomeRows` in web-tv/app.js): Continue watching (YouTube, movies, shows and anime together, newest first), Live now, New from your subscriptions, For you, Watch later, New episodes, Anime airing this week, Your library, Anime: plan to watch.
+- Home is a list of rows (`HomeRows` in web-tv/app.js): Spotlight (0.2.120), Continue watching (YouTube, movies, shows and anime together, newest first), Live now, New from your subscriptions, For you, Watch later, New episodes, Anime airing this week, Your library, Anime: plan to watch.
 - Edit Home, at the bottom of Home, moves each row up or down and shows or hides it, with big buttons for the remote. Done saves it to the profile (settings `tv_home`), so every device gets the same Home. "Back to the usual rows" clears it.
 - YouTube's rows come first by default. A row needing a feature that's off (movies and shows, Anime) isn't listed.
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
+
+## Notification and lock-screen Play / Pause while controlling a screen: checked (0.2.120)
+
+The owner asked to double-check this in Encore, Encore TV and Gizz Tapes. How it works in all three (the same code):
+the page tells the app what the screen plays (`castState`); the app's PlaybackService swaps its media session's player
+for `CastRemote`, a stand-in that plays nothing, so the usual notification and lock-screen controls show the screen;
+their buttons go back to the page (`{type: "cast", cmd}`, the `encore-cast` / `gizz-cast` event), which sends them to
+the screen like the remote page does. Nothing on the app side blocks them (all controllers may play and pause), and
+nothing pauses the page in the background.
+- **Fixed:** with a PIN lock (0.2.118), a phone that was only controlling a screen locked as soon as it went out of
+  sight (nothing played on the phone itself), so the server refused the notification's and lock screen's Play / Pause.
+  Controlling a screen now counts as use, like playing (both sites; Gizz Tapes has no PIN lock). Tests: the music
+  page (native_bridge_test) and the Encore TV page (tv_web_test) lock the phone with a PIN on while casting and press Play.
+- Still to try by hand on a phone: the lock screen after the phone has been locked for a long while (Android's battery
+  saving), and Chromecast.
+
+## New layouts: focus pane, backdrop cards, episode cards, Spotlight (0.2.120)
+
+The owner picked all four from a brainstorm of layouts and card styles.
+- **Focus pane** (`FocusPane`, the 10-foot layout only; Account → Layout, on by default): the top of the screen shows the card you're on, like a TV's home screen: its backdrop, logo or name, what it is, its description and how far you got. It changes 90 ms after you land on a card, so fast scrolling stays smooth. Browsing pages only (Home, the Watch tabs, Search, lists, channels), never the player. Each card says what to show (`FocusPane.note(key, d)`, a `data-fp` attribute), so the pane never asks the server.
+- **Backdrop + logo cards** (`CardStyle`, Account → Card style, on each device): movies and shows as wide cards, the title's backdrop with its logo on it (its name when there's no logo), instead of posters. The addon's `logo` is now kept with each title (`addons.clean_title`).
+- **Episode cards with time left**: an episode in Continue watching, New episodes and Next up shows "S2 E3" on its still, and "Episode name · 18 min left" under it (`timeLeft`).
+- **Spotlight** (a Home row, first by default; Edit Home hides or moves it): a big banner for what you're watching and new episodes of shows you follow, up to 6, each title once (an anime by its AniList id). Backdrop, logo, what it is, its description, Resume or Play, More info. It moves on every 9 s, but never while the remote or the mouse is on it, or the page is out of sight; its dots pick one. On a TV with the focus pane on it's left out (the pane does the same job). Server: `GET /api/tv/addon/spotlight`.
+- Edit Home: a row a profile saved without (a new one, like Spotlight) now comes back in its usual place, not at the end.
 
 ## The Search page asks what to search; three new themes (0.2.119)
 

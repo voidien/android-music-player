@@ -423,32 +423,32 @@ try {
   ok(!heads.includes("Continue watching"), "home: nothing to continue yet (test clips are too short to leave part-way)");
   // Edit Home: the rows, their order and which show, for this profile
   const rowIds = () => page.$$eval("#home-more [data-row]", (r) => r.map((x) => x.dataset.row));
-  ok((await rowIds()).slice(0, 5).join() === "continue,live,subs,foryou,later", "home: YouTube's rows first, in the usual order");
+  ok((await rowIds()).slice(0, 6).join() === "spotlight,continue,live,subs,foryou,later", "home: the Spotlight, then YouTube's rows, in the usual order");
   await page.click("#home-edit");
   await page.waitForSelector("#home-ed");
   ok(await page.evaluate(() => document.activeElement?.dataset.ed === "down"), "Edit Home: the remote starts on the first row's buttons");
-  await page.click('#home-ed [data-ed="on"][data-i="2"]');   // (subscriptions: hidden)
-  await page.waitForSelector('#home-ed [data-ed="on"][data-i="2"][aria-pressed="false"]');
-  await page.click('#home-ed [data-ed="up"][data-i="4"]');   // (Watch later: up, twice)
-  await page.click('#home-ed [data-ed="up"][data-i="3"]');
-  ok(await page.evaluate(() => document.activeElement?.matches('[data-ed="up"][data-i="2"]')), "Edit Home: the focus follows the row you move");
+  await page.click('#home-ed [data-ed="on"][data-i="3"]');   // (subscriptions: hidden)
+  await page.waitForSelector('#home-ed [data-ed="on"][data-i="3"][aria-pressed="false"]');
+  await page.click('#home-ed [data-ed="up"][data-i="5"]');   // (Watch later: up, twice)
+  await page.click('#home-ed [data-ed="up"][data-i="4"]');
+  ok(await page.evaluate(() => document.activeElement?.matches('[data-ed="up"][data-i="3"]')), "Edit Home: the focus follows the row you move");
   await page.click('#menu .menu-item:has-text("Done")');
   await page.waitForSelector('#toast:not([hidden]) >> text=Home saved');
   await page.waitForFunction(() => document.querySelector('#home-more [data-row="later"]') && !document.querySelector('#home-more [data-row="subs"]'));
-  ok((await rowIds()).slice(0, 4).join() === "continue,live,later,foryou", "Edit Home: rows moved and hidden, on Home at once");
+  ok((await rowIds()).slice(0, 5).join() === "spotlight,continue,live,later,foryou", "Edit Home: rows moved and hidden, on Home at once");
   const saved = (await (await page.request.get(BASE + "/api/me")).json()).settings.tv_home;
-  ok(saved.find((r) => r.id === "subs").on === false && saved[2].id === "later", "Edit Home: saved to the profile");
+  ok(saved.find((r) => r.id === "subs").on === false && saved[3].id === "later", "Edit Home: saved to the profile");
   const bad = await page.request.post(BASE + "/api/me/settings", { data: { tv_home: [{ id: "nope" }, { id: "live", on: false }, { id: "live" }, "x"] }, headers: { Origin: BASE } });
   ok(bad.status() === 200 && JSON.stringify((await bad.json()).settings.tv_home) === '[{"id":"live","on":false}]', "Edit Home: the server keeps known rows only, once each");
   ok((await page.request.post(BASE + "/api/me/settings", { data: { tv_home: "live" }, headers: { Origin: BASE } })).status() === 400, "Edit Home: a list only");
   await page.reload();
   await page.waitForSelector("#home-edit");
-  ok((await rowIds())[0] === "continue" && !(await rowIds()).includes("live"), "Edit Home: rows a profile saved without come back at the end, shown (live: hidden)");
+  ok((await rowIds()).slice(0, 3).join() === "spotlight,continue,subs" && !(await rowIds()).includes("live"), "Edit Home: rows a profile saved without come back in their usual places, shown (live: hidden)");
   await page.click("#home-edit");
   await page.click('#menu .menu-item:has-text("Back to the usual rows")');
   await page.waitForSelector('#toast:not([hidden]) >> text=Home: the usual rows');
   await page.waitForFunction(() => document.querySelector('#home-more [data-row="subs"]') && document.querySelector('#home-more [data-row="live"]'));
-  ok((await rowIds()).slice(0, 5).join() === "continue,live,subs,foryou,later", "Edit Home: back to the usual rows");
+  ok((await rowIds()).slice(0, 6).join() === "spotlight,continue,live,subs,foryou,later", "Edit Home: back to the usual rows");
   await page.waitForSelector('#home-more [data-row="subs"] h2');
   // alerts: the top bar's bell counts what's new since you last looked; New for you lists it and clears the count
   const fakeAlerts = { now: 2000, seen: 1000, unread: 1, items: [
@@ -761,6 +761,19 @@ try {
     await page.waitForFunction(() => location.hash === "#/search?q=cats&s=yt");
     ok(true, "Home's box: always YouTube, whatever the Search page last did");
     await page.evaluate(() => store.set(ukey("searchSrc"), "yt"));
+  }
+  {   // episode cards ("S2 E3" on the still, how long is left) and backdrop cards (the title's logo over its backdrop)
+    const c = await page.evaluate(() => {
+      const ep = acard({ type: "addon", id: "a:series:tt0000002:2:3", name: "Test Show", season: 2, episode: 3, episode_name: "Episode 3", pos: 600, dur: 1680, thumb: "x" });
+      const was = CardStyle.get(); CardStyle.set("backdrops");
+      const row = posterRow([{ type: "title", kind: "series", id: "tt0000002", name: "Test Show", logo: "http://127.0.0.1:9296/img/logo.png", background: "http://127.0.0.1:9296/img/b.jpg" },
+        { type: "title", kind: "movie", id: "tt0000001", name: "No Logo Movie", poster: "http://127.0.0.1:9296/img/a.jpg" }]);
+      CardStyle.set(was);
+      return { ep, row };
+    });
+    ok(/class="ep-badge">S2 E3</.test(c.ep) && /Episode 3 · 18 min left/.test(c.ep), "episode cards: S2 E3 on the still, and how long is left");
+    ok(/grid backdrops row/.test(c.row) && (c.row.match(/class="tcard bcard"/g) || []).length === 2 && /class="b-logo"/.test(c.row) && /class="b-name">No Logo Movie/.test(c.row),
+      "backdrop cards: the title's logo over its backdrop, its name where there's no logo");
   }
   {   // the new themes: OLED Black (true black), Sakura Night, Retro CRT; each readable
     const th = await page.evaluate(() => {
@@ -1199,6 +1212,20 @@ try {
   await page.click("#menu .menu-item:nth-of-type(2)");
   await page.waitForFunction(() => location.hash === "#/title/movie/tt0000001" && /Test Movie/.test(document.querySelector(".t-info h1")?.textContent || ""));
   ok(true, "Continue watching: Go to its page");
+  // Home's Spotlight: a big banner for what you're watching (its backdrop, name, what it is), Resume and More info
+  await page.goto(BASE + "/#/");
+  await page.waitForSelector("#home-more .spotlight .sp-text .btn.accent");
+  const spAt = await page.evaluate(() => [...document.querySelectorAll(".sp-dot")].findIndex((d) => /Test Movie/.test(d.getAttribute("aria-label"))));
+  if (spAt > 0) await page.click(`.sp-dot[data-sp="${spAt}"]`);
+  await page.waitForFunction(() => /Test Movie/.test(document.querySelector(".spotlight .sp-text")?.textContent || "") || document.querySelector(".spotlight .sp-logo")?.alt?.includes("Test Movie"));
+  const spot = await page.evaluate(() => ({ play: document.querySelector(".spotlight .btn.accent").getAttribute("href"), label: document.querySelector(".spotlight .btn.accent").textContent.trim(),
+    more: document.querySelector(".spotlight .sp-text .btn:not(.accent)").getAttribute("href"), art: document.querySelector(".spotlight .sp-art").style.backgroundImage,
+    meta: document.querySelector(".spotlight .sp-meta").textContent, about: document.querySelector(".spotlight .sp-about")?.textContent || "" }));
+  ok(spot.play === "#/play/a%3Amovie%3Att0000001" && spot.label === "Resume" && spot.more === "#/title/movie/tt0000001" && /b\.jpg/.test(spot.art) && /left/.test(spot.meta) && /testing/.test(spot.about),
+    "Home: the Spotlight banner: backdrop, time left, description, Resume and More info (" + JSON.stringify(spot) + ")");
+  await page.click(".spotlight .sp-text .btn:not(.accent)");
+  await page.waitForFunction(() => location.hash === "#/title/movie/tt0000001");
+  ok(true, "Spotlight: More info goes to its page");
   // the Library: add from the page, its row on the Movies tab, the Library page
   await page.waitForSelector("#t-lib");
   ok(/Library/.test(await page.textContent("#t-lib")), "a movie's page: + Library");
@@ -2051,8 +2078,19 @@ try {
   await tv.waitForSelector("#home-more .grid .vcard");
   await tv.waitForFunction(() => !document.querySelector("#nav-now").hidden && document.querySelector("#dock-thumb").offsetWidth > 0, null, { timeout: 5000 }).catch(() => {});
   ok(await tv.evaluate(() => !document.querySelector("#nav-now").hidden && document.querySelector("#dock-thumb").offsetWidth > 0), "browsing while it plays: a picture of the video in the corner, and Playing in the side menu");
+  ok(await tv.evaluate(() => !document.querySelector('#home-more [data-row="spotlight"]')), "the TV with its focus pane: no Spotlight banner on Home (the pane does its job)");
   await tv.focus('.side-nav a[data-nav="home"]'); await tv.keyboard.press("ArrowRight");
   ok(await tv.evaluate(() => !!document.activeElement.closest("#view .grid")), "right from the side menu goes to the page's first videos, not its search box");
+  // the focus pane (10-foot): the top of the screen shows the card you're on
+  await tv.waitForFunction(() => document.body.classList.contains("fp-on") && document.querySelector("#focus-pane .fp-title")?.textContent, null, { timeout: 5000 });
+  ok(await tv.evaluate(() => document.querySelector("#focus-pane .fp-title").textContent === document.activeElement.querySelector(".v-title")?.textContent
+    && getComputedStyle(document.querySelector("#focus-pane")).display === "block"), "focus pane: the card you're on, at the top of the TV's screen");
+  await tv.evaluate(() => [...document.querySelectorAll("#home-more .grid")].find((g) => g.querySelectorAll(".vcard").length > 1)?.querySelector(".vcard").focus());   // (a row of 2 or more)
+  await sleep(300);
+  await tv.keyboard.press("ArrowRight");
+  await sleep(300);
+  ok(await tv.evaluate(() => document.activeElement.matches(".vcard") && document.querySelector("#focus-pane .fp-title").textContent === document.activeElement.querySelector(".v-title")?.textContent),
+    "focus pane: it follows the remote");
   await tv.evaluate(() => { const c = [...document.querySelectorAll("#home-more .home-row a")].at(-1); c.focus(); c.scrollIntoView({ block: "center" }); });   // (Home's last row: anime airing, here)
   await tv.keyboard.press("ArrowDown");
   ok(await tv.evaluate(() => document.activeElement?.id === "home-edit"), "down from Home's last row: Edit Home");
@@ -2240,6 +2278,22 @@ try {
   await phone.click("#r-volup");
   await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "volume" && l[1] === 40), null, { timeout: 10000 });
   ok(true, "remote: the TV's volume");
+  // the phone app's notification and lock screen while it controls the TV: told what's on, and its Pause / Play
+  // reach the TV, also with the PIN lock on and the phone out of sight (controlling a screen counts as use)
+  await phone.evaluate(() => { window.__cs = []; window.EncoreTVAndroid = { castState: (j) => window.__cs.push(j === "null" ? null : JSON.parse(j)) }; Cast.draw(); });
+  ok(await phone.evaluate(() => window.__cs.at(-1)?.screen === "Living room TV" && window.__cs.at(-1)?.title === "First Video"), "cast: the phone app's notification says what the TV plays, and where");
+  await phone.evaluate(() => fetch("/api/lock/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: "1357" }) }));
+  await phone.evaluate(async () => { await PinLock.start(); Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await sleep(600);
+  ok((await phone.evaluate(async () => (await (await fetch("/api/lock/state")).json()))).locked === false, "PIN lock: a phone controlling a screen doesn't lock when it goes out of sight");
+  const resumes = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "resume").length);
+  await phone.evaluate(() => window.dispatchEvent(new CustomEvent("encore-cast", { detail: { type: "cast", cmd: "resume" } })));   // (the notification's Play)
+  await tvp.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "resume").length > n, resumes, { timeout: 10000 });
+  ok(true, "the notification's Play, with the phone locked: the TV plays");
+  await phone.evaluate(() => window.dispatchEvent(new CustomEvent("encore-cast", { detail: { type: "cast", cmd: "pause" } })));   // (and its Pause)
+  await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause", null, { timeout: 10000 });
+  ok(await phone.evaluate(() => window.__cs.at(-1)?.playing === false), "the notification's Pause: the TV pauses, and the notification shows Play");
+  await phone.evaluate(() => { delete document.hidden; delete window.EncoreTVAndroid; return fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "1357" }) }); });
   // leaving the remote: a bar on every page brings it back (also after the page reloads)
   await phone.click('#bottom-nav a[href="#/"]');
   await phone.waitForSelector("#castbar:not([hidden])");

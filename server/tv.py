@@ -1843,6 +1843,38 @@ class AddonRoutes:
         kept = anime.unify(self.user, sorted(going + nexts, key=lambda x: -(x.get("updated") or 0)))
         return sorted(kept, key=lambda x: order.get(x.get("id"), 0))
 
+    def api_tv_addon_spotlight(self, qs):
+        """Home's Spotlight: up to 6 to feature, each once (an anime by its AniList id): where you stopped and Next up,
+        then new episodes of shows you follow; each with its title's backdrop, logo, description, year, genres, rating."""
+        a = self.addon()
+        picks = self.continue_titles(a)[:10]
+        try:
+            new = anime.unify(self.user, self.followed_episodes(back_days=7, ahead_days=0)[0][:10])
+        except (app.UpstreamError, LookupError, ValueError, PermissionError):
+            new = []
+        seen, chosen = set(), []
+        for x in picks + new:
+            k = x.get("anilist") or (x.get("show") if x.get("kind") == "series" else x.get("item")) or x.get("id")
+            if k and k not in seen:
+                seen.add(k)
+                chosen.append(x)
+            if len(chosen) >= 6:
+                break
+
+        def dress(x):
+            kind = x.get("kind") or ("series" if x.get("season") is not None else "movie")
+            try:
+                t = self.show_meta(a, kind, x.get("show") if kind == "series" and x.get("show") else x.get("item"))
+            except (app.UpstreamError, ValueError, LookupError):
+                t = {}
+            ep = next((e for e in t.get("episodes") or [] if e["id"] == x.get("item")), None)
+            return {**x, "kind": kind, "background": t.get("background") or x.get("thumb") or t.get("poster"), "logo": t.get("logo"),
+                    "about": (t.get("description") or (ep or {}).get("overview") or "")[:500], "year": t.get("year"), "genres": (t.get("genres") or [])[:3],
+                    "rating": t.get("rating"), "new": x in new}
+        jobs = [FANOUT.submit(dress, x) for x in chosen]
+        concurrent.futures.wait(jobs, timeout=20)
+        self.send_json({"items": [j.result() for j in jobs if j.done() and not j.exception()]})
+
     def api_tv_addon_follow(self, qs):
         """{"id": "tt…", "name", "poster", "on"}: follow a show (its new episodes show on the Movies tab)."""
         app.need_access(self.user, "tv_addons")
@@ -3271,6 +3303,7 @@ ROUTES = [
     ("POST", r"^/api/tv/addon/follow$", TVRoutes.api_tv_addon_follow, False),
     ("GET", r"^/api/tv/addon/follows$", TVRoutes.api_tv_addon_follows, False),
     ("GET", r"^/api/tv/addon/new-episodes$", TVRoutes.api_tv_addon_new_episodes, False),
+    ("GET", r"^/api/tv/addon/spotlight$", TVRoutes.api_tv_addon_spotlight, False),
     ("GET", r"^/api/tv/addon/discover/options$", TVRoutes.api_tv_addon_discover_options, False),
     ("GET", r"^/api/tv/addon/discover$", TVRoutes.api_tv_addon_discover, False),
     ("GET", r"^/api/tv/addon/foryou$", TVRoutes.api_tv_addon_foryou, False),

@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.119";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.120";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1232,7 +1232,8 @@ async function start(user, offline = false) {
   Gate.app(true);
   drawAvatar();
   Device.load();
-  PinLock.start({ playing: () => !audioEl.paused, onUnlock: () => route(), signedOut: () => location.reload() });   // (the PIN lock: shared/pinlock.js)
+  // (playing counts as use; so does controlling a screen: the lock screen's Play / Pause go through this page)
+  PinLock.start({ playing: () => !audioEl.paused || !!Cast.screen, onUnlock: () => route(), signedOut: () => location.reload() });   // (the PIN lock: shared/pinlock.js)
   if (switched) Player.stop();
   if (!offline) {
     try { await refreshMine(); } catch { /* offline: keep going */ }

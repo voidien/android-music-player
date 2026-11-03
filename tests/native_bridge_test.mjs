@@ -383,6 +383,17 @@ async function main() {
   await page.evaluate(() => window.__encoreNative(JSON.stringify({ type: "cast", cmd: "pause" })));
   await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "pause").length > n, p0, { timeout: 10000 });
   ok(true, "the notification's pause button pauses the screen");
+  // with the PIN lock on: the phone out of sight (the screen locked) while it controls a screen doesn't lock, so the
+  // lock screen's Play still reaches the screen (controlling a screen counts as use)
+  await page.evaluate(() => fetch("/api/lock/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: "1357" }) }));
+  await page.evaluate(async () => { await PinLock.start(); Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await new Promise((r) => setTimeout(r, 600));
+  ok((await page.evaluate(async () => (await (await fetch("/api/lock/state")).json()))).locked === false, "PIN lock: the phone controlling a screen doesn't lock when it goes out of sight");
+  const r0 = await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "play" || l[0] === "resume").length);
+  await page.evaluate(() => window.__encoreNative(JSON.stringify({ type: "cast", cmd: "resume" })));
+  await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "play" || l[0] === "resume").length > n, r0, { timeout: 10000 });
+  ok(true, "the lock screen's play button, with the PIN lock on: the screen plays");
+  await page.evaluate(() => { delete document.hidden; return fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "1357" }) }); });
   const t1 = await tvSets();
   await page.evaluate(() => window.__encoreNative(JSON.stringify({ type: "cast", cmd: "next" })));
   await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "setTrack").length > n || window.__fake.log.some((l) => l[0] === "play"), t1, { timeout: 10000 });

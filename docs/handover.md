@@ -67,6 +67,21 @@ Built this round (details in `docs/encore-tv.md` and the plan's §H and §I):
 
 Useful adb: `adb exec-out screencap -p > shot.png`, `adb logcat -d | grep -i -E "encore|AndroidRuntime"`, `adb shell input keyevent DPAD_DOWN` (or `DPAD_CENTER`, `BACK`).
 
+## Since then (0.2.112 – 0.2.120, released as each went green)
+
+Up next card and sleep timer; the next version by itself when one won't start; frame-rate matching; subtitle and
+audio sync nudges; Skip intro for regular shows (TheIntroDB, IntroDB, learned hand skips); one identity for each
+anime across tabs; the PIN lock; the Search page's switch and three themes; the four layouts (focus pane, backdrop +
+logo cards, episode cards with time left, Spotlight on Home); and notification / lock-screen Play / Pause while
+controlling a screen, checked in all three apps (fixed: the PIN lock blocked it). Details: docs/encore-tv.md.
+
+**Also never tried on real hardware:** frame-rate switching, audio delay, the app's Up next card and sleep fade,
+the PIN lock in the phone apps, the focus pane with a real remote, and lock-screen Play / Pause after the phone has
+been locked a long while (Android's battery saving).
+
+**Next, the owner's order:** type with your phone, a Coming this week row on Home, then the list below from the kids
+profile on.
+
 ## Next on the roadmap (docs/encore-tv-plan.md §I, in this order)
 
 **Changed 2026-11-03:** first version fallback, frame-rate matching, subtitle/audio sync nudges, then Skip intro for shows, type with your phone, a Coming this week row; then the list below from the kids profile on. See "The order now" in the plan's §I.

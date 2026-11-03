@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.119";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.120";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -352,6 +352,60 @@ function regList(items, meta = {}) {
 // under an Up next list that left watched videos out: how many, and a button to bring them back
 const hiddenNote = (n, attr = "data-showw") => n ? `<p class="muted small up-hidden">${n} watched video${n === 1 ? "" : "s"} hidden <button class="chip small" ${attr}>Show</button></p>` : "";
 
+// The focus pane (10-foot layout; Account → Layout): the top of the screen shows the card you're on (its picture, name,
+// what it is, its description, how far you got), like a TV's home screen, changing a moment after you land on one
+// (fast scrolling stays smooth). Each card says what to show (FocusPane.note); browsing pages only, not the player
+const FocusPane = (() => {
+  const KEY = "tv.focusPane", data = new Map();
+  let el = null, timer = 0, shown = null;
+  const enabled = () => store.get(KEY, true) !== false;
+  const active = () => document.body.classList.contains("fp-on");
+  function note(key, d) {
+    data.set(key, d);
+    if (data.size > 4000) data.delete(data.keys().next().value);
+    return ` data-fp="${esc(key)}"`;
+  }
+  function pane() {
+    if (el) return el;
+    el = document.createElement("div");
+    el.id = "focus-pane"; el.className = "focus-pane"; el.setAttribute("aria-hidden", "true");
+    el.innerHTML = '<div class="fp-art"></div><div class="fp-text"><img class="fp-logo" alt="" hidden><h2 class="fp-title"></h2><div class="fp-meta"></div><p class="fp-about"></p><div class="fp-prog" hidden><span></span></div></div>';
+    document.body.append(el);
+    return el;
+  }
+  function draw(d) {
+    const p = pane();
+    if (shown === d) return;
+    shown = d;
+    p.querySelector(".fp-art").style.backgroundImage = d.art ? `url("${img(d.art, 1080)}")` : "";
+    const logo = p.querySelector(".fp-logo");
+    logo.hidden = !d.logo; if (d.logo) logo.src = img(d.logo, 544);
+    p.querySelector(".fp-title").textContent = d.logo ? "" : d.title || "";
+    p.querySelector(".fp-title").hidden = !!d.logo;
+    p.querySelector(".fp-meta").textContent = d.meta || "";
+    p.querySelector(".fp-about").textContent = d.about || "";
+    const prog = p.querySelector(".fp-prog");
+    prog.hidden = !(d.pos && d.dur);
+    if (d.pos && d.dur) prog.firstElementChild.style.width = `${Math.min(100, Math.round(100 * d.pos / d.dur))}%`;
+  }
+  // which pages have it: those of cards (browsing), on the 10-foot layout
+  const PAGES = /^\/($|foryou$|watch$|movies($|\/(library|follows|foryou|search))|shows$|anime($|\/list|\/search)|search$|library$|later$|subscriptions$|liked$|history$|alerts$|channel\/|playlist\/)/;
+  function route(path) {
+    const on = enabled() && document.body.dataset.layout === "tv" && PAGES.test(path);
+    document.body.classList.toggle("fp-on", on);
+    if (on) { pane(); shown = null; }
+  }
+  document.addEventListener("focusin", (e) => {
+    if (!active()) return;
+    const card = e.target.closest?.("[data-fp]");
+    const d = card && data.get(card.dataset.fp);
+    if (!d) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => draw(d), 90);
+  });
+  return { note, route, enabled, set: (on) => store.set(KEY, !!on) };
+})();
+
 function vcard(v, list) {
   const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
   const badge = v.live ? '<span class="badge live">LIVE</span>' : v.upcoming ? `<span class="badge">${v.starts ? esc(when(v.starts)) : "Upcoming"}</span>`
@@ -359,7 +413,9 @@ function vcard(v, list) {
   const q = list ? `?l=${list}` : "";
   const at = savedPositions()[v.id], dur = v.duration;
   const bar = at && dur ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * at / dur))}%"></span>` : "";
-  return `<a class="vcard" href="#/watch/${enc(v.id)}${q}">
+  const fp = FocusPane.note(`v:${v.id}`, { art: v.thumb, title: v.title, meta: [v.channel?.name, meta(v), v.live ? "Live now" : v.duration ? fmtTime(v.duration) : ""].filter(Boolean).join(" · "),
+    about: v.description || "", pos: at, dur });
+  return `<a class="vcard" href="#/watch/${enc(v.id)}${q}"${fp}>
     <div class="thumb"><img loading="lazy" src="${img(v.thumb, 544)}" alt="">${badge}${bar}</div>
     <div class="v-title">${esc(v.title)}</div>
     <div class="v-sub">${esc(v.channel?.name || "")}</div>
@@ -737,7 +793,8 @@ async function start(user) {
   route();
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
   Alerts.start();   // new episodes and videos: the badge on New (top bar)
-  PinLock.start({ playing: () => !!Player.current && !Player.engine.paused, tv: tvMode, onUnlock: () => route(), signedOut: () => location.reload() });
+  // (playing counts as use; so does controlling a TV: the notification's and lock screen's Play / Pause go through this page)
+  PinLock.start({ playing: () => (!!Player.current && !Player.engine.paused) || !!Cast.screen, tv: tvMode, onUnlock: () => route(), signedOut: () => location.reload() });
   Cast.resume();    // this phone was playing on a TV
   $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
   $("#top-cast").onclick = () => castFirst();
@@ -1049,9 +1106,9 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "sleep") Sleep.fromApp(m);   // the app's Sleep timer list, or its fade finished
     else if (m.type === "sound" && m.id === cur && m.sound) { Sound.remember(Player.current, m.sound); Controls.tick?.(); }   // Sound, on the app's player
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
-    else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);
-    else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));
-    else if (m.type === "ccpos" && typeof m.x === "number" && typeof m.y === "number") CC.fromApp(m.x, m.y);   // moved on the app's player   // the notification, while casting   // stuck loading: the app started it again
+    else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);   // stuck loading: the app started it again
+    else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));   // the notification, while casting
+    else if (m.type === "ccpos" && typeof m.x === "number" && typeof m.y === "number") CC.fromApp(m.x, m.y);   // moved on the app's player
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
   return {
@@ -2405,6 +2462,7 @@ function route() {
   TvCards.before(path);
   if (!path.startsWith("/remote/")) leaveRemote();   // the cast bar keeps listening while casting
   const watching = path.startsWith("/watch/") || path.startsWith("/play/");
+  FocusPane.route(path);
   Player.park(watching);
   const nav = /^\/(watch|movies|shows|title|play|anime)\b/.test(path) ? "watch" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
@@ -2747,22 +2805,51 @@ function catalogName(c) {
   const n = c.name || c.id, t = { movie: "Movies", series: "Shows", anime: "Anime" }[c.type];
   return !t || /movie|film|show|series|\btv\b|anime/i.test(n) ? n : `${n} · ${t}`;
 }
+// How movies and shows look in rows, on this device (Account → Layout): posters, or wide backdrops with the title's own
+// logo over them (where the addon has a logo; else its name), like a streaming app's
+const CardStyle = (() => {
+  const KEY = "tv.cards", NAMES = { posters: "Posters", backdrops: "Backdrops with the title's logo" };
+  const get = () => (NAMES[store.get(KEY, "posters")] ? store.get(KEY, "posters") : "posters");
+  return { NAMES, get, set: (v) => store.set(KEY, NAMES[v] ? v : "posters"), get wide() { return get() === "backdrops"; } };
+})();
+const titleFp = (t) => FocusPane.note(`t:${t.kind}:${t.id}`, { art: t.background || t.poster, logo: t.logo, title: t.name,
+  meta: [t.year, t.kind === "series" ? "Show" : "Movie", (t.genres || []).slice(0, 3).join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · "), about: t.description || t.why || "" });
+function bcard(t) {
+  const href = t.anilist && Features.has("tv_anime") ? `#/anime/${t.anilist}` : `#/title/${enc(t.kind)}/${enc(t.id)}`;
+  const art = t.background || t.poster;
+  return `<a class="tcard bcard" href="${href}" aria-label="${esc(t.name)}"${titleFp(t)}>
+    <div class="backdrop"><img loading="lazy" src="${img(art, 544)}" alt="">${t.logo ? `<img class="b-logo" loading="lazy" src="${img(t.logo, 544)}" alt="">` : `<span class="b-name">${esc(t.name)}</span>`}
+      ${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
+    <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}${t.anime ? " · Anime" : ""}</div></a>`;
+}
 function tcard(t) {
-  return `<a class="tcard" href="${t.anilist && Features.has("tv_anime") ? `#/anime/${t.anilist}` : `#/title/${enc(t.kind)}/${enc(t.id)}`}">
+  if (CardStyle.wide) return bcard(t);
+  return `<a class="tcard" href="${t.anilist && Features.has("tv_anime") ? `#/anime/${t.anilist}` : `#/title/${enc(t.kind)}/${enc(t.id)}`}"${titleFp(t)}>
     <div class="poster"><img loading="lazy" src="${img(t.poster, 544)}" alt="">${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
     <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}${t.anime ? " · Anime" : ""}</div>
     ${t.why ? `<div class="v-sub why">${esc(t.why)}</div>` : ""}</a>`;
 }
 // Continue watching: a movie or an episode where you stopped
+// "18 min left", "1 h 12 min left" (a movie or an episode part-way)
+function timeLeft(pos, dur) {
+  const m = Math.max(1, Math.round((dur - pos) / 60));
+  return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""} left` : `${m} min left`;
+}
+// Continue watching, Next up, new episodes: the still, "S2 E3" on it, the episode's name and how long is left
 function acard(a) {
   Titles.known.set(a.id, a);
-  const bar = a.pos && a.dur ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * a.pos / a.dur))}%"></span>` : "";
-  const ep = a.season != null ? `S${a.season} · E${a.episode}${a.episode_name ? ` · ${a.episode_name}` : ""}` : "";
+  const part = a.pos && a.dur && a.pos < a.dur;
+  const bar = part ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * a.pos / a.dur))}%"></span>` : "";
+  const se = a.season != null ? `<span class="ep-badge">S${a.season} E${a.episode}</span>` : "";
+  const sub = [a.season != null ? a.episode_name || `Episode ${a.episode}` : "", part ? timeLeft(a.pos, a.dur) : ""].filter(Boolean).join(" · ");
   const badge = a.next ? '<span class="badge">Next up</span>' : a.released && !a.pos ? `<span class="badge">${esc(a.released)}</span>` : "";
-  return `<a class="vcard" data-cw="${esc(a.id)}" href="#/play/${enc(a.id)}"><div class="thumb"><img loading="lazy" src="${img(a.thumb || a.poster, 544)}" alt="">${badge}${bar}</div>
-    <div class="v-title">${esc(a.name)}</div><div class="v-sub">${esc(ep)}</div></a>`;
+  const fp = FocusPane.note(`a:${a.id}`, { art: a.thumb || a.poster, title: a.name, about: a.overview || "",
+    meta: [a.season != null ? `S${a.season} E${a.episode}${a.episode_name ? ` · ${a.episode_name}` : ""}` : "Movie", a.next ? "Next up" : part ? timeLeft(a.pos, a.dur) : ""].filter(Boolean).join(" · "),
+    pos: part ? a.pos : 0, dur: a.dur });
+  return `<a class="vcard" data-cw="${esc(a.id)}" href="#/play/${enc(a.id)}"${fp}><div class="thumb"><img loading="lazy" src="${img(a.thumb || a.poster, 544)}" alt="">${se}${badge}${bar}</div>
+    <div class="v-title">${esc(a.name)}</div><div class="v-sub">${esc(sub)}</div></a>`;
 }
-const posterRow = (items) => `<div class="grid posters row">${items.map(tcard).join("")}</div>`;
+const posterRow = (items) => `<div class="grid ${CardStyle.wide ? "backdrops" : "posters"} row">${items.map(tcard).join("")}</div>`;
 // OK on a Continue watching card (or a new episode, or Next up): resume it (the same version), go to its page, another
 // version, or take it off Continue watching
 document.addEventListener("click", (e) => {
@@ -4051,7 +4138,9 @@ const Anime = (() => {
   }
   function card(c) {
     const badge = c.next?.at ? `<span class="badge">Ep ${c.next.episode} ${esc(airs(c.next.at))}</span>` : c.score ? `<span class="badge">★ ${esc(c.score)}</span>` : "";
-    return `<a class="tcard acard-anime" href="#/anime/${c.id}" data-anime="${c.id}">
+    const fp = FocusPane.note(`an:${c.id}`, { art: c.banner || c.poster, title: c.show_name || c.name,
+      meta: [sub(c), (c.genres || []).slice(0, 3).join(", "), c.score ? `★ ${c.score}` : ""].filter(Boolean).join(" · "), about: c.description || "" });
+    return `<a class="tcard acard-anime" href="#/anime/${c.id}" data-anime="${c.id}"${fp}>
       <div class="poster"><img loading="lazy" src="${img(c.poster, 544)}" alt="">${badge}</div>
       <div class="v-title">${esc(c.show_name || c.name)}</div><div class="v-sub">${esc(sub(c))}${c.relation ? ` · ${esc(c.relation)}` : ""}</div></a>`;
   }
@@ -4338,19 +4427,21 @@ async function renderHome(tok) {
   Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"), "yt");   // (Home's box: YouTube)
   // Home's rows: the profile's own choice and order (Edit Home, at the bottom; settings tv_home), each loaded by
   // itself (a slow or failing one doesn't hold up the rest)
-  const rows = HomeRows.list().filter((r) => r.on && HomeRows.allowed(r));
+  const rows = HomeRows.list().filter((r) => r.on && HomeRows.allowed(r) && HomeRows.here(r));
   $("#home-more").innerHTML = rows.map((r) => `<div class="home-row" data-row="${r.id}"></div>`).join("") + `<div class="actions home-edit" hidden>
     <button class="btn" id="home-edit">${svg("gear")} Edit Home</button></div>`;
   $("#home-edit").onclick = () => HomeRows.edit();
   setTimeout(() => { if (!stale(tok)) $("#home-more .home-edit").hidden = false; }, 8000);   // (a row that's very slow doesn't hide it)
   const shared = {};   // (rows that share one answer: the anime home)
+  let landed = false;
   await Promise.all(rows.map(async (r) => {
     let html = "";
     try { html = await HomeRows.load(r.id, shared); } catch (e) { html = r.id === "subs" ? failed(e) : ""; }
     if (stale(tok)) return;
     const box = $(`#home-more [data-row="${r.id}"]`);
     if (box) box.innerHTML = html;
-    if (SpatialNav.on && r.id === rows[0].id) SpatialNav.settle();
+    // the remote lands as soon as there's something to land on (an empty row isn't: it went to a recent search)
+    if (SpatialNav.on && html && !landed) { landed = true; SpatialNav.settle(); }
   }));
   if (stale(tok)) return;
   // (once the rows are in: while they load it was the only thing to land on, and the remote came back to it)
@@ -4358,10 +4449,59 @@ async function renderHome(tok) {
   if (SpatialNav.on) SpatialNav.settle();
 }
 
+// Home's Spotlight: a big banner (the title's backdrop, its logo or name, what it is, its description, Play or Resume and
+// More info) for what you're watching and new episodes, moving on every 9 s, never while you're on it (the remote's
+// focus, the mouse) or the page is out of sight; its dots pick one
+const Spotlight = (() => {
+  let items = [], i = 0, timer = 0;
+  function slide(x) {
+    Titles.known.set(x.id, x);
+    const show = Titles.showFor(x), page = show.back;
+    Titles.pending.set(x.id, show);
+    const part = x.pos && x.dur && x.pos < x.dur;
+    const label = part ? `Resume${x.season != null ? ` S${x.season} E${x.episode}` : ""}` : x.season != null ? `Play S${x.season} E${x.episode}` : "Play";
+    const meta = [x.new ? "New episode" : x.next ? "Next up" : part ? timeLeft(x.pos, x.dur) : "",
+      x.season != null ? `S${x.season} E${x.episode}${x.episode_name ? ` · ${x.episode_name}` : ""}` : "", x.year, (x.genres || []).join(", "), x.rating ? `★ ${x.rating}` : ""].filter(Boolean).join(" · ");
+    return `<div class="sp-art" style="background-image:url('${esc(img(x.background, 1080))}')"></div>
+      <div class="sp-text">${x.logo ? `<img class="sp-logo" src="${img(x.logo, 544)}" alt="${esc(x.name)}">` : `<h2 class="sp-name">${esc(x.name)}</h2>`}
+        <div class="sp-meta">${esc(meta)}</div>${x.about ? `<p class="sp-about">${esc(x.about)}</p>` : ""}
+        ${part ? `<div class="sp-prog"><span style="width:${Math.min(100, Math.round(100 * x.pos / x.dur))}%"></span></div>` : ""}
+        <div class="actions"><a class="btn accent" href="#/play/${enc(x.id)}">${svg("play")} ${esc(label)}</a><a class="btn" href="${esc(page)}">More info</a></div></div>`;
+  }
+  function draw(box) {
+    const host = box.querySelector(".sp-slide"); if (!host || !items[i]) return;
+    const had = host.contains(document.activeElement);   // (on its buttons: the new slide's Play; on a dot: stays there)
+    host.innerHTML = slide(items[i]);
+    box.querySelectorAll("[data-sp]").forEach((d) => d.setAttribute("aria-pressed", String(+d.dataset.sp === i)));
+    if (had) host.querySelector(".btn.accent")?.focus({ preventScroll: true });
+  }
+  function html(list) {
+    items = list; i = 0;
+    clearInterval(timer);
+    if (!items.length) return "";
+    setTimeout(start, 0);
+    return `<section class="spotlight" aria-roledescription="carousel" aria-label="Spotlight"><div class="sp-slide">${slide(items[0])}</div>
+      ${items.length > 1 ? `<div class="sp-dots">${items.map((x, n) => `<button type="button" class="sp-dot" data-sp="${n}" aria-label="${esc(x.name)}" aria-pressed="${n === 0}"></button>`).join("")}</div>` : ""}</section>`;
+  }
+  function start() {
+    const box = $("#view .spotlight"); if (!box) return;
+    box.addEventListener("click", (e) => { const d = e.target.closest("[data-sp]"); if (d) { i = +d.dataset.sp; draw(box); } });
+    clearInterval(timer);
+    timer = setInterval(() => {
+      const b = $("#view .spotlight");
+      if (!b) { clearInterval(timer); return; }
+      if (document.hidden || b.matches(":hover") || b.contains(document.activeElement) || items.length < 2) return;
+      i = (i + 1) % items.length; draw(b);
+    }, 9000);
+  }
+  return { html, get count() { return items.length; } };
+})();
+
 // Home's rows (HomeRows.list: in the profile's order, settings tv_home [{id, on}]; rows it doesn't know yet come at
 // the end, shown). YouTube's first by default (the owner's choice), then movies, shows and anime
 const HomeRows = (() => {
   const ROWS = [
+    { id: "spotlight", name: "Spotlight", what: "A big banner: what to continue, and new episodes (not with the TV's focus pane)", need: "tv_addons" },
     { id: "continue", name: "Continue watching", what: "YouTube, movies, shows and anime, newest first" },
     { id: "live", name: "Live now", what: "Channels you follow that are live, and what's coming up" },
     { id: "subs", name: "New from your subscriptions", what: "YouTube" },
@@ -4377,10 +4517,15 @@ const HomeRows = (() => {
   function list() {
     const saved = (state.me?.settings?.tv_home || []).filter((x) => byId[x.id]);
     const out = saved.map((x) => ({ ...byId[x.id], on: x.on !== false }));
-    for (const r of ROWS) if (!out.some((x) => x.id === r.id)) out.push({ ...r, on: true });
+    // (a row it saved without, a new one say: shown, in its usual place, right after the row it usually follows)
+    ROWS.forEach((r, n) => {
+      if (out.some((x) => x.id === r.id)) return;
+      out.splice(n ? out.findIndex((x) => x.id === ROWS[n - 1].id) + 1 : 0, 0, { ...r, on: true });
+    });
     return out;
   }
   const allowed = (r) => !r.need || Features.has(r.need);
+  const here = (r) => r.id !== "spotlight" || !document.body.classList.contains("fp-on");   // (the TV's focus pane does the Spotlight's job)
   const sh = { shelf: true };
   const head = (title, link, label = "See all") => link ? `<div class="shelf-head"><h2>${title}</h2><a class="chip small" href="${link}">${label}</a></div>` : `<h2>${title}</h2>`;
   const animeHome = (shared) => (shared.anime = shared.anime || api("/api/tv/anime/home", { timeout: 60000 }));
@@ -4393,6 +4538,10 @@ const HomeRows = (() => {
       const items = [...vids, ...ti.items].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 16);
       if (ti.items.length) Titles.prefetch(ti.items.slice(0, 2).map((x) => Titles.parse(x.id)));
       return items.length ? `<h2>Continue watching</h2>${grid(items, { ...sh, meta: { single: true } })}` : "";
+    }
+    if (id === "spotlight") {
+      const r = await api("/api/tv/addon/spotlight", { timeout: 60000 });
+      return Spotlight.html(r.items || []);
     }
     if (id === "alerts") {
       const r = await Alerts.load();
@@ -4467,7 +4616,7 @@ const HomeRows = (() => {
     };
     wire();
   }
-  return { ROWS, list, allowed, load, edit };
+  return { ROWS, list, allowed, here, load, edit };
 })();
 
 const FILTERS = [["", "All"], ["videos", "Videos"], ["channels", "Channels"], ["playlists", "Playlists"]];
@@ -5318,7 +5467,11 @@ async function renderAccount(tok) {
     ${appLockPanel()}
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
-        `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label></div>
+        `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label>
+      ${document.body.dataset.layout === "tv" ? `<label class="sb-row"><span>Details of the card you're on, at the top<br><span class="muted small">Its picture, name, description and how far you got, like a TV's home screen</span></span>
+        <input type="checkbox" id="acc-fp" ${FocusPane.enabled() ? "checked" : ""}></label>` : ""}
+      <label class="sb-row"><span>Movies &amp; shows in rows</span><select id="acc-cards" aria-label="Movies and shows in rows">${Object.entries(CardStyle.NAMES).map(([k, n]) =>
+        `<option value="${k}" ${CardStyle.get() === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label></div>
     <div class="panel"><h2 class="panel-h">Appearance</h2><p class="muted small" style="margin-top:0">Encore's themes, on this device.</p><div id="appearance"></div></div>
     ${Caps.hdrCapable() ? `<div class="panel"><h2 class="panel-h">Picture</h2>
       <label class="sb-row"><span>HDR<br><span class="muted small">HDR10 versions of videos that have one: this screen and the app's decoder take them. Turn off if HDR looks dim or washed out. From the next video.</span></span>
@@ -5370,6 +5523,8 @@ async function renderAccount(tok) {
   $("#acc-out").onclick = signOut;
   SpeedTest.wire();
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
+  $("#acc-cards").onchange = (e) => { CardStyle.set(e.target.value); toast("Saved on this device"); };
+  $("#acc-fp")?.addEventListener("change", (e) => { FocusPane.set(e.target.checked); toast(e.target.checked ? "The focus pane is on" : "The focus pane is off"); });
   $("#acc-alerts")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setAlerts(e.target.checked); toast(e.target.checked ? "This phone will tell you about new episodes and videos" : "No alerts on this phone"); });
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
@@ -5875,7 +6030,7 @@ const SpatialNav = (() => {
     try { const k = !picked && places.get(location.hash); again = k && $(`#view ${k}`); } catch { /* an odd address */ }
     if (again && visible(again) && (!again.matches("input") || location.hash.startsWith("#/search"))) return again;
     const firsts = location.hash.startsWith("#/search") ? ["#view input[type=search]", "#view .grid a"]
-      : ["#view .title-page .actions .btn.accent", "#view .anime-page .actions .btn", "#view .d-cards .d-card", "#view .grid a", "#view .chip", "#view input[type=search]"];
+      : ["#view .title-page .actions .btn.accent", "#view .anime-page .actions .btn", "#view .d-cards .d-card", "#view .spotlight .btn.accent", "#view .grid a", "#view .chip", "#view input[type=search]"];
     for (const q of firsts) { const el = $$(q).find(visible); if (el) return el; }
     return $$(SEL, $("#view")).find((el) => visible(el) && !el.closest("[hidden]")) || null;   // else the first thing on it
   }

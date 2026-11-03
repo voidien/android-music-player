@@ -290,6 +290,11 @@ def main():
         check("Continue watching: movies and episodes, newest first",
               [c["id"] for c in cont] == ["a:series:tt0000002:1:2", "a:movie:tt0000001"] and cont[0]["season"] == 1 and cont[1]["pos"] == 1200)
         check("…and in the rows' answer", [c["id"] for c in a.j("/api/tv/addon/home")["continue"]] == [c["id"] for c in cont])
+        sp = a.j("/api/tv/addon/spotlight")["items"]
+        check("Spotlight: where you stopped first, each title once, with its backdrop and description",
+              [x["id"] for x in sp[:2]] == ["a:series:tt0000002:1:2", "a:movie:tt0000001"] and len({x.get("show") or x["item"] for x in sp}) == len(sp)
+              and sp[0]["background"].endswith("/img/b.jpg") and sp[0]["about"] and sp[0]["kind"] == "series" and sp[1]["pos"] == 1200)
+        check("…other profiles: not theirs", all("pos" not in x for x in b.j("/api/tv/addon/spotlight")["items"]))
         check("YouTube's Continue watching leaves them out", all(not c["id"].startswith("a:") for c in a.j("/api/tv/continue")["items"]))
         check("resume: in the positions", a.j("/api/tv/positions")["positions"]["a:movie:tt0000001"]["pos"] == 1200)
         check("other profiles don't see it", b.j("/api/tv/addon/continue")["items"] == [])

@@ -185,7 +185,7 @@ def clean_title(d, kind=None):
     except (TypeError, ValueError):
         rating = None
     return {"type": "title", "kind": t, "id": d["id"], "name": _s(d.get("name"), 200) or d["id"],
-            "poster": _img(d.get("poster")), "background": _img(d.get("background")),
+            "poster": _img(d.get("poster")), "background": _img(d.get("background")), "logo": _img(d.get("logo")),   # (logo: backdrop cards)
             "year": _year(d.get("releaseInfo") or d.get("year") or d.get("released")),
             "description": _s(d.get("description"), 600), "rating": rating,
             "genres": [_s(g, 40) for g in (d.get("genres") or d.get("genre") or []) if isinstance(g, str)][:6]}

@@ -159,6 +159,8 @@ and from a quick menu; default by device: TV box → 10-foot, phone/tablet → A
 - **Text-only / low data**: no thumbnails, avatars, previews or banner art; plain lists; the player
   defaults to "Auto, at most 480p" (changeable).
 
+**Built later (0.2.120), the owner's picks from a brainstorm:** a focus pane on the 10-foot layout (the card you're on, big, at the top), backdrop + logo cards for movies and shows (Account → Card style), episode cards with S·E and time left, and a Spotlight banner on Home. See docs/encore-tv.md.
+
 **Tests**: screenshots of each layout at phone/desktop/TV sizes (`TV_SHOTS`); no horizontal overflow;
 D-pad reaches every control in 10-foot and Rows; Text-only makes no image requests.
 
