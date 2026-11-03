@@ -689,6 +689,9 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 /* Sound → Custom: − value + per row (a remote can't drag a slider) */
 .fx-custom { margin-top: 10px; display: grid; gap: 4px; }
 .fx-step { display: inline-flex; align-items: center; gap: 8px; }
+.home-ed { margin-top: 10px; display: grid; gap: 2px; }
+.home-ed-row.off > span:first-child { opacity: .55; }
+.home-edit { margin-top: 18px; }
 .fx-step b { min-width: 5.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .d-pick .chips { margin: 0; }
 .d-pick .d-match { margin-top: 8px; }

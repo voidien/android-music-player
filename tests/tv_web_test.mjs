@@ -410,6 +410,35 @@ try {
   const heads = await page.$$eval("#home-more h2", (h) => h.map((x) => x.textContent));
   ok(heads.includes("New from your subscriptions"), "home: new videos from subscriptions");
   ok(!heads.includes("Continue watching"), "home: nothing to continue yet (test clips are too short to leave part-way)");
+  // Edit Home: the rows, their order and which show, for this profile
+  const rowIds = () => page.$$eval("#home-more [data-row]", (r) => r.map((x) => x.dataset.row));
+  ok((await rowIds()).slice(0, 5).join() === "continue,live,subs,foryou,later", "home: YouTube's rows first, in the usual order");
+  await page.click("#home-edit");
+  await page.waitForSelector("#home-ed");
+  ok(await page.evaluate(() => document.activeElement?.dataset.ed === "down"), "Edit Home: the remote starts on the first row's buttons");
+  await page.click('#home-ed [data-ed="on"][data-i="2"]');   // (subscriptions: hidden)
+  await page.waitForSelector('#home-ed [data-ed="on"][data-i="2"][aria-pressed="false"]');
+  await page.click('#home-ed [data-ed="up"][data-i="4"]');   // (Watch later: up, twice)
+  await page.click('#home-ed [data-ed="up"][data-i="3"]');
+  ok(await page.evaluate(() => document.activeElement?.matches('[data-ed="up"][data-i="2"]')), "Edit Home: the focus follows the row you move");
+  await page.click('#menu .menu-item:has-text("Done")');
+  await page.waitForSelector('#toast:not([hidden]) >> text=Home saved');
+  await page.waitForFunction(() => document.querySelector('#home-more [data-row="later"]') && !document.querySelector('#home-more [data-row="subs"]'));
+  ok((await rowIds()).slice(0, 4).join() === "continue,live,later,foryou", "Edit Home: rows moved and hidden, on Home at once");
+  const saved = (await (await page.request.get(BASE + "/api/me")).json()).settings.tv_home;
+  ok(saved.find((r) => r.id === "subs").on === false && saved[2].id === "later", "Edit Home: saved to the profile");
+  const bad = await page.request.post(BASE + "/api/me/settings", { data: { tv_home: [{ id: "nope" }, { id: "live", on: false }, { id: "live" }, "x"] }, headers: { Origin: BASE } });
+  ok(bad.status() === 200 && JSON.stringify((await bad.json()).settings.tv_home) === '[{"id":"live","on":false}]', "Edit Home: the server keeps known rows only, once each");
+  ok((await page.request.post(BASE + "/api/me/settings", { data: { tv_home: "live" }, headers: { Origin: BASE } })).status() === 400, "Edit Home: a list only");
+  await page.reload();
+  await page.waitForSelector("#home-edit");
+  ok((await rowIds())[0] === "continue" && !(await rowIds()).includes("live"), "Edit Home: rows a profile saved without come back at the end, shown (live: hidden)");
+  await page.click("#home-edit");
+  await page.click('#menu .menu-item:has-text("Back to the usual rows")');
+  await page.waitForSelector('#toast:not([hidden]) >> text=Home: the usual rows');
+  await page.waitForFunction(() => document.querySelector('#home-more [data-row="subs"]') && document.querySelector('#home-more [data-row="live"]'));
+  ok((await rowIds()).slice(0, 5).join() === "continue,live,subs,foryou,later", "Edit Home: back to the usual rows");
+  await page.waitForSelector('#home-more [data-row="subs"] h2');
   // stopped half-way on another device (the test clips are too short to leave part-way here)
   await page.evaluate(async () => {
     const v = await (await fetch("/api/tv/watch/vvvvvvvvvv1")).json();
@@ -1871,7 +1900,9 @@ try {
   ok(await tv.evaluate(() => !document.querySelector("#nav-now").hidden && document.querySelector("#dock-thumb").offsetWidth > 0), "browsing while it plays: a picture of the video in the corner, and Playing in the side menu");
   await tv.focus('.side-nav a[data-nav="home"]'); await tv.keyboard.press("ArrowRight");
   ok(await tv.evaluate(() => !!document.activeElement.closest("#view .grid")), "right from the side menu goes to the page's first videos, not its search box");
-  await tv.evaluate(() => { const c = [...document.querySelectorAll("#view a.vcard")].at(-1); c.focus(); c.scrollIntoView({ block: "center" }); });
+  await tv.evaluate(() => { const c = [...document.querySelectorAll("#home-more .home-row a")].at(-1); c.focus(); c.scrollIntoView({ block: "center" }); });   // (Home's last row: anime airing, here)
+  await tv.keyboard.press("ArrowDown");
+  ok(await tv.evaluate(() => document.activeElement?.id === "home-edit"), "down from Home's last row: Edit Home");
   await tv.keyboard.press("ArrowDown");
   ok(await tv.evaluate(() => !!document.activeElement.closest("#dock")), "down past the bottom of the page reaches the corner player");
   await shot(tv, "tv-browse-playing");

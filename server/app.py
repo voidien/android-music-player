@@ -43,7 +43,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.109"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.110"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -169,6 +169,8 @@ def features_for(user):
 
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
+# Encore TV's Home rows (web-tv/app.js HOME_ROWS has their names and order)
+TV_HOME_ROWS = ("continue", "live", "subs", "foryou", "later", "newEpisodes", "airing", "library", "animePlan")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
                     "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS),
                     "anime_skip": dict(aniskip.DEFAULTS), "tv_sound": "off"}
@@ -1770,6 +1772,17 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             patch["anime_audio"] = body["anime_audio"]
         if "sponsorblock" in body:   # Encore TV
             patch["sponsorblock"] = sponsorblock.clean_settings(body["sponsorblock"])
+        if "tv_home" in body:   # Encore TV's Home: which rows, in what order ([{id, on}], known rows only)
+            rows = body["tv_home"]
+            if not isinstance(rows, list):
+                raise ValueError("tv_home: a list of rows")
+            seen, clean = set(), []
+            for r in rows[:30]:
+                rid = r.get("id") if isinstance(r, dict) else None
+                if rid in TV_HOME_ROWS and rid not in seen:
+                    seen.add(rid)
+                    clean.append({"id": rid, "on": r.get("on") is not False})
+            patch["tv_home"] = clean
         if "tv_sound" in body:   # Encore TV's Sound where a show hasn't its own (the player's Sound button)
             if body["tv_sound"] not in ("off", "even", "dialogue", "night"):
                 raise ValueError("tv_sound: off, even, dialogue or night")

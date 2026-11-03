@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.109";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.110";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3864,31 +3864,130 @@ async function renderHome(tok) {
     ${recent.length ? `<h2>Recent searches</h2><div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?q=${enc(r)}">${esc(r)}</a>`).join("")}</div>` : ""}
     <div id="home-more">${loading()}</div>`;
   Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
-  try {
-    // the quick parts (from the server's own data) first; the subscriptions feed when it comes
-    const feedP = state.subs.size || state.me.youtube ? api("/api/tv/feed", { timeout: 45000 }) : Promise.resolve({ items: [] });
-    feedP.catch(() => {});
-    const [h, ln] = await Promise.all([api("/api/tv/continue"), api("/api/tv/live-now").catch(() => ({ live: [], upcoming: [] }))]);
+  // Home's rows: the profile's own choice and order (Edit Home, at the bottom; settings tv_home), each loaded by
+  // itself (a slow or failing one doesn't hold up the rest)
+  const rows = HomeRows.list().filter((r) => r.on && HomeRows.allowed(r));
+  $("#home-more").innerHTML = rows.map((r) => `<div class="home-row" data-row="${r.id}"></div>`).join("") +
+    `<div class="actions home-edit"><button class="btn" id="home-edit">${svg("gear")} Edit Home</button></div>`;
+  $("#home-edit").onclick = () => HomeRows.edit();
+  const shared = {};   // (rows that share one answer: the anime home)
+  await Promise.all(rows.map(async (r) => {
+    let html = "";
+    try { html = await HomeRows.load(r.id, shared); } catch (e) { html = r.id === "subs" ? failed(e) : ""; }
     if (stale(tok)) return;
-    Positions.merge(h.items);
-    const cont = h.items.filter((v) => Positions.get(v.id) > 0).slice(0, 8);   // (this device may know it's finished since)
-    const sh = { shelf: true };
-    $("#home-more").innerHTML =
-      (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live, sh)}` : "") +
-      (cont.length ? `<h2>Continue watching</h2>${grid(cont, { ...sh, meta: { single: true } })}` : "") +   // (a video from here plays on to what's like it, not the rest of this row)
-      (ln.upcoming.length ? `<h2>Coming up live</h2>${grid(ln.upcoming.slice(0, 8), sh)}` : "") +
-      `<div id="home-feed">${loading()}</div>`;
-    if (SpatialNav.on) SpatialNav.settle();
-    const f = await feedP.catch((e) => ({ items: [], error: e }));
-    if (stale(tok)) return;
-    $("#home-feed").innerHTML = f.error ? failed(f.error) : f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48), sh)}`
-      : state.subs.size ? "" : '<div class="empty">Subscribe to channels to see their new videos here.</div>';
-    if (document.body.dataset.layout === "rows") {
-      const r = await api("/api/tv/recommended", { timeout: 60000 }).catch(() => ({ items: [] }));
-      if (!stale(tok) && r.items.length) $("#home-more").insertAdjacentHTML("beforeend", `<h2>For you</h2>${grid(r.items.slice(0, 30), sh)}`);
-    }
-  } catch (e) { if (!stale(tok)) $("#home-more").innerHTML = failed(e); }
+    const box = $(`#home-more [data-row="${r.id}"]`);
+    if (box) box.innerHTML = html;
+    if (SpatialNav.on && r.id === rows[0].id) SpatialNav.settle();
+  }));
+  if (!stale(tok) && SpatialNav.on) SpatialNav.settle();
 }
+
+// Home's rows (HomeRows.list: in the profile's order, settings tv_home [{id, on}]; rows it doesn't know yet come at
+// the end, shown). YouTube's first by default (the owner's choice), then movies, shows and anime
+const HomeRows = (() => {
+  const ROWS = [
+    { id: "continue", name: "Continue watching", what: "YouTube, movies, shows and anime, newest first" },
+    { id: "live", name: "Live now", what: "Channels you follow that are live, and what's coming up" },
+    { id: "subs", name: "New from your subscriptions", what: "YouTube" },
+    { id: "foryou", name: "For you", what: "YouTube's picks and what you watch here" },
+    { id: "later", name: "Watch later", what: "YouTube" },
+    { id: "newEpisodes", name: "New episodes", what: "Shows you follow", need: "tv_addons" },
+    { id: "airing", name: "Anime airing this week", what: "Anime on your list", need: "tv_anime" },
+    { id: "library", name: "Your library", what: "Movies and shows you want to watch or are watching", need: "tv_addons" },
+    { id: "animePlan", name: "Anime: plan to watch", what: "From your anime list", need: "tv_anime" },
+  ];
+  const byId = Object.fromEntries(ROWS.map((r) => [r.id, r]));
+  function list() {
+    const saved = (state.me?.settings?.tv_home || []).filter((x) => byId[x.id]);
+    const out = saved.map((x) => ({ ...byId[x.id], on: x.on !== false }));
+    for (const r of ROWS) if (!out.some((x) => x.id === r.id)) out.push({ ...r, on: true });
+    return out;
+  }
+  const allowed = (r) => !r.need || Features.has(r.need);
+  const sh = { shelf: true };
+  const head = (title, link, label = "See all") => link ? `<div class="shelf-head"><h2>${title}</h2><a class="chip small" href="${link}">${label}</a></div>` : `<h2>${title}</h2>`;
+  const animeHome = (shared) => (shared.anime = shared.anime || api("/api/tv/anime/home", { timeout: 60000 }));
+  async function load(id, shared) {
+    if (id === "continue") {
+      const [yt, ti] = await Promise.all([api("/api/tv/continue"),
+        Features.has("tv_addons") ? api("/api/tv/addon/continue", { timeout: 60000 }).catch(() => ({ items: [] })) : { items: [] }]);
+      Positions.merge(yt.items); Positions.merge(ti.items);
+      const vids = yt.items.filter((v) => Positions.get(v.id) > 0);   // (this device may know it's finished since)
+      const items = [...vids, ...ti.items].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 16);
+      if (ti.items.length) Titles.prefetch(ti.items.slice(0, 2).map((x) => Titles.parse(x.id)));
+      return items.length ? `<h2>Continue watching</h2>${grid(items, { ...sh, meta: { single: true } })}` : "";
+    }
+    if (id === "live") {
+      const ln = await api("/api/tv/live-now");
+      return (ln.live.length ? `<h2><span class="badge live">LIVE</span> Live now</h2>${grid(ln.live, sh)}` : "") +
+        (ln.upcoming.length ? `<h2>Coming up live</h2>${grid(ln.upcoming.slice(0, 8), sh)}` : "");
+    }
+    if (id === "subs") {
+      if (!state.subs.size && !state.me.youtube) return '<div class="empty">Subscribe to channels to see their new videos here.</div>';
+      const f = await api("/api/tv/feed", { timeout: 45000 });
+      return f.items.length ? `<h2>New from your subscriptions</h2>${grid(f.items.slice(0, 48), sh)}` : "";
+    }
+    if (id === "foryou") {
+      const r = await api("/api/tv/recommended", { timeout: 60000 });
+      return r.items.length ? head("For you", "#/foryou") + grid(r.items.slice(0, 30), sh) : "";
+    }
+    if (id === "later") {
+      const r = await api("/api/tv/later", { timeout: 45000 });
+      return r.items.length ? head("Watch later", "#/later") + grid(r.items.slice(0, 30), sh) : "";
+    }
+    if (id === "newEpisodes") {
+      const ne = await api("/api/tv/addon/new-episodes", { timeout: 60000 });
+      return ne.new?.length ? head("New episodes", "#/movies/follows", "Shows you follow") + grid(ne.new, sh) : "";
+    }
+    if (id === "airing") {
+      const h = await animeHome(shared);
+      return h.airing?.length ? head("Anime airing this week", "#/anime") + `<div class="soon">${h.airing.map((c) =>
+        `<a class="soon-row" href="#/anime/${c.id}"><b>${esc(Anime.airs(c.next.at))}</b> <span>${esc(c.name)} · Ep ${c.next.episode}</span></a>`).join("")}</div>` : "";
+    }
+    if (id === "library") {
+      const lib = await api("/api/tv/addon/library");
+      const items = (lib.items || []).filter((x) => x.status !== "watched").sort((x, y) => ((y.status === "watching") - (x.status === "watching")) || y.updated - x.updated);
+      return items.length ? head("Your library", "#/movies/library") + `<div class="grid posters row">${items.slice(0, 20).map(Library.card).join("")}</div>` : "";
+    }
+    if (id === "animePlan") {
+      const h = await animeHome(shared);
+      return h.planning?.length ? head("Anime: plan to watch", "#/anime/list?status=PLANNING") + Anime.row(h.planning) : "";
+    }
+    return "";
+  }
+  // Edit Home: each row with Up, Down and Shown / Hidden (big, for the remote); Done saves it for this profile
+  function edit() {
+    let rows = list().filter(allowed);
+    const draw = () => `<div class="menu-head"><div><div class="t-title">Edit Home</div><div class="t-sub">Your rows and their order, for this profile on every device</div>
+      <div class="home-ed" id="home-ed">${rows.map((r, i) => `<div class="sb-row home-ed-row ${r.on ? "" : "off"}"><span>${esc(r.name)}<br><span class="muted small">${esc(r.what)}</span></span>
+        <span class="fx-step"><button class="btn small" data-ed="up" data-i="${i}" aria-label="Move ${esc(r.name)} up" ${i ? "" : "disabled"}>↑</button>
+        <button class="btn small" data-ed="down" data-i="${i}" aria-label="Move ${esc(r.name)} down" ${i < rows.length - 1 ? "" : "disabled"}>↓</button>
+        <button class="btn small" data-ed="on" data-i="${i}" aria-pressed="${r.on}">${r.on ? "Shown" : "Hidden"}</button></span></div>`).join("")}</div></div></div>`;
+    const items = [{ label: "Done", icon: "check", run: async () => {
+      try { state.me = await api("/api/me/settings", { method: "POST", body: { tv_home: rows.map((r) => ({ id: r.id, on: r.on })) } }); toast("Home saved"); route(); }
+      catch (e) { toast(e.message); }
+    } }, { label: "Back to the usual rows", icon: "close", run: async () => {
+      try { state.me = await api("/api/me/settings", { method: "POST", body: { tv_home: [] } }); toast("Home: the usual rows"); route(); } catch (e) { toast(e.message); }
+    } }];
+    const id = Menu.show(draw(), items);
+    const wire = (focus) => {
+      const box = $("#home-ed"); if (!box) return;
+      box.onclick = (e) => {
+        const b = e.target.closest("[data-ed]"); if (!b) return;
+        const i = +b.dataset.i, what = b.dataset.ed;
+        let to = i;
+        if (what === "on") rows[i] = { ...rows[i], on: !rows[i].on };
+        else { to = what === "up" ? i - 1 : i + 1; [rows[i], rows[to]] = [rows[to], rows[i]]; }
+        Menu.update(id, draw(), items);
+        wire(`[data-ed="${what}"][data-i="${to}"]`);
+      };
+      const f = focus && box.querySelector(focus);
+      (f && !f.disabled ? f : box.querySelector("button:not([disabled])"))?.focus();   // (scrolled into view: the list can be taller than the sheet)
+    };
+    wire();
+  }
+  return { ROWS, list, allowed, load, edit };
+})();
 
 const FILTERS = [["", "All"], ["videos", "Videos"], ["channels", "Channels"], ["playlists", "Playlists"]];
 async function renderSearch(tok, q, f) {

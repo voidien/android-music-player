@@ -318,8 +318,10 @@ Even volume and Night (the compressor), then Custom with its EQ, then YouTube's 
 profile turns that on. SponsorBlock's sponsor segments ("ads") are always skipped.
 
 1. **Home you arrange, and new-episode alerts.**
-   - Home's rows are chosen and ordered by each profile (Account), for example hiding Live or putting Anime first.
-   - The rows include one Continue watching across YouTube, movies, shows and anime.
+   - **Built (0.2.110):** Home's rows are chosen and ordered by each profile with Edit Home, at the bottom of Home (not Account: the owner's choice). YouTube's rows come first by default.
+   - The rows: one Continue watching across YouTube, movies, shows and anime (newest first); Live now and Coming up; New from your subscriptions; For you; Watch later; New episodes; Anime airing this week; Your library; Anime: plan to watch.
+   - Saved as settings `tv_home` `[{id, on}]` (server/app.py `TV_HOME_ROWS`: known rows only, once each). A row the profile hasn't saved yet (a new one) shows at the end. Each row loads by itself; one that fails or is empty doesn't show.
+   - Alerts, decided: checked about every hour, quiet 22:00–08:00; for followed shows, anime you're Watching, and YouTube channels you put a bell on.
    - Alerts: an Android notification from the Encore TV app on phones when a followed show, or an anime on the list (Watching), gets an episode. Tap it to play.
    - Also a "New" badge and row in the app.
 2. **Up next card and sleep timer.**
