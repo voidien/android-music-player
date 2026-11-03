@@ -95,6 +95,18 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
             .show()
     }
 
+    /** The player's Audio button. */
+    fun openAudio() { player()?.let { pickAudio(choices(it, C.TRACK_TYPE_AUDIO)) } }
+
+    /** The player's Subtitles button: the subtitles, plus their look and place. */
+    fun openSubtitles() {
+        val p = player() ?: return
+        pickText(choices(p, C.TRACK_TYPE_TEXT), p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT), true)
+    }
+
+    /** The player's Picture size button: each size with what it does. */
+    fun openPicture() = pickPicture()
+
     private fun pickAudio(list: List<Choice>) {
         if (list.size < 2) {
             Toast.makeText(activity, if (list.isEmpty()) "This version has no sound track Encore can play here" else "This version has one sound track", Toast.LENGTH_SHORT).show()
@@ -115,18 +127,23 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
             .show()
     }
 
-    private fun pickText(list: List<Choice>, off: Boolean) {
-        if (list.isEmpty()) {
+    private fun pickText(list: List<Choice>, off: Boolean, look: Boolean = false) {
+        if (list.isEmpty() && !look) {
             Toast.makeText(activity, "No subtitles for this version", Toast.LENGTH_SHORT).show()
             return
         }
-        val names = (listOf("Off") + list.map { it.name }).toTypedArray()
+        val extra = if (look) listOf("Subtitle style…", "Move subtitles…") else emptyList()
+        val names = (listOf(if (list.isEmpty()) "Off (this version has none)" else "Off") + list.map { it.name } + extra).toTypedArray()
         val sel = list.indexOfFirst { it.selected }
         val checked = if (off || sel < 0) 0 else sel + 1
         AlertDialog.Builder(activity)
             .setTitle("Subtitles")
             .setSingleChoiceItems(names, checked) { d, which ->
                 d.dismiss()
+                if (which > list.size) {   // (the look: Account → Captions; or moving them)
+                    if (which == list.size + 1) activity.openCaptionStyle() else activity.captions.move()
+                    return@setSingleChoiceItems
+                }
                 val p = player() ?: return@setSingleChoiceItems
                 val b = p.trackSelectionParameters.buildUpon()
                 if (which == 0) {
@@ -146,9 +163,19 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
 
     private fun pickPicture() {
         val modes = PictureSize.MODES
+        // each size's name, and under it (smaller, dimmer) what it does to the picture
+        val items = modes.map { m ->
+            val name = PictureSize.NAMES[m] ?: m
+            val what = PictureSize.WHAT[m] ?: ""
+            android.text.SpannableString("$name\n$what").apply {
+                val from = name.length + 1
+                setSpan(android.text.style.RelativeSizeSpan(0.78f), from, length, 0)
+                setSpan(android.text.style.ForegroundColorSpan(0xB3FFFFFF.toInt()), from, length, 0)
+            }
+        }.toTypedArray<CharSequence>()
         AlertDialog.Builder(activity)
-            .setTitle("Picture size")
-            .setSingleChoiceItems(modes.map { PictureSize.NAMES[it] ?: it }.toTypedArray(), modes.indexOf(activity.picture.mode)) { d, which ->
+            .setTitle("Picture size: how the picture fits the screen")
+            .setSingleChoiceItems(items, modes.indexOf(activity.picture.mode)) { d, which ->
                 d.dismiss()
                 activity.picture.pick(modes[which])
             }

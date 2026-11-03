@@ -98,6 +98,31 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         setOnClickListener { act(what) }
     }
 
+    /** A button with its name written by its icon (the big controls' Audio, Subtitles and Picture size: plain
+     *  icons for those didn't say what they do). */
+    private fun pill(desc: String, path: String, what: String): TextView = TextView(activity).apply {
+        text = desc
+        contentDescription = desc
+        setTextColor(Color.WHITE); textSize = 16f
+        setCompoundDrawablesRelative(PathIcon(path).apply { setBounds(0, 0, dp(24), dp(24)) }, null, null, null)
+        compoundDrawablePadding = dp(8)
+        gravity = Gravity.CENTER_VERTICAL
+        maxLines = 1
+        background = android.graphics.drawable.StateListDrawable().apply {
+            fun shape(fill: Int, stroke: Int) = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat(); setColor(fill); if (stroke != 0) setStroke(dp(2), stroke)
+            }
+            addState(intArrayOf(android.R.attr.state_focused), shape(0x40FFFFFF, Color.WHITE))
+            addState(intArrayOf(android.R.attr.state_pressed), shape(0x40FFFFFF, 0))
+            addState(intArrayOf(), shape(0x1FFFFFFF, 0))
+        }
+        setPadding(dp(14), dp(8), dp(18), dp(8))
+        isFocusable = true
+        isClickable = true
+        visibility = View.GONE
+        setOnClickListener { act(what) }
+    }
+
     // the top row, after play / previous / next
     private val repeat = button("Repeat this video", ICON_REPEAT, "repeat")
     private val shuffle = button("Shuffle Up next", ICON_SHUFFLE, "shuffle")
@@ -121,11 +146,15 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private val comments = button("Comments", ICON_COMMENTS, "comments")
     private val upNext = button("Up next", ICON_UPNEXT, "upnext")
     private val more = button("More", ICON_MORE, "more")
-    // a movie or an episode: its sound tracks and subtitles (instead of YouTube's buttons)
-    private val tracksB = button("Audio & subtitles", ICON_SUBTITLES, "tracks")
-    private val pictureB = button("Picture size", ICON_ASPECT, "picture")
-    private val added = listOf(tracksB, pictureB, channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
+    // a movie or an episode: its sound tracks, subtitles and picture size (instead of YouTube's buttons)
+    private val audioB = pill("Audio", ICON_SOUND, "audio")
+    private val subsB = pill("Subtitles", ICON_SUBTITLES, "subs")
+    private val pictureB = pill("Picture: Fit", ICON_ASPECT, "picture")
+    private val pills = listOf(audioB, subsB, pictureB)
+    private val added = listOf(channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
     // ... and in the standard controls, by the gear
+    private val audioStd = button("Audio", ICON_SOUND, "audio")
+    private val subsStd = button("Subtitles", ICON_SUBTITLES, "subs")
     private val pictureStd = button("Picture size", ICON_ASPECT, "picture")
     // over the (black) picture while it's sound only
     private val soundLabel = TextView(activity).apply {
@@ -181,10 +210,13 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             ?: LinearLayout.LayoutParams(dp(48), dp(48))
         // the big controls' own buttons live in their row (in the controls only while big): kept out of
         // Media3's row even hidden, or it counts them, thinks its buttons don't fit and shows its ">"
+        for (b in pills) leftRow.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
         for (b in added) leftRow.addView(b, LinearLayout.LayoutParams(size))
         basic?.addView(chaptersStd, 0, LinearLayout.LayoutParams(size))
         basic?.addView(moreStd, 1, LinearLayout.LayoutParams(size))
         basic?.addView(pictureStd, 2, LinearLayout.LayoutParams(size))
+        basic?.addView(audioStd, 3, LinearLayout.LayoutParams(size))
+        basic?.addView(subsStd, 4, LinearLayout.LayoutParams(size))
         view.overlayFrameLayout?.addView(soundLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listOfNotNull(center, bottomBar, time, basic, bar, play, prev, next).forEach { saved[it] = copy(it.layoutParams) }
         centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !in top } } ?: emptyList()
@@ -208,6 +240,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         addon = o.optBoolean("addon")
         shuffled = o.optBoolean("shuffle")
         live = o.optBoolean("live")
+        view.setShowSubtitleButton(!addon)   // (a movie or an episode has its own Subtitles button)
         drawButtons()
     }
 
@@ -218,8 +251,9 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         val looping = activity.player.controller?.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE
         val sound = activity.player.audioOnlyChosen
         val items = if (addon) listOfNotNull(   // a movie or an episode: nothing of YouTube's
-            "Audio & subtitles" to "tracks",
-            "Picture size: " + (PictureSize.NAMES[activity.picture.mode] ?: "Fit") to "picture",
+            "Audio" to "audio",
+            "Subtitles" to "subs",
+            "Picture size: " + (PictureSize.NAMES[activity.pictureMode] ?: "Fit") to "picture",
             if (activity.canPip()) "Picture-in-picture" to "pip" else null,
             "Screen off (the sound plays on)" to "screenoff",
             (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly",
@@ -249,7 +283,11 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     fun drawButtons() {
         chaptersStd.visibility = if (!big && activity.seek.hasChapters) View.VISIBLE else View.GONE
         moreStd.visibility = if (!big && metaId != null) View.VISIBLE else View.GONE
-        pictureStd.visibility = if (!big && addon) View.VISIBLE else View.GONE
+        val sizeName = PictureSize.NAMES[activity.pictureMode] ?: "Fit"
+        for (b in listOf(pictureStd, audioStd, subsStd)) b.visibility = if (!big && addon) View.VISIBLE else View.GONE
+        pictureStd.contentDescription = "Picture size: $sizeName"
+        pictureB.text = "Picture: $sizeName"
+        pictureB.contentDescription = "Picture size: $sizeName"
         if (!big) return
         val accent = Color.parseColor("#FF4E5B")
         fun lit(b: ImageButton, on: Boolean) { (b.drawable as? PathIcon)?.color = if (on) accent else Color.WHITE; b.isActivated = on; b.invalidate() }
@@ -263,8 +301,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         audioOnly.contentDescription = if (activity.player.audioOnlyChosen) "Sound only: on" else "Sound only"
         val tv = activity.isTV
         fun show(b: View, on: Boolean) { b.visibility = if (on) View.VISIBLE else View.GONE }
-        show(tracksB, addon)
-        show(pictureB, addon)
+        for (b in pills) show(b, addon)
         show(channel, hasChannel && !addon)
         show(like, !addon); show(laterB, !addon)
         // the panel over the video (Up next, queue, info, comments, menus) is on TV boxes
@@ -281,7 +318,9 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         when (what) {
             "options" -> options()
             "tracks" -> gear?.performClick()   // (the gear opens Audio & subtitles for a movie or an episode)
-            "picture" -> android.widget.Toast.makeText(activity, activity.picture.next(), android.widget.Toast.LENGTH_SHORT).show()
+            "audio" -> activity.quality.tracks.openAudio()
+            "subs" -> activity.quality.tracks.openSubtitles()
+            "picture" -> activity.quality.tracks.openPicture()
             "upnext" -> activity.openOverlay()
             // the panel over the video on TV boxes; on a phone the page (below the video) shows them
             "more", "playlist", "queue", "info", "comments" -> { if (activity.isTV) activity.openOverlay(); page() }
@@ -466,6 +505,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         const val ICON_INFO = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
         const val ICON_COMMENTS = "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"
         const val ICON_CHAPTERS = "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
+        const val ICON_SOUND = "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"
         const val ICON_SUBTITLES = "M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"
         const val ICON_ASPECT = "M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z"
         const val ICON_SEARCH = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"

@@ -215,16 +215,21 @@ def addon(path, host):
         if ms.group(1) == "series" and cfg == "web":   # (the browser test: an addon that takes a moment, as AIOStreams does)
             time.sleep(1.5)
         slug = "addonmovie1" if ms.group(1) == "movie" else "addonshow01"
-        return ok({"streams": [   # (the first formatted the way AIOStreams does: emoji lines; with its own subtitles)
-            {"name": "\U0001f680FHD", "description": "\U0001f3ac Test Movie (2021)\n\U0001f3a5 WEB-DL \U0001f39e\ufe0f AVC \n\U0001f4e6 1.2 GB \n\u26a1Ready (RD) \U0001f50dTorrentio ",
+        ep = re.match(r"^tt\d+:(\d+):(\d+)$", ms.group(2)) if ms.group(1) == "series" else None
+        se = f".S{int(ep.group(1)):02}E{int(ep.group(2)):02}" if ep else ""   # (each episode its own files, as on a real addon)
+        streams = [   # (the first formatted the way AIOStreams does: emoji lines; with its own subtitles)
+            {"name": "\U0001f680FHD", "description": f"\U0001f3ac Test Movie (2021){se}\n\U0001f3a5 WEB-DL \U0001f39e\ufe0f AVC \n\U0001f4e6 1.2 GB \n\u26a1Ready (RD) \U0001f50dTorrentio ",
              "subtitles": [{"id": "s1", "url": f"{base}/subs/en.srt", "lang": "eng"}, {"id": "s2", "url": f"{base}/subs/es.srt.gz", "lang": "spa"},
                            {"id": "bad", "url": "javascript:alert(1)", "lang": "eng"}],
              "url": f"{base}/videoplayback/{slug}.136.mp4",
-             "behaviorHints": {"filename": "Test.Movie.2021.1080p.WEB.x264.AAC.mp4", "videoSize": 1200000000, "bingeGroup": "aio|1080p"}},
-            {"name": "AIOStreams\n4K", "description": "Test.Movie.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv\n58 GB", "url": f"{base}/videoplayback/addonmovie2.136.mp4",
-             "behaviorHints": {"filename": "Test.Movie.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv"}},
+             "behaviorHints": {"filename": f"Test.Movie.2021{se}.1080p.WEB.x264.AAC-NTb.mp4", "videoSize": 1200000000, "bingeGroup": "aio|1080p"}},
+            {"name": "AIOStreams\n4K", "description": f"Test.Movie{se}.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv\n58 GB", "url": f"{base}/videoplayback/addonmovie2.136.mp4",
+             "behaviorHints": {"filename": f"Test.Movie{se}.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv"}},
             {"name": "Torrent only", "infoHash": "0" * 40},
-            {"name": "Elsewhere", "description": "not.reachable.720p.mp4", "url": "http://127.0.0.2:9/secret.mp4"}]})
+            {"name": "Elsewhere", "description": "not.reachable.720p.mp4", "url": "http://127.0.0.2:9/secret.mp4"}]
+        if ms.group(2) == "tt0000002:1:3":   # (the addon's order changes: its first isn't the one like the last episode's)
+            streams[0], streams[1] = streams[1], streams[0]
+        return ok({"streams": streams})
     return 404, b"", "text/plain"
 
 

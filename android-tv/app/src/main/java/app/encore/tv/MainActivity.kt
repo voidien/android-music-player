@@ -128,7 +128,7 @@ class MainActivity : Activity() {
                 if (!fromPanel && videoShown && !overlayShown && bar != null && bar.isShown && bar.isFocusable && !inside(currentFocus, bar)) bar.requestFocus()
             }
         })
-        QualityMenu(this, video) { player.controller }
+        quality = QualityMenu(this, video) { player.controller }
         style = ControlsStyle(this, video)
         picture = PictureSize(this, video)
         captions = CaptionLook(this, video)
@@ -301,6 +301,12 @@ class MainActivity : Activity() {
 
     lateinit var style: ControlsStyle
     lateinit var picture: PictureSize
+    lateinit var quality: QualityMenu
+
+    /** The picture size changed (the controls' button shows it). */
+    fun pictureChanged() { if (::style.isInitialized) style.drawButtons() }
+    /** The picture size now ("fit" before the player's set up). */
+    val pictureMode get() = if (::picture.isInitialized) picture.mode else "fit"
     lateinit var captions: CaptionLook
 
     /** CC → Caption style…: the page's style settings (over the video on a TV; below it on a phone). */

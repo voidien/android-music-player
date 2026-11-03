@@ -140,6 +140,9 @@ class CaptionLook(private val activity: MainActivity, private val view: PlayerVi
     private var my = 0.85f
     val moving get() = mover != null
 
+    /** The Subtitles button's Move subtitles… */
+    fun move() = startMove()
+
     private fun startMove() {
         val frame = view.overlayFrameLayout ?: return
         view.hideController()

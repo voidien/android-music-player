@@ -502,4 +502,10 @@ name), its title (a button that only says what it does, "Check now", takes its r
 0.2.99"), what's set now, one line about it (its help, a list's other choices, a form's result), and for a button
 what OK does; a theme shows its colours. Calm on purpose: a card lights up when the remote lands on it, it doesn't
 move. These pages are hidden from the moment they start to draw (`TvCards.before`), so their forms never flash.
-The 10-foot layout's page area clips sideways (`overflow-x: clip`): a wide row can't scroll it and cut off its left.
+Nothing on a TV page may be cut off, the focus ring included (the browser test checks every focusable thing on 15
+pages, "no focus ring is cut off", and that no page is wider than the screen; `FOCUS_ONLY=1` stops the test after
+it). How: the page area is `overflow-x: hidden` (`clip` next to `overflow-y: auto` is computed as `hidden` anyway,
+which focus can still scroll sideways), so the page puts `scrollLeft` back to 0 if anything moves it; grids of rows
+use `minmax(0, 1fr)` and rows `min-width: 0` (a wide scrolling row otherwise widens the grid past the screen); and
+every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9 px of room around it for the ring
+(`padding` with a matching negative `margin`, and `scroll-padding-inline`).

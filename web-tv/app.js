@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.100";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.101";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1230,6 +1230,7 @@ const Player = (() => {
     if (my !== loadSeq) return plan;
     const s = a.show;
     addonPlan = plan;
+    Titles.noteVersion(a.kind, a.item, plan.version);   // (the next episodes start in the version most like it)
     cur = { type: "addon", id, title: s.title, name: s.name, show: s.show, season: s.season, episode: s.episode, episode_name: s.episode_name,
       poster: s.poster, thumb: s.thumb, duration: 0, channel: { name: s.season != null ? s.name : "" }, chapters: [], storyboards: [] };
     place();
@@ -1307,9 +1308,29 @@ const Player = (() => {
     if (stage.parentNode !== dock && !Pop.active) dock.prepend(stage);
     if (!watching) E.showVideo?.(false);   // leaving the watch page: the app's video view goes at once
   }
-  function next() {
+  // a show's next episode (Next, and the end of one while Autoplay is on), in the version most like this one's; its audio
+  // and subtitles are the show's (Titles.picks)
+  let nextSeq = 0;
+  async function nextEpisode(ended) {
+    const from = cur, my = ++nextSeq;
+    if (from?.season == null) { if (!ended) toast("A movie: nothing plays after it"); return; }
+    if (!ended) toast("Finding the next episode…");
+    let n, v;
+    try {
+      n = await Titles.after(from);
+      if (n) v = await Titles.similar("series", n.item).catch(() => null);
+    } catch (e) { if (my === nextSeq) toast(e.message); return; }
+    if (my !== nextSeq || cur?.id !== from.id) return;   // (something else started meanwhile)
+    if (!n) { toast("That was the last episode out"); return; }
+    const k = Titles.key("series", n.item);
+    Titles.pending.set(k, n.show);
+    const url = `#/play/${enc(k)}${v ? `?v=${v}` : ""}`;
+    if ($("#stage-slot")) location.replace(url);   // (the watch page: the next episode takes this one's place, Back goes to the show)
+    else openAddon(k, { kind: "series", item: n.item, v: v || undefined, show: n.show }, { force: true }).catch((e) => toast(e.message));
+  }
+  function next(ended) {
     savePos();
-    if (cur?.type === "addon") return;   // a movie or an episode: nothing plays after it by itself (yet)
+    if (cur?.type === "addon") return nextEpisode(ended);
     let q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
     while (q && q.id === cur?.id) q = Queue.shift();   // (the one playing, picked from the queue: not again)
     if (q) return go(q.id);
@@ -1399,7 +1420,7 @@ const Player = (() => {
       title: cur.title, artist: cur.channel?.name || "", album: "Encore TV",
       artwork: cur.thumb ? [{ src: img(cur.thumb, 544), sizes: "544x544" }] : [],
     });
-    const h = { play: () => E.play(), pause: () => E.pause(), nexttrack: next, seekto: (d) => { E.time = d.seekTime; } };
+    const h = { play: () => E.play(), pause: () => E.pause(), nexttrack: () => next(), seekto: (d) => { E.time = d.seekTime; } };
     for (const [k, f] of Object.entries(h)) { try { navigator.mediaSession.setActionHandler(k, f); } catch { /* not supported */ } }
   }
   async function stop() {
@@ -1417,6 +1438,7 @@ const Player = (() => {
   E.on("ended", () => {
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
+    if (cur.type === "addon") { if (autoplay()) next(true); return; }
     if (autoplay() || qi < queue.length - 1 || Queue.items.length) next();
   });
   let wasPlaying = false;
@@ -1495,7 +1517,13 @@ const Player = (() => {
     // 30 s before the end: get the next video ready, so autoplay starts it at once
     const left = (E.duration || 0) - (E.time || 0);
     if (autoplay() && !E.live && E.duration > 60 && left > 0 && left < 30) { const n = upNext(); if (n) Prefetch.go(n.id); }
+    // an episode, 3 minutes before its end: the next one's versions looked up (Next and its end start it at once)
+    if (cur?.type === "addon" && cur.season != null && E.duration > 600 && left > 0 && left < 180 && aheadFor !== cur.id) {
+      aheadFor = cur.id;
+      Titles.after(cur).then((n) => n && Titles.prefetch([{ kind: "series", item: n.item }])).catch(() => {});
+    }
   });
+  let aheadFor = null;
   $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());
   $("#dock-next").onclick = next;
   $("#dock-close").onclick = stop;
@@ -1977,6 +2005,7 @@ const Controls = (() => {
       const p = Titles.parse(v.id);
       return [
         { k: "play", top: true, icon: E().paused ? "play" : "pause", label: E().paused ? "Play" : "Pause", run: toggle, only: "big" },
+        v.season != null ? { k: "next", top: true, icon: "next", label: "Next episode", run: () => Player.next(), only: "big" } : null,
         Pop.can() || document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: Pop.active ? "Back into the page" : "Pop out the player", run: () => $("#ctl-pip").click() } : null,
         { k: "versions", icon: "film", label: "Other versions…", run: () => Titles.pick(p.kind, p.item, Titles.pending.get(v.id) || { title: v.title, name: v.name }) },
         AddonSubs.count ? { k: "cc", icon: "cc", on: AddonSubs.on, label: "Subtitles", run: () => AddonSubs.menu() } : null,
@@ -2050,7 +2079,7 @@ const Controls = (() => {
   $("#ctl-full").onclick = fullscreen;
   $("#ctl-more").onclick = moreMenu;
   $("#ctl-cc").onclick = () => (Player.current?.type === "addon" ? AddonSubs.menu() : CC.menu());
-  $("#ctl-aspect").onclick = () => { Picture.next(); update(); };   // Fit -> Fill screen -> Remove black bars -> Stretch
+  $("#ctl-aspect").onclick = () => Picture.menu();   // (each size with what it does)
   $("#ctl-theater").onclick = () => theater();
   $("#ctl-settings").onclick = () => Quality.toggle();
   // pop out: the whole player (Chrome, Edge), or the browser's own picture-in-picture (just the video)
@@ -2227,9 +2256,86 @@ const Titles = (() => {
     if (p[0].startsWith("tt")) return p[0];
     return (p.length >= 4 ? p.slice(0, -2) : p.length === 3 ? p.slice(0, -1) : p).join(":");
   }
-  // the version picked last for a title, on this device (a show: for its episodes too)
-  const verKey = (kind, item) => ukey(`ver:${kind}:${item.split(":")[0]}`);
-  const lastVersion = (kind, item) => store.get(verKey(kind, item), null);
+  // the version picked last for a movie or an episode, on this device (another episode of the show: the version most like
+  // it, below; a version's id is its file's, so it's only ever the same episode's)
+  const verKey = (kind, item) => ukey(`ver:${kind}:${kind === "series" ? showOf(item) : item}`);
+  function lastVersion(kind, item) {
+    const x = store.get(verKey(kind, item), null);
+    if (x && typeof x === "object") return x.item === item ? x.v : null;
+    return kind === "series" ? null : x;   // (one kept before: a show's could be another episode's)
+  }
+  // the version an episode played in, for the next ones (the same quality, HDR, sound, release, dub or sub)
+  const likeKey = (item) => ukey(`like:${showOf(item)}`);
+  const LIKE = ["v", "binge", "height", "dv", "hdr", "codec", "audio", "lang", "container", "size", "name", "filename", "lines"];
+  function noteVersion(kind, item, ver) {
+    if (kind !== "series" || !ver?.v) return;
+    store.set(verKey(kind, item), { item, v: ver.v });
+    store.set(likeKey(item), { item, ...Object.fromEntries(LIKE.map((k) => [k, k === "lines" ? (ver.lines || []).slice(0, 4) : ver[k] ?? null])) });
+  }
+  // a release's group: "...-NTb.mkv", "[SubsPlease] ..."
+  function group(v) {
+    const f = String(v.filename || "");
+    const m = /^\[([^\]]{2,30})\]/.exec(f) || /-([A-Za-z0-9]{2,20})(?:\[[^\]]*\])?(?:\.[A-Za-z0-9]{2,4})?$/.exec(f);
+    return m ? m[1].toLowerCase() : "";
+  }
+  // how alike two versions are: the addon's "binge group" (the same release across a show's episodes) first, then the same
+  // release group, picture (resolution, Dolby Vision / HDR), sound, dub or sub, source, codec and size
+  function alike(v, like) {
+    let n = 0;
+    if (like.binge && v.binge === like.binge) n += 100;
+    const g = group(like);
+    if (g && group(v) === g) n += 40;
+    if (like.height && v.height) n += v.height === like.height ? 40 : -18 * Math.abs(Math.log2(v.height / like.height));
+    else if (!like.height !== !v.height) n -= 6;
+    n += (!!v.dv === !!like.dv ? 14 : -14) + (!!v.hdr === !!like.hdr ? 10 : -10);
+    if (like.lang && v.lang) n += v.lang === like.lang || v.lang === "dual" ? 30 : -30;
+    if (like.audio && v.audio) n += v.audio === like.audio ? 10 : -3;
+    if (like.codec && v.codec) n += v.codec === like.codec ? 8 : -3;
+    const a = VF.of(v).src[0], b = VF.of(like).src[0];
+    if (a && b) n += a === b ? 12 : -6;
+    if (like.size && v.size) { const r = Math.abs(Math.log2(v.size / like.size)); n += r < 0.4 ? 6 : -4 * r; }
+    if (like.container && v.container) n += v.container === like.container ? 2 : 0;
+    return n;
+  }
+  // the best match among an episode's versions: ones that play here before ones that may not, then the most alike, then
+  // the addon's own order
+  function best(vs, like) {
+    if (!vs?.length) return null;
+    if (!like) return vs[0];
+    const exact = vs.find((v) => v.v === like.v);
+    if (exact) return exact;
+    let top = null, score = -Infinity;
+    vs.forEach((v, i) => {
+      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) + alike(v, like) - i * 0.5;
+      if (n > score) { score = n; top = v; }
+    });
+    return top;
+  }
+  // which version an episode opens in when you didn't pick one: the one you picked for it, else the one most like the last
+  // episode's (null: your addon's first)
+  async function similar(kind, item) {
+    const mine = lastVersion(kind, item);
+    if (mine || kind !== "series") return mine;
+    const like = store.get(likeKey(item), null);
+    if (!like) return null;
+    if (like.item === item) return like.v;
+    const vs = (await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 })).versions;
+    return best(vs, like)?.v || null;
+  }
+  // the episode after this one (Next, and the end of one), with what the player shows for it; null after the last one out
+  async function after(it) {
+    const p = parse(it?.id);
+    if (p?.kind !== "series") return null;
+    const showId = it.show || known.get(it.id)?.show || showOf(p.item);
+    const t = await api(`/api/tv/addon/meta/series/${enc(showId)}`, { timeout: 60000 });
+    const eps = t.episodes || [], i = eps.findIndex((x) => x.id === p.item);
+    if (i < 0) return null;
+    const e = eps.slice(i + 1).find((x) => eps[i].season === 0 || x.season !== 0);   // (specials come last: not after the last episode)
+    if (!e || (e.released && Date.parse(e.released) > Date.now())) return null;
+    const back = pending.get(it.id)?.back || `#/title/series/${enc(t.id)}`;
+    return { item: e.id, show: { title: `${t.name} · S${e.season} E${e.episode}${e.name ? ` · ${e.name}` : ""}`, name: t.name, show: t.id, season: e.season,
+      episode: e.episode, episode_name: e.name, poster: t.poster, thumb: e.thumb || t.background || t.poster, back } };
+  }
   // can this browser play it? (the Android app plays MKV, HEVC, HDR and surround sound itself)
   function webOk(v) {
     if (window.EncoreTVAndroid) {   // the app: what this device's decoders take (Decoders.kt); older apps don't say
@@ -2352,7 +2458,7 @@ const Titles = (() => {
   function play(kind, item, show, v) {
     const k = key(kind, item);
     pending.set(k, show);
-    if (v) store.set(verKey(kind, item), v);
+    if (v) store.set(verKey(kind, item), kind === "series" ? { item, v } : v);
     location.hash = `#/play/${enc(k)}${v ? `?v=${v}` : ""}`;
   }
   // a movie or an episode as a phone casts it (or the remote's Continue here): its page's details, the same version, from where it was
@@ -2376,7 +2482,8 @@ const Titles = (() => {
     for (const x of items) asked.set(`${x.kind}:${x.item}`, now);
     api("/api/tv/addon/prefetch", { method: "POST", body: { items: items.map((x) => ({ kind: x.kind, item: x.item })) } }).catch(() => {});
   }
-  return { key, parse, pending, known, showOf, showFor, lastVersion, pick, play, webOk, whyNot, label, cast, picks, remember, langName, lang2, prefetch };
+  return { key, parse, pending, known, showOf, showFor, lastVersion, similar, best, after, noteVersion, pick, play, webOk, whyNot, label, cast, picks, remember,
+    langName, lang2, prefetch };
 })();
 
 // a catalog's name, saying movies or shows when it doesn't (AIOStreams has "Trending", "Year"… for both)
@@ -2492,14 +2599,17 @@ const Picture = (() => {
   }
   function set(m) { mode = MODES.includes(m) ? m : "fit"; apply(); }
   function pick(m) { set(m); Titles.remember(Player.current, { picture: mode }); toast(NAMES[mode]); }
-  const next = () => pick(MODES[(MODES.indexOf(mode) + 1) % MODES.length]);
+  // what each one does (the list says it under the name)
+  const WHAT = { fit: "The whole picture. Black bars where its shape isn't the screen's", fill: "No black bars: zoomed in until the screen is full, the edges cut off",
+    bars: "For wide films with black bars in the file itself: zooms past them", stretch: "Fills the screen by stretching the picture out of shape" };
   function menu() {
-    Menu.show('<div class="menu-title">Picture size</div>', MODES.map((m) => ({ label: NAMES[m], icon: m === mode ? "check" : "blank", run: () => pick(m) })));
+    Menu.show('<div class="menu-title">Picture size: how the picture fits the screen</div>',
+      MODES.map((m) => ({ label: NAMES[m], sub: WHAT[m], icon: m === mode ? "check" : "blank", run: () => pick(m) })));
   }
   video.addEventListener("loadedmetadata", apply);
   window.addEventListener("resize", apply);
   document.addEventListener("fullscreenchange", () => setTimeout(apply, 50));
-  return { set, next, menu, get mode() { return mode; }, get name() { return NAMES[mode]; } };
+  return { set, menu, get mode() { return mode; }, get name() { return NAMES[mode]; } };
 })();
 
 // Watch (one item in the menu): Movies | Shows | Anime, each its own page; the last one used opens next time
@@ -3045,7 +3155,8 @@ async function renderPlay(tok, k, qs) {
     if (stale(tok)) return;
     Titles.pending.set(k, show);
   }
-  const v = qs.get("v") || Titles.lastVersion(p.kind, p.item);
+  const v = qs.get("v") || await Titles.similar(p.kind, p.item).catch(() => null);
+  if (stale(tok)) return;
   let plan;
   try { plan = await Player.openAddon(k, { kind: p.kind, item: p.item, v, show }); }
   catch (e) {
@@ -4315,6 +4426,9 @@ function renderAppearance(el) {
 // work: OK on a card with choices opens them as big buttons (the page's list gets the choice); on a switch flips it; on
 // a text box asks for the text; on a button presses it. A topic with nothing to change (Bandwidth, problems…) is a card
 // that opens it full screen (Back closes it). The cards are made again whenever the page changes underneath.
+// 10-foot: the page never scrolls sideways (focus can scroll a box that hides its overflow; a row of cards wider than
+// the screen would slide the whole page, and its left would be cut off)
+view.addEventListener("scroll", () => { if (view.scrollLeft && document.body.dataset.layout === "tv") view.scrollLeft = 0; }, { passive: true });
 const TvCards = (() => {
   const CTRL = "select, input:not([type=hidden]), textarea, button, a.btn, a.chip, a[data-season]";
   const ROW = ".user-row, .sb-row, .set-row, .setting, .bw-row, .problem, .soon-row";

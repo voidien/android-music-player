@@ -31,6 +31,7 @@ class PictureSize(private val activity: MainActivity, private val view: PlayerVi
 
     fun set(m: String?) {
         mode = if (m != null && m in MODES) m else "fit"
+        activity.pictureChanged()   // (the button shows the size)
         view.resizeMode = when (mode) {
             "fill" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             "stretch" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -39,13 +40,7 @@ class PictureSize(private val activity: MainActivity, private val view: PlayerVi
         view.post { zoom() }
     }
 
-    /** The player's button: the next size; the page remembers it for the title. */
-    fun next(): String {
-        set(MODES[(MODES.indexOf(mode) + 1) % MODES.size])
-        tell()
-        return NAMES[mode] ?: mode
-    }
-
+    /** The Picture size list's pick; the page remembers it for the title. */
     fun pick(m: String) {
         set(m)
         tell()
@@ -74,5 +69,12 @@ class PictureSize(private val activity: MainActivity, private val view: PlayerVi
     companion object {
         val MODES = listOf("fit", "fill", "bars", "stretch")
         val NAMES = mapOf("fit" to "Fit", "fill" to "Fill screen", "bars" to "Remove black bars", "stretch" to "Stretch")
+        /** What each size does (the Picture size list shows it under the name). */
+        val WHAT = mapOf(
+            "fit" to "The whole picture. Black bars where its shape isn't the screen's",
+            "fill" to "No black bars: zoomed in until the screen is full, the edges cut off",
+            "bars" to "For wide films with black bars in the file itself: zooms past them",
+            "stretch" to "Fills the screen by stretching the picture out of shape",
+        )
     }
 }

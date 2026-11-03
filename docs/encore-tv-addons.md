@@ -31,9 +31,11 @@ addon.
 
 ## Audio, subtitles, HDR
 
-- **Picking:** in the Encore TV app, the player's gear (or the big controls' Audio & subtitles button) opens Audio &
-  subtitles for a movie or an episode (`TracksMenu.kt`): the file's sound tracks (language, Dolby Digital+/Atmos,
-  TrueHD, DTS…, channels) and subtitles. In a browser: Subtitles only (browsers can't switch sound tracks); More has
+- **Picking:** in the Encore TV app a movie or an episode has its own **Audio** and **Subtitles** buttons (the big
+  controls: buttons with their names written on them; the standard controls: icons by the gear; the gear still opens
+  all three) (`ControlsStyle.kt`, `TracksMenu.openAudio` / `openSubtitles`): the file's sound tracks (language, Dolby
+  Digital+/Atmos, TrueHD, DTS…, channels) and subtitles, which also has Subtitle style… and Move subtitles… (Media3's
+  own CC button is hidden for these: it would be a second Subtitles button). In a browser: Subtitles only (browsers can't switch sound tracks); More has
   Other versions… and Subtitles, nothing of YouTube's (comments, Up next, likes, channel, Watch later).
 - **Subtitles:** the file's own (MKV), plus the version's own subtitles and the addon's `subtitles` resource, as
   WebVTT through the server (`/api/tv/addon/sub/…?s=`, signed per profile; SRT and gzipped SRT converted; the address
@@ -42,7 +44,8 @@ addon.
   otherwise the original with English subtitles on (decided once the tracks are known); otherwise subtitles off. An
   anime set to Sub: Japanese audio, English subtitles. What you pick is remembered per show on that device
   (`Titles.picks`) and wins next time.
-- **Picture size** (a button on the player, and in the gear): Fit, Fill screen (crop the edges), Remove black bars
+- **Picture size** (a button on the player, "Picture: Fit" in the big controls, and in the gear) opens a list, each size
+  with a line saying what it does (`PictureSize.WHAT`, the page's `Picture.menu`; it used to cycle silently): Fit, Fill screen (crop the edges), Remove black bars
   (also zoom past bars inside the file: a 2.39:1 film in a 16:9 frame; assumes 2.39:1, as Encore can't see the
   picture), Stretch. Remembered per title on that device. App: `PictureSize.kt` (Media3's resize mode, and a scale on
   the video's frame for "bars"); browser: `Picture` (object-fit and a CSS scale).
@@ -58,6 +61,22 @@ addon.
   Vision where the box has a Dolby Vision decoder (with an HDR10 base layer otherwise). A version that's Dolby Vision
   only (no HDR10 layer, most WEB-DL "DV") is marked "⚠ Dolby Vision only: wrong colours on this TV" on boxes without
   one (not moved). Browsers don't play HEVC/MKV ("plays in the Encore TV app").
+
+## Next episode
+
+- **Next** (the player's Next button, the remote's Next / Channel up, the page's Next episode in the big controls) and
+  the **end of an episode** while Autoplay is on (Watch page, per profile) play the show's next episode
+  (`Player.nextEpisode`, `Titles.after`): the next one in the show's list, across seasons; never into the specials
+  (unless one is playing), and nothing after the last episode out ("That was the last episode out"). On the watch page
+  it takes the episode's place (Back goes to the show). A movie: nothing plays after it.
+- **The same kind of version:** a version's id is its file's, so each episode has its own. When an episode plays, the
+  version's details are kept per show on that device (`Titles.noteVersion`), and the next episode (and any episode
+  opened without picking a version: an episode on the show's page, Next Up in Continue watching) starts in the one most
+  like it (`Titles.best`): ones that play on this device first (`webOk`, not Dolby Vision only here), then the addon's
+  binge group (AIOStreams' "same release across episodes"), the release group, resolution, Dolby Vision / HDR, dub or
+  sub, sound, source, codec and size, then the addon's own order. With no match at all, the addon's first. Its audio
+  and subtitles are the show's (`Titles.picks`).
+- 3 minutes before an episode ends, the next one's versions are looked up (Next starts it at once).
 
 ## Casting
 
@@ -197,6 +216,6 @@ my services, connecting Trakt).
 
 ## Next (not built yet)
 
-- Next episode by itself (the same `bingeGroup`), "still watching?".
+- "Still watching?" after a few episodes in a row.
 - Watch Later, likes and playlists for titles; casting a title to a TV.
 - Skip intro/recap markers; a full calendar of upcoming episodes; Trakt watchlist and ratings.

@@ -642,6 +642,48 @@ try {
     && /3 versions/.test(await page.textContent("#menu .t-sub")), "then its versions, under the show and episode in full");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  {   // Next on an episode: the episode after it, in the version most like the one playing (each episode has its own files)
+    const vers = async (id) => (await (await page.request.get(BASE + `/api/tv/addon/streams/series/${id}`)).json()).versions;
+    const [e2, e3, f1] = await Promise.all([vers("tt0000002:1:2"), vers("tt0000002:1:3"), vers("tt0000002:2:1")]);
+    const web = (l) => l.find((v) => /FHD/.test(v.name));
+    ok(e2[0].v !== e3[1].v && /2160p/.test(e3[0].filename) && web(e3) === e3[1], "(the test show: each episode's own files; S1E3's addon order has the 4K first)");
+    await page.goto(BASE + `/#/play/${encodeURIComponent("a:series:tt0000002:1:2")}?v=${web(e2).v}`);
+    await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.3; }, null, { timeout: 30000 });
+    await page.hover("#stage video"); await page.click("#ctl-more");
+    await page.waitForSelector("#menu:not([hidden]) .menu-item");
+    ok(!(await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()))).includes("Next episode"), "(Next episode is the big controls' button: not in More)");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelector("#menu").hidden);
+    await sleep(300);
+    const hist = await page.evaluate(() => history.length);
+    await page.evaluate(() => Player.next());   // the player's Next (the app's button and the remote's Next come here too)
+    await page.waitForFunction(() => location.hash.startsWith("#/play/a%3Aseries%3Att0000002%3A1%3A3"), null, { timeout: 30000 });
+    await page.waitForFunction(() => /S1 E3/.test(document.querySelector("#w-info")?.textContent || ""), null, { timeout: 30000 });
+    const got = await page.evaluate(() => ({ id: Player.current?.id, v: new URLSearchParams(location.hash.split("?")[1]).get("v"), h: history.length }));
+    ok(got.id === "a:series:tt0000002:1:3" && got.v === web(e3).v && got.h === hist,
+      "Next on an episode: the next one, in the same kind of version (1080p WEB, not the addon's first, a 4K), taking its place (Back goes to the show)"
+      + (got.id === "a:series:tt0000002:1:3" && got.v === web(e3).v && got.h === hist ? "" : " " + JSON.stringify({ ...got, want: web(e3).v, hist })));
+    await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.3 && v.duration > 1; }, null, { timeout: 30000 });
+    await page.evaluate(() => { const v = document.querySelector("#video"); v.currentTime = v.duration - 0.05; v.play(); });   // its end, Autoplay on
+    await page.waitForFunction(() => location.hash.startsWith("#/play/a%3Aseries%3Att0000002%3A2%3A1"), null, { timeout: 30000 });
+    ok(await page.evaluate((v) => new URLSearchParams(location.hash.split("?")[1]).get("v") === v, web(f1).v),
+      "an episode's end: the next one starts by itself, the next season's first, in the same kind of version");
+    await page.waitForFunction(() => Player.current?.id === "a:series:tt0000002:2:1" && document.querySelector("#video").currentTime > 0.2, null, { timeout: 30000 });
+    await page.evaluate(() => { store.set(ukey("autoplay"), false); document.querySelector("#video").pause(); Player.stop(); });   // (its short clip would end, and the next start, while the rest is checked)
+    ok(await page.evaluate(async () => (await Titles.after({ id: "a:series:tt0000002:2:3", show: "tt0000002" })) === null
+      && (await Titles.after({ id: "a:series:tt0000002:1:3", show: "tt0000002" }))?.item === "tt0000002:2:1"),
+      "the episode after: across seasons; none after the last one out (next week's isn't, nor the specials)");
+    const d = await vers("tt0000002:2:2");
+    ok(await page.evaluate(async (v) => (await Titles.similar("series", "tt0000002:2:2")) === v, web(d).v), "an episode opened without picking: the version most like the last one's");
+    ok(await page.evaluate(() => {   // the match: what plays here first, then the same release (binge group, group), resolution, HDR, sound...
+      const like = { v: "x", binge: null, height: 2160, dv: true, hdr: true, codec: "h264", audio: "aac", filename: "Show.S01E01.2160p.WEB.DV.mp4-GRP", container: "mp4" };
+      const vs = [{ v: "a", height: 1080, codec: "h264", audio: "opus", container: "mp4", filename: "Show.S01E02.1080p.WEB-GRP.mp4", name: "", lines: [] },
+        { v: "b", height: 2160, dv: true, hdr: true, codec: "hevc", audio: "truehd", container: "mkv", filename: "Show.S01E02.2160p.DV.REMUX-OTHER.mkv", name: "", lines: [] },
+        { v: "c", height: 2160, dv: true, hdr: true, codec: "h264", audio: "aac", container: "mp4", filename: "Show.S01E02.2160p.WEB.DV-GRP.mp4", name: "", lines: [] }];
+      return Titles.best(vs, like).v === "c" && Titles.best(vs.slice(0, 2), like).v === "a" && Titles.best(vs, null).v === "a";
+    }), "the version match: the most alike that plays here; one that may not play only when nothing else does; the addon's first with nothing to go on");
+    await page.evaluate(() => store.set(ukey("autoplay"), true));
+  }
   await page.goto(BASE + "/#/title/movie/tmdb:777");   // (listed by its TMDB id, as AIOStreams' catalogs do)
   await page.waitForSelector("#t-versions");
   await page.click("#t-versions");
@@ -670,6 +712,56 @@ try {
       "TV: a show's page never slides sideways (the poster and the cast's start stay in view)");
     await shot(cp, "tv-title-cast");
     await cctx.close();
+  }
+  {   // --- on a TV, nothing the remote can land on has its focus ring cut off (by a row that scrolls, or a box that clips)
+    const fctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await page.context().storageState() });
+    await fctx.addInitScript(FAKE);
+    await fctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
+    const fp = await fctx.newPage();
+    const audit = () => fp.evaluate(() => {
+      const SEL = ["a[href]", "button:not([disabled])", "input:not([type=hidden])", "select", "summary", "[tabindex='0']"].map((x) => `#view ${x}`).join(", ");
+      const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden]"); };
+      const label = (n) => (n.getAttribute("aria-label") || n.textContent || n.id || n.className || n.tagName).trim().replace(/\s+/g, " ").slice(0, 36);
+      const out = [];
+      for (const el of [...document.querySelectorAll(SEL)].filter(vis).slice(0, 160)) {
+        el.focus({ preventScroll: true });
+        el.scrollIntoView({ block: "center", inline: "nearest" });
+        const cs = getComputedStyle(el);
+        let ring = cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 ? parseFloat(cs.outlineWidth) + Math.max(0, parseFloat(cs.outlineOffset) || 0) : 0;
+        for (const m of (cs.boxShadow || "").matchAll(/(-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px/g)) {
+          const [x, y, blur, spread] = m.slice(1).map(Number);
+          if (!blur && spread > 0) ring = Math.max(ring, spread + Math.max(Math.abs(x), Math.abs(y)));
+        }
+        if (!ring) continue;
+        const r = el.getBoundingClientRect(), box = { l: r.left - ring, r: r.right + ring, t: r.top - ring, b: r.bottom + ring };
+        for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+          const ps = getComputedStyle(p);
+          if (ps.overflowX === "visible" && ps.overflowY === "visible") continue;
+          const q = p.getBoundingClientRect(), bl = parseFloat(ps.borderLeftWidth) || 0, bt = parseFloat(ps.borderTopWidth) || 0;
+          const v = { l: q.left + bl, r: q.left + bl + p.clientWidth, t: q.top + bt, b: q.top + bt + p.clientHeight };
+          if (!(r.left >= v.l - 0.5 && r.right <= v.r + 0.5 && r.top >= v.t - 0.5 && r.bottom <= v.b + 0.5)) break;   // (itself scrolled out of view: not the ring)
+          const cut = [box.l < v.l - 0.5 && "left", box.r > v.r + 0.5 && "right", box.t < v.t - 0.5 && "top", box.b > v.b + 0.5 && "bottom"].filter(Boolean);
+          if (cut.length) { out.push(`${label(el)} [${cut.join(",")} by ${(p.id ? "#" + p.id : "") || String(p.className).split(" ")[0] || p.tagName}]`); break; }
+        }
+      }
+      document.activeElement?.blur?.();
+      return out;
+    });
+    const pages = ["#/", "#/movies", "#/shows", "#/anime", "#/title/series/tt0000002", "#/title/movie/tt0000001", "#/movies/discover?type=movie",
+      "#/movies/library", "#/library", "#/search?q=cats", "#/account", "#/admin", "#/admin/stats", "#/anime/1001", "#/person/501"];
+    const clipped = [];
+    for (const h of pages) {
+      await fp.goto(BASE + "/" + h);
+      await fp.waitForSelector("#view a[href], #view button", { timeout: 20000 }).catch(() => {});
+      await sleep(1500);
+      const wide = await fp.evaluate(() => { const m = document.querySelector("main"); return m.scrollWidth > m.clientWidth + 1 ? `${m.scrollWidth} > ${m.clientWidth}` : ""; });
+      if (wide) clipped.push(`${h}: the page is wider than the screen (${wide})`);
+      for (const c of await audit()) clipped.push(`${h}: ${c}`);
+    }
+    if (clipped.length) console.log("CLIPPED\n" + clipped.join("\n"));
+    ok(!clipped.length, `TV: no focus ring is cut off, on ${pages.length} pages (${clipped.length} cut)`);
+    await fctx.close();
+    if (process.env.FOCUS_ONLY) throw new Error("FOCUS_ONLY: stopping here");
   }
   await page.click('#t-cast .person[href="#/person/501"]');
   await page.waitForFunction(() => /Test Actor/.test(document.querySelector(".person-page h1")?.textContent || ""));
@@ -742,7 +834,8 @@ try {
   await page.waitForFunction(() => location.hash.startsWith("#/play/a%3Amovie%3Att0000001"));
   await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.5; }, null, { timeout: 20000 });
   ok(/\/api\/tv\/addon\/media\//.test(await page.$eval("#video", (v) => v.currentSrc)), "it plays, through the server");
-  ok(/Test Movie/.test(await page.textContent("#w-info")) && await page.$("#w-versions"), "the playing page: what it is, and the other versions");
+  await page.waitForSelector("#w-versions", { timeout: 10000 }).catch(() => {});
+  ok(/Test Movie/.test(await page.textContent("#w-info")) && await page.$("#w-versions"), "the playing page: what it is, and the other versions " + (await page.textContent("#w-info")).slice(0, 200));
   await page.waitForFunction(() => document.querySelectorAll("#video track[data-addon]").length === 3);
   ok(await page.evaluate(() => [...document.querySelectorAll("#video track[data-addon]")].map((t) => `${t.label}:${t.track.mode}`).join()) === "English:disabled,Spanish:disabled,French:disabled",
     "subtitles: the version's and the addon's, off to start (a browser can't tell the sound's language)");
@@ -755,10 +848,18 @@ try {
   await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Spanish")');
   await page.click('#menu .menu-item:has-text("Spanish")');
   await page.waitForFunction(() => document.querySelectorAll("#video track[data-addon]")[1].track.mode === "showing");
-  ok(await page.evaluate(() => Titles.picks(Player.current).text === "es") && !(await page.$("#ctl-settings:not([hidden])")), "Subtitles: Spanish on, remembered for this movie");
+  {
+    const st = await page.evaluate(() => ({ p: Titles.picks(Player.current), id: Player.current?.id, gear: !document.querySelector("#ctl-settings").hidden }));
+    ok(st.p.text === "es" && !st.gear, "Subtitles: Spanish on, remembered for this movie" + (st.p.text === "es" && !st.gear ? "" : " " + JSON.stringify(st)));
+  }
   await page.hover("#stage video"); await page.click("#ctl-aspect");
+  await page.waitForSelector("#menu:not([hidden]) .menu-item");
+  ok(/how the picture fits/.test(await page.textContent("#menu")) && (await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.innerText))).every((t) => t.split("\n").length > 1),
+    "Picture size: a list, each size saying what it does");
+  await page.click('#menu .menu-item:has-text("Fill screen")');
   ok(await page.evaluate(() => getComputedStyle(document.querySelector("#video")).objectFit) === "cover", "Picture size: Fill screen (crops the edges)");
   await page.hover("#stage video"); await page.click("#ctl-aspect");
+  await page.click('#menu .menu-item:has-text("Remove black bars")');
   const zoom = await page.evaluate(() => document.querySelector("#video").style.transform);
   ok(/^scale\(1\.3\d*\)$/.test(zoom) && await page.evaluate(() => Titles.picks(Player.current).picture === "bars"),
     "Remove black bars: a 16:9 file zoomed so a 2.39:1 film inside it fills the screen (" + zoom + "), remembered for this movie");
