@@ -480,3 +480,21 @@ bitmap loader sends none, so the picture came back as "not signed in" and the no
 image, so they mostly worked). Both `PlaybackService`s now give the session a `CacheBitmapLoader(DataSourceBitmapLoader(…, Http.dataSourceFactory()))`:
 the same data source as the streams, which adds the WebView's cookie for the server's address only (the way Gizz Tapes' app already did it).
 Only compiled by CI here: check a video's notification on a real phone.
+
+
+## Settings on a TV: rows of cards (`TvCards`, web-tv/app.js)
+
+On the 10-foot layout, Account, Profiles & server and Server stats show rows of big cards instead of their forms:
+a row per topic (each panel, or the controls under a heading), a card per setting, saying what's set now (and its
+help line). The cards are made from the page's own controls, which stay underneath, unseen (`.tvc-on`: off screen,
+`visibility: hidden`, so the remote never lands on them) and do all the work, so nothing is written twice:
+- a list: OK opens its choices as big buttons (the current one ticked; `Menu`), the list gets the choice and its
+  change event;
+- a switch: OK flips it; a button or link: OK presses it;
+- a text box: OK asks for the text (the keyboard comes up only then), into the box and its input/change events;
+- a number (Server stats' tiles): a card to look at;
+- a topic that isn't only settings (lists, notes, Bandwidth…): a card that opens it full screen (the page's own part,
+  moved into `#tvc-sheet`; Back, a history entry, puts it back and returns to the card).
+The rows are made again (focus kept on the same card) whenever the page changes underneath (a `MutationObserver`),
+so panels that load or redraw themselves (Bandwidth every 3 s, the addon panel, Trakt) stay current. A panel with
+no heading of its own joins the row before it.

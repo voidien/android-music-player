@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.98";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.99";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -156,10 +156,11 @@ const Speed = (() => {
   const skip = /^\/api\/(tv\/timings|tv\/screens|screens|img|stream|tv\/media|tv\/addon\/media|tv\/file|speedtest|tv\/positions$)/;
   function add(n, ms, ok = true) { if (buf.length < 300) buf.push({ name: n, ms: Math.round(ms), ok }); }
   function req(method, path, ms, ok) { if (path.startsWith("/api/") && !skip.test(path)) add(name(method, path), ms, ok); }
-  function flush() {
-    if (!buf.length) return;
-    const items = buf.splice(0, 200);
-    try { fetch("/api/tv/timings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }), keepalive: true }).catch(() => {}); } catch { /* next time */ }
+  function flush() {   // (all of it, 200 to a request)
+    while (buf.length) {
+      const items = buf.splice(0, 200);
+      try { fetch("/api/tv/timings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }), keepalive: true }).catch(() => {}); } catch { /* next time */ }
+    }
   }
   setInterval(flush, 60000);
   addEventListener("pagehide", flush);
@@ -2116,6 +2117,7 @@ function route() {
   const [path, query] = h.split("?");
   const qs = new URLSearchParams(query || "");
   const tok = ++routeTok;
+  TvCards.stop();   // (the settings pages' cards: only while one of them is on screen)
   if (!path.startsWith("/remote/")) leaveRemote();   // the cast bar keeps listening while casting
   const watching = path.startsWith("/watch/") || path.startsWith("/play/");
   Player.park(watching);
@@ -2151,9 +2153,9 @@ function route() {
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/later") return done(renderLater(tok));
-  if (path === "/admin") return done(Admin.renderAdmin(tok));   // Profiles & server: the same page as Encore's (web-shared/admin.js)
+  if (path === "/admin") return done(Admin.renderAdmin(tok)).then(() => TvCards.start(tok));   // Profiles & server: the same page as Encore's (web-shared/admin.js)
   if (path === "/admin/live") return done(renderAdminLive(tok));
-  if (path === "/admin/stats") return done(renderAdminStats(tok));
+  if (path === "/admin/stats") return done(renderAdminStats(tok)).then(() => TvCards.start(tok));
   if ((r = path.match(/^\/remote\/([^/]+)$/))) return done(renderRemote(tok, decodeURIComponent(r[1])));
   if (path === "/foryou") return done(renderForYou(tok, qs.get("fresh") === "1"));
   if (path === "/hidden") return done(renderHidden(tok));
@@ -2165,7 +2167,7 @@ function route() {
     return done(renderDownloads(tok));
   }
   if ((r = path.match(/^\/mine\/(\d+)$/))) return done(renderMine(tok, +r[1]));
-  if (path === "/account") return done(renderAccount(tok));
+  if (path === "/account") return done(renderAccount(tok)).then(() => TvCards.start(tok));
   view.innerHTML = `<div class="empty">Page not found. <a href="#/">Go home</a></div>`;
   Player.place();
 }
@@ -4306,6 +4308,236 @@ function renderAppearance(el) {
 // ------------------------------------------------------- TV remote (D-pad)
 // On TV boxes there's no pointer: the arrow keys move between things on screen, picking the
 // nearest one in that direction, and OK (Enter) opens it.
+// ------------------------------------------------------------ the 10-foot layout: settings as rows of cards
+// Account, Profiles & server and Server stats show, on a TV, rows of big cards (one row per topic, one card per setting)
+// instead of their forms. The cards are made from the page's own controls, which stay underneath (unseen) and do the
+// work: OK on a card with choices opens them as big buttons (the page's list gets the choice); on a switch flips it; on
+// a text box asks for the text; on a button presses it. A topic with nothing to change (Bandwidth, problems…) is a card
+// that opens it full screen (Back closes it). The cards are made again whenever the page changes underneath.
+const TvCards = (() => {
+  const CTRL = "select, input:not([type=hidden]), textarea, button, a.btn, a.chip, a[data-season]";
+  const ROW = ".user-row, .sb-row, .set-row, .setting, .bw-row, .problem, .soon-row";
+  const SRC = ".panel, .stats-tiles, .stat-row";
+  const ICONS = [[/profile|sign|passkey|lock|account/i, "user"], [/appear|theme|layout|picture|colour/i, "spark"], [/player|play|video/i, "play"],
+    [/caption|subtitle/i, "cc"], [/movie|show|addon|trakt|discover|tmdb/i, "film"], [/anime|anilist/i, "spark"], [/phone|screen|cast/i, "cast"],
+    [/connection|speed|bandwidth|health|server|stats/i, "server"], [/update|app/i, "download"], [/problem|error/i, "close"], [/now|watching/i, "play"]];
+  let tok = 0, root = null, src = null, obs = null, timer = null, sheet = null, sheetHome = null, busy = false;
+  const on = () => document.body.dataset.layout === "tv";
+  const clean = (t) => String(t || "").replace(/\s+/g, " ").trim();
+  // a row's own words, without its help line (what's before a <br> or a muted part) or its controls
+  function lead(el) {
+    if (!el) return "";
+    const box = el.matches("label, .sb-row, .set-row, .setting") ? (el.querySelector(":scope > span") || el) : el;
+    let out = "";
+    for (const n of box.childNodes) {
+      if (n.nodeType === 3) { out += n.textContent; continue; }
+      if (n.nodeType !== 1) continue;
+      if (n.nodeName === "BR" || n.classList.contains("muted") || n.classList.contains("small")) { if (clean(out)) break; continue; }
+      if (n.matches(CTRL) || n.querySelector?.(CTRL)) continue;
+      out += n.textContent;
+    }
+    return clean(out);
+  }
+  const help = (ctl) => clean(ctl.closest(ROW)?.querySelector(".muted.small, .muted")?.textContent).slice(0, 220);
+  function label(ctl) {
+    const user = ctl.closest(".user-row");   // (Profiles & server: each profile's buttons and switches say whose)
+    const who = user ? clean(user.querySelector("b")?.textContent) : "";
+    const own = label1(ctl);
+    return who && !own.startsWith(who) ? `${who} · ${own}` : own;
+  }
+  function label1(ctl) {
+    if (ctl.matches("button, a")) {
+      const own = clean(ctl.getAttribute("aria-label") || ctl.textContent) || clean(ctl.title);
+      return own;
+    }
+    const lab = (ctl.id && document.querySelector(`label[for="${CSS.escape(ctl.id)}"]`)) || ctl.closest("label") || ctl.closest(ROW);
+    return lead(lab) || clean(ctl.getAttribute("aria-label")) || clean(ctl.placeholder) || clean(ctl.name) || "Setting";
+  }
+  function value(ctl) {
+    if (ctl.matches("select")) return clean(ctl.selectedOptions[0]?.textContent) || "–";
+    if (ctl.type === "checkbox" || ctl.type === "radio") return ctl.checked ? "On" : "Off";
+    if (ctl.matches("input, textarea")) {   // (nothing typed yet: what the box says, shown faintly, not as a value)
+      if (ctl.type === "password") return ctl.value ? "••••••" : `\u200b${clean(ctl.placeholder) || "Not set"}`;
+      return clean(ctl.value) || `\u200b${clean(ctl.placeholder) || "Empty"}`;
+    }
+    const pressed = ctl.getAttribute("aria-pressed");
+    return pressed === "true" || ctl.classList.contains("active") ? "✓" : "";   // (one picked from several, or a switch that's on)
+  }
+  const kind = (ctl) => ctl.matches("select") ? "choice" : ctl.type === "checkbox" || ctl.type === "radio" ? "switch"
+    : ctl.matches("input, textarea") ? "text" : "action";
+  const shown = (el) => el.getClientRects().length > 0 && !el.closest("[hidden]") && !el.disabled;
+  // the page's topics, in order: each panel (the innermost), and the loose controls under a heading
+  function topics() {
+    const out = [], byKey = new Map();
+    let heading = clean(src.querySelector("h1")?.textContent) || "Settings";
+    const own = (box) => clean(box.querySelector("h2, h3, .panel-h")?.textContent);
+    let fresh = true;   // a heading came since the last topic
+    const add = (key, title, box) => {
+      let t = byKey.get(key);
+      if (t) return t;
+      // a panel without a heading of its own, right after another panel, goes with it (Player's other settings)
+      if (box && !own(box) && out.length && !fresh) { byKey.set(key, out[out.length - 1]); return out[out.length - 1]; }
+      t = { key, title, box, ctls: [] }; byKey.set(key, t); out.push(t);
+      fresh = false;
+      return t;
+    };
+    for (const el of $$(`h1, h2, h3, ${SRC}, ${CTRL}`, src)) {
+      if (el.closest(".tvc-root")) continue;
+      if (el.matches("h1, h2")) { if (!el.closest(SRC)) { heading = clean(el.textContent); fresh = true; } continue; }
+      if (el.matches("h3")) continue;
+      if (el.matches(SRC)) {
+        if (el.querySelector(SRC) || !clean(el.textContent) && !el.querySelector(CTRL)) continue;   // (its own panels are the topics; one still loading)
+        add(el, own(el) || heading, el);
+        continue;
+      }
+      if (!shown(el)) continue;
+      const box = [...$$(SRC, src)].filter((p) => p.contains(el) && !p.querySelector(SRC))[0];
+      add(box || `h:${heading}`, box ? own(box) || heading : heading, box || null).ctls.push(el);
+    }
+    return out;
+  }
+  const icon = (t) => (ICONS.find(([re]) => re.test(t)) || [0, "more"])[1];
+  // a part's words, each bit apart ("Encore's name (music) · Its numbers…", not run together)
+  function words(el) {
+    const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) { const t = clean(w.currentNode.textContent); if (t) out.push(t); }
+    return out.join(" · ");
+  }
+  function card(k, cls, inner, act) {
+    const b = document.createElement("button");
+    b.className = `tvc-card ${cls}`; b.dataset.k = k; b.innerHTML = inner; b.onclick = act;
+    return b;
+  }
+  function build() {
+    if (!src?.isConnected) return stop();
+    const was = document.activeElement?.closest?.(".tvc-card")?.dataset.k;
+    const seen = new Map();
+    const rows = document.createElement("div");
+    rows.className = "tvc-rows";
+    for (const t of topics()) {
+      const row = document.createElement("section");
+      row.className = "tvc-row";
+      row.innerHTML = `<h2 class="tvc-h">${svg(icon(t.title))}<span>${esc(t.title)}</span></h2><div class="tvc-cards"></div>`;
+      const box = row.querySelector(".tvc-cards");
+      const stats = t.box?.matches(".stats-tiles, .stat-row") ? $$(".stat", t.box) : [];
+      for (const st of stats) {   // a number to look at
+        const n = clean(st.querySelector(".stat-n, b")?.textContent), what = clean(st.querySelector(".muted")?.textContent);
+        const k = `${t.title}|${what}`;
+        box.append(card(k, "tvc-stat", `<span class="tvc-v big">${esc(n)}</span><span class="tvc-t">${esc(what)}</span>`, () => {}));
+      }
+      for (const c of t.ctls) {
+        const name = label(c), kd = kind(c), v = value(c);
+        let k = `${t.title}|${name}`;
+        seen.set(k, (seen.get(k) || 0) + 1);
+        if (seen.get(k) > 1) k += `#${seen.get(k)}`;
+        const badge = kd === "switch" ? `<span class="tvc-sw ${c.checked ? "on" : ""}" aria-hidden="true"></span>` : kd === "choice" ? "▾" : kd === "text" ? "✎" : "";
+        const h = kd === "action" ? "" : help(c);
+        const faint = v.startsWith("\u200b");
+        const b = card(k, `tvc-${kd}`, `<span class="tvc-t">${esc(name)}</span>${v ? `<span class="tvc-v${faint ? " faint" : ""}">${esc(v.replace("\u200b", ""))}</span>` : ""}${h && h !== name ? `<span class="tvc-help-l">${esc(h)}</span>` : ""}<span class="tvc-k">${badge}</span>`, () => act(c, kd, name));
+        b.setAttribute("aria-label", `${name}${v && !faint ? `: ${v}` : ""}`);
+        const d = [...c.attributes].find((x) => x.name.startsWith("data-") && !["data-k", "data-tvlock"].includes(x.name));   // (which control: tests, and finding it again)
+        b.dataset.ctl = c.id || c.name || (d ? `${d.name.slice(5)}:${d.value}` : "");
+        box.append(b);
+      }
+      // the whole topic, full screen: what isn't a setting (lists, numbers, notes); for a few settings and nothing else, not needed
+      const extra = t.box ? clean(t.box.textContent).length - t.ctls.reduce((n, c) => n + label(c).length + help(c).length + value(c).length, 0) - t.title.length : 0;
+      if (t.box && !stats.length && (!t.ctls.length || extra > 160)) {
+        const sum = words(t.box).replace(t.title, "").replace(/^[\s·]+/, "").slice(0, 140);
+        box.append(card(`${t.title}|(open)`, "tvc-open", `<span class="tvc-t">${t.ctls.length ? "See all" : esc(t.title)}</span>
+          <span class="tvc-v small">${esc(t.ctls.length ? "Everything in it, as it is" : sum || "Open")}</span><span class="tvc-k">⤢</span>`, () => open(t.box, `${t.title}|(open)`)));
+      }
+      if (box.children.length) rows.append(row);
+    }
+    busy = true;
+    root.replaceChildren(rows);
+    busy = false;
+    const back = was && [...root.querySelectorAll(".tvc-card")].find((b) => b.dataset.k === was);
+    if (back) back.focus({ preventScroll: false });
+  }
+  const soon = () => { clearTimeout(timer); timer = setTimeout(build, 150); };
+  // OK on a card: what it does to the page's own control
+  function act(c, kd, name) {
+    if (kd === "choice") return pick(c, name);
+    if (kd === "switch" || kd === "action") { c.click(); return soon(); }
+    const v = prompt(name, c.type === "password" ? "" : c.value);
+    if (v === null) return;
+    c.value = v;
+    c.dispatchEvent(new Event("input", { bubbles: true }));
+    c.dispatchEvent(new Event("change", { bubbles: true }));
+    soon();
+  }
+  // a list's choices as big buttons (the 10-foot layout: here, and on any list on the page)
+  function pick(sel, name) {
+    const h = help(sel);
+    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(name || label(sel))}</div>${h ? `<div class="t-sub tvc-help">${esc(h)}</div>` : ""}</div></div>`,
+      [...sel.options].filter((o) => !o.disabled).map((o) => ({ label: clean(o.textContent), icon: o.selected ? "check" : "blank", run: () => {
+        sel.value = o.value;
+        sel.dispatchEvent(new Event("input", { bubbles: true }));
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        soon();
+      } })));
+  }
+  // a topic full screen: the page's own part, moved into a sheet over the cards (Back puts it back)
+  let opener = null;   // the card a sheet was opened from: the remote goes back to it
+  function open(box, from) {
+    close(true);
+    opener = from;
+    sheet = sheet || Object.assign(document.createElement("div"), { id: "tvc-sheet", className: "tvc-sheet" });
+    if (!sheet.isConnected) document.body.append(sheet);
+    sheetHome = document.createComment("tvc");
+    box.before(sheetHome);
+    sheet.replaceChildren(box);
+    sheet.hidden = false;
+    document.body.classList.add("tvc-sheet-open");
+    history.pushState({ tvcSheet: true }, "");
+    const first = $$("a[href], button:not([disabled]), input:not([type=hidden]), select, [tabindex='0']", sheet).find((e) => e.getClientRects().length);
+    box.tabIndex = -1;
+    (first || box).focus({ preventScroll: true });
+    sheet.scrollTop = 0;
+  }
+  function close(quiet) {
+    if (!sheet || sheet.hidden) return false;
+    const box = sheet.firstElementChild;
+    if (box && sheetHome?.isConnected) sheetHome.replaceWith(box); else box?.remove();
+    sheetHome = null;
+    sheet.hidden = true;
+    document.body.classList.remove("tvc-sheet-open");
+    if (!quiet) {
+      if (root && opener) { build(); [...root.querySelectorAll(".tvc-card")].find((b) => b.dataset.k === opener)?.focus({ preventScroll: false }); }
+      soon();
+    }
+    return true;
+  }
+  window.addEventListener("popstate", () => { if (sheet && !sheet.hidden && !history.state?.tvcSheet) close(false); });
+  document.addEventListener("keydown", (e) => {
+    if (!on()) return;
+    if (e.key === "Escape" && sheet && !sheet.hidden && !Menu.isOpen()) { e.preventDefault(); history.back(); }
+  }, true);   // (a list's own OK on a remote: SpatialNav's pickFrom)
+  function start(t) {
+    if (!on() || t !== routeTok) return;
+    stop();
+    tok = t;
+    src = view;
+    root = document.createElement("div");
+    root.className = "tvc-root";
+    view.prepend(root);
+    view.classList.add("tvc-on");
+    build();
+    if (!root.contains(document.activeElement)) root.querySelector(".tvc-card")?.focus({ preventScroll: true });
+    obs = new MutationObserver((ms) => { if (!busy && ms.some((m) => !root.contains(m.target))) soon(); });
+    obs.observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "aria-pressed", "hidden", "disabled", "checked"] });
+  }
+  function stop() {
+    obs?.disconnect(); obs = null;
+    clearTimeout(timer);
+    if (sheet && !sheet.hidden) close(true);
+    root?.remove(); root = null;
+    view.classList.remove("tvc-on");
+    void tok;
+  }
+  return { start, stop, pick, build: () => root && build() };
+})();
+
 const tvMode = (() => { try { return !!window.EncoreTVAndroid?.isTV?.(); } catch { return false; } })() ||
   matchMedia("(hover: none) and (pointer: none)").matches;
 const SpatialNav = (() => {

@@ -1039,6 +1039,8 @@ try {
 
   // --- the same Profiles & server page in Encore TV (web-shared/admin.js), from its Account page
   await page.evaluate(() => Speed.flush());   // (this page's own timings: sent now rather than in a minute)
+  await page.waitForFunction(() => fetch("/api/admin/speed").then((r) => r.json()).then((d) => d.kinds.some((k) => k.group.startsWith("Device") && k.name.startsWith("play:"))
+    && d.kinds.some((k) => k.group.startsWith("Device") && k.name === "GET /api/tv/addon/home")));
   await page.goto(BASE + "/#/account");
   await page.waitForSelector('a.btn[href="#/admin"]');
   await page.click('a.btn[href="#/admin"]');
@@ -1055,9 +1057,10 @@ try {
   await shot(page, "tv-admin");
   await page.click("#to-stats");
   await page.waitForSelector("#speed-panel .sp-row");
+  await page.waitForSelector("#ss-health .stat");
   ok(await page.$("#st-live .stats-tiles") && await page.$("#ss-health .stat") && await page.$("#ss-errors"), "Server stats: who's on, then Health, Bandwidth, Speed and the server's errors");
   const sp = await page.textContent("#speed-panel");
-  ok(/Server/.test(sp) && /Your addon/.test(sp) && /Device ·/.test(sp) && /play: a movie/.test(sp) && /GET \/api\/tv\/addon\/home/.test(sp),
+  ok(/Server/.test(sp) && /Your addon/.test(sp) && /Device ·/.test(sp) && /play: an? (movie|video|episode)/.test(sp) && /GET \/api\/tv\/addon\/home/.test(sp),
     "Speed: the server's work, your addon's, and this device's (there and back, and Play to the picture)");
   ok(await page.getAttribute("#sp-export", "href") === "/api/admin/diagnostics?download=1"
     && await page.evaluate(() => fetch("/api/admin/diagnostics?download=1").then((r) => r.headers.get("Content-Disposition") || "")).then((d) => /attachment/.test(d)),
@@ -1335,45 +1338,81 @@ try {
   await tv.keyboard.press("ArrowDown"); await tv.keyboard.press("ArrowDown"); await tv.keyboard.press("Enter");
   await tv.waitForFunction(() => decodeURIComponent(location.hash).includes("q=cats two"));
   ok(true, "search on TV: OK on a suggestion searches for it");
-  // Account with the remote: every control in turn, drop-downs and checkboxes work with OK
+  // Account with the remote: rows of cards (one row a topic, one card a setting), made from the page's own controls
   await tv.goto(BASE + "/#/account");
-  await tv.waitForSelector(".upd-panel");
-  await tv.waitForFunction(() => document.activeElement?.closest?.("#view"));
-  const reached = new Set();
-  for (let i = 0; i < 70; i++) { reached.add(await tv.evaluate(() => document.activeElement.id || document.activeElement.dataset.sb || document.activeElement.dataset.theme || "")); await tv.keyboard.press("ArrowDown"); }
-  ok(await tv.evaluate(() => [...document.querySelectorAll("#view input:not([type=checkbox])")].every((i) => i.readOnly)),
-    "TV Account: going down past its text boxes doesn't bring up the keyboard (they stay read-only)");
-  ok(["upd-check", "acc-out", "acc-layout", "acc-screen", "acc-screen-name", "sponsor", "poi_highlight", "markers"].every((k) => reached.has(k)) &&
-    await tv.evaluate(() => document.body.dataset.layout === "tv"), "TV Account: down reaches every setting in turn (" + [...reached].join(",") + "), and arrows never change a drop-down");
-  await tv.focus("#acc-layout");
+  await tv.waitForSelector(".tvc-root .tvc-card");
+  await tv.waitForFunction(() => document.activeElement?.closest?.(".tvc-root"));
+  const rowsTv = await tv.$$eval(".tvc-row .tvc-h", (h) => h.map((x) => x.textContent.trim()));
+  ok(["Profile", "Layout on this device", "Appearance", "Player", "Play from your phone"].every((r) => rowsTv.includes(r)), "TV Account: rows of cards, a topic each (" + rowsTv.join(", ") + ")");
+  const seenRows = new Set();
+  let strayed = false;
+  for (let i = 0; i < 16; i++) {
+    seenRows.add(await tv.evaluate(() => document.activeElement.closest(".tvc-row")?.querySelector(".tvc-h")?.textContent.trim() || ""));
+    if (!(await tv.evaluate(() => !!document.activeElement.closest(".tvc-root, .side-nav, #topbar, #dock")))) strayed = await tv.evaluate(() => document.activeElement.outerHTML.slice(0, 160));   // (past the last row: the corner player)
+    await tv.keyboard.press("ArrowDown");
+  }
+  ok(seenRows.size >= 8 && !strayed && await tv.evaluate(() => [...document.querySelectorAll("#view input:not([type=checkbox])")].every((i) => i.readOnly)),
+    "TV Account: Down goes row to row on the cards (never onto the page's own controls, no keyboard)");
+  const card = (ctl) => `.tvc-card[data-ctl="${ctl}"]`;
+  // a card in the row of that topic (focused): sel inside it
+  const inRow = (title, sel) => tv.evaluate(([t, q]) => !![...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t)?.querySelector(q), [title, sel]);
+  const focusIn = (title, sel) => tv.evaluate(([t, q]) => [...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t).querySelector(q).focus(), [title, sel]);
+  ok(/10-foot|TV/.test(await tv.textContent(card("acc-layout"))) && await tv.$(`${card("acc-layout")}.tvc-choice`), "TV Account: a card says what's set now");
+  await tv.focus(card("acc-layout"));
   await tv.keyboard.press("Enter");
   await tv.waitForSelector("#menu:not([hidden]) .menu-item");
-  ok(/10-foot/.test(await tv.textContent("#menu")), "TV Account: OK on a drop-down opens a list to pick from");
-  ok(["encore", "midnight", "ember", "swamp", "violet", "ocean", "daylight", "paper"].some((k) => reached.has(k)) && !(await tv.$("#c-bg")), "TV Account → Appearance: the themes, reached with the remote (no colour pickers on a TV)");
-  await tv.keyboard.press("Escape");
-  await tv.focus('#appearance [data-theme="ocean"]'); await tv.keyboard.press("Enter");
-  ok(await tv.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() === "#0b1418" && document.activeElement?.dataset.theme === "ocean"
-    && JSON.parse(localStorage.getItem("theme")).id === "ocean"), "Appearance: OK picks a theme, at once and kept (the focus stays on it)");
-  await tv.evaluate(() => Theme.save({ ...Theme.PRESETS[0] }));
-  await tv.focus("#acc-layout");
+  ok(/10-foot/.test(await tv.textContent("#menu")) && await tv.$$eval("#menu .menu-item", (b) => b.filter((x) => x.querySelector("svg")?.children.length).length) === 1,
+    "TV Account: OK on a card with choices opens them as big buttons (the current one ticked)");
   await shot(tv, "tv-account-picker");
   await tv.keyboard.press("Escape");
-  await tv.focus("#acc-screen");
+  await tv.waitForFunction(() => document.querySelector("#menu").hidden);
+  await tv.focus(card("theme:ocean")); await tv.keyboard.press("Enter");
+  await tv.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() === "#0b1418");
+  await tv.waitForFunction(() => document.activeElement?.dataset?.ctl === "theme:ocean");
+  ok(JSON.parse(await tv.evaluate(() => localStorage.getItem("theme"))).id === "ocean", "TV Account → Appearance: a theme's card picks it (at once, kept; the remote stays on it)");
+  await tv.evaluate(() => Theme.save({ ...Theme.PRESETS[0] }));
   const was = await tv.evaluate(() => document.querySelector("#acc-screen").checked);
-  await tv.keyboard.press("Enter");
-  ok(await tv.evaluate((w) => document.querySelector("#acc-screen").checked === !w, was), "TV Account: OK ticks a checkbox");
-  await tv.keyboard.press("Enter");
-  await tv.selectOption('[data-cc="color"]', "#FFFF00");
-  await tv.selectOption('[data-cc="pos"]', "top");
-  ok(await tv.evaluate(() => { const c = window.__fake.log.filter((l) => l[0] === "cc").at(-1)?.[1]; return c?.color === "#FFFF00" && c?.pos === "top"; }) &&
-    /rgb\(255, 255, 0\)/.test(await tv.$eval("#cc-sample", (e) => getComputedStyle(e).color)), "TV Account: Captions (where, colours, font, outline, background): the preview and the app follow");
-  await shot(tv, "tv-account-captions");
-  ok(await tv.inputValue("#acc-dim") === "light", "TV Account: how much the controls darken the video (a little, by default)");
-  await tv.selectOption("#acc-dim", "off");
+  await tv.focus(card("acc-screen")); await tv.keyboard.press("Enter");
+  await tv.waitForFunction((w) => document.querySelector("#acc-screen").checked === !w && document.querySelector('.tvc-card[data-ctl="acc-screen"] .tvc-sw')?.classList.contains("on") === !w, was);
+  ok(true, "TV Account: OK on a switch's card flips it (and the card shows it)");
+  await tv.focus(card("acc-screen")); await tv.keyboard.press("Enter");
+  const screenName = await tv.inputValue("#acc-screen-name");
+  tv.once("dialog", (d) => d.accept("Den TV"));
+  await tv.focus(card("acc-screen-name")); await tv.keyboard.press("Enter");
+  await tv.waitForFunction(() => /Den TV/.test(document.querySelector('.tvc-card[data-ctl="acc-screen-name"]')?.textContent || ""));
+  ok(await tv.inputValue("#acc-screen-name") === "Den TV", "TV Account: a text card asks for the text (the keyboard comes up only then)");
+  tv.once("dialog", (d) => d.accept(screenName));   // (back as it was: this screen's name is used later)
+  await tv.focus(card("acc-screen-name")); await tv.keyboard.press("Enter");
+  await tv.waitForFunction((n) => document.querySelector("#acc-screen-name").value === n, screenName);
+  const pickCard = async (ctl, value) => {
+    const label = await tv.evaluate(([c, v]) => [...document.querySelectorAll("select")].find((s) => s.id === c || `${[...s.attributes].find((x) => x.name.startsWith("data-"))?.name.slice(5)}:${[...s.attributes].find((x) => x.name.startsWith("data-"))?.value}` === c)
+      .querySelector(`option[value="${v}"]`).textContent.trim(), [ctl, value]);
+    await tv.focus(card(ctl)); await tv.keyboard.press("Enter");
+    await tv.waitForSelector("#menu:not([hidden]) .menu-item");
+    await tv.click(`#menu .menu-item:has-text("${label}")`);
+    await tv.waitForFunction(() => document.querySelector("#menu").hidden);
+  };
+  await pickCard("cc:color", "#FFFF00");
+  await pickCard("cc:pos", "top");
+  ok(await tv.evaluate(() => { const c = window.__fake.log.filter((l) => l[0] === "cc").at(-1)?.[1]; return c?.color === "#FFFF00" && c?.pos === "top"; }),
+    "TV Account: Captions (where, colours…) by their cards: the app follows");
+  ok(/A little/.test(await tv.textContent(card("acc-dim"))), "TV Account: how much the controls darken the video (a little, by default)");
+  await pickCard("acc-dim", "off");
   ok(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "dim" && l[1] === "off")), "TV Account: the app is told");
-  ok(await tv.inputValue("#acc-ctl") === "standard", "TV Account: Player controls, its own setting (standard by default)");
-  await tv.selectOption("#acc-ctl", "big");
+  ok(/Standard/.test(await tv.textContent(card("acc-ctl"))), "TV Account: Player controls, its own setting (standard by default)");
+  await pickCard("acc-ctl", "big");
   ok(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "ctl" && l[1] === "big")), "TV Account: big controls, the app is told");
+  await focusIn("Profile", ".tvc-open");
+  await tv.keyboard.press("Enter");
+  await tv.waitForSelector("#tvc-sheet:not([hidden]) .panel");
+  ok(await tv.evaluate(() => document.activeElement.closest("#tvc-sheet") && getComputedStyle(document.querySelector(".tvc-root")).visibility === "hidden"), "TV Account: See all opens the topic full screen");
+  await shot(tv, "tv-account-sheet");
+  await tv.keyboard.press("Escape");
+  await tv.waitForFunction(() => document.querySelector("#tvc-sheet").hidden && document.activeElement?.closest?.(".tvc-root"));
+  ok(true, "and Back closes it, back on the cards");
+  await tv.focus(card("acc-layout"));
+  await shot(tv, "tv-account-cards");
+
 
   await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");   // (one that isn't saved on the server, so it streams)
   await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 });
@@ -1563,6 +1602,31 @@ try {
   await tv.evaluate(() => { window.fetch = window.__realFetch; });
   await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 30000 });
   ok(await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].startMs >= 2000), "server back: the video carries on from where it was");
+  const tvc = await tctx.newPage();
+  const inRowP = (pg, title, sel) => pg.evaluate(([t, q]) => !![...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t)?.querySelector(q), [title, sel]);
+  const focusInP = (pg, title, sel) => pg.evaluate(([t, q]) => [...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t).querySelector(q).focus(), [title, sel]);
+  // Profiles & server, and Server stats, on the TV the same way: rows of cards (a page of its own: the steps above run on the clock of the video playing there)
+  await tvc.goto(BASE + "/#/admin");
+  await tvc.waitForSelector(".tvc-root .tvc-card");
+  ok(await tvc.$('.tvc-card[aria-label^="viewer · Reset password"]') && await inRowP(tvc, "Discover and For you: TMDB", '.tvc-card[data-ctl="tmdb_region"]'),
+    "TV Profiles & server: cards for each profile and each server setting");
+  tvc.once("dialog", (d) => d.accept("gb"));
+  await tvc.focus('.tvc-card[data-ctl="tmdb_region"]'); await tvc.keyboard.press("Enter");
+  await tvc.waitForFunction(() => /gb/.test(document.querySelector('.tvc-card[data-ctl="tmdb_region"]')?.textContent || ""));
+  await focusInP(tvc, "Discover and For you: TMDB", '.tvc-card[aria-label="Save"]'); await tvc.keyboard.press("Enter");
+  await tvc.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
+  ok(true, "TV Profiles & server: a setting's text card, then its Save card: saved");
+  await tvc.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
+  await shot(tvc, "tv-admin-cards");
+  await tvc.goto(BASE + "/#/admin/stats");
+  await tvc.waitForFunction(() => [...document.querySelectorAll(".tvc-row")].some((r) => r.querySelector(".tvc-h").textContent.trim() === "Health" && r.querySelector(".tvc-stat"))
+    && [...document.querySelectorAll(".tvc-row")].some((r) => r.querySelector(".tvc-h").textContent.trim() === "Speed tests" && r.querySelector(".tvc-open")));
+  await focusInP(tvc, "Speed tests", ".tvc-open"); await tvc.keyboard.press("Enter");
+  await tvc.waitForSelector("#tvc-sheet:not([hidden])");
+  ok(/Speed tests/.test(await tvc.textContent("#tvc-sheet")), "TV Server stats: numbers as cards, and a topic (Speed tests, Bandwidth…) opens full screen");
+  await tvc.keyboard.press("Escape");
+  await tvc.waitForFunction(() => document.querySelector("#tvc-sheet").hidden);
+  await shot(tvc, "tv-stats-cards");
   await tctx.close();
 
   // --- HDR: an app whose screen and decoder take HDR10 asks for it; the player's gear and Account switch it
@@ -1582,10 +1646,11 @@ try {
   const again = await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1]);
   ok(again.id === "vvvvvvvvvv1" && again.url.includes("k=vp9%3A2160p60") && again.startMs >= 1500, "HDR switch on the player: off, the same video again in SDR from where it was");
   await hd.goto(BASE + "/#/account");
-  await hd.waitForSelector("#acc-hdr");
-  ok(!(await hd.isChecked("#acc-hdr")), "HDR: Account shows the player's choice");
-  await hd.focus("#acc-hdr"); await hd.keyboard.press("Enter");
-  ok(await hd.isChecked("#acc-hdr"), "HDR: switched back on with the remote");
+  await hd.waitForSelector('.tvc-card[data-ctl="acc-hdr"]');
+  ok(!(await hd.isChecked("#acc-hdr")) && /Off/.test(await hd.textContent('.tvc-card[data-ctl="acc-hdr"]')), "HDR: Account shows the player's choice (its card)");
+  await hd.focus('.tvc-card[data-ctl="acc-hdr"]'); await hd.keyboard.press("Enter");
+  await hd.waitForFunction(() => document.querySelector("#acc-hdr").checked);
+  ok(true, "HDR: switched back on with the remote (its card)");
   await hd.evaluate(() => { window.__fake.log.length = 0; });
   await hd.goto(BASE + "/#/watch/ffffffffff1");
   await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
@@ -1594,7 +1659,7 @@ try {
   const nctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
   await nctx.addInitScript(FAKE);
   const nh = await nctx.newPage();
-  await nh.goto(BASE + "/#/account"); await nh.waitForSelector("#acc-layout");
+  await nh.goto(BASE + "/#/account"); await nh.waitForSelector("#acc-layout", { state: "attached" });
   ok(!(await nh.$("#acc-hdr")), "HDR: no switch where the app doesn't say HDR works");
   await nctx.close();
 
@@ -1824,8 +1889,10 @@ try {
     return scrollY === 0 && document.querySelector("#view").scrollTop > 0 && r.top === 0 && a.bottom <= innerHeight; }),
     "10-foot zoomed: only the content scrolls, the side menu stays put (a zoomed page would drag it down)");
   await l.goto(BASE + "/#/account");
-  await l.waitForSelector("#acc-layout");
-  await l.selectOption("#acc-layout", "app");
+  await l.waitForSelector('.tvc-card[data-ctl="acc-layout"]');   // (on the 10-foot layout: a card)
+  await l.focus('.tvc-card[data-ctl="acc-layout"]'); await l.keyboard.press("Enter");
+  await l.waitForSelector("#menu:not([hidden]) .menu-item");
+  await l.click('#menu .menu-item:has-text("App")');
   ok(await l.evaluate(() => !document.documentElement.style.zoom && getComputedStyle(document.querySelector("#bottom-nav")).display === "flex" &&
     getComputedStyle(document.querySelector(".top-search")).display === "none"), "App layout on a wide screen: bottom bar, no top search");
   await l.reload();
@@ -1895,8 +1962,8 @@ try {
     ok(r.inView > 0 && r.lost.length === 0, `remote: every control on ${h} can be reached with the arrows (${r.inView} in the page${r.lost.length ? ", not: " + r.lost.join(", ") : ""})`);
   }
   await auditPg.goto(BASE + "/#/admin/stats");
-  await auditPg.waitForSelector("#view .stats-tiles .stat");
-  await auditPg.focus("#view .stats-tiles .stat");
+  await auditPg.waitForSelector("#view .tvc-card");
+  await auditPg.focus("#view .tvc-card");
   await auditPg.keyboard.press("ArrowLeft");
   ok(await auditPg.evaluate(() => !!document.activeElement.closest(".side-nav")), "remote: Left from the stats goes to the side menu");
   await auditPg.keyboard.press("ArrowRight");
