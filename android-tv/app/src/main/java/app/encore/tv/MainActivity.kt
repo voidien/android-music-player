@@ -132,6 +132,7 @@ class MainActivity : Activity() {
         style = ControlsStyle(this, video)
         picture = PictureSize(this, video)
         captions = CaptionLook(this, video)
+        cover = LoadingCover(this, video)
         captions.set(Prefs.captionStyle(this).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() })
         applyDim()
         sponsorViews()
@@ -145,6 +146,7 @@ class MainActivity : Activity() {
                 override fun onIsPlayingChanged(isPlaying: Boolean) = keepAwake()
             })
             c.addListener(captions.listener)
+            c.addListener(cover.listener)
         }
         player.connect()
         NativeEvents.listener = { toPage(it) }
@@ -308,6 +310,7 @@ class MainActivity : Activity() {
     /** The picture size now ("fit" before the player's set up). */
     val pictureMode get() = if (::picture.isInitialized) picture.mode else "fit"
     lateinit var captions: CaptionLook
+    lateinit var cover: LoadingCover
 
     /** CC → Caption style…: the page's style settings (over the video on a TV; below it on a phone). */
     fun openCaptionStyle() {

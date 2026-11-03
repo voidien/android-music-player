@@ -95,6 +95,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
      *  tracks {audio: ["en", …] in order, subs: "smart" | "off" | a language, remember: {audio, text} picked for the show}}. */
     fun play(o: JSONObject) = with { c ->
         PlaybackService.instance?.takeIf { it.casting }?.castState(null)   // playing here again: the video player back first
+        unfade(c)   // (the video before may have been fading out)
         val kind = o.optString("kind")
         val dash = kind == "dash"
         val live = o.optBoolean("live")
@@ -213,12 +214,37 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
     }
 
     fun resume() = with { c ->
+        unfade(c)
         if (c.playbackState == Player.STATE_IDLE) c.prepare()
         if (c.playbackState == Player.STATE_ENDED) c.seekTo(0)
         c.play()
     }
 
     fun pause() = with { it.pause() }
+
+    // the video before, while the page looks up the next one: its sound fades out over [ms], then it pauses
+    private var fading: Runnable? = null
+    fun fadeOut(ms: Long) = with { c ->
+        fading?.let { main.removeCallbacks(it) }
+        val t0 = SystemClock.uptimeMillis()
+        val from = c.volume
+        val step = object : Runnable {
+            override fun run() {
+                val k = ((SystemClock.uptimeMillis() - t0).toFloat() / ms.coerceAtLeast(1)).coerceIn(0f, 1f)
+                c.volume = from * (1 - k)
+                if (k < 1f) main.postDelayed(this, 40)
+                else { fading = null; c.pause() }
+            }
+        }
+        fading = step
+        main.post(step)
+    }
+
+    private fun unfade(c: MediaController) {
+        fading?.let { main.removeCallbacks(it) }
+        fading = null
+        if (c.volume != 1f) c.volume = 1f
+    }
     fun seek(ms: Long) = with { it.seekTo(ms.coerceAtLeast(0)) }
     fun stop() = with {
         it.stop()

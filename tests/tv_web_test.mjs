@@ -81,6 +81,8 @@ const FAKE = () => {
     seek: (ms) => { log.push(["seek", ms]); P.pos = ms / 1000; state(); },
     stop: () => { log.push(["stop"]); P.id = null; P.playing = false; },
     showVideo: (on) => { log.push(["showVideo", on]); P.shown = on; },
+    loading: (j) => log.push(["loading", j === "null" ? null : JSON.parse(j)]),
+    fadeOut: (ms) => { log.push(["fadeOut", ms]); P.playing = false; state(); },
     setQuality: (h) => log.push(["setQuality", h]),
     setAudioOnly: (on) => log.push(["setAudioOnly", on]),
     state: () => JSON.stringify(P.id ? { id: P.id, pos: P.pos, dur: 6, playing: P.playing } : null),
@@ -656,6 +658,11 @@ try {
     await page.waitForFunction(() => document.querySelector("#menu").hidden);
     await sleep(300);
     const hist = await page.evaluate(() => history.length);
+    await page.evaluate(() => {   // (what the loading cover shows, as it changes)
+      const el = document.querySelector("#stage-cover"); window.__cov = [];
+      new MutationObserver(() => window.__cov.push({ hidden: el.hidden, title: el.querySelector(".sc-title").textContent, step: el.querySelector(".sc-step").textContent,
+        img: el.querySelector(".sc-img").style.backgroundImage })).observe(el, { attributes: true, subtree: true, childList: true, characterData: true });
+    });
     await page.evaluate(() => Player.next());   // the player's Next (the app's button and the remote's Next come here too)
     await page.waitForFunction(() => location.hash.startsWith("#/play/a%3Aseries%3Att0000002%3A1%3A3"), null, { timeout: 30000 });
     await page.waitForFunction(() => /S1 E3/.test(document.querySelector("#w-info")?.textContent || ""), null, { timeout: 30000 });
@@ -664,6 +671,10 @@ try {
       "Next on an episode: the next one, in the same kind of version (1080p WEB, not the addon's first, a 4K), taking its place (Back goes to the show)"
       + (got.id === "a:series:tt0000002:1:3" && got.v === web(e3).v && got.h === hist ? "" : " " + JSON.stringify({ ...got, want: web(e3).v, hist })));
     await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.3 && v.duration > 1; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelector("#stage-cover").hidden);
+    const cov = await page.evaluate(() => window.__cov);
+    ok(cov.some((c) => !c.hidden && /S1 E3/.test(c.title) && /addon/.test(c.step) && /\/api\/img/.test(c.img)) && cov.some((c) => !c.hidden && c.step === "Starting…"),
+      "loading: the next episode's picture (blurred) and title, saying what's happening, not black; gone once it plays");
     await page.evaluate(() => { const v = document.querySelector("#video"); v.currentTime = v.duration - 0.05; v.play(); });   // its end, Autoplay on
     await page.waitForFunction(() => location.hash.startsWith("#/play/a%3Aseries%3Att0000002%3A2%3A1"), null, { timeout: 30000 });
     ok(await page.evaluate((v) => new URLSearchParams(location.hash.split("?")[1]).get("v") === v, web(f1).v),
@@ -760,6 +771,18 @@ try {
     }
     if (clipped.length) console.log("CLIPPED\n" + clipped.join("\n"));
     ok(!clipped.length, `TV: no focus ring is cut off, on ${pages.length} pages (${clipped.length} cut)`);
+    // opening an anime's (or a movie's) page: the remote lands on its buttons at the top, not on "More like this" under the episodes
+    // (picked from its list, after the audit above went all over both pages: still their top)
+    for (const [from, h] of [["#/anime", "#/anime/1001"], ["#/movies", "#/title/movie/tt0000001"]]) {
+      await fp.goto(BASE + "/" + from);
+      await fp.waitForSelector(`#view a[href="${h}"]`, { timeout: 30000 });
+      await fp.click(`#view a[href="${h}"]`);
+      await fp.waitForFunction((x) => location.hash === x && document.querySelector("#view .title-page .actions .btn"), h, { timeout: 20000 });
+      await sleep(1200);
+      const at = await fp.evaluate(() => ({ top: document.querySelector("#view").scrollTop, el: document.activeElement?.id || document.activeElement?.className || "",
+        inTop: !!document.activeElement?.closest(".t-info") }));
+      ok(at.inTop && at.top < 80, `TV: ${h} opens at the top, on its own buttons (${at.el}, scrolled ${Math.round(at.top)} px)`);
+    }
     await fctx.close();
     if (process.env.FOCUS_ONLY) throw new Error("FOCUS_ONLY: stopping here");
   }
@@ -1316,6 +1339,17 @@ try {
   await a.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
   await a.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play").length >= 3, null, { timeout: 10000 });
   ok(true, "next from the notification / remote");
+  {   // while it was looked up: the app showed its thumbnail and title over the player, and the one before faded out
+    await a.waitForFunction(() => { const l = window.__fake.log; const p = l.findLastIndex((x) => x[0] === "play"); return l.slice(p).some((x) => x[0] === "loading" && x[1] === null); }, null, { timeout: 10000 });
+    const l = await a.evaluate(() => window.__fake.log);
+    const p3 = l.reduce((n, x, i) => (x[0] === "play" ? i : n), -1), id = l[p3][1].id;
+    const before = l.slice(0, p3), cov = before.filter((x) => x[0] === "loading" && x[1]?.id === id);
+    ok(cov.length && cov[0][1].art.includes("/api/img?u=") && cov[0][1].step === "Looking it up…" && cov.some((x) => x[1].step === "Starting…" && x[1].title),
+      "loading: the app covers the player with the next video's thumbnail and title, saying what's happening (" + cov.map((x) => x[1].step).join(" → ") + ")");
+    ok(before.slice(before.findLastIndex((x) => x[0] === "loading" && x[1]?.id === id && x[1].step === "Looking it up…")).some((x) => x[0] === "fadeOut" && x[1] > 0),
+      "loading: the video before fades out (then pauses) instead of playing on");
+    ok(l.slice(p3).some((x) => x[0] === "loading" && x[1] === null), "loading: the cover goes once it plays");
+  }
   await a.goto(BASE + "/#/account");
   await a.waitForSelector(".upd-panel #upd-check");
   ok(/Android app/.test(await a.textContent(".upd-panel")) && /Server/.test(await a.textContent(".upd-panel")), "Account: App & updates box in the app (the app, the server)");

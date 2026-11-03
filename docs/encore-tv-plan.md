@@ -241,6 +241,66 @@ the code (audit test).
 
 ---
 
+## H. Audio tools: loudness, dialogue, night mode, per-show sound (planned 2026-11-03, not built)
+
+What it's for: dubs mixed quieter than the music, films whose speech is buried under effects, explosions that are much
+louder than talking, and every show sitting at its own volume. The owner wants all four: a loudness normaliser,
+dialogue boost, night mode, and per-show memory with a simple EQ.
+
+**What the viewer gets.** A **Sound** button on the player for movies, episodes and YouTube videos. In the big
+controls it shows the current choice ("Sound: Night"). It opens a list where each choice says what it does, like
+Picture size does:
+- **Off:** the file as it is (and Dolby/DTS goes to the TV or receiver untouched; see the catch below).
+- **Even volume (normaliser):** keeps everything near one loudness. Quiet scenes and quiet dubs come up, and loud
+  ones come down, slowly so it doesn't pump. The same level from one show or video to the next.
+- **Clear dialogue:** voices brought forward. On 5.1 and 7.1 files the centre channel (where speech is) is turned up
+  as it's mixed down; on stereo, a gentle lift where voices are (about 1–4 kHz) and less rumble.
+- **Night:** loud moments squashed and quiet ones lifted, with voices kept clear, so nothing makes you reach for
+  the remote. It's Even volume and Clear dialogue together, pushed harder.
+- **Custom…:** sliders for Voices, Bass, Treble (−6 to +6 dB) and how much to even out the volume (off, a little,
+  a lot).
+- Remembered **per show or movie** on that device (`Titles.picks(...).sound`, like the audio track and picture
+  size), with a default per profile (Account → Player). YouTube: one default for all videos, plus per channel later
+  if wanted.
+
+**How (TV app, Media3 1.8 / ExoPlayer, `PlaybackService.kt`).**
+- The sound goes through ExoPlayer's own audio processors, inside the player, so it follows the video and
+  background play, and doesn't depend on the TV box's own effects:
+  - `DefaultRenderersFactory.buildAudioSink` returns a `DefaultAudioSink` with our processors.
+  - Clear dialogue on surround: Media3's `ChannelMixingAudioProcessor` with a 5.1→stereo (or 5.1→5.1) matrix whose
+    centre weight goes up (+3 to +9 dB) and the surrounds down a little.
+  - Even volume and Night: a small compressor/limiter `AudioProcessor` of our own (RMS level over about 400 ms,
+    gain changes eased over seconds, a hard limiter so nothing clips). Target about −16 LUFS short-term for Even
+    volume, with harder settings for Night.
+  - EQ: biquad filters in the same processor (a peak at about 2.5 kHz for voices, shelves for bass and treble).
+  - Android's own `DynamicsProcessing` (API 28+, on the audio session) could do the compressor and EQ instead. But
+    TV boxes differ in how well it works, so it's the fallback, not the plan.
+- **The catch: passthrough.** Today a Dolby Digital+/Atmos/TrueHD/DTS track can be sent untouched (bitstreamed) to a TV
+  or receiver that decodes it. Sound tools need the app to decode it itself, so with any tool on, Encore decodes
+  (to PCM: stereo or 5.1) and Atmos height and lossless are lost. The Sound list says so on boxes that pass it
+  through ("Turns off Dolby Atmos passthrough while on"). With Off, passthrough works as today.
+- Switching takes effect in about a second: the player re-makes its audio output, with no reload of the video.
+- The page and app talk like they do for audio tracks: the page hands `sound: {mode, voice, bass, treble, even}` over
+  with the video. A change on the player goes back (`{type: "sound"}`) and is remembered for the show.
+
+**How (browser player, `web-tv/app.js`).** Web Audio on the `<video>`: `MediaElementSource` → (a channel splitter
+and merger for the centre on surround) → `BiquadFilter`s → `DynamicsCompressorNode` → gain → output. Same choices,
+same memory. (Browsers only decode stereo or AAC 5.1 here anyway.)
+
+**YouTube.** YouTube's own "loudness" value per video (the player data says how far above its target a video is)
+can set a starting gain, so Even volume is right from the first second. That's the same idea as YouTube's stable
+volume, but on our side.
+
+**Not doing:** measuring a file's loudness on the server first. That would mean reading the file twice through your
+debrid service, so the device does it as it plays instead.
+
+**Tests:** the page side in `tv_web_test.mjs` (the Sound list, per-show memory, what's handed to the app, the Web
+Audio graph made and its settings). The compressor and matrix maths as plain Kotlin functions, with unit tests run in
+the app build (the first tests there: `testDebugUnitTest` in android-tv.yml).
+
+**Order when it's built:** Sound button and memory, then Clear dialogue (the matrix: the biggest win for dubs), then
+Even volume and Night (the compressor), then Custom with its EQ, then YouTube's loudness value.
+
 ## Later / not planned now
 HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); "Still watching?"; auto frame rate;
 captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;

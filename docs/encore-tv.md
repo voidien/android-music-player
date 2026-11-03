@@ -37,6 +37,12 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
 4. Background: on a phone browser with the screen off, the page switches to the audio stream. In the
    app, the video track is switched off when the app is out of sight (nothing downloaded for it);
    picture-in-picture when leaving the app on a phone.
+5. While the next video, movie or episode is looked up and starts, a **loading cover** stands in for black (or the
+   last video still playing): its thumbnail, blurred and dimmed, its title, a spinner and what's happening ("Looking
+   it up…", "Asking your addon…", "Starting…"). Meanwhile the video before fades out over about a second and pauses
+   (its place saved). The page's player draws it (`Player`'s `Cover`, `#stage-cover`). The app draws its own over
+   its video (`LoadingCover.kt`, `loading(json)` and `fadeOut(ms)` on the bridge; older apps: as before) and takes
+   it away at the new video's first picture. A failure or Stop takes it away too.
 
 ## Decisions
 
@@ -500,7 +506,11 @@ changed in place (the one the remote is on stays put: nothing jumps), else drawn
 card. A panel with no heading of its own joins the row before it. A card: a small line above (whose: a profile's
 name), its title (a button that only says what it does, "Check now", takes its row's words: "Server · Encore
 0.2.99"), what's set now, one line about it (its help, a list's other choices, a form's result), and for a button
-what OK does; a theme shows its colours. Calm on purpose: a card lights up when the remote lands on it, it doesn't
+what OK does; a theme shows its colours. Where the remote lands when a page opens (`SpatialNav.landing`): picked from a list, the page's top (a title's
+Play, an anime's buttons; else its first poster, chip or box); Back, or the page redrawing itself, where the focus
+was on it. (Before, an anime's page landed on "More like this" under its episodes, and any page opened again went
+back to where the focus last was on it.)
+Calm on purpose: a card lights up when the remote lands on it, it doesn't
 move. These pages are hidden from the moment they start to draw (`TvCards.before`), so their forms never flash.
 Nothing on a TV page may be cut off, the focus ring included (the browser test checks every focusable thing on 15
 pages, "no focus ring is cut off", and that no page is wider than the screen; `FOCUS_ONLY=1` stops the test after

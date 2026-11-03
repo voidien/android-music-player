@@ -179,6 +179,16 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
 .stage-slot { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); overflow: hidden; }
 .stage { position: relative; width: 100%; height: 100%; background: #000; }
 .stage video { width: 100%; height: 100%; display: block; background: #000; }
+/* while a video loads: its thumbnail, blurred and dimmed, its title and what's happening (Player's Cover) */
+.stage-cover { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: #000; color: #fff; pointer-events: none; }
+.stage-cover[hidden] { display: none; }
+.stage-cover .sc-img { position: absolute; inset: -6%; background: center / cover no-repeat; filter: blur(22px) brightness(.45) saturate(1.15); transform: scale(1.05); }
+.stage-cover .sc-box { position: relative; display: grid; justify-items: center; gap: 8px; max-width: min(80%, 900px); padding: 0 16px; text-align: center; }
+.stage-cover .spinner { width: 34px; height: 34px; border-width: 3px; border-color: rgba(255, 255, 255, .25); border-top-color: #fff; }
+.stage-cover .sc-title { margin-top: 6px; font-size: 1.15rem; font-weight: 600; text-shadow: 0 1px 10px rgba(0, 0, 0, .7);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.stage-cover .sc-step { font-size: .9rem; opacity: .78; }
+.dock .stage-cover .sc-title, .dock .stage-cover .sc-step { display: none; }
 .stage-msg { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 20px; background: rgba(0, 0, 0, .75); color: #fff; }
 .stage-msg .btn { justify-self: center; }
 /* the player's controls: seek bar in chapter pieces, preview picture, buttons */

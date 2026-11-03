@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.101";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.102";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1092,6 +1092,61 @@ const Player = (() => {
   // and carry on from the same spot; only a second failure is shown
   let retried = { id: null, at: 0 }, loading = false;
   let lastGood = { id: null, t: 0 };   // where the video last was while playing (a failed player may forget)
+  // while a video or an episode loads: its thumbnail, blurred and dimmed, its title and what's happening, instead of
+  // black (or the last one still on); the one before fades out under it. The app draws its own over its video
+  // (LoadingCover.kt: older apps, nothing), and takes it away at the first picture
+  const Cover = (() => {
+    const B = window.EncoreTVAndroid, el = $("#stage-cover");
+    const app = () => E.native && typeof B?.loading === "function";
+    let forId = null, what = {};
+    function tell(step) {
+      try { B.loading(JSON.stringify({ id: forId, title: what.title, step, art: what.thumb ? new URL(img(what.thumb, 720), location.href).href : "" })); } catch { /* older app */ }
+    }
+    function show(id, d, step) {
+      forId = id; what = { title: d?.title || "", thumb: d?.thumb || "" };
+      if (app()) return tell(step);
+      if (!el) return;
+      el.querySelector(".sc-img").style.backgroundImage = what.thumb && !textOnly() ? `url("${img(what.thumb, 544)}")` : "";
+      el.querySelector(".sc-title").textContent = what.title;
+      el.querySelector(".sc-step").textContent = step || "";
+      el.hidden = false;
+    }
+    function step(id, text, d) {
+      if (id !== forId) return;
+      if (d) what = { title: d.title || what.title, thumb: what.thumb || d.thumb || "" };
+      if (app()) return tell(text);
+      if (!el) return;
+      el.querySelector(".sc-title").textContent = what.title;
+      el.querySelector(".sc-step").textContent = text;
+    }
+    function hide(id) {
+      if (forId == null || (id != null && id !== forId)) return;
+      forId = null;
+      if (app()) { try { B.loading("null"); } catch { /* older app */ } }
+      if (el) el.hidden = true;
+    }
+    return { show, step, hide, get id() { return forId; } };
+  })();
+  // the video before, while the next one loads: its sound fades out, then it pauses (its place was saved)
+  function fadeOld(was) {
+    if (E.paused || !was) return;
+    const B = window.EncoreTVAndroid;
+    if (E.native) { if (typeof B?.fadeOut === "function") { try { B.fadeOut(900); } catch { E.pause(); } } else E.pause(); return; }
+    const v = $("#video"), v0 = v.volume, t0 = performance.now(), src = v.currentSrc;
+    const tick = () => {
+      if (loading || v.currentSrc !== src) { v.volume = v0; return; }   // (the next one is starting: its sound as it was)
+      const k = Math.min(1, (performance.now() - t0) / 900);
+      v.volume = v0 * (1 - k);
+      if (k < 1) return requestAnimationFrame(tick);
+      v.pause(); v.volume = v0;
+    };
+    requestAnimationFrame(tick);
+  }
+  // what a list showed for a video (its title and thumbnail, before YouTube's details come)
+  function listed(id) {
+    for (const l of Lists.values()) { const x = l.items.find((v) => v.id === id); if (x) return x; }
+    return null;
+  }
   function failed(m) {
     const again = cur && !(retried.id === cur.id && Date.now() - retried.at < 60000);
     // the admin's Server stats lists these (and whether they came right by themselves)
@@ -1151,6 +1206,9 @@ const Player = (() => {
     played.add(id);
     message(null);
     place();
+    const li = listed(id);
+    Cover.show(id, { title: li?.title, thumb: li?.thumb || `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }, "Looking it up…");
+    if (was !== id) fadeOld(was);
     // the details and the play plan at the same time (both wait on the same YouTube lookup)
     const planP = Caps.get().then(({ caps }) => api(`/api/tv/play/${enc(id)}${caps ? `?caps=${enc(caps)}` : ""}`, { timeout: 45000 }));
     planP.catch(() => {});   // (its error is shown below, or the details' error is)
@@ -1159,11 +1217,12 @@ const Player = (() => {
     let d;
     try { d = await api(`/api/tv/watch/${enc(id)}`, { timeout: 45000 }); } catch (e) {
       // this one can't be opened (private, removed, YouTube slow): the one before stops rather than playing on under the message
-      if (my === loadSeq) { shown = was; if (cur && cur.id !== id && !E.paused) E.pause(); }
+      if (my === loadSeq) { shown = was; Cover.hide(id); if (cur && cur.id !== id && !E.paused) E.pause(); }
       throw e;
     }
     if (my !== loadSeq) return d;
     cur = d; related = [];
+    Cover.step(id, "Getting the video…", d);
     // lists that didn't name the channel (a channel's own page): now it's known
     if (d.channel?.name) for (const l of Lists.values()) for (const x of l.items) if (x.id === id && !x.channel?.name) x.channel = d.channel;
     place();
@@ -1181,6 +1240,7 @@ const Player = (() => {
       // where you stopped; a place in the last seconds (or past the end: a different copy of the video) starts it over
       let start = opts.start ?? savedPos(id);
       if (opts.start == null && d.duration > 0 && start > d.duration - 10) start = 0;
+      Cover.step(id, "Starting…");
       try { await E.load(plan, start, d); } finally { if (my === loadSeq) loading = false; }
       if (my === loadSeq) shown = id;
       place();
@@ -1189,6 +1249,7 @@ const Player = (() => {
       api("/api/tv/history", { method: "POST", body: { video: d } }).catch(() => {});
     } catch (e) {
       if (my !== loadSeq) return d;
+      Cover.hide(id);
       if (shown !== id && !E.paused) E.pause();   // the video before mustn't play on under this one's message
       if (d.upcoming) message(`This stream hasn't started yet${d.starts ? ` (it's set for ${new Date(d.starts * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })})` : ""}.`);
       else failed(e.message);
@@ -1220,11 +1281,13 @@ const Player = (() => {
     played.add(id);
     message(null);
     place();
+    Cover.show(id, { title: a.show?.title, thumb: a.show?.thumb || a.show?.poster }, a.v ? "Asking your addon for this version…" : "Asking your addon…");
+    if (was !== id) fadeOld(was);
     const posP = opts.start == null ? Positions.load().catch(() => {}) : null;
     let plan;
     try { plan = await api(`/api/tv/addon/play/${a.kind}/${enc(a.item)}${a.v ? `?v=${enc(a.v)}` : ""}`, { timeout: 60000 }); }
     catch (e) {
-      if (my === loadSeq) { shown = was; if (cur && cur.id !== id && !E.paused) E.pause(); }
+      if (my === loadSeq) { shown = was; Cover.hide(id); if (cur && cur.id !== id && !E.paused) E.pause(); }
       throw e;
     }
     if (my !== loadSeq) return plan;
@@ -1244,6 +1307,7 @@ const Player = (() => {
     loading = true;
     // the app fetches it itself when the profile chose so (a browser always through the server: its page only plays from there)
     const p = { ...(E.native && plan.direct ? { ...plan, url: plan.direct } : plan), remember: Titles.picks(cur) };
+    Cover.step(id, "Starting…");
     try { await E.load(p, opts.start ?? savedPos(id), cur); if (!E.native && my === loadSeq) { AddonSubs.attach(p); Picture.set(p.remember?.picture); } }
     catch (e) { if (my === loadSeq) failed(e.message); }
     finally { if (my === loadSeq) loading = false; }
@@ -1254,6 +1318,7 @@ const Player = (() => {
   }
   function message(text) {
     msg.hidden = !text;
+    if (text) Cover.hide();
     if (text) msg.innerHTML = `<div>${esc(text)}</div><button class="btn" id="stage-retry">Try again</button>`;
     $("#stage-retry")?.addEventListener("click", () => cur && open(cur.id, { force: true, start: E.time }));
   }
@@ -1425,6 +1490,7 @@ const Player = (() => {
   }
   async function stop() {
     savePos();
+    Cover.hide();
     Sponsor.clear();
     loadSeq++;
     shown = null;   // (unloading it can sound like the video ended: that mustn't start the next one)
@@ -1449,7 +1515,7 @@ const Player = (() => {
   });
   // a playback error (links YouTube replaced, a stream it stopped sending): look it up again once
   // and carry on from the same spot; only a second failure is shown
-  E.on("error", (m) => { if (!loading) failed(m); });   // while loading, open() hears it
+  E.on("error", (m) => { Cover.hide(); if (!loading) failed(m); });   // while loading, open() hears it
   const report = (message, recovered) => cur && api("/api/tv/report", { method: "POST", body: { video: { id: cur.id, title: cur.title },
     message, engine: E.native ? "app" : "web", recovered } }).catch(() => {});
   E.on("stall", (why) => report(`Stalled (${why}); loading started again`, true));
@@ -1511,6 +1577,7 @@ const Player = (() => {
   let lastSave = 0;
   E.on("time", () => {
     beat(); clockTick();
+    if (Cover.id && cur?.id === Cover.id && shown === cur.id && E.time > 0 && !E.paused && !E.buffering) Cover.hide();   // (the app takes its own away at the first picture)
     if (cur && shown === cur.id && E.time > 0) lastGood = { id: cur.id, t: E.time };
     Sponsor.tick(); Controls.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
@@ -1565,7 +1632,7 @@ const Quality = (() => {
     if (w && qs.includes(w)) E.setQuality(w);
     else if (!w && textOnly() && qs.some((h) => h <= 480)) E.setQuality(qs.filter((h) => h <= 480)[0]);   // low data
     const btn = $("#ctl-settings");
-    btn.hidden = false;   // always there; it says why when there's nothing to pick
+    btn.hidden = Player.current?.type === "addon";   // always there (it says why when there's nothing to pick), but a movie's one file has no qualities
     const menu = $("#ctl-menu");
     if (!menu.hidden) menu.innerHTML = items(qs, w) + speedItems();
     // the watch page's drop-down: only for older Android apps (newer ones have a quality button on their player)
@@ -4746,12 +4813,15 @@ const SpatialNav = (() => {
   // at the top of the page, up goes on to the top bar
   const pickOutside = (from, dir) => pick(from, dir, true);
   // where to land on a page: where you were, else its first video (Live now, Continue watching...);
-  // the search box first only on the Search page
+  // the search box first only on the Search page; a title's page: its Play (an anime's: its buttons), at the top (its
+  // first row of posters is "More like this", under the episodes)
   function landing() {
     let again = null;
-    try { const k = places.get(location.hash); again = k && $(`#view ${k}`); } catch { /* an odd address */ }
+    const picked = fresh === location.hash; fresh = null;   // (picked from a list: its top; Back: where you were)
+    try { const k = !picked && places.get(location.hash); again = k && $(`#view ${k}`); } catch { /* an odd address */ }
     if (again && visible(again) && (!again.matches("input") || location.hash.startsWith("#/search"))) return again;
-    const firsts = location.hash.startsWith("#/search") ? ["#view input[type=search]", "#view .grid a"] : ["#view .grid a", "#view .chip", "#view input[type=search]"];
+    const firsts = location.hash.startsWith("#/search") ? ["#view input[type=search]", "#view .grid a"]
+      : ["#view .title-page .actions .btn.accent", "#view .anime-page .actions .btn", "#view .grid a", "#view .chip", "#view input[type=search]"];
     for (const q of firsts) { const el = $$(q).find(visible); if (el) return el; }
     return $$(SEL, $("#view")).find((el) => visible(el) && !el.closest("[hidden]")) || null;   // else the first thing on it
   }
@@ -4845,6 +4915,12 @@ const SpatialNav = (() => {
     return href ? `[href^=${JSON.stringify(href.replace(/[?&]l=\d+.*$/, ""))}]` : null;
   };
   const places = new Map();   // page address -> where the focus was
+  // a page opened by picking it (a card, a link: not Back): it opens at its top, not where the focus was on it last time
+  let fresh = null;
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest?.('a[href^="#/"]');
+    if (a && !a.hasAttribute("data-keep-scroll")) fresh = a.getAttribute("href");
+  }, true);
   let intoPage = false;       // a side-menu item was picked: go into its page
   function settle() {
     const into = intoPage; intoPage = false;

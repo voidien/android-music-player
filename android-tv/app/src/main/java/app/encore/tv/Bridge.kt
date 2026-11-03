@@ -117,6 +117,14 @@ class Bridge(private val activity: MainActivity) {
         activity.reattachVideo()   // a new video always gets the picture (see reattachVideo)
     }
 
+    /** While the page looks up the next video: {id, art, title, step} shown over the player (LoadingCover), or "null". */
+    @JavascriptInterface
+    fun loading(json: String) = ui { activity.cover.set(if (json == "null") null else JSONObject(json)) }
+
+    /** The video before, while the next one is looked up: its sound fades out, then it pauses. */
+    @JavascriptInterface
+    fun fadeOut(ms: Long) = ui { activity.player.fadeOut(ms.coerceIn(0, 5000)) }
+
     @JavascriptInterface
     fun resume() = ui { activity.player.resume() }
 
@@ -127,7 +135,7 @@ class Bridge(private val activity: MainActivity) {
     fun seek(ms: Long) = ui { activity.player.seek(ms) }
 
     @JavascriptInterface
-    fun stop() = ui { activity.player.stop() }
+    fun stop() = ui { activity.cover.set(null); activity.player.stop() }
 
     /** The watch page is open (show the picture above the page) or not (sound carries on). */
     @JavascriptInterface
