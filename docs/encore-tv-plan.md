@@ -241,7 +241,18 @@ the code (audit test).
 
 ---
 
-## H. Audio tools: loudness, dialogue, night mode, per-show sound (planned 2026-11-03, not built)
+## H. Audio tools: loudness, dialogue, night mode, per-show sound (planned 2026-11-03; built: page 0.2.107, app after it)
+
+**Built as planned, with these details:**
+- **Where the code is:**
+  - Page: `Sound` and `WebFx` in web-tv/app.js.
+  - App: `SoundDsp.kt` (the maths, unit-tested), `SoundAudio.kt` (`SoundProcessor` and `SoundSink`), `Sound.kt` (the state) and `SoundMenu.kt` (the list and Custom's bars).
+  - Server: the profile setting `tv_sound`.
+- **Custom:** the browser uses − / + steps; the app uses SeekBars moved with left and right. Both apply live; Done keeps the choice, and Flat sets everything back to 0.
+- **Changing a choice while playing:** the app fades out for 10 ms and back in, so swapping filters makes no click.
+- **Passthrough:** when a tool is switched on or off for a Dolby/DTS track this device can decode, the audio track type is switched off and back on 0.4 s later (`PlaybackService.soundRouting`), so the output decides again between decoding here and sending the sound on as it is.
+- **YouTube:** its own per-video loudness value isn't available from yt-dlp, so it isn't used.
+
 
 What it's for: dubs mixed quieter than the music, films whose speech is buried under effects, explosions that are much
 louder than talking, and every show sitting at its own volume. The owner wants all four: a loudness normaliser,
@@ -302,7 +313,7 @@ the app build (the first tests there: `testDebugUnitTest` in android-tv.yml).
 Even volume and Night (the compressor), then Custom with its EQ, then YouTube's loudness value.
 
 ## Later / not planned now
-HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); "Still watching?"; auto frame rate;
+HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); auto frame rate;
 captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;
 casting from the official YouTube phone app (its "Link with TV code" protocol is undocumented).
 

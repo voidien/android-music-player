@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.107";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.108";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1029,6 +1029,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
     else if (m.type === "tracks" && m.id === cur) Titles.remember(Player.current, m);   // audio or subtitles picked on the app's player
     else if (m.type === "picture" && m.id === cur) Titles.remember(Player.current, { picture: m.mode });   // picture size, likewise
+    else if (m.type === "stillwatching") Still.answer(m);   // the app's "Still watching?": Keep watching or Stop
     else if (m.type === "sound" && m.id === cur && m.sound) { Sound.remember(Player.current, m.sound); Controls.tick?.(); }   // Sound, on the app's player
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
     else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);
@@ -1513,8 +1514,9 @@ const Player = (() => {
   E.on("ended", () => {
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
-    if (cur.type === "addon") { if (autoplay()) next(true); return; }
-    if (autoplay() || qi < queue.length - 1 || Queue.items.length) next();
+    const it = cur;
+    if (cur.type === "addon") { if (autoplay()) Still.gate(it, () => next(true)); return; }
+    if (autoplay() || qi < queue.length - 1 || Queue.items.length) Still.gate(it, () => next());
   });
   let wasPlaying = false;
   E.on("state", () => {
@@ -2811,6 +2813,52 @@ const Sound = (() => {
   // what a video starts with (the page's own player; the app gets it with the video)
   function start(it) { now = forItem(it); if (!Player.engine.native) WebFx.set(params(now)); }
   return { MODES, NAMES, SHORT, WHAT, clean, forItem, params, remember, apply, choose, menu, start, label, get now() { return now; } };
+})();
+
+// "Still watching?": episodes that play on by themselves (Autoplay), 3 in a row with nothing pressed (or 3 hours), ask
+// before the next one starts; YouTube's Up next only after 3 hours. Never while you're only listening (the app's Screen
+// off, or Sound only). Presses count on the page and on the app's own player (B.idleMs); a phone's commands too. The app
+// asks with its own dialog over the video (B.askStillWatching); a browser with the Menu. Stop, or no answer: it stays
+// stopped. Older apps (no idleMs: their presses can't be seen) never ask
+const Still = (() => {
+  const B = () => window.EncoreTVAndroid;
+  const HOURS = 3 * 3600 * 1000;
+  let pageInputAt = Date.now(), lastAuto = 0, streak = 0, waiting = null;
+  const mark = () => { pageInputAt = Date.now(); };
+  for (const ev of ["keydown", "pointerdown", "touchstart", "wheel"]) addEventListener(ev, mark, { capture: true, passive: true });
+  function lastInput() {
+    let t = pageInputAt;
+    if (Player.engine.native && typeof B()?.idleMs === "function") { try { t = Math.max(t, Date.now() - Number(B().idleMs())); } catch { /* older app */ } }
+    return t;
+  }
+  const can = () => !Player.engine.native || typeof B()?.idleMs === "function";
+  function listening() {
+    if (Player.engine.audioOnly) return true;
+    try { return !!B()?.screenIsOff?.(); } catch { return false; }
+  }
+  // an automatic next: go() now, or once "Keep watching" is picked
+  function gate(it, go) {
+    const now = Date.now(), input = lastInput();
+    streak = input > lastAuto ? 1 : streak + 1;
+    lastAuto = now;
+    const episode = it?.type === "addon" && it.season != null;
+    const due = can() && !listening() && ((episode && streak >= 3) || now - input >= HOURS);
+    if (!due) return go();
+    const keep = () => { mark(); streak = 0; go(); };
+    if (Player.engine.native && typeof B()?.askStillWatching === "function") {
+      waiting = { id: it.id, keep };
+      try { B().askStillWatching(JSON.stringify({ id: it.id, title: it.title || "" })); } catch { waiting = null; }
+      return;
+    }
+    Menu.show(`<div class="menu-head"><div><div class="t-title">Still watching?</div><div class="t-sub">${esc(it?.title || "")} has finished</div></div></div>`,
+      [{ label: "Keep watching", icon: "play", run: keep }, { label: "Stop here", icon: "close", run: () => {} }]);
+  }
+  function answer(m) {   // the app's dialog: {id, go}
+    if (!waiting || m.id !== waiting.id) return;
+    const w = waiting; waiting = null;
+    if (m.go) w.keep();
+  }
+  return { gate, answer, mark, get streak() { return streak; } };
 })();
 
 // Sound in a browser: Web Audio on the page's own <video> (only once a tool is on: never touched otherwise). Centre /
@@ -5471,6 +5519,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
     },
     async handle(c, { stopDriving }) {
       const E = Player.engine;
+      if (c.cmd !== "hello") Still.mark();   // (a phone's command: someone's there)
       if (c.cmd === "play") {
         if (!before || Date.now() - before.at > BEFORE_KEEP) before = { ...(Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused } : {}), hash: location.hash, at: Date.now() };
         if (c.video.type === "addon") await Titles.cast(c.video, c.at || 0);   // a movie or an episode: the version picked on the phone

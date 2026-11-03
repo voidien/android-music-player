@@ -169,7 +169,10 @@ systemd) pull main and restart, and phones get offered the new APK. So:
 - **No Android SDK, and it can't be installed:** `dl.google.com` is blocked, and
   `maven.google.com` redirects there. Kotlin can't be compiled or linted locally. Use
   `checks.yml` on a feature branch as the compiler (about 2-3 min). Write Kotlin carefully;
-  CI is the only check.
+  CI is the only check. Plain-Kotlin code with no Android imports (`android-tv/.../SoundDsp.kt` and its
+  `src/test/.../SoundDspTest.kt`) can be tested here: a scratch Gradle project with the `kotlin("jvm")` plugin,
+  `jvmToolchain(21)` and `sourceSets` pointing at those two files (Maven Central works; retry on a 429). In CI the
+  android-tv job runs them as `testDebugUnitTest`.
 - **YouTube is unreachable** (`music.youtube.com`, googlevideo): `yt.py` can only be tested
   through the fake provider and unit tests fed with recorded ytmusicapi shapes. Say so when a
   fix depends on real YouTube behaviour.

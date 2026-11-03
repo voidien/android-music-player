@@ -225,6 +225,7 @@ my services, connecting Trakt).
 
 ## Next (not built yet)
 
-- "Still watching?" after a few episodes in a row.
+- A Continue watching feed for the owner's own TV launcher (a route like `/api/tv/watchnext`, or a content provider
+  in the app): Android TV's Watch Next row doesn't show apps from outside the Play Store on Google TV.
 - Watch Later, likes and playlists for titles; casting a title to a TV.
 - Skip intro/recap markers; a full calendar of upcoming episodes; Trakt watchlist and ratings.

@@ -121,6 +121,17 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun loading(json: String) = ui { activity.cover.set(if (json == "null") null else JSONObject(json)) }
 
+    /** "Still watching?": how long since a button was pressed here (ms), whether the screen's off on purpose, and the
+     *  question itself ({id, title}, or "null" to close it); the answer comes back as {type: "stillwatching", id, go}. */
+    @JavascriptInterface
+    fun idleMs(): Long = android.os.SystemClock.elapsedRealtime() - activity.lastInput
+
+    @JavascriptInterface
+    fun screenIsOff(): Boolean = activity.screenIsOff
+
+    @JavascriptInterface
+    fun askStillWatching(json: String) = ui { activity.askStillWatching(if (json == "null") null else JSONObject(json)) }
+
     /** Sound picked on the page (or its Account default): {id, sound: {mode, voice, bass, treble, even}}. */
     @JavascriptInterface
     fun setSound(json: String) = ui { Sound.fromPage(JSONObject(json)) }

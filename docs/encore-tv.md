@@ -525,3 +525,21 @@ which focus can still scroll sideways), so the page puts `scrollLeft` back to 0 
 use `minmax(0, 1fr)` and rows `min-width: 0` (a wide scrolling row otherwise widens the grid past the screen); and
 every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9 px of room around it for the ring
 (`padding` with a matching negative `margin`, and `scroll-padding-inline`).
+
+## "Still watching?" (0.2.108)
+
+Episodes that play on by themselves (Autoplay) ask before the next one starts once 3 in a row have started with
+nothing pressed, or after 3 hours; YouTube's Up next only after 3 hours (short videos would ask every 15 minutes).
+Never while you're only listening: the app's Screen off (`Bridge.screenIsOff`) or Sound only. Presses count on the
+page, on the app's own player (`Bridge.idleMs`, from `MainActivity.dispatchKeyEvent` / `dispatchTouchEvent`), and a
+phone's commands. The app asks with its own dialog over the video (`askStillWatching`: Keep watching, focused, or
+Stop; the answer comes back as `{type: "stillwatching", id, go}`); a browser with the Menu. Stop, Back or no answer:
+it stays stopped (nothing downloads). Older apps can't report presses on their player, so they never ask (`Still`
+in web-tv/app.js).
+
+## Sound (0.2.107 page, app after it)
+
+The player's Sound button: Off, Even volume, Clear dialogue, Night, Custom. Remembered per show or movie
+(`Titles.picks(...).sound`), YouTube one for all videos (`ukey("sound:yt")`), else Account → Sound (`tv_sound`).
+Design and numbers: docs/encore-tv-plan.md §H.
+

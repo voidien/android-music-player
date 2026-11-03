@@ -348,6 +348,41 @@ class MainActivity : Activity() {
 
     /** Screen off: black over everything while the sound plays on; any button or a tap brings it back. */
     private var blackout: View? = null
+    /** (The page asks: "Still watching?" never comes while the screen's off on purpose.) */
+    @Volatile var screenIsOff = false
+        private set
+    /** When a button was last pressed or the screen touched (the page's "Still watching?" counts from it). */
+    @Volatile var lastInput = android.os.SystemClock.elapsedRealtime()
+        private set
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) lastInput = android.os.SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** The page: episodes have played on by themselves for a while. Keep watching (the next one starts) or Stop. */
+    private var stillDialog: android.app.AlertDialog? = null
+    fun askStillWatching(o: JSONObject?) {
+        stillDialog?.dismiss()
+        stillDialog = null
+        if (o == null) return
+        val id = o.optString("id")
+        var answered = false
+        fun reply(go: Boolean) {
+            if (answered) return
+            answered = true
+            toPage(JSONObject().put("type", "stillwatching").put("id", id).put("go", go))
+        }
+        val d = android.app.AlertDialog.Builder(this)
+            .setTitle("Still watching?")
+            .setMessage(o.optString("title").ifEmpty { "This one" } + " has finished. The next one starts when you say so.")
+            .setPositiveButton("Keep watching") { _, _ -> reply(true) }
+            .setNegativeButton("Stop") { _, _ -> reply(false) }
+            .setOnDismissListener { reply(false); stillDialog = null }
+            .show()
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+        stillDialog = d
+    }
 
     fun screenOff(on: Boolean) {
         if (on && blackout == null) {
@@ -365,13 +400,16 @@ class MainActivity : Activity() {
             video.hideController()
             root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             blackout = v
+            screenIsOff = true
         } else if (!on) {
             blackout?.let { root.removeView(it) }
             blackout = null
+            screenIsOff = false
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) lastInput = android.os.SystemClock.elapsedRealtime()
         // browsing the page: the keys are the page's. If something took the focus off it (the player's controls can,
         // when a pause brings them up), give it back, or the arrows move nothing and only Back works
         if (isTV && !videoShown && !overlayShown && !appLock.covering()) web?.let { w -> if (w.isShown && currentFocus !== w) w.requestFocus() }

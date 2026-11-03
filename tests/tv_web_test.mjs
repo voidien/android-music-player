@@ -2143,6 +2143,25 @@ try {
     await tvp.evaluate(() => Sound.choose({ mode: "dialogue" }));
     ok(await tvp.evaluate(() => { const l = window.__fake.log.filter((x) => x[0] === "setSound").pop()?.[1];
       return l?.id === "a:movie:tt0000001" && l.sound.mode === "dialogue"; }), "Sound picked on the page: the app's player gets it at once");
+    // "Still watching?": the 3rd episode in a row that starts by itself with nothing pressed asks first (the app's dialog)
+    const still = await tvp.evaluate(() => {
+      const B = window.EncoreTVAndroid, asked = [];
+      B.idleMs = () => 3600000; B.screenIsOff = () => false; B.askStillWatching = (j) => asked.push(JSON.parse(j));
+      const ep = { type: "addon", id: "a:series:tt0000002:1:1", season: 1, episode: 1, title: "Test Show · S1 E1" }, yt = { type: "video", id: "vvvvvvvvvv1" };
+      let went = 0; const go = () => went++;
+      Still.gate(ep, go); Still.gate(ep, go); Still.gate(ep, go);
+      const r = { afterThree: went, asked: asked.length && asked[0].id };
+      Still.answer({ type: "stillwatching", id: ep.id, go: true }); r.kept = went;
+      went = 0; Still.gate(yt, go); Still.gate(yt, go); Still.gate(yt, go); r.youtube = went;
+      B.screenIsOff = () => true; went = 0; asked.length = 0;
+      for (let i = 0; i < 5; i++) Still.gate(ep, go);
+      r.screenOff = went; r.askedOff = asked.length;
+      delete B.idleMs; delete B.screenIsOff; delete B.askStillWatching;
+      return r;
+    });
+    ok(still.afterThree === 2 && still.asked === "a:series:tt0000002:1:1" && still.kept === 3,
+      "Still watching?: after two episodes in a row by themselves, the third asks first; Keep watching starts it " + JSON.stringify(still));
+    ok(still.youtube === 3 && still.screenOff === 5 && still.askedOff === 0, "Still watching?: YouTube only after 3 hours; never with the screen off on purpose");
   }
   await phone.waitForFunction(async () => (await (await fetch("/api/tv/screens")).json()).screens.some((x) => x.now?.video?.id === "a:movie:tt0000001"), null, { timeout: 40000, polling: 1000 });
   {   // a TV playing a movie: phones see it ("Playing: Test Movie"), with what they need to take it over
