@@ -519,7 +519,7 @@ body .tv-ov .tv-ov-row .vcard .v-sub:last-child { display: none; }
 html.tv-layout, html.tv-layout body { height: 100%; overflow: hidden; }
 html.tv-layout body { padding-bottom: 0; }
 body[data-layout="tv"] main { position: fixed; top: 0; bottom: 0; left: var(--rail); right: 0; margin-left: 0;
-  overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+  overflow-x: hidden; overflow-x: clip; overflow-y: auto; scrollbar-width: none; }   /* (clip: a wide row can't scroll the page sideways and cut off its left) */
 body[data-layout="tv"] main::-webkit-scrollbar { display: none; }
 
 /* Server stats (admins) */
@@ -645,7 +645,7 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
   -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent); pointer-events: none; }
 .t-top { position: relative; display: flex; gap: 24px; align-items: flex-start; padding-top: 24px; }
 .t-poster { width: 200px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius); background: var(--card); flex: none; }
-.t-info { min-width: 0; }
+.t-info { min-width: 0; flex: 1; }
 .t-info h1 { margin: 0 0 6px; }
 .episodes { display: grid; gap: 10px; }
 .episode { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; align-items: start; text-align: left; background: var(--card); border: 0;
@@ -736,35 +736,56 @@ body[data-layout="compact"] .pp-top { grid-template-columns: 110px 1fr; gap: 14p
 .where-more .muted { flex: none; }
 
 /* ---- the 10-foot layout's settings pages (Account, Profiles & server, Server stats): rows of cards (TvCards). The
-   page's own controls stay underneath, unseen, and do the work */
+   page's own controls stay underneath, unseen, and do the work. Calm on purpose: nothing moves when the remote lands
+   on a card, it lights up; the cards keep one size, so the rows line up */
 .tvc-on > :not(.tvc-root):not(h1) { position: fixed !important; left: -20000px !important; top: 0; width: 1100px; visibility: hidden !important; pointer-events: none; }
-.tvc-rows { display: grid; gap: 26px; padding-bottom: 40px; }
-.tvc-h { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 1.25rem; font-weight: 650; }
-.tvc-h svg { width: 22px; height: 22px; fill: var(--accent); flex: none; }
-.tvc-cards { display: flex; gap: 16px; overflow-x: auto; padding: 8px 6px 14px; scroll-padding: 0 40px; scrollbar-width: none; }
+.tvc-rows { display: grid; gap: 30px; padding: 6px 0 56px; }
+.tvc-head { padding: 0 14px; margin-bottom: 2px; }
+.tvc-h { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.12rem; font-weight: 650; letter-spacing: .005em; }
+.tvc-h svg { width: 20px; height: 20px; fill: var(--accent); flex: none; opacity: .9; }
+.tvc-intro { margin: 3px 0 0 30px; color: var(--muted); font-size: .84rem; line-height: 1.35; max-width: 70ch; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+/* room on every side of a row for the lit card's ring: nothing is cut off at the edges */
+.tvc-cards { display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; padding: 10px 14px 12px; scroll-padding-inline: 14px; scrollbar-width: none; }
 .tvc-cards::-webkit-scrollbar { display: none; }
-.tvc-card { position: relative; flex: none; width: 260px; min-height: 128px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
-  padding: 18px 18px 16px; border-radius: 18px; border: 1px solid var(--line); background: linear-gradient(160deg, var(--card), var(--bg2));
-  color: var(--text); text-align: left; cursor: pointer; transition: transform .14s ease, box-shadow .14s ease, border-color .14s ease; }
-.tvc-card:focus, .tvc-card:hover { outline: none; transform: scale(1.05); border-color: var(--accent); box-shadow: 0 10px 30px rgba(0,0,0,.45), 0 0 0 3px var(--accent); z-index: 1; }
-.tvc-t { font-size: 1.05rem; font-weight: 650; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-right: 34px; }
-.tvc-v { color: var(--accent); font-weight: 600; font-size: .98rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
-.tvc-v.small { color: var(--muted); font-weight: 400; font-size: .88rem; -webkit-line-clamp: 3; }
-.tvc-v.big { font-size: 2.1rem; font-weight: 750; color: var(--text); }
-.tvc-k { position: absolute; top: 14px; right: 16px; color: var(--muted); font-size: 1.1rem; }
-.tvc-sw { display: inline-block; width: 40px; height: 22px; border-radius: 11px; background: var(--line); position: relative; vertical-align: middle; }
-.tvc-sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: left .14s ease; }
+.tvc-card { position: relative; flex: none; box-sizing: border-box; width: 300px; height: 158px; display: flex; flex-direction: column; gap: 3px;
+  padding: 14px 16px 13px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+  text-align: left; cursor: pointer; overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease; }
+.tvc-card:focus, .tvc-card:hover { outline: none; border-color: var(--accent); background: var(--bg2); box-shadow: 0 0 0 2px var(--accent), 0 10px 26px rgba(0, 0, 0, .38); }
+.tvc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; }
+.tvc-eye { color: var(--muted); font-size: .74rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tvc-top svg { width: 18px; height: 18px; fill: var(--muted); flex: none; }
+.tvc-card:focus .tvc-top svg { fill: var(--accent); }
+.tvc-t { font-size: 1.02rem; font-weight: 650; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tvc-v { color: var(--accent); font-weight: 600; font-size: .95rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tvc-v.faint { color: var(--muted); font-weight: 400; font-style: italic; }
+.tvc-v.big { font-size: 2.2rem; font-weight: 750; color: var(--text); white-space: normal; line-height: 1.1; margin-top: auto; }
+.tvc-sub { color: var(--muted); font-size: .8rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tvc-sub.more { -webkit-line-clamp: 2; }
+.tvc-sub { flex: 0 1 auto; min-height: 0; }
+.tvc-act { margin-top: auto; align-self: flex-start; color: var(--muted); font-size: .8rem; font-weight: 650; letter-spacing: .02em; }
+.tvc-card:focus .tvc-act { color: var(--accent); }
+.tvc-pen { color: var(--muted); font-size: .72rem; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+.tvc-sw { flex: none; display: inline-block; width: 38px; height: 22px; border-radius: 11px; background: var(--line); position: relative; }
+.tvc-sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: left .15s ease; }
 .tvc-sw.on { background: var(--accent); }
-.tvc-sw.on::after { left: 21px; background: var(--bg); }
-.tvc-stat { cursor: default; min-height: 110px; }
-.tvc-switch .tvc-t { padding-right: 56px; }
-.tvc-v.faint { color: var(--muted); font-weight: 400; }
-.tvc-help-l { color: var(--muted); font-size: .8rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.tvc-card { width: 280px; }
-.tvc-open .tvc-t { padding-right: 34px; }
+.tvc-sw.on::after { left: 19px; background: var(--bg); }
+/* a theme: its colours across the top */
+.tvc-swatch { display: flex; height: 34px; margin: -14px -16px 8px; }
+.tvc-swatch i { flex: 1; }
+.tvc-theme .tvc-top { display: none; }
+.tvc-stat { cursor: default; }
 .tvc-help { white-space: normal !important; }
 /* a topic full screen (OK on its card; Back closes it) */
 .tvc-sheet { position: fixed; inset: 0; z-index: 70; overflow-y: auto; background: var(--bg); padding: 48px 8vw 60px; }
 .tvc-sheet > * { max-width: 1100px; margin: 0 auto; font-size: 1.1rem; }
 .tvc-sheet .sb-row, .tvc-sheet .set-row, .tvc-sheet .bw-row { padding: 12px 0; }
 body.tvc-sheet-open .tvc-root { visibility: hidden; }
+
+/* a title's cast and crew: under its description, a compact row (the seasons and episodes come right after) */
+.t-info .t-cast { margin-top: 14px; }
+.t-info .t-cast h2 { font-size: .8rem; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+.t-info .people.row { grid-auto-columns: 96px; gap: 8px; padding: 6px 4px 8px; }
+.t-info .p-photo { width: 64px; height: 64px; margin-bottom: 2px; }
+.t-info .person b { font-size: .8rem; }
+.t-info .person .muted { font-size: .72rem; -webkit-line-clamp: 1; }
+.t-info .p-initial { font-size: 1.4rem; }

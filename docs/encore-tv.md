@@ -495,6 +495,11 @@ help line). The cards are made from the page's own controls, which stay undernea
 - a number (Server stats' tiles): a card to look at;
 - a topic that isn't only settings (lists, notes, Bandwidth…): a card that opens it full screen (the page's own part,
   moved into `#tvc-sheet`; Back, a history entry, puts it back and returns to the card).
-The rows are made again (focus kept on the same card) whenever the page changes underneath (a `MutationObserver`),
-so panels that load or redraw themselves (Bandwidth every 3 s, the addon panel, Trakt) stay current. A panel with
-no heading of its own joins the row before it.
+The rows follow the page as it changes underneath (a `MutationObserver`): when the same cards are still there they're
+changed in place (the one the remote is on stays put: nothing jumps), else drawn again with the focus on the same
+card. A panel with no heading of its own joins the row before it. A card: a small line above (whose: a profile's
+name), its title (a button that only says what it does, "Check now", takes its row's words: "Server · Encore
+0.2.99"), what's set now, one line about it (its help, a list's other choices, a form's result), and for a button
+what OK does; a theme shows its colours. Calm on purpose: a card lights up when the remote lands on it, it doesn't
+move. These pages are hidden from the moment they start to draw (`TvCards.before`), so their forms never flash.
+The 10-foot layout's page area clips sideways (`overflow-x: clip`): a wide row can't scroll it and cut off its left.

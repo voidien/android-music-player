@@ -655,6 +655,22 @@ try {
   await page.waitForSelector('#t-cast .person[href="#/person/501"]');
   ok(await page.$$eval("#t-cast .person", (x) => x.map((p) => p.innerText.replace(/\s+/g, " ").trim()).join("|")) === "T Test Director Director|Test Actor Hero|N No Photo Sidekick"
     && !(await page.$("#t-names")), "cast & crew: photos (a letter when there's none) and their parts, instead of the addon's names");
+  ok(await page.$eval("#t-cast", (e) => !!e.closest(".t-info")), "cast & crew: under the description (the seasons and episodes right after)");
+  {   // a show's page on a TV: the cast under its description, and nothing pushes the page sideways (its left cut off)
+    const cctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await page.context().storageState() });
+    await cctx.addInitScript(FAKE);
+    await cctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
+    const cp = await cctx.newPage();
+    await cp.goto(BASE + "/#/title/series/tt0000002");
+    await cp.waitForSelector("#t-cast .person");
+    await cp.evaluate(() => { const p = [...document.querySelectorAll("#t-cast .person")].at(-1); p.focus(); p.scrollIntoView({ inline: "nearest", block: "center" }); });
+    await sleep(300);
+    ok(await cp.evaluate(() => document.body.dataset.layout === "tv" && document.querySelector("main").scrollLeft === 0
+      && document.querySelector(".t-poster").getBoundingClientRect().left >= document.querySelector("main").getBoundingClientRect().left),
+      "TV: a show's page never slides sideways (the poster and the cast's start stay in view)");
+    await shot(cp, "tv-title-cast");
+    await cctx.close();
+  }
   await page.click('#t-cast .person[href="#/person/501"]');
   await page.waitForFunction(() => /Test Actor/.test(document.querySelector(".person-page h1")?.textContent || ""));
   ok(/Acting/.test(await page.textContent(".pp-info")) && /Born 1980-02-03/.test(await page.textContent(".pp-info")) && /made for testing/.test(await page.textContent("#pp-bio"))
@@ -1613,7 +1629,7 @@ try {
   tvc.once("dialog", (d) => d.accept("gb"));
   await tvc.focus('.tvc-card[data-ctl="tmdb_region"]'); await tvc.keyboard.press("Enter");
   await tvc.waitForFunction(() => /gb/.test(document.querySelector('.tvc-card[data-ctl="tmdb_region"]')?.textContent || ""));
-  await focusInP(tvc, "Discover and For you: TMDB", '.tvc-card[aria-label="Save"]'); await tvc.keyboard.press("Enter");
+  await focusInP(tvc, "Discover and For you: TMDB", '.tvc-card[aria-label^="Save changes"]'); await tvc.keyboard.press("Enter");
   await tvc.waitForFunction(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
   ok(true, "TV Profiles & server: a setting's text card, then its Save card: saved");
   await tvc.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
@@ -1627,6 +1643,7 @@ try {
   await tvc.keyboard.press("Escape");
   await tvc.waitForFunction(() => document.querySelector("#tvc-sheet").hidden);
   await shot(tvc, "tv-stats-cards");
+
   await tctx.close();
 
   // --- HDR: an app whose screen and decoder take HDR10 asks for it; the player's gear and Account switch it
