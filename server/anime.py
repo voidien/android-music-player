@@ -215,6 +215,82 @@ def audio_pref(user, e=None):
 
 
 # ------------------------------------------------------------ the profile's list moving by itself
+# ------------------------------------------------------------ one anime, one identity (the owner's report: the same anime under
+# its Kitsu id with its romaji name, under its IMDb id, and in the Anime tab with its English name). Everywhere it's known by
+# its AniList id: the Anime tab's page, its English name (romaji alongside), and once in Continue watching and in rows
+def anime_of(item):
+    """An addon id ("kitsu:123", "kitsu:123:5", "tt…", "tt…:2:5") -> its AniList anime id, when the map is sure; else None."""
+    if not isinstance(item, str) or not on() or not animemap.loaded():
+        return None
+    p = item.split(":")
+    if p[0] == "kitsu" and len(p) >= 2 and p[1].isdigit():
+        return animemap.anilist_of_kitsu(int(p[1]))
+    if re.match(r"^tt\d{7,9}$", p[0]):
+        return animemap.imdb_season(p[0], int(p[1]) if len(p) >= 3 and p[1].isdigit() else 1)
+    return None
+
+
+def addon_show(item):
+    """An episode's or a show's id -> its show ("kitsu:123:5" -> "kitsu:123", "tt…:1:5" -> "tt…")."""
+    p = (item or "").split(":")
+    return ":".join(p[:2]) if p and p[0] in ("kitsu", "tmdb", "mal", "anilist", "anidb") and len(p) >= 2 else p[0]
+
+
+def names_of(ids, wait=True):
+    """AniList ids -> (English name or romaji, romaji): from the cache, else (wait) one AniList call; not waiting, the
+    rest is fetched in the background for next time."""
+    ids = [i for i in dict.fromkeys(ids) if i]
+    have = cards_of(ids, wait_ok=False)
+    missing = [i for i in ids if i not in have]
+    if missing and wait:
+        try:
+            have.update(cards_of(missing))
+        except (app.UpstreamError, LookupError):
+            pass
+    elif missing:
+        app.background(cards_of, missing)
+    return {i: (show_name(c.get("name")) or c.get("name"), c.get("romaji") or "") for i, c in have.items()}
+
+
+def unify(user, items, wait=True, once=True, seen=None):
+    """Title cards or Continue watching items (for a profile with the Anime tab): each anime gets "anilist" (its id: the
+    page opens the Anime tab's page), its English name ("name"; "romaji" alongside); with once, each anime only once (the
+    first: callers put the most recent first; title cards: once per show, its seasons together). [seen]: shared across
+    several lists (a page's rows)."""
+    if not items or not on(user):
+        return items
+    aid = {}
+    for x in items:
+        k = x.get("item") if x.get("type") == "addon" else x.get("id")
+        a = anime_of(k) if isinstance(k, str) else None
+        if a:
+            aid[id(x)] = a
+    names = names_of(list(aid.values()), wait=wait) if aid else {}
+    out = []
+    seen = set() if seen is None else seen
+    for x in items:
+        a = aid.get(id(x))
+        if not a:
+            out.append(x)
+            continue
+        k = a if x.get("type") == "addon" else show_key(a)
+        if once and k in seen:
+            continue
+        seen.add(k)
+        en, ro = names.get(a, (None, ""))
+        y = {**x, "anilist": a}
+        if en:
+            y["name"] = en
+            if x.get("type") == "addon" and x.get("season") is not None:
+                y["title"] = f"{en} · S{x['season']} E{x['episode']}" + (f" · {x['episode_name']}" if x.get("episode_name") else "")
+            elif x.get("type") == "addon":
+                y["title"] = en
+        if ro and ro != en:
+            y["romaji"] = ro
+        out.append(y)
+    return out
+
+
 def episode_of(kind, item):
     """(AniList id, episode number) of a movie or an episode played from the addon, when it's an anime Encore knows:
     a Kitsu id ("kitsu:123:5"), or an IMDb id and season that can only be one anime ("tt…:1:5"). Else (None, None)."""

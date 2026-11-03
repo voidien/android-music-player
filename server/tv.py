@@ -1599,7 +1599,9 @@ class AddonRoutes:
     def api_tv_addon_home(self, qs):
         a = self.addon()
         cats = library_last([c for c in a["manifest"].get("catalogs", []) if not c["search_only"] and not c["genre_required"]])[:ADDON_HOME_ROWS]
-        self.send_json({"name": a["manifest"].get("name"), "rows": self.addon_rows(a, cats), "continue": self.continue_titles(a),
+        seen = set()   # (an anime: once in all the rows, by its English name, opening the Anime tab's page; new rows: these are cached)
+        rows = [{**r, "items": anime.unify(self.user, r.get("items") or [], seen=seen)} for r in self.addon_rows(a, cats)]
+        self.send_json({"name": a["manifest"].get("name"), "rows": rows, "continue": self.continue_titles(a),
                         "discover": tmdb.available(), "trakt": trakt.available()})
 
     def api_tv_addon_search(self, qs):
@@ -1613,6 +1615,8 @@ class AddonRoutes:
         with SEARCH_LOCK:   # (a newer search from this profile: the older one's catalogs not started yet are skipped)
             gen = SEARCH_GEN[uid] = SEARCH_GEN.get(uid, 0) + 1
         rows, missed = self.addon_rows_missed(a, cats, pool=SEARCH_POOL, live=lambda: SEARCH_GEN.get(uid) == gen, search=q)
+        seen = set()
+        rows = [{**r, "items": anime.unify(self.user, r.get("items") or [], seen=seen)} for r in rows]
         if tmdb.available():
             try:
                 found = tmdb_cached(("tmdbsearch", q.lower()), 1800, tmdb.search, q)
@@ -1636,7 +1640,7 @@ class AddonRoutes:
         if c["genre_required"] and not genre:
             genre = (c["genres"] or [None])[0]
         items = swr(("addoncatpage", a["key"], type_, cid, skip, genre), ROWS_FRESH, ROWS_KEEP, addon_call, addons.catalog, a["base"], type_, cid, skip=skip, genre=genre)
-        self.send_json({"catalog": {k: c[k] for k in ("type", "id", "name", "genres")}, "genre": genre, "items": items, "skip": skip,
+        self.send_json({"catalog": {k: c[k] for k in ("type", "id", "name", "genres")}, "genre": genre, "items": anime.unify(self.user, items), "skip": skip,
                         "more": len(items) >= 20})
 
     def api_tv_addon_meta(self, qs, type_, item):
@@ -1651,8 +1655,14 @@ class AddonRoutes:
         if type_ == "movie" and t.get("video_id"):   # its versions are under this id (AIOStreams: "tmdb:155" -> "tt0468569")
             t = {**t, "id": t["video_id"]}
         lib = app.store.library_get(self.uid, f"{type_}:{t['id']}")
-        self.send_json({**t, "following": type_ == "series" and any(f["key"] == f"series:{t['id']}" for f in app.store.followed_titles(self.uid)),
-                        "library": lib["status"] if lib else None})
+        # an anime: its AniList id (the page opens the Anime tab's page instead) and its English name, romaji alongside
+        aid = (anime.anime_of(t["id"]) or anime.anime_of(item)) if anime.on(self.user) else None
+        names = {}
+        if aid:
+            en, ro = anime.names_of([aid]).get(aid, (None, ""))
+            names = {"name": en or t["name"], "romaji": ro if ro and ro != (en or t["name"]) else None}
+        self.send_json({**t, **names, "following": type_ == "series" and any(f["key"] == f"series:{t['id']}" for f in app.store.followed_titles(self.uid)),
+                        "library": lib["status"] if lib else None, "anilist": aid})
 
     def show_meta(self, a, type_, item):
         """A title's details: at once when Encore has them (up to a day old; over an hour, asked again in the background)."""
@@ -1799,8 +1809,12 @@ class AddonRoutes:
         """Where you stopped (movies, episodes), then Next Up: for shows you finished an episode of lately, the next
         one, once it's out (marked "next")."""
         going = app.store.continue_watching(self.uid, titles=True)
-        busy = {(c.get("show") or c.get("item", "").split(":")[0]) for c in going}
-        shows = [w for w in app.store.title_watches(self.uid, 40) if w["kind"] == "series" and w.get("last_episode") and w["imdb"] not in busy][:8]
+        # a show in progress (by its own id, and an anime by its AniList id: the same anime can be under a Kitsu and an
+        # IMDb id) gets no Next up as well
+        canon = lambda show: f"al:{anime.anime_of(show)}" if anime.anime_of(show) else show  # noqa: E731
+        busy = {canon(c.get("show") or anime.addon_show(c.get("item", ""))) for c in going}
+        shows = [w for w in app.store.title_watches(self.uid, 40) if w["kind"] == "series" and w.get("last_episode")
+                 and canon(w["key"].split(":", 1)[1]) not in busy][:8]
         today = time.strftime("%Y-%m-%d", time.gmtime())
 
         def next_of(w):
@@ -1819,11 +1833,15 @@ class AddonRoutes:
                     continue
                 if not e["released"] or e["released"][:10] > today:
                     return None
-                return addon_episode(t, e, next=True)
+                return {**addon_episode(t, e, next=True), "updated": w["last"]}
             return None
         jobs = [FANOUT.submit(next_of, w) for w in shows]
         concurrent.futures.wait(jobs, timeout=30)
-        return going + [j.result() for j in jobs if j.done() and not j.exception() and j.result()]
+        nexts = [j.result() for j in jobs if j.done() and not j.exception() and j.result()]
+        # each anime once (the most recent of where you stopped and Next up), under its English name
+        order = {x.get("id"): i for i, x in enumerate(going + nexts)}   # (where you stopped first, then Next up, as before)
+        kept = anime.unify(self.user, sorted(going + nexts, key=lambda x: -(x.get("updated") or 0)))
+        return sorted(kept, key=lambda x: order.get(x.get("id"), 0))
 
     def api_tv_addon_follow(self, qs):
         """{"id": "tt…", "name", "poster", "on"}: follow a show (its new episodes show on the Movies tab)."""
@@ -1908,7 +1926,8 @@ class AddonRoutes:
 
     def api_tv_addon_new_episodes(self, qs):
         new, soon = self.followed_episodes()
-        self.send_json({"new": new[:60], "soon": soon[:60], "follows": len(app.store.followed_titles(self.uid)[:40])})
+        self.send_json({"new": anime.unify(self.user, new[:60], once=False), "soon": anime.unify(self.user, soon[:60], once=False),
+                        "follows": len(app.store.followed_titles(self.uid)[:40])})
 
     # -- Discover (TMDB: genres, years, rating, age rating, language, length, streaming services, and for shows their
     # status and network; and leaving out what this profile watched)

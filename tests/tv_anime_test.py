@@ -151,6 +151,17 @@ def main():
         check("home: Continue, with the next episode", [(c["id"], c["next_episode"]) for c in h["continue"]] == [(1001, 2)])
         check("part-way doesn't count", "anime" not in a.j("/api/tv/positions", method="POST", body={
             "video": {"id": "a:series:kitsu:1:2", "show": "kitsu:1", "name": "Test Anime"}, "pos": 300, "dur": 1440}))
+        # one anime, one identity (the owner's report: the same anime twice in Continue watching, with two names)
+        cw = [c for c in a.j("/api/tv/addon/continue")["items"] if c.get("anilist") == 1001]
+        check("Continue watching: an anime once, where you stopped (no Next up for the same episode as well), by its AniList id",
+              [(c["id"], bool(c.get("next"))) for c in cw] == [("a:series:kitsu:1:2", False)] and cw[0]["name"] == "Test Anime" and cw[0]["romaji"] == "Test Anime (romaji)")
+        m = a.j("/api/tv/addon/meta/series/kitsu:1")
+        check("a Shows page for an anime: its AniList id (the page opens the Anime tab's), English name and romaji",
+              m["anilist"] == 1001 and m["name"] == "Test Anime" and m["romaji"] == "Test Anime (romaji)")
+        check("not an anime: no AniList id", a.j("/api/tv/addon/meta/movie/tt0000001")["anilist"] is None)
+        rows = a.j("/api/tv/addon/search?q=Test%20Anime")["rows"]
+        ids = [x.get("anilist") for r in rows for x in r["items"] if x.get("anilist")]
+        check("search: an anime card carries its AniList id (it opens the Anime tab's page), once in all the rows " + json.dumps(ids), 1001 in ids and len(ids) == len(set(ids)))
         r = finish(a, "kitsu:1:3")
         check("the last episode: Completed, and a score is asked for", r["anime"]["completed"] and r["anime"]["ask_score"])
         ent = a.j("/api/tv/anime/1001")["entry"]

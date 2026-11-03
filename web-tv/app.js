@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.116";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.117";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2716,7 +2716,7 @@ const Titles = (() => {
   // a movie or an episode as a phone casts it (or the remote's Continue here): its page's details, the same version, from where it was
   function showFor(v) {
     return { title: v.title || v.name, name: v.name, show: v.show, season: v.season, episode: v.episode, episode_name: v.episode_name, poster: v.poster, thumb: v.thumb,
-      back: v.kind === "series" && v.show ? `#/title/series/${enc(v.show)}` : `#/title/${enc(v.kind)}/${enc(v.item)}` };
+      back: v.anilist && Features.has("tv_anime") ? `#/anime/${v.anilist}` : v.kind === "series" && v.show ? `#/title/series/${enc(v.show)}` : `#/title/${enc(v.kind)}/${enc(v.item)}` };
   }
   async function cast(v, at) {
     const show = showFor(v);
@@ -2744,7 +2744,7 @@ function catalogName(c) {
   return !t || /movie|film|show|series|\btv\b|anime/i.test(n) ? n : `${n} · ${t}`;
 }
 function tcard(t) {
-  return `<a class="tcard" href="#/title/${enc(t.kind)}/${enc(t.id)}">
+  return `<a class="tcard" href="${t.anilist && Features.has("tv_anime") ? `#/anime/${t.anilist}` : `#/title/${enc(t.kind)}/${enc(t.id)}`}">
     <div class="poster"><img loading="lazy" src="${img(t.poster, 544)}" alt="">${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
     <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}${t.anime ? " · Anime" : ""}</div>
     ${t.why ? `<div class="v-sub why">${esc(t.why)}</div>` : ""}</a>`;
@@ -2783,7 +2783,7 @@ function continueMenu(a, held = false) {
   const at = Positions.get(a.id) || a.pos || 0;
   const ep = a.season != null ? `S${a.season} E${a.episode}` : "";
   const v = Titles.lastVersion(p.kind, p.item) || a.version || undefined;
-  const page = show.back, pageName = a.name || "it";
+  const page = a.anilist && Features.has("tv_anime") ? `#/anime/${a.anilist}` : show.back, pageName = a.name || "it";
   const head = `<div class="menu-head"><img src="${img(a.thumb || a.poster, 120)}" alt=""><div><div class="t-title">${esc(show.title)}</div>
     <div class="t-sub">${esc(at ? `Stopped at ${fmtTime(at)}${a.dur ? ` of ${fmtTime(a.dur)}` : ""}` : a.next ? "Next up" : a.released ? `Out ${a.released}` : "")}</div></div></div>`;
   Menu.show(head, [
@@ -3421,6 +3421,8 @@ async function renderTitle(tok, kind, id, season) {
   let t;
   try { t = await api(`/api/tv/addon/meta/${enc(kind)}/${enc(id)}`, { timeout: 60000 }); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); return; }
   if (stale(tok)) return;
+  // an anime (known by its AniList id): one page for it, the Anime tab's (its list status, Sub/Dub, airing), never two
+  if (t.anilist && Features.has("tv_anime")) { location.replace(`#/anime/${t.anilist}`); return; }
   await Positions.load().catch(() => {});
   if (stale(tok)) return;
   const seasons = [...new Set(t.episodes.map((e) => e.season))];
@@ -3994,7 +3996,8 @@ async function aboutPlay(tok, k, p, show) {
   const showLine = ep ? [t.year, t.genres.join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · ") : "";
   $("#w-about").innerHTML = `${facts.length ? `<div class="muted">${esc(facts.join(" · "))}</div>` : ""}
     ${about ? `<p class="w-about">${esc(about)}</p>` : ""}
-    ${ep ? `<div class="w-show"><a href="${esc(show.back || `#/title/series/${enc(t.id)}`)}"><b>${esc(t.name)}</b></a>${showLine ? ` <span class="muted">· ${esc(showLine)}</span>` : ""}
+    ${ep ? `<div class="w-show"><a href="${esc(t.anilist && Features.has("tv_anime") ? `#/anime/${t.anilist}` : show.back || `#/title/series/${enc(t.id)}`)}"><b>${esc(t.name)}</b></a>${showLine ? ` <span class="muted">· ${esc(showLine)}</span>` : ""}
+      ${t.romaji ? `<div class="muted small">${esc(t.romaji)}</div>` : ""}
       ${t.description ? `<p class="muted small w-show-about">${esc(t.description)}</p>` : ""}</div>` : ""}`;
   $("#w-about .w-show-about")?.addEventListener("click", (e) => e.currentTarget.classList.toggle("open"));
   if (!ep) return;

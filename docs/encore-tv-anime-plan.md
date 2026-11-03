@@ -245,3 +245,22 @@ An anime episode (or film) played from the profile's addon gets AniSkip's crowd-
 - Tests: `test_anime.py` (picking, settings), `tv_anime_test.py` (the route against a fake AniSkip on mock_media),
   `tv_web_test.mjs` (Skip intro on a playing episode).
 
+
+
+## One anime, one identity (0.2.117)
+
+The owner's report: the same anime under its Kitsu id with its romaji name (an anime catalog), under its IMDb id (a
+regular show catalog), and in the Anime tab with its English name; Continue watching showed it twice, and Next up
+offered the episode already in progress under the other id.
+
+- `anime.anime_of(item)`: an addon id ("kitsu:123[:ep]", or "tt…[:season:ep]" when the id file is sure of the season)
+  -> its AniList id. Everywhere an anime is known by it.
+- Continue watching (`continue_titles`): a show in progress is matched by its own id and by its AniList id (the old
+  check took "kitsu" for the show of a Kitsu episode, so in-progress anime still got a Next up); then each anime
+  once, the most recent of where you stopped and Next up.
+- Names (the owner's choice): English, with the romaji under it where there's room (`anime.names_of`, from AniList's
+  cached cards); cards, Continue watching, title details, the player's show line.
+- Pages (the owner's choice): an anime always opens the Anime tab's page. Cards link there, the Shows title page hands
+  over to it, the Continue menu's "Go to" and the player's "Back to" lead there.
+- Rows (the owner's choice: merged): anime stay in Shows' rows, search and See all, each once across a page's rows
+  (`anime.unify`, its seasons together).
