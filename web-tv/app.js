@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.118";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.119";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -765,8 +765,9 @@ const Search = (() => {
   // the list) instead of leaving the app
   const open = new Set();
   const tell = () => { try { window.EncoreTVAndroid?.backWanted?.(open.size > 0); } catch { /* older app */ } };
-  function attach(input, list, formEl) {
+  function attach(input, list, formEl, src = null) {
     let t = null, seq = 0;
+    const yt = () => (src || SearchSrc.now()) === "yt";   // (suggestions are YouTube's: only for a YouTube search)
     const hide = () => { list.hidden = true; };
     new MutationObserver(() => {
       if (list.hidden) open.delete(list); else open.add(list);
@@ -775,7 +776,7 @@ const Search = (() => {
     input.addEventListener("input", () => {
       clearTimeout(t);
       const q = input.value.trim();
-      if (!q) { hide(); return; }
+      if (!q || !yt()) { hide(); return; }
       t = setTimeout(async () => {
         const my = ++seq;
         try {
@@ -812,7 +813,8 @@ const Search = (() => {
     function go(q) {
       q = q.trim(); if (!q) return;
       hide(); input.blur();
-      location.hash = `#/search?q=${enc(q)}`;
+      const s = src || SearchSrc.now();
+      location.hash = `#/search?q=${enc(q)}${s ? `&s=${s}` : ""}`;
     }
   }
   // Back (the remote): close the open suggestions and move out of the search; true if there were some
@@ -1617,7 +1619,7 @@ const Player = (() => {
       toast(cmd?.on ? "HDR on" : "HDR off");
       if (cur) open(cur.id, { force: true, start: E.time });
     }
-    else if (name === "search" && cmd?.text) location.hash = `#/search?q=${enc(cmd.text)}`;   // voice search (remote's mic)
+    else if (name === "search" && cmd?.text) location.hash = `#/search?s=yt&q=${enc(cmd.text)}`;   // voice search (the mic: on YouTube's boxes)
   });
   // what this device plays, for Server stats and (screens) the phones' list: every 30 s while a
   // video is open, and at once when it changes (another video, playing / paused)
@@ -2429,7 +2431,7 @@ function route() {
   if ((r = path.match(/^\/movies\/catalog\/([^/]+)\/([^/]+)$/))) return done(renderAddonCatalog(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.get("genre") || ""));
   if ((r = path.match(/^\/title\/([^/]+)\/([^/]+)$/))) return done(renderTitle(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.has("s") ? +qs.get("s") : null));
   if ((r = path.match(/^\/play\/([^/]+)$/))) return done(renderPlay(tok, decodeURIComponent(r[1]), qs));
-  if (path === "/search") return done(renderSearch(tok, qs.get("q") || "", qs.get("f") || ""));
+  if (path === "/search") return done(renderSearch(tok, qs.get("q") || "", qs.get("f") || "", qs.get("s") || ""));
   if (path === "/open") return done(openLink(qs.get("u") || ""));
   if ((r = path.match(/^\/watch\/([^/]+)$/))) return renderWatch(tok, decodeURIComponent(r[1]), qs);
   if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos", qs.get("sort") || "newest", qs.get("q") || ""));
@@ -2468,7 +2470,7 @@ function holdView() {
 function openLink(u) {
   const l = window.YtLink?.parse(u);
   const to = !l ? null : l.kind === "video" ? `#/watch/${enc(l.id)}${l.t ? `?t=${l.t}` : ""}` : l.kind === "playlist" ? `#/playlist/${enc(l.id)}`
-    : l.kind === "channel" ? `#/channel/${enc(l.id)}` : l.kind === "search" ? `#/search?q=${enc(l.q)}` : null;
+    : l.kind === "channel" ? `#/channel/${enc(l.id)}` : l.kind === "search" ? `#/search?s=yt&q=${enc(l.q)}` : null;
   if (!to) toast("That isn't a link Encore TV can open");
   location.replace(to || "#/");
 }
@@ -3381,15 +3383,19 @@ async function renderMoviesSearch(tok, q, cast) {
       their photo, who they are and everything they're in${state.me?.is_admin ? ': <a href="#/admin">Profiles &amp; server</a> → Server settings' : ""}.</p>` : ""}
     <div id="m-rows">${loading()}</div>`;
   $("#m-search").onsubmit = (e) => { e.preventDefault(); const v = new FormData(e.target).get("q").trim(); if (v) location.hash = `#/movies/search?q=${enc(v)}`; };
+  return titleResults(tok, q, $("#m-rows"));
+}
+// a movies & shows search's results (the Watch tab's, and the Search page's)
+async function titleResults(tok, q, box) {
   try {
     const r = await api(`/api/tv/addon/search?q=${enc(q)}`, { timeout: 60000 });
     if (stale(tok)) return;
     // (some of the addon's searches didn't answer, or not in time: say so, with Try again, rather than "nothing found")
     const late = r.missed ? `<div class="note">${r.missed === r.catalogs ? "Your addon didn't answer in time" : `${r.missed} of your addon's ${r.catalogs} searches didn't answer in time`}.
       <button class="btn small" data-retry>Try again</button></div>` : "";
-    $("#m-rows").innerHTML = r.rows.length ? late + r.rows.map((x) => `<h2>${esc(catalogName(x.catalog))}</h2>${posterRow(x.items)}`).join("")
+    box.innerHTML = r.rows.length ? late + r.rows.map((x) => `<h2>${esc(catalogName(x.catalog))}</h2>${posterRow(x.items)}`).join("")
       : late || `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
-  } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
+  } catch (e) { if (!stale(tok)) box.innerHTML = failed(e); }
 }
 
 async function renderAddonCatalog(tok, type, id, genre) {
@@ -3805,7 +3811,7 @@ const Where = (() => {
   // YouTube is Encore: "Watch on YouTube" (a search for the title there, or a video) opens here, not YouTube's own app
   function here(u) {
     let l = null; try { l = window.YtLink?.parse(u); } catch { /* not a link */ }
-    return !l ? null : l.kind === "search" ? `#/search?q=${enc(l.q)}` : l.kind === "video" ? `#/watch/${enc(l.id)}` : l.kind === "playlist" ? `#/playlist/${enc(l.id)}`
+    return !l ? null : l.kind === "search" ? `#/search?s=yt&q=${enc(l.q)}` : l.kind === "video" ? `#/watch/${enc(l.id)}` : l.kind === "playlist" ? `#/playlist/${enc(l.id)}`
       : l.kind === "channel" ? `#/channel/${enc(l.id)}` : null;
   }
   const out = (u) => {
@@ -4096,11 +4102,15 @@ async function renderAnimeSearch(tok, q) {
     <form class="search-box" id="an-search" role="search"><span class="ts-icon">${svg("search")}</span><input name="q" value="${esc(q)}" placeholder="Search anime" autocomplete="off"></form>
     <div id="an-rows">${loading()}</div>`;
   $("#an-search").onsubmit = (e) => { e.preventDefault(); const v = new FormData(e.target).get("q").trim(); if (v) location.hash = `#/anime/search?q=${enc(v)}`; };
+  return animeResults(tok, q, $("#an-rows"));
+}
+// an anime search's results (the Anime tab's, and the Search page's)
+async function animeResults(tok, q, box) {
   try {
     const r = await api(`/api/tv/anime/search?q=${enc(q)}`, { timeout: 45000 });
     if (stale(tok)) return;
-    $("#an-rows").innerHTML = r.items.length ? Anime.gridOf(r.items) : `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
-  } catch (e) { if (!stale(tok)) $("#an-rows").innerHTML = failed(e); }
+    box.innerHTML = r.items.length ? Anime.gridOf(r.items) : `<div class="empty">Nothing found for “${esc(q)}”.</div>`;
+  } catch (e) { if (!stale(tok)) box.innerHTML = failed(e); }
 }
 
 // My list: a tab per status, sorted by last changed, score or title (#/anime/list?status=COMPLETED&sort=score)
@@ -4323,9 +4333,9 @@ async function renderHome(tok) {
       <span class="ts-icon">${svg("search")}</span>
       <input id="home-q" type="search" placeholder="Search YouTube" aria-label="Search" enterkeyhint="search">
     ${window.EncoreTVAndroid?.voiceSearch ? `<button type="button" class="icon-btn mic" data-voice aria-label="Search by voice">${svg("mic")}</button>` : ""}</form><ul id="home-sugg" class="sugg static" hidden></ul>
-    ${recent.length ? `<h2>Recent searches</h2><div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?q=${enc(r)}">${esc(r)}</a>`).join("")}</div>` : ""}
+    ${recent.length ? `<h2>Recent searches</h2><div class="chips wrap">${recent.map((r) => `<a class="chip" href="#/search?s=yt&q=${enc(r)}">${esc(r)}</a>`).join("")}</div>` : ""}
     <div id="home-more">${loading()}</div>`;
-  Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"));
+  Search.attach($("#home-q"), $("#home-sugg"), $("#home-search"), "yt");   // (Home's box: YouTube)
   // Home's rows: the profile's own choice and order (Edit Home, at the bottom; settings tv_home), each loaded by
   // itself (a slow or failing one doesn't hold up the rest)
   const rows = HomeRows.list().filter((r) => r.on && HomeRows.allowed(r));
@@ -4461,18 +4471,39 @@ const HomeRows = (() => {
 })();
 
 const FILTERS = [["", "All"], ["videos", "Videos"], ["channels", "Channels"], ["playlists", "Playlists"]];
-async function renderSearch(tok, q, f) {
+// What the Search page (and the top bar's box) searches: YouTube, Movies & shows, or Anime (the owner: "don't assume one
+// or the other"). It asks the first time (nothing picked), then starts on the last pick (per profile on this device)
+const SearchSrc = (() => {
+  const NAMES = { yt: "YouTube", titles: "Movies & shows", anime: "Anime" };
+  const HINT = { yt: "Search YouTube", titles: "Search movies and shows", anime: "Search anime" };
+  const EMPTY = { yt: "Find any video, channel or playlist on YouTube.", titles: "Find a movie or a show in your addon.", anime: "Find an anime on AniList." };
+  const all = () => ["yt", ...(Features.has("tv_addons") ? ["titles"] : []), ...(Features.has("tv_anime") ? ["anime"] : [])];
+  const saved = () => { const v = store.get(ukey("searchSrc"), ""); return all().includes(v) ? v : ""; };
+  // the one to use now: the only one there is, or the last pick ("" = not picked yet: ask)
+  const now = () => (all().length === 1 ? "yt" : saved());
+  const pick = (v) => { if (all().includes(v)) store.set(ukey("searchSrc"), v); };
+  return { NAMES, HINT, EMPTY, all, now, pick };
+})();
+
+async function renderSearch(tok, q, f, s) {
+  const srcs = SearchSrc.all();
+  if (s && srcs.includes(s)) SearchSrc.pick(s); else s = SearchSrc.now();
   const recent = store.get(ukey("recentSearches"), []);
-  view.innerHTML = `
+  const sw = srcs.length > 1 ? `<div class="chips search-src" role="tablist" aria-label="What to search">${srcs.map((v) =>
+    `<a class="chip ${v === s ? "active" : ""}" role="tab" aria-selected="${v === s}" href="#/search?s=${v}${q ? `&q=${enc(q)}` : ""}">${esc(SearchSrc.NAMES[v])}</a>`).join("")}</div>` : "";
+  view.innerHTML = `${sw}
     <form class="search-box" id="page-search" autocomplete="off" role="search">
       <span class="ts-icon">${svg("search")}</span>
-      <input id="page-q" type="search" placeholder="Search YouTube" value="${esc(q)}" aria-label="Search" enterkeyhint="search">
-    ${window.EncoreTVAndroid?.voiceSearch ? `<button type="button" class="icon-btn mic" data-voice aria-label="Search by voice">${svg("mic")}</button>` : ""}</form><ul id="page-sugg" class="sugg static" hidden></ul>
-    ${q ? `<div class="chips">${FILTERS.map(([v, l]) => `<a class="chip ${f === v ? "active" : ""}" href="#/search?q=${enc(q)}${v ? "&f=" + v : ""}">${l}</a>`).join("")}</div>` : ""}
-    <div id="results">${q ? loading() : '<div class="empty">Find any video, channel or playlist on YouTube.</div>'}</div>`;
-  Search.attach($("#page-q"), $("#page-sugg"), $("#page-search"));
+      <input id="page-q" type="search" placeholder="${s ? SearchSrc.HINT[s] : "Pick what to search first"}" value="${esc(q)}" aria-label="Search" enterkeyhint="search">
+    ${window.EncoreTVAndroid?.voiceSearch && s === "yt" ? `<button type="button" class="icon-btn mic" data-voice aria-label="Search by voice">${svg("mic")}</button>` : ""}</form><ul id="page-sugg" class="sugg static" hidden></ul>
+    ${q && s === "yt" ? `<div class="chips">${FILTERS.map(([v, l]) => `<a class="chip ${f === v ? "active" : ""}" href="#/search?s=yt&q=${enc(q)}${v ? "&f=" + v : ""}">${l}</a>`).join("")}</div>` : ""}
+    <div id="results">${!s ? '<div class="empty">What would you like to search? Pick YouTube, Movies &amp; shows or Anime above.</div>'
+      : q ? loading() : `<div class="empty">${esc(SearchSrc.EMPTY[s])}</div>`}</div>`;
+  Search.attach($("#page-q"), $("#page-sugg"), $("#page-search"), s || "");
   $("#top-q").value = q;
-  if (!q) { if (window.innerWidth < 900) $("#page-q").focus(); return; }
+  if (!q || !s) { if (window.innerWidth < 900 && s) $("#page-q").focus(); else if (!s) $(".search-src .chip")?.focus({ preventScroll: true }); return; }
+  if (s === "titles") return titleResults(tok, q, $("#results"));
+  if (s === "anime") return animeResults(tok, q, $("#results"));
   store.set(ukey("recentSearches"), [q, ...recent.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 12));
   try {
     const { results } = await api(`/api/tv/search?q=${enc(q)}${f ? "&f=" + enc(f) : ""}`);

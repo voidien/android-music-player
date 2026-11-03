@@ -138,7 +138,11 @@ try {
   await page.waitForSelector("text=Hi, viewer").catch((e) => { console.log("PROBLEMS:", problems); throw e; });
   ok(true, "signed in, home page");
 
-  // --- search with suggestions
+  // --- search with suggestions (YouTube's: once the Search page's pick is YouTube; nothing's assumed at first)
+  await page.fill("#top-q", "ca");
+  await sleep(500);
+  ok(await page.evaluate(() => document.querySelector("#top-sugg").hidden), "top bar: nothing picked yet, so no YouTube suggestions assumed");
+  await page.evaluate(() => store.set(ukey("searchSrc"), "yt"));
   await page.fill("#top-q", "cats");
   await page.waitForSelector("#top-sugg:not([hidden]) [data-s]");
   ok((await page.$$eval("#top-sugg [data-s]", (b) => b.map((x) => x.dataset.s))).join() === "cats one,cats two", "search suggestions");
@@ -733,6 +737,45 @@ try {
     && /3 versions/.test(await page.textContent("#menu .t-sub")), "then its versions, under the show and episode in full");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  {   // the Search page: YouTube · Movies & shows · Anime ("don't assume one or the other"): it asks, then starts on the last pick
+    await page.evaluate(() => store.set(ukey("searchSrc"), ""));
+    await page.goto(BASE + "/#/search?q=Test");
+    await page.waitForSelector(".search-src .chip");
+    const first = await page.evaluate(() => ({ chips: [...document.querySelectorAll(".search-src .chip")].map((c) => c.textContent + (c.classList.contains("active") ? "*" : "")),
+      ask: document.querySelector("#results").textContent, hint: document.querySelector("#page-q").placeholder }));
+    ok(first.chips.join() === "YouTube,Movies & shows,Anime" && /What would you like to search/.test(first.ask) && /Pick what to search/.test(first.hint),
+      "Search page: YouTube, Movies & shows or Anime; the first time it asks, nothing assumed " + JSON.stringify(first));
+    await page.click('.search-src .chip:has-text("Movies & shows")');
+    await page.waitForFunction(() => location.hash.includes("s=titles") && document.querySelector("#results .tcard"), null, { timeout: 30000 });
+    ok(await page.evaluate(() => document.querySelector("#page-q").placeholder === "Search movies and shows" && document.querySelector("#page-q").value === "Test"),
+      "Search page: Movies & shows searches your addon, with the same words");
+    await page.goto(BASE + "/#/search");
+    await page.waitForSelector(".search-src .chip.active");
+    ok(await page.textContent(".search-src .chip.active") === "Movies & shows", "Search page: starts on the last pick");
+    await page.goto(BASE + "/#/search?s=anime&q=Test");
+    await page.waitForSelector("#results .tcard, #results a[href^='#/anime/']", { timeout: 30000 });
+    ok(true, "Search page: Anime searches AniList");
+    await page.goto(BASE + "/#/");
+    await page.waitForSelector("#home-q");
+    await page.fill("#home-q", "cats"); await page.press("#home-q", "Enter");
+    await page.waitForFunction(() => location.hash === "#/search?q=cats&s=yt");
+    ok(true, "Home's box: always YouTube, whatever the Search page last did");
+    await page.evaluate(() => store.set(ukey("searchSrc"), "yt"));
+  }
+  {   // the new themes: OLED Black (true black), Sakura Night, Retro CRT; each readable
+    const th = await page.evaluate(() => {
+      const was = Theme.load(), out = {};
+      for (const id of ["oled", "sakura", "crt"]) {
+        Theme.save({ ...Theme.PRESETS.find((p) => p.id === id) });
+        const cs = getComputedStyle(document.body);
+        out[id] = { bg: cs.backgroundColor, text: cs.color };
+      }
+      Theme.save(was);
+      return out;
+    });
+    ok(th.oled?.bg === "rgb(0, 0, 0)" && th.sakura && th.crt && Object.values(th).every((x) => x.bg !== x.text),
+      "themes: OLED Black is true black; Sakura Night and Retro CRT apply " + JSON.stringify(th));
+  }
   {   // a version that won't play: the next best one by itself (the most like it, of those that play here), saying so
     const mv = (await (await page.request.get(BASE + "/api/tv/addon/streams/movie/tt0000001")).json()).versions;
     const dead = mv.find((v) => v.name === "Elsewhere"), fhd = mv.find((v) => /FHD/.test(v.name));
@@ -882,7 +925,7 @@ try {
       return out;
     });
     const pages = ["#/", "#/movies", "#/shows", "#/anime", "#/title/series/tt0000002", "#/title/movie/tt0000001", "#/movies/discover?type=movie",
-      "#/movies/library", "#/library", "#/search?q=cats", "#/account", "#/admin", "#/admin/stats", "#/anime/1001", "#/person/501"];
+      "#/movies/library", "#/library", "#/search?s=yt&q=cats", "#/account", "#/admin", "#/admin/stats", "#/anime/1001", "#/person/501"];
     const clipped = [];
     for (const h of pages) {
       await fp.goto(BASE + "/" + h);
@@ -935,7 +978,7 @@ try {
         `TV Discover: Back: the card says what's picked (${after.v}), the address keeps it, the remote back on the card`);
     }
     {   // moving fast on a big page, on a slow box (the CPU slowed 4×): each press handled quickly, and the page keeps up
-      await fp.goto(BASE + "/#/search?q=cats");
+      await fp.goto(BASE + "/#/search?s=yt&q=cats");
       await fp.waitForSelector("#results .vcard", { timeout: 20000 });
       await fp.evaluate(() => {   // (about 400 videos on the page, like a long Home)
         const first = document.querySelector("#results a.vcard"), g = first.closest(".grid"), cards = [...g.children];
@@ -1014,7 +1057,7 @@ try {
     const d = document.createElement("div");
     d.innerHTML = Where.row({ sites: [{ name: "YouTube", url: "https://www.youtube.com/results?search_query=Nothing%20Film" }, { name: "Netflix", url: "https://www.netflix.com/search?q=x" }] });
     const [yt, nf] = d.querySelectorAll("a");
-    return yt.getAttribute("href") === "#/search?q=Nothing%20Film" && !yt.target && nf.target === "_blank";
+    return yt.getAttribute("href") === "#/search?s=yt&q=Nothing%20Film" && !yt.target && nf.target === "_blank";
   }), "Watch on YouTube: a search in Encore (not YouTube's app); other services still open outside");
   await page.goto(BASE + "/#/title/movie/tt0000001");
   await page.waitForFunction(() => /Test Movie \(web\)/.test(document.querySelector(".t-info h1")?.textContent || "") && !document.querySelector("#view.busy"));
@@ -1524,7 +1567,7 @@ try {
   ok(true, "screen on: back to the video");
 
   // --- a video's menu (right-click / long-press / hold OK): queue and Watch later
-  await page.goto(BASE + "/#/search?q=cats");
+  await page.goto(BASE + "/#/search?s=yt&q=cats");
   await page.waitForSelector('#results a[href^="#/watch/mmmmmmmmmm1"]');
   await page.click('#results a[href^="#/watch/mmmmmmmmmm1"]', { button: "right" });
   await page.waitForSelector("#menu:not([hidden]) .menu-item");
@@ -1579,7 +1622,7 @@ try {
   for (const id of ["vvvvvvvvvv1", "vvvvvvvvvv2"]) await a.request.delete(`${BASE}/api/tv/positions/${id}`, { headers: { Origin: BASE } });   // and on the server
   const aproblems = [];
   a.on("pageerror", (e) => aproblems.push(e.message));
-  await a.goto(BASE + "/#/search?q=cats");
+  await a.goto(BASE + "/#/search?s=yt&q=cats");
   await a.waitForSelector("#results .vcard");
   await a.click('#results a[href^="#/watch/vvvvvvvvvv1"]');
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"));
@@ -1674,7 +1717,7 @@ try {
   });
   await tctx.addInitScript(() => { try { localStorage.setItem("tv.u1:hideWatched", "false"); } catch { /* fine */ } });
   const tv = await tctx.newPage();
-  await tv.goto(BASE + "/#/search?q=cats");
+  await tv.goto(BASE + "/#/search?s=yt&q=cats");
   await tv.waitForSelector("#results .vcard");
   ok(await tv.evaluate(() => document.body.classList.contains("tvmode")), "TV box: remote mode on");
   ok(await tv.evaluate(() => document.body.dataset.layout === "tv" && getComputedStyle(document.querySelector(".topbar")).position === "fixed" &&
@@ -2024,7 +2067,7 @@ try {
   await tv.waitForSelector(".grid .vcard");
   await shot(tv, "tv-home");
   await tv.click("#home-search [data-voice]");
-  await tv.waitForFunction(() => location.hash === "#/search?q=lofi%20beats");
+  await tv.waitForFunction(() => location.hash === "#/search?s=yt&q=lofi%20beats");
   ok(true, "voice search: the mic button, then the words are searched");
   // the server restarts (an update) while a video plays: the page keeps trying, then carries on
   await tv.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv1"; });
@@ -2483,7 +2526,7 @@ try {
   await useLayout("text");
   const imgs = [];   // (counted from here: the Rows page before may still be loading its own)
   l.on("request", (r) => { if (r.url().includes("/api/img") || r.url().includes("/api/tv/storyboard")) imgs.push(r.url()); });
-  await l.goto(BASE + "/#/search?q=cats"); await l.waitForSelector("#results .vcard");
+  await l.goto(BASE + "/#/search?s=yt&q=cats"); await l.waitForSelector("#results .vcard");
   await l.goto(BASE + "/#/channel/UCfakechannel00000000001"); await l.waitForSelector("#ch-items .vcard");
   ok(imgs.length === 0 && await l.$$eval("img", (i) => i.filter((x) => x.offsetWidth > 0).length) === 0, "Text only: no pictures at all, none fetched " + JSON.stringify(imgs.slice(0, 3)));
   await shot(l, "layout-text");

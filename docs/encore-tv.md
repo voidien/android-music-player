@@ -534,6 +534,12 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## The Search page asks what to search; three new themes (0.2.119)
+
+- The owner: "Don't assume one or the other". The Search page (the bottom menu's Search, and the top bar's box) has a switch: YouTube, Movies & shows, Anime (only those the profile has). Nothing picked yet: it asks, with no YouTube suggestions assumed; after a pick it starts there (`SearchSrc`, per profile on the device). Switching keeps the words. Movies & shows and Anime reuse the Watch tabs' results (`titleResults`, `animeResults`).
+- Each tab still searches its own (the owner's choice): Home's box and the mic always YouTube (`s=yt`), Movies & Shows one shared box, Anime its own. YouTube links in Encore (Watch on YouTube, recent searches, shared YouTube search links) say `s=yt`.
+- Themes (web-shared/theme.js, the owner's picks): OLED Black (true #000: an OLED's pixels or a TV's backlight zones off), Sakura Night, Retro CRT.
+
 ## PIN lock for browsers and the phone apps (0.2.118)
 
 - The owner: "web browser lock without passkey. Maybe a simple pin for when the website has not been active for a while". Decided: enforced by the server; locks when the page goes out of sight, plus an idle time; browsers and the phone apps (both sites: Encore and Encore TV); playing counts as use.

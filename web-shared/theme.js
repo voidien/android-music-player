@@ -12,6 +12,10 @@
     { id: "ocean", name: "Ocean", bg: "#0b1418", accent: "#4fc3f7", accent2: "#ffd166" },
     { id: "daylight", name: "Daylight", bg: "#f6f4f1", accent: "#d81b2c", accent2: "#0f6fb3" },
     { id: "paper", name: "Paper Mint", bg: "#eef4f0", accent: "#2f6f4f", accent2: "#b4537a" },
+    // (the owner picked these three, 0.2.119)
+    { id: "oled", name: "OLED Black", bg: "#000000", accent: "#f0f0f0", accent2: "#5cb8ff" },   // true black: an OLED's pixels (or a TV's backlight zones) off
+    { id: "sakura", name: "Sakura Night", bg: "#16111f", accent: "#ff8fb8", accent2: "#b9a6ff" },   // cherry blossom on a night sky
+    { id: "crt", name: "Retro CRT", bg: "#0a0f0a", accent: "#ffb000", accent2: "#33ff66" },   // phosphor amber and terminal green
   ];
   const KEY = "theme";
 
