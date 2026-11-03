@@ -165,6 +165,16 @@ jobs:
       - name: Build
         working-directory: android-tv
         run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
+      - name: Unit tests (the Sound tools' maths)
+        working-directory: android-tv
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
+      - name: Unit test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-tv-unit-tests
+          path: android-tv/app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
       - name: Lint
         working-directory: android-tv
         continue-on-error: true

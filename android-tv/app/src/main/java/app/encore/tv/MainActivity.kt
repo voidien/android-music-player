@@ -133,6 +133,7 @@ class MainActivity : Activity() {
         picture = PictureSize(this, video)
         captions = CaptionLook(this, video)
         cover = LoadingCover(this, video)
+        Sound.onChange = { if (::style.isInitialized) style.drawButtons() }
         captions.set(Prefs.captionStyle(this).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() })
         applyDim()
         sponsorViews()
@@ -304,6 +305,7 @@ class MainActivity : Activity() {
     lateinit var style: ControlsStyle
     lateinit var picture: PictureSize
     lateinit var quality: QualityMenu
+    val soundMenu by lazy { SoundMenu(this) }
 
     /** The picture size changed (the controls' button shows it). */
     fun pictureChanged() { if (::style.isInitialized) style.drawButtons() }

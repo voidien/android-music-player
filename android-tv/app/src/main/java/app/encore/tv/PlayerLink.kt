@@ -96,6 +96,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
     fun play(o: JSONObject) = with { c ->
         PlaybackService.instance?.takeIf { it.casting }?.castState(null)   // playing here again: the video player back first
         unfade(c)   // (the video before may have been fading out)
+        Sound.forPlay(o.getString("id"), o.optJSONObject("sound"))   // (its Sound, before it's prepared: passthrough or not, at once)
         val kind = o.optString("kind")
         val dash = kind == "dash"
         val live = o.optBoolean("live")

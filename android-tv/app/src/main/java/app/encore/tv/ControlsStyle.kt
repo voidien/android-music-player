@@ -150,12 +150,15 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private val audioB = pill("Audio", ICON_SOUND, "audio")
     private val subsB = pill("Subtitles", ICON_SUBTITLES, "subs")
     private val pictureB = pill("Picture: Fit", ICON_ASPECT, "picture")
-    private val pills = listOf(audioB, subsB, pictureB)
+    // ... and Sound (even volume, clear dialogue, night; YouTube videos too)
+    private val soundB = pill("Sound: Off", ICON_EQ, "sound")
+    private val pills = listOf(audioB, soundB, subsB, pictureB)
     private val added = listOf(channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
     // ... and in the standard controls, by the gear
     private val audioStd = button("Audio", ICON_SOUND, "audio")
     private val subsStd = button("Subtitles", ICON_SUBTITLES, "subs")
     private val pictureStd = button("Picture size", ICON_ASPECT, "picture")
+    private val soundStd = button("Sound", ICON_EQ, "sound")
     // over the (black) picture while it's sound only
     private val soundLabel = TextView(activity).apply {
         text = "Sound only"
@@ -217,6 +220,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         basic?.addView(pictureStd, 2, LinearLayout.LayoutParams(size))
         basic?.addView(audioStd, 3, LinearLayout.LayoutParams(size))
         basic?.addView(subsStd, 4, LinearLayout.LayoutParams(size))
+        basic?.addView(soundStd, 5, LinearLayout.LayoutParams(size))
         view.overlayFrameLayout?.addView(soundLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listOfNotNull(center, bottomBar, time, basic, bar, play, prev, next).forEach { saved[it] = copy(it.layoutParams) }
         centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !in top } } ?: emptyList()
@@ -254,10 +258,12 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "Audio" to "audio",
             "Subtitles" to "subs",
             "Picture size: " + (PictureSize.NAMES[activity.pictureMode] ?: "Fit") to "picture",
+            "Sound: " + Sound.name(Sound.settings.mode) to "sound",
             if (activity.canPip()) "Picture-in-picture" to "pip" else null,
             "Screen off (the sound plays on)" to "screenoff",
             (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly",
         ) else listOfNotNull(
+            if (!live) "Sound: " + Sound.name(Sound.settings.mode) to "sound" else null,
             if (activity.seek.hasChapters) "Chapters" to "chapters" else null,
             if (!live) (if (looping) "Repeat: on (turn off)" else "Repeat this video") to "repeat" else null,
             if (tv || page) (if (shuffled) "Shuffle Up next: on (turn off)" else "Shuffle Up next") to "shuffle" else null,
@@ -288,6 +294,10 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         pictureStd.contentDescription = "Picture size: $sizeName"
         pictureB.text = "Picture: $sizeName"
         pictureB.contentDescription = "Picture size: $sizeName"
+        soundB.text = "Sound: ${Sound.short()}"
+        soundB.contentDescription = "Sound: ${Sound.name(Sound.settings.mode)}"
+        soundStd.contentDescription = soundB.contentDescription
+        soundStd.visibility = if (!big && activity.isTV && !live && metaId != null) View.VISIBLE else View.GONE   // (phones: in More)
         if (!big) return
         val accent = Color.parseColor("#FF4E5B")
         fun lit(b: ImageButton, on: Boolean) { (b.drawable as? PathIcon)?.color = if (on) accent else Color.WHITE; b.isActivated = on; b.invalidate() }
@@ -301,7 +311,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         audioOnly.contentDescription = if (activity.player.audioOnlyChosen) "Sound only: on" else "Sound only"
         val tv = activity.isTV
         fun show(b: View, on: Boolean) { b.visibility = if (on) View.VISIBLE else View.GONE }
-        for (b in pills) show(b, addon)
+        for (b in pills) show(b, if (b === soundB) !live else addon)
         show(channel, hasChannel && !addon)
         show(like, !addon); show(laterB, !addon)
         // the panel over the video (Up next, queue, info, comments, menus) is on TV boxes
@@ -321,6 +331,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "audio" -> activity.quality.tracks.openAudio()
             "subs" -> activity.quality.tracks.openSubtitles()
             "picture" -> activity.quality.tracks.openPicture()
+            "sound" -> activity.soundMenu.open()
             "upnext" -> activity.openOverlay()
             // the panel over the video on TV boxes; on a phone the page (below the video) shows them
             "more", "playlist", "queue", "info", "comments" -> { if (activity.isTV) activity.openOverlay(); page() }
@@ -505,6 +516,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         const val ICON_INFO = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
         const val ICON_COMMENTS = "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"
         const val ICON_CHAPTERS = "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
+        const val ICON_EQ = "M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"
         const val ICON_SOUND = "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"
         const val ICON_SUBTITLES = "M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"
         const val ICON_ASPECT = "M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z"

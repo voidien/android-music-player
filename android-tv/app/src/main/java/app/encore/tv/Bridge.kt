@@ -121,6 +121,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun loading(json: String) = ui { activity.cover.set(if (json == "null") null else JSONObject(json)) }
 
+    /** Sound picked on the page (or its Account default): {id, sound: {mode, voice, bass, treble, even}}. */
+    @JavascriptInterface
+    fun setSound(json: String) = ui { Sound.fromPage(JSONObject(json)) }
+
     /** The video before, while the next one is looked up: its sound fades out, then it pauses. */
     @JavascriptInterface
     fun fadeOut(ms: Long) = ui { activity.player.fadeOut(ms.coerceIn(0, 5000)) }

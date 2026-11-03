@@ -92,6 +92,9 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         lines += "Loaded ahead: $ahead s · stopped to load ${activity.player.stalls} time" + (if (activity.player.stalls == 1) "" else "s") + " (not counting the start or seeks)"
         val est = runCatching { androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(activity).bitrateEstimate }.getOrDefault(0L)
         if (est > 0) lines += "Connection speed (the player's estimate): ${String.format(java.util.Locale.US, "%.1f", est / 1e6)} Mbps"
+        val af = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            .firstNotNullOfOrNull { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+        lines += "Sound: " + Sound.describe(af)
         lines += "Connected by: " + connectedBy()
         lines += "This screen takes HDR10: " + if (runCatching { Decoders.screenHdr10(activity) }.getOrDefault(false)) "yes" else "no"
         lines += "Screen right now: " + screenNow()

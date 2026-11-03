@@ -80,15 +80,17 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
         val textOff = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         val a = audio.firstOrNull { it.selected }?.name ?: if (audio.isEmpty()) "none" else "automatic"
         val t = if (textOff) "Off" else text.firstOrNull { it.selected }?.name ?: "Off"
-        val items = arrayOf("Audio: $a", "Subtitles: $t", "Picture size: " + (PictureSize.NAMES[activity.picture.mode] ?: "Fit"))
+        val items = arrayOf("Audio: $a", "Subtitles: $t", "Picture size: " + (PictureSize.NAMES[activity.picture.mode] ?: "Fit"),
+            "Sound: " + Sound.name(Sound.settings.mode))
         AlertDialog.Builder(activity)
-            .setTitle("Audio, subtitles & picture")
+            .setTitle("Audio, subtitles, picture & sound")
             .setItems(items) { d, which ->
                 d.dismiss()
                 when (which) {
                     0 -> pickAudio(audio)
                     1 -> pickText(text, textOff)
-                    else -> pickPicture()
+                    2 -> pickPicture()
+                    else -> activity.soundMenu.open()
                 }
             }
             .setNegativeButton("Stats") { _, _ -> stats() }

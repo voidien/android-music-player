@@ -19,7 +19,11 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -54,7 +58,15 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         // video decoded in hardware (Decoders.hardwareFirst); the server only sends codecs the hardware has
-        val renderers = DefaultRenderersFactory(this).setMediaCodecSelector(Decoders.hardwareFirst).setEnableDecoderFallback(true)
+        // (the audio goes out through the Sound tools: SoundSink, SoundProcessor; Off: exactly as before)
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                SoundSink(DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf<AudioProcessor>(SoundProcessor()))
+                    .build())
+        }.setMediaCodecSelector(Decoders.hardwareFirst).setEnableDecoderFallback(true)
         exo = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(
                 // .mpd items play as DASH (all qualities); the rest as one plain file
@@ -292,6 +304,21 @@ class PlaybackService : MediaSessionService() {
         private fun isSystemApp(pkg: String) = runCatching {
             (packageManager.getApplicationInfo(pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
         }.getOrDefault(false)
+    }
+
+    /** Sound turned on or off (Sound.kt): a Dolby / DTS track this device can decode goes from being sent to the TV or
+     *  receiver as it is to being decoded here, where the tools work on it (or back). The audio output only decides
+     *  that as the audio starts: the audio is switched off and on again (the picture plays on). Main thread. */
+    fun soundRouting() {
+        val f = exo.audioFormat ?: return
+        val mime = f.sampleMimeType ?: return
+        if (mime == MimeTypes.AUDIO_RAW || mime !in Sound.bitstreamable || !Sound.canDecode(mime)) return
+        val p = exo.trackSelectionParameters
+        if (p.disabledTrackTypes.contains(C.TRACK_TYPE_AUDIO)) return
+        exo.trackSelectionParameters = p.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+        main.postDelayed({
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
+        }, 400)
     }
 
     companion object {

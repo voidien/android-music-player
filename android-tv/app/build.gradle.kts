@@ -59,6 +59,9 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true   // (plain-Kotlin tests: SoundDspTest)
+    }
 }
 
 dependencies {
@@ -77,4 +80,5 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")   // passkeys (Android's own sheet)
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")   // ... before Android 14
     implementation("com.google.guava:guava:33.3.1-android")
+    testImplementation("junit:junit:4.13.2")   // the Sound tools' maths (src/test)
 }
