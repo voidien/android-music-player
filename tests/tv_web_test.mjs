@@ -850,7 +850,8 @@ try {
       const mv = (await fp.evaluate(() => window.__mv)).sort((x, y) => x - y);
       const med = mv[Math.floor(mv.length / 2)], worst = mv[mv.length - 1];
       console.log(`PERF: ${mv.length} presses in ${pressed} ms; per press median ${med.toFixed(1)} ms, worst ${worst.toFixed(1)} ms; the page settled ${Math.max(0, settle).toFixed(0)} ms after the last press`);
-      ok(med < 40 && settle < 300,   // (a glide per press trailed by 660 ms here; CI machines are slower: the press time is generous) `TV: moving fast on a big page keeps up (each press ${med.toFixed(1)} ms, the page still ${Math.max(0, settle).toFixed(0)} ms after the last, a slow box)`);
+      // (a glide per press trailed by 660 ms here; CI machines are slower: the press time is generous)
+      ok(med < 40 && settle < 300, `TV: moving fast on a big page keeps up (each press ${med.toFixed(1)} ms, the page still ${Math.max(0, settle).toFixed(0)} ms after the last, a slow box)`);
     }
     await fctx.close();
     if (process.env.FOCUS_ONLY) throw new Error("FOCUS_ONLY: stopping here");
@@ -1415,7 +1416,7 @@ try {
   await a.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play").length >= 3, null, { timeout: 10000 });
   ok(true, "next from the notification / remote");
   {   // while it was looked up: the app showed its thumbnail and title over the player, and the one before faded out
-    await a.waitForFunction(() => { const l = window.__fake.log; const p = l.findLastIndex((x) => x[0] === "play"); return l.slice(p).some((x) => x[0] === "loading" && x[1] === null); }, null, { timeout: 10000 });
+    await sleep(1500);   // (the fake app has played it a while: the page mustn't have taken the cover away; the app does, at its picture)
     const l = await a.evaluate(() => window.__fake.log);
     const p3 = l.reduce((n, x, i) => (x[0] === "play" ? i : n), -1), id = l[p3][1].id;
     const before = l.slice(0, p3), cov = before.filter((x) => x[0] === "loading" && x[1]?.id === id);
@@ -1423,7 +1424,17 @@ try {
       "loading: the app covers the player with the next video's thumbnail and title, saying what's happening (" + cov.map((x) => x[1].step).join(" → ") + ")");
     ok(before.slice(before.findLastIndex((x) => x[0] === "loading" && x[1]?.id === id && x[1].step === "Looking it up…")).some((x) => x[0] === "fadeOut" && x[1] > 0),
       "loading: the video before fades out (then pauses) instead of playing on");
-    ok(l.slice(p3).some((x) => x[0] === "loading" && x[1] === null), "loading: the cover goes once it plays");
+    ok(!l.slice(p3).some((x) => x[0] === "loading" && x[1] === null), "loading: the page leaves the cover to the app (it goes at the app's first picture, not at its first report)");
+    // a paused video, then another one picked: the cover comes up for it too (no fade: it's paused already), and stays
+    await a.evaluate(() => Player.engine.pause());
+    await a.waitForFunction(() => Player.engine.paused);
+    const n0 = await a.evaluate(() => window.__fake.log.length);
+    await a.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv1"; });
+    await a.waitForFunction((n) => window.__fake.log.slice(n).some((x) => x[0] === "play" && x[1].id === "vvvvvvvvvv1"), n0, { timeout: 15000 });
+    await sleep(800);
+    const l2 = (await a.evaluate(() => window.__fake.log)).slice(n0);
+    ok(l2.some((x) => x[0] === "loading" && x[1]?.id === "vvvvvvvvvv1" && x[1].step === "Looking it up…") && !l2.some((x) => x[0] === "fadeOut")
+      && !l2.some((x) => x[0] === "loading" && x[1] === null), "loading: from a paused video too, the cover comes up and stays until the app's picture");
   }
   await a.goto(BASE + "/#/account");
   await a.waitForSelector(".upd-panel #upd-check");
@@ -2077,6 +2088,12 @@ try {
   ok(sent.subtitles.length === 3 && sent.subtitles.every((x) => /^http:\/\/127\.0\.0\.1:\d+\/api\/tv\/addon\/sub\//.test(x.url)) && sent.subtitles[0].label === "English"
     && JSON.stringify(sent.tracks) === JSON.stringify({ audio: ["en"], subs: "smart", remember: { text: "es", picture: "bars" } }),
     "the app gets the subtitles, English audio first, and this movie's remembered pick (Spanish subtitles, picked earlier)");
+  await phone.waitForFunction(async () => (await (await fetch("/api/tv/screens")).json()).screens.some((x) => x.now?.video?.id === "a:movie:tt0000001"), null, { timeout: 40000, polling: 1000 });
+  {   // a TV playing a movie: phones see it ("Playing: Test Movie"), with what they need to take it over
+    const sc = (await (await phone.request.get(BASE + "/api/tv/screens")).json()).screens.find((x) => x.now?.video?.id === "a:movie:tt0000001");
+    ok(sc.now.video.type === "addon" && sc.now.video.kind === "movie" && /Test Movie/.test(sc.now.video.title),
+      "a TV playing a movie: the phone sees it (not \"Nothing playing\"), ready to take over");
+  }
   const why = await tvp.evaluate(() => {   // (a phone like the one in the report: HEVC HDR and Dolby Digital, no DTS, no Dolby Vision)
     window.EncoreTVAndroid.decoders = () => "hevchdr:1440p60,hevc:1440p60,h264:1440p60,opus,ac3,eac3";
     const v = { codec: "hevc", audio: "dts", dv: true, hdr: true, container: "mkv" };

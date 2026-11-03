@@ -603,6 +603,10 @@ def main():
         sc = me.j("/api/tv/screens")["screens"]
         check("the phone sees its profile's open screen", [(x["id"], x["name"]) for x in sc] == [("livingroom1234", "Living room TV")])
         check("other profiles don't", other.j("/api/tv/screens")["screens"] == [])
+        me.j("/api/tv/playing", method="POST", body={"device": "livingroom1234", "video": {"id": "vvvvvvvvvv1", "title": "First", "channel": {"name": "C"}}, "pos": 5, "playing": True})
+        nv = me.j("/api/tv/screens")["screens"][0]["now"]["video"]
+        check("a TV playing a video: the phone sees it, its channel as a name", nv["id"] == "vvvvvvvvvv1" and nv["type"] == "video" and nv["channel"]["name"] == "C")
+        me.j("/api/tv/playing", method="POST", body={"device": "livingroom1234", "stopped": True})
         check("nor can they drive it", other.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "pause"})[0] == 404)
         me.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "play", "video": v1, "at": 42, "queue": [v2]})
         c = tv_events.get(timeout=10)

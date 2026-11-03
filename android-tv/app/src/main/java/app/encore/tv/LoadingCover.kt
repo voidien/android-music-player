@@ -106,6 +106,7 @@ class LoadingCover(private val activity: MainActivity, private val view: PlayerV
         root.animate().cancel()
         root.alpha = 1f
         root.visibility = View.VISIBLE
+        view.hideController()   // (a paused video keeps its controls up: they'd hide the cover until the next one plays)
     }
 
     private fun load(url: String) {

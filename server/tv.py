@@ -2344,21 +2344,28 @@ class TVRoutes(anime.AnimeRoutes, AddonRoutes):
         did = b.get("device") if isinstance(b.get("device"), str) and SCREEN_RE.match(b.get("device")) else None
         if not did:
             raise ValueError("device: its id")
-        v = b.get("video") if isinstance(b.get("video"), dict) else None
-        vid = v and v.get("id") if v and isinstance(v.get("id"), str) and app.VIDEO_ID_RE.match(v.get("id")) else None
-        video = {"id": vid, "title": _s(v.get("title"), 200), "channel": _s(((v.get("channel") or {}) if isinstance(v.get("channel"), dict) else {}).get("name"), 200),
-                 "thumb": _s(v.get("thumb"), 500)} if vid else None
+        # a video, a movie or an episode (one this profile may play): phones see it on the screen and can take it over
+        item = None
+        if isinstance(b.get("video"), dict):
+            try:
+                item = clean_item(b["video"], self.user)
+            except (ValueError, LookupError, PermissionError):
+                item = None
+        # Server stats keep a short summary (its channel a name: for an episode, the show's)
+        video = {"id": item["id"], "title": item["title"], "thumb": item.get("thumb") or "",
+                 "channel": (item.get("channel") or {}).get("name") or "" if item["type"] == "video" else item.get("name") or "",
+                 **({"type": "addon"} if item["type"] == "addon" else {})} if item else None
         pos = b.get("pos") if isinstance(b.get("pos"), (int, float)) and b.get("pos") >= 0 else None
         STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
                         stopped=b.get("stopped") is True)
-        SCREENS.now_playing(self.uid, did, None if b.get("stopped") is True else video and {"video": video, "pos": pos, "playing": b.get("playing") is True})
+        SCREENS.now_playing(self.uid, did, None if b.get("stopped") is True else item and {"video": item, "pos": pos, "playing": b.get("playing") is True})
         self.send_json({"ok": True})
 
     def api_tv_report(self, qs):
         """A player says something went wrong: {"video": {...}, "message", "engine": web|app, "recovered": bool}."""
         b = self.read_body()
         v = b.get("video") if isinstance(b.get("video"), dict) else {}
-        vid = v.get("id") if isinstance(v.get("id"), str) and app.VIDEO_ID_RE.match(v.get("id")) else None
+        vid = v.get("id") if isinstance(v.get("id"), str) and (app.VIDEO_ID_RE.match(v.get("id")) or ADDON_KEY_RE.match(v.get("id"))) else None
         STATS.problem("player", self.uid, vid, _s(v.get("title"), 200) or None,
                       _s(b.get("message"), 300) or "playback error",
                       engine=_s(b.get("engine"), 10), recovered=bool(b.get("recovered")),

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.104";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.105";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1574,14 +1574,24 @@ const Player = (() => {
     if (stopped && beatKey === "stop") return;
     beatAt = Date.now(); beatKey = key;
     api("/api/tv/playing", { method: "POST", keepalive: true, body: stopped ? { device: Screen.id(), stopped: true }
-      : { device: Screen.id(), video: { id: cur.id, title: cur.title, channel: { name: cur.channel?.name || "" }, thumb: cur.thumb || "" },
-        pos: Math.floor(E.time || 0), playing: !E.paused } }).catch(() => {});
+      : { device: Screen.id(), video: castable(), pos: Math.floor(E.time || 0), playing: !E.paused } }).catch(() => {});
+  }
+  // what's playing, as a phone sees it (the heartbeat, this screen's state): a movie or an episode with its version, so a
+  // phone can take it over and carry it on
+  function castable() {
+    if (!cur) return null;
+    if (cur.type !== "addon") return { id: cur.id, title: cur.title, channel: { name: cur.channel?.name || "", id: cur.channel?.id }, thumb: cur.thumb || "",
+      duration: cur.duration || 0, live: !!cur.live };
+    const { chapters, storyboards, channel, ...it } = cur;   // eslint-disable-line no-unused-vars
+    return { ...it, version: addonPlan?.version?.v || undefined };
   }
   setInterval(() => beat(), 30000);
   let lastSave = 0;
   E.on("time", () => {
     beat(); clockTick();
-    if (Cover.id && cur?.id === Cover.id && shown === cur.id && E.time > 0 && !E.paused && !E.buffering) Cover.hide();   // (the app takes its own away at the first picture)
+    // the page's own player: the cover goes once it plays. The app takes its own away at the first picture: its first
+    // reports ("playing" at the start, before any picture) came too soon, and the cover went before the video showed
+    if (!E.native && Cover.id && cur?.id === Cover.id && shown === cur.id && E.time > 0 && !E.paused && !E.buffering) Cover.hide();
     if (cur && shown === cur.id && E.time > 0) lastGood = { id: cur.id, t: E.time };
     Sponsor.tick(); Controls.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
@@ -1609,7 +1619,7 @@ const Player = (() => {
     if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
     else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
   });
-  return { open, openAddon, next, stop, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
+  return { open, openAddon, next, stop, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
 })();
 
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
@@ -2541,7 +2551,7 @@ const Titles = (() => {
     const show = showFor(v);
     pending.set(v.id, show);
     await Player.openAddon(v.id, { kind: v.kind, item: v.item, v: v.version || undefined, show }, { start: at, force: true });
-    location.hash = `#/play/${enc(v.id)}${v.version ? `?v=${v.version}` : ""}`;
+    location.hash = `#/play/${enc(v.id)}?${v.version ? `v=${v.version}&` : ""}here=1`;   // (here: not sent back to a TV being cast to)
   }
   // versions got ready in the background (a movie's page, a show's next episode, Continue watching): Play and Versions…
   // don't wait on your addon then. Each one asked for once in 10 minutes from this page
@@ -3300,6 +3310,17 @@ async function renderPlay(tok, k, qs) {
   }
   const v = qs.get("v") || await Titles.similar(p.kind, p.item).catch(() => null);
   if (stale(tok)) return;
+  if (Cast.screen && !tvMode && qs.get("here") !== "1") {   // casting to a TV: it plays there (as a video does), in this version
+    if (Cast.screen.chromecast) toast("A Chromecast can't play movies or shows from your addon: playing it here");
+    else {
+      $("#w-info").innerHTML = loading(`Sending to ${Cast.screen.name}…`);
+      try {
+        await castTo(Cast.screen, { type: "addon", id: k, kind: p.kind, item: p.item, ...show, version: v || undefined }, Positions.get(k));
+        if (!stale(tok)) location.replace(`#/remote/${enc(Cast.screen.id)}`);
+      } catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); }
+      return;
+    }
+  }
   let plan;
   try { plan = await Player.openAddon(k, { kind: p.kind, item: p.item, v, show }); }
   catch (e) {
@@ -4258,7 +4279,7 @@ async function renderAdminStats(tok) {
       <div class="panel"><h2 class="panel-h">Problems</h2>
         ${st.problems.length ? st.problems.map((p) => `<div class="sb-row"><span><b>${esc(KIND[p.kind] || p.kind)}</b>${p.recovered ? ' <span class="pill">came right by itself</span>' : ""}
           <span class="muted small">· ${esc(p.user)}${p.device ? ` · ${esc(p.device)}` : ""}${p.engine ? ` · ${p.engine === "app" ? "app player" : "page player"}` : ""}</span><br>
-          <span class="small">${p.video ? `<a href="#/watch/${enc(p.video)}">${esc(p.title || p.video)}</a>: ` : ""}${esc(p.message || "")}</span></span>
+          <span class="small">${p.video ? `<a href="${p.video.startsWith("a:") ? "#/play/" : "#/watch/"}${enc(p.video)}">${esc(p.title || p.video)}</a>: ` : ""}${esc(p.message || "")}</span></span>
           <span class="muted small">${ago(p.at, n)}</span></div>`).join("") : '<p class="muted small">None since the server started.</p>'}</div>
       <div class="panel"><h2 class="panel-h">Video starts</h2>
         <p class="muted small" style="margin-top:0">${med.count ? `Last 24 h: ${med.count} new starts, typically ${med.lookup}s asking YouTube + ${med.manifest}s for the stream.` : "None yet."} Replays and resumed videos start from memory and aren't listed.</p>
@@ -5228,7 +5249,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
     defName: () => { try { return window.EncoreTVAndroid?.deviceName?.() || (tvMode ? "TV" : "Encore TV"); } catch { return "Encore TV"; } },
     state: () => {
       const E = Player.engine, v = Player.current;
-      return { video: v || undefined, pos: Math.max(0, E.time || 0), dur: E.duration || v?.duration || 0, playing: !E.paused, volume: screenVolume(), live: !!E.live };
+      return { video: (v && Player.castable()) || undefined, pos: Math.max(0, E.time || 0), dur: E.duration || v?.duration || 0, playing: !E.paused, volume: screenVolume(), live: !!E.live };
     },
     async handle(c, { stopDriving }) {
       const E = Player.engine;
@@ -5254,10 +5275,10 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
         const b = before && Date.now() - before.at <= BEFORE_KEEP ? before : null; before = null;   // casting's over: back to what it was doing
         if (b?.id) {
           await Player.open(b.id, { start: b.t, force: true });
-          location.hash = `#/watch/${enc(b.id)}`;
+          location.hash = b.id.startsWith("a:") ? `#/play/${enc(b.id)}` : `#/watch/${enc(b.id)}`;   // (a movie or an episode: its own page)
           if (!b.playing) setTimeout(() => Player.engine.pause(), 300);
           toast("Casting ended: back to what was on");
-        } else if (b) location.hash = b.hash && !b.hash.startsWith("#/watch/") ? b.hash : "#/";
+        } else if (b) location.hash = b.hash && !/^#\/(watch|play)\//.test(b.hash) ? b.hash : "#/";
       }
       else if (c.cmd === "volume") setScreenVolume(c.level != null ? c.level : screenVolume() + (c.by || 0));
     },
@@ -5269,7 +5290,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
     what: (sc) => sc.now?.video ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.video.title}` : "Nothing playing",
     stopLocal: async () => { if (Player.current) await Player.stop(); },
     bridge: () => window.EncoreTVAndroid,
-    appState: (sc, st) => ({ screen: sc.name, title: st.video.title || "", channel: st.video.channel?.name || "",
+    appState: (sc, st) => ({ screen: sc.name, title: st.video.title || "", channel: castSub(st.video),
       art: st.video.thumb ? new URL(img(st.video.thumb, 544), location.href).href : "", playing: !!st.playing,
       pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000), live: !!st.live }),
   },
@@ -5285,6 +5306,12 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
   },
 });
 
+// a cast item's second line: its channel, or for an episode its show and which one
+function castSub(v) {
+  if (!v) return "";
+  if (v.type === "addon") return v.season != null ? `${v.name || ""} · S${v.season} E${v.episode}` : v.name && v.name !== v.title ? v.name : "";
+  return typeof v.channel === "string" ? v.channel : v.channel?.name || "";
+}
 async function castTo(sc, v, at, queue = v.type === "addon" ? [] : Queue.items) {
   if (sc.chromecast) {   // the page runs the list itself
     await ChromeRun.connect();
@@ -5478,7 +5505,7 @@ async function renderRemote(tok, sid) {
     const v = st.video || {};
     if (v.id && v.id !== marksFor) loadMarks(v.id); else drawMarks();
     $("#r-title").textContent = v.title || "Nothing playing yet";
-    $("#r-sub").textContent = v.channel?.name || "";
+    $("#r-sub").textContent = castSub(v);
     const art = $("#r-art"); if (v.thumb && art.dataset.src !== v.thumb) { art.dataset.src = v.thumb; art.src = img(v.thumb, 544); }
     if (!rm?.dragging) { $("#r-seek").max = String(Math.max(1, Math.floor(st.dur || 0))); $("#r-seek").value = String(Math.floor(st.pos || 0)); }
     $("#r-pos").textContent = st.live ? "LIVE" : fmtTime(st.pos || 0); $("#r-dur").textContent = st.live ? "" : fmtTime(st.dur || 0);

@@ -109,6 +109,39 @@ def main():
         r = b.req("/api/tv/screens/samsscreen0001/command", "POST", {"cmd": "play", "video": {"id": "a:movie:tt0000001", "name": "Test Movie", "version": "0123456789abcdef"}})
         check("casting a movie to a TV: allowed once it's switched on (this screen just isn't open)", r[0] == 404 and b"isn't open" in r[2]
               and b.req("/api/tv/screens/samsscreen0001/command", "POST", {"cmd": "play", "video": {"id": "a:movie:../x", "name": "x"}})[0] == 400)
+        # a TV playing an episode by itself: a phone sees it on the screen (to take it over: what, which version, where), Server
+        # stats count it (a short summary: the show's name as its channel), and the server knows not to restart for an update
+        import queue as _q
+        import threading as _th
+        import urllib.request as _ur
+
+        def listen(client, path, out):
+            r = client.op.open(_ur.Request(st.BASE + path), timeout=30)
+            for line in r:
+                line = line.decode().strip()
+                if line.startswith("data: "):
+                    out.put(json.loads(line[6:]))
+        evs = _q.Queue()
+        _th.Thread(target=listen, args=(b, "/api/tv/screens/events?id=samsscreen0001&name=Sam%27s%20TV", evs), daemon=True).start()
+        check("(Sam's TV is open)", evs.get(timeout=10)["type"] == "hello")
+        ep = {"id": "a:series:tt0000002:1:2", "type": "addon", "name": "Test Show", "show": "tt0000002", "season": 1, "episode": 2,
+              "episode_name": "Episode 2", "title": "Test Show · S1 E2 · Episode 2", "version": "0123456789abcdef", "thumb": "javascript:x"}
+        b.j("/api/tv/playing", method="POST", body={"device": "samsscreen0001", "video": ep, "pos": 100, "playing": True})
+        now = next(x for x in b.j("/api/tv/screens")["screens"] if x["id"] == "samsscreen0001")["now"]
+        nv = now and now["video"]
+        check("a TV playing an episode: the phone sees it, with what it needs to take it over", nv and nv["type"] == "addon" and nv["kind"] == "series"
+              and nv["item"] == "tt0000002:1:2" and nv["show"] == "tt0000002" and nv["season"] == 1 and nv["episode"] == 2
+              and nv["version"] == "0123456789abcdef" and not nv["thumb"] and now["pos"] == 100 and now["playing"])
+        players = [p for o in a.j("/api/tv/admin/stats")["online"] for p in o["players"]]
+        check("Server stats: the episode, its show as the channel", any(p["video"]["id"] == ep["id"] and p["video"]["channel"] == "Test Show"
+                                                                        and p["video"]["type"] == "addon" for p in players))
+        check("someone watching a movie or an episode: no restart for an update now", json.loads(b.req("/healthz")[2]).get("busy"))
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": False})
+        r = b.req("/api/tv/playing", "POST", {"device": "samsscreen0001", "video": ep, "pos": 101, "playing": True})
+        check("without Movies & shows: the heartbeat still answers, and the screen shows nothing", r[0] == 200
+              and next(x for x in b.j("/api/tv/screens")["screens"] if x["id"] == "samsscreen0001")["now"] is None)
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": True})
+        b.j("/api/tv/playing", method="POST", body={"device": "samsscreen0001", "stopped": True})
 
 
         # --- rows, search, a catalog, title pages
