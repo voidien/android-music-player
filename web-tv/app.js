@@ -3867,9 +3867,10 @@ async function renderHome(tok) {
   // Home's rows: the profile's own choice and order (Edit Home, at the bottom; settings tv_home), each loaded by
   // itself (a slow or failing one doesn't hold up the rest)
   const rows = HomeRows.list().filter((r) => r.on && HomeRows.allowed(r));
-  $("#home-more").innerHTML = rows.map((r) => `<div class="home-row" data-row="${r.id}"></div>`).join("") +
-    `<div class="actions home-edit"><button class="btn" id="home-edit">${svg("gear")} Edit Home</button></div>`;
+  $("#home-more").innerHTML = rows.map((r) => `<div class="home-row" data-row="${r.id}"></div>`).join("") + `<div class="actions home-edit" hidden>
+    <button class="btn" id="home-edit">${svg("gear")} Edit Home</button></div>`;
   $("#home-edit").onclick = () => HomeRows.edit();
+  setTimeout(() => { if (!stale(tok)) $("#home-more .home-edit").hidden = false; }, 8000);   // (a row that's very slow doesn't hide it)
   const shared = {};   // (rows that share one answer: the anime home)
   await Promise.all(rows.map(async (r) => {
     let html = "";
@@ -3879,7 +3880,10 @@ async function renderHome(tok) {
     if (box) box.innerHTML = html;
     if (SpatialNav.on && r.id === rows[0].id) SpatialNav.settle();
   }));
-  if (!stale(tok) && SpatialNav.on) SpatialNav.settle();
+  if (stale(tok)) return;
+  // (once the rows are in: while they load it was the only thing to land on, and the remote came back to it)
+  $("#home-more .home-edit").hidden = false;
+  if (SpatialNav.on) SpatialNav.settle();
 }
 
 // Home's rows (HomeRows.list: in the profile's order, settings tv_home [{id, on}]; rows it doesn't know yet come at
