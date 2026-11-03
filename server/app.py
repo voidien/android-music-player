@@ -43,7 +43,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.115"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.116"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -173,7 +173,7 @@ STREAM_KINDS = ("opus", "m4a")
 TV_HOME_ROWS = ("continue", "live", "subs", "foryou", "later", "alerts", "newEpisodes", "airing", "library", "animePlan")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
                     "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS),
-                    "anime_skip": dict(aniskip.DEFAULTS), "tv_sound": "off"}
+                    "anime_skip": dict(aniskip.DEFAULTS), "show_skip": dict(aniskip.DEFAULTS), "tv_sound": "off"}
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
@@ -1082,8 +1082,10 @@ SPEED_SLOTS = threading.BoundedSemaphore(2)   # speed tests at once
 SPEED_MAX_MB = 200
 SPEED_BLOCK = os.urandom(1 << 20)   # (random: nothing on the way can squeeze it smaller)
 
+# (connect-src: also the two community intro databases, which the page asks itself for a show's skip times: introdb.py)
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-       "img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; "
+       "img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; "
+       f"connect-src 'self' {' '.join(tv.introdb.origins())}; worker-src 'self'; "
        "manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 SECURITY_HEADERS = {
     "Content-Security-Policy": CSP,
@@ -1792,6 +1794,8 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
             patch["tv_sound"] = body["tv_sound"]
         if "anime_skip" in body:   # Encore TV's anime: Skip intro / recap / credits (aniskip.py)
             patch["anime_skip"] = aniskip.clean_settings(body["anime_skip"])
+        if "show_skip" in body:   # ...and regular shows' (introdb.py)
+            patch["show_skip"] = aniskip.clean_settings(body["show_skip"])
         store.update_settings(self.uid, patch)
         self.send_json(self.me())
 

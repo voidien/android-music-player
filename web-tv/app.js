@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.115";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.116";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1646,7 +1646,12 @@ const Player = (() => {
     if (!E.native && Cover.id && cur?.id === Cover.id && shown === cur.id && E.time > 0 && !E.paused && !E.buffering) Cover.hide();
     if (cur && shown === cur.id && E.time > 0) { lastGood = { id: cur.id, t: E.time }; if (E.time > 5 && triedVs.has(cur.id)) triedVs.delete(cur.id); }
     // a movie or an episode, once its length is known: an anime's skips (intro, recap, credits)
-    if (cur?.type === "addon" && shown === cur.id && E.duration > 0 && skipsFor !== cur.id && Features.has("tv_anime")) { skipsFor = cur.id; Sponsor.loadAnime(cur, E.duration); }
+    if (cur?.type === "addon" && shown === cur.id && E.duration > 0 && skipsFor !== cur.id) {
+      skipsFor = cur.id;
+      const it = cur, dur = E.duration;
+      (Features.has("tv_anime") ? Sponsor.loadAnime(it, dur) : Promise.resolve(0)).then((n) => { if (!n && it.season != null && Player.current?.id === it.id) Sponsor.loadShow(it, dur); });
+    }
+    if (cur?.type === "addon" && shown === cur.id) Sponsor.watchHand();
     Sponsor.tick(); Controls.tick(); UpNext.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
     // 30 s before the end: get the next video ready, so autoplay starts it at once
@@ -1916,7 +1921,7 @@ const Sponsor = (() => {
   let segs = [], id = null, undone = new Set(), started = 0, seq = 0, native = false, warmed = new Set(), credits = null;
   const prefs = () => ({ ...SB_DEFAULTS, ...(state.me?.settings?.sponsorblock || {}) });
   function clear() {
-    seq++; segs = []; id = null; credits = null; undone = new Set(); warmed = new Set(); btn.hidden = true; bar.hidden = true; bar.innerHTML = "";
+    seq++; segs = []; id = null; credits = null; showFor = null; undone = new Set(); warmed = new Set(); btn.hidden = true; bar.hidden = true; bar.innerHTML = "";
     if (native) { native = false; try { window.EncoreTVAndroid.setSegments("null"); } catch { /* older app */ } }
   }
   async function load(d) {
@@ -1948,14 +1953,93 @@ const Sponsor = (() => {
     const ed = items.find((x) => x.category === "outro" && x.start > dur * 0.5);   // (where the credits start: Up next's moment, whatever's skipped)
     credits = ed ? { id: it.id, at: ed.start } : null;
     segs = items.map((x) => ({ ...x, action: choice[x.category] || "off", label: ANIME[x.category]?.[0] || x.category })).filter((x) => x.action !== "off");
-    if (!segs.length) return;
+    if (!items.length) return 0;
+    if (segs.length) hand(segs, dur);
+    return items.length;
+  }
+  // the segments to the players: the app's own Skip button (setSegments), or this page's, and the bar's marks
+  function hand(list, dur) {
     const B = window.EncoreTVAndroid;
     native = !!(E().native && typeof B?.setSegments === "function");
     if (native) {
-      try { B.setSegments(JSON.stringify({ id, markers: true, items: segs.map((x) => ({ ...x, color: ANIME[x.category]?.[1] || "#fff" })) })); }
+      try { B.setSegments(JSON.stringify({ id, markers: true, items: list.map((x) => ({ ...x, color: ANIME[x.category]?.[1] || "#fff" })) })); }
       catch { native = false; }
     }
-    if (!native) drawBar(segs.map((x) => ({ ...x, category: x.category === "recap" ? "preview" : x.category })), dur);
+    if (!native) drawBar(list.map((x) => ({ ...x, category: x.category === "recap" ? "preview" : x.category })), dur);
+  }
+  // a regular show's episode (not anime): its intro, recap and credits from TheIntroDB, then IntroDB (asked from this
+  // device: their terms), else the intro this server learned from hand skips; the profile's choices (Account → Shows)
+  let showFor = null;   // {id, item, community, contribute, dur}: the episode the hand skips below are for
+  async function loadShow(it, dur) {
+    const p = parsedKind(it.id); if (p?.kind !== "series") return 0;
+    const my = ++seq, choice = { intro: "button", recap: "button", outro: "button", ...(state.me?.settings?.show_skip || {}) };
+    let info;
+    try { info = await api(`/api/tv/shows/skips/series/${enc(p.item)}?len=${Math.round(dur)}`); } catch { return 0; }
+    let items = [], from = "";
+    for (const src of info.sources || []) {
+      try {
+        const r = await fetch(src.url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout?.(8000) });
+        if (r.ok) items = community(src.kind, await r.json(), dur);
+      } catch { /* not there, or slow: the next one */ }
+      if (my !== seq || Player.current?.id !== it.id) return 0;
+      if (items.length) { from = src.name; break; }
+    }
+    const learned = !items.length && (info.learned || []).length;
+    if (learned) items = info.learned.filter((x) => x.end > x.start).map((x) => ({ id: `learned-${x.category}`, category: x.category, start: x.start, end: x.end }));
+    showFor = { id: it.id, item: p.item, community: !!from, contribute: !!info.contribute, dur };
+    if (!items.length) return 0;
+    id = it.id; started = Date.now();
+    const ed = items.find((x) => x.category === "outro" && x.start > dur * 0.5);
+    credits = ed ? { id: it.id, at: ed.start } : null;
+    segs = items.map((x) => ({ ...x, action: choice[x.category] || "off", label: ANIME[x.category]?.[0] || x.category, from: from || "learned" })).filter((x) => x.action !== "off");
+    if (segs.length) hand(segs, dur);
+    return items.length;
+  }
+  // TheIntroDB's ({intro: [{start_ms, end_ms}], recap, credits, preview}; a null start: from the beginning, a null end:
+  // to the end) or IntroDB's ({intro: {start_sec, end_sec}, recap, outro}) -> [{id, category, start, end}]
+  function community(kind, d, dur) {
+    const out = [], ok = (a, b) => Number.isFinite(a) && Number.isFinite(b) && a >= 0 && b - a >= 1 && (!dur || a < dur);
+    const add = (cat, a, b) => { if (ok(a, b)) out.push({ id: `${kind}-${cat}-${Math.round(a)}`, category: cat, start: Math.round(a * 10) / 10, end: Math.round(Math.min(b, dur || b) * 10) / 10 }); };
+    if (!d || typeof d !== "object") return out;
+    if (kind === "theintrodb") {
+      for (const [k, cat] of [["intro", "intro"], ["recap", "recap"], ["credits", "outro"]]) {
+        const x = (Array.isArray(d[k]) ? d[k] : [])[0];
+        if (x) add(cat, x.start_ms == null ? 0 : x.start_ms / 1000, x.end_ms == null ? dur : x.end_ms / 1000);
+      }
+    } else {
+      for (const [k, cat] of [["intro", "intro"], ["recap", "recap"], ["outro", "outro"]]) {
+        const x = d[k];
+        if (x && typeof x === "object") add(cat, x.start_sec ?? 0, x.end_sec ?? dur);
+      }
+    }
+    return out.sort((a, b) => a.start - b.start);
+  }
+  // a skip forward by hand early in an episode (one jump, or presses close together): learned for the show on this
+  // server; with the profile's TheIntroDB key and nothing there for it yet, an offer to send it (they confirm). Not the
+  // Skip button's own jumps (they land at a segment's end)
+  let lastT = null, lastW = 0, acc = null;
+  function watchHand() {
+    const cur = Player.current, t = E().time, w = Date.now();
+    if (!showFor || cur?.id !== showFor.id || E().live || E().paused) { lastT = null; acc = null; return; }
+    if (lastT != null) {
+      const dt = t - lastT, dw = (w - lastW) / 1000;
+      const ours = segs.some((x) => Math.abs(t - x.end) < 2);
+      if (dt > dw + 4 && !ours) acc = acc && w - acc.at < 4000 ? { ...acc, to: t, at: w } : { from: lastT, to: t, at: w };
+      else if (dt < -2) acc = null;
+    }
+    lastT = t; lastW = w;
+    if (acc && w - acc.at > 4000) { const a = acc; acc = null; learn(a.from, a.to); }
+  }
+  async function learn(from, to) {
+    const f = showFor, len = to - from;
+    if (!f || len < 20 || len > 180 || from > Math.min(600, (f.dur || 1800) / 3)) return;
+    try { await api("/api/tv/shows/skips/learn", { method: "POST", body: { item: f.item, start: from, end: to, len: Math.round(f.dur || 0) } }); } catch { return; }
+    if (f.contribute && !f.community) {
+      toast(`Send this intro (${fmtTime(from)}–${fmtTime(to)}) to TheIntroDB?`, 12000, { label: "Send", run: async () => {
+        try { const r = await api("/api/tv/shows/skips/contribute", { method: "POST", body: { item: f.item, start: from, end: to, len: Math.round(f.dur || 0) } });
+          toast(r.already ? "TheIntroDB has it already" : "Sent to TheIntroDB: it's reviewed before it shows for everyone"); } catch (e) { toast(e.message); }
+      } });
+    }
   }
   const parsedKind = (k) => { const m = /^a:([a-z]{1,12}):(.+)$/.exec(k || ""); return m ? { kind: m[1], item: m[2] } : null; };
   function drawBar(list, dur) {
@@ -2007,7 +2091,7 @@ const Sponsor = (() => {
     try { return ((await api(`/api/tv/segments/${enc(vid)}`)).items || []).filter((x) => p[x.category] === "auto" && x.category !== "poi_highlight" && x.end > x.start)
       .map((x) => ({ ...x, label: SB[x.category]?.[0] || x.category })); } catch { return []; }
   }
-  return { load, loadAnime, tick, clear, castSegments, creditsAt: (vid) => (credits && credits.id === vid ? credits.at : null) };
+  return { load, loadAnime, loadShow, community, watchHand, tick, clear, castSegments, creditsAt: (vid) => (credits && credits.id === vid ? credits.at : null) };
 })();
 
 // --------------------------------------------------- the page's own player controls
@@ -2985,7 +3069,8 @@ const UpNext = (() => {
     if (!cur || E.live || !(E.duration > 60) || Sleep.ending(cur)) return;
     const episode = cur.type === "addon";
     if (episode && cur.season == null) return;   // (a movie: nothing after it)
-    const at = episode ? (Sponsor.creditsAt(cur.id) ?? E.duration - 30) : E.duration - COUNT;
+    const cr = Sponsor.creditsAt(cur.id);
+    const at = episode ? (cr != null && cr > E.duration * 0.5 ? cr : E.duration - 30) : E.duration - COUNT;   // (credits only past halfway)
     if (E.time < at - 5 && (forId === cur.id || held === cur.id)) { clear(); held = null; return; }   // (rewound, or started again: it comes again at the credits)
     if (forId === cur.id || held === cur.id) return;
     if (E.time < at || E.time > E.duration - 1.5) return;
@@ -4130,6 +4215,36 @@ async function renderAnimeShow(tok, id) {
   draw();
 }
 
+// Account → Shows: what gets a Skip button (intro, recap, credits: TheIntroDB's and IntroDB's times, else what was
+// learned here from hand skips), and the profile's own TheIntroDB key for sending intros there (kept on the server)
+async function showsPanel(el) {
+  let k;
+  try { k = await api("/api/tv/introdb"); } catch { el.innerHTML = ""; return; }
+  if (!el.isConnected) return;
+  el.innerHTML = `<h2 class="panel-h">Shows</h2>
+    ${[["intro", "Intros", "The opening titles"], ["recap", "Recaps", "\u201cPreviously on\u2026\u201d"], ["outro", "Credits", "The end credits (also when Up next comes)"]].map(([c, name, what]) => {
+      const v = (state.me.settings?.show_skip || {})[c] || "button";
+      return `<label class="sb-row"><span>${name}<br><span class="muted small">${what}: TheIntroDB's and IntroDB's times, else what was learned here</span></span>
+        <select class="field select" data-sskip="${c}" aria-label="${name}" style="max-width:240px">${[["button", "Show a Skip button"], ["auto", "Skip automatically"], ["off", "Do nothing"]]
+          .map(([o, n]) => `<option value="${o}" ${o === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
+    }).join("")}
+    <p class="muted small">When you skip an intro by hand, Encore learns it for that show, for everyone on this server.</p>
+    <div id="tidb">${k.connected
+      ? `<div class="sb-row"><span>TheIntroDB: your key is set<br><span class="muted small">After you skip an intro by hand that TheIntroDB doesn't have, Encore offers to send it (you say yes each time)</span></span>
+          <button class="btn small" id="tidb-off">Remove key</button></div>`
+      : `<form class="row-form" id="tidb-form" autocomplete="off"><input class="field" name="key" type="password" placeholder="Your TheIntroDB API key (theintrodb.org → Account)" aria-label="TheIntroDB API key">
+          <button class="btn small" type="submit">Save</button></form><p class="muted small">Optional: to send intros you skip to TheIntroDB. The key stays on your server.</p>`}</div>`;
+  el.querySelectorAll("[data-sskip]").forEach((sel) => { sel.onchange = async () => {
+    const show_skip = Object.fromEntries([...el.querySelectorAll("[data-sskip]")].map((x) => [x.dataset.sskip, x.value]));
+    try { state.me = await api("/api/me/settings", { method: "POST", body: { show_skip } }); toast("Saved (from the next episode)"); } catch (er) { toast(er.message); }
+  }; });
+  el.querySelector("#tidb-off")?.addEventListener("click", async () => { try { await api("/api/tv/introdb", { method: "DELETE" }); toast("Key removed"); showsPanel(el); } catch (e) { toast(e.message); } });
+  el.querySelector("#tidb-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try { await api("/api/tv/introdb", { method: "POST", body: { key: e.target.key.value } }); toast("Key saved"); showsPanel(el); } catch (er) { toast(er.message); }
+  });
+}
+
 // Account → Anime: sub or dub first, and AniList (connect from a phone: a QR code and a short link)
 async function animePanel(el) {
   let t;
@@ -5202,11 +5317,13 @@ async function renderAccount(tok) {
     ${CC.panel()}
     ${sponsorPanel()}
     ${Features.has("tv_addons") ? '<div class="panel" id="addon-panel"></div>' : ""}
+    ${Features.has("tv_addons") ? '<div class="panel" id="shows-panel"></div>' : ""}
     ${Features.has("tv_anime") ? '<div class="panel" id="anime-panel"></div>' : ""}
     <p class="muted small">Encore TV ${APP_VERSION}</p>`;
   Updates.wire(() => route());
   if ($("#addon-panel")) addonPanel($("#addon-panel"));
   if ($("#anime-panel")) animePanel($("#anime-panel"));
+  if ($("#shows-panel")) showsPanel($("#shows-panel"));
   wireLink();
   CC.wire();
   renderAppearance($("#appearance"));

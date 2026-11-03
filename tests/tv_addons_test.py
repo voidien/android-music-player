@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -45,6 +46,7 @@ def main():
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
            "ENCORE_FEATURES": "tv_addons", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "",
            "TMDB_API_KEY": "testkey", "TMDB_URL": f"http://127.0.0.1:{MEDIA}/tmdb/3", "TMDB_REGION": "US",
+           "THEINTRODB_URL": f"http://127.0.0.1:{MEDIA}/theintrodb", "INTRODB_URL": f"http://127.0.0.1:{MEDIA}/introdb",
            "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"http://127.0.0.1:{MEDIA}/trakt",
            "TS_METRICS_URLS": f"encore=http://127.0.0.1:9/metrics,encore-tv=http://127.0.0.1:{MEDIA}/ts-metrics"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
@@ -459,6 +461,38 @@ def main():
         check("New episodes: out lately, not finished", [e["id"] for e in ne["new"]] == ["a:series:tt0000002:2:3"])
         check("Coming soon: next week's", [e["id"] for e in ne["soon"]] == ["a:series:tt0000002:2:4"] and ne["follows"] == 1)
         check("others don't follow it", b.j("/api/tv/addon/follows")["items"] == [] and b.j("/api/tv/addon/new-episodes")["new"] == [])
+        # --- Skip intro for regular shows: where the page asks (TheIntroDB, then IntroDB), learned hand skips, a key
+        sk = a.j("/api/tv/shows/skips/series/tt0000002:1:2?len=1400")
+        check("show skips: TheIntroDB then IntroDB, by the show's IMDb id, season, episode (and the file's length)",
+              [x["name"] for x in sk["sources"]] == ["TheIntroDB", "IntroDB"] and "imdb_id=tt0000002&season=1&episode=2&duration_ms=1400000" in sk["sources"][0]["url"]
+              and sk["learned"] == [] and sk["contribute"] is False)
+        check("show skips: a show without an IMDb id: no community sources", a.j("/api/tv/shows/skips/series/tmdb:55:1:2")["sources"] == [])
+        check("show skips: the page may ask the two databases (and nothing else)", f"connect-src 'self' http://127.0.0.1:{MEDIA}"
+              in a.req("/")[1].get("Content-Security-Policy", ""))
+        learn = lambda who, s_, e_: who.req("/api/tv/shows/skips/learn", "POST", {"item": "tt0000002:1:4", "start": s_, "end": e_, "len": 1400})  # noqa: E731
+        check("show skips: a hand skip early on is learned", learn(a, 60, 120)[0] == 200)
+        check("show skips: not one too short, too long, or late in the episode", learn(a, 60, 70)[0] == 400 and learn(a, 60, 300)[0] == 400 and learn(a, 900, 960)[0] == 400)
+        learn(b, 62, 121)
+        lk = b.j("/api/tv/shows/skips/series/tt0000002:1:5?len=1400")["learned"]
+        check("show skips: learned for the season, for every profile on the server (two skips averaged)",
+              len(lk) == 1 and lk[0]["count"] == 2 and 60 < lk[0]["start"] < 62 and 120 < lk[0]["end"] < 121)
+        check("show skips: TheIntroDB key: kept, never shown", a.j("/api/tv/introdb", method="POST", body={"key": "tidb_testkey_123"}) == {"connected": True}
+              and "tidb_testkey_123" not in json.dumps(a.j("/api/me")) and a.j("/api/tv/introdb") == {"connected": True})
+        check("show skips: now offered to send (an IMDb id show)", a.j("/api/tv/shows/skips/series/tt0000002:1:2")["contribute"] is True
+              and b.j("/api/tv/shows/skips/series/tt0000002:1:2")["contribute"] is False)
+        r = a.j("/api/tv/shows/skips/contribute", method="POST", body={"item": "tt0000002:1:4", "start": 60, "end": 120, "len": 1400})
+        sent = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{MEDIA}/introdb-calls", method="POST")).read())
+        check("show skips: an intro sent to TheIntroDB with the profile's own key", r["ok"] and len(sent) == 1 and sent[0]["key"] == "tidb_testkey_123"
+              and sent[0]["body"] == {"imdb_id": "tt0000002", "type": "tv", "season": 1, "episode": 4, "segment": "intro", "start_sec": 60, "end_sec": 120,
+                                      "video_duration_ms": 1400000})
+        a.j("/api/tv/introdb", method="POST", body={"key": "bad-key-000"})
+        check("show skips: a key TheIntroDB refuses: said so", a.req("/api/tv/shows/skips/contribute", "POST", {"item": "tt0000002:1:4", "start": 60, "end": 120})[0] == 403)
+        check("show skips: remove the key", a.j("/api/tv/introdb", method="DELETE") == {"connected": False}
+              and a.req("/api/tv/shows/skips/contribute", "POST", {"item": "tt0000002:1:4", "start": 60, "end": 120})[0] == 403)
+        check("show skips: settings show_skip, like anime's", a.j("/api/me/settings", method="POST", body={"show_skip": {"intro": "auto", "outro": "x"}})["settings"]["show_skip"]
+              == {"intro": "auto", "recap": "button", "outro": "button"})
+        a.j("/api/me/settings", method="POST", body={"show_skip": {}})
+
         # --- alerts: the first look is quiet (what was out already); seen clears the badge; bells are channel ids
         al = a.j("/api/tv/alerts")
         ep_al = [x for x in al["items"] if x["kind"] == "episode"]

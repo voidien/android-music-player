@@ -13,3 +13,4 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new se
 - Tests: `tests/` (fake providers `fake_provider.py`, `fake_tv.py`; fake media host `mock_media.py`)
 - Encore TV design, decisions and TODOs: `docs/encore-tv.md`; next features, planned: `docs/encore-tv-plan.md`
 - Encore TV Anime tab (flag `tv_anime`): `server/anime.py` (routes, sync) · `anilist.py` · `animemap.py` (AniList ↔ Kitsu ids) · `animelist.py` (list rules) · `aniskip.py` (Skip intro / recap / credits) · design: `docs/encore-tv-anime-plan.md`
+- Encore TV Skip intro for regular shows (TheIntroDB, IntroDB, learned hand skips): `server/introdb.py` · page `Sponsor.loadShow`

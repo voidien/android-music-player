@@ -52,6 +52,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000",   // a fake AniList
   ANILIST_CLIENT_ID: "alid", ANILIST_CLIENT_SECRET: "alsecret", ANILIST_REDIRECT_URL: `http://127.0.0.1:${TV}/al/done`,
   ANIME_MAP_URL: `http://127.0.0.1:${MEDIA}/anime-map.json`, KITSU_URL: `http://127.0.0.1:${MEDIA}/kitsu`, ANISKIP_URL: `http://127.0.0.1:${MEDIA}/aniskip`,
+  THEINTRODB_URL: `http://127.0.0.1:${MEDIA}/theintrodb`, INTRODB_URL: `http://127.0.0.1:${MEDIA}/introdb`,
   RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
@@ -732,6 +733,19 @@ try {
         open: document.querySelector("#w-ver details")?.open, season: [...document.querySelectorAll("#w-season [data-ep]")].map((b) => b.dataset.ep) }));
       ok(/Aired /.test(info.about) && /Test Show/.test(info.about) && /^Version: .*FHD/.test(info.ver) && info.open === false && info.season.join() === "tt0000002:1:3",
         "the playing page: when the episode aired, the show, the version folded into one line, and the rest of the season " + JSON.stringify(info));
+    }
+    {   // Skip intro for a regular show: TheIntroDB's times (asked from this page), on the player's bar and its Skip button
+      const n = await page.evaluate(() => Sponsor.loadShow(Player.current, 1400));
+      const marks = await page.evaluate(() => document.querySelectorAll("#ctl-marks > *").length);
+      ok(n === 2 && marks >= 2, `Skip intro for shows: TheIntroDB's intro and credits for this episode, marked on the bar (${n} found, ${marks} marks)`);
+      ok(await page.evaluate(async () => { const before = Sponsor.creditsAt(Player.current.id); await Sponsor.loadShow(Player.current, 8); return before === null && Sponsor.creditsAt(Player.current.id) === 5; }),
+        "Skip intro for shows: known credits (past halfway) are where Up next comes");
+      const parsed = await page.evaluate(() => [Sponsor.community("theintrodb", { intro: [{ start_ms: null, end_ms: 45000 }], credits: [{ start_ms: 1300000, end_ms: null }], recap: [] }, 1400),
+        Sponsor.community("introdb", { intro: { start_sec: 5, end_sec: 60 }, recap: null, outro: { start_sec: 1350, end_sec: 1500 } }, 1400),
+        Sponsor.community("introdb", { intro: { start_sec: 60, end_sec: 5 } }, 1400)]);
+      ok(JSON.stringify(parsed.map((l) => l.map((x) => [x.category, x.start, x.end]))) === JSON.stringify([[["intro", 0, 45], ["outro", 1300, 1400]], [["intro", 5, 60], ["outro", 1350, 1400]], []]),
+        "Skip intro for shows: both databases' answers read (a start from the beginning, credits to the end; nonsense left out) " + JSON.stringify(parsed));
+      await page.evaluate(() => Sponsor.clear());
     }
     await page.hover("#stage video"); await page.click("#ctl-more");
     await page.waitForSelector("#menu:not([hidden]) .menu-item");

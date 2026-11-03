@@ -227,6 +227,8 @@ If playback breaks, that button is the first thing to try.
 | `TV_RECORD_MAX_HOURS` | `12` | Longest live recording |
 | `SPONSORBLOCK_URL` | `https://sponsor.ajay.app` | SponsorBlock service Encore TV asks (a mirror works too) |
 | `ANISKIP_URL` | `https://api.aniskip.com` | AniSkip, for anime's Skip intro / recap / credits (a mirror works too) |
+| `THEINTRODB_URL` | `https://api.theintrodb.org` | TheIntroDB, for regular shows' Skip intro / recap / credits (asked by the page itself; also where intros are sent with a profile's own key) |
+| `INTRODB_URL` | `https://api.introdb.app` | IntroDB, asked when TheIntroDB has nothing for an episode |
 | `TS_TV_SERVE_FILE` | `serve-tv.json` | `serve-tv.json` = Funnel on, `serve-tv-private.json` = tailnet-only |
 | `SETUP_CODE` | empty | Code to create the first (admin) profile; random and printed in the logs when public |
 | `YT_LOCATION` | empty | Country for charts/recommendations (e.g. `US`) |

@@ -360,7 +360,7 @@ Also: the owner hasn't tested TV remote navigation fully yet, and will report.
 1. **Built (0.2.114).** **Fall back to the next version** when one won't start: the next best (closest in quality and sound) by itself, saying so. The app plays it as usual (no fetching media on the server).
 2. **Built (0.2.115; the app update).** **Match the TV's frame rate** for movies (24p on a 60 Hz TV judders): the app switches the TV's refresh rate while a film plays, where Android allows (11+). A setting: everything (the owner's default, YouTube too), movies & shows only, off. Playback holds until the TV has switched.
 3. **Built (0.2.115).** **Sync nudges:** subtitles earlier / later in 0.25 s steps, remembered per version (the owner's choice: files are timed differently); audio delay for a receiver or Bluetooth that lags, remembered per device.
-4. **Skip intro for regular shows** (item 3 above).
+4. **Built (0.2.116).** **Skip intro for regular shows** (item 3 above). Decided: TheIntroDB, then IntroDB (asked from the device, as TheIntroDB's terms want); hand skips learned for every profile on the server; intro, recap and credits each a button by default; intros sent to TheIntroDB with the profile's own key, confirmed each time.
 5. **Type with your phone:** while a search box is open on the TV, the phone's remote has a text field; what's typed shows on the TV.
 6. **A "Coming this week" row on Home:** followed shows' and anime's episodes in the next 7 days, by day (the server has them: New episodes' "soon").
 

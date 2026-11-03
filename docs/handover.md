@@ -74,7 +74,7 @@ Useful adb: `adb exec-out screencap -p > shot.png`, `adb logcat -d | grep -i -E 
 2. **Up next card and sleep timer.** Built in 0.2.112 (see docs/encore-tv.md); never tried on the TV yet.
    - Up next: at the credits (from skip times, else the last 30 s), the next episode's picture and title, with Play now, Cancel and a 10 s countdown (with Autoplay on).
    - Sleep timer: end of this episode or video, or 15 / 30 / 60 / 90 min. The sound fades over the last 30 s. Optionally let the TV sleep, where the box allows.
-3. **Skip intro for regular shows**: learned from your own skips, plus a community database; always a button.
+3. **Skip intro for regular shows**: built in 0.2.116 (docs/encore-tv.md).
 4. **Kids profile**:
    - attached to an adult profile, which controls its settings and sees its watch and search history;
    - an age-rating cap, YouTube restricted mode with no comments, a daily time limit;

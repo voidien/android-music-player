@@ -29,6 +29,7 @@ import urllib.request
 import addons
 import alerts
 import anime
+import introdb
 import dash
 import sponsorblock
 import titlerecs
@@ -86,6 +87,7 @@ def setup(app_module):
     global app, tvp, TV_LIB_DIR, EXPORT_DIR
     app = app_module
     alerts.setup(app_module)
+    introdb.setup(app_module)
     tvp = importlib.import_module(os.environ.get("TV_PROVIDER_MODULE", "ytv"))
     TV_LIB_DIR = os.path.join(app.DATA_DIR, "videos")
     os.makedirs(TV_LIB_DIR, exist_ok=True)
@@ -2164,7 +2166,7 @@ class AddonRoutes:
         self.send_json({"connected": False})
 
 
-class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, AddonRoutes):
+class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, AddonRoutes):
     """Mixed into app.Handler, so these run with the same session, limits and helpers."""
 
     def tv_cookie(self):
@@ -3273,5 +3275,5 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/sub/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_sub, False),
     ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
-] + anime.ROUTES + alerts.ROUTES
+] + anime.ROUTES + alerts.ROUTES + introdb.ROUTES
 

@@ -254,6 +254,14 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_alerts (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "key TEXT NOT NULL, first_seen REAL NOT NULL, added REAL NOT NULL, PRIMARY KEY (user_id, key))",
      "DROP TABLE IF EXISTS tv_alerts"),
+    # Encore TV shows: intros learned from hand skips, per show and season, for every profile (introdb.py)
+    ("CREATE TABLE IF NOT EXISTS tv_show_skips (show_key TEXT NOT NULL, season INTEGER NOT NULL, kind TEXT NOT NULL, "
+     "start REAL NOT NULL, end REAL NOT NULL, count INTEGER NOT NULL, updated REAL NOT NULL, PRIMARY KEY (show_key, season, kind))",
+     "DROP TABLE IF EXISTS tv_show_skips"),
+    # ...and each profile's own TheIntroDB key, to send intros there (a secret like tv_trakt: never sent to a page)
+    ("CREATE TABLE IF NOT EXISTS tv_introdb (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "key TEXT NOT NULL, updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_introdb"),
 ]
 
 
@@ -1061,6 +1069,38 @@ def follow_title(uid, show_key, title, on):
             raise ValueError(f"you can follow up to {FOLLOWS_MAX} shows")
         c.execute("INSERT OR REPLACE INTO tv_title_follows (user_id, show_key, title, created) VALUES (?,?,?,?)",
                   (uid, show_key, json.dumps(title), time.time()))
+
+
+def learned_skip(show_key, season, kind):
+    """An intro learned for a show's season (introdb.py): {"start", "end", "count", "updated"}, else the show's other
+    seasons' best (most seen), else None."""
+    r = conn().execute("SELECT * FROM tv_show_skips WHERE show_key=? AND season=? AND kind=?", (show_key, season, kind)).fetchone() \
+        or conn().execute("SELECT * FROM tv_show_skips WHERE show_key=? AND kind=? AND count>=2 ORDER BY count DESC LIMIT 1", (show_key, kind)).fetchone()
+    return {k: r[k] for k in ("start", "end", "count", "updated")} if r else None
+
+
+def learn_skip(show_key, season, kind, start, end, merge):
+    """One more hand skip for a show's season: merge(old, start, end) decides what's kept."""
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT * FROM tv_show_skips WHERE show_key=? AND season=? AND kind=?", (show_key, season, kind)).fetchone()
+        x = merge({k: r[k] for k in ("start", "end", "count", "updated")} if r else None, start, end)
+        c.execute("INSERT OR REPLACE INTO tv_show_skips (show_key, season, kind, start, end, count, updated) VALUES (?,?,?,?,?,?,?)",
+                  (show_key, season, kind, x["start"], x["end"], x["count"], x["updated"]))
+    return x
+
+
+def get_introdb_key(uid):
+    r = conn().execute("SELECT key FROM tv_introdb WHERE user_id=?", (uid,)).fetchone()
+    return r["key"] if r else None
+
+
+def set_introdb_key(uid, key):
+    if key:
+        _tx("INSERT OR REPLACE INTO tv_introdb (user_id, key, updated) VALUES (?,?,?)", (uid, key, time.time()))
+    else:
+        _tx("DELETE FROM tv_introdb WHERE user_id=?", (uid,))
 
 
 ALERTS_KEEP = 30 * 86400

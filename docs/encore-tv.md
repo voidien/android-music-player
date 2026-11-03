@@ -534,6 +534,17 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Skip intro for regular shows (0.2.116)
+
+- `server/introdb.py`, the page's `Sponsor.loadShow`. For an episode of a show that isn't anime (anime: AniSkip first):
+  1. The server gives the addresses (GET /api/tv/shows/skips/series/<item>?len=): TheIntroDB (`/v4/media?imdb_id&season&episode&duration_ms`), then IntroDB (`/segments?imdb_id&season&episode`), by the show's IMDb id. The page asks them itself, in order, stopping at the first with the episode: TheIntroDB's terms want lookups from the viewer's device, never a server asking for several people. The page's Content-Security-Policy allows exactly those two origins (`introdb.origins()`).
+  2. Their intro, recap and credits become the same segments as anime's (the app's Skip button, or the page's). Known credits past halfway are also when Up next comes.
+  3. Nothing there: the intro learned on this server for the show's season (or its best-seen other season).
+- **Learning:** a skip forward by hand (one jump, or presses close together: they add up until 4 s pass) of 20 s to 3 min, starting in the first 10 minutes and first third of an episode, is sent to the server (POST …/learn), which keeps one intro per show and season for every profile (`introdb.merge`: the same one averaged in, a different one replacing one seen once). Jumps that land at a known segment's end (the Skip button's own) don't count.
+- **Contributing:** with the profile's own TheIntroDB key (Account → Shows; kept on the server, table `tv_introdb`, never sent to a page) and no community intro for the episode, a learned skip brings "Send this intro (m:ss–m:ss) to TheIntroDB?"; Send posts it from the server with that key (`/v4/submit`, the file's length too). TheIntroDB reviews it before it's public.
+- **Settings:** `show_skip` {intro, recap, outro}: Show a Skip button (default, the owner's rule), Skip automatically, Do nothing; Account → Shows.
+- Env for tests: `THEINTRODB_URL`, `INTRODB_URL`.
+
 ## Frame rate, sync nudges, and the playing page (0.2.115)
 
 - **Match the TV's frame rate** (`FrameRate.kt`, TV boxes): once the video's frame rate is known (its track), the TV switches to the display mode with the same resolution whose refresh rate is the nearest whole multiple (within 0.5 %; 24 Hz before 48 or 120), through the window's `preferredDisplayModeId`. Playback pauses until the display says it switched (or 4 s), then plays on. The TV's own mode comes back when Encore is left, the player stops, or the setting goes off. Account → Match the TV's frame rate: everything (default, YouTube too), movies & shows only, off (per TV, `Prefs.frameRate`).

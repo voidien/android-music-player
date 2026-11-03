@@ -234,6 +234,8 @@ def addon(path, host):
 
 
 ANISKIP_CALLS = []   # what Encore asked the fake AniSkip (mal, episode, query)
+INTRODB_SUBMITS = []   # what Encore sent the fake TheIntroDB (its key, the body)
+CORS = {"Access-Control-Allow-Origin": "*"}   # (the fake intro databases are asked from the page, like the real ones)
 ANILIST_CALLS = []   # what Encore asked the fake AniList (operation, variables), for tests to check
 AL_RELATIONS = {1001: [("SEQUEL", 1002)], 1002: [("PREQUEL", 1001), ("SIDE_STORY", 1003)], 1003: [("PARENT", 1002)]}
 
@@ -564,6 +566,20 @@ class H(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
             code, body, ctype, extra = anilist_oauth("POST", path, "", json.loads(self.rfile.read(n) or b"{}"))
             return self.send(code, body, ctype, extra)
+        if path == "/theintrodb/v4/submit":   # the fake TheIntroDB takes a submission with a key ("bad-key...": refused)
+            import json
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}")
+            key = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+            INTRODB_SUBMITS.append({"key": key, "body": body})
+            if key.startswith("bad-key"):
+                return self.send(401, json.dumps({"error": "Unauthorized"}).encode(), "application/json")
+            return self.send(200, json.dumps({"ok": True, "submissions": [{"status": "pending"}]}).encode(), "application/json")
+        if path == "/introdb-calls":
+            import json
+            body = json.dumps(INTRODB_SUBMITS).encode()
+            INTRODB_SUBMITS.clear()
+            return self.send(200, body, "application/json")
         if path in ("/tmdb-calls", "/trakt-calls", "/anilist-calls"):   # what Encore asked them (and forget it)
             import json
             calls = TMDB_CALLS if path == "/tmdb-calls" else TRAKT_CALLS if path == "/trakt-calls" else ANILIST_CALLS
@@ -621,6 +637,20 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, anime_map(), "application/json")
         if u.path == "/kitsu/mappings":
             return self.send(*kitsu_mappings(u.query))
+        if u.path == "/theintrodb/v4/media":   # a fake TheIntroDB: Test Show S1E2 has an intro (and credits); others none
+            import json
+            q = urllib.parse.parse_qs(u.query)
+            if q.get("imdb_id") == ["tt0000002"] and q.get("season") == ["1"] and q.get("episode") == ["2"]:
+                return self.send(200, json.dumps({"tvdb_id": 1, "type": "tv", "intro": [{"start_ms": 1000, "end_ms": 4000}], "recap": [],
+                                                  "credits": [{"start_ms": 5000, "end_ms": None}], "preview": []}).encode(), "application/json", CORS)
+            return self.send(404, json.dumps({"error": "no submissions for this media", "code": "no_submissions"}).encode(), "application/json", CORS)
+        if u.path == "/introdb/segments":   # a fake IntroDB: Test Show S1E3 has an intro (TheIntroDB hasn't)
+            import json
+            q = urllib.parse.parse_qs(u.query)
+            if q.get("imdb_id") == ["tt0000002"] and q.get("season") == ["1"] and q.get("episode") == ["3"]:
+                return self.send(200, json.dumps({"imdb_id": "tt0000002", "intro": {"start_sec": 0.5, "end_sec": 3.5}, "recap": None, "outro": None,
+                                                  "no_intro": False}).encode(), "application/json", CORS)
+            return self.send(404, json.dumps({"error": "not found"}).encode(), "application/json", CORS)
         m = re.match(r"^/aniskip/v2/skip-times/(\d+)/(\d+)$", u.path)
         if m:   # a fake AniSkip: Test Anime (MAL 5001) episodes have an intro (two cuts), a recap and credits
             import json
