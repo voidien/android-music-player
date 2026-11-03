@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Parallel_Search__web_search",
+      "mcp__Parallel_Search__web_fetch"
+    ]
+  }
+}
