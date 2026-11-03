@@ -2195,8 +2195,20 @@ try {
   await phone.waitForFunction(() => !Cast.screen, null, { timeout: 10000 });   // (the casting before is over on the phone too)
   await phone.goto(BASE + "/#/title/movie/tt0000001");
   await phone.waitForSelector("#t-versions");
+  // (the owner's phone: a movie with a long cast row and a longer description made the page wider than the screen, so the
+  // phone zoomed out and the Versions list opened off it)
+  await phone.waitForSelector("#t-cast .person");
+  await phone.evaluate(() => {
+    const row = document.querySelector("#t-cast .people.row"), one = row.firstElementChild;
+    for (let i = 0; i < 16; i++) row.append(one.cloneNode(true));
+    document.querySelector(".t-info p").textContent = "A brave girl and her friends must escape a kids television show.";
+  });
+  ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth && innerWidth === 400 && document.querySelector(".t-info").getBoundingClientRect().right <= 400),
+    "phone movie page with a long cast: nothing wider than the screen (the cast row scrolls by itself)");
   await phone.click("#t-versions");
   await phone.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
+  ok(await phone.evaluate(() => { const r = document.querySelector("#menu").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.top < innerHeight; }),
+    "phone movie page: the Versions list opens on the screen");
   await phone.click("#menu .menu-item >> nth=0");
   await phone.waitForSelector("#w-cast", { timeout: 20000 });
   await phone.click("#w-cast");

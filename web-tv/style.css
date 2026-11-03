@@ -662,7 +662,7 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
   -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent); pointer-events: none; }
 .t-top { position: relative; display: flex; gap: 24px; align-items: flex-start; padding-top: 24px; }
 .t-poster { width: 200px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius); background: var(--card); flex: none; }
-.t-info { min-width: 0; flex: 1; }
+.t-info { min-width: 0; max-width: 100%; flex: 1; }   /* (never as wide as its cast row: that row scrolls inside it) */
 .t-info h1 { margin: 0 0 6px; }
 .episodes { display: grid; gap: 10px; }
 .episode { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; align-items: start; text-align: left; background: var(--card); border: 0;
@@ -671,7 +671,7 @@ body:not([data-layout="desktop"]):not([data-layout="tv"]) .top-cast, body[data-l
 .episode img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--bg2); }
 .ep-text { display: grid; gap: 4px; }
 .menu-sub { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; white-space: pre-line; }   /* (an addon's lines, as it formats them) */
-@media (max-width: 640px) { .t-top { flex-direction: column; } .t-poster { width: 140px; } .episode { grid-template-columns: 120px minmax(0, 1fr); } }
+@media (max-width: 640px) { .t-top { flex-direction: column; align-items: stretch; } .t-poster { width: 140px; } .episode { grid-template-columns: 120px minmax(0, 1fr); } }
 .row-form { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .row-form .field { flex: 1; min-width: 0; }
 .search-box .ts-icon svg { width: 20px; height: 20px; color: var(--muted); }
