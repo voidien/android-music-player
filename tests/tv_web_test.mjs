@@ -61,11 +61,11 @@ const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(
 const FAKE = () => {
   const log = [], P = { id: null, pos: 0, playing: false, shown: null };
   const emit = (m) => setTimeout(() => window.__encoreTVNative && window.__encoreTVNative(JSON.stringify(m)), 0);
-  const state = () => P.id && emit({ type: "state", id: P.id, pos: P.pos, dur: 6, playing: P.playing, heights: [360, 720] });
+  const state = () => P.id && emit({ type: "state", id: P.id, pos: P.pos, dur: P.dur || 6, playing: P.playing, heights: [360, 720] });
   setInterval(() => {
     if (!P.playing || !P.id || P.hold) return;   // hold: the test stops the clock while it looks around
     P.pos = Math.round((P.pos + 0.1) * 10) / 10;   // real time: a 6-second video lasts 6 seconds
-    if (P.pos >= 6) { P.playing = false; state(); emit({ type: "ended", id: P.id }); return; }
+    if (P.pos >= (P.dur || 6)) { P.playing = false; state(); emit({ type: "ended", id: P.id }); return; }
     state();
   }, 100);
   const sb = [];   // SponsorBlock segments handed to the app (kept apart from the player calls)
@@ -75,7 +75,11 @@ const FAKE = () => {
     share: (j) => log.push(["share", JSON.parse(j)]),
     showKeyboard: () => log.push(["showKeyboard"]),
     videoCorner: (j) => log.push(["videoCorner", j === "null" ? null : JSON.parse(j)]),
-    play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; state(); },
+    play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; P.dur = null; state(); },
+    upNext: (j) => log.push(["upNext", j === "null" ? null : JSON.parse(j)]),
+    setSleep: (j) => log.push(["setSleep", j === "null" ? null : JSON.parse(j)]),
+    sleepNow: (ms) => { log.push(["sleepNow", ms]); P.playing = false; state(); },
+    sleepCancel: () => log.push(["sleepCancel"]),
     resume: () => { log.push(["resume"]); P.playing = true; state(); },
     pause: () => { log.push(["pause"]); P.playing = false; state(); },
     seek: (ms) => { log.push(["seek", ms]); P.pos = ms / 1000; state(); },
@@ -2257,9 +2261,82 @@ try {
   ok(await tvp.evaluate(() => Titles.picks(Player.current).picture === "fill"), "a picture size picked on the app's player: remembered for this movie");
   await phone.waitForFunction(() => /Test Movie/.test(document.querySelector("#r-title")?.textContent || ""), null, { timeout: 10000 });
   ok(await phone.evaluate(() => document.querySelector("#video").paused), "and the phone stops, its remote saying what's on");
+  // the sleep timer from the phone: the TV keeps the time, the phone shows what's left
+  await phone.click("#r-sleep");
+  await phone.click('#menu .menu-item:has-text("30 minutes")');
+  await tvp.waitForFunction(() => Sleep.state()?.mode === "time" && Sleep.state().left > 1790, null, { timeout: 10000 });
+  ok(await tvp.evaluate(() => window.__fake.log.some((l) => l[0] === "setSleep" && l[1]?.mode === "time" && l[1].until > Date.now() + 1790000)),
+    "sleep timer from the phone: the TV has it (and tells its own player's Sleep timer list)");
+  await phone.waitForFunction(() => /Sleep: 30 min left/.test(document.querySelector("#r-sleep-t")?.textContent || ""), null, { timeout: 15000 });
+  ok(true, "sleep timer: the phone's remote shows the time left");
+  await phone.click("#r-sleep");
+  await phone.click('#menu .menu-item:has-text("Off")');
+  await tvp.waitForFunction(() => !Sleep.on, null, { timeout: 10000 });
+  {
+    const sid = await tvp.evaluate(() => Screen.id());
+    ok((await phone.request.post(BASE + `/api/tv/screens/${sid}/command`, { data: { cmd: "sleep", value: "45" }, headers: { Origin: BASE } })).status() === 400, "sleep timer: only its choices");
+  }
   await phone.click("#r-stop");
   await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").length === 4, null, { timeout: 10000 });
   ok(true, "stopping: the TV is back on its own video");
+  {   // Up next on an episode (the app's card) at the credits: Cancel, then Play now; the sleep timer's end on an episode
+    const vers = async (id) => (await (await tvp.request.get(BASE + `/api/tv/addon/streams/series/${id}`)).json()).versions;
+    const e2 = (await vers("tt0000002:1:2")).find((v) => /FHD/.test(v.name));
+    const E2 = "a:series:tt0000002:1:2";
+    const playEp = async () => {
+      await tvp.goto(BASE + `/#/play/${encodeURIComponent(E2)}?v=${e2.v}`);
+      await tvp.waitForFunction((id) => window.__fake.P.id === id && Player.current?.id === id, E2, { timeout: 20000 });
+      await tvp.evaluate(() => { const P = window.__fake.P; P.hold = true; P.dur = 1400; P.pos = 600; P.playing = true; });
+      await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "state", id: window.__fake.P.id, pos: 600, dur: 1400, playing: true })));
+    };
+    const at = (pos) => tvp.evaluate((p) => { window.__fake.P.pos = p; window.__encoreTVNative(JSON.stringify({ type: "state", id: window.__fake.P.id, pos: p, dur: 1400, playing: true })); }, pos);
+    const cards = () => tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).map((l) => l[1]));
+    await tvp.evaluate(() => store.set(ukey("autoplay"), true));
+    await playEp();
+    await at(1300);
+    await sleep(600);
+    ok((await cards()).length === 0, "Up next: not before the credits");
+    await at(1375);   // (no credits time known: 30 s before the end)
+    await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "upNext" && l[1]), null, { timeout: 15000 });
+    const c1 = (await cards()).pop();
+    ok(c1.id === E2 && c1.title === "Test Show" && /^S1 E3/.test(c1.sub) && c1.seconds === 10 && /^http.*\/api\/img/.test(c1.art),
+      "Up next: at the credits, the next episode's picture and title, a 10 s countdown (Autoplay on) " + JSON.stringify(c1));
+    await tvp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "cancel" })), E2);
+    await tvp.evaluate(() => { window.__fake.log.length = 0; window.__encoreTVNative(JSON.stringify({ type: "ended", id: window.__fake.P.id })); });
+    await sleep(1500);
+    ok(!(await tvp.evaluate(() => window.__fake.log.some((l) => l[0] === "play"))), "Up next: Cancel, and nothing plays after it");
+    await playEp();
+    await at(1380);
+    await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).length >= 1, null, { timeout: 15000 });
+    ok(true, "Up next: the same episode again (or rewound): the card comes again at the credits");
+    await tvp.evaluate((id) => { window.__fake.log.length = 0; window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "now" })); }, E2);
+    await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "a:series:tt0000002:1:3"), null, { timeout: 20000 });
+    ok(true, "Up next: Play now plays the next episode at once");
+    await tvp.evaluate(() => store.set(ukey("autoplay"), false));
+    await playEp();
+    await at(1380);
+    await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).length >= 1, null, { timeout: 15000 });
+    ok((await cards()).pop().seconds === 0, "Up next: with Autoplay off, the card with no countdown");
+    await tvp.evaluate(() => store.set(ukey("autoplay"), true));
+    // the sleep timer: at the end of this one: the sound fades over its last 30 s, then paused and black; no Up next card
+    await playEp();
+    await tvp.evaluate(() => { window.__fake.log.length = 0; Sleep.set("end"); });
+    await at(1385);
+    await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "sleepNow"), null, { timeout: 10000 });
+    const sl = await tvp.evaluate(() => ({ ms: window.__fake.log.find((l) => l[0] === "sleepNow")[1], cards: window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).length }));
+    ok(sl.ms > 10000 && sl.ms <= 15000 && sl.cards === 0, "sleep timer, at the end of this one: the app fades the sound over what's left, then sleeps; no Up next " + JSON.stringify(sl));
+    await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sleep", done: true })));
+    ok(await tvp.evaluate(() => !Sleep.on), "sleep timer: off once it's done");
+    // the app's own Sleep timer list: its pick reaches the page
+    await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sleep", value: "60" })));
+    ok(await tvp.evaluate(() => Sleep.state()?.mode === "time" && Math.round(Sleep.state().left / 60) === 60 && /60 min left/.test(Sleep.label())), "sleep timer: picked on the app's player");
+    // a press during the fade: still awake, the timer goes off and the sound comes back
+    await tvp.evaluate(() => { window.__fake.log.length = 0; Sleep.set("end"); window.EncoreTVAndroid.idleMs = () => 0; });
+    await at(1385);
+    await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "sleepCancel"), null, { timeout: 10000 });
+    ok(await tvp.evaluate(() => !Sleep.on), "sleep timer: a press during the fade keeps you watching (the timer goes off)");
+    await tvp.evaluate(() => { delete window.EncoreTVAndroid.idleMs; window.__fake.P.hold = false; });
+  }
   await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
   await cctx.close(); await pctx.close();
 

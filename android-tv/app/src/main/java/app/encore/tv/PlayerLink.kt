@@ -241,6 +241,26 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         main.post(step)
     }
 
+    /** The sleep timer's last [ms]: the sound fades out, then it pauses at full volume again (a press on play later
+     *  isn't silent) and [then] runs (the screen goes black). [cancelSleep]: a press meanwhile, the sound back. */
+    fun sleep(ms: Long, then: () -> Unit) = with { c ->
+        fading?.let { main.removeCallbacks(it) }
+        val t0 = SystemClock.uptimeMillis()
+        val from = c.volume.takeIf { it > 0f } ?: 1f
+        val step = object : Runnable {
+            override fun run() {
+                val k = ((SystemClock.uptimeMillis() - t0).toFloat() / ms.coerceAtLeast(1)).coerceIn(0f, 1f)
+                c.volume = from * (1 - k) * (1 - k)   // (squared: it sounds like an even fade to the ear)
+                if (k < 1f) main.postDelayed(this, 100)
+                else { fading = null; c.pause(); c.volume = 1f; then() }
+            }
+        }
+        fading = step
+        main.post(step)
+    }
+
+    fun cancelSleep() = with { unfade(it) }
+
     private fun unfade(c: MediaController) {
         fading?.let { main.removeCallbacks(it) }
         fading = null

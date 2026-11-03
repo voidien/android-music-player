@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.111";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.112";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1031,6 +1031,8 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "tracks" && m.id === cur) Titles.remember(Player.current, m);   // audio or subtitles picked on the app's player
     else if (m.type === "picture" && m.id === cur) Titles.remember(Player.current, { picture: m.mode });   // picture size, likewise
     else if (m.type === "stillwatching") Still.answer(m);   // the app's "Still watching?": Keep watching or Stop
+    else if (m.type === "upnext") UpNext.answer(m);   // the app's Up next card: Play now, Cancel, or its countdown ran out
+    else if (m.type === "sleep") Sleep.fromApp(m);   // the app's Sleep timer list, or its fade finished
     else if (m.type === "sound" && m.id === cur && m.sound) { Sound.remember(Player.current, m.sound); Controls.tick?.(); }   // Sound, on the app's player
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
     else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);
@@ -1503,6 +1505,7 @@ const Player = (() => {
     savePos();
     Cover.hide();
     Sponsor.clear();
+    UpNext.clear();
     loadSeq++;
     shown = null;   // (unloading it can sound like the video ended: that mustn't start the next one)
     await E.stop();
@@ -1516,6 +1519,8 @@ const Player = (() => {
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
     const it = cur;
+    if (Sleep.atEnd(it)) return;   // (the sleep timer: at the end of this one)
+    if (UpNext.held(it.id)) return;   // (Up next was cancelled: nothing plays after it)
     if (cur.type === "addon") { if (autoplay()) Still.gate(it, () => next(true)); return; }
     if (autoplay() || qi < queue.length - 1 || Queue.items.length) Still.gate(it, () => next());
   });
@@ -1603,7 +1608,7 @@ const Player = (() => {
     if (cur && shown === cur.id && E.time > 0) lastGood = { id: cur.id, t: E.time };
     // a movie or an episode, once its length is known: an anime's skips (intro, recap, credits)
     if (cur?.type === "addon" && shown === cur.id && E.duration > 0 && skipsFor !== cur.id && Features.has("tv_anime")) { skipsFor = cur.id; Sponsor.loadAnime(cur, E.duration); }
-    Sponsor.tick(); Controls.tick();
+    Sponsor.tick(); Controls.tick(); UpNext.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
     // 30 s before the end: get the next video ready, so autoplay starts it at once
     const left = (E.duration || 0) - (E.time || 0);
@@ -1629,7 +1634,8 @@ const Player = (() => {
     if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
     else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
   });
-  return { open, openAddon, next, stop, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }) };
+  return { open, openAddon, next, stop, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+    upNext, playsOn: () => autoplay() || qi < queue.length - 1 || Queue.items.length > 0 };
 })();
 
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
@@ -1868,10 +1874,10 @@ const SB_DEFAULTS = { markers: true, sponsor: "auto", selfpromo: "auto", interac
 const Sponsor = (() => {
   const E = () => Player.engine;
   const btn = $("#sb-skip"), bar = $("#ctl-marks");
-  let segs = [], id = null, undone = new Set(), started = 0, seq = 0, native = false, warmed = new Set();
+  let segs = [], id = null, undone = new Set(), started = 0, seq = 0, native = false, warmed = new Set(), credits = null;
   const prefs = () => ({ ...SB_DEFAULTS, ...(state.me?.settings?.sponsorblock || {}) });
   function clear() {
-    seq++; segs = []; id = null; undone = new Set(); warmed = new Set(); btn.hidden = true; bar.hidden = true; bar.innerHTML = "";
+    seq++; segs = []; id = null; credits = null; undone = new Set(); warmed = new Set(); btn.hidden = true; bar.hidden = true; bar.innerHTML = "";
     if (native) { native = false; try { window.EncoreTVAndroid.setSegments("null"); } catch { /* older app */ } }
   }
   async function load(d) {
@@ -1900,6 +1906,8 @@ const Sponsor = (() => {
     try { items = (await api(`/api/tv/anime/skips/${p.kind}/${enc(p.item)}?len=${Math.round(dur)}`)).items || []; } catch { return; }
     if (my !== seq || Player.current?.id !== it.id) return;
     id = it.id; started = Date.now();
+    const ed = items.find((x) => x.category === "outro" && x.start > dur * 0.5);   // (where the credits start: Up next's moment, whatever's skipped)
+    credits = ed ? { id: it.id, at: ed.start } : null;
     segs = items.map((x) => ({ ...x, action: choice[x.category] || "off", label: ANIME[x.category]?.[0] || x.category })).filter((x) => x.action !== "off");
     if (!segs.length) return;
     const B = window.EncoreTVAndroid;
@@ -1960,7 +1968,7 @@ const Sponsor = (() => {
     try { return ((await api(`/api/tv/segments/${enc(vid)}`)).items || []).filter((x) => p[x.category] === "auto" && x.category !== "poi_highlight" && x.end > x.start)
       .map((x) => ({ ...x, label: SB[x.category]?.[0] || x.category })); } catch { return []; }
   }
-  return { load, loadAnime, tick, clear, castSegments };
+  return { load, loadAnime, tick, clear, castSegments, creditsAt: (vid) => (credits && credits.id === vid ? credits.at : null) };
 })();
 
 // --------------------------------------------------- the page's own player controls
@@ -2126,6 +2134,7 @@ const Controls = (() => {
         AddonSubs.count ? { k: "cc", icon: "cc", on: AddonSubs.on, label: "Subtitles", run: () => AddonSubs.menu() } : null,
         { k: "picture", top: true, icon: "aspect", on: Picture.mode !== "fit", label: `Picture size: ${Picture.name}`, run: () => Picture.menu() },
         { k: "fx", top: true, icon: "eq", on: Sound.now.mode !== "off", label: `Sound: ${Sound.label(Sound.now)}`, run: () => Sound.menu() },
+        { k: "sleep", icon: "clock", on: Sleep.on, label: Sleep.label(), run: () => Sleep.menu() },
         { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
       ].filter(Boolean);
     }
@@ -2141,6 +2150,7 @@ const Controls = (() => {
         run: () => { E().setAudioOnly(!E().audioOnly); toast(E().audioOnly ? "Sound only" : "Picture back on"); update(); } },
       { k: "search", top: true, icon: "search", label: "Search", run: async () => { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); location.hash = "#/search"; } },
       live ? null : { k: "fx", top: true, icon: "eq", on: Sound.now.mode !== "off", label: `Sound: ${Sound.label(Sound.now)}`, run: () => Sound.menu() },
+      { k: "sleep", icon: "clock", on: Sleep.on, label: Sleep.label(), run: () => Sleep.menu() },
       ch.id ? { k: "channel", icon: "user", label: "Go to the channel", run: async () => { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); location.hash = `#/channel/${enc(ch.id)}`; } } : null,
       { k: "like", icon: state.likes.has(v.id) ? "heartOn" : "heart", on: state.likes.has(v.id), label: state.likes.has(v.id) ? "Liked (unlike)" : "Like", run: async () => { await setLike(v, !state.likes.has(v.id)); update(); } },
       { k: "later", icon: "clock", on: state.later.has(v.id), label: state.later.has(v.id) ? "In Watch later (remove)" : "Save to Watch later", run: async () => { await setLater(v, !state.later.has(v.id)); update(); } },
@@ -2860,7 +2870,196 @@ const Still = (() => {
     const w = waiting; waiting = null;
     if (m.go) w.keep();
   }
-  return { gate, answer, mark, get streak() { return streak; } };
+  return { gate, answer, mark, lastInput, get streak() { return streak; } };
+})();
+
+// Up next (roadmap §I.2): a card with the next one's picture and title, Play now and Cancel. Episodes: at the credits
+// (where the anime's credits start, else 30 s before the end), with a 10 s countdown when Autoplay's on (none when
+// it's off: nothing starts unless you press Play now). YouTube: the last 10 s, only when something plays on by itself.
+// The app draws it over its own player (UpNextCard.kt); a browser, here. Cancel: nothing plays after this one
+const UpNext = (() => {
+  const B = () => window.EncoreTVAndroid;
+  const COUNT = 10;
+  let forId = null, held = null, next = null, left = 0, timer = 0, seq = 0, native = false;
+  const card = () => $("#upnext");
+  function clear() {
+    seq++; clearInterval(timer); timer = 0;
+    if (native) { try { B().upNext("null"); } catch { /* older app */ } }
+    native = false;
+    const c = card(); if (c) c.hidden = true;
+    forId = null; next = null;
+  }
+  // from the player's clock (time updates)
+  function tick() {
+    const E = Player.engine, cur = Player.current;
+    if (forId && cur?.id !== forId) { clear(); held = null; }
+    if (!cur || E.live || !(E.duration > 60) || Sleep.ending(cur)) return;
+    const episode = cur.type === "addon";
+    if (episode && cur.season == null) return;   // (a movie: nothing after it)
+    const at = episode ? (Sponsor.creditsAt(cur.id) ?? E.duration - 30) : E.duration - COUNT;
+    if (E.time < at - 5 && (forId === cur.id || held === cur.id)) { clear(); held = null; return; }   // (rewound, or started again: it comes again at the credits)
+    if (forId === cur.id || held === cur.id) return;
+    if (E.time < at || E.time > E.duration - 1.5) return;
+    forId = cur.id;
+    show(cur, episode);
+  }
+  async function show(cur, episode) {
+    const my = ++seq, auto = Player.autoplay();
+    let n = null;
+    if (episode) {
+      try { n = await Titles.after(cur); } catch { return; }
+      if (!n) return;
+      n = { title: n.show.name, sub: `S${n.show.season} E${n.show.episode}${n.show.episode_name ? " · " + n.show.episode_name : ""}`, thumb: n.show.thumb };
+    } else {
+      const v = Player.upNext();
+      if (!v || !Player.playsOn()) return;   // (YouTube: only when something would play on by itself)
+      n = { title: v.title, sub: v.channel?.name || "", thumb: v.thumb };
+    }
+    if (my !== seq || Player.current?.id !== cur.id) return;
+    next = n;
+    const E = Player.engine;
+    left = episode ? (auto ? COUNT : 0) : Math.max(1, Math.min(COUNT, Math.round(E.duration - E.time)));
+    native = !!(E.native && typeof B()?.upNext === "function");
+    if (native) {
+      try { B().upNext(JSON.stringify({ id: cur.id, title: n.title, sub: n.sub, art: n.thumb ? new URL(img(n.thumb, 544), location.href).href : "", seconds: left })); return; }
+      catch { native = false; }
+    }
+    draw();
+    const c = card(); c.hidden = false;
+    if (SpatialNav.on) c.querySelector("[data-un=now]")?.focus({ preventScroll: true });
+    if (left > 0) timer = setInterval(() => { left--; if (left <= 0) answer({ id: cur.id, go: "auto" }); else draw(); }, 1000);
+  }
+  function draw() {
+    let c = card();
+    if (!c) { c = document.createElement("div"); c.id = "upnext"; c.className = "upnext"; c.hidden = true; $("#stage").append(c);
+      c.addEventListener("click", (e) => { const b = e.target.closest("[data-un]"); if (b && forId) answer({ id: forId, go: b.dataset.un }); }); }
+    c.innerHTML = `<img alt="" src="${next.thumb ? img(next.thumb, 544) : "/logo.svg"}"><div><div class="muted small">${left > 0 ? `Up next in ${left}` : "Up next"}</div>
+      <b>${esc(next.title)}</b>${next.sub ? `<div class="muted small">${esc(next.sub)}</div>` : ""}
+      <div class="upnext-btns"><button class="btn accent small" data-un="now">${svg("play")} Play now</button><button class="btn small" data-un="cancel">Cancel</button></div></div>`;
+  }
+  // Play now (a press: someone's there), the countdown (automatic, so "Still watching?" may ask first), or Cancel
+  function answer(m) {
+    const cur = Player.current;
+    if (!cur || m.id !== cur.id || forId !== cur.id) return;
+    const go = m.go;
+    native = false;   // (the app's card has gone by itself)
+    clearInterval(timer); timer = 0;
+    const c = card(); if (c) c.hidden = true;
+    if (go === "cancel") { held = cur.id; toast("Nothing plays after this one"); return; }
+    if (go === "now") { Still.mark(); Player.next(true); }
+    else if (go === "auto") Still.gate(cur, () => Player.next(true));
+  }
+  // the web card: Back is Cancel
+  addEventListener("keydown", (e) => {
+    const c = card();
+    if (c && !c.hidden && (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack") && forId) { e.preventDefault(); e.stopPropagation(); answer({ id: forId, go: "cancel" }); }
+  }, true);
+  return { tick, clear, answer, held: (vid) => held === vid, get showing() { return !!forId && !!next; } };
+})();
+
+// The sleep timer (roadmap §I.2): at the end of this episode or video, or after 15 / 30 / 60 / 90 minutes. Over its
+// last 30 s the sound fades; then it pauses and the screen goes black (the TV's backlight off), and any button brings
+// it back, paused where it was. A press during the fade keeps you watching (the timer goes off). Set from the player
+// (here, or the app's own Sleep timer list) or from a phone; the TV keeps the time
+const Sleep = (() => {
+  const B = () => window.EncoreTVAndroid;
+  const FADE = 30;
+  const CHOICES = [["off", "Off"], ["end", "At the end of this episode or video"], ["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"], ["90", "1 hour 30 minutes"]];
+  let mode = null, until = 0, timer = 0, fadeAt = 0, fading = false, webVol = null;
+  const left = () => {
+    if (mode === "time") return Math.max(0, (until - Date.now()) / 1000);
+    if (mode === "end") { const E = Player.engine; return Player.current && E.duration > 0 && !E.live ? Math.max(0, E.duration - E.time) : null; }
+    return null;
+  };
+  function label() {
+    if (!mode) return "Sleep timer";
+    if (mode === "end") return "Sleep timer: at the end of this one";
+    return `Sleep timer: ${Math.ceil(left() / 60)} min left`;
+  }
+  const state = () => (mode ? { mode, left: Math.round(left() ?? 0) } : null);
+  function tellApp() {
+    try { B()?.setSleep?.(mode ? JSON.stringify({ mode, until: mode === "time" ? until : 0 }) : "null"); } catch { /* older app */ }
+  }
+  function set(v, quiet = false) {
+    cancelFade();
+    clearInterval(timer); timer = 0;
+    if (v === "end") { mode = "end"; until = 0; }
+    else if (+v > 0) { mode = "time"; until = Date.now() + +v * 60000; }
+    else { mode = null; until = 0; }
+    if (mode) timer = setInterval(tick, 1000);
+    tellApp(); Controls.tick?.();
+    if (!quiet) toast(mode ? label() : "Sleep timer off");
+  }
+  function tick() {
+    const l = left();
+    if (l == null) return;
+    const E = Player.engine;
+    if (fading && Still.lastInput() > fadeAt + 500) { set("off", true); toast("Still awake: sleep timer off"); return; }
+    if (!fading && l <= FADE && Player.current && !E.paused) startFade(l);
+    if (mode === "time" && l <= 0 && !fading) asleep();   // (nothing playing at the time: just dark)
+  }
+  function startFade(l) {
+    fading = true; fadeAt = Date.now();
+    const E = Player.engine;
+    if (E.native && typeof B()?.sleepNow === "function") { try { B().sleepNow(Math.round(l * 1000)); return; } catch { /* older app: as a browser */ } }
+    const v = $("#video"); webVol = v.volume;
+    const t0 = Date.now(), ms = l * 1000;
+    const step = () => {
+      if (!fading) return;
+      const k = Math.min(1, (Date.now() - t0) / Math.max(1, ms));
+      v.volume = webVol * (1 - k) * (1 - k);
+      if (k < 1) setTimeout(step, 100); else asleep();
+    };
+    step();
+  }
+  function cancelFade() {
+    if (!fading) return;
+    fading = false;
+    if (Player.engine.native) { try { B()?.sleepCancel?.(); } catch { /* older app */ } }
+    if (webVol != null) { $("#video").volume = webVol; webVol = null; }
+  }
+  // the end: paused, the sound back as it was (for a press on Play later), and black
+  function asleep() {
+    const E = Player.engine;
+    if (!E.native || typeof B()?.sleepNow !== "function") {
+      E.pause();
+      if (webVol != null) { $("#video").volume = webVol; webVol = null; }
+      dark(true);
+    }
+    fading = false; mode = null; until = 0; clearInterval(timer); timer = 0; tellApp(); Controls.tick?.();
+  }
+  function dark(on) {
+    let d = $("#sleep-dark");
+    if (!on) { d?.remove(); return; }
+    if (d) return;
+    d = document.createElement("div"); d.id = "sleep-dark"; d.className = "sleep-dark";
+    d.innerHTML = '<span>Sleep timer · press any button to turn the screen back on</span>';
+    (document.fullscreenElement || Pop.host() || document.body).append(d);
+    const wake = (e) => { e.preventDefault(); e.stopPropagation(); dark(false); removeEventListener("keydown", wake, true); removeEventListener("pointerdown", wake, true); };
+    addEventListener("keydown", wake, true); addEventListener("pointerdown", wake, true);
+  }
+  // the episode or video ended: with "at the end of this one", it sleeps instead of playing on
+  function atEnd(it) {
+    if (mode !== "end") return false;
+    cancelFade();
+    const E = Player.engine;
+    if (E.native && typeof B()?.sleepNow === "function") { try { B().sleepNow(0); } catch { dark(true); } }
+    else dark(true);
+    mode = null; clearInterval(timer); timer = 0; tellApp(); Controls.tick?.();
+    return true;
+  }
+  function fromApp(m) {
+    if (m.done) { fading = false; mode = null; until = 0; clearInterval(timer); timer = 0; return; }
+    if (m.value) set(m.value);
+  }
+  function menu() {
+    const cur = mode === "end" ? "end" : mode ? null : "off";
+    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(label())}</div><div class="t-sub">The sound fades out, the video pauses and the screen goes black. Any button brings it back.</div></div></div>`,
+      CHOICES.map(([k, name]) => ({ label: name, icon: k === cur ? "check" : "blank", run: () => set(k) })));
+  }
+  return { set, menu, label, state, atEnd, fromApp, get on() { return !!mode; },
+    // (the last minutes of "at the end of this one": no Up next card)
+    ending: (it) => mode === "end" && !!it };
 })();
 
 // Sound in a browser: Web Audio on the page's own <video> (only once a tool is on: never touched otherwise). Centre /
@@ -5701,7 +5900,8 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
     defName: () => { try { return window.EncoreTVAndroid?.deviceName?.() || (tvMode ? "TV" : "Encore TV"); } catch { return "Encore TV"; } },
     state: () => {
       const E = Player.engine, v = Player.current;
-      return { video: (v && Player.castable()) || undefined, pos: Math.max(0, E.time || 0), dur: E.duration || v?.duration || 0, playing: !E.paused, volume: screenVolume(), live: !!E.live };
+      return { video: (v && Player.castable()) || undefined, pos: Math.max(0, E.time || 0), dur: E.duration || v?.duration || 0, playing: !E.paused, volume: screenVolume(), live: !!E.live,
+        sleep: Sleep.state() || undefined };
     },
     async handle(c, { stopDriving }) {
       const E = Player.engine;
@@ -5734,6 +5934,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
         } else if (b) location.hash = b.hash && !/^#\/(watch|play)\//.test(b.hash) ? b.hash : "#/";
       }
       else if (c.cmd === "volume") setScreenVolume(c.level != null ? c.level : screenVolume() + (c.by || 0));
+      else if (c.cmd === "sleep") Sleep.set(c.value);   // the sleep timer, from a phone
     },
   },
   cast: {
@@ -5933,6 +6134,7 @@ async function renderRemote(tok, sid) {
       <button class="btn" id="r-volup" aria-label="Volume up">${svg("volume")} +</button>
       ${sc.chromecast && CastBackend.queueable() ? `<button class="btn" id="r-cc" aria-label="Subtitles">${svg("cc")} Subtitles</button>` : ""}
     </div>
+    ${sc.chromecast ? "" : `<div class="remote-row"><button class="btn" id="r-sleep">${svg("clock")} <span id="r-sleep-t">Sleep timer</span></button></div>`}
     <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button></div>
     <div class="remote-row"><button class="btn" id="r-leave" aria-label="Disconnect this phone; the video keeps playing on the screen">Leave it playing</button><button class="btn danger" id="r-stop">Stop casting</button></div>
     <p id="r-lost" class="muted small" hidden></p></div>`;
@@ -5965,6 +6167,7 @@ async function renderRemote(tok, sid) {
     $("#r-seek").hidden = !!st.live;
     $("#r-play").innerHTML = svg(st.playing ? "pause" : "play");
     $("#r-vol").textContent = st.volume != null ? `Volume ${Math.round(st.volume)}` : "";
+    const sl = $("#r-sleep-t"); if (sl) sl.textContent = !st.sleep ? "Sleep timer" : st.sleep.mode === "end" ? "Sleep: at the end of this one" : `Sleep: ${Math.ceil((st.sleep.left || 0) / 60)} min left`;
     const lost = $("#r-lost"); lost.hidden = !Cast.lost; lost.textContent = Cast.lost ? `Reconnecting to ${sc.name}… (what's on keeps playing)` : "";
   };
   draw();
@@ -5977,6 +6180,10 @@ async function renderRemote(tok, sid) {
     } });
   $("#r-back").onclick = () => cmd({ cmd: "seek", by: -10 });
   $("#r-fwd").onclick = () => cmd({ cmd: "seek", by: 10 });
+  if ($("#r-sleep")) $("#r-sleep").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">Sleep timer on ${esc(sc.name)}</div>
+    <div class="t-sub">The sound fades out, the video pauses and the screen goes black. Any button on the TV's remote brings it back.</div></div></div>`,
+    [["off", "Off"], ["end", "At the end of this episode or video"], ["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"], ["90", "1 hour 30 minutes"]]
+      .map(([k, name]) => ({ label: name, icon: "clock", run: () => { cmd({ cmd: "sleep", value: k }); toast(k === "off" ? "Sleep timer off" : `Sleep timer: ${name.toLowerCase()}`); } })));
   if ($("#r-cc")) $("#r-cc").onclick = () => {
     const list = ChromeRun.captions();
     if (!list.length) return toast("This video has no subtitles");

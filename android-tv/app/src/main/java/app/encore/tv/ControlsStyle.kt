@@ -261,6 +261,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "Sound: " + Sound.name(Sound.settings.mode) to "sound",
             if (activity.canPip()) "Picture-in-picture" to "pip" else null,
             "Screen off (the sound plays on)" to "screenoff",
+            activity.sleepLabel() to "sleep",
             (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly",
         ) else listOfNotNull(
             if (!live) "Sound: " + Sound.name(Sound.settings.mode) to "sound" else null,
@@ -269,6 +270,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             if (tv || page) (if (shuffled) "Shuffle Up next: on (turn off)" else "Shuffle Up next") to "shuffle" else null,
             if (activity.canPip()) "Picture-in-picture" to "pip" else null,
             "Screen off (the sound plays on)" to "screenoff",
+            activity.sleepLabel() to "sleep",
             if (!live) (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly" else null,
             if (hasChannel && (tv || page)) "Go to the channel" to "channel" else null,
             (if (liked) "Liked (unlike)" else "Like") to "like",
@@ -344,6 +346,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "pip" -> activity.enterPip()
             "chapters" -> activity.seek.openChapters()
             "screenoff" -> activity.screenOff(true)
+            "sleep" -> activity.sleepMenu()
             "audioonly" -> {
                 activity.player.chooseAudioOnly(!activity.player.audioOnlyChosen)
                 soundLabel.visibility = if (activity.player.audioOnlyChosen) View.VISIBLE else View.GONE

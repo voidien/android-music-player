@@ -1,0 +1,155 @@
+package app.encore.tv
+
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+
+/**
+ * Up next, over the player in its bottom-right corner (the page decides when: an episode's credits, a YouTube video's
+ * last seconds): the next one's picture and title, Play now and Cancel, and a countdown when it will start by itself.
+ * The answer goes to the page as {type: "upnext", id, go: "now" | "auto" | "cancel"}; it plays the next one (or not).
+ */
+@UnstableApi
+class UpNextCard(private val activity: MainActivity, private val view: PlayerView) {
+    private fun dp(n: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, n.toFloat(), activity.resources.displayMetrics).roundToInt()
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private var forId: String? = null
+    private var left = 0
+    private var art = ""
+
+    private val image = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF222222.toInt()) }
+    private val label = TextView(activity).apply { setTextColor(0xC8FFFFFF.toInt()); textSize = 13f }
+    private val title = TextView(activity).apply {
+        setTextColor(Color.WHITE); textSize = 17f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val sub = TextView(activity).apply { setTextColor(0xB3FFFFFF.toInt()); textSize = 13f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+    private val play = Button(activity).apply { text = "Play now"; isAllCaps = false; setOnClickListener { answer("now") } }
+    private val cancel = Button(activity).apply { text = "Cancel"; isAllCaps = false; setOnClickListener { answer("cancel") } }
+    private val card = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        background = GradientDrawable().apply { setColor(0xE6141414.toInt()); cornerRadius = dp(14).toFloat() }
+        visibility = View.GONE
+        addView(image, LinearLayout.LayoutParams(dp(176), dp(99)))
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+            addView(label)
+            addView(title)
+            addView(sub)
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(play)
+                addView(cancel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        }, LinearLayout.LayoutParams(dp(260), ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    init {
+        view.overlayFrameLayout?.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(24), dp(24), dp(24), dp(72)) })
+    }
+
+    val showing get() = forId != null
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (forId == null || left <= 0) return
+            left--
+            drawLabel()
+            if (left == 0) answer("auto") else main.postDelayed(this, 1000)
+        }
+    }
+
+    private fun drawLabel() {
+        label.text = if (left > 0) "Up next in $left" else "Up next"
+    }
+
+    /** {id (the video now), title, sub, art (the server's picture link), seconds (0: no countdown)}, or null: gone. */
+    fun set(o: JSONObject?) {
+        main.removeCallbacks(tick)
+        if (o == null) { hide(); return }
+        forId = o.optString("id")
+        title.text = o.optString("title")
+        sub.text = o.optString("sub")
+        sub.visibility = if (sub.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        left = o.optInt("seconds", 0).coerceIn(0, 60)
+        drawLabel()
+        val a = o.optString("art")
+        if (a != art) { art = a; image.setImageDrawable(null); if (a.startsWith("http")) load(a) }
+        view.hideController()
+        card.visibility = View.VISIBLE
+        card.alpha = 0f
+        card.animate().alpha(1f).setDuration(200).start()
+        if (activity.isTV) play.requestFocus()
+        if (left > 0) main.postDelayed(tick, 1000)
+    }
+
+    private fun hide() {
+        forId = null
+        main.removeCallbacks(tick)
+        card.visibility = View.GONE
+    }
+
+    private fun answer(go: String) {
+        val id = forId ?: return
+        hide()
+        activity.toPage(JSONObject().put("type", "upnext").put("id", id).put("go", go))
+    }
+
+    /** The remote while it shows: Back is Cancel; left and right pick Play now or Cancel and OK presses it (the
+     *  player's controls don't come up meanwhile). Play/pause and volume keys still reach the player. */
+    fun onKey(e: KeyEvent): Boolean {
+        if (forId == null) return false
+        val up = e.action == KeyEvent.ACTION_UP
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> { if (up) answer("cancel") }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { if (!up) play.requestFocus() }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { if (!up) cancel.requestFocus() }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (up) (if (cancel.hasFocus()) cancel else play).performClick()
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { if (!up && !play.hasFocus() && !cancel.hasFocus()) play.requestFocus() }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun load(url: String) {
+        val base = Prefs.server(activity) ?: return
+        if (!url.startsWith(base)) return   // (only the server's own pictures: /api/img)
+        io.execute {
+            val bmp = runCatching {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                try {
+                    conn.connectTimeout = 8000; conn.readTimeout = 10000
+                    conn.setRequestProperty("User-Agent", Http.userAgent)
+                    Http.cookie(base)?.let { conn.setRequestProperty("Cookie", it) }
+                    if (conn.responseCode !in 200..299) null
+                    else conn.inputStream.use { it.readBytes() }.takeIf { it.size < 4_000_000 }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                } finally { conn.disconnect() }
+            }.getOrNull()
+            main.post { if (art == url && bmp != null) image.setImageBitmap(bmp) }
+        }
+    }
+}

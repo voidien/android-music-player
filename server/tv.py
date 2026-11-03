@@ -1091,12 +1091,18 @@ def clean_state(st, app="tv", user=None):
             out["track"] = app_clean_track(st["track"])
         out["repeat"] = st.get("repeat") if st.get("repeat") in ("off", "all", "one") else "off"
         out["shuffle"] = bool(st.get("shuffle"))
-    elif st.get("video"):
-        out["video"] = clean_item(st["video"], user)   # (a YouTube video, or a movie or an episode)
+    else:
+        if st.get("video"):
+            out["video"] = clean_item(st["video"], user)   # (a YouTube video, or a movie or an episode)
+        sl = st.get("sleep")
+        if isinstance(sl, dict) and sl.get("mode") in ("end", "time"):   # the sleep timer: which, and seconds left
+            left = sl.get("left")
+            out["sleep"] = {"mode": sl["mode"], "left": left if isinstance(left, (int, float)) and not isinstance(left, bool) and 0 <= left < 10 ** 5 else 0}
     return out
 
 
-CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue")
+CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue", "sleep")
+SLEEP_CHOICES = ("off", "end", "15", "30", "60", "90")   # the sleep timer (Encore TV): off, at the end of this one, minutes
 
 
 def clean_command(c, app="tv", user=None):
@@ -1118,6 +1124,10 @@ def clean_command(c, app="tv", user=None):
             raise ValueError("unknown command")
         out["next"] = bool(c.get("next"))
         out["tracks"] = [app_clean_track(t) for t in (c.get("tracks") if isinstance(c.get("tracks"), list) else [])[:100]]
+    if c["cmd"] == "sleep":   # (Encore TV: the sleep timer, from a phone)
+        if app == "music" or c.get("value") not in SLEEP_CHOICES:
+            raise ValueError("sleep: off, end, 15, 30, 60 or 90")
+        out["value"] = c["value"]
     if c["cmd"] == "shuffle":
         out["on"] = bool(c.get("on"))
     if c["cmd"] == "repeat":

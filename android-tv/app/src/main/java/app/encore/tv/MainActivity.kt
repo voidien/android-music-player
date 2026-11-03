@@ -133,6 +133,7 @@ class MainActivity : Activity() {
         picture = PictureSize(this, video)
         captions = CaptionLook(this, video)
         cover = LoadingCover(this, video)
+        upNext = UpNextCard(this, video)
         Sound.onChange = { if (::style.isInitialized) style.drawButtons() }
         captions.set(Prefs.captionStyle(this).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() })
         applyDim()
@@ -313,6 +314,40 @@ class MainActivity : Activity() {
     val pictureMode get() = if (::picture.isInitialized) picture.mode else "fit"
     lateinit var captions: CaptionLook
     lateinit var cover: LoadingCover
+    lateinit var upNext: UpNextCard
+
+    /** The sleep timer, as the page has it (it keeps the time): {mode: "end" | "time", until: ms since 1970}, or null. */
+    @Volatile var sleepState: JSONObject? = null
+
+    fun sleepLabel(): String {
+        val s = sleepState ?: return "Sleep timer"
+        if (s.optString("mode") == "end") return "Sleep timer: at the end of this one"
+        val min = ((s.optLong("until") - System.currentTimeMillis()) / 60000.0).let { kotlin.math.ceil(it).toLong() }.coerceAtLeast(0)
+        return "Sleep timer: $min min left"
+    }
+
+    /** The player's Sleep timer list; the page sets it (and the phone sees it). */
+    fun sleepMenu() {
+        val choices = listOf("off" to "Off", "end" to "At the end of this episode or video", "15" to "15 minutes", "30" to "30 minutes",
+            "60" to "1 hour", "90" to "1 hour 30 minutes")
+        val cur = sleepState?.let { if (it.optString("mode") == "end") "end" else null }
+        val d = android.app.AlertDialog.Builder(this)
+            .setTitle(sleepLabel() + "\nThe sound fades out, the video pauses and the screen goes black. Any button brings it back.")
+            .setItems(choices.map { (k, name) -> if (k == cur || (k == "off" && sleepState == null)) "$name  ✓" else name }.toTypedArray()) { _, which ->
+                toPage(JSONObject().put("type", "sleep").put("value", choices[which].first))
+            }
+            .show()
+        d.listView?.requestFocus()
+    }
+
+    /** The sleep timer's end (from the page): the sound fades over [ms], it pauses, and the screen goes black. */
+    fun sleepNow(ms: Long) {
+        upNext.set(null)
+        player.sleep(ms) {
+            screenOff(true, "Sleep timer · press any button to turn the screen back on")
+            toPage(JSONObject().put("type", "sleep").put("done", true))
+        }
+    }
 
     /** CC → Caption style…: the page's style settings (over the video on a TV; below it on a phone). */
     fun openCaptionStyle() {
@@ -384,10 +419,10 @@ class MainActivity : Activity() {
         stillDialog = d
     }
 
-    fun screenOff(on: Boolean) {
+    fun screenOff(on: Boolean, note: String = "Screen off · press any button to turn it back on") {
         if (on && blackout == null) {
             val hint = TextView(this).apply {
-                text = "Screen off · press any button to turn it back on"
+                text = note
                 setTextColor(Color.parseColor("#66FFFFFF")); textSize = 16f; gravity = Gravity.CENTER
             }
             val v = FrameLayout(this).apply {
@@ -414,6 +449,7 @@ class MainActivity : Activity() {
         // when a pause brings them up), give it back, or the arrows move nothing and only Back works
         if (isTV && !videoShown && !overlayShown && !appLock.covering()) web?.let { w -> if (w.isShown && currentFocus !== w) w.requestFocus() }
         if (captions.onKey(event)) return true   // moving the captions (CC → Move captions)
+        if (blackout == null && upNext.onKey(event)) return true   // (Up next's card: Back is Cancel)
         if (blackout != null && event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN &&
             event.keyCode != KeyEvent.KEYCODE_VOLUME_MUTE) {
             if (event.action == KeyEvent.ACTION_UP) screenOff(false)

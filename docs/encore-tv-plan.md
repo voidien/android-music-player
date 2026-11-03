@@ -328,7 +328,7 @@ profile turns that on. SponsorBlock's sponsor segments ("ads") are always skippe
      - Anime: an episode counts as out a week before AniList's next one airs (weekly shows), when it's past where you are.
    - Alerts: an Android notification from the Encore TV app on phones when a followed show, or an anime on the list (Watching), gets an episode. Tap it to play.
    - Also a "New" badge and row in the app.
-2. **Up next card and sleep timer.**
+2. **Up next card and sleep timer. Built (0.2.112; the app's card and fade need the app update).** Decided with the owner: Up next on episodes (at the credits) and YouTube (its last 10 s, only when something plays on by itself); with Autoplay off the card shows with no countdown; the timer's end pauses on a black screen (the TV's backlight off) rather than leaving Encore; set from the player and from the phone's remote.
    - **Up next card:** at the credits (from skip times; else the last 30 s), the next episode's picture and title, with Play now, Cancel, and a 10 s countdown (with Autoplay on).
    - **Sleep timer:**
      - Stop at the end of this episode or video, or after 15 / 30 / 60 / 90 minutes. The sound fades out over the last 30 s.

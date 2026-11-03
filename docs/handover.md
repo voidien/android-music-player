@@ -69,7 +69,7 @@ Useful adb: `adb exec-out screencap -p > shot.png`, `adb logcat -d | grep -i -E 
 
 ## Next on the roadmap (docs/encore-tv-plan.md §I, in this order)
 
-2. **Up next card and sleep timer.**
+2. **Up next card and sleep timer.** Built in 0.2.112 (see docs/encore-tv.md); never tried on the TV yet.
    - Up next: at the credits (from skip times, else the last 30 s), the next episode's picture and title, with Play now, Cancel and a 10 s countdown (with Autoplay on).
    - Sleep timer: end of this episode or video, or 15 / 30 / 60 / 90 min. The sound fades over the last 30 s. Optionally let the TV sleep, where the box allows.
 3. **Skip intro for regular shows**: learned from your own skips, plus a community database; always a button.

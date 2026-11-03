@@ -534,6 +534,19 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Up next card and sleep timer (0.2.112)
+
+- **Up next** (`UpNext` in web-tv/app.js; the app's own card `UpNextCard.kt`):
+  - Episodes: at the credits, from the anime's AniSkip credits time, else 30 s before the end. A 10 s countdown when Autoplay is on; with it off, the card shows with no countdown and nothing starts unless you press Play now.
+  - YouTube: the last 10 s, only when something would play on by itself (Autoplay, the list you started from, or your queue).
+  - Play now plays it at once. The countdown running out is automatic, so "Still watching?" may ask first. Cancel (or Back) means nothing plays after this one; rewinding to before the credits, or playing the same one again, brings the card back there.
+  - Not with the sleep timer set to the end of this one. Movies: none.
+- **Sleep timer** (`Sleep`):
+  - At the end of this episode or video, or after 15 / 30 / 60 / 90 minutes. Set from the player (the page's More list, the app's More list: `MainActivity.sleepMenu`) or from a phone's remote (command `sleep`, values `tv.SLEEP_CHOICES`). The TV keeps the time; its state tells phones what's left.
+  - The sound fades over the last 30 s (the app: `PlayerLink.sleep`; an even fade to the ear), then it pauses at full volume again (a press on Play later isn't silent) and the screen goes black: the app's Screen off with its own note; a browser, a black cover. Any button brings the picture back, paused where it was.
+  - A press during the fade keeps you watching: the timer goes off and the sound comes back.
+  - The owner's TV turns its backlight off on a black picture, so this is the "TV sleeps" part; the app doesn't power the box off.
+
 ## Alerts (0.2.111)
 
 - What: new episodes of shows you follow, anime you're watching (an episode past where you are), and new videos from YouTube channels with a bell (Bell, next to Subscribe on a channel's page; settings `tv_bells`, up to 100). The last week's.

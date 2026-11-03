@@ -592,3 +592,20 @@ def test_upcoming_stream_is_asked_again_soon(monkeypatch):
     monkeypatch.setattr(tv, "tvp", type("P", (), {"watch": watch}))
     tv.streams(1, "uuuuuuuuuu1")
     assert kept["s"]["expire"] <= _t.time(), "kept only the shortest time (a minute), not until the links would expire"
+
+
+def test_sleep_timer_command_and_state():
+    """The sleep timer from a phone: only its choices, and only for Encore TV; the TV's state says what's left."""
+    import pytest
+    assert tv.clean_command({"cmd": "sleep", "value": "30"}) == {"cmd": "sleep", "value": "30"}
+    assert tv.clean_command({"cmd": "sleep", "value": "end"})["value"] == "end"
+    for bad in ({"cmd": "sleep", "value": "45"}, {"cmd": "sleep", "value": 30}, {"cmd": "sleep"}):
+        with pytest.raises(ValueError):
+            tv.clean_command(bad)
+    with pytest.raises(ValueError):
+        tv.clean_command({"cmd": "sleep", "value": "30"}, app="music")
+    st = tv.clean_state({"pos": 1, "dur": 2, "sleep": {"mode": "time", "left": 1500.5}})
+    assert st["sleep"] == {"mode": "time", "left": 1500.5}
+    assert "sleep" not in tv.clean_state({"sleep": {"mode": "forever", "left": 1}})
+    assert tv.clean_state({"sleep": {"mode": "end", "left": "x"}})["sleep"] == {"mode": "end", "left": 0}
+    assert "sleep" not in tv.clean_state({"sleep": {"mode": "time"}}, app="music")

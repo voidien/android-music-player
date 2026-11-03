@@ -143,6 +143,22 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun askStillWatching(json: String) = ui { activity.askStillWatching(if (json == "null") null else JSONObject(json)) }
 
+    /** Up next over the player: {id, title, sub, art, seconds}, or "null"; the answer comes back as {type: "upnext", id, go}. */
+    @JavascriptInterface
+    fun upNext(json: String) = ui { activity.upNext.set(if (json == "null") null else JSONObject(json)) }
+
+    /** The sleep timer as the page keeps it ({mode, until}, or "null"): the player's Sleep timer list shows it. */
+    @JavascriptInterface
+    fun setSleep(json: String) = ui { activity.sleepState = if (json == "null") null else JSONObject(json) }
+
+    /** The sleep timer ran out: the sound fades over [ms], it pauses, the screen goes black ({type: "sleep", done} back). */
+    @JavascriptInterface
+    fun sleepNow(ms: Long) = ui { activity.sleepNow(ms.coerceIn(0, 120_000)) }
+
+    /** A press during the fade: the sound back as it was. */
+    @JavascriptInterface
+    fun sleepCancel() = ui { activity.player.cancelSleep() }
+
     /** Sound picked on the page (or its Account default): {id, sound: {mode, voice, bass, treble, even}}. */
     @JavascriptInterface
     fun setSound(json: String) = ui { Sound.fromPage(JSONObject(json)) }

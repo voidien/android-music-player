@@ -849,3 +849,16 @@ body[data-layout="tv"] .tvc-cards { padding: 10px 14px 12px; }
 .alert-sub { color: var(--muted); }
 .alert-dot { color: var(--accent); }
 .bell-btn[aria-pressed="true"] { color: var(--accent); }
+
+/* Up next (a browser's player; the app draws its own): bottom right, over the video */
+.upnext { position: absolute; right: 24px; bottom: 72px; z-index: 30; display: flex; gap: 12px; padding: 12px; width: min(460px, calc(100% - 48px));
+  border-radius: 14px; background: rgba(20, 20, 20, .9); color: #fff; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.upnext img { width: 176px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; flex: none; background: #222; }
+.upnext b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upnext > div { min-width: 0; display: grid; gap: 2px; align-content: start; }
+.upnext-btns { display: flex; gap: 8px; margin-top: 8px; }
+@media (max-width: 599px) { .upnext img { width: 112px; } .upnext { right: 8px; bottom: 56px; width: calc(100% - 16px); } }
+/* the sleep timer's end: black (the TV's backlight off); any button brings it back */
+.sleep-dark { position: fixed; inset: 0; z-index: 9999; background: #000; cursor: none; display: grid; place-items: center; }
+.sleep-dark span { color: rgba(255, 255, 255, .4); animation: sleep-hint 0.8s 3s forwards; }
+@keyframes sleep-hint { to { opacity: 0; } }
