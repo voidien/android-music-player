@@ -465,6 +465,32 @@ try {
   ok(seenAt === 2000, "alerts: looking clears the count (seen up to the server's now)");
   await page.unroute("**/api/tv/alerts/seen"); await page.unroute("**/api/tv/alerts");
   await page.goto(BASE + "/#/");
+  // the PIN lock (shared/pinlock.js; the server enforces it): set in Account, the page locks when it's out of sight
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector("#pin-panel #pl-form");
+  await page.fill('#pin-panel input[name="pin"]', "2468");
+  await page.click('#pin-panel #pl-form button[type="submit"]');
+  await page.waitForSelector("#pin-panel #pl-idle");
+  ok(true, "PIN lock: set in Account");
+  await page.evaluate(() => fetch("/api/lock/now", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));   // (as a hidden tab does)
+  await page.goto(BASE + "/#/");
+  await page.waitForSelector("#pinlock .pl-pad");
+  ok(await page.evaluate(() => document.activeElement?.dataset.k === "1"), "PIN lock: a locked session shows the lock, the number pad ready for a remote or a finger");
+  for (const k of ["1", "1", "1", "1"]) await page.click(`#pinlock [data-k="${k}"]`);
+  await page.click('#pinlock [data-k="ok"]');
+  await page.waitForFunction(() => /Wrong PIN \(4 tries left\)/.test(document.querySelector("#pinlock .pl-msg")?.textContent || ""));
+  ok(true, "PIN lock: a wrong PIN says how many tries are left");
+  await page.keyboard.type("2468"); await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.querySelector("#pinlock"));
+  await page.waitForSelector("#home-more [data-row] h2");
+  ok(true, "PIN lock: typed on a keyboard, the right PIN unlocks, and the page carries on");
+  await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await page.waitForFunction(async () => (await (await fetch("/api/lock/state")).json()).locked === true, null, { timeout: 5000 });
+  ok(true, "PIN lock: the tab out of sight with nothing playing locks it");
+  await page.evaluate(() => { delete document.hidden; });
+  await page.evaluate(() => fetch("/api/lock/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468" }) }));
+  await page.evaluate(() => fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+  await page.goto(BASE + "/#/");
   // stopped half-way on another device (the test clips are too short to leave part-way here)
   await page.evaluate(async () => {
     const v = await (await fetch("/api/tv/watch/vvvvvvvvvv1")).json();

@@ -262,6 +262,13 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_introdb (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
      "key TEXT NOT NULL, updated REAL NOT NULL)",
      "DROP TABLE IF EXISTS tv_introdb"),
+    # A PIN lock (pinlock.py): each profile's PIN (hashed like a password) and idle time, and each session's state
+    ("CREATE TABLE IF NOT EXISTS pin_locks (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "hash TEXT NOT NULL, idle INTEGER NOT NULL, updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS pin_locks"),
+    ("CREATE TABLE IF NOT EXISTS session_locks (token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE, "
+     "locked INTEGER NOT NULL DEFAULT 0, active REAL NOT NULL DEFAULT 0, exempt INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0)",
+     "DROP TABLE IF EXISTS session_locks"),
 ]
 
 
@@ -1089,6 +1096,38 @@ def learn_skip(show_key, season, kind, start, end, merge):
         c.execute("INSERT OR REPLACE INTO tv_show_skips (show_key, season, kind, start, end, count, updated) VALUES (?,?,?,?,?,?,?)",
                   (show_key, season, kind, x["start"], x["end"], x["count"], x["updated"]))
     return x
+
+
+def get_pins():
+    """Profiles with a PIN lock: {uid: {"hash", "idle" (minutes)}}."""
+    return {r["user_id"]: {"hash": r["hash"], "idle": r["idle"]} for r in conn().execute("SELECT user_id, hash, idle FROM pin_locks")}
+
+
+def set_pin(uid, pin_hash, idle):
+    if pin_hash:
+        _tx("INSERT OR REPLACE INTO pin_locks (user_id, hash, idle, updated) VALUES (?,?,?,?)", (uid, pin_hash, idle, time.time()))
+    else:
+        _tx("DELETE FROM pin_locks WHERE user_id=?", (uid,))
+
+
+def session_lock(token_hash):
+    r = conn().execute("SELECT locked, active, exempt, tries FROM session_locks WHERE token_hash=?", (token_hash,)).fetchone()
+    return dict(r) if r else None
+
+
+LOCK_FIELDS = ("locked", "active", "exempt", "tries")
+
+
+def put_session_lock(token_hash, **change):
+    """A session's lock state, changed (a session not known yet starts unlocked, active now)."""
+    change = {k: v for k, v in change.items() if k in LOCK_FIELDS}
+    c = conn()
+    with c:
+        if not c.execute("SELECT 1 FROM sessions WHERE token_hash=?", (token_hash,)).fetchone():
+            return
+        c.execute("INSERT OR IGNORE INTO session_locks (token_hash, locked, active, exempt, tries) VALUES (?,0,?,0,0)", (token_hash, time.time()))
+        if change:
+            c.execute(f"UPDATE session_locks SET {', '.join(f'{k}=?' for k in change)} WHERE token_hash=?", (*change.values(), token_hash))
 
 
 def get_introdb_key(uid):

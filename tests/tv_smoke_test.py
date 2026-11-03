@@ -680,6 +680,35 @@ def main():
         check("TV app download", s == 200 and b == b"PK fake apk" and "EncoreTV.apk" in h["Content-Disposition"])
         check("music app untouched", me.j("/api/android/latest")["versionCode"] == 0)
 
+        # --- the PIN lock (server/pinlock.py): enforced by the server, per session
+        pa, pb, box2 = st.Client(), st.Client(), st.Client()
+        for c in (pa, pb, box2):
+            c.j("/api/auth/login", method="POST", body={"username": "viewer", "password": "long enough pw"})
+        check("PIN lock: off until a PIN is set", pa.j("/api/lock/state")["pin"] is False and pa.j("/api/lock/now", method="POST")["ok"]
+              and pa.req("/api/tv/subscriptions")[0] == 200)
+        check("PIN lock: 4 to 8 digits", pa.req("/api/lock/pin", "POST", {"pin": "12a4"})[0] == 400 and pa.req("/api/lock/pin", "POST", {"pin": "123"})[0] == 400)
+        check("PIN lock: set (a fresh sign-in needs no old PIN)", pa.j("/api/lock/pin", method="POST", body={"pin": "2468", "idle": 15})["pin"] is True)
+        box2.j("/api/lock/active", method="POST", body={"tv": True}, headers={"User-Agent": "EncoreTVAndroid/1.0.170"})
+        for c in (pb, box2):
+            c.j("/api/lock/now", method="POST")
+        check("PIN lock: a session that went out of sight is locked: the server answers nothing but unlocking",
+              pb.req("/api/tv/subscriptions")[0] == 423 and pb.req("/api/tv/history")[0] == 423 and pb.req("/api/lock/active", "POST", {})[0] == 423
+              and pb.j("/api/lock/state")["locked"] is True)
+        check("PIN lock: other sessions of the profile aren't", pa.req("/api/tv/subscriptions")[0] == 200)
+        check("PIN lock: a TV box (the app on a TV) doesn't lock", box2.req("/api/tv/subscriptions")[0] == 200)
+        check("PIN lock: a browser can't call itself a TV", pb.req("/api/lock/active", "POST", {"tv": True})[0] == 423)
+        check("PIN lock: a phone's alerts check still works while locked (its notifications)", pb.req("/api/tv/alerts")[0] == 200)
+        r = pb.req("/api/lock/unlock", "POST", {"pin": "1111"})
+        check("PIN lock: a wrong PIN, with how many tries are left", r[0] == 403 and json.loads(r[2])["left"] == 4)
+        check("PIN lock: the right one unlocks", pb.j("/api/lock/unlock", method="POST", body={"pin": "2468"})["ok"] and pb.req("/api/tv/subscriptions")[0] == 200)
+        pb.j("/api/lock/now", method="POST")
+        for i in range(4):
+            pb.req("/api/lock/unlock", "POST", {"pin": "0000"})
+        check("PIN lock: 5 wrong PINs in a row sign that session out", pb.req("/api/lock/unlock", "POST", {"pin": "0000"})[0] == 401
+              and pb.req("/api/tv/subscriptions")[0] == 401)
+        check("PIN lock: idle time choices only", pa.req("/api/lock/idle", "POST", {"idle": 7})[0] == 400 and pa.j("/api/lock/idle", method="POST", body={"idle": 5})["idle"] == 5)
+        check("PIN lock: removed", pa.j("/api/lock/pin/remove", method="POST", body={})["pin"] is False and pa.j("/api/lock/state")["pin"] is False)
+
         # --- the music side is untouched
         check("music API still there", me.j("/api/search?q=song")["results"])
         print("\nALL TV SMOKE TESTS PASSED")

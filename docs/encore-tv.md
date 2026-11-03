@@ -534,6 +534,13 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## PIN lock for browsers and the phone apps (0.2.118)
+
+- The owner: "web browser lock without passkey. Maybe a simple pin for when the website has not been active for a while". Decided: enforced by the server; locks when the page goes out of sight, plus an idle time; browsers and the phone apps (both sites: Encore and Encore TV); playing counts as use.
+- `server/pinlock.py`: a profile's PIN (4 to 8 digits, hashed like a password, table `pin_locks`) and idle time (5 / 15 / 30 / 60 min, default 15). Each session's state (`session_locks`): locked, last active, exempt, wrong tries. `gate()` runs on every signed-in API request: a locked session gets 423 for everything but /api/lock/state, /api/lock/unlock, sign-out, and (GET) the alerts check and pictures (a phone's notifications). Over its idle time a session locks by itself; stream requests count as use.
+- `web-shared/pinlock.js` (both pages): says when the page is in use (keys, taps, something playing: at most once a minute), locks it at once when the page goes out of sight with nothing playing (a hidden or closed tab, the app in the background, or playback stopping while hidden), and shows the lock (a number pad for phones and remotes; a keyboard types too) when the server says so; both pages' api() show it on a 423. Account → PIN lock: set, change (the current PIN, unless signed in within 10 minutes), remove, idle time.
+- 5 wrong PINs in a row end that session (sign in again). A forgotten PIN: sign out and in with the password; a fresh sign-in can set a new one. TV boxes (the Encore TV app on a TV, by its User-Agent and the page saying so) never lock.
+
 ## Skip intro for regular shows (0.2.116)
 
 - `server/introdb.py`, the page's `Sponsor.loadShow`. For an episode of a show that isn't anime (anime: AniSkip first):

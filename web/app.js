@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.117";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.118";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -108,6 +108,7 @@ async function api(path, opts = {}) {
   } finally { clearTimeout(t); }
   if (r.headers.get("X-Offline")) Net.down(); else Net.up();
   const data = await r.json().catch(() => ({}));
+  if (r.status === 423) { window.PinLock?.show(); throw new Error("Locked: enter your PIN"); }   // (the PIN lock: shared/pinlock.js)
   if (r.status === 401 && !path.startsWith("/api/auth/")) { Gate.signedOut(); throw new Error("Please sign in again"); }
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
@@ -1231,6 +1232,7 @@ async function start(user, offline = false) {
   Gate.app(true);
   drawAvatar();
   Device.load();
+  PinLock.start({ playing: () => !audioEl.paused, onUnlock: () => route(), signedOut: () => location.reload() });   // (the PIN lock: shared/pinlock.js)
   if (switched) Player.stop();
   if (!offline) {
     try { await refreshMine(); } catch { /* offline: keep going */ }
@@ -1755,6 +1757,7 @@ async function renderAccount(tok) {
       <p class="muted small">Your password and YouTube sign-in are shared with Encore TV.</p></div>
     ${passkeyPanel()}
     ${appLockPanel()}
+    <div class="panel" id="pin-panel"></div>
     ${tvMode ? "" : linkPanel()}
     <div class="panel"><h2 class="panel-h">Play from your phone</h2>
       <p class="muted small" style="margin-top:0">Other devices signed in to this profile can send songs to this one while Encore is open on it (the Cast button on the player).</p>
@@ -1838,6 +1841,7 @@ async function renderAccount(tok) {
   renderAppearance($("#appearance"));
   wirePasskeys();
   wireAppLock();
+  if ($("#pin-panel")) PinLock.panel($("#pin-panel"), toast);
   wireLink();
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Other devices can play on this one now" : "Other devices can't play on this one"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };

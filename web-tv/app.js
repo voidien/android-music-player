@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.117";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.118";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -186,6 +186,7 @@ async function api(path, opts = {}) {
   } finally { clearTimeout(t); }
   Net.up();
   const data = await r.json().catch(() => ({}));
+  if (r.status === 423) { window.PinLock?.show(); throw new Error("Locked: enter your PIN"); }   // (the PIN lock: shared/pinlock.js)
   if (r.status === 401 && !path.startsWith("/api/auth/")) { Gate.signedOut(); throw new Error("Please sign in again"); }
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
@@ -736,6 +737,7 @@ async function start(user) {
   route();
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
   Alerts.start();   // new episodes and videos: the badge on New (top bar)
+  PinLock.start({ playing: () => !!Player.current && !Player.engine.paused, tv: tvMode, onUnlock: () => route(), signedOut: () => location.reload() });
   Cast.resume();    // this phone was playing on a TV
   $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
   $("#top-cast").onclick = () => castFirst();
@@ -5320,6 +5322,7 @@ async function renderAccount(tok) {
     ${CC.panel()}
     ${sponsorPanel()}
     ${Features.has("tv_addons") ? '<div class="panel" id="addon-panel"></div>' : ""}
+    <div class="panel" id="pin-panel"></div>
     ${Features.has("tv_addons") ? '<div class="panel" id="shows-panel"></div>' : ""}
     ${Features.has("tv_anime") ? '<div class="panel" id="anime-panel"></div>' : ""}
     <p class="muted small">Encore TV ${APP_VERSION}</p>`;
@@ -5327,6 +5330,7 @@ async function renderAccount(tok) {
   if ($("#addon-panel")) addonPanel($("#addon-panel"));
   if ($("#anime-panel")) animePanel($("#anime-panel"));
   if ($("#shows-panel")) showsPanel($("#shows-panel"));
+  if ($("#pin-panel")) PinLock.panel($("#pin-panel"), toast);
   wireLink();
   CC.wire();
   renderAppearance($("#appearance"));

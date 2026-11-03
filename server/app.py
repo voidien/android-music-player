@@ -37,13 +37,14 @@ import store  # noqa: E402
 import bandwidth  # noqa: E402
 import timings  # noqa: E402
 import tv  # noqa: E402
+import pinlock  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.117"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.118"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1159,7 +1160,7 @@ def build_changes(v):
     return out[:30]
 
 
-class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -1335,6 +1336,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
                 if not self.user:
                     raise HTTPError(401, "sign in first")
                 self.uid = self.user["id"]
+                pinlock.gate(self, path, method)   # (a profile with a PIN: a locked session reaches only unlocking)
                 if path.startswith("/api/tv/"):
                     tv.note_use(self.uid, self.headers.get("User-Agent", ""))   # (go-live checks while in use; Server stats)
             for m, pattern, fn, admin in ROUTES:
@@ -2597,6 +2599,7 @@ class Handler(tv.TVRoutes, BaseHTTPRequestHandler):
 
 load_settings()
 tv.setup(sys.modules[__name__])
+pinlock.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
@@ -2687,7 +2690,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):
