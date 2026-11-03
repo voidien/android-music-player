@@ -52,7 +52,7 @@ class FrameRate(private val activity: MainActivity) {
         for (m in d.supportedModes) {
             if (m.physicalWidth != now.physicalWidth || m.physicalHeight != now.physicalHeight) continue
             for (n in 1..5) {
-                val err = abs(m.refreshRate - n * fps) / (n * fps)
+                val err = abs(m.refreshRate.toDouble() - n * fps.toDouble()) / (n * fps.toDouble())
                 if (err > 0.005) continue
                 val score = err * 1000 + n   // (exact first, then the smallest multiple)
                 if (score < bestScore) { bestScore = score; best = m }
@@ -85,7 +85,7 @@ class FrameRate(private val activity: MainActivity) {
         }
         waiting = l
         dm.registerDisplayListener(l, main)
-        main.postDelayed(go, 4000)   // (a TV that doesn't say: it plays on after 4 s)
+        main.postDelayed({ go() }, 4000)   // (a TV that doesn't say: it plays on after 4 s)
     }
 
     /** Back to the TV's own mode (leaving Encore, or the setting off). */
