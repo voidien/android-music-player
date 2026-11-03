@@ -85,6 +85,10 @@ the same profile, plays the same version from the same point on its own playing 
 (pause, seek, volume, Stop casting, Continue here). `tv.clean_command` / `clean_state` take addon items (the profile
 needs Movies & shows), `Titles.cast` on the TV. Not to a Chromecast (most versions are MKV / HEVC / DTS it can't play).
 
+**Watch on YouTube** (a title on YouTube, from TMDB's services): YouTube is Encore, so it searches for the title in
+Encore (`Where.here`, any YouTube link: a video, a playlist, a channel or a search) instead of opening YouTube's app.
+The other services open outside Encore as before.
+
 ## Discover, For you, anime, follows, Trakt
 
 - **Discover** (`#/movies/discover`, `server/tmdb.py`): Movies / Shows / Anime / Anime films. Each filter is a row

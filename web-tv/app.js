@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.103";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.104";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3167,7 +3167,17 @@ async function renderPerson(tok, id, name) {
 // services TMDB says have it, each opening a search on that site; your own services first ("My streaming services").
 // Encore doesn't play these: the TV app hands the link to Android, which opens the service's app when it's there
 const Where = (() => {
-  const out = (u) => { const a = document.createElement("a"); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; document.body.append(a); a.click(); a.remove(); };
+  // YouTube is Encore: "Watch on YouTube" (a search for the title there, or a video) opens here, not YouTube's own app
+  function here(u) {
+    let l = null; try { l = window.YtLink?.parse(u); } catch { /* not a link */ }
+    return !l ? null : l.kind === "search" ? `#/search?q=${enc(l.q)}` : l.kind === "video" ? `#/watch/${enc(l.id)}` : l.kind === "playlist" ? `#/playlist/${enc(l.id)}`
+      : l.kind === "channel" ? `#/channel/${enc(l.id)}` : null;
+  }
+  const out = (u) => {
+    const h = here(u);
+    if (h) { location.hash = h; return; }
+    const a = document.createElement("a"); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; document.body.append(a); a.click(); a.remove();
+  };
   async function sites({ kind, id, name, year, anime }) {
     if (anime) {
       try { const p = await api(`/api/tv/anime/${anime}`, { timeout: 30000 }); if (p.sites?.length) return { sites: p.sites, anywhere: null }; } catch { /* below */ }
@@ -3178,7 +3188,8 @@ const Where = (() => {
   function row(w, opt = {}) {
     const list = w?.sites || [];
     const mine = list.filter((x) => x.mine), rest = mine.length ? list.filter((x) => !x.mine) : list.slice(4), first = mine.length ? mine : list.slice(0, 4);
-    const btn = (x, cls) => `<a class="${cls}" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${x.logo ? `<img src="${img(x.logo, 60)}" alt="">` : ""}${cls === "btn" ? "Watch on " : ""}${esc(x.name)}</a>`;
+    const btn = (x, cls) => { const h = here(x.url);
+      return `<a class="${cls}" href="${esc(h || x.url)}" ${h ? "" : 'target="_blank" rel="noopener noreferrer"'}>${x.logo ? `<img src="${img(x.logo, 60)}" alt="">` : ""}${cls === "btn" ? "Watch on " : ""}${esc(x.name)}</a>`; };
     if (!list.length) return w?.anywhere && opt.anywhere !== false ? `<div class="actions where"><a class="btn" href="${esc(w.anywhere)}" target="_blank" rel="noopener noreferrer">${svg("search")} Find where to watch it</a></div>` : "";
     return `<div class="actions where">${first.map((x) => btn(x, "btn")).join("")}</div>
       ${rest.length ? `<div class="chips wrap where-more"><span class="muted small">Also on</span>${rest.map((x) => btn(x, "chip svc")).join("")}</div>` : ""}`;
@@ -4844,15 +4855,19 @@ const SpatialNav = (() => {
     // on a page, left and right stay on the row you're on (not a control far above or below that
     // happens to be to the side); with nothing there, left goes on to the side menu
     const band = dx && !anywhere && !loose && !!from.closest("#view");
-    let best = null, bestScore = Infinity;
+    let best = null;
     // up/down stay on the page while it has something that way (left/right reach the side menu)
     // (and on the 10-foot layout's side rail: down from the menu reaches Account, at the rail's foot)
     const area = anywhere ? null : from.closest("#menu, #tv-overlay") ||
       (dy ? from.closest("#view") || (document.body.dataset.layout === "tv" ? from.closest("#topbar") : null) : null);
     const pool = area ? $$(SEL, area) : $$(SEL);
+    // (fast on a big page: positions only, which are cheap; whether it's really shown, which isn't, only for the
+    // nearest few, best first)
+    const found = [];
     for (const el of pool) {
-      if (el === from || !visible(el) || el.closest("[hidden]")) continue;
+      if (el === from) continue;
       const b = el.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
       if (band && (!(b.top < a.bottom && b.bottom > a.top) || !el.closest("#view"))) continue;
       const bx = b.left + b.width / 2, by = b.top + b.height / 2;
       const along = dx ? (bx - ax) * dx : (by - ay) * dy;
@@ -4861,9 +4876,10 @@ const SpatialNav = (() => {
       const across = dx ? Math.abs(by - ay) : Math.abs(bx - ax);
       // Android's own rule for remotes (FocusFinder): the nearest step counts most, being in line less
       const near = Math.max(edge, 0);
-      const score = 13 * near * near + across * across;
-      if (score < bestScore) { bestScore = score; best = el; }
+      found.push([13 * near * near + across * across, el]);
     }
+    found.sort((x, y) => x[0] - y[0]);
+    for (const [, el] of found) if (getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden]")) { best = el; break; }
     if (!best && band && dx < 0) {   // the side menu: the item nearest this row
       let d = Infinity;
       for (const el of $$(SEL, $(".side-nav") || document.body)) {
@@ -4890,12 +4906,17 @@ const SpatialNav = (() => {
     for (const q of firsts) { const el = $$(q).find(visible); if (el) return el; }
     return $$(SEL, $("#view")).find((el) => visible(el) && !el.closest("[hidden]")) || null;   // else the first thing on it
   }
-  function move(key) {
+  // presses close together (a held arrow): the page jumps along with the focus; a smooth scroll for each one fell
+  // further and further behind
+  let lastMove = 0;
+  const glide = () => { const now = performance.now(), slow = now - lastMove > 280; lastMove = now; return slow ? "smooth" : "auto"; };
+  function move(key, held = false) {
     const cur = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    const behavior = held ? (lastMove = performance.now(), "auto") : glide();
     // from the side menu, right goes into the page (not the search box at the top)
     if (cur?.closest(".side-nav, .brand") && key === "ArrowRight") {
       const el = landing();
-      if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" }); return true; }
+      if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "center", inline: "nearest", behavior }); return true; }
     }
     // past the top or the bottom of the page: on to the top bar, or the corner player
     let next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
@@ -4910,7 +4931,7 @@ const SpatialNav = (() => {
       return false;
     }
     next.focus({ preventScroll: true });
-    next.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+    next.scrollIntoView({ block: "center", inline: "nearest", behavior });
     return true;
   }
   const locked = (el) => TextLock.locked(el);   // (text boxes: web-shared/textlock.js)
@@ -4968,7 +4989,7 @@ const SpatialNav = (() => {
       try { atEnd = t.selectionStart === t.selectionEnd && (e.key === "ArrowLeft" ? t.selectionStart === 0 : t.selectionEnd === t.value.length); } catch { /* no caret */ }
       if (!atEnd) return;
     }
-    if (move(e.key) || t.matches?.("select")) e.preventDefault();
+    if (move(e.key, e.repeat) || t.matches?.("select")) e.preventDefault();
   }
   // where the focus was on each page, so coming back (Back from a video) or a page that redraws
   // itself (a setting changed) puts you where you were. Videos are found by their id: the list

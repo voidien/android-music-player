@@ -343,7 +343,8 @@ body[data-layout="tv"] .grid.list .vcard { display: block; }
 body[data-layout="tv"] .grid.channels { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 body[data-layout="tv"] .v-title { font-size: 1rem; }
 body[data-layout="tv"] .vcard, body[data-layout="tv"] .ccard { outline: none; }
-body[data-layout="tv"] .vcard .thumb, body[data-layout="tv"] .ccard img { transition: transform .12s ease, box-shadow .12s ease; }
+/* (only the zoom is animated: a moving shadow is redrawn every frame, slow on a TV box's graphics) */
+body[data-layout="tv"] .vcard .thumb, body[data-layout="tv"] .ccard img { transition: transform .12s ease; }
 body[data-layout="tv"] .vcard:focus .thumb, body[data-layout="tv"] .ccard:focus img {
   transform: scale(1.06); box-shadow: 0 0 0 4px var(--accent), 0 12px 30px var(--shadow); }
 body[data-layout="tv"] :is(.btn, .chip, .ctl-btn, .menu-item, .side-nav a, .avatar, select, input):focus { outline: 3px solid var(--accent); outline-offset: 3px; }

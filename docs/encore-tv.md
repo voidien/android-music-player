@@ -506,7 +506,13 @@ changed in place (the one the remote is on stays put: nothing jumps), else drawn
 card. A panel with no heading of its own joins the row before it. A card: a small line above (whose: a profile's
 name), its title (a button that only says what it does, "Check now", takes its row's words: "Server · Encore
 0.2.99"), what's set now, one line about it (its help, a list's other choices, a form's result), and for a button
-what OK does; a theme shows its colours. Where the remote lands when a page opens (`SpatialNav.landing`): picked from a list, the page's top (a title's
+what OK does; a theme shows its colours. Moving fast (`SpatialNav.move`): a held arrow, or presses less than 0.28 s apart, scroll the page straight to the
+focus; only a single press glides (each glide restarted on the next press, so the page trailed the focus, 0.66 s
+after the last press on a slow box; now nothing). Finding the next thing looks only at positions, and checks
+whether something is really shown just for the nearest few. The browser test holds the remote on a 400-video page
+with the CPU slowed 4× ("moving fast on a big page keeps up"; `PERF_PROFILE=1` prints where the time goes). A focused
+video's shadow isn't animated, only its zoom (a moving shadow is repainted every frame).
+Where the remote lands when a page opens (`SpatialNav.landing`): picked from a list, the page's top (a title's
 Play, an anime's buttons; else its first poster, chip or box); Back, or the page redrawing itself, where the focus
 was on it. (Before, an anime's page landed on "More like this" under its episodes, and any page opened again went
 back to where the focus last was on it.)
