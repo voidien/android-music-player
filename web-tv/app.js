@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.124";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.125";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -433,23 +433,45 @@ function pcard(p) {
 // A list's More button. It never switches itself off while the next page loads: on a TV that drops the focus to the top
 // left of the page (the owner's report). It says "Loading…" and ignores presses meanwhile; then, if the focus was on it,
 // the focus goes to the first new result in [box] (or the last one, when the button went because nothing's left)
-function moreButton(btn, load, box) {
+// With auto (all but comments: the owner's choice), the next page loads by itself as you near the end of the list and
+// the button stays out of sight; it comes back only when loading fails, to try again
+function moreButton(btn, load, box, { auto = true } = {}) {
   if (!btn) return;
   let busy = false;
+  const row = btn.closest(".more-row") || btn.parentElement;
   const picks = () => (box?.isConnected ? [...box.querySelectorAll("a[href], button:not([disabled])")] : []);
-  btn.addEventListener("click", async () => {
-    if (busy) return;
-    busy = true;
+  async function go() {
+    if (busy) return null;
+    busy = true; row?.classList.add("loading");
     const label = btn.textContent, had = document.activeElement === btn, before = picks().length;
     btn.setAttribute("aria-busy", "true"); btn.textContent = "Loading…";
-    try { await load(); } catch (er) { toast(er.message); }
-    finally { busy = false; btn.removeAttribute("aria-busy"); btn.textContent = label; }
-    if (!had) return;
-    const shown = btn.isConnected && btn.offsetParent !== null;
-    const all = picks(), to = all[before] || (shown ? null : all[all.length - 1]);
-    if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-    else if (!shown) SpatialNav.settle();
-  });
+    let ok = true;
+    try { await load(); } catch (er) { ok = false; toast(er.message); }
+    finally { busy = false; row?.classList.remove("loading"); btn.removeAttribute("aria-busy"); btn.textContent = label; }
+    if (had) {
+      const shown = btn.isConnected && btn.offsetParent !== null;
+      const all = picks(), to = all[before] || (shown ? null : all[all.length - 1]);
+      if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+      else if (!shown) SpatialNav.settle();
+    }
+    return ok;
+  }
+  btn.addEventListener("click", async () => { if (await go() && auto) row?.classList.add("auto"); });
+  if (!auto || !row || typeof IntersectionObserver !== "function") return;
+  row.classList.add("auto");
+  const near = () => { const r = row.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight + 800; };
+  let runs = 0;
+  async function step() {
+    if (busy || !row.isConnected || row.hidden || !row.classList.contains("auto")) return;
+    const ok = await go();
+    if (ok === false) { row.classList.remove("auto"); return; }   // (failed: the button's back)
+    if (++runs < 5 && near()) step();   // (still near the end after a short page: one more, a few at most)
+  }
+  const io = new IntersectionObserver((es) => {
+    if (!row.isConnected) { io.disconnect(); return; }
+    if (es.some((e) => e.isIntersecting)) { runs = 0; step(); }
+  }, { rootMargin: "0px 0px 800px 0px" });
+  io.observe(row);
 }
 function grid(items, opt = {}) {
   if (!items.length) return opt.empty ? `<div class="empty">${esc(opt.empty)}</div>` : "";
@@ -3952,7 +3974,8 @@ async function renderDiscover(tok, qs) {
   const fetchPage = async (n) => {
     const r = await api(`/api/tv/addon/discover?${query(f, { page: String(page + 1) })}`, { timeout: 45000 });
     if (n !== seq || stale(tok)) return null;
-    page = r.page; items = items.concat(r.items); hidden += r.hidden || 0;
+    const had = new Set(items.map((x) => x.id));   // (TMDB's pages can overlap when the order shifts between them: no card twice)
+    page = r.page; items = items.concat(r.items.filter((x) => !had.has(x.id))); hidden += r.hidden || 0;
     return r;
   };
   const more = async () => {   // (hiding what you've watched can leave a page nearly empty: a couple more then)
@@ -4952,7 +4975,7 @@ const Comments = (() => {
       $$("#cm-sort .chip").forEach((x) => x.classList.toggle("active", x === b));
       load(false);
     });
-    moreButton($("#cm-more button"), () => load(true), $("#cm-list"));
+    moreButton($("#cm-more button"), () => load(true), $("#cm-list"), { auto: false });   // (comments: by hand, the owner's choice)
   }
   return { attach, one };
 })();

@@ -404,9 +404,9 @@ try {
   await page.waitForSelector("#ch-items .vcard");
   ok(await page.$$eval("#ch-items .vcard", (v) => v.length) === 60, "channel: first 60 videos");
   ok(await page.$$eval("#ch-items .vcard", (v) => v.every((x) => /ago/.test(x.textContent))), "channel: every card says when it was uploaded");
-  await page.click("#ch-more");
+  await page.evaluate(() => [...document.querySelectorAll("#ch-items .vcard")].pop().scrollIntoView());
   await page.waitForFunction(() => document.querySelectorAll("#ch-items .vcard").length === 120);
-  ok(true, "channel: load more adds the next 60");
+  ok(await page.evaluate(() => document.querySelector("#ch-more").offsetParent === null), "channel: the next 60 load by themselves near the end, no button");
   await page.click(".ch-tools .chip >> text=Oldest");
   await page.waitForFunction(() => document.querySelector("#ch-items .vcard .v-title")?.textContent === "Upload 129");
   ok(true, "channel: oldest first");
@@ -2193,10 +2193,20 @@ try {
   const tvm = await tctx.newPage();
   await tvm.goto(BASE + "/#/channel/@fake");
   await tvm.waitForFunction(() => document.querySelectorAll("#ch-items .vcard").length === 60);
+  await tvm.evaluate(() => { const c = document.querySelectorAll("#ch-items .vcard")[59]; c.focus(); c.scrollIntoView({ block: "center" }); });
+  await tvm.waitForFunction(() => document.querySelectorAll("#ch-items .vcard").length === 120, null, { timeout: 15000 });
+  await sleep(400);
+  ok(await tvm.evaluate(() => document.activeElement === document.querySelectorAll("#ch-items .vcard")[59]),
+    "TV More: the next videos load by themselves near the end, and the focus stays where it was");
+  // a failed page: the button comes back, and pressing it keeps the focus on the list (the first new one)
+  await tvm.evaluate(() => { window.__realApi = api; api = (u, o) => /\/channel\//.test(u) && /page=3/.test(u) ? Promise.reject(new Error("YouTube took too long")) : window.__realApi(u, o); });
+  await tvm.evaluate(() => { const c = document.querySelectorAll("#ch-items .vcard")[119]; c.focus(); c.scrollIntoView({ block: "center" }); });
+  await tvm.waitForFunction(() => document.querySelector("#ch-more")?.offsetParent !== null, null, { timeout: 15000 });
+  await tvm.evaluate(() => { api = window.__realApi; });
   await tvm.focus("#ch-more"); await tvm.keyboard.press("Enter");
-  await tvm.waitForFunction(() => { const c = document.querySelectorAll("#ch-items .vcard")[60], a = document.activeElement;
+  await tvm.waitForFunction(() => { const c = document.querySelectorAll("#ch-items .vcard")[120], a = document.activeElement;
     return !!c && (a === c || c.contains(a)); }, null, { timeout: 15000 });
-  ok(true, "TV More: the next videos load and the focus lands on the first new one");
+  ok(true, "TV More: after a failed page the button's back, and pressing it puts the focus on the first new video");
   await tvm.close();
 
   await tctx.close();

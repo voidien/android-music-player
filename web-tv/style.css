@@ -380,6 +380,9 @@ body[data-layout="tv"] .grip { visibility: hidden; }   /* the remote moves video
 .ch-tools .chips { margin: 0; }
 .ch-search { flex: 0 1 320px; margin: 0; }
 .more-row { display: flex; justify-content: center; margin: 8px 0 24px; }
+.more-row.auto { min-height: 28px; }   /* (the next page loads by itself near the end: the button only after a failure) */
+.more-row.auto .btn { display: none; }
+.more-row.auto.loading::after { content: "Loading…"; color: var(--muted); font-size: .9rem; }
 
 /* comments */
 .w-comments { background: var(--card); border-radius: var(--radius); padding: 10px 14px; margin: 12px 0; }
