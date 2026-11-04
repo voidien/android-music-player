@@ -293,6 +293,10 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_kids_time (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "day TEXT NOT NULL, seconds REAL NOT NULL, PRIMARY KEY (user_id, day))",
      "DROP TABLE IF EXISTS tv_kids_time"),
+    # a kids profile's asks (more time past bedtime, a title it can't see): its adult says yes or no (kids.py)
+    ("CREATE TABLE IF NOT EXISTS tv_kids_asks (id INTEGER PRIMARY KEY AUTOINCREMENT, kid_id INTEGER NOT NULL REFERENCES users(id) "
+     "ON DELETE CASCADE, kind TEXT NOT NULL, detail TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, answered REAL)",
+     "DROP TABLE IF EXISTS tv_kids_asks"),
 ]
 
 
@@ -1715,3 +1719,39 @@ def kids_time(uid, days):
     """{day: seconds} for those days."""
     q = ",".join("?" * len(days))
     return {r["day"]: r["seconds"] for r in conn().execute(f"SELECT day, seconds FROM tv_kids_time WHERE user_id=? AND day IN ({q})", (uid, *days))}
+
+
+ASKS_KEEP = 7 * 86400
+
+
+def kids_ask_add(kid_id, kind, detail):
+    now = time.time()
+    with conn() as c:
+        c.execute("DELETE FROM tv_kids_asks WHERE kid_id=? AND created<?", (kid_id, now - ASKS_KEEP))
+        cur = c.execute("INSERT INTO tv_kids_asks (kid_id, kind, detail, status, created) VALUES (?,?,?,?,?)",
+                        (kid_id, kind, json.dumps(detail), "waiting", now))
+    return cur.lastrowid
+
+
+def _row_ask(r):
+    return {"id": r["id"], "kid_id": r["kid_id"], "kind": r["kind"], "detail": json.loads(r["detail"]), "status": r["status"],
+            "created": r["created"], "answered": r["answered"]}
+
+
+def kids_asks(kid_ids, status=None, since=0):
+    if not kid_ids:
+        return []
+    q = ",".join("?" * len(kid_ids))
+    extra = " AND status=?" if status else ""
+    return [_row_ask(r) for r in conn().execute(
+        f"SELECT * FROM tv_kids_asks WHERE kid_id IN ({q}) AND created>=?{extra} ORDER BY created DESC LIMIT 50",
+        (*kid_ids, since, *([status] if status else [])))]
+
+
+def kids_ask(ask_id):
+    r = conn().execute("SELECT * FROM tv_kids_asks WHERE id=?", (ask_id,)).fetchone()
+    return _row_ask(r) if r else None
+
+
+def kids_ask_answer(ask_id, status):
+    _tx("UPDATE tv_kids_asks SET status=?, answered=? WHERE id=? AND status='waiting'", (status, time.time(), ask_id))

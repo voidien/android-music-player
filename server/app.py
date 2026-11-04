@@ -45,7 +45,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.130"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.131"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1231,8 +1231,9 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, BaseHTTPRequestHa
 
     # -- helpers
     def send_json(self, obj, status=200, extra=None):
-        if getattr(self, "kid", None) and status == 200 and urllib.parse.urlsplit(self.path).path.startswith(kids.SCRUBBED):
-            obj = kids.scrub(self.kid, obj)   # (a kids profile: the movies, shows and anime it may not see, out of the lists)
+        p = urllib.parse.urlsplit(self.path).path if getattr(self, "kid", None) and status == 200 else ""
+        if p.startswith(kids.SCRUBBED):   # (a kids profile: the movies, shows and anime it may not see, out of the lists)
+            obj = kids.scrub(self.kid, obj, locked=p in kids.LOCKED_IN)
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

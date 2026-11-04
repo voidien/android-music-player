@@ -2932,6 +2932,10 @@ try {
     await kp.evaluate(() => { location.hash = "#/account"; });
     await kp.waitForSelector('#kids-panel [data-act="enter"]');
     ok(/Test Movie/.test(await kp.textContent("#kids-panel")), "the panel lists what's allowed for that kid");
+    ok(await kp.$('#kids-panel select[data-act="bed_school"]') && await kp.$('#kids-panel select[data-act="bed_weekend"]'), "the panel: bedtime, school nights apart");
+    const bed = await kp.evaluate(() => { const d = new Date(Date.now() - 120000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; });
+    const kidId = await kp.evaluate(async () => (await (await fetch("/api/kids")).json()).kids[0].id);
+    await post(`/api/kids/${kidId}`, { bed_school: bed, bed_weekend: bed });   // (a bedtime two minutes ago, every night)
     await kp.click('#kids-panel [data-act="enter"]');
     await kp.click('#menu:not([hidden]) .menu-item:has-text("Yes")');
     await kp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector("#view h1")?.textContent || ""), null, { timeout: 20000 });
@@ -2939,6 +2943,12 @@ try {
       && getComputedStyle(document.querySelector("#top-alerts")).display === "none"), "the device in the kids profile: its own Home; For you and the bell hidden");
     await kp.waitForFunction(() => !document.querySelector("#kid-rows .spinner"), null, { timeout: 20000 });
     ok(await kp.evaluate(() => [...document.querySelectorAll("#kid-rows h2")].map((h) => h.textContent).includes("Movies")), "its Home: movies for its level");
+    await kp.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv1"; });
+    await kp.waitForFunction(() => /It's bedtime/.test(document.querySelector(".kid-bed h1")?.textContent || ""), null, { timeout: 15000 });
+    ok(await kp.$$eval(".kid-bed [data-more]", (b) => b.length) === 3, "bedtime: nothing new starts; ask for 15, 30 or 60 more minutes");
+    for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`#kid-bed-pad [data-k="${k}"]`);
+    await kp.waitForFunction(() => /30 more minutes/.test(document.querySelector("#toast")?.textContent || "") && !document.querySelector("#kid-bed"), null, { timeout: 15000 });
+    ok(true, "bedtime: its adult's PIN on the TV gives 30 more minutes");
     await kp.evaluate(() => { location.hash = "#/account"; });
     await kp.waitForSelector("#kid-leave .kid-pad");
     for (const k of ["1", "1", "1", "1", "ok"]) await kp.click(`#kid-leave [data-k="${k}"]`);

@@ -69,12 +69,16 @@ ALLOW = [
     _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8})$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
     _A("GET", r"^/api/tv/shows/skips/series/"), _A("POST", r"^/api/tv/shows/skips/learn$"),
     _A("GET", r"^/api/lock/state$"), _A("POST", r"^/api/lock/active$"),
-    _A("GET", r"^/api/kids/home$"), _A("POST", r"^/api/kids/leave$"),
+    _A("GET", r"^/api/kids/(home|status)$"), _A("POST", r"^/api/kids/(leave|ask)$"),
 ]
+# starting something new (a video, a movie or an episode): not at bedtime (what's playing finishes)
+STARTS = re.compile(r"^/api/tv/(play/([^/]+)|addon/(?:play|streams)/[a-z]{1,12}/([A-Za-z0-9._:-]{1,170}))$")
+_PLAYING, _PLAYING_LOCK = {}, threading.Lock()   # kid -> (what it started last, when): the one playing at bedtime goes on
 TITLE_ROUTE = re.compile(r"^/api/tv/addon/(?:meta|streams|play|media|sub|credits|where)/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})")
 ANIME_ROUTE = re.compile(r"^/api/tv/anime/(\d{1,8})$")
 SEARCHES = ("/api/tv/search", "/api/tv/addon/search", "/api/tv/anime/search")
 SCRUBBED = ("/api/tv/addon/", "/api/tv/anime/", "/api/kids/home")
+LOCKED_IN = ("/api/tv/addon/search", "/api/tv/anime/search")   # (there, what it may not see shows as a name to ask about)
 
 
 def gate(h, path, method):
@@ -94,6 +98,17 @@ def gate(h, path, method):
     m = ANIME_ROUTE.match(path)
     if m and not title_ok(h.kid, "anime", m.group(1), wait=True):
         raise app.HTTPError(403, "Not for the kids profile")
+    m = STARTS.match(path)
+    if m:
+        what = m.group(2) or show_id(m.group(3) or "")
+        bed = bedtime(h.kid)
+        with _PLAYING_LOCK:
+            last = _PLAYING.get(h.uid)
+            going = bool(last and last[0] == what and time.time() - last[1] < 4 * 3600)
+            if bed["now"] and not going:
+                raise app.HTTPError(403, f"It's bedtime ({bed['at']})")
+            if not going:
+                _PLAYING[h.uid] = (what, time.time())
     if path in SEARCHES:   # (its adult sees what it searched)
         q = (urllib_q(h.path) or "").strip()
         if q:
@@ -174,7 +189,8 @@ def title_ok(k, kind, ident, wait=False):
     if kind != "anime":
         ident = show_id(ident)
     s = k["settings"]
-    allowed = set(s.get("allowed") or [])
+    now = time.time()
+    allowed = set(s.get("allowed") or []) | {x for x, until in (s.get("allow_until") or {}).items() if until > now}   # (Ask to watch: once)
     if f"{kind}:{ident}" in allowed or f"{_kind(kind)}:{ident}" in allowed:
         return True
     if ident.startswith("kitsu:") and ident[6:].isdigit():   # (allowed on its anime page: played by its Kitsu id)
@@ -217,9 +233,10 @@ def _title_of(d):
 SCRUB_WAIT = 6.0
 
 
-def scrub(k, obj):
-    """Every movie, show, episode and anime in obj that this kids profile may not see, taken out of its lists. The
-    ratings not known yet are asked for (all at once, up to SCRUB_WAIT seconds); the rest stays out this time."""
+def scrub(k, obj, locked=False):
+    """Every movie, show, episode and anime in obj that this kids profile may not see, taken out of its lists (locked:
+    left in as only its name, {"type": "locked"}, to ask about: searches). The ratings not known yet are asked for
+    (all at once, up to SCRUB_WAIT seconds); the rest stays out this time."""
     found = []
 
     def walk(x):
@@ -241,15 +258,90 @@ def scrub(k, obj):
 
     def keep(x):
         t = _title_of(x) if isinstance(x, dict) else None
-        return not t or verdict.get(t, False)
+        return not t or verdict.get(t, False) or (locked and x.get("type") in ("title", "anime"))
 
     def clean(x):
         if isinstance(x, dict):
+            t = _title_of(x)
+            if t and not verdict.get(t, False):   # (only in a search: its name, to ask to watch it)
+                return {"type": "locked", "kind": t[0], "id": t[1], "name": str(x.get("name") or "")[:200]}
             return {key: clean(v) for key, v in x.items()}
         if isinstance(x, list):
             return [clean(v) for v in x if keep(v)]
         return x
     return clean(obj)
+
+
+# ----------------------------------------------------------------- bedtime (school nights apart): what plays finishes
+MORNING = 6   # bedtime lasts until 6 in the morning
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def bedtime(k, now=None):
+    """{"now": it's bedtime, "at": "8:00 PM" (tonight's), "until": more time given until} for a kids profile."""
+    s = k["settings"]
+    now = now or time.time()
+    lt = time.localtime(now)
+    night = time.localtime(now - 86400) if lt.tm_hour < MORNING else lt   # (after midnight: still last night)
+    school = night.tm_wday in (6, 0, 1, 2, 3)   # (Sunday to Thursday nights: a school day next)
+    at = s.get("bed_school") if school else s.get("bed_weekend")
+    if not at:
+        return {"now": False, "at": None, "until": s.get("extra_until") or 0}
+    h, m = (int(x) for x in at.split(":"))
+    start = time.mktime((night.tm_year, night.tm_mon, night.tm_mday, h, m, 0, 0, 0, -1))
+    if h < MORNING:   # (a bedtime after midnight belongs to the next morning)
+        start += 86400
+    end = time.mktime((night.tm_year, night.tm_mon, night.tm_mday, MORNING, 0, 0, 0, 0, -1)) + 86400
+    extra = s.get("extra_until") or 0
+    label = time.strftime("%I:%M %p", time.localtime(start)).lstrip("0")
+    return {"now": start <= now < end and now >= extra, "at": label, "until": extra if extra > now else 0}
+
+
+# ----------------------------------------------------------------- asking its adult (more time, a title it can't see)
+def grant(k, ask):
+    """What a yes does: more time from now, or the title allowed (once: a day; always: on the list)."""
+    s = dict(k["settings"])
+    d, now = ask["detail"], time.time()
+    if ask["kind"] == "time":
+        s["extra_until"] = max(now, s.get("extra_until") or 0) + int(d.get("minutes") or 30) * 60
+    elif ask["kind"] == "watch":
+        key = d["key"]
+        if ask.get("always"):
+            s = clean_settings(s, {"allow": {"key": key, "on": True, "name": d.get("name") or key}})
+        else:
+            s["allow_until"] = {x: u for x, u in (s.get("allow_until") or {}).items() if u > now}
+            s["allow_until"][key] = now + 86400
+    app.store.set_kid_settings(k["id"], s)
+
+
+def ask_words(k, ask):
+    d = ask["detail"]
+    if ask["kind"] == "time":
+        return f"{k['name']} asks for {d.get('minutes') or 30} more minutes"
+    return f"{k['name']} asks to watch {d.get('name') or 'something'}"
+
+
+def alerts_for(user):
+    """The adult's alerts from their kids profiles: asks waiting for an answer, and each one's week (on Sundays)."""
+    mine = app.store.kids_of(user["id"])
+    if not mine:
+        return []
+    by = {k["id"]: k for k in mine}
+    out = [{"key": f"kidask:{a['id']}", "kind": "kidask", "title": by[a["kid_id"]]["name"], "sub": ask_words(by[a["kid_id"]], a),
+            "thumb": None, "link": "#/account", "item": {"type": "kidask", "id": a["id"]}}
+           for a in app.store.kids_asks(list(by), status="waiting", since=time.time() - 86400)]
+    lt = time.localtime()
+    sunday = time.strftime("%Y-%m-%d", time.localtime(time.time() - ((lt.tm_wday + 1) % 7) * 86400))   # (this week's Sunday)
+    for k in mine:
+        t = app.store.kids_time(k["id"], days(7))
+        total = sum(t.values())
+        if total:
+            h, m = divmod(round(total / 60), 60)
+            top = [w.get("name") for w in app.store.title_watches(k["id"], 3) if w.get("name")]
+            out.append({"key": f"kidweek:{k['id']}:{sunday}", "kind": "kidweek", "title": f"{k['name']}'s week",
+                        "sub": (f"{h} h {m} min" if h else f"{m} min") + (f" · {', '.join(top)}" if top else ""),
+                        "thumb": None, "link": "#/account", "item": {"type": "kidweek", "id": k["id"]}})
+    return out
 
 
 # ----------------------------------------------------------------- time watched (its adult sees it)
@@ -295,6 +387,12 @@ def clean_settings(old, change):
                 raise ValueError("up to 200 channels")
             thumb = ch.get("thumb") if isinstance(ch.get("thumb"), str) and len(ch["thumb"]) < 1000 and app.allowed_host(ch["thumb"], app.IMG_HOSTS) else ""
             s["channels"].append({"id": cid, "name": str(ch.get("name") or "")[:100], "thumb": thumb})
+    for key in ("bed_school", "bed_weekend"):   # bedtime ("20:00"), or None for none
+        if key in change:
+            v = change[key]
+            if v not in (None, "") and not (isinstance(v, str) and TIME_RE.match(v)):
+                raise ValueError("bedtime is a time like 20:00, or nothing")
+            s[key] = v or None
     al = change.get("allow")
     if isinstance(al, dict):
         key = al.get("key")
@@ -313,6 +411,7 @@ def public(k):
     s = k["settings"]
     today = app.store.kids_time(k["id"], days(1)).get(days(1)[0], 0)
     return {"id": k["id"], "name": k["name"], "level": s.get("level"), "level_name": LEVELS.get(s.get("level"), LEVELS["little"])[0],
+            "bed_school": s.get("bed_school"), "bed_weekend": s.get("bed_weekend"), "bedtime": bedtime(k),
             "channels": s.get("channels") or [], "allowed": [{"key": x, "name": (s.get("names") or {}).get(x) or x} for x in s.get("allowed") or []],
             "today": round(today)}
 
@@ -435,6 +534,76 @@ class KidsRoutes:
             pass
         self.send_json({"rows": rows, "channels": k["settings"].get("channels") or [], "level": level})
 
+    def api_kids_status(self, qs):
+        """The kids profile's: bedtime now, and its asks of the last day (waiting, yes or no)."""
+        k = getattr(self, "kid", None)
+        if not k:
+            raise PermissionError("this isn't a kids profile")
+        self.send_json({"bedtime": bedtime(k), "asks": [{"id": a["id"], "kind": a["kind"], "status": a["status"], "detail": a["detail"]}
+                                                        for a in app.store.kids_asks([k["id"]], since=time.time() - 86400)]})
+
+    def api_kids_ask(self, qs):
+        """{kind: "time", minutes} or {kind: "watch", title: {kind, id, name}}; with pin (its adult's, typed on the
+        TV): yes at once. Else it waits for its adult (Account, an alert)."""
+        k = getattr(self, "kid", None)
+        if not k:
+            raise PermissionError("this isn't a kids profile")
+        b = self.read_body()
+        if b.get("kind") == "time":
+            m = b.get("minutes")
+            if m not in (15, 30, 60):
+                raise ValueError("15, 30 or 60 minutes")
+            detail = {"minutes": m}
+        elif b.get("kind") == "watch":
+            t = b.get("title") if isinstance(b.get("title"), dict) else {}
+            key = f"{t.get('kind')}:{t.get('id')}"
+            if t.get("kind") not in ("movie", "series", "anime") or not re.match(r"^(movie|series|anime):[A-Za-z0-9._:-]{1,170}$", key):
+                raise ValueError("a title")
+            detail = {"key": key, "name": str(t.get("name") or "")[:120]}
+        else:
+            raise ValueError("kind is time or watch")
+        if "pin" in b:   # its adult, at the TV
+            p = pinlock.pins().get(k["parent_id"])
+            pin = b.get("pin")
+            if not (p and isinstance(pin, str) and pinlock.PIN_RE.match(pin) and app.store.check_password(pin, p["hash"])):
+                return self.send_json({"ok": False, "error": "wrong PIN"}, status=403)
+            grant(k, {"kind": b["kind"], "detail": detail, "always": b.get("always") is True})
+            return self.send_json({"ok": True, "granted": True})
+        waiting = app.store.kids_asks([k["id"]], status="waiting", since=time.time() - 86400)
+        same = next((a for a in waiting if a["kind"] == b["kind"] and a["detail"].get("key") == detail.get("key")), None)
+        if same:
+            return self.send_json({"ok": True, "id": same["id"], "waiting": True})
+        if len(waiting) >= 10:
+            raise ValueError("10 asks are waiting already")
+        ask_id = app.store.kids_ask_add(k["id"], b["kind"], detail)
+        self.send_json({"ok": True, "id": ask_id, "waiting": True})
+
+    def api_kids_asks(self, qs):
+        """The adult's: what their kids asked (the last day), waiting ones first."""
+        self.adult_only()
+        mine = {k["id"]: k for k in app.store.kids_of(self.uid)}
+        asks = app.store.kids_asks(list(mine), since=time.time() - 86400)
+        self.send_json({"asks": [{"id": a["id"], "kid": mine[a["kid_id"]]["name"], "kind": a["kind"], "detail": a["detail"],
+                                  "status": a["status"], "words": ask_words(mine[a["kid_id"]], a), "created": a["created"]}
+                                 for a in sorted(asks, key=lambda a: (a["status"] != "waiting", -a["created"]))]})
+
+    def api_kids_answer(self, qs, ask_id):
+        """{answer: "yes" | "no" | "always" (a title: allowed from now on)}."""
+        self.adult_only()
+        a = app.store.kids_ask(int(ask_id))
+        k = app.store.kid(a["kid_id"]) if a else None
+        if not k or k["parent_id"] != self.uid:
+            raise LookupError("not an ask from one of your kids")
+        ans = self.read_body().get("answer")
+        if ans not in ("yes", "no", "always") or (ans == "always" and a["kind"] != "watch"):
+            raise ValueError("yes, no, or always (a title)")
+        if a["status"] != "waiting":
+            return self.send_json({"ok": True, "status": a["status"]})
+        if ans != "no":
+            grant(k, {**a, "always": ans == "always"})
+        app.store.kids_ask_answer(a["id"], "no" if ans == "no" else "yes")
+        self.send_json({"ok": True, "status": "no" if ans == "no" else "yes"})
+
     def api_kids_suggested(self, qs):
         """The starter list of kids' channels, looked up (a week)."""
         self.adult_only()
@@ -456,6 +625,10 @@ ROUTES = [
     ("GET", r"^/api/kids/home$", KidsRoutes.api_kids_home, False),
     ("GET", r"^/api/kids/channels/suggested$", KidsRoutes.api_kids_suggested, False),
     ("POST", r"^/api/kids/leave$", KidsRoutes.api_kids_leave, False),
+    ("GET", r"^/api/kids/status$", KidsRoutes.api_kids_status, False),
+    ("POST", r"^/api/kids/ask$", KidsRoutes.api_kids_ask, False),
+    ("GET", r"^/api/kids/asks$", KidsRoutes.api_kids_asks, False),
+    ("POST", r"^/api/kids/asks/(\d{1,9})$", KidsRoutes.api_kids_answer, False),
     ("POST", r"^/api/kids/(\d{1,9})$", KidsRoutes.api_kids_set, False),
     ("DELETE", r"^/api/kids/(\d{1,9})$", KidsRoutes.api_kids_delete, False),
     ("GET", r"^/api/kids/(\d{1,9})/activity$", KidsRoutes.api_kids_activity, False),

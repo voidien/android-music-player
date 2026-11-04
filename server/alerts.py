@@ -265,7 +265,8 @@ class AlertsRoutes:
     def api_tv_alerts(self, qs):
         """{"items": [alert + "at"], "unread": count since the profile last looked, "seen", "now"}"""
         now = time.time()
-        items = self.alerts_collect()
+        import kids
+        items = self.alerts_collect() + kids.alerts_for(self.user)   # (what the adult's kids asked, and their week: fresh)
         first = app.store.alerts_mark(self.uid, [a["key"] for a in items], now)
         items = sorted(({**a, "at": first.get(a["key"], now)} for a in items), key=lambda a: (-a["at"], a["key"]))
         seen = app.user_settings(self.user).get("alerts_seen") or 0

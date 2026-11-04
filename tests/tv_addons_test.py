@@ -787,6 +787,37 @@ def main():
         act = a.j(f"/api/kids/{kid['id']}/activity")
         check("its adult sees what it searched, and how long it watched today",
               any(x["text"] == "videos" for x in act["searches"]) and act["days"][0]["seconds"] >= 1 and len(act["days"]) == 7)
+        # part 2: bedtime (what plays finishes), asking (more time, a title), the adult's alerts and answers
+        found = json.dumps(tvbox.j("/api/tv/addon/search?q=Another"))
+        check("in a search, a title it may not see is only its name, to ask about (PG-13 at Kids: no picture)",
+              '"type": "locked"' in found and "Another Film" in found and "p3.jpg" not in found)
+        bed = time.strftime("%H:%M", time.localtime(time.time() - 120))   # (a bedtime two minutes ago, every night)
+        a.j(f"/api/kids/{kid['id']}", method="POST", body={"bed_school": bed, "bed_weekend": bed})
+        check("a bedtime is a time", a.req(f"/api/kids/{kid['id']}", "POST", {"bed_school": "late"})[0] == 400)
+        st_, _, body = tvbox.req("/api/tv/play/vvvvvvvvvv1")
+        check("bedtime: something new doesn't start, saying so", st_ == 403 and b"bedtime" in body and tvbox.j("/api/kids/status")["bedtime"]["now"])
+        ask = tvbox.j("/api/kids/ask", method="POST", body={"kind": "time", "minutes": 30})
+        check("asking for 30 more minutes: it waits for its adult", ask["waiting"]
+              and tvbox.j("/api/kids/ask", method="POST", body={"kind": "time", "minutes": 30})["id"] == ask["id"])
+        alerts = a.j("/api/tv/alerts")["items"]
+        check("the adult hears about it at once (an alert), and sees the week too",
+              any(x["kind"] == "kidask" and "30 more minutes" in x["sub"] for x in alerts) and any(x["kind"] == "kidweek" for x in alerts))
+        asks = a.j("/api/kids/asks")["asks"]
+        check("the adult's asks: waiting first", asks[0]["status"] == "waiting" and asks[0]["kid"] == "Kiddo")
+        check("only its adult answers", b.req(f"/api/kids/asks/{ask['id']}", "POST", {"answer": "yes"})[0] == 404)
+        a.j(f"/api/kids/asks/{ask['id']}", method="POST", body={"answer": "yes"})
+        check("yes: 30 more minutes, and it plays", tvbox.req("/api/tv/play/vvvvvvvvvv1")[0] == 200 and not tvbox.j("/api/kids/status")["bedtime"]["now"]
+              and tvbox.j("/api/kids/status")["asks"][0]["status"] == "yes")
+        a.j(f"/api/kids/{kid['id']}", method="POST", body={"bed_school": None, "bed_weekend": None})
+        want = {"kind": "watch", "title": {"kind": "movie", "id": "tmdb:102", "name": "Recommended Film"}}
+        check("ask to watch, with a wrong PIN: no", tvbox.req("/api/kids/ask", "POST", {**want, "pin": "1111"})[0] == 403
+              and tvbox.req("/api/tv/addon/meta/movie/tmdb:102")[0] == 403)
+        check("with its adult's PIN on the TV: yes at once (for a day)", tvbox.j("/api/kids/ask", method="POST", body={**want, "pin": "2468"})["granted"]
+              and tvbox.req("/api/tv/addon/meta/movie/tmdb:102")[0] != 403)
+        no = tvbox.j("/api/kids/ask", method="POST", body={"kind": "watch", "title": {"kind": "movie", "id": "tt0000003", "name": "Another Film"}})
+        a.j(f"/api/kids/asks/{no['id']}", method="POST", body={"answer": "no"})
+        check("no: it stays hidden", tvbox.req("/api/tv/addon/meta/movie/tt0000003")[0] == 403
+              and next(x for x in a.j("/api/kids/asks")["asks"] if x["id"] == no["id"])["status"] == "no")
         check("leaving: a wrong PIN", tvbox.req("/api/kids/leave", "POST", {"pin": "1111"})[0] == 403 and tvbox.j("/api/me")["username"] == "Kiddo")
         tvbox.j("/api/kids/leave", method="POST", body={"pin": "2468"})
         check("leaving: the adult's PIN takes the TV back to the adult", tvbox.j("/api/me")["username"] == "Alex" and "kid" not in tvbox.j("/api/me"))

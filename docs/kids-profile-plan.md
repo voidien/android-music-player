@@ -53,6 +53,14 @@ profile's YouTube requests (to confirm against real YouTube on the owner's PC).
   kids on title and anime pages), `body.kid` hiding what it can't use. Tests: `tv_addons_test.py` (the gate, levels,
   Allow, Restricted Mode, the adult's view, leaving), `tv_web_test.mjs` (the flow in the page).
   Entering it: from the adult's Account ("Put this TV in …'s profile"), which needs the adult's PIN lock PIN set.
+- **Part 2, first half built (0.2.131):** bedtime (`kids.bedtime`: school nights Sun–Thu apart, until 6 am; `STARTS`
+  refused at bedtime except what it started last, so what plays finishes; the page's bedtime cover with Ask for 15 / 30 / 60
+  minutes and the adult's PIN pad), asks (`tv_kids_asks`; `POST /api/kids/ask`, with the adult's PIN: yes at once;
+  `GET /api/kids/asks`, `POST /api/kids/asks/<id>` yes / no / always), Ask to watch (searches show a title it can't see as
+  only its name, `{"type": "locked"}`; yes: a day, always: on the allowed list), the adult's alerts (`kids.alerts_for`:
+  asks at once, outside the 10-minute cache; each kid's week), the adult's asks bar on any open page (every 20 s) and on
+  Account. Waiting on the owner's part 2 page (https://claude.ai/artifact/Dn7g9mSrSWcFjJeRqNTiQ9): which profiles
+  Who's watching? offers, PINs for adults there, how asks reach a closed phone (ntfy?), a locked TV, taking a TV over.
 - **Part 2**: Who's watching? (only with more than one profile), lock a TV to it (until explicitly signed out), the
   adult's phone approves (leave, more time, ask to watch), bedtime (school nights apart; finish what's playing), the
   weekly summary, the adult taking over that TV from the phone while it stays in the kids profile.

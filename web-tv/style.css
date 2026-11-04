@@ -973,3 +973,14 @@ body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger ca
 .kid-card { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; display: grid; gap: 8px; }
 .kid-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .kid-find .field { max-width: 240px; }
+.kid-bed-cover { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow: auto; display: grid; place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
+.kid-bed { display: grid; gap: 14px; max-width: 640px; }
+.tcard.locked { all: unset; display: grid; gap: 4px; cursor: pointer; border-radius: 12px; }
+.tcard.locked:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.locked-poster { aspect-ratio: 2 / 3; display: grid; place-items: center; background: var(--card); border-radius: 12px; color: var(--muted); }
+.kid-asks { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  padding: 10px 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .4); max-width: calc(100% - 32px); }
+.kid-asklist { display: grid; gap: 6px; }
+.kid-ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

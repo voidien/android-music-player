@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.130";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.131";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -187,6 +187,7 @@ async function api(path, opts = {}) {
   Net.up();
   const data = await r.json().catch(() => ({}));
   if (r.status === 423) { window.PinLock?.show(); throw new Error("Locked: enter your PIN"); }   // (the PIN lock: shared/pinlock.js)
+  if (r.status === 403 && /^It's bedtime/.test(data.error || "") && kidMode()) Kids.bedtime(data.error);   // (a kids profile)
   if (r.status === 401 && !path.startsWith("/api/auth/")) { Gate.signedOut(); throw new Error("Please sign in again"); }
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
@@ -3041,6 +3042,7 @@ function bcard(t) {
     <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}${t.anime ? " · Anime" : ""}</div></a>`;
 }
 function tcard(t) {
+  if (t.type === "locked") return Kids.lockedCard(t);
   if (CardStyle.wide) return bcard(t);
   return `<a class="tcard" href="${t.anilist && Features.has("tv_anime") ? `#/anime/${t.anilist}` : `#/title/${enc(t.kind)}/${enc(t.id)}`}"${titleFp(t)}>
     <div class="poster"><img loading="lazy" src="${img(t.poster, 544)}" alt="">${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
@@ -4439,6 +4441,7 @@ const Anime = (() => {
     return [c.year, c.format === "MOVIE" ? "Film" : c.format, c.episodes ? `${c.episodes} eps` : ""].filter(Boolean).join(" · ");
   }
   function card(c) {
+    if (c.type === "locked") return Kids.lockedCard(c);
     const badge = c.next?.at ? `<span class="badge">Ep ${c.next.episode} ${esc(airs(c.next.at))}</span>` : c.score ? `<span class="badge">★ ${esc(c.score)}</span>` : "";
     const fp = FocusPane.note(`an:${c.id}`, { art: c.banner || c.poster, title: c.show_name || c.name,
       meta: [sub(c), (c.genres || []).slice(0, 3).join(", "), c.score ? `★ ${c.score}` : ""].filter(Boolean).join(" · "), about: c.description || "" });
@@ -5838,31 +5841,21 @@ const Kids = (() => {
     for (const r of kh?.rows || []) if (r.items.length) out.push(`<h2>${esc(r.name)}</h2><div class="grid posters row">${r.items.slice(0, 20).map(tcard).join("")}</div>`);
     box.innerHTML = out.map((x) => `<section class="home-row kid-row">${x}</section>`).join("") || '<div class="empty">Nothing here yet.</div>';
   }
-  // its Account: what it is, and Leave (its adult's PIN, on a pad the remote can use)
-  function account() {
-    const k = state.me.kid;
-    view.innerHTML = `<h1>Account</h1>
-      <div class="panel"><h2 class="panel-h">${esc(state.me.username)}</h2><p class="muted">A kids profile (${esc(k.level_name)}), set up by ${esc(k.parent)}.</p></div>
-      <div class="panel" id="kid-leave"><h2 class="panel-h">Leave the kids profile</h2>
-        <p class="muted small">${esc(k.parent)}'s PIN takes this TV back to ${esc(k.parent)}.</p>
-        <div class="kid-dots" aria-live="polite"> </div>
-        <div class="kid-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" class="btn" data-k="${n}">${n}</button>`).join("")}
-          <button type="button" class="btn" data-k="back" aria-label="Delete">⌫</button><button type="button" class="btn" data-k="0">0</button>
-          <button type="button" class="btn accent" data-k="ok">OK</button></div>
-        <div class="kid-msg small"></div></div>
-      <p class="muted small">Encore TV ${APP_VERSION}</p>`;
-    const el = $("#kid-leave"), dots = el.querySelector(".kid-dots"), msg = el.querySelector(".kid-msg");
+  // a PIN pad the remote can use (digits, ⌫, OK; a keyboard's or a remote's number keys too): onPin(pin) -> error text or ""
+  function pad(el, onPin) {
+    el.innerHTML = `<div class="kid-dots" aria-live="polite"> </div>
+      <div class="kid-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" class="btn" data-k="${n}">${n}</button>`).join("")}
+        <button type="button" class="btn" data-k="back" aria-label="Delete">⌫</button><button type="button" class="btn" data-k="0">0</button>
+        <button type="button" class="btn accent" data-k="ok">OK</button></div>
+      <div class="kid-msg small"></div>`;
+    const dots = el.querySelector(".kid-dots"), msg = el.querySelector(".kid-msg");
     let pin = "", busy = false;
     const draw = () => { dots.textContent = "•".repeat(pin.length) || " "; };
     async function go() {
       if (busy) return;
       if (pin.length < 4) { msg.textContent = "4 to 8 digits"; return; }
       busy = true;
-      try {
-        await api("/api/kids/leave", { method: "POST", body: { pin } });
-        location.hash = "#/";
-        location.reload();
-      } catch (e) { pin = ""; draw(); msg.textContent = e.message === "wrong PIN" ? "Wrong PIN" : e.message; }
+      try { const err = await onPin(pin); if (err) { pin = ""; draw(); msg.textContent = err; } }
       finally { busy = false; }
     }
     function key(x) {
@@ -5875,6 +5868,100 @@ const Kids = (() => {
     el.addEventListener("click", (e) => { const b = e.target.closest("[data-k]"); if (b) key(b.dataset.k); });
     el.addEventListener("keydown", (e) => { if (/^\d$/.test(e.key)) { key(e.key); e.preventDefault(); } else if (e.key === "Backspace") { key("back"); e.preventDefault(); } });
   }
+  const wrong = (e) => (e.message === "wrong PIN" ? "Wrong PIN" : e.message);
+  // asking its adult: more time, or a title it can't see; or the adult types their PIN here (yes at once)
+  async function ask(body, said) {
+    try { await api("/api/kids/ask", { method: "POST", body }); toast(said || `Asked ${state.me.kid.parent}`); watch(); }
+    catch (e) { toast(e.message); }
+  }
+  let watching = 0;
+  function watch() {   // (an answer comes: the status, every 10 s, while it waits)
+    clearInterval(watching);
+    let n = 0;
+    watching = setInterval(async () => {
+      if (++n > 180) return clearInterval(watching);
+      let st;
+      try { st = await api("/api/kids/status"); } catch { return; }
+      const done = st.asks.find((x) => x.status !== "waiting" && !told.has(x.id));
+      if (done) { told.add(done.id); toast(done.status === "yes" ? `${state.me.kid.parent} said yes` : `${state.me.kid.parent} said no`); }
+      if (bedOpen && !st.bedtime.now) bedDone();
+      if (!st.asks.some((x) => x.status === "waiting") && !bedOpen) clearInterval(watching);
+    }, 10000);
+  }
+  const told = new Set();
+  // bedtime: what was playing finished; nothing new starts. More time: ask, or the adult's PIN here
+  let bedOpen = false;
+  function bedtime(msg) {
+    if (bedOpen) return;
+    bedOpen = true;
+    try { Player.stop(); } catch { /* (nothing playing) */ }
+    const p = state.me.kid.parent;
+    // (a cover over the page, not the page itself: whatever was opening it carries on underneath)
+    document.body.insertAdjacentHTML("beforeend", `<div class="kid-bed-cover" id="kid-bed"><div class="kid-bed"><h1>${esc(msg)}</h1><p class="muted">See you tomorrow!</p>
+      <div class="actions">${[15, 30, 60].map((m) => `<button type="button" class="btn" data-more="${m}">Ask ${esc(p)} for ${m} more minutes</button>`).join("")}</div>
+      <p class="small">Or ${esc(p)} types their PIN here for 30 more minutes:</p><div id="kid-bed-pad"></div></div></div>`);
+    $("#kid-bed").addEventListener("click", (e) => { const b = e.target.closest("[data-more]"); if (b) ask({ kind: "time", minutes: +b.dataset.more }); });
+    pad($("#kid-bed-pad"), async (pin) => {
+      try { await api("/api/kids/ask", { method: "POST", body: { kind: "time", minutes: 30, pin } }); bedDone(); toast("30 more minutes"); return ""; }
+      catch (e) { return wrong(e); }
+    });
+    watch();
+    $("#kid-bed [data-more]")?.focus({ preventScroll: true });
+  }
+  function bedDone() { bedOpen = false; $("#kid-bed")?.remove(); route(); }
+  // a search's title it can't see: only its name, and Ask to watch
+  const lockedCard = (t) => `<button type="button" class="tcard locked" data-lock="${esc(JSON.stringify({ kind: t.kind, id: t.id, name: t.name }))}">
+      <div class="poster locked-poster"><span>${svg("user")}</span></div><div class="v-title">${esc(t.name)}</div><div class="v-sub">Ask to watch</div></button>`;
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.("[data-lock]"); if (!b || !kidMode()) return;
+    const t = JSON.parse(b.dataset.lock), p = state.me.kid.parent;
+    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(t.name)}</div><div class="t-sub">Ask ${esc(p)} to watch it</div></div></div>`, [
+      { label: `Ask ${p} on their phone`, icon: "user", run: () => ask({ kind: "watch", title: t }, `Asked ${p}`) },
+      { label: `${p} is here (their PIN)`, icon: "check", run: () => {
+        view.insertAdjacentHTML("afterbegin", `<div class="panel" id="kid-ask-pad"><h2 class="panel-h">${esc(p)}'s PIN for ${esc(t.name)}</h2><div></div></div>`);
+        $("#kid-ask-pad").scrollIntoView({ block: "start" });
+        pad($("#kid-ask-pad > div"), async (pin) => {
+          try { await api("/api/kids/ask", { method: "POST", body: { kind: "watch", title: t, pin } }); $("#kid-ask-pad")?.remove(); toast("Allowed for today"); route(); return ""; }
+          catch (er) { return wrong(er); }
+        });
+        $("#kid-ask-pad [data-k]")?.focus({ preventScroll: true });
+      } },
+    ]);
+  });
+  // the adult: their kids' asks, as a bar at the bottom while any page is open (every 20 s), and on Account
+  let shownAsk = 0;
+  async function asksBar() {
+    if (kidMode() || !state.me?.kids?.length || document.hidden) return;
+    let r;
+    try { r = await api("/api/kids/asks"); } catch { return; }
+    const a = r.asks.find((x) => x.status === "waiting");
+    $("#kid-asks")?.remove();
+    if (!a) return;
+    if (a.id !== shownAsk) { shownAsk = a.id; }
+    document.body.insertAdjacentHTML("beforeend", `<div class="kid-asks" id="kid-asks" role="status"><span>${esc(a.words)}</span>
+      <button type="button" class="btn small accent" data-answer="yes">Yes</button>${a.kind === "watch" ? '<button type="button" class="btn small" data-answer="always">Always</button>' : ""}
+      <button type="button" class="btn small" data-answer="no">No</button></div>`);
+    $("#kid-asks").onclick = async (e) => {
+      const b = e.target.closest("[data-answer]"); if (!b) return;
+      try { await api(`/api/kids/asks/${a.id}`, { method: "POST", body: { answer: b.dataset.answer } }); $("#kid-asks")?.remove(); toast(b.dataset.answer === "no" ? "Said no" : "Said yes"); asksBar(); }
+      catch (er) { toast(er.message); }
+    };
+  }
+  setInterval(asksBar, 20000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) asksBar(); });
+  // its Account: what it is, and Leave (its adult's PIN, on a pad the remote can use)
+  function account() {
+    const k = state.me.kid;
+    view.innerHTML = `<h1>Account</h1>
+      <div class="panel"><h2 class="panel-h">${esc(state.me.username)}</h2><p class="muted">A kids profile (${esc(k.level_name)}), set up by ${esc(k.parent)}.</p></div>
+      <div class="panel" id="kid-leave"><h2 class="panel-h">Leave the kids profile</h2>
+        <p class="muted small">${esc(k.parent)}'s PIN takes this TV back to ${esc(k.parent)}.</p><div id="kid-leave-pad"></div></div>
+      <p class="muted small">Encore TV ${APP_VERSION}</p>`;
+    pad($("#kid-leave-pad"), async (pin) => {
+      try { await api("/api/kids/leave", { method: "POST", body: { pin } }); location.hash = "#/"; location.reload(); return ""; }
+      catch (e) { return wrong(e); }
+    });
+  }
   // the adult's panel (Account): their kids profiles, each one's level, channels, allowed titles and what it did
   async function panel(el) {
     let r;
@@ -5884,6 +5971,10 @@ const Kids = (() => {
         <div class="kid-head"><b>${esc(k.name)}</b><span class="muted small">${k.today ? `${Math.round(k.today / 60)} min today` : "nothing watched today"}</span></div>
         <label class="sb-row"><span>Age level</span><select data-act="level" aria-label="Age level for ${esc(k.name)}">${r.levels.map((l) =>
           `<option value="${l.id}" ${l.id === k.level ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>
+        ${[["bed_school", "Bedtime on school nights (Sun–Thu)"], ["bed_weekend", "Bedtime on Friday and Saturday"]].map(([key, label]) =>
+          `<label class="sb-row"><span>${label}<br><span class="muted small">What's playing finishes; nothing new starts until 6 in the morning</span></span>
+            <select data-act="${key}" aria-label="${label} for ${esc(k.name)}"><option value="">None</option>${BED_TIMES.map((t) =>
+              `<option value="${t}" ${k[key] === t ? "selected" : ""}>${esc(bedLabel(t))}</option>`).join("")}</select></label>`).join("")}
         <div class="small"><b>Channels</b> <span class="muted">(YouTube: these first, the rest through Restricted Mode)</span></div>
         <div class="chips">${k.channels.map((c) => `<button type="button" class="chip" data-act="unchannel" data-id="${esc(c.id)}" aria-label="Take ${esc(c.name)} off">${esc(c.name || c.id)} ✕</button>`).join("") || '<span class="muted small">None yet</span>'}</div>
         <div class="actions"><button type="button" class="btn small" data-act="suggest">${svg("plus")} Add channels</button>
@@ -5895,7 +5986,13 @@ const Kids = (() => {
           <button type="button" class="btn small accent" data-act="enter">Put this ${tvMode ? "TV" : "device"} in ${esc(k.name)}'s profile</button>
           <button type="button" class="btn small" data-act="remove">Remove</button></div>
         <div class="kid-activity"></div></div>`;
+    let asks = [];
+    try { asks = r.kids.length ? (await api("/api/kids/asks")).asks : []; } catch { /* (not now) */ }
+    const askRow = (a) => `<div class="kid-ask" data-ask="${a.id}"><span>${esc(a.words)}</span>${a.status === "waiting"
+      ? `<button type="button" class="btn small accent" data-answer="yes">Yes</button>${a.kind === "watch" ? '<button type="button" class="btn small" data-answer="always">Always</button>' : ""}<button type="button" class="btn small" data-answer="no">No</button>`
+      : `<span class="muted small">${a.status === "yes" ? "said yes" : "said no"}</span>`}</div>`;
     el.innerHTML = `<h2 class="panel-h">Kids profiles</h2>
+      ${asks.length ? `<div class="kid-asklist">${asks.map(askRow).join("")}</div>` : ""}
       <p class="muted small">A profile for a kid, attached to you: movies, shows and anime up to its age level (unrated ones only when you allow them on their page), YouTube through Restricted Mode and the channels you pick, no comments, downloads or casting. Your PIN takes a TV out of it.</p>
       ${r.pin ? "" : '<p class="note">Set a PIN first (PIN lock, on this page): it\'s what takes a TV out of the kids profile.</p>'}
       ${r.kids.map(card).join("")}
@@ -5903,6 +6000,11 @@ const Kids = (() => {
         <select name="level" aria-label="Age level">${r.levels.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("")}</select>
         <button class="btn">${svg("plus")} Add a kids profile</button></form>` : ""}`;
     const again = () => panel(el);
+    el.querySelectorAll("[data-ask]").forEach((row) => row.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-answer]"); if (!b) return;
+      try { await api(`/api/kids/asks/${row.dataset.ask}`, { method: "POST", body: { answer: b.dataset.answer } }); toast(b.dataset.answer === "no" ? "Said no" : "Said yes"); again(); }
+      catch (er) { toast(er.message); }
+    }));
     const set = async (id, body, say) => { try { await api(`/api/kids/${id}`, { method: "POST", body }); if (say) toast(say); again(); } catch (e) { toast(e.message); } };
     $("#kid-add", el)?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -5918,7 +6020,11 @@ const Kids = (() => {
           : '<p class="muted small">No channels found.</p>';
         where.onclick = (ev) => { const b = ev.target.closest("[data-add]"); const x = b && list.find((y) => y.id === b.dataset.add); if (x) set(id, { channel: { ...x, on: true } }, `${x.name}: added`); };
       };
-      c.addEventListener("change", (e) => { if (e.target.dataset.act === "level") set(id, { level: e.target.value }, "Saved"); });
+      c.addEventListener("change", (e) => {
+        const act = e.target.dataset.act;
+        if (act === "level") set(id, { level: e.target.value }, "Saved");
+        else if (act === "bed_school" || act === "bed_weekend") set(id, { [act]: e.target.value || null }, "Saved");
+      });
       c.querySelector('[data-act="find"]').addEventListener("submit", async (e) => {
         e.preventDefault();
         const q = new FormData(e.target).get("q").trim(); if (!q) return;
@@ -5964,8 +6070,10 @@ const Kids = (() => {
         try { await api(`/api/kids/${k.id}`, { method: "POST", body: { allow: { key, on: true, name } } }); toast(`${k.name} can watch it now`); } catch (e) { toast(e.message); }
       } }))));
   }
-  return { home, account, panel, allowButton, wireAllow };
+  return { home, account, panel, allowButton, wireAllow, bedtime, lockedCard, asksBar };
 })();
+const BED_TIMES = ["18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00"];
+const bedLabel = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
 
 async function renderAccount(tok) {
   const me = state.me;
