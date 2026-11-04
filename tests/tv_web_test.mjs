@@ -958,6 +958,7 @@ try {
       await fp.goto(BASE + "/" + h);
       await fp.waitForSelector("#view a[href], #view button", { timeout: 20000 }).catch(() => {});
       await sleep(1500);
+      if (/^#\/(movies|shows)$/.test(h)) await shot(fp, "tv-" + h.slice(2));   // (posters and their rating tags at 10 feet)
       const wide = await fp.evaluate(() => { const m = document.querySelector("main"); return m.scrollWidth > m.clientWidth + 1 ? `${m.scrollWidth} > ${m.clientWidth}` : ""; });
       if (wide) clipped.push(`${h}: the page is wider than the screen (${wide})`);
       for (const c of await audit()) clipped.push(`${h}: ${c}`);
@@ -1541,7 +1542,7 @@ try {
   await page.click('a.btn[href="#/admin"]');
   await page.waitForSelector("#set-tmdb");
   ok((await page.$$eval(".user-row b", (b) => b.map((x) => x.textContent))).includes("viewer") && await page.$('#set-features [data-feature="tv_anime"]')
-    && /Update Encore from GitHub/.test(await page.textContent("#view")), "Encore TV: Profiles & server, the same page as Encore's (profiles, server settings, updates)");
+    && /Update Encore/.test(await page.textContent("#view")), "Encore TV: Profiles & server, the same page as Encore's (profiles, server settings, updates)");
   await page.fill('#set-tmdb input[name="tmdb_region"]', "ca");
   await page.click("#set-tmdb button.accent");
   await waitFor(page, () => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "CA"));
@@ -2188,6 +2189,16 @@ try {
   await tvc.waitForFunction(() => document.querySelector("#tvc-sheet").hidden);
   await shot(tvc, "tv-stats-cards");
 
+  // More with the remote (the owner's report: the focus jumped to the top left): it stays on the list, on the first new one
+  const tvm = await tctx.newPage();
+  await tvm.goto(BASE + "/#/channel/@fake");
+  await tvm.waitForFunction(() => document.querySelectorAll("#ch-items .vcard").length === 60);
+  await tvm.focus("#ch-more"); await tvm.keyboard.press("Enter");
+  await tvm.waitForFunction(() => { const c = document.querySelectorAll("#ch-items .vcard")[60], a = document.activeElement;
+    return !!c && (a === c || c.contains(a)); }, null, { timeout: 15000 });
+  ok(true, "TV More: the next videos load and the focus lands on the first new one");
+  await tvm.close();
+
   await tctx.close();
 
   // --- HDR: an app whose screen and decoder take HDR10 asks for it; the player's gear and Account switch it
@@ -2492,12 +2503,23 @@ try {
       B.screenIsOff = () => true; went = 0; asked.length = 0;
       for (let i = 0; i < 5; i++) Still.gate(ep, go);
       r.screenOff = went; r.askedOff = asked.length;
+      // the owner's report: Up next's countdown asked, then the episode ended under the question and asked again; the app
+      // closing its first question counted as Stop, so Keep watching on the second did nothing. Now it asks once
+      B.screenIsOff = () => false; went = 0; asked.length = 0;
+      for (const t = Date.now(); Date.now() <= t + 1;) { /* (a press a moment after the last automatic one: a new streak) */ }
+      Still.mark();
+      const ep2 = { ...ep, id: "a:series:tt0000002:1:2", episode: 2, title: "Test Show · S1 E2" };
+      Still.gate(ep2, go); Still.gate(ep2, go); Still.gate(ep2, go);   // (the countdown: the third asks)
+      Still.gate(ep2, go);   // (the episode ends under the question)
+      r.twice = asked.length;
+      Still.answer({ type: "stillwatching", id: ep2.id, go: true }); r.twiceKept = went;
       delete B.idleMs; delete B.screenIsOff; delete B.askStillWatching;
       return r;
     });
     ok(still.afterThree === 2 && still.asked === "a:series:tt0000002:1:1" && still.kept === 3,
       "Still watching?: after two episodes in a row by themselves, the third asks first; Keep watching starts it " + JSON.stringify(still));
     ok(still.youtube === 3 && still.screenOff === 5 && still.askedOff === 0, "Still watching?: YouTube only after 3 hours; never with the screen off on purpose");
+    ok(still.twice === 1 && still.twiceKept === 3, "Still watching?: the episode ending under the question doesn't ask again; Keep watching starts the next " + JSON.stringify(still));
   }
   await waitFor(phone, async () => (await (await fetch("/api/tv/screens")).json()).screens.some((x) => x.now?.video?.id === "a:movie:tt0000001"), null, { timeout: 40000, polling: 1000 });
   {   // a TV playing a movie: phones see it ("Playing: Test Movie"), with what they need to take it over
@@ -2560,8 +2582,8 @@ try {
     await at(1375);   // (no credits time known: 30 s before the end)
     await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "upNext" && l[1]), null, { timeout: 15000 });
     const c1 = (await cards()).pop();
-    ok(c1.id === E2 && c1.title === "Test Show" && /^S1 E3/.test(c1.sub) && c1.seconds === 10 && /^http.*\/api\/img/.test(c1.art),
-      "Up next: at the credits, the next episode's picture and title, a 10 s countdown (Autoplay on) " + JSON.stringify(c1));
+    ok(c1.id === E2 && c1.label === "Next episode" && /^S1 E3/.test(c1.title) && c1.sub === "Test Show" && c1.seconds === 10 && /^http.*\/api\/img/.test(c1.art),
+      "Up next: at the credits, Next episode with the episode first (S1 E3), the show under it, its picture, a 10 s countdown (Autoplay on) " + JSON.stringify(c1));
     await tvp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "cancel" })), E2);
     await tvp.evaluate(() => { window.__fake.log.length = 0; window.__encoreTVNative(JSON.stringify({ type: "ended", id: window.__fake.P.id })); });
     await sleep(1500);

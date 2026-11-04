@@ -430,6 +430,27 @@ function pcard(p) {
     <div class="thumb"><img loading="lazy" src="${img(p.thumb, 544)}" alt=""><span class="badge">${p.count != null ? esc(p.count) + " videos" : "Playlist"}</span></div>
     <div class="v-title">${esc(p.title)}</div><div class="v-sub">${esc(p.subtitle || "")}</div></a>`;
 }
+// A list's More button. It never switches itself off while the next page loads: on a TV that drops the focus to the top
+// left of the page (the owner's report). It says "Loading…" and ignores presses meanwhile; then, if the focus was on it,
+// the focus goes to the first new result in [box] (or the last one, when the button went because nothing's left)
+function moreButton(btn, load, box) {
+  if (!btn) return;
+  let busy = false;
+  const picks = () => (box?.isConnected ? [...box.querySelectorAll("a[href], button:not([disabled])")] : []);
+  btn.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    const label = btn.textContent, had = document.activeElement === btn, before = picks().length;
+    btn.setAttribute("aria-busy", "true"); btn.textContent = "Loading…";
+    try { await load(); } catch (er) { toast(er.message); }
+    finally { busy = false; btn.removeAttribute("aria-busy"); btn.textContent = label; }
+    if (!had) return;
+    const shown = btn.isConnected && btn.offsetParent !== null;
+    const all = picks(), to = all[before] || (shown ? null : all[all.length - 1]);
+    if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+    else if (!shown) SpatialNav.settle();
+  });
+}
 function grid(items, opt = {}) {
   if (!items.length) return opt.empty ? `<div class="empty">${esc(opt.empty)}</div>` : "";
   const list = regList(items, opt.meta);
@@ -3182,7 +3203,7 @@ const Sound = (() => {
 const Still = (() => {
   const B = () => window.EncoreTVAndroid;
   const HOURS = 3 * 3600 * 1000;
-  let pageInputAt = Date.now(), lastAuto = 0, streak = 0, waiting = null;
+  let pageInputAt = Date.now(), lastAuto = 0, streak = 0, waiting = null, menuFor = null;
   const mark = () => { pageInputAt = Date.now(); };
   for (const ev of ["keydown", "pointerdown", "touchstart", "wheel"]) addEventListener(ev, mark, { capture: true, passive: true });
   function lastInput() {
@@ -3197,6 +3218,11 @@ const Still = (() => {
   }
   // an automatic next: go() now, or once "Keep watching" is picked
   function gate(it, go) {
+    // (asked already for this one: Up next's countdown asked, then the episode ended under the question. Asking again
+    // closed the app's first question, which counts as Stop, and left Keep watching on the second with nothing to answer:
+    // the owner pressed it, nothing played, and Play started the same episode again)
+    if (it?.id && ((waiting && waiting.id === it.id) || (menuFor === it.id && Menu.isOpen()))) return;
+    menuFor = null;
     const now = Date.now(), input = lastInput();
     streak = input > lastAuto ? 1 : streak + 1;
     lastAuto = now;
@@ -3209,8 +3235,9 @@ const Still = (() => {
       try { B().askStillWatching(JSON.stringify({ id: it.id, title: it.title || "" })); } catch { waiting = null; }
       return;
     }
+    menuFor = it?.id || null;
     Menu.show(`<div class="menu-head"><div><div class="t-title">Still watching?</div><div class="t-sub">${esc(it?.title || "")} has finished</div></div></div>`,
-      [{ label: "Keep watching", icon: "play", run: keep }, { label: "Stop here", icon: "close", run: () => {} }]);
+      [{ label: "Keep watching", icon: "play", run: () => { menuFor = null; keep(); } }, { label: "Stop here", icon: "close", run: () => { menuFor = null; } }]);
   }
   function answer(m) {   // the app's dialog: {id, go}
     if (!waiting || m.id !== waiting.id) return;
@@ -3260,11 +3287,13 @@ const UpNext = (() => {
     if (episode) {
       try { n = await Titles.after(cur); } catch { return; }
       if (!n) return;
-      n = { title: n.show.name, sub: `S${n.show.season} E${n.show.episode}${n.show.episode_name ? " · " + n.show.episode_name : ""}`, thumb: n.show.thumb };
+      // the episode first, the show under it (the owner: "sometimes I think it is just a different show")
+      const s = n.show;
+      n = { label: "Next episode", title: `S${s.season} E${s.episode}${s.episode_name ? " · " + s.episode_name : ""}`, sub: s.name, thumb: s.thumb };
     } else {
       const v = Player.upNext();
       if (!v || !Player.playsOn()) return;   // (YouTube: only when something would play on by itself)
-      n = { id: v.id, title: v.title, sub: v.channel?.name || "", thumb: v.thumb };
+      n = { label: "Up next", id: v.id, title: v.title, sub: v.channel?.name || "", thumb: v.thumb };
     }
     if (my !== seq || Player.current?.id !== cur.id) return;
     next = n;
@@ -3272,7 +3301,7 @@ const UpNext = (() => {
     left = episode ? (auto ? COUNT : 0) : Math.max(1, Math.min(COUNT, Math.round(E.duration - E.time)));
     native = !!(E.native && typeof B()?.upNext === "function");
     if (native) {
-      try { B().upNext(JSON.stringify({ id: cur.id, title: n.title, sub: n.sub, art: n.thumb ? new URL(img(n.thumb, 544), location.href).href : "", seconds: left })); return; }
+      try { B().upNext(JSON.stringify({ id: cur.id, label: n.label, title: n.title, sub: n.sub, art: n.thumb ? new URL(img(n.thumb, 544), location.href).href : "", seconds: left })); return; }
       catch { native = false; }
     }
     draw();
@@ -3284,7 +3313,7 @@ const UpNext = (() => {
     let c = card();
     if (!c) { c = document.createElement("div"); c.id = "upnext"; c.className = "upnext"; c.hidden = true; $("#stage").append(c);
       c.addEventListener("click", (e) => { const b = e.target.closest("[data-un]"); if (b && forId) answer({ id: forId, go: b.dataset.un }); }); }
-    c.innerHTML = `<img alt="" src="${next.thumb ? img(next.thumb, 544) : "/logo.svg"}"><div><div class="muted small">${left > 0 ? `Up next in ${left}` : "Up next"}</div>
+    c.innerHTML = `<img alt="" src="${next.thumb ? img(next.thumb, 544) : "/logo.svg"}"><div><div class="muted small">${esc(left > 0 ? `${next.label} in ${left}` : next.label)}</div>
       <b>${esc(next.title)}</b>${next.sub ? `<div class="muted small">${esc(next.sub)}</div>` : ""}
       <div class="upnext-btns"><button class="btn accent small" data-un="now">${svg("play")} Play now</button><button class="btn small" data-un="cancel">Cancel</button></div></div>`;
   }
@@ -3587,12 +3616,11 @@ async function renderAddonCatalog(tok, type, id, genre) {
       ${genres.length ? `<div class="chips">${["", ...genres].map((g) => `<a class="chip ${g === (r.genre || "") ? "active" : ""}" href="#/movies/catalog/${enc(type)}/${enc(id)}${g ? `?genre=${enc(g)}` : ""}">${esc(g || "All")}</a>`).join("")}</div>` : ""}
       <div id="c-grid">${items.length ? `<div class="grid posters">${items.map(tcard).join("")}</div>` : '<div class="empty">Nothing here.</div>'}</div>
       <div class="more-row" id="c-more" ${r.more ? "" : "hidden"}><button class="btn">More</button></div>`;
-    $("#c-more button").onclick = async (e) => {
-      e.target.disabled = true;
-      try { const x = await more(); $("#c-grid").innerHTML = `<div class="grid posters">${items.map(tcard).join("")}</div>`; $("#c-more").hidden = !x.more; }
-      catch (er) { toast(er.message); }
-      e.target.disabled = false;
-    };
+    moreButton($("#c-more button"), async () => {
+      const x = await more();
+      if (stale(tok)) return;
+      $("#c-grid").innerHTML = `<div class="grid posters">${items.map(tcard).join("")}</div>`; $("#c-more").hidden = !x.more;
+    }, $("#c-grid"));
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
@@ -3918,7 +3946,7 @@ async function renderDiscover(tok, qs) {
     $("#d-grid").innerHTML = loading(); $("#d-more").hidden = true;
     try { await more(); } catch (e) { if (n === seq && !stale(tok)) $("#d-grid").innerHTML = failed(e); }
   };
-  $("#d-more button").onclick = async (e) => { e.target.disabled = true; try { await more(); } catch (er) { toast(er.message); } e.target.disabled = false; };
+  moreButton($("#d-more button"), more, $("#d-grid"));
   paint();
   reload();
 }
@@ -4340,11 +4368,13 @@ async function renderAnimeSeason(tok, qs) {
   let items = r.items;
   const draw = (more) => { $("#as-grid").innerHTML = items.length ? Anime.gridOf(items) : '<div class="empty">Nothing matches these filters.</div>'; $("#as-more").hidden = !more; };
   draw(r.more);
-  $("#as-more button").onclick = async (e) => {
-    e.target.disabled = true; page += 1;
-    try { const n = await api(url(), { timeout: 45000 }); items = items.concat(n.items); draw(n.more); } catch (er) { toast(er.message); }
-    e.target.disabled = false;
-  };
+  moreButton($("#as-more button"), async () => {
+    page += 1;
+    let n;
+    try { n = await api(url(), { timeout: 45000 }); } catch (er) { page -= 1; throw er; }   // (a failed page is asked for again next time)
+    if (stale(tok)) return;
+    items = items.concat(n.items); draw(n.more);
+  }, $("#as-grid"));
 }
 
 // an anime's page: what it is, your list entry (status, progress, score, sub or dub), its episodes, its other seasons
@@ -4879,8 +4909,7 @@ const Comments = (() => {
     if (busy || !vid) return;
     busy = true;
     const my = vid, list = $("#cm-list"), btn = $("#cm-more");
-    if (!more) { page = 0; list.innerHTML = loading("Getting comments from YouTube…"); }
-    btn.hidden = true;
+    if (!more) { page = 0; list.innerHTML = loading("Getting comments from YouTube…"); btn.hidden = true; }   // (Load more stays put while it loads: hiding it would drop a TV's focus)
     try {
       const r = await api(`/api/tv/comments/${enc(vid)}?sort=${sort}&page=${page + 1}`, { timeout: 60000 });
       if (my !== vid || !list.isConnected) return;
@@ -4902,7 +4931,7 @@ const Comments = (() => {
       $$("#cm-sort .chip").forEach((x) => x.classList.toggle("active", x === b));
       load(false);
     });
-    $("#cm-more button").addEventListener("click", () => load(true));
+    moreButton($("#cm-more button"), () => load(true), $("#cm-list"));
   }
   return { attach, one };
 })();
@@ -4957,16 +4986,13 @@ async function renderChannel(tok, id, tab, sort = "newest", q = "") {
       location.hash = v ? link({ q: v }) : `#/channel/${enc(id)}?tab=${enc(tab)}`;
     });
     let page = 1;
-    $("#ch-more")?.addEventListener("click", async (e) => {
-      const b = e.currentTarget; b.disabled = true; b.textContent = "Loading…";
-      try {
-        const next = await api(url(page + 1), { timeout: 60000 });
-        if (stale(tok)) return;
-        page += 1;
-        $("#ch-items").insertAdjacentHTML("beforeend", grid(next.items));
-        if (next.more) { b.disabled = false; b.textContent = "Load more"; } else b.parentNode.remove();
-      } catch (er) { toast(er.message); b.disabled = false; b.textContent = "Load more"; }
-    });
+    moreButton($("#ch-more"), async () => {
+      const next = await api(url(page + 1), { timeout: 60000 });
+      if (stale(tok)) return;
+      page += 1;
+      $("#ch-items").insertAdjacentHTML("beforeend", grid(next.items));
+      if (!next.more) $("#ch-more").parentNode.hidden = true;
+    }, $("#ch-items"));
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
