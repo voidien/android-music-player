@@ -1,0 +1,208 @@
+# Encore's checks and app publishing on Forgejo Actions (the GitHub ones in .github/workflows no longer run: Forgejo
+# reads only this folder when it exists).
+#
+# Every push: the checks for the parts it changed (the server's suites and the TV page test, the phone app, the
+# TV app). On main (ccr-24ed2358-dv4y3a), when they're green: each app that changed is built, signed and published
+# to its branch (android-apk / android-tv-apk) with tools/publish_apk.sh, and Encore servers hand it to devices.
+#
+# Runs on the runner labelled "pc" (omen-cachyos, ~/Projects/forgejo/runner-kit), in Encore's own CI image
+# (.forgejo/ci/Dockerfile), which the plan job builds there once.
+# Secrets (repo Settings > Actions > Secrets): ENCORE_TV_KEYSTORE_B64 and ENCORE_TV_KEYSTORE_PASSWORD, the TV
+# app's signing key (base64 of ~/.config/encore/encoretv-release.jks) and its password.
+name: Checks
+
+on:
+  push:
+    branches-ignore: [android-app, android-apk, android-tv-apk]   # (android-app is main again; the apk branches hold builds)
+  workflow_dispatch:
+
+jobs:
+  # what this push changed (since the push before it), and the CI image ready
+  plan:
+    runs-on: pc
+    timeout-minutes: 40
+    outputs:
+      server: ${{ steps.p.outputs.server }}
+      android: ${{ steps.p.outputs.android }}
+      tv: ${{ steps.p.outputs.tv }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: p
+        name: What changed
+        run: |
+          before="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" != push ] || [ -z "$before" ] || [ "$before" = 0000000000000000000000000000000000000000 ] \
+             || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            files=ALL   # a new branch, a run by hand, or history rewritten: everything
+          else
+            files=$(git diff --name-only "$before" "$GITHUB_SHA")
+          fi
+          echo "$files"
+          has() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
+          has '^(server|web|web-shared|web-tv|tests|tools|dist|docker|Dockerfile|requirements)|^\.forgejo/' && s=true || s=false
+          has '^android/|^tools/(publish_apk\.sh|apk_changes\.py)$|^\.forgejo/' && a=true || a=false
+          has '^android-tv/|^tools/(publish_apk\.sh|apk_changes\.py)$|^\.forgejo/' && t=true || t=false
+          echo "server=$s android=$a tv=$t"
+          { echo "server=$s"; echo "android=$a"; echo "tv=$t"; } >> "$GITHUB_OUTPUT"
+      - name: Encore's CI image
+        run: sh .forgejo/ci/ensure-image.sh
+
+  server:
+    needs: plan
+    if: needs.plan.outputs.server == 'true'
+    runs-on: pc
+    container:
+      image: encore-ci:1
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint (pyflakes)
+        run: python -m pyflakes server/ tests/
+      - name: The installer holds this code (servers install from it)
+        run: |
+          python tools/build_installer.py
+          git diff --exit-code --stat dist/ || { echo "dist/install_encore.py is stale. Run python3 tools/build_installer.py and commit it."; exit 1; }
+      - name: Unit tests
+        run: python -m pytest -q tests/test_normalize.py tests/test_tv.py tests/test_store.py tests/test_webauthn.py tests/test_addons.py tests/test_anime.py tests/test_settings.py tests/test_bandwidth.py
+      - name: Smoke test (music)
+        run: python tests/smoke_test.py
+      - name: Encore TV smoke test
+        run: python tests/tv_smoke_test.py
+      - name: Encore TV movies and shows
+        run: python tests/tv_addons_test.py
+      - name: Encore TV anime
+        run: python tests/tv_anime_test.py
+      - name: Security
+        run: python tests/security_test.py
+      - name: Audit
+        run: python tests/audit_test.py
+      - name: Audit (more)
+        run: python tests/audit_extra_test.py
+      - name: Shared Kotlin matches
+        run: python tools/sync_shared.py --check
+      - name: Links
+        run: node tests/links_test.mjs
+      - name: Failover
+        run: bash tests/failover_test.sh
+      - name: Native bridge
+        run: node tests/native_bridge_test.mjs
+      - name: Music cast
+        run: node tests/music_cast_test.mjs
+      - name: Passkeys
+        run: node tests/passkey_test.mjs
+      - name: Encore TV web test (video page in Chromium)
+        run: node tests/tv_web_test.mjs
+
+  android:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: pc
+    container:
+      image: encore-ci:1
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android*/gradle/wrapper/gradle-wrapper.properties', 'android*/**/*.gradle.kts') }}
+      - name: Build
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
+      - name: Lint (reported, doesn't fail the run)
+        working-directory: android
+        continue-on-error: true
+        run: ./gradlew --no-daemon --console=plain lintRelease
+
+  android-tv:
+    needs: plan
+    if: needs.plan.outputs.tv == 'true'
+    runs-on: pc
+    container:
+      image: encore-ci:1
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android*/gradle/wrapper/gradle-wrapper.properties', 'android*/**/*.gradle.kts') }}
+      - name: Build
+        working-directory: android-tv
+        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
+      - name: Unit tests (the Sound tools' maths)
+        working-directory: android-tv
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
+      - name: Lint (reported, doesn't fail the run)
+        working-directory: android-tv
+        continue-on-error: true
+        run: ./gradlew --no-daemon --console=plain lintRelease
+
+  # main only, and only when everything it checked is green
+  publish-phone:
+    needs: [plan, server, android]
+    if: >-
+      always() && github.ref_name == 'ccr-24ed2358-dv4y3a' && needs.plan.outputs.android == 'true'
+      && needs.android.result == 'success' && (needs.server.result == 'success' || needs.server.result == 'skipped')
+    runs-on: pc
+    container:
+      image: encore-ci:1
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the whole history: what changed since the published build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android*/gradle/wrapper/gradle-wrapper.properties', 'android*/**/*.gradle.kts') }}
+      - name: Build and publish (if the app itself changed)
+        run: |
+          git config --global user.name "Encore (Forgejo Actions)"
+          git config --global user.email "actions@forge.van-buri.ts.net"
+          sh tools/publish_apk.sh phone
+
+  publish-tv:
+    needs: [plan, server, android-tv, publish-phone]   # (after the phone app's: one push to the repo at a time)
+    if: >-
+      always() && github.ref_name == 'ccr-24ed2358-dv4y3a' && needs.plan.outputs.tv == 'true'
+      && needs.android-tv.result == 'success' && (needs.server.result == 'success' || needs.server.result == 'skipped')
+    runs-on: pc
+    container:
+      image: encore-ci:1
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android*/gradle/wrapper/gradle-wrapper.properties', 'android*/**/*.gradle.kts') }}
+      - name: Build, sign and publish (if the app itself changed)
+        env:
+          KEY_B64: ${{ secrets.ENCORE_TV_KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.ENCORE_TV_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY_B64" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Add the ENCORE_TV_KEYSTORE_B64 and ENCORE_TV_KEYSTORE_PASSWORD secrets (repo Settings > Actions > Secrets)"
+            exit 1
+          fi
+          printf %s "$KEY_B64" | tr -d ' \r\n' | base64 -d > "${RUNNER_TEMP:-/tmp}/encoretv.jks"
+          export ENCORE_TV_KEYSTORE="${RUNNER_TEMP:-/tmp}/encoretv.jks"
+          ENCORE_TV_KEYSTORE_PASSWORD=$(printf %s "$KEY_PASSWORD" | tr -d '\r\n'); export ENCORE_TV_KEYSTORE_PASSWORD
+          git config --global user.name "Encore (Forgejo Actions)"
+          git config --global user.email "actions@forge.van-buri.ts.net"
+          rc=0; sh tools/publish_apk.sh tv || rc=$?
+          rm -f "${RUNNER_TEMP:-/tmp}/encoretv.jks"
+          exit "$rc"

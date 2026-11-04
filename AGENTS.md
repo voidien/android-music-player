@@ -128,7 +128,9 @@ bash tests/failover_test.sh                        # the backup server (tools/fa
 
 ## CI (GitHub Actions)
 
-**GitHub was suspended on 2026-11-03.** None of the workflows below run now. The code lives on the owner's
+**GitHub was suspended on 2026-11-03.** None of the workflows below run now. Their Forgejo replacement is
+`.forgejo/workflows/checks.yml` (checks for what a push changed, then publishing each changed app from main when
+green, via `tools/publish_apk.sh`), on the runner labelled `pc` in Encore's CI image (`.forgejo/ci/`). The code lives on the owner's
 Forgejo (`origin` = `git@forge.van-buri.ts.net:voidien/android-music-player.git`, reachable over Tailscale only,
 so a cloud session can't reach it). Until a Forgejo runner exists, the gate is the full local check list
 (`docs/handover.md`, "Local checks before a push"), run on the owner's PC. Servers' `auto-update.sh` still fetches
