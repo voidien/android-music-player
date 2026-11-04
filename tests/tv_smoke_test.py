@@ -740,6 +740,27 @@ def main():
         check("PIN lock: idle time choices only", pa.req("/api/lock/idle", "POST", {"idle": 7})[0] == 400 and pa.j("/api/lock/idle", method="POST", body={"idle": 5})["idle"] == 5)
         check("PIN lock: removed", pa.j("/api/lock/pin/remove", method="POST", body={})["pin"] is False and pa.j("/api/lock/state")["pin"] is False)
 
+        # --- each device's own settings, kept for a reinstall or a new box (the owner, 2026-11-04)
+        box_a, box_b = "a" * 32, "b" * 32
+        check("device settings: none yet", me.j(f"/api/tv/device-settings?device={box_a}")["settings"] is None)
+        me.j("/api/tv/device-settings", method="POST", body={"device": box_a, "name": "onn 4K Plus\n",
+             "page": {"tv.cards": "backdrops", "tv.cc": {"size": 1.5}, "u:autoplay": False, "u:ver:series:tt0000002": "a:2"},
+             "app": {"controls_style": "big", "audio_delay_ms": 120, "pause_tv_off": False}})
+        s = me.j(f"/api/tv/device-settings?device={box_a}")["settings"]
+        check("device settings: kept for the device, as sent", s["other"] is False and s["name"] == "onn 4K Plus"
+              and s["page"]["tv.cards"] == "backdrops" and s["page"]["u:autoplay"] is False and s["app"]["controls_style"] == "big")
+        s = me.j(f"/api/tv/device-settings?device={box_b}")["settings"]
+        check("device settings: a new box gets the newest other device's, marked so", s["other"] is True and s["page"]["tv.cc"] == {"size": 1.5})
+        check("device settings: another profile's aren't seen", other.j(f"/api/tv/device-settings?device={box_a}")["settings"] is None)
+        bad = [{"device": "nope", "page": {}, "app": {}}, {"device": box_a, "page": {"session": "x"}, "app": {}},
+               {"device": box_a, "page": {}, "app": {"server": "https://elsewhere"}}, {"device": box_a, "page": {"tv.x": "y" * 70000}, "app": {}},
+               {"device": box_a, "page": [], "app": {}}]
+        check("device settings: only a device key, the page's own keys and the app's own settings, 64 KB at most",
+              all(me.req("/api/tv/device-settings", "POST", x)[0] == 400 for x in bad) and me.req("/api/tv/device-settings?device=x")[0] == 400)
+        for i in range(12):
+            me.j("/api/tv/device-settings", method="POST", body={"device": f"{i:032x}", "page": {}, "app": {}})
+        check("device settings: the newest 10 devices are kept", me.j(f"/api/tv/device-settings?device={box_a}")["settings"]["other"] is True)
+
         # --- the music side is untouched
         check("music API still there", me.j("/api/search?q=song")["results"])
         print("\nALL TV SMOKE TESTS PASSED")

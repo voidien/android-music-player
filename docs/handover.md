@@ -35,6 +35,17 @@ The rest of the queue and the owner's answers are on the decision page (artifact
   - Installing an APK signed with it means uninstalling Encore TV first, which signs the box out until the owner's phone approves the code.
   - So the owner does that step.
 
+**Later on 2026-11-04 (0.2.126):**
+
+- **Apps are published from the PC:** `sh tools/publish_apk.sh tv|phone` (build = the last published + 1). It adds a commit on top of the apk branch; force-pushes are denied by the owner's rules. TV build 174 (new key) is on the onn box. The owner's phone reinstalls it from Forgejo's raw link.
+- **The box's reinstall reset its app settings** (Standard controls instead of "Big, near the bar") and the page's device-only choices. The owner chose to keep them on the server: `DeviceSettings` (docs/encore-tv.md, "A device's own settings"). This needs server 0.2.126 and app 1.0.175.
+- **The Spotlight swipes on phones** (the owner: "I expect I could swipe them"), and its dots are bigger to tap.
+- **CI on Forgejo:** `.forgejo/workflows/checks.yml` on the runner `omen-cachyos` (label `pc`, `~/Projects/forgejo/runner-kit`), in `.forgejo/ci/Dockerfile`'s image.
+  - The image builds, and every check passed in it except the TV page test and the TV build (stopped while memory ran short).
+  - Waiting on the owner: the two TV key secrets, `client/actions.sh on android-music-player`, then the first run.
+  - A read-only API token is at `~/.config/encore/forgejo-read.curl` (`curl -K`; never print it) to watch runs.
+- **Still waiting on the owner:** switching the servers' `origin` to Forgejo (a deploy key per server). Until then nothing reaches the servers.
+
 Written by the cloud session that built Encore TV 0.2.105–0.2.111, for the session that carries on from the owner's
 computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CLAUDE.md, AGENTS.md and
 `docs/encore-tv-plan.md` §I.

@@ -64,6 +64,16 @@ object Prefs {
 
     fun setCaptionStyle(c: Context, v: String) = sp(c).edit().putString("caption_style", v).apply()
 
+    /** This device's key for its settings kept on the server (Bridge.deviceKey): from Android's id for this app on this
+     *  device, which a reinstall keeps (the same signing key), hashed so the server never sees the id itself. */
+    fun deviceKey(c: Context): String {
+        @Suppress("HardwareIds")
+        val id = android.provider.Settings.Secure.getString(c.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+        if (id.isNullOrBlank()) return ""
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest("encore-tv-device:$id".toByteArray())
+        return d.take(16).joinToString("") { "%02x".format(it) }
+    }
+
     /** The player's controls: "standard" (Media3's) or "big" (SmartTube-style, near the bar). */
     fun controlsStyle(c: Context): String = sp(c).getString("controls_style", "standard") ?: "standard"
 

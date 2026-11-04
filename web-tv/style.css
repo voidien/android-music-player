@@ -932,6 +932,21 @@ body[data-layout="tv"].fp-on main { top: 218px; }   /* (the row you're on goes r
 .sp-dot { width: 10px; height: 10px; border-radius: 50%; border: 0; padding: 0; background: rgba(255, 255, 255, .45); cursor: pointer; }
 .sp-dot[aria-pressed="true"] { background: #fff; width: 22px; border-radius: 6px; }
 .sp-dot:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* swiping it (phones, tablets): the slide follows the finger; the page still scrolls up and down over it */
+.spotlight { touch-action: pan-y; }
+.sp-slide { position: relative; min-height: inherit; transition: transform .2s ease; }
+.spotlight.sp-drag .sp-slide { transition: none; }
+.spotlight.sp-drag, .spotlight img { user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.sp-slide.sp-in-next { animation: sp-in-next .25s ease-out; }
+.sp-slide.sp-in-prev { animation: sp-in-prev .25s ease-out; }
+@keyframes sp-in-next { from { transform: translateX(48px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes sp-in-prev { from { transform: translateX(-48px); opacity: .4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sp-slide { transition: none; } .sp-slide.sp-in-next, .sp-slide.sp-in-prev { animation: none; } }
+/* a finger: dots big enough to tap (the dot is drawn small, inside a bigger button) */
+@media (pointer: coarse) {
+  .sp-dots { gap: 0; right: 8px; bottom: 4px; }
+  .sp-dot { box-sizing: content-box; padding: 10px 6px; background-clip: content-box; }
+}
 @media (max-width: 640px) { .spotlight { min-height: 260px; } .sp-text { padding: 22px 18px 34px; } .sp-logo { max-width: 220px; max-height: 80px; } .sp-name { font-size: 1.5rem; } }
 
 /* the phone's remote: type on the TV (Type with your phone) */

@@ -1011,6 +1011,12 @@ RECORDER = Recorder()
 # Only the same profile's devices see and drive it. The TV reports what it's playing only while
 # it's being driven; a phone's remote listens only while it's open.
 SCREEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
+# A device's own settings (api_tv_device_settings): the app's key for the device (it survives a reinstall), and what
+# may be kept: the page's keys on the device ("tv.…", and the profile's own as "u:…") and the app's settings
+DEVICE_KEY_RE = re.compile(r"^[0-9a-f]{32}$")
+DEVICE_PAGE_KEY_RE = re.compile(r"^(tv\.[A-Za-z0-9_.-]{1,40}|u:[A-Za-z0-9_.:@-]{1,160})$")
+DEVICE_APP_KEYS = {"controls_style", "controls_dim", "frame_rate", "pause_tv_off", "audio_delay_ms"}
+DEVICE_DATA_MAX = 64 * 1024
 
 
 def app_clean_track(t):
@@ -2461,6 +2467,39 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         SCREENS.now_playing(self.uid, did, None if b.get("stopped") is True else item and {"video": item, "pos": pos, "playing": b.get("playing") is True})
         self.send_json({"ok": True})
 
+    def api_tv_device_settings(self, qs):
+        """This device's settings, kept on the server: ?device=<the app's key> -> {"settings": {"page", "app", "name",
+        "updated", "other"} or null}. A device with none yet (a new box) gets the profile's newest other one's ("other")."""
+        dev = self.q1(qs, "device")
+        if not DEVICE_KEY_RE.match(dev):
+            raise ValueError("device: the app's key for it")
+        s = app.store.device_settings(self.uid, dev)
+        self.send_json({"settings": s and {"page": s["data"].get("page") or {}, "app": s["data"].get("app") or {},
+                                           "name": s["name"], "updated": s["updated"], "other": s["other"]}})
+
+    def api_tv_device_settings_set(self, qs):
+        """Keep this device's settings (the page sends them when they change): {"device", "name", "page": {key: value},
+        "app": {key: value}}. Only the kinds of keys above, 64 KB at most; the app and the page check each value again
+        when they put them back."""
+        b = self.read_body()
+        dev = b.get("device")
+        if not isinstance(dev, str) or not DEVICE_KEY_RE.match(dev):
+            raise ValueError("device: the app's key for it")
+        page, own = b.get("page"), b.get("app")
+        if not isinstance(page, dict) or not isinstance(own, dict):
+            raise ValueError("page and app: objects")
+        if len(page) > 400 or not all(DEVICE_PAGE_KEY_RE.match(k) for k in page):
+            raise ValueError("page: only the settings the page keeps on a device")
+        fits = lambda v: isinstance(v, bool) or (isinstance(v, int) and abs(v) <= 100000) or (isinstance(v, str) and len(v) <= 2000)  # noqa: E731
+        if not all(k in DEVICE_APP_KEYS and fits(v) for k, v in own.items()):
+            raise ValueError("app: only the app's own settings")
+        data = {"page": page, "app": own}
+        if len(json.dumps(data, separators=(",", ":"))) > DEVICE_DATA_MAX:
+            raise ValueError("too much to keep (64 KB at most)")
+        name = re.sub(r"[\x00-\x1f\x7f]", "", b.get("name") if isinstance(b.get("name"), str) else "").strip()[:60]
+        app.store.set_device_settings(self.uid, dev, name or "TV", data)
+        self.send_json({"ok": True})
+
     def api_tv_report(self, qs):
         """A player says something went wrong: {"video": {...}, "message", "engine": web|app, "recovered": bool}."""
         b = self.read_body()
@@ -3263,6 +3302,8 @@ ROUTES = [
     ("POST", r"^/api/tv/prefetch/([^/]+)$", TVRoutes.api_tv_prefetch, False),
     ("POST", r"^/api/tv/warm/([^/]+)$", TVRoutes.api_tv_warm, False),
     ("POST", r"^/api/tv/playing$", TVRoutes.api_tv_playing, False),
+    ("GET", r"^/api/tv/device-settings$", TVRoutes.api_tv_device_settings, False),
+    ("POST", r"^/api/tv/device-settings$", TVRoutes.api_tv_device_settings_set, False),
     ("GET", r"^/api/tv/captions/([^/]+)/(\d{1,2})\.vtt$", TVRoutes.api_tv_captions, False),
     ("POST", r"^/api/tv/report$", TVRoutes.api_tv_report, False),
     ("GET", r"^/api/tv/admin/stats$", TVRoutes.api_tv_admin_stats, True),

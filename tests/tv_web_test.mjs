@@ -1238,6 +1238,24 @@ try {
     meta: document.querySelector(".spotlight .sp-meta").textContent, about: document.querySelector(".spotlight .sp-about")?.textContent || "" }));
   ok(spot.play === "#/play/a%3Amovie%3Att0000001" && spot.label === "Resume" && spot.more === "#/title/movie/tt0000001" && /b\.jpg/.test(spot.art) && /left/.test(spot.meta) && /testing/.test(spot.about),
     "Home: the Spotlight banner: backdrop, time left, description, Resume and More info (" + JSON.stringify(spot) + ")");
+  // swiping it (a phone): sideways, the next one or the one before; up and down is the page's; the tap that ends a swipe
+  // doesn't press Play (the owner, 2026-11-04: "I expect I could swipe them")
+  const spN = await page.$$eval(".sp-dot", (d) => d.length);
+  ok(spN >= 2, `Spotlight: more than one to swipe through (${spN})`);
+  const swipeSp = (dx, dy, tap) => page.evaluate(([dx, dy, tap]) => {
+    const b = document.querySelector(".spotlight"), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const ev = (type, px, py) => b.querySelector(".sp-text").dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", clientX: px, clientY: py, bubbles: true }));
+    ev("pointerdown", x, y);
+    for (let k = 1; k <= 5; k++) ev("pointermove", x + dx * k / 5, y + dy * k / 5);
+    ev("pointerup", x + dx, y + dy);
+    if (tap) b.querySelector(".btn.accent").click();
+    return { at: +document.querySelector('.sp-dot[aria-pressed="true"]').dataset.sp, hash: location.hash };
+  }, [dx, dy, tap]);
+  const sp0 = await page.evaluate(() => +document.querySelector('.sp-dot[aria-pressed="true"]').dataset.sp);
+  const sw1 = await swipeSp(-300, 0, true), sw2 = await swipeSp(300, 0, false), sw3 = await swipeSp(20, 200, false);
+  ok(sw1.at === (sp0 + 1) % spN && sw1.hash === "#/" && sw2.at === sp0 && sw3.at === sp0,
+    `Spotlight: swipe left for the next, right for the one before, not up and down; the swipe doesn't press Play (${JSON.stringify([sp0, sw1, sw2, sw3])})`);
+  await sleep(500);
   await page.click(".spotlight .sp-text .btn:not(.accent)");
   await page.waitForFunction(() => location.hash === "#/title/movie/tt0000001");
   ok(true, "Spotlight: More info goes to its page");
@@ -2774,6 +2792,75 @@ try {
   ok(!landed, "remote: and Right goes back into the stats " + landed);
   await auditCtx.close();
 
+
+  {   // --- the app: this device's settings kept on the server, back after a reinstall; a new box takes the other TV's
+    const cookies = (await page.context().storageState()).cookies;
+    // the app's own settings live in the app (here: the tab's sessionStorage, which a page reload keeps, like the app's)
+    const devBridge = ({ key, app }) => {
+      window.__devApp = JSON.parse(sessionStorage.getItem("__devApp") || "null") || app;
+      window.__devSet = JSON.parse(sessionStorage.getItem("__devSet") || "[]");
+      Object.assign(window.EncoreTVAndroid, {
+        isTV: () => true,
+        deviceKey: () => key,
+        deviceName: () => "Test box",
+        deviceSettings: () => JSON.stringify(window.__devApp),
+        setDeviceSettings: (j) => {
+          const o = JSON.parse(j);
+          window.__devSet.push(o);
+          Object.assign(window.__devApp, o);
+          sessionStorage.setItem("__devApp", JSON.stringify(window.__devApp));
+          sessionStorage.setItem("__devSet", JSON.stringify(window.__devSet));
+        },
+      });
+    };
+    const DEFAULTS = { controls_style: "standard", controls_dim: "light", frame_rate: "all", pause_tv_off: true, audio_delay_ms: 0 };
+    const box = async (key, app) => {
+      const c = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: { cookies, origins: [] } });
+      await c.addInitScript(FAKE);
+      await c.addInitScript(devBridge, { key, app });
+      const p = await c.newPage();
+      p.on("pageerror", (e) => console.log("PAGEERROR (device settings)", e.message));
+      return [c, p];
+    };
+    const KEY_A = "c".repeat(32), KEY_B = "d".repeat(32);
+    const [dc, dp] = await box(KEY_A, { controls_style: "big", controls_dim: "normal", frame_rate: "movies", pause_tv_off: false, audio_delay_ms: 80 });
+    await dp.goto(BASE + "/#/");
+    await dp.waitForSelector("#topbar:not([hidden])");
+    await waitFor(dp, () => store.get("tv.device", "") === "c".repeat(32));
+    await dp.evaluate(async () => {
+      store.set("tv.cards", "backdrops");
+      store.set(ukey("autoplay"), false);
+      store.set(ukey("ver:series:tt0000002"), "a:2");
+      await DeviceSettings.save();
+    });
+    const kept = await dp.evaluate(async () => (await api(`/api/tv/device-settings?device=${"c".repeat(32)}`)).settings);
+    ok(kept && kept.page["tv.cards"] === "backdrops" && kept.page["u:autoplay"] === false && kept.page["u:ver:series:tt0000002"] === "a:2"
+      && kept.app.controls_style === "big" && kept.app.audio_delay_ms === 80 && kept.name === "Test box",
+      "device settings: the page's and the app's own are kept on the server, under the device");
+    await dc.close();
+    // a reinstall: the page's storage and the app's settings are gone; the device's key stays
+    const [rc, rp] = await box(KEY_A, DEFAULTS);
+    await rp.goto(BASE + "/#/");
+    await rp.waitForFunction(() => /This TV's settings are back/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 20000 });
+    const back = await rp.evaluate(() => ({ cards: store.get("tv.cards"), autoplay: store.get(ukey("autoplay")), ver: store.get(ukey("ver:series:tt0000002")), set: window.__devSet }));
+    ok(back.cards === "backdrops" && back.autoplay === false && back.ver === "a:2" && back.set.length === 1
+      && back.set[0].controls_style === "big" && back.set[0].frame_rate === "movies" && back.set[0].audio_delay_ms === 80 && back.set[0].pause_tv_off === false,
+      "device settings: after a reinstall, the page's and the app's own come back (once), and it says so " + (back.cards ? "" : JSON.stringify(back)));
+    await rp.reload();
+    await rp.waitForSelector("#topbar:not([hidden])");
+    await sleep(1500);
+    ok(await rp.evaluate(() => window.__devSet.length === 1 && !/settings are back/.test(document.querySelector("#toast")?.textContent || "")),
+      "device settings: only once (the next start keeps what's there)");
+    await rc.close();
+    // a new box: the profile's other TV's, all but its audio delay
+    const [ec, ep] = await box(KEY_B, DEFAULTS);
+    await ep.goto(BASE + "/#/");
+    await ep.waitForFunction(() => /Settings from your other TV are on this one/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 20000 });
+    const nb = await ep.evaluate(() => ({ cards: store.get("tv.cards"), set: window.__devSet }));
+    ok(nb.cards === "backdrops" && nb.set.length === 1 && nb.set[0].controls_style === "big" && !("audio_delay_ms" in nb.set[0]),
+      "device settings: a new box takes the other TV's (not its audio delay)");
+    await ec.close();
+  }
 
   // --- a TV box with no keyboard: it shows a code, a signed-in phone enters it under Account
   const kctx = await browser.newContext({ viewport: { width: 960, height: 540 } });

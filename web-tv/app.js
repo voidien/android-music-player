@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.125";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.126";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -826,6 +826,100 @@ const Gate = (() => {
   return { check, app, signedOut, form };
 })();
 
+// ------------------------------------------------------------ this device's settings, kept on the server
+// In the app, what's kept on the device (the app's Player controls, darken, frame rate, audio delay, pause when the TV
+// is off; the page's card layout, focus pane, captions, HDR, and the profile's quality, speed, Autoplay, Hide watched,
+// Sound for YouTube, version picks…) is saved on the server too, under the device: the app's key for it, which a
+// reinstall keeps. A reinstall gets it all back; a new box takes the profile's newest other TV's, all but the audio
+// delay (that's the other TV's receiver). (The owner, 2026-11-04: a reinstall had reset the box's player controls.)
+const DeviceSettings = (() => {
+  const DEVICE = ["tv.cc", "tv.cards", "tv.focusPane", "tv.hdr"];
+  const MINE = ["quality", "speed", "autoplay", "hideWatched", "verFilter", "sound:yt", "searchSrc", "tv.subshift"];
+  const MINE_PREFIX = ["ver:", "like:"];
+  const B = () => window.EncoreTVAndroid;
+  let dev = "", last = "", timer = 0, started = false;   // (dev: set once this install has been checked; nothing is saved before)
+  const key = () => { try { const k = B()?.deviceKey?.() || ""; return /^[0-9a-f]{32}$/.test(k) ? k : ""; } catch { return ""; } };
+  const mine = (sub) => MINE.includes(sub) || MINE_PREFIX.some((p) => sub.startsWith(p));
+  const has = (k) => store.get(k, undefined) !== undefined;
+  function snapshot() {
+    const page = {}, pre = ukey("");
+    for (const k of DEVICE) if (has(k)) page[k] = store.get(k);
+    let keys = [];
+    try { keys = Object.keys(localStorage); } catch { /* none to read */ }
+    for (const k of keys) {   // (only keys the server keeps: an odd one would cost the rest)
+      const sub = k.startsWith(pre) ? k.slice(pre.length) : "";
+      if (sub && mine(sub) && /^[A-Za-z0-9_.:@-]{1,160}$/.test(sub) && has(k)) page[`u:${sub}`] = store.get(k);
+    }
+    let app = {};
+    try { app = JSON.parse(B()?.deviceSettings?.() || "{}") || {}; } catch { app = {}; }
+    return { page, app };
+  }
+  async function save() {
+    clearTimeout(timer); timer = 0;
+    if (!dev || !state.me) return;
+    let name = "TV";
+    try { name = B()?.deviceName?.() || "TV"; } catch { /* older app */ }
+    const body = { device: dev, name, ...snapshot() };
+    // (64 KB at most: the version picks go first)
+    if (JSON.stringify(body).length > 60000) body.page = Object.fromEntries(Object.entries(body.page).filter(([k]) => !/^u:(ver|like):/.test(k)));
+    const j = JSON.stringify(body);
+    if (j === last) return;
+    try { await api("/api/tv/device-settings", { method: "POST", body }); last = j; } catch { /* next time */ }
+  }
+  const soon = () => { if (dev && !timer) timer = setTimeout(save, 3000); };
+  const watched = (k) => !!dev && (DEVICE.includes(k) || (k.startsWith(ukey("")) && mine(k.slice(ukey("").length))));
+  // what was kept goes back where this install has nothing of its own; the app's own only on a fresh install
+  function restore(s, fresh) {
+    let n = 0;
+    const pre = ukey("");
+    for (const [k, v] of Object.entries(s.page || {})) {
+      const to = k.startsWith("u:") ? (mine(k.slice(2)) ? pre + k.slice(2) : null) : (fresh && DEVICE.includes(k) ? k : null);
+      if (!to || has(to)) continue;
+      store.set(to, v);
+      n++;
+    }
+    const own = { ...(s.app || {}) };
+    if (s.other) delete own.audio_delay_ms;   // (another TV's: its receiver's delay, not this one's)
+    if (fresh && Object.keys(own).length) {
+      try { B()?.setDeviceSettings?.(JSON.stringify(own)); n++; } catch { /* older app */ }
+    }
+    return n;
+  }
+  async function start() {
+    if (started) return;
+    const k = key();
+    if (!k || !state.me) return;
+    started = true;
+    // (a fresh install saves nothing until it's been asked: its empty settings must never go over the kept ones)
+    const fresh = store.get("tv.device", "") !== k, mineFresh = store.get(ukey("device"), "") !== k;
+    if (fresh || mineFresh) {
+      let s;
+      try { s = (await api(`/api/tv/device-settings?device=${k}`)).settings; } catch { started = false; return; }   // (asked again next time)
+      store.set("tv.device", k);
+      store.set(ukey("device"), k);
+      if (s && store.get("tv.device", "") === k && restore(s, fresh)) {   // (storage that keeps nothing: no reload, ever)
+        store.set("tv.deviceBack", s.other ? "other" : "this");
+        location.reload();   // (every page and the player start again with them)
+        return;
+      }
+    }
+    dev = k;
+    const back = store.get("tv.deviceBack", "");
+    if (back) {
+      store.del("tv.deviceBack");
+      setTimeout(() => toast(back === "other" ? "Settings from your other TV are on this one" : "This TV's settings are back"), 1200);
+    }
+    save();
+    setInterval(save, 10 * 60 * 1000);   // (the app's own, like the audio delay set in the player, come along with this)
+    document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+  }
+  return { start, soon, watched, save, snapshot };
+})();
+{   // every change to one of them is saved a few seconds later
+  const set = store.set;
+  store.set = (k, v) => { set(k, v); if (DeviceSettings.watched(k)) DeviceSettings.soon(); };
+}
+
 async function start(user) {
   state.me = user;
   if (user.features) Features.set(user.features);   // (signing in: what's switched on for this profile)
@@ -843,6 +937,7 @@ async function start(user) {
   $("#top-cast").onclick = () => castFirst();
   Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
   registerAppCert(user);
+  DeviceSettings.start();   // (the app: this device's settings back after a reinstall, and kept on the server)
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
@@ -4626,9 +4721,10 @@ async function renderHome(tok) {
 
 // Home's Spotlight: a big banner (the title's backdrop, its logo or name, what it is, its description, Play or Resume and
 // More info) for what you're watching and new episodes, moving on every 9 s, never while you're on it (the remote's
-// focus, the mouse) or the page is out of sight; its dots pick one
+// focus, the mouse) or the page is out of sight; its dots pick one. On a phone or a tablet, swipe it left or right
+// (the owner, 2026-11-04: "I expect I could swipe them"); the page still scrolls up and down over it
 const Spotlight = (() => {
-  let items = [], i = 0, timer = 0;
+  let items = [], i = 0, timer = 0, swiped = 0;
   function slide(x) {
     Titles.known.set(x.id, x);
     const show = Titles.showFor(x), page = show.back;
@@ -4643,12 +4739,57 @@ const Spotlight = (() => {
         ${part ? `<div class="sp-prog"><span style="width:${Math.min(100, Math.round(100 * x.pos / x.dur))}%"></span></div>` : ""}
         <div class="actions"><a class="btn accent" href="#/play/${enc(x.id)}">${svg("play")} ${esc(label)}</a><a class="btn" href="${esc(page)}">More info</a></div></div>`;
   }
-  function draw(box) {
+  function draw(box, from = 0) {
     const host = box.querySelector(".sp-slide"); if (!host || !items[i]) return;
     const had = host.contains(document.activeElement);   // (on its buttons: the new slide's Play; on a dot: stays there)
     host.innerHTML = slide(items[i]);
     box.querySelectorAll("[data-sp]").forEach((d) => d.setAttribute("aria-pressed", String(+d.dataset.sp === i)));
     if (had) host.querySelector(".btn.accent")?.focus({ preventScroll: true });
+    host.classList.remove("sp-in-next", "sp-in-prev");
+    if (from) { void host.offsetWidth; host.classList.add(from > 0 ? "sp-in-next" : "sp-in-prev"); }   // (slides in from the side it came from)
+  }
+  function go(box, step) {
+    i = (i + step + items.length) % items.length;
+    draw(box, step);
+    tick();   // (a full 9 s on the one you swiped to)
+  }
+  function tick() {
+    clearInterval(timer);
+    timer = setInterval(() => {
+      const b = $("#view .spotlight");
+      if (!b) { clearInterval(timer); return; }
+      if (document.hidden || b.matches(":hover") || b.contains(document.activeElement) || items.length < 2) return;
+      i = (i + 1) % items.length; draw(b, 1);
+    }, 9000);
+  }
+  // a finger (or a pen) sideways: the slide follows it, and past a fifth of the banner (or a quick flick) the next or the
+  // one before comes in. Up and down is the page's (touch-action: pan-y), so scrolling over it still works
+  function swipe(box) {
+    let id = null, x0 = 0, y0 = 0, dx = 0, t0 = 0, sideways = false;
+    const host = () => box.querySelector(".sp-slide");
+    box.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" || items.length < 2 || e.target.closest(".sp-dots")) return;
+      id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; t0 = performance.now(); sideways = false;
+    });
+    box.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== id) return;
+      dx = e.clientX - x0;
+      if (!sideways && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(e.clientY - y0)) { sideways = true; box.classList.add("sp-drag"); }
+      if (sideways) host().style.transform = `translateX(${dx}px)`;
+    });
+    const end = (e) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      box.classList.remove("sp-drag");
+      host().style.transform = "";
+      if (!sideways) return;
+      swiped = performance.now();   // (the tap that ends a swipe doesn't press Play)
+      const flick = Math.abs(dx) > 30 && performance.now() - t0 < 250;
+      if (e.type === "pointerup" && (Math.abs(dx) > box.clientWidth / 5 || flick)) go(box, dx < 0 ? 1 : -1);
+    };
+    box.addEventListener("pointerup", end);
+    box.addEventListener("pointercancel", end);
+    box.addEventListener("click", (e) => { if (performance.now() - swiped < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
   }
   function html(list) {
     items = list; i = 0;
@@ -4660,14 +4801,9 @@ const Spotlight = (() => {
   }
   function start() {
     const box = $("#view .spotlight"); if (!box) return;
-    box.addEventListener("click", (e) => { const d = e.target.closest("[data-sp]"); if (d) { i = +d.dataset.sp; draw(box); } });
-    clearInterval(timer);
-    timer = setInterval(() => {
-      const b = $("#view .spotlight");
-      if (!b) { clearInterval(timer); return; }
-      if (document.hidden || b.matches(":hover") || b.contains(document.activeElement) || items.length < 2) return;
-      i = (i + 1) % items.length; draw(b);
-    }, 9000);
+    box.addEventListener("click", (e) => { const d = e.target.closest("[data-sp]"); if (d) { const was = i; i = +d.dataset.sp; draw(box, Math.sign(i - was)); tick(); } });
+    swipe(box);
+    tick();
   }
   return { html, get count() { return items.length; } };
 })();
@@ -5709,9 +5845,9 @@ async function renderAccount(tok) {
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
   $("#acc-ctl-web")?.addEventListener("change", (e) => { store.set("tv.ctlStyle", e.target.value); Controls.drawBig(); toast("Saved on this device"); });
-  $("#acc-ctl")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsStyle(e.target.value); toast("Saved"); });
-  $("#acc-dim")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsDim(e.target.value); toast("Saved"); });
-  $("#acc-fps")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setFrameRate(e.target.value); toast("Saved on this TV"); });
+  $("#acc-ctl")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsStyle(e.target.value); DeviceSettings.soon(); toast("Saved"); });
+  $("#acc-dim")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsDim(e.target.value); DeviceSettings.soon(); toast("Saved"); });
+  $("#acc-fps")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setFrameRate(e.target.value); DeviceSettings.soon(); toast("Saved on this TV"); });
   $("#acc-sound").addEventListener("change", async (e) => {
     try {
       state.me = await api("/api/me/settings", { method: "POST", body: { tv_sound: e.target.value } }); toast("Saved");
@@ -5719,7 +5855,7 @@ async function renderAccount(tok) {
       if (it && !(it.type === "addon" ? Titles.picks(it).sound : store.get(ukey("sound:yt"), null))) Sound.apply(it, Sound.forItem(it));
     } catch (er) { toast(er.message); }
   });
-  $("#acc-tvoff")?.addEventListener("change", (e) => window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked));
+  $("#acc-tvoff")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setPauseWhenTvOff(e.target.checked); DeviceSettings.soon(); });
   $("#acc-hdr")?.addEventListener("change", (e) => { Caps.setHdr(e.target.checked); toast(e.target.checked ? "HDR on (from the next video)" : "HDR off (from the next video)"); });
   view.querySelectorAll("[data-sb]").forEach((el) => el.addEventListener("change", async () => {
     const sb = { ...SB_DEFAULTS, ...(state.me.settings?.sponsorblock || {}) };

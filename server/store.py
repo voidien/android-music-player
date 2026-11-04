@@ -274,6 +274,11 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_reminders (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "key TEXT NOT NULL, item TEXT NOT NULL, at REAL NOT NULL, added REAL NOT NULL, PRIMARY KEY (user_id, key))",
      "DROP TABLE IF EXISTS tv_reminders"),
+    # Encore TV: each device's own settings (the app's, and the page's kept on the device), for a reinstall or a new box
+    # (tv.py api_tv_device_settings). device: the app's key for the device, which a reinstall keeps
+    ("CREATE TABLE IF NOT EXISTS tv_device_settings (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "device TEXT NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY (user_id, device))",
+     "DROP TABLE IF EXISTS tv_device_settings"),
 ]
 
 
@@ -1182,6 +1187,34 @@ def set_reminder(uid, key, item, at):
 
 def remove_reminder(uid, key):
     _tx("DELETE FROM tv_reminders WHERE user_id=? AND key=?", (uid, key))
+
+
+DEVICES_MAX = 10
+
+
+def device_settings(uid, device):
+    """A device's saved settings {"device", "name", "data", "updated", "other": False}; for a device with none (a new
+    box), the profile's newest other device's, with "other": True; else None."""
+    c = conn()
+    q = "SELECT device, name, data, updated FROM tv_device_settings WHERE user_id=?"
+    r = c.execute(q + " AND device=?", (uid, device)).fetchone()
+    other = r is None
+    if other:
+        r = c.execute(q + " ORDER BY updated DESC LIMIT 1", (uid,)).fetchone()
+    if r is None:
+        return None
+    return {"device": r["device"], "name": r["name"], "data": json.loads(r["data"]), "updated": r["updated"], "other": other}
+
+
+def set_device_settings(uid, device, name, data):
+    """Keep a device's settings (the profile's newest DEVICES_MAX devices only)."""
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("INSERT OR REPLACE INTO tv_device_settings (user_id, device, name, data, updated) VALUES (?,?,?,?,?)",
+                  (uid, device, name, json.dumps(data, separators=(",", ":")), time.time()))
+        c.execute("DELETE FROM tv_device_settings WHERE user_id=? AND device NOT IN "
+                  "(SELECT device FROM tv_device_settings WHERE user_id=? ORDER BY updated DESC LIMIT ?)", (uid, uid, DEVICES_MAX))
 
 
 def alerts_mark(uid, keys, now=None):

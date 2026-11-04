@@ -295,6 +295,45 @@ class Bridge(private val activity: MainActivity) {
         }
     }
 
+    /** This device's settings kept on the server (the page's DeviceSettings): its key, which a reinstall keeps; "" if none. */
+    @JavascriptInterface
+    fun deviceKey(): String = if (trusted()) Prefs.deviceKey(activity) else ""
+
+    /** The app's own settings on this device: {controls_style, controls_dim, frame_rate (TV boxes), pause_tv_off, audio_delay_ms}. */
+    @JavascriptInterface
+    fun deviceSettings(): String {
+        if (!trusted()) return "{}"
+        val o = JSONObject()
+            .put("controls_style", Prefs.controlsStyle(activity))
+            .put("controls_dim", Prefs.controlsDim(activity))
+            .put("pause_tv_off", Prefs.pauseWhenTvOff(activity))
+            .put("audio_delay_ms", Prefs.audioDelay(activity))
+        if (activity.isTV) o.put("frame_rate", Prefs.frameRate(activity))
+        return o.toString()
+    }
+
+    /** Put the app's own settings back (a reinstall, or a new box): each one checked as when it's picked in Account. */
+    @JavascriptInterface
+    fun setDeviceSettings(json: String) = ui {
+        if (!trusted()) return@ui
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return@ui
+        o.optString("controls_style").takeIf { it == "standard" || it == "big" }?.let {
+            Prefs.setControlsStyle(activity, it)
+            activity.applyControlsStyle()
+        }
+        o.optString("controls_dim").takeIf { it in listOf("off", "light", "normal") }?.let {
+            Prefs.setControlsDim(activity, it)
+            activity.applyDim()
+        }
+        if (activity.isTV) o.optString("frame_rate").takeIf { it in listOf("all", "movies", "off") }?.let { Prefs.setFrameRate(activity, it) }
+        (o.opt("pause_tv_off") as? Boolean)?.let { Prefs.setPauseWhenTvOff(activity, it) }
+        (o.opt("audio_delay_ms") as? Int)?.let {
+            val ms = it.coerceIn(-Sync.AUDIO_MAX_MS, Sync.AUDIO_MAX_MS)
+            Prefs.setAudioDelay(activity, ms)
+            Sync.setAudioMs(ms)
+        }
+    }
+
     /** What the big controls show about the video: {id, title, sub, liked, later, channel}. */
     @JavascriptInterface
     fun setVideoMeta(json: String) = ui { activity.style.meta(JSONObject(json)) }

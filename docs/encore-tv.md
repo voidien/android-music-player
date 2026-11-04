@@ -534,6 +534,22 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## A device's own settings, kept on the server (0.2.126, app 1.0.175)
+
+The owner, 2026-11-04: reinstalling the app (for the new signing key) reset the box to Standard player controls, and
+the page's choices kept on the device went too.
+- **What:** the app's own settings (Player controls, darken, frame rate, audio delay, pause when the TV is off), and the
+  page's kept on the device (`DeviceSettings` in `web-tv/app.js`): card layout, focus pane, captions, HDR, and the
+  profile's quality, speed, Autoplay, Hide watched, Sound for YouTube, version picks, subtitle timing.
+- **Where:** `tv_device_settings` (per profile and device; the newest 10 devices), `GET/POST /api/tv/device-settings`.
+  The device is the app's key for it (`Bridge.deviceKey`: a hash of Android's id for the app on that device, which a
+  reinstall with the same signing key keeps). Browsers have no such key: nothing is kept for them.
+- **When:** saved a few seconds after a change, every 10 minutes, and when the app goes out of sight. A fresh install
+  (the page's storage has no `tv.device` mark for this key) asks once: what was kept goes back where this install has
+  nothing, the app's own through `Bridge.setDeviceSettings`, then the page reloads and says "This TV's settings are
+  back". A new box takes the profile's newest other TV's, all but the audio delay (that's the other TV's receiver).
+- **Not kept:** the app lock (it needs this device's screen lock), the server address, sign-ins.
+
 ## The onn 4K Plus QA report, first fixes (0.2.124; the app parts need the app update)
 
 The QA session with adb on the owner's onn 4K Plus (app 1.0.173, server 0.2.120) found 8 major and 11 minor issues.
