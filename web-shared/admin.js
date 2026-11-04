@@ -310,7 +310,7 @@ window.AdminKit = (cfg) => {
         <div class="setting"><span>Update yt-dlp and ytmusicapi<br><span class="muted small">YouTube changes often; these two keep up (playback and pages). ${st.auto_update ? "Checked automatically every day." : "Automatic updates are off."}
           ${st.update.running ? " Updating now…" : st.update.restart_pending ? ` Version ${esc(st.update.version)} installed; ${st.restart_on_update ? "the server restarts by itself when nothing is playing." : "restart the server to use it."}` : st.update.error ? " Last try failed: " + esc(st.update.error) : st.update.last ? " Last checked " + new Date(st.update.last * 1000).toLocaleString() + "." : ""}</span></span>
           <button class="btn" id="upd" ${st.update.running ? "disabled" : ""}>Check now</button></div>
-        <div class="setting"><span>Update Encore from GitHub<br><span class="muted small" id="enc-upd-status">${encoreUpdateText(st.encore_update)}</span></span>
+        <div class="setting"><span>Update Encore<br><span class="muted small" id="enc-upd-status">${encoreUpdateText(st.encore_update)}</span></span>
           <button class="btn" id="enc-upd" ${st.encore_update.requested || st.encore_update.status?.state === "updating" ? "disabled" : ""}>Update now</button></div>
         <h2>Server stats</h2>
         <p class="muted small">Health, Bandwidth, Speed (with Export) and the server's errors are on Server stats${cfg.statsUrl?.() ? "" : " (Encore TV: Account → Server stats)"}.</p>
@@ -388,7 +388,7 @@ window.AdminKit = (cfg) => {
   // What the server's update service (tools/auto-update.sh) last said, for the admin page.
   function encoreUpdateText(u) {
     const s = u?.status;
-    if (!s) return `Checks GitHub every hour once it's set up. Run this once on the server: sudo sh tools/install-auto-update.sh${u?.requested ? " (your request will run then)" : ""}`;
+    if (!s) return `Checks for updates every hour once it's set up. Run this once on the server: sudo sh tools/install-auto-update.sh${u?.requested ? " (your request will run then)" : ""}`;
     const when = s.at ? new Date(s.at * 1000).toLocaleString() : "";
     if (u.requested) return "Update requested; starting in a few seconds…";
     return `${s.message || s.state} (${when}). Checked every hour.`;

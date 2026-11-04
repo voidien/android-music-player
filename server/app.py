@@ -2455,7 +2455,7 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, BaseHTTPRequestHandler):
     def api_admin_update_encore(self, qs):
         with open(os.path.join(DATA_DIR, "update-request"), "w") as f:
             json.dump({"by": self.user["username"], "at": time.time()}, f)
-        log(f"{self.user['username']} asked for an Encore update from GitHub")
+        log(f"{self.user['username']} asked for an Encore update")
         self.send_json(encore_update_state())
 
     def api_updates(self, qs):

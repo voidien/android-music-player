@@ -235,7 +235,7 @@ async function main() {
   writeFileSync(path.join(data, "android", "version.json"), JSON.stringify({ versionCode: 7, versionName: "1.0.7", changes: [
     { code: 7, name: "1.0.7", changes: ["Updates are easy to find"] }, { code: 6, name: "1.0.6", changes: ["A fix from build 6"] },
     { code: 5, name: "1.0.5", changes: ["Already installed"] }] }));
-  writeFileSync(path.join(data, "update-status.json"), JSON.stringify({ at: Date.now() / 1000, state: "waiting", message: "2 new change(s) on GitHub; updating when Encore is free." }));
+  writeFileSync(path.join(data, "update-status.json"), JSON.stringify({ at: Date.now() / 1000, state: "waiting", message: "2 new change(s) upstream; updating when Encore is free." }));
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#avatar").classList.contains("has-update"), null, { timeout: 8000 });
   ok(true, "an update is ready: a dot on the avatar");

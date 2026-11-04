@@ -267,7 +267,7 @@ const NativeAudio = window.EncoreAndroid ? (() => {
       if (!on) { vizOn = false; return Promise.resolve(false); }
       return new Promise((resolve) => { vizWaiting.push(resolve); setTimeout(() => resolve(vizOn), 30000); });
     },
-    checkForUpdate: () => { try { B.checkForUpdate(); } catch { toast("Install the newest app from GitHub once to get automatic updates"); } },
+    checkForUpdate: () => { try { B.checkForUpdate(); } catch { toast("Install the newest app once to get automatic updates"); } },
   };
   return el;
 })() : null;

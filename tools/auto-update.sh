@@ -2,7 +2,7 @@
 # Keep Encore up to date by itself. Run every hour by the encore-update timer, and right away
 # when an admin taps "Update now" (set both up once with: sudo sh tools/install-auto-update.sh).
 #
-# Does nothing unless GitHub has something new. A new Android app is handed to phones right
+# Does nothing unless the code's home (git remote origin) has something new. A new Android app is handed to phones right
 # away; new server code waits until nobody is listening (unless an admin asked), then runs
 # tools/update.sh. What it did:  journalctl -u encore-update
 set -e
@@ -18,7 +18,7 @@ if [ -z "$TARGET" ] || [ ! -f "$TARGET/docker-compose.yml" ]; then
   exit 0
 fi
 
-# what the admin page shows (Manage profiles & server → Update Encore from GitHub)
+# what the admin page shows (Manage profiles & server → Update Encore)
 status() {
   printf '{"at": %s, "state": "%s", "message": "%s"}\n' "$(date +%s)" "$1" "$2" > "$TARGET/data/update-status.json.new"
   chmod 644 "$TARGET/data/update-status.json.new"
@@ -31,18 +31,18 @@ ASKED=""
 if [ -f "$TARGET/data/update-request" ]; then
   ASKED=1
   rm -f "$TARGET/data/update-request"
-  status checking "Checking GitHub (an admin asked)…" > /dev/null
+  status checking "Checking for updates (an admin asked)…" > /dev/null
 fi
 
 BRANCH=$(git -C "$SRC" rev-parse --abbrev-ref HEAD)
 if ! git -C "$SRC" fetch -q origin "$BRANCH"; then
-  status error "Couldn't reach GitHub from the server (git fetch failed)."
+  status error "Couldn't reach Encore's code from the server (git fetch failed)."
   exit 1
 fi
 NEW_CODE=$(git -C "$SRC" rev-list --count "HEAD..origin/$BRANCH")
 VERSION=$(sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' "$SRC/server/app.py")
 # the code here can be newer than what's running (pulled by hand, or an install that didn't
-# finish): then it still needs installing, even with nothing new on GitHub
+# finish): then it still needs installing, even with nothing new upstream
 RUNNING=$(docker exec encore sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' /app/server/app.py 2>/dev/null || true)
 STALE=""
 if [ "$NEW_CODE" = 0 ] && [ -n "$RUNNING" ] && [ "$RUNNING" != "$VERSION" ]; then
@@ -104,8 +104,8 @@ fi
 if [ -n "$STALE" ]; then
   status updating "Installing Encore $VERSION (running: $RUNNING)… Encore restarts in a minute or two." > /dev/null
 else
-  status updating "Updating: $NEW_CODE new change(s) from GitHub… Encore restarts in a minute or two." > /dev/null
-  echo "$NEW_CODE new change(s) on GitHub; updating."
+  status updating "Updating: $NEW_CODE new change(s)… Encore restarts in a minute or two." > /dev/null
+  echo "$NEW_CODE new change(s) upstream; updating."
 fi
 if sh "$SRC/tools/update.sh" "$TARGET"; then
   status ok "Updated to Encore $(sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' "$SRC/server/app.py")."

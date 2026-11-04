@@ -326,7 +326,7 @@ def main():
         assert st["ytdlp"] == "2026.01.01" and "disk" in st
         print("✓ admin: last admin protected, password reset, delete profile, status")
 
-        # --- "Update Encore from GitHub": a request file the server's update service watches
+        # --- "Update Encore": a request file the server's update service watches
         assert st["encore_update"] == {"status": None, "requested": False}
         assert other.req("/api/admin/update-encore", "POST", {})[0] in (401, 403)
         u = admin.j("/api/admin/update-encore", method="POST", body={})
@@ -335,7 +335,7 @@ def main():
         with open(os.path.join(data, "update-status.json"), "w") as f:
             json.dump({"at": 1, "state": "ok", "message": "Up to date (Encore 9.9)."}, f)
         assert admin.j("/api/admin/status")["encore_update"] == {"status": {"at": 1, "state": "ok", "message": "Up to date (Encore 9.9)."}, "requested": False}
-        print("✓ admins can ask the server to update itself from GitHub")
+        print("✓ admins can ask the server to update itself")
 
         # --- Health and Recent problems (Profiles & server)
         h = admin.j("/api/admin/status")["health"]
