@@ -3,8 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Each GitHub Actions build gets a higher version number, so Android installs it as an update.
-val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// Each published build gets a higher version number, so Android installs it as an update: ENCORE_BUILD (set by
+// tools/publish_apk.sh, one above the build published last), else the CI run number; plain local builds are 1.
+val build = (System.getenv("ENCORE_BUILD") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 // Release signing key: a GitHub secret, decoded to a file by the workflow (never in git).
 // Without it (feature branches, local builds) the release build is left unsigned.
 val keystore = System.getenv("ENCORE_TV_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }

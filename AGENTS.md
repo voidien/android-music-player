@@ -60,7 +60,7 @@ The Android app is a shell: the screens are the server's web page, loaded from t
   `app/build.gradle.kts`). Every build must keep this key, or phones can't install updates over
   the old app. The app's updater (`Updater.kt`) also refuses APKs signed with another key.
   Changing the key is a user decision: it needs one manual reinstall on every phone.
-- `versionCode` = GitHub Actions run number. Local builds are versionCode 1.
+- `versionCode` = `ENCORE_BUILD` (set by `tools/publish_apk.sh`: one above the build published last), else the CI run number. Plain local builds are versionCode 1.
 
 ## Web addresses the apps open
 

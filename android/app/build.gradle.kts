@@ -3,8 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Each GitHub Actions build gets a higher version number, so Android installs it as an update.
-val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// Each published build gets a higher version number, so Android installs it as an update: ENCORE_BUILD (set by
+// tools/publish_apk.sh, one above the build published last), else the CI run number; plain local builds are 1.
+val build = (System.getenv("ENCORE_BUILD") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
 // The web addresses this app opens (app-links.txt: one host name per line): written into the manifest as app links, which
 // Android verifies against the server's /.well-known/assetlinks.json (the app's certificate is published there once an
