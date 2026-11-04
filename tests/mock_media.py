@@ -358,6 +358,7 @@ def kitsu_mappings(query):
 
 TMDB_CALLS = []    # what Encore asked the fake TMDB (path and query), for tests to check filters arrive
 TRAKT_CALLS = []   # what Encore sent the fake Trakt (POST /sync/history bodies, revokes)
+TRAKT_PLAYBACK_GONE = set()   # kept places Encore removed
 TRAKT_POLLS = {}
 
 
@@ -496,6 +497,21 @@ def trakt_api(method, path, body, headers):
                    {"plays": 5, "last_watched_at": "2025-03-05T20:00:00.000Z", "show": {"title": "Trakt Anime", "year": 2024, "ids": {"imdb": "tt0000066"}},
                     "seasons": [{"number": 1, "episodes": [{"number": n, "plays": 1, "last_watched_at": f"2025-03-0{n}T20:00:00.000Z"} for n in range(1, 6)]}]},
                    {"plays": 1, "last_watched_at": "2025-01-01T20:00:00.000Z", "show": {"title": "No Ids"}, "seasons": [{"number": 1, "episodes": [{"number": 1}]}]}])
+    if p.startswith("/scrobble/") and method == "POST":   # live progress: start, pause, stop
+        TRAKT_CALLS.append({"scrobble": p.rsplit("/", 1)[1], **body})
+        return ok({"id": 1, "action": p.rsplit("/", 1)[1], "progress": body.get("progress")}, 201)
+    if p.startswith("/sync/playback/") and method == "DELETE":
+        TRAKT_CALLS.append({"playback_removed": int(p.rsplit("/", 1)[1])})
+        TRAKT_PLAYBACK_GONE.add(int(p.rsplit("/", 1)[1]))
+        return 204, b"", "application/json"
+    if p.startswith("/sync/playback"):   # where the profile stopped partway, in another app
+        return ok([x for x in [{"id": 77, "progress": 40.0, "paused_at": "2026-10-30T20:00:00.000Z", "type": "movie",
+                                "movie": {"title": "Kept Film", "year": 2001, "runtime": 100, "ids": {"imdb": "tt0000044"}}},
+                               {"id": 78, "progress": 96.0, "paused_at": "2026-10-30T20:00:00.000Z", "type": "movie",
+                                "movie": {"title": "Nearly Done", "year": 2001, "runtime": 100, "ids": {"imdb": "tt0000046"}}}] if x["id"] not in TRAKT_PLAYBACK_GONE])
+    if p == "/sync/ratings" and method == "POST":
+        TRAKT_CALLS.append({"ratings": body})
+        return ok({"added": {"movies": 1}}, 201)
     if p.startswith("/sync/history") and method == "POST":
         TRAKT_CALLS.append(body)
         return ok({"added": {"movies": len(body.get("movies") or []), "episodes": 1 if body.get("shows") else 0}}, 201)
@@ -623,6 +639,12 @@ class H(BaseHTTPRequestHandler):
             RANGES.clear()
             return self.send(200, body, "application/json")
         self.send(404, b"")
+
+    def do_DELETE(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/trakt/"):
+            return self.send(*trakt_api("DELETE", path, {}, {k.lower(): v for k, v in self.headers.items()}))
+        return self.send(404, b"{}", "application/json")
 
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)

@@ -20,7 +20,7 @@ import java.util.Locale
  */
 @UnstableApi
 class TracksMenu(private val activity: MainActivity, private val player: () -> Player?, private val stats: () -> Unit) {
-    private class Choice(val group: Tracks.Group, val index: Int, val name: String, val selected: Boolean)
+    private class Choice(val group: Tracks.Group, val index: Int, val name: String, val selected: Boolean, val playable: Boolean = true)
 
     private fun lang(f: Format): String? =
         f.language?.takeIf { it.isNotEmpty() && it != C.LANGUAGE_UNDETERMINED }?.let { Util.normalizeLanguageCode(it) }
@@ -60,14 +60,17 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
         return listOf(langName(lang(f)), f.label ?: "", if (forced) "forced" else "").filter { it.isNotBlank() }.distinct().joinToString(" · ")
     }
 
-    private fun choices(p: Player, type: Int): List<Choice> {
+    /** [all]: the ones this device can't play too (marked), so a sound track in the file never just goes missing (the
+     *  owner, 2026-11-04: an anime's English dub didn't show up, only Japanese). */
+    private fun choices(p: Player, type: Int, all: Boolean = false): List<Choice> {
         val out = mutableListOf<Choice>()
         for (g in p.currentTracks.groups) {
             if (g.type != type) continue
             for (i in 0 until g.length) {
-                if (!g.isTrackSupported(i)) continue
+                val ok = g.isTrackSupported(i)
+                if (!ok && !all) continue
                 val f = g.getTrackFormat(i)
-                out += Choice(g, i, if (type == C.TRACK_TYPE_AUDIO) audioName(f) else textName(f), g.isTrackSelected(i))
+                out += Choice(g, i, if (type == C.TRACK_TYPE_AUDIO) audioName(f) else textName(f), g.isTrackSelected(i), ok)
             }
         }
         return out
@@ -87,7 +90,7 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
             .setItems(items) { d, which ->
                 d.dismiss()
                 when (which) {
-                    0 -> pickAudio(audio)
+                    0 -> pickAudio(choices(p, C.TRACK_TYPE_AUDIO, all = true))
                     1 -> pickText(text, textOff)
                     2 -> pickPicture()
                     3 -> activity.soundMenu.open()
@@ -100,7 +103,7 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
     }
 
     /** The player's Audio button. */
-    fun openAudio() { player()?.let { pickAudio(choices(it, C.TRACK_TYPE_AUDIO)) } }
+    fun openAudio() { player()?.let { pickAudio(choices(it, C.TRACK_TYPE_AUDIO, all = true)) } }
 
     /** The player's Subtitles button: the subtitles, plus their look and place. */
     fun openSubtitles() {
@@ -112,15 +115,21 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
     fun openPicture() = pickPicture()
 
     private fun pickAudio(list: List<Choice>) {
-        if (list.isEmpty()) Toast.makeText(activity, "This version has no sound track Encore can play here", Toast.LENGTH_SHORT).show()
+        if (list.none { it.playable }) Toast.makeText(activity, "This version has no sound track Encore can play here", Toast.LENGTH_SHORT).show()
         val checked = list.indexOfFirst { it.selected }
+        val names = list.map { if (it.playable) it.name else "${it.name} · this box can't play it" }
         AlertDialog.Builder(activity)
             .setTitle("Audio")
-            .setSingleChoiceItems((list.map { it.name } + "Audio delay: ${Sync.audioLabel()}…").toTypedArray(), checked) { d, which ->
+            .setSingleChoiceItems((names + "Audio delay: ${Sync.audioLabel()}…").toTypedArray(), checked) { d, which ->
                 d.dismiss()
                 if (which == list.size) { sync(subs = false); return@setSingleChoiceItems }
                 val p = player() ?: return@setSingleChoiceItems
                 val c = list[which]
+                if (!c.playable) {   // (in the file, but neither the box nor the TV or receiver takes that kind of sound)
+                    Toast.makeText(activity, "This box can't play ${c.name}. Another version may have it in a kind it can (AAC, Dolby Digital).",
+                        Toast.LENGTH_LONG).show()
+                    return@setSingleChoiceItems
+                }
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                     .setOverrideForType(TrackSelectionOverride(c.group.mediaTrackGroup, c.index))
                     .build()

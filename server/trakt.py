@@ -205,16 +205,81 @@ def recommendations(token, kind):
     return out
 
 
+def target(kind, imdb, season=None, episode=None):
+    """What Trakt calls a movie ({"movie": …}) or an episode ({"show": …, "episode": …}), by IMDb id; else None."""
+    if not IMDB_RE.match(imdb or ""):
+        return None
+    if kind == "movie":
+        return {"movie": {"ids": {"imdb": imdb}}}
+    if isinstance(season, int) and isinstance(episode, int):
+        return {"show": {"ids": {"imdb": imdb}}, "episode": {"season": season, "number": episode}}
+    return None
+
+
 def add_history(token, item):
-    """Add one finished movie or episode to the profile's Trakt history. item: {kind, imdb, season, episode}."""
-    if not IMDB_RE.match(item.get("imdb") or ""):
+    """Add one finished movie or episode to the profile's Trakt history. item: {kind, imdb, season, episode}, or a
+    target() ({"movie": …} or {"show": …, "episode": …})."""
+    what = item if "movie" in item or "show" in item else target(item.get("kind"), item.get("imdb"), item.get("season"), item.get("episode"))
+    if not what:
         return False
-    if item["kind"] == "movie":
-        body = {"movies": [{"ids": {"imdb": item["imdb"]}}]}
+    if "movie" in what:
+        body = {"movies": [what["movie"]]}
     else:
-        body = {"shows": [{"ids": {"imdb": item["imdb"]}, "seasons": [{"number": item["season"], "episodes": [{"number": item["episode"]}]}]}]}
+        body = {"shows": [{"ids": what["show"]["ids"], "seasons": [{"number": what["episode"]["season"], "episodes": [{"number": what["episode"]["number"]}]}]}]}
     _call("POST", "/sync/history", body, token=token)
     return True
+
+
+def scrobble(token, action, what, progress):
+    """Live progress (what: a target()): "start" while it plays, "pause" when it pauses or stops partway (Trakt keeps
+    the place, for any app), "stop" when it's finished (80% or more: Trakt marks it watched and drops the place).
+    Returns False when Trakt had it already (it was just scrobbled)."""
+    if action not in ("start", "pause", "stop"):
+        raise ValueError("start, pause or stop")
+    try:
+        _call("POST", f"/scrobble/{action}", {**what, "progress": round(max(0.0, min(100.0, float(progress))), 2)}, token=token)
+    except TraktError as e:
+        if e.code == 409:
+            return False
+        raise
+    return True
+
+
+def playback(token):
+    """Where the profile stopped partway, on Trakt (in any app): [{id, kind, imdb, season, episode, progress (%),
+    paused_at, runtime (minutes)}]."""
+    out = []
+    for p in _call("GET", "/sync/playback?extended=full", token=token) or []:
+        if not isinstance(p, dict) or not isinstance(p.get("progress"), (int, float)) or not isinstance(p.get("id"), int):
+            continue
+        if p.get("type") == "movie" and isinstance(p.get("movie"), dict):
+            imdb, _ = _ids(p["movie"])
+            season = episode = None
+            runtime = p["movie"].get("runtime")
+        elif p.get("type") == "episode" and isinstance(p.get("show"), dict) and isinstance(p.get("episode"), dict):
+            imdb, _ = _ids(p["show"])
+            season, episode = p["episode"].get("season"), p["episode"].get("number")
+            runtime = p["episode"].get("runtime") or p["show"].get("runtime")
+            if not isinstance(season, int) or not isinstance(episode, int):
+                continue
+        else:
+            continue
+        if imdb and isinstance(runtime, int) and runtime > 0:
+            out.append({"id": p["id"], "kind": "movie" if p["type"] == "movie" else "series", "imdb": imdb, "season": season,
+                        "episode": episode, "progress": float(p["progress"]), "paused_at": str(p.get("paused_at") or "")[:30], "runtime": runtime})
+    return out[:500]
+
+
+def remove_playback(token, playback_id):
+    """Forget a place (Remove from Continue watching): Trakt's too."""
+    _call("DELETE", f"/sync/playback/{int(playback_id)}", token=token)
+
+
+def rate(token, kind, imdb, rating):
+    """How was it: 1 to 10, for a movie or a show."""
+    if not IMDB_RE.match(imdb or "") or not isinstance(rating, int) or isinstance(rating, bool) or not 1 <= rating <= 10:
+        raise ValueError("a movie or a show (IMDb id), and 1 to 10")
+    _call("POST", "/sync/ratings", {"movies" if kind == "movie" else "shows": [{"ids": {"imdb": imdb}, "rating": rating}]}, token=token)
 
 
 def watchlist(token):

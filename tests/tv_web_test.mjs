@@ -1406,6 +1406,13 @@ try {
   await page.waitForFunction(() => /Connected as trakt_tester/.test(document.querySelector("#addon-trakt").textContent), null, { timeout: 15000 });
   ok(await page.$("#trakt-off") && dropped >= 2, "Trakt: connected once approved (the page asks again by itself, even after an ask was lost)");
   await page.unroute("**/api/tv/trakt");
+  // How was it (after a movie or a show's last episode, Trakt connected): once nothing plays, 1 to 10 or Skip, to Trakt
+  await page.evaluate(() => { Player.stop(); Rate.ask({ kind: "movie", imdb: "tt0000045", name: "Rated Film" }); });
+  await page.waitForSelector('#menu:not([hidden]) .menu-head:has-text("How was Rated Film?")', { timeout: 5000 });
+  ok(await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()).join()) === "10,9,8,7,6,5,4,3,2,1,Skip", "How was it: 1 to 10, or Skip");
+  await page.evaluate(() => [...document.querySelectorAll("#menu .menu-item")].find((b) => b.textContent.trim() === "8").click());
+  await page.waitForFunction(() => /Rated 8 on Trakt/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 5000 });
+  ok(true, "How was it: the rating goes to Trakt");
   await page.click("#trakt-off");
   await page.waitForSelector("#trakt-on");
   ok(true, "Trakt: disconnect");

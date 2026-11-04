@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.128";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.129";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -250,6 +250,30 @@ async function refreshMine() {
   if (d) state.server = d.ids;
   if (!me && !l && !s) throw new Error("Can't reach your server");
 }
+// "How was it?" after a movie or a show's last episode, when Trakt is connected (the owner's roadmap, item 5): 1 to 10,
+// to Trakt, or Skip. It waits until nothing plays (never over the credits or the next video), and goes after 30 minutes
+const Rate = (() => {
+  let pending = null, timer = 0;
+  function ask(r) {
+    if (!r?.imdb) return;
+    pending = { ...r, at: Date.now() };
+    clearInterval(timer);
+    timer = setInterval(tryShow, 2000);
+    tryShow();
+  }
+  function tryShow() {
+    if (!pending || Date.now() - pending.at > 30 * 60000) { pending = null; clearInterval(timer); return; }
+    if (Menu.isOpen() || UpNext.showing || (Player.current && !Player.engine.paused)) return;
+    const r = pending; pending = null; clearInterval(timer);
+    const head = `<div class="menu-head"><div><div class="t-title">How was ${esc(r.name || "it")}?</div><div class="t-sub">Rate it out of 10, on Trakt</div></div></div>`;
+    Menu.show(head, [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => ({ label: `${n}`, icon: "star", run: async () => {
+      try { await api("/api/tv/trakt/rate", { method: "POST", body: { kind: r.kind, imdb: r.imdb, rating: n } }); toast(`Rated ${n} on Trakt`); }
+      catch (e) { toast(e.message); }
+    } })).concat([{ label: "Skip", icon: "close", run: () => {} }]));
+  }
+  return { ask };
+})();
+
 // Where you stopped in each video: this device's copy (instant, works offline) and the server's
 // (every device: stop on the phone, carry on on the TV). The newer one wins.
 const Positions = (() => {
@@ -282,7 +306,7 @@ const Positions = (() => {
     if (!sync) return;
     if (keep(t, d)) server[video.id] = { pos: Math.floor(t), dur: d, updated: Date.now() / 1000 }; else delete server[video.id];
     api("/api/tv/positions", { method: "POST", body: { video, pos: Math.floor(t), dur: Math.floor(d || 0) }, keepalive: true })
-      .then((r) => { if (r?.anime) Anime.moved(r.anime); }).catch(() => {});   // (an anime's list entry moved by itself)
+      .then((r) => { if (r?.anime) Anime.moved(r.anime); if (r?.rate) Rate.ask(r.rate); }).catch(() => {});   // (an anime's list entry moved by itself; How was it?)
   }
   async function forget(id) {
     delete server[id];
@@ -1867,7 +1891,7 @@ const Player = (() => {
     if (stopped && beatKey === "stop") return;
     beatAt = Date.now(); beatKey = key;
     api("/api/tv/playing", { method: "POST", keepalive: true, body: stopped ? { device: Screen.id(), stopped: true }
-      : { device: Screen.id(), video: castable(), pos: Math.floor(E.time || 0), playing: !E.paused } }).catch(() => {});
+      : { device: Screen.id(), video: castable(), pos: Math.floor(E.time || 0), dur: Math.floor(E.duration || 0) || undefined, playing: !E.paused } }).catch(() => {});
   }
   // what's playing, as a phone sees it (the heartbeat, this screen's state): a movie or an episode with its version, so a
   // phone can take it over and carry it on
@@ -5952,7 +5976,7 @@ async function traktPanel(el) {
   if (!el.isConnected) return;
   if (!t.available) { el.innerHTML = ""; return; }
   el.innerHTML = t.connected
-    ? `<div class="sb-row"><span>Trakt<br><span class="muted small">Connected${t.username ? ` as ${esc(t.username)}` : ""}: your Trakt history and picks feed For you, and movies and episodes you finish here go to it.</span></span>
+    ? `<div class="sb-row"><span>Trakt<br><span class="muted small">Connected${t.username ? ` as ${esc(t.username)}` : ""}: everything you watched there counts here (and its anime move your Anime list), Trakt sees what's playing and keeps your place for any app, what you finish here goes to it, and after a movie or a show's last episode you can rate it.</span></span>
         <button class="btn small" id="trakt-off">Disconnect</button></div>`
     : `<div class="sb-row"><span>Trakt<br><span class="muted small">Optional: For you also uses what you watched elsewhere, and Trakt keeps track of what you finish here.</span></span>
         <button class="btn small" id="trakt-on">Connect</button></div><div id="trakt-code"></div>`;

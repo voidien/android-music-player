@@ -346,7 +346,8 @@ profile turns that on. SponsorBlock's sponsor segments ("ads") are always skippe
      - YouTube restricted mode, with no comments and no live chat.
      - A daily time limit; an adult's PIN gives more time.
    - A PIN is needed to leave it or to change anything.
-5. **Trakt.**
+5. **Trakt. Built (0.2.128–0.2.129; docs/encore-tv.md):** everything watched there, anime onto the Anime list, live
+   progress, its kept places, How was it.
    - Live progress (scrobble) while watching.
    - "How was it?" 1-10 after a movie or a show's last episode, sent to Trakt, with Skip.
 6. **Watch stats.**

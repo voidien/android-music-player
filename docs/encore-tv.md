@@ -551,8 +551,22 @@ better?"; and "check over ... my last place if I stop in the middle of an episod
   Watching. Holding OK works on anything marked `data-hold` (SpatialNav sends it a `hold` event).
 - **Your place in an anime's episode** is under both its ids (`anime.position_aliases`, in `GET /api/tv/positions`):
   the Anime tab plays by Kitsu id, Movies & shows by IMDb id and season; the newer place wins under both.
-- **Not yet:** Encore's place mid-episode isn't sent to Trakt (scrobbling: roadmap item 5), and Trakt's places from
-  other apps aren't read. AniList keeps only which episode you're on.
+- AniList keeps only which episode you're on (no place inside one).
+
+## Trakt live progress, its kept places, and How was it (0.2.129; the roadmap's item 5)
+
+- **Live progress** (`trakt_beat`, from each device's heartbeat, which now carries the length): only a change goes
+  to Trakt, per device: playing → `/scrobble/start`; paused, or stopped or moved on partway (under 80%) →
+  `/scrobble/pause`, so Trakt keeps the place for any app. Finishing (the position route, 90%) → `/scrobble/stop` at
+  100% (watched, its kept place dropped); if Trakt refuses that, `/sync/history` as before. An anime played by its
+  Kitsu id goes by its IMDb id and season when the map is sure (`trakt_what`); YouTube never goes.
+- **Trakt's kept places** (`/sync/playback`, in any app; fetched every 10 minutes, in the background): in
+  `GET /api/tv/positions` when they're newer than Encore's own, from 1% to under 90% (runtime × progress), so a title's
+  page offers Resume there. Remove from Continue watching removes Trakt's too. Not in the Continue watching row itself.
+- **How was it** (`Rate` in the page; `POST /api/tv/trakt/rate`): the first time a movie, or a show's last episode
+  (the last in its list, with nothing still to come out), is finished with Trakt connected, the position route says
+  `rate`; the page asks once nothing plays (not over the credits, Up next or another menu): 1 to 10 or Skip, to
+  `/sync/ratings`. An anime's score goes to AniList instead (its own question).
 
 ## A device's own settings, kept on the server (0.2.126, app 1.0.175)
 

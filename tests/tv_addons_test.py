@@ -572,15 +572,66 @@ def main():
         a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:1:3", "episode": 3}, "pos": 2395, "dur": 2400})
         sent = []
         for _ in range(50):
-            sent += [c for c in calls("trakt") if "shows" in c]
+            sent += [c for c in calls("trakt") if c.get("scrobble") == "stop"]
             if sent:
                 break
             time.sleep(0.1)
-        check("Trakt: an episode finished in Encore goes to your Trakt history",
-              sent and sent[0]["shows"][0]["ids"]["imdb"] == "tt0000002" and sent[0]["shows"][0]["seasons"] == [{"number": 1, "episodes": [{"number": 3}]}])
+        check("Trakt: an episode finished in Encore goes to Trakt, watched (live progress' stop, at 100%)",
+              sent and sent[0]["show"]["ids"]["imdb"] == "tt0000002" and sent[0]["episode"] == {"season": 1, "number": 3} and sent[0]["progress"] == 100)
         a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:1:3", "episode": 3}, "pos": 2396, "dur": 2400})
         time.sleep(0.5)
-        check("Trakt: only once", not [c for c in calls("trakt") if "shows" in c])
+        check("Trakt: only once", not [c for c in calls("trakt") if c.get("scrobble") or "shows" in c])
+        # --- Trakt's live progress, the places it keeps, and How was it (the owner's roadmap, item 5)
+        tv = "trakttv00001"
+        for playing, pos in ((True, 600), (True, 630), (False, 640)):   # (the second: still playing, nothing new to say)
+            a.j("/api/tv/playing", method="POST", body={"device": tv, "video": ep2, "pos": pos, "dur": 2400, "playing": playing})
+        sc = []
+        for _ in range(50):
+            sc += [c for c in calls("trakt") if c.get("scrobble")]
+            if len(sc) >= 2:
+                break
+            time.sleep(0.1)
+        check("Trakt live progress: playing, then paused (only the changes), with how far in",
+              [(c["scrobble"], round(c["progress"])) for c in sc] == [("start", 25), ("pause", 27)]
+              and sc[0]["show"]["ids"]["imdb"] == "tt0000002" and sc[0]["episode"] == {"season": 1, "number": 2})
+        a.j("/api/tv/playing", method="POST", body={"device": tv, "video": ep2, "pos": 650, "dur": 2400, "playing": True})
+        a.j("/api/tv/playing", method="POST", body={"device": tv, "stopped": True})
+        sc = []
+        for _ in range(50):
+            sc += [c for c in calls("trakt") if c.get("scrobble")]
+            if len(sc) >= 2:
+                break
+            time.sleep(0.1)
+        check("Trakt live progress: playing again, then stopped partway: Trakt keeps the place", [c["scrobble"] for c in sc] == ["start", "pause"])
+        ps = {}
+        for _ in range(50):
+            ps = a.j("/api/tv/positions")["positions"]
+            if "a:movie:tt0000044" in ps:
+                break
+            time.sleep(0.1)
+        check("Trakt's kept places: a movie paused in another app resumes here (40% of 100 minutes)",
+              ps.get("a:movie:tt0000044", {}).get("pos") == 2400 and ps["a:movie:tt0000044"]["dur"] == 6000)
+        check("Trakt's kept places: not one that's nearly done (96%)", "a:movie:tt0000046" not in ps)
+        a.req("/api/tv/positions/a:movie:tt0000044", "DELETE")
+        gone = []
+        for _ in range(50):
+            gone += [c for c in calls("trakt") if "playback_removed" in c]
+            if gone:
+                break
+            time.sleep(0.1)
+        check("Remove from Continue watching: Trakt's kept place goes too", gone == [{"playback_removed": 77}]
+              and "a:movie:tt0000044" not in a.j("/api/tv/positions")["positions"])
+        r = a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:movie:tt0000045", "name": "Rated Film"}, "pos": 5800, "dur": 6000})
+        check("How was it: after a movie (Trakt connected), the page is asked to offer a rating", r.get("rate") == {"kind": "movie", "imdb": "tt0000045", "name": "Rated Film"})
+        calls("trakt")
+        a.j("/api/tv/trakt/rate", method="POST", body={"kind": "movie", "imdb": "tt0000045", "rating": 8})
+        rated = [c for c in calls("trakt") if "ratings" in c]
+        check("How was it: the rating goes to Trakt", rated and rated[0]["ratings"] == {"movies": [{"ids": {"imdb": "tt0000045"}, "rating": 8}]})
+        check("How was it: 1 to 10 only", a.req("/api/tv/trakt/rate", "POST", {"kind": "movie", "imdb": "tt0000045", "rating": 11})[0] == 400)
+        r = a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:1:4", "episode": 4}, "pos": 2395, "dur": 2400})
+        check("How was it: not after an episode of a show with more of it to come", "rate" not in r)
+        r = a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:movie:tt0000045", "name": "Rated Film"}, "pos": 5900, "dur": 6000})
+        check("How was it: once (the first time it's finished)", "rate" not in r)
         # --- the Library: want to watch, watching, watched; the Trakt watchlist both ways
         lib = a.j("/api/tv/addon/library")
         for _ in range(50):

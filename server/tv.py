@@ -11,6 +11,7 @@ import concurrent.futures
 import csv
 import hashlib
 import io
+import calendar
 import hmac
 import importlib
 import json
@@ -1440,14 +1441,151 @@ def trakt_import_due(uid):
         app.background(trakt_import, uid)
 
 
-def trakt_send(uid, item):
-    """A movie or episode finished in Encore TV goes to the profile's Trakt history (once)."""
+def trakt_what(v):
+    """A movie or an episode played from the addon (a clean_addon_item), as Trakt calls it: by IMDb id, and an anime
+    played by its Kitsu id by its IMDb id and season when the map is sure. Else None (Trakt can't take it)."""
+    kind, p = v.get("kind"), (v.get("item") or "").split(":")
+    if kind == "movie":
+        return trakt.target("movie", p[0]) if len(p) == 1 else None
+    if kind != "series":
+        return None
+    if len(p) == 3 and p[0].startswith("tt") and p[1].isdigit() and p[2].isdigit():
+        return trakt.target("series", p[0], int(p[1]), int(p[2]))
+    aid, n = anime.episode_of("series", v.get("item"))
+    e = anime.animemap.entry(aid) if aid and n else None
+    if not e or not e["season"]:
+        return None
+    imdb = next((i for i in e["imdb"] if anime.animemap.imdb_season(i, e["season"]) == aid), None)
+    return trakt.target("series", imdb, e["season"], n) if imdb else None
+
+
+# Trakt's live progress (the owner's roadmap, item 5): what each device plays, from its heartbeat. Only a change goes
+# to Trakt: playing (start), paused or stopped partway (pause: Trakt keeps the place, for any app). Finishing goes from
+# the position route (trakt_send: stop, which marks it watched).
+SCROBBLES, SCROBBLES_LOCK = {}, threading.Lock()   # (profile, device) -> {"id", "what", "state", "progress"}
+FINISHED = {}   # (profile, video id) -> when it was finished here (its last heartbeat doesn't leave a paused place)
+
+
+def trakt_beat(uid, did, v, pos, dur, playing, stopped):
+    if not app.store.get_trakt(uid):
+        return
+    vid = v["id"] if v and v.get("type") == "addon" else None
+    dur = dur or (v or {}).get("duration") or 0
+    sends, now = [], time.time()
+    with SCROBBLES_LOCK:
+        last = SCROBBLES.get((uid, did))
+        if last and (stopped or vid != last["id"]):   # it stopped, or something else plays: where it was
+            if last["state"] == "playing" and last["progress"] < 80 and now - FINISHED.get((uid, last["id"]), 0) > 3600:
+                sends.append(("pause", last["what"], last["progress"]))
+            SCROBBLES.pop((uid, did), None)
+            last = None
+        if not stopped and vid and dur > 0 and isinstance(pos, (int, float)):
+            what = last["what"] if last else trakt_what(v)
+            if what:
+                progress, state = min(100.0, 100.0 * pos / dur), "playing" if playing else "paused"
+                if not last or last["state"] != state:
+                    if state == "playing" and progress < 95:
+                        sends.append(("start", what, progress))
+                    elif state == "paused" and last and progress < 80:
+                        sends.append(("pause", what, progress))
+                SCROBBLES[(uid, did)] = {"id": vid, "what": what, "state": state, "progress": progress}
+    if sends:
+        app.background(trakt_scrobbles, uid, sends)
+
+
+def trakt_scrobbles(uid, sends):
     tok = trakt_token(uid)
-    if tok:
+    for action, what, progress in sends if tok else []:
         try:
-            trakt.add_history(tok, item)
+            trakt.scrobble(tok, action, what, progress)
         except trakt.TraktError as e:
+            app.log(f"Trakt live progress ({action}) skipped:", str(e)[:120])
+            return
+
+
+def trakt_send(uid, item, v=None):
+    """A movie or episode finished in Encore TV goes to Trakt (once): as finished live progress (watched, and any
+    place kept there dropped), else into its history."""
+    tok = trakt_token(uid)
+    what = (trakt_what(v) if v else None) or trakt.target(item.get("kind"), item.get("imdb"), item.get("season"), item.get("episode"))
+    if not tok or not what:
+        return
+    if v:
+        FINISHED[(uid, v["id"])] = time.time()
+        playback_drop(uid, v["id"])
+    try:
+        trakt.scrobble(tok, "stop", what, 100.0)
+    except trakt.TraktError as e:
+        if e.code in (401, 403):
             app.log("Trakt mark watched skipped:", str(e)[:120])
+            return
+        try:   # (Trakt's scrobbling refused it: its history takes it as before)
+            trakt.add_history(tok, what)
+        except trakt.TraktError as e2:
+            app.log("Trakt mark watched skipped:", str(e2)[:120])
+
+
+# Where you stopped partway on Trakt, in any app: Encore resumes there too when it has no newer place of its own
+TRAKT_PLAYBACK, TRAKT_PLAYBACK_LOCK = {}, threading.Lock()   # profile -> (when it was fetched, trakt.playback rows)
+TRAKT_PLAYBACK_EVERY = int(os.environ.get("TRAKT_PLAYBACK_EVERY") or 600)
+
+
+def playback_vid(r):
+    return f"a:movie:{r['imdb']}" if r["kind"] == "movie" else f"a:series:{r['imdb']}:{r['season']}:{r['episode']}"
+
+
+def trakt_places(uid, have):
+    """{video id: {pos, dur, updated}} from Trakt's kept places that are newer than Encore's own ({} at first: it's
+    fetched in the background, and every 10 minutes)."""
+    connected = bool(app.store.get_trakt(uid))
+    with TRAKT_PLAYBACK_LOCK:
+        got = TRAKT_PLAYBACK.get(uid) if connected else None
+        due = connected and (not got or time.time() - got[0] > TRAKT_PLAYBACK_EVERY)
+        if due:
+            TRAKT_PLAYBACK[uid] = (time.time(), got[1] if got else [])   # (asked once: the next look doesn't fetch it again)
+    if due:
+        app.background(trakt_playback_fetch, uid)
+    out = {}
+    for r in (got[1] if got else []):
+        if not 1 <= r["progress"] < 90:
+            continue
+        try:
+            at = calendar.timegm(time.strptime(r["paused_at"][:19], "%Y-%m-%dT%H:%M:%S"))
+        except (ValueError, TypeError):
+            continue
+        vid, dur = playback_vid(r), r["runtime"] * 60
+        if at > (have.get(vid) or {}).get("updated", 0):
+            out[vid] = {"pos": round(dur * r["progress"] / 100), "dur": dur, "updated": at}
+    return out
+
+
+def trakt_playback_fetch(uid):
+    tok = trakt_token(uid)
+    if not tok:
+        return
+    try:
+        rows = trakt.playback(tok)
+    except trakt.TraktError as e:
+        app.log("Trakt's kept places skipped:", str(e)[:120])
+        return
+    with TRAKT_PLAYBACK_LOCK:
+        TRAKT_PLAYBACK[uid] = (time.time(), rows)
+
+
+def playback_drop(uid, vid, remove=False):
+    """A place gone in Encore (finished, or Remove from Continue watching): out of the kept copy, and (remove) Trakt's."""
+    with TRAKT_PLAYBACK_LOCK:
+        got = TRAKT_PLAYBACK.get(uid)
+        if not got:
+            return
+        gone = [r for r in got[1] if playback_vid(r) == vid]
+        TRAKT_PLAYBACK[uid] = (got[0], [r for r in got[1] if playback_vid(r) != vid])
+    tok = trakt_token(uid) if remove and gone else None
+    for r in gone if tok else []:
+        try:
+            trakt.remove_playback(tok, r["id"])
+        except trakt.TraktError as e:
+            app.log("Trakt place removal skipped:", str(e)[:120])
 
 
 WATCHLIST_AT = {}          # profile -> when its Trakt watchlist was last brought in (this run of the server)
@@ -2271,6 +2409,8 @@ class AddonRoutes:
                 pass
             app.store.set_trakt(uid, tokens, name)
             app.log(f"{self.user['username']} connected Trakt ({name})")
+            with TRAKT_PLAYBACK_LOCK:
+                TRAKT_PLAYBACK.pop(uid, None)   # (its kept places: fetched at the next look)
             app.background(trakt_import, uid)
             swr_drop(("titlerecs", uid))
             return self.send_json({"connected": True, "username": name or None})
@@ -2496,6 +2636,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         pos = b.get("pos") if isinstance(b.get("pos"), (int, float)) and b.get("pos") >= 0 else None
         STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
                         stopped=b.get("stopped") is True)
+        dur = b.get("dur") if isinstance(b.get("dur"), (int, float)) and not isinstance(b.get("dur"), bool) and 0 < b.get("dur") < 864000 else 0
+        trakt_beat(self.uid, did, item, pos, dur, b.get("playing") is True, b.get("stopped") is True)   # (Trakt's live progress)
         SCREENS.now_playing(self.uid, did, None if b.get("stopped") is True else item and {"video": item, "pos": pos, "playing": b.get("playing") is True})
         self.send_json({"ok": True})
 
@@ -2855,6 +2997,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
     # -- where you stopped (every device), the queue, Watch Later
     def api_tv_positions(self, qs):
         pos = app.store.positions(self.uid)
+        if app.has_feature(self.user, "tv_addons"):
+            pos = {**pos, **trakt_places(self.uid, pos)}   # (where you stopped on Trakt, in another app, when it's newer)
         self.send_json({"positions": {**pos, **anime.position_aliases(self.user, pos)}})   # (an anime's episode under both its ids)
 
     def api_tv_position_set(self, qs):
@@ -2872,13 +3016,54 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
             app.store.library_progress(self.uid, lib_key, bool(dur) and pos >= 0.9 * dur)
             if changed:
                 swr_drop(("titlerecs", self.uid))
-            if done and app.store.get_trakt(self.uid):
-                app.background(trakt_send, self.uid, done)
+            trakt_on = bool(done and app.store.get_trakt(self.uid))
+            if trakt_on:
+                app.background(trakt_send, self.uid, done, v)
             moved = anime.note_watch(self.uid, self.user, v, pos, dur)   # (flag tv_anime) the anime list moves by itself
             if moved:
                 STATS.watching(self.uid, v, None, pos)
-                return self.send_json({"ok": True, "anime": moved})
+                return self.send_json({"ok": True, "anime": moved})   # (an anime: its score goes to AniList, not Trakt)
+            rate = self.rate_after(done, v) if trakt_on else None
+            if rate:
+                STATS.watching(self.uid, v, None, pos)
+                return self.send_json({"ok": True, "rate": rate})
         STATS.watching(self.uid, v, None, pos)
+        self.send_json({"ok": True})
+
+    def rate_after(self, done, v):
+        """How was it (Trakt connected): after a movie, or a show's last episode (the last in its list, nothing still to
+        come out), the first time it's finished. {kind, imdb, name}, else None."""
+        what = trakt_what(v)
+        if not what:
+            return None
+        if "movie" in what:
+            return {"kind": "movie", "imdb": what["movie"]["ids"]["imdb"], "name": v.get("name") or ""}
+        try:
+            t = self.show_meta(self.addon(), "series", what["show"]["ids"]["imdb"])
+        except (app.UpstreamError, ValueError, LookupError, PermissionError):
+            return None
+        eps = [e for e in t.get("episodes") or [] if e.get("season") and e["season"] > 0]
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        if not eps or any(not e.get("released") or e["released"][:10] > today for e in eps):
+            return None
+        last = max(eps, key=lambda e: (e["season"], e["episode"]))
+        if (last["season"], last["episode"]) != (what["episode"]["season"], what["episode"]["number"]):
+            return None
+        return {"kind": "series", "imdb": what["show"]["ids"]["imdb"], "name": t.get("name") or v.get("name") or ""}
+
+    def api_tv_trakt_rate(self, qs):
+        """How was it: {kind: movie|series, imdb, rating: 1-10}, to the profile's Trakt."""
+        app.need_access(self.user, "tv_addons")
+        b = self.read_body()
+        if b.get("kind") not in ("movie", "series"):
+            raise ValueError("kind is movie or series")
+        tok = trakt_token(self.uid)
+        if not tok:
+            raise LookupError("Trakt isn't connected (Account)")
+        try:
+            trakt.rate(tok, b["kind"], b.get("imdb"), b.get("rating"))
+        except trakt.TraktError as e:
+            raise app.UpstreamError(str(e))
         self.send_json({"ok": True})
 
     def api_tv_timings(self, qs):
@@ -2898,6 +3083,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         if not ADDON_KEY_RE.match(vid):   # (a movie or an episode: a:movie:tt…, or a YouTube video)
             app.need_video_id(vid)
         app.store.forget_position(self.uid, vid)
+        if vid.startswith("a:"):
+            app.background(playback_drop, self.uid, vid, True)   # (and Trakt's kept place, if it has one)
         self.send_json({"ok": True})
 
     def api_tv_continue(self, qs):
@@ -3400,6 +3587,7 @@ ROUTES = [
     ("GET", r"^/api/tv/positions$", TVRoutes.api_tv_positions, False),
     ("POST", r"^/api/tv/positions$", TVRoutes.api_tv_position_set, False),
     ("DELETE", r"^/api/tv/positions/([^/]+)$", TVRoutes.api_tv_position_forget, False),
+    ("POST", r"^/api/tv/trakt/rate$", TVRoutes.api_tv_trakt_rate, False),
     ("POST", r"^/api/tv/timings$", TVRoutes.api_tv_timings, False),
     ("GET", r"^/api/tv/continue$", TVRoutes.api_tv_continue, False),
     ("GET", r"^/api/tv/queue$", TVRoutes.api_tv_queue, False),
