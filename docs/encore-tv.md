@@ -534,6 +534,13 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Kids profiles, part 1 (0.2.130)
+
+See `docs/kids-profile-plan.md` (the owner's answers and the design). A kids profile is attached to an adult; its
+sessions are denied by default (`kids.gate`); movies, shows and anime only at or under its age level by their US rating
+(unknown: hidden, unless allowed); YouTube through Restricted Mode (`YouTube-Restrict: Strict`) and the adult's
+channels; no comments, downloads, casting, Trakt, AniList, alerts or settings. The adult's PIN takes a TV out of it.
+
 ## Trakt in full, anime from Trakt, and an anime's place under both its ids (0.2.128)
 
 The owner, 2026-11-04: an anime watched on Trakt didn't show as watched or watching in the app; "Can we sync trakt

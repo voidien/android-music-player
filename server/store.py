@@ -279,6 +279,20 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_device_settings (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "device TEXT NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY (user_id, device))",
      "DROP TABLE IF EXISTS tv_device_settings"),
+    # Encore TV kids profiles (kids.py): a profile attached to an adult (both go when either does), its rules (settings)
+    ("CREATE TABLE IF NOT EXISTS tv_kids (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "parent_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, settings TEXT NOT NULL, created REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_kids"),
+    # titles' US age ratings (TMDB), for the kids profile's rules: key "movie:tmdb:603" (and the ids it was asked by)
+    ("CREATE TABLE IF NOT EXISTS tv_certs (key TEXT PRIMARY KEY, rating TEXT NOT NULL, updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_certs"),
+    # what a kids profile searched and how long it watched each day (its adult reads them)
+    ("CREATE TABLE IF NOT EXISTS tv_kids_log (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "kind TEXT NOT NULL, text TEXT NOT NULL, at REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_kids_log"),
+    ("CREATE TABLE IF NOT EXISTS tv_kids_time (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "day TEXT NOT NULL, seconds REAL NOT NULL, PRIMARY KEY (user_id, day))",
+     "DROP TABLE IF EXISTS tv_kids_time"),
 ]
 
 
@@ -427,7 +441,14 @@ def rename_user(uid, name):
 
 
 def delete_user(uid):
-    _tx("DELETE FROM users WHERE id=?", (uid,))
+    """A profile goes, and its kids profiles with it (theirs are attached to it)."""
+    c = conn()
+    with c:
+        kids = [r["user_id"] for r in c.execute("SELECT user_id FROM tv_kids WHERE parent_id=?", (uid,))]
+        for k in kids + [uid]:
+            c.execute("DELETE FROM users WHERE id=?", (k,))
+    for k in kids + [uid]:
+        _KIDS.pop(k, None)
 
 
 def update_settings(uid, patch):
@@ -933,7 +954,9 @@ ADDON_PLAYBACK = ("relay", "direct")
 
 
 def get_addon(uid):
-    """{"url", "manifest", "playback", "updated"} or None. The url is a secret: never send it to a page."""
+    """{"url", "manifest", "playback", "updated"} or None. The url is a secret: never send it to a page. A kids profile
+    plays through its adult's."""
+    uid = kid_parent(uid) or uid
     r = conn().execute("SELECT url, manifest, playback, updated FROM tv_addon WHERE user_id=?", (uid,)).fetchone()
     return {"url": r["url"], "manifest": json.loads(r["manifest"]), "playback": r["playback"], "updated": r["updated"]} if r else None
 
@@ -1558,7 +1581,12 @@ ACCESS_COLUMNS = {"tv_addons": "addons", "tv_anime": "anime"}
 
 
 def tv_access(row):
-    """{"tv_addons": bool, "tv_anime": bool, "locked": bool} for a profile (users row): what the admin chose, else admins only."""
+    """{"tv_addons": bool, "tv_anime": bool, "locked": bool} for a profile (users row): what the admin chose, else admins
+    only. A kids profile has its adult's."""
+    parent = kid_parent(row["id"])
+    if parent:
+        p = get_user(parent)
+        return {**tv_access(p), "locked": True} if p else {"tv_addons": False, "tv_anime": False, "locked": True}
     r = conn().execute("SELECT * FROM tv_access WHERE user_id=?", (row["id"],)).fetchone()
     out = {f: bool(r[c]) if r and r[c] is not None else bool(row["is_admin"]) for f, c in ACCESS_COLUMNS.items()}
     out["locked"] = bool(r and r["locked"])
@@ -1601,3 +1629,89 @@ def add_bw_day(day, uid, path, nbytes, secs):
 
 def bw_days(since_day):
     return [dict(r) for r in conn().execute("SELECT day, user_id, path, bytes, secs FROM bw_days WHERE day >= ? ORDER BY day DESC", (since_day,))]
+
+
+# ------------------------------------------------------------- Encore TV kids profiles (kids.py)
+_KIDS = {}   # kid's id -> parent's id (None: not a kid), read on every request of a kids session
+
+
+def kid_parent(uid):
+    """The adult a kids profile is attached to, or None (not a kids profile)."""
+    if uid in _KIDS:
+        return _KIDS[uid]
+    r = conn().execute("SELECT parent_id FROM tv_kids WHERE user_id=?", (uid,)).fetchone()
+    _KIDS[uid] = r["parent_id"] if r else None
+    return _KIDS[uid]
+
+
+def kid(uid):
+    """{"id", "parent_id", "name", "settings", "created"} or None."""
+    r = conn().execute("SELECT k.*, u.username FROM tv_kids k JOIN users u ON u.id = k.user_id WHERE k.user_id=?", (uid,)).fetchone()
+    return {"id": r["user_id"], "parent_id": r["parent_id"], "name": r["username"], "settings": json.loads(r["settings"]),
+            "created": r["created"]} if r else None
+
+
+def kids_of(parent_id):
+    return [kid(r["user_id"]) for r in conn().execute("SELECT user_id FROM tv_kids WHERE parent_id=? ORDER BY created", (parent_id,))]
+
+
+def create_kid(parent_id, name, settings):
+    """A kids profile: a profile with no password anyone knows (it's only entered from its adult's TV), never an admin."""
+    c = conn()
+    try:
+        with c:
+            c.execute("BEGIN IMMEDIATE")
+            cur = c.execute("INSERT INTO users (username, pw_hash, is_admin, created) VALUES (?,?,0,?)",
+                            (name, hash_password(secrets.token_urlsafe(32)), time.time()))
+            c.execute("INSERT INTO tv_kids (user_id, parent_id, settings, created) VALUES (?,?,?,?)",
+                      (cur.lastrowid, parent_id, json.dumps(settings), time.time()))
+    except sqlite3.IntegrityError:
+        raise ValueError("that profile name is taken")
+    _KIDS[cur.lastrowid] = parent_id
+    return cur.lastrowid
+
+
+def set_kid_settings(uid, settings):
+    _tx("UPDATE tv_kids SET settings=? WHERE user_id=?", (json.dumps(settings), uid))
+
+
+def forget_kid(uid):
+    _KIDS.pop(uid, None)
+
+
+def cert_get(key):
+    r = conn().execute("SELECT rating, updated FROM tv_certs WHERE key=?", (key,)).fetchone()
+    return (r["rating"], r["updated"]) if r else None
+
+
+def cert_set(keys, rating):
+    now = time.time()
+    with conn() as c:
+        for k in dict.fromkeys(keys):
+            c.execute("INSERT OR REPLACE INTO tv_certs (key, rating, updated) VALUES (?,?,?)", (k, rating, now))
+
+
+KIDS_LOG_KEEP = 90 * 86400
+
+
+def kids_log(uid, kind, text):
+    now = time.time()
+    with conn() as c:
+        c.execute("INSERT INTO tv_kids_log (user_id, kind, text, at) VALUES (?,?,?,?)", (uid, kind, text[:200], now))
+        c.execute("DELETE FROM tv_kids_log WHERE user_id=? AND at<?", (uid, now - KIDS_LOG_KEEP))
+
+
+def kids_log_list(uid, kind, limit=100):
+    return [{"text": r["text"], "at": r["at"]} for r in conn().execute(
+        "SELECT text, at FROM tv_kids_log WHERE user_id=? AND kind=? ORDER BY at DESC LIMIT ?", (uid, kind, limit))]
+
+
+def kids_time_add(uid, day, seconds):
+    _tx("INSERT INTO tv_kids_time (user_id, day, seconds) VALUES (?,?,?) ON CONFLICT(user_id, day) DO UPDATE SET seconds=seconds+?",
+        (uid, day, seconds, seconds))
+
+
+def kids_time(uid, days):
+    """{day: seconds} for those days."""
+    q = ",".join("?" * len(days))
+    return {r["day"]: r["seconds"] for r in conn().execute(f"SELECT day, seconds FROM tv_kids_time WHERE user_id=? AND day IN ({q})", (uid, *days))}

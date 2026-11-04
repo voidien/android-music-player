@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.129";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.130";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -965,14 +965,15 @@ async function start(user) {
   try { await refreshMine(); } catch { /* the pages say what's wrong */ }
   route();
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
-  Alerts.start();   // new episodes and videos: the badge on New (top bar)
+  document.body.classList.toggle("kid", !!user.kid);   // (a kids profile: what it can't use is hidden; the server refuses it anyway)
+  if (!user.kid) Alerts.start();   // new episodes and videos: the badge on New (top bar)
   // (playing counts as use; so does controlling a TV: the notification's and lock screen's Play / Pause go through this page)
   PinLock.start({ playing: () => (!!Player.current && !Player.engine.paused) || !!Cast.screen, tv: tvMode, onUnlock: () => route(), signedOut: () => location.reload() });
   Cast.resume().then(() => TypeNote.pending());    // this phone was playing on a TV (and a reply typed meanwhile in the typing notification)
   $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
   $("#top-cast").onclick = () => castFirst();
   Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
-  registerAppCert(user);
+  if (!user.kid) registerAppCert(user);
   DeviceSettings.start();   // (the app: this device's settings back after a reinstall, and kept on the server)
 }
 async function signOut() {
@@ -1867,6 +1868,7 @@ const Player = (() => {
       else if (w === "more") setTimeout(() => videoMenu(cur), 150);   // (over the panel the app just opened)
       else if (w === "playlist") setTimeout(() => pickPlaylist([cur]), 150);
       else if (w === "ccstyle") setTimeout(() => CC.styleSheet(), 200);   // the app's CC → Caption style…
+      else if (w === "comments" && kidMode()) toast("No comments in the kids profile");
       else if ((w === "queue" || w === "info" || w === "comments") && tvMode) setTimeout(() => Overlay.show(w), 50);
       else if (w === "queue" || w === "info" || w === "comments") {   // a phone: the watch page's own parts, below the video
         const el = $(w === "queue" ? "#w-queue:not(:empty), .w-side" : w === "info" ? ".w-desc" : "#w-comments");
@@ -2553,7 +2555,7 @@ const Controls = (() => {
       { k: "playlist", icon: "plList", label: "Save to playlist", run: () => pickPlaylist([v]) },
       { k: "queue", icon: "queue", label: "Queue and Up next", run: () => toPart("#w-queue:not(:empty), .w-side") },
       { k: "info", icon: "info", label: "About this video", run: () => toPart(".w-desc", true) },
-      { k: "comments", icon: "comments", label: "Comments", run: () => toPart("#w-comments", true) },
+      kidMode() ? null : { k: "comments", icon: "comments", label: "Comments", run: () => toPart("#w-comments", true) },
       (E().captions?.() || []).length ? { k: "cc", icon: "cc", on: (E().captions?.() || []).some((c) => c.active), label: "Captions", run: () => CC.menu() } : null,
       { k: "settings", icon: "gear", label: "Quality and settings", run: () => Quality.toggle(), only: "big" },
       { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
@@ -3838,6 +3840,7 @@ async function renderTitle(tok, kind, id, season) {
           ${movie ? `<button class="btn accent" id="t-play">${svg("play")} ${resumeAt ? `Resume from ${fmtTime(resumeAt)}` : "Play"}</button>
             <button class="btn" id="t-versions">Versions…</button>` : ""}
           <button class="btn" id="t-lib" aria-haspopup="menu">${Library.button(t.library)}</button>
+          ${Kids.allowButton()}
           ${movie ? "" : `<button class="btn" id="t-follow" aria-pressed="${!!t.following}">${svg(t.following ? "check" : "bell")} ${t.following ? "Following" : "Follow"}</button>`}
           ${soonEp ? Remind.button("t-remind") : ""}
           ${t.trailer ? `<a class="btn" href="#/watch/${enc(t.trailer)}">Trailer</a>` : ""}
@@ -3858,6 +3861,7 @@ async function renderTitle(tok, kind, id, season) {
   // its versions, got ready while you look: the movie, or the episode you'd play next
   const upNext = movie ? null : lastEp || t.episodes.find((e) => e.season === sn && !(pos(Titles.key(kind, e.id)) > 0));
   Titles.prefetch([movie ? { kind, item: t.id } : upNext && { kind, item: upNext.id }]);
+  Kids.wireAllow(`${kind}:${t.id}`, t.name);
   $("#t-lib").onclick = () => Library.menu({ kind, id: t.id, name: t.name, poster: t.poster, year: t.year }, t.library, (st) => {
     t.library = st; $("#t-lib").innerHTML = Library.button(st);
   });
@@ -4584,6 +4588,7 @@ async function renderAnimeShow(tok, id) {
               <b id="an-progress">Ep ${prog}${a.episodes ? ` / ${a.episodes}` : ""}</b><button class="btn small" id="an-plus" aria-label="One episode more">+</button></span>` : ""}
             <button class="btn" id="an-score">★ ${e?.score ? `${e.score}` : "Score"}</button>
             <button class="btn" id="an-audio" aria-pressed="${audio === "dub"}">${audio === "dub" ? "Dub" : "Sub"}</button>
+            ${Kids.allowButton()}
             ${remindable() ? Remind.button("an-remind") : ""}
           </div>
           ${p.sites?.length ? Where.row({ sites: p.sites }) : ""}
@@ -4615,6 +4620,7 @@ async function renderAnimeShow(tok, id) {
       [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => ({ label: `${n}`, icon: e?.score === n ? "check" : "star", run: () => set({ score: n }, `Scored ${n}`) }))
         .concat(e?.score ? [{ label: "Clear the score", icon: "close", run: () => set({ score: 0 }) }] : []));
     $("#an-audio").onclick = () => set({ audio: audio === "dub" ? "sub" : "dub" }, audio === "dub" ? "Subtitled versions first" : "Dubbed versions first");
+    Kids.wireAllow(`anime:${a.id}`, p.show.name || a.name);
     if (remindable()) Remind.wire($("#an-remind"), { kind: "anime", id: a.id, episode: a.next.episode }, `anime:${a.id}:${a.next.episode}`,
       `Episode ${a.next.episode} · ${comingWhen({ at: a.next.at, timed: true })}`);
     view.querySelector(".episodes")?.addEventListener("click", (ev) => {
@@ -4731,6 +4737,7 @@ const loadScript = (src) => new Promise((ok, no) => {
 
 // ------------------------------------------------------------------ pages
 async function renderHome(tok) {
+  if (kidMode()) return Kids.home(tok);   // (a kids profile: its own, simpler Home)
   const recent = store.get(ukey("recentSearches"), []);
   view.innerHTML = `<h1>Hi, ${esc(state.me.username)}</h1>
     <form class="search-box big" id="home-search" role="search" autocomplete="off">
@@ -5808,8 +5815,161 @@ const SpeedTest = (() => {
 
 // Account → Passkeys: sign in with a fingerprint, face or PIN (passkey.js)
 
+// ------------------------------------------------------------ kids profiles (docs/kids-profile-plan.md; the owner, 2026-11-04)
+// The server holds every rule (what a kids profile reaches, titles under its level, YouTube's Restricted Mode). The page
+// gives a kids profile its simpler Home and Account (Leave: its adult's PIN), and its adult the Kids profiles panel
+// (Account) and Allow for kids (a title's page).
+const kidMode = () => !!state.me?.kid;
+const Kids = (() => {
+  // its Home: where it stopped, its adult's channels' newest videos, then movies and shows for its level
+  async function home(tok) {
+    view.innerHTML = `<h1>Hi, ${esc(state.me.username)}</h1><div id="kid-rows">${loading()}</div>`;
+    const get = (p) => api(p, { timeout: 60000 }).catch(() => null);
+    const [yt, ti, feed, kh] = await Promise.all([get("/api/tv/continue"), Features.has("tv_addons") ? get("/api/tv/addon/continue") : null,
+      get("/api/tv/feed"), get("/api/kids/home")]);
+    if (stale(tok)) return;
+    const box = $("#kid-rows"); if (!box) return;
+    if (yt) Positions.merge(yt.items); if (ti) Positions.merge(ti.items);
+    const sh = { shelf: true }, out = [];
+    const cont = [...(yt?.items || []).filter((v) => Positions.get(v.id) > 0), ...(ti?.items || [])].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 16);
+    if (cont.length) out.push(`<h2>Continue watching</h2>${grid(cont, { ...sh, meta: { single: true } })}`);
+    if (feed?.items?.length) out.push(`<h2>Your channels</h2>${grid(feed.items.slice(0, 48), sh)}`);
+    else if (!kh?.channels?.length) out.push(`<div class="empty">${esc(state.me.kid.parent)} can pick channels for you (Account → Kids profiles).</div>`);
+    for (const r of kh?.rows || []) if (r.items.length) out.push(`<h2>${esc(r.name)}</h2><div class="grid posters row">${r.items.slice(0, 20).map(tcard).join("")}</div>`);
+    box.innerHTML = out.map((x) => `<section class="home-row kid-row">${x}</section>`).join("") || '<div class="empty">Nothing here yet.</div>';
+  }
+  // its Account: what it is, and Leave (its adult's PIN, on a pad the remote can use)
+  function account() {
+    const k = state.me.kid;
+    view.innerHTML = `<h1>Account</h1>
+      <div class="panel"><h2 class="panel-h">${esc(state.me.username)}</h2><p class="muted">A kids profile (${esc(k.level_name)}), set up by ${esc(k.parent)}.</p></div>
+      <div class="panel" id="kid-leave"><h2 class="panel-h">Leave the kids profile</h2>
+        <p class="muted small">${esc(k.parent)}'s PIN takes this TV back to ${esc(k.parent)}.</p>
+        <div class="kid-dots" aria-live="polite"> </div>
+        <div class="kid-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" class="btn" data-k="${n}">${n}</button>`).join("")}
+          <button type="button" class="btn" data-k="back" aria-label="Delete">⌫</button><button type="button" class="btn" data-k="0">0</button>
+          <button type="button" class="btn accent" data-k="ok">OK</button></div>
+        <div class="kid-msg small"></div></div>
+      <p class="muted small">Encore TV ${APP_VERSION}</p>`;
+    const el = $("#kid-leave"), dots = el.querySelector(".kid-dots"), msg = el.querySelector(".kid-msg");
+    let pin = "", busy = false;
+    const draw = () => { dots.textContent = "•".repeat(pin.length) || " "; };
+    async function go() {
+      if (busy) return;
+      if (pin.length < 4) { msg.textContent = "4 to 8 digits"; return; }
+      busy = true;
+      try {
+        await api("/api/kids/leave", { method: "POST", body: { pin } });
+        location.hash = "#/";
+        location.reload();
+      } catch (e) { pin = ""; draw(); msg.textContent = e.message === "wrong PIN" ? "Wrong PIN" : e.message; }
+      finally { busy = false; }
+    }
+    function key(x) {
+      msg.textContent = "";
+      if (x === "back") pin = pin.slice(0, -1);
+      else if (x === "ok") return go();
+      else if (/^\d$/.test(x) && pin.length < 8) pin += x;
+      draw();
+    }
+    el.addEventListener("click", (e) => { const b = e.target.closest("[data-k]"); if (b) key(b.dataset.k); });
+    el.addEventListener("keydown", (e) => { if (/^\d$/.test(e.key)) { key(e.key); e.preventDefault(); } else if (e.key === "Backspace") { key("back"); e.preventDefault(); } });
+  }
+  // the adult's panel (Account): their kids profiles, each one's level, channels, allowed titles and what it did
+  async function panel(el) {
+    let r;
+    try { r = await api("/api/kids"); } catch { el.hidden = true; return; }
+    if (state.me) state.me.kids = r.kids.map((k) => ({ id: k.id, name: k.name }));   // (Allow for kids on title pages, at once)
+    const card = (k) => `<div class="kid-card" data-kid="${k.id}">
+        <div class="kid-head"><b>${esc(k.name)}</b><span class="muted small">${k.today ? `${Math.round(k.today / 60)} min today` : "nothing watched today"}</span></div>
+        <label class="sb-row"><span>Age level</span><select data-act="level" aria-label="Age level for ${esc(k.name)}">${r.levels.map((l) =>
+          `<option value="${l.id}" ${l.id === k.level ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>
+        <div class="small"><b>Channels</b> <span class="muted">(YouTube: these first, the rest through Restricted Mode)</span></div>
+        <div class="chips">${k.channels.map((c) => `<button type="button" class="chip" data-act="unchannel" data-id="${esc(c.id)}" aria-label="Take ${esc(c.name)} off">${esc(c.name || c.id)} ✕</button>`).join("") || '<span class="muted small">None yet</span>'}</div>
+        <div class="actions"><button type="button" class="btn small" data-act="suggest">${svg("plus")} Add channels</button>
+          <form class="kid-find" data-act="find"><input class="field" name="q" placeholder="Find a channel" aria-label="Find a channel for ${esc(k.name)}"></form></div>
+        <div class="kid-found"></div>
+        ${k.allowed.length ? `<div class="small"><b>Allowed for ${esc(k.name)}</b> <span class="muted">(unrated, or over the level)</span></div><div class="chips">${k.allowed.map((a) =>
+          `<button type="button" class="chip" data-act="unallow" data-key="${esc(a.key)}" aria-label="Not allowed any more: ${esc(a.name)}">${esc(a.name)} ✕</button>`).join("")}</div>` : ""}
+        <div class="actions"><button type="button" class="btn small" data-act="activity">What ${esc(k.name)} watched</button>
+          <button type="button" class="btn small accent" data-act="enter">Put this ${tvMode ? "TV" : "device"} in ${esc(k.name)}'s profile</button>
+          <button type="button" class="btn small" data-act="remove">Remove</button></div>
+        <div class="kid-activity"></div></div>`;
+    el.innerHTML = `<h2 class="panel-h">Kids profiles</h2>
+      <p class="muted small">A profile for a kid, attached to you: movies, shows and anime up to its age level (unrated ones only when you allow them on their page), YouTube through Restricted Mode and the channels you pick, no comments, downloads or casting. Your PIN takes a TV out of it.</p>
+      ${r.pin ? "" : '<p class="note">Set a PIN first (PIN lock, on this page): it\'s what takes a TV out of the kids profile.</p>'}
+      ${r.kids.map(card).join("")}
+      ${r.pin && r.kids.length < 10 ? `<form class="actions" id="kid-add"><input class="field" name="name" maxlength="32" placeholder="Their name" aria-label="The kid's name">
+        <select name="level" aria-label="Age level">${r.levels.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("")}</select>
+        <button class="btn">${svg("plus")} Add a kids profile</button></form>` : ""}`;
+    const again = () => panel(el);
+    const set = async (id, body, say) => { try { await api(`/api/kids/${id}`, { method: "POST", body }); if (say) toast(say); again(); } catch (e) { toast(e.message); } };
+    $("#kid-add", el)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try { await api("/api/kids", { method: "POST", body: { name: String(f.get("name") || "").trim(), level: f.get("level") } }); toast("Kids profile made"); again(); }
+      catch (er) { toast(er.message); }
+    });
+    el.querySelectorAll("[data-kid]").forEach((c) => {
+      const id = +c.dataset.kid, k = r.kids.find((x) => x.id === id);
+      const channelChoices = (list, where) => {
+        const have = new Set(k.channels.map((x) => x.id));
+        where.innerHTML = list.length ? `<div class="chips">${list.map((x) => `<button type="button" class="chip" data-add="${esc(x.id)}" ${have.has(x.id) ? "disabled" : ""}>${have.has(x.id) ? "✓ " : "+ "}${esc(x.name)}</button>`).join("")}</div>`
+          : '<p class="muted small">No channels found.</p>';
+        where.onclick = (ev) => { const b = ev.target.closest("[data-add]"); const x = b && list.find((y) => y.id === b.dataset.add); if (x) set(id, { channel: { ...x, on: true } }, `${x.name}: added`); };
+      };
+      c.addEventListener("change", (e) => { if (e.target.dataset.act === "level") set(id, { level: e.target.value }, "Saved"); });
+      c.querySelector('[data-act="find"]').addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const q = new FormData(e.target).get("q").trim(); if (!q) return;
+        try {
+          const res = await api(`/api/tv/search?q=${enc(q)}&f=channels`);
+          channelChoices(res.results.filter((x) => x.type === "channel" && /^UC/.test(x.id)).map((x) => ({ id: x.id, name: x.title, thumb: x.thumb })), c.querySelector(".kid-found"));
+        } catch (er) { toast(er.message); }
+      });
+      c.addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-act]"); if (!b || b.tagName === "FORM" || b.tagName === "SELECT") return;
+        const act = b.dataset.act;
+        if (act === "unchannel") set(id, { channel: { id: b.dataset.id, on: false } }, "Taken off");
+        else if (act === "unallow") set(id, { allow: { key: b.dataset.key, on: false } }, "Not allowed any more");
+        else if (act === "suggest") {
+          const where = c.querySelector(".kid-found"); where.innerHTML = loading();
+          try { channelChoices((await api("/api/kids/channels/suggested", { timeout: 60000 })).channels, where); } catch (er) { where.innerHTML = failed(er); }
+        } else if (act === "activity") {
+          const where = c.querySelector(".kid-activity"); where.innerHTML = loading();
+          try {
+            const a = await api(`/api/kids/${id}/activity`);
+            const day = (d) => new Date(`${d.day}T12:00:00`).toLocaleDateString([], { weekday: "short" });
+            where.innerHTML = `<p class="small">This week: ${a.days.map((d) => `${day(d)} ${Math.round(d.seconds / 60)} min`).join(" · ")}</p>
+              <p class="small"><b>Searched</b> ${a.searches.slice(0, 15).map((x) => esc(x.text)).join(" · ") || '<span class="muted">nothing</span>'}</p>
+              <p class="small"><b>Watched</b> ${[...a.titles.map((x) => x.name), ...a.videos.map((x) => x.title)].slice(0, 20).map(esc).join(" · ") || '<span class="muted">nothing yet</span>'}</p>`;
+          } catch (er) { where.innerHTML = failed(er); }
+        } else if (act === "enter") {
+          Menu.show(`<div class="menu-head"><div><div class="t-title">Put this ${tvMode ? "TV" : "device"} in ${esc(k.name)}'s profile?</div><div class="t-sub">Your PIN takes it out again (Account).</div></div></div>`,
+            [{ label: `Yes, ${k.name}'s profile`, icon: "check", run: async () => { try { await api(`/api/kids/${id}/enter`, { method: "POST" }); location.hash = "#/"; location.reload(); } catch (er) { toast(er.message); } } },
+              { label: "Not now", icon: "close", run: () => {} }]);
+        } else if (act === "remove") {
+          Menu.show(`<div class="menu-head"><div><div class="t-title">Remove ${esc(k.name)}'s profile?</div><div class="t-sub">What it watched and its settings go too.</div></div></div>`,
+            [{ label: "Remove", icon: "trash", danger: true, run: async () => { try { await api(`/api/kids/${id}`, { method: "DELETE" }); toast("Removed"); again(); } catch (er) { toast(er.message); } } },
+              { label: "Keep it", icon: "close", run: () => {} }]);
+        }
+      });
+    });
+  }
+  // a title's page (the adult's): allow it for one of their kids, when it's unrated or over the level
+  const allowButton = () => (state.me?.kids?.length ? `<button class="btn" id="t-kids">${svg("user")} Allow for kids</button>` : "");
+  function wireAllow(key, name) {
+    $("#t-kids")?.addEventListener("click", () => Menu.show(`<div class="menu-head"><div><div class="t-title">Allow ${esc(name)} for…</div><div class="t-sub">Even if it's unrated or over their age level</div></div></div>`,
+      state.me.kids.map((k) => ({ label: k.name, icon: "user", run: async () => {
+        try { await api(`/api/kids/${k.id}`, { method: "POST", body: { allow: { key, on: true, name } } }); toast(`${k.name} can watch it now`); } catch (e) { toast(e.message); }
+      } }))));
+  }
+  return { home, account, panel, allowButton, wireAllow };
+})();
+
 async function renderAccount(tok) {
   const me = state.me;
+  if (kidMode()) return Kids.account();
   await Updates.load(true);
   if (stale(tok)) return;
   view.innerHTML = `<h1>Account</h1>
@@ -5868,6 +6028,7 @@ async function renderAccount(tok) {
     ${sponsorPanel()}
     ${Features.has("tv_addons") ? '<div class="panel" id="addon-panel"></div>' : ""}
     <div class="panel" id="pin-panel"></div>
+    <div class="panel" id="kids-panel"></div>
     ${Features.has("tv_addons") ? '<div class="panel" id="shows-panel"></div>' : ""}
     ${Features.has("tv_anime") ? '<div class="panel" id="anime-panel"></div>' : ""}
     <p class="muted small">Encore TV ${APP_VERSION}</p>`;
@@ -5876,6 +6037,7 @@ async function renderAccount(tok) {
   if ($("#anime-panel")) animePanel($("#anime-panel"));
   if ($("#shows-panel")) showsPanel($("#shows-panel"));
   if ($("#pin-panel")) PinLock.panel($("#pin-panel"), toast);
+  if ($("#kids-panel")) Kids.panel($("#kids-panel"));
   wireLink();
   CC.wire();
   renderAppearance($("#appearance"));

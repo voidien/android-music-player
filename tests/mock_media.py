@@ -396,6 +396,13 @@ def tmdb(path, query, host):
         else:
             res = [m(101, "Test Movie (TMDB)")] + ([] if "8" in q.get("with_watch_providers", "").split("|") else [m(102, "Recommended Film", (35,))])
         return ok({"page": int(q.get("page", 1)), "total_pages": 3, "results": res})
+    # US age ratings (the kids profile): Test Movie PG, Recommended Film R, Another Film PG-13, Nothing Film none; Test Show TV-Y7
+    certs = {"/movie/101/release_dates": "PG", "/movie/102/release_dates": "R", "/movie/103/release_dates": "PG-13", "/movie/144/release_dates": ""}
+    if p in certs:
+        return ok({"id": 1, "results": [{"iso_3166_1": "GB", "release_dates": [{"certification": "15", "type": 3}]},
+                                        {"iso_3166_1": "US", "release_dates": [{"certification": "", "type": 1}, {"certification": certs[p], "type": 3}]}]})
+    if p == "/tv/301/content_ratings":
+        return ok({"id": 301, "results": [{"iso_3166_1": "DE", "rating": "12"}, {"iso_3166_1": "US", "rating": "TV-Y7"}]})
     ext = {"/movie/101/external_ids": "tt0000001", "/movie/102/external_ids": "tt0000102", "/tv/301/external_ids": "tt0000002"}
     if p in ext:
         return ok({"imdb_id": ext[p]})

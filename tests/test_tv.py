@@ -577,6 +577,9 @@ def test_upcoming_stream_is_asked_again_soon(monkeypatch):
     kept = {}
 
     class A:
+        class store:   # (not a kids profile)
+            kid_parent = staticmethod(lambda uid: None)
+
         STREAM_HOSTS = ()
         youtube_auth = staticmethod(lambda uid: None)
         cookie_file = staticmethod(lambda uid: None)

@@ -736,6 +736,64 @@ def main():
         a.j("/api/admin/settings", method="POST", body={"addon_hosts": f"127.0.0.1:{MEDIA}"})
         check("listed again", a.req("/api/tv/addon", "POST", {"url": link("cfgA")})[0] == 200)
 
+        # --- a kids profile (docs/kids-profile-plan.md): attached to Alex; deny by default; titles under its level
+        check("a kids profile needs its adult's PIN first (what lets them out)", a.req("/api/kids", "POST", {"name": "Kiddo", "level": "kids"})[0] == 403)
+        a.j("/api/lock/pin", method="POST", body={"pin": "2468"})
+        kid = a.j("/api/kids", method="POST", body={"name": "Kiddo", "level": "kids"})["kid"]
+        check("Alex makes one (level Kids)", kid["level"] == "kids" and [k["name"] for k in a.j("/api/kids")["kids"]] == ["Kiddo"])
+        check("only its adult sees and changes it", b.j("/api/kids")["kids"] == [] and b.req(f"/api/kids/{kid['id']}", "POST", {"level": "teens"})[0] == 404)
+        check("its name: a profile name; its level: one of three", a.req("/api/kids", "POST", {"name": "<b>"})[0] == 400
+              and a.req(f"/api/kids/{kid['id']}", "POST", {"level": "adults"})[0] == 400)
+        tvbox = st.Client()
+        tvbox.j("/api/auth/login", method="POST", body={"username": "Alex", "password": "long enough pw"})
+        tvbox.j(f"/api/kids/{kid['id']}/enter", method="POST")
+        me = tvbox.j("/api/me")
+        check("this TV is in the kids profile now (Alex's session there ended)", me["username"] == "Kiddo" and me["kid"]["parent"] == "Alex"
+              and me["kid"]["level"] == "kids" and "tv_addons" in me["features"])
+        check("Alex's own sessions elsewhere go on", a.j("/api/me")["username"] == "Alex" and [k["name"] for k in a.j("/api/me")["kids"]] == ["Kiddo"])
+        denied = [("GET", "/api/tv/downloads"), ("GET", "/api/tv/comments/vvvvvvvvvv1"), ("POST", "/api/tv/addon"), ("GET", "/api/tv/trakt"),
+                  ("POST", "/api/auth/logout"), ("GET", "/api/admin/users"), ("GET", "/api/search?q=song"), ("GET", "/api/kids"),
+                  ("POST", "/api/tv/screens/livingroomtv1/command"), ("POST", "/api/me/settings"), ("GET", "/api/tv/suggest?q=a"),
+                  ("POST", "/api/kids/1/enter"), ("GET", "/api/tv/anilist")]
+        got = {p: tvbox.req(p, m, {} if m == "POST" else None)[0] for m, p in denied}
+        check("deny by default: downloads, comments, the addon link, Trakt, signing out, admin, music, casting, settings " + json.dumps(got),
+              all(c == 403 for c in got.values()))
+        home = tvbox.j("/api/kids/home")
+        rows = {r["id"]: [i["id"] for i in r["items"]] for r in home["rows"]}
+        check("its Home: movies at or under PG (not the R one), shows at or under TV-PG " + json.dumps(rows),
+              "tmdb:101" in rows.get("kidmovies", []) and "tmdb:102" not in rows.get("kidmovies", []) and "tmdb:301" in rows.get("kidshows", []))
+        check("a title it may not see: not even its page (R)", tvbox.req("/api/tv/addon/meta/movie/tmdb:102")[0] == 403)
+        check("nor play it", tvbox.req("/api/tv/addon/streams/movie/tmdb:102")[0] == 403)
+        check("one it may: its page (PG, asked by IMDb id)", tvbox.req("/api/tv/addon/meta/movie/tt0000001")[0] != 403)
+        check("an unrated one: hidden", tvbox.req("/api/tv/addon/meta/movie/tt0000044")[0] == 403)
+        a.j(f"/api/kids/{kid['id']}", method="POST", body={"allow": {"key": "movie:tt0000044", "on": True}})
+        check("Allow for kids: its adult allows that one", tvbox.req("/api/tv/addon/meta/movie/tt0000044")[0] != 403)
+        a.j(f"/api/kids/{kid['id']}", method="POST", body={"level": "little"})
+        check("Little kids: the PG one too is out now", tvbox.req("/api/tv/addon/meta/movie/tt0000001")[0] == 403)
+        a.j(f"/api/kids/{kid['id']}", method="POST", body={"level": "kids"})
+        found = [v["id"] for v in tvbox.j("/api/tv/search?q=videos")["results"] if v.get("type") == "video"]
+        check("YouTube through Restricted Mode: what YouTube hides there isn't found", "vvvvvvvvvv1" in found and "vvvvvvvvvv2" not in found)
+        check("nor played", tvbox.req("/api/tv/watch/vvvvvvvvvv2")[0] != 200 and tvbox.req("/api/tv/watch/vvvvvvvvvv1")[0] == 200)
+        check("everyone else's YouTube isn't restricted (kept apart)",
+              "vvvvvvvvvv2" in [v["id"] for v in a.j("/api/tv/search?q=videos")["results"] if v.get("type") == "video"] and a.req("/api/tv/watch/vvvvvvvvvv2")[0] == 200)
+        a.j(f"/api/kids/{kid['id']}", method="POST", body={"channel": {"id": "UCfakechannel00000000001", "name": "Fake Channel", "on": True}})
+        subs = json.dumps(tvbox.j("/api/tv/subscriptions"))
+        check("its adult's approved channels are its subscriptions (Home's row)", "UCfakechannel00000000001" in subs
+              and a.j("/api/kids")["kids"][0]["channels"][0]["name"] == "Fake Channel")
+        yt = {"id": "vvvvvvvvvv1", "title": "First Video", "channel": {"id": "UCfakechannel00000000001", "name": "Fake Channel"}}
+        tvbox.j("/api/tv/playing", method="POST", body={"device": "kidstv000001", "video": yt, "pos": 10, "playing": True})
+        time.sleep(1.2)
+        tvbox.j("/api/tv/playing", method="POST", body={"device": "kidstv000001", "video": yt, "pos": 11, "playing": True})
+        act = a.j(f"/api/kids/{kid['id']}/activity")
+        check("its adult sees what it searched, and how long it watched today",
+              any(x["text"] == "videos" for x in act["searches"]) and act["days"][0]["seconds"] >= 1 and len(act["days"]) == 7)
+        check("leaving: a wrong PIN", tvbox.req("/api/kids/leave", "POST", {"pin": "1111"})[0] == 403 and tvbox.j("/api/me")["username"] == "Kiddo")
+        tvbox.j("/api/kids/leave", method="POST", body={"pin": "2468"})
+        check("leaving: the adult's PIN takes the TV back to the adult", tvbox.j("/api/me")["username"] == "Alex" and "kid" not in tvbox.j("/api/me"))
+        a.j(f"/api/kids/{kid['id']}", method="DELETE")
+        check("removed, its profile too", a.j("/api/kids")["kids"] == [] and not any(u["username"] == "Kiddo" for u in a.j("/api/admin/users")["users"]))
+        a.j("/api/lock/pin/remove", method="POST", body={"current": "2468"})
+
         # --- removing it
         check("remove the link", a.j("/api/tv/addon", method="DELETE")["configured"] is False)
         check("rows need it again", a.req("/api/tv/addon/home")[0] == 400 and b.req("/api/tv/addon/home")[0] == 200)

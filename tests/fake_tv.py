@@ -41,6 +41,14 @@ PLAYLIST = {"type": "playlist", "id": "PLfakeplaylist01", "title": "Fake Playlis
             "thumb": THUMB, "count": 2}
 
 
+# what YouTube hides in Restricted Mode (a kids profile's requests: kids.RESTRICTED)
+RESTRICTED_OUT = {"vvvvvvvvvv2"}
+
+
+def _restricted(cookiefile):
+    return getattr(cookiefile, "restricted", False)
+
+
 def _auth_check(cookiefile):
     if cookiefile and not os.path.exists(cookiefile):
         raise ProviderError("bad cookie file")
@@ -52,7 +60,7 @@ def search(q, filter=None, cookiefile=None):
         raise ProviderError("YouTube wants to confirm you're not a bot.")
     if q == "nothing":
         return []
-    out = [CHANNEL] + VIDEOS[:4] + [PLAYLIST]
+    out = [CHANNEL] + [v for v in VIDEOS[:4] if not (_restricted(cookiefile) and v["id"] in RESTRICTED_OUT)] + [PLAYLIST]
     want = {"videos": "video", "channels": "channel", "playlists": "playlist"}.get(filter)
     return [c for c in out if not want or c["type"] == want]
 
@@ -110,7 +118,7 @@ def watch(vid, cookiefile=None):
     _auth_check(cookiefile)
     CALLS["watch"] += 1
     v = BY_ID.get(vid)
-    if not v or vid == "gggggggggg1":
+    if not v or vid == "gggggggggg1" or (_restricted(cookiefile) and vid in RESTRICTED_OUT):
         raise ProviderError("This video isn't available.")
     details = {**v, "description": f"About {v['title']}", "likes": 10, "subscribers": 1000,
                "chapters": [{"start": 0, "title": "Start"}, {"start": 3, "title": "Middle"}], "upcoming": False,

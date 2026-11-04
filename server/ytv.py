@@ -417,8 +417,10 @@ def _opts(cookiefile=None, flat=False, end=None, start=1):
         opts.update({"extract_flat": "in_playlist", "playliststart": start, "playlistend": end or PAGE})
     else:
         opts.update({"noplaylist": True, "ignore_no_formats_error": True})
+    if getattr(cookiefile, "restricted", False):   # a kids profile (kids.RESTRICTED): YouTube's Restricted Mode, as schools do it
+        opts["http_headers"] = {"YouTube-Restrict": "Strict"}
     if cookiefile:
-        opts["cookiefile"] = cookiefile
+        opts["cookiefile"] = str(cookiefile)
     if PLAYER_CLIENT:
         opts["extractor_args"]["youtube"] = {"player_client": PLAYER_CLIENT.split(",")}
     return opts

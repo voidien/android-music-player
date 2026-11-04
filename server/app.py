@@ -38,6 +38,7 @@ import bandwidth  # noqa: E402
 import timings  # noqa: E402
 import tv  # noqa: E402
 import pinlock  # noqa: E402
+import kids  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
@@ -1160,7 +1161,7 @@ def build_changes(v):
     return out[:30]
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -1230,6 +1231,8 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, BaseHTTPRequestHandler):
 
     # -- helpers
     def send_json(self, obj, status=200, extra=None):
+        if getattr(self, "kid", None) and status == 200 and urllib.parse.urlsplit(self.path).path.startswith(kids.SCRUBBED):
+            obj = kids.scrub(self.kid, obj)   # (a kids profile: the movies, shows and anime it may not see, out of the lists)
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -1330,13 +1333,14 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, BaseHTTPRequestHandler):
             if cast:
                 return self.cast_request(method, qs, *cast.groups())
             self.check_same_origin(method)
-            self.user = None
+            self.user, self.kid = None, None
             if path.startswith("/api/") and path not in PUBLIC_API:
                 self.user = store.session_user(self.token())
                 if not self.user:
                     raise HTTPError(401, "sign in first")
                 self.uid = self.user["id"]
                 pinlock.gate(self, path, method)   # (a profile with a PIN: a locked session reaches only unlocking)
+                kids.gate(self, path, method)   # (a kids profile: only what a kid needs, and only titles under its level)
                 if path.startswith("/api/tv/"):
                     tv.note_use(self.uid, self.headers.get("User-Agent", ""))   # (go-live checks while in use; Server stats)
             for m, pattern, fn, admin in ROUTES:
@@ -1475,6 +1479,13 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, BaseHTTPRequestHandler):
         u = store.public_user(row)
         u["settings"] = user_settings(row)
         u["features"] = features_for(row)   # (the ones an admin switched on for this profile too)
+        k = store.kid(row["id"]) if store.kid_parent(row["id"]) else None
+        if k:   # a kids profile: its adult, its level, its channels (its rules are the server's)
+            parent = store.get_user(k["parent_id"])
+            u["kid"] = {"parent": parent["username"] if parent else "", "level": k["settings"].get("level"),
+                        "level_name": kids.LEVELS.get(k["settings"].get("level"), kids.LEVELS["little"])[0]}
+        elif row["id"] and store.kids_of(row["id"]):
+            u["kids"] = [{"id": x["id"], "name": x["name"]} for x in store.kids_of(row["id"])]   # (Allow for kids on a title's page)
         return u
 
     def api_auth_state(self, qs):
@@ -1747,6 +1758,9 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, BaseHTTPRequestHandler):
 
     def api_auth_logout(self, qs):
         tok = self.token()
+        row = store.session_user(tok) if tok else None
+        if row and store.kid_parent(row["id"]):
+            raise PermissionError("a kids profile is left with its adult's PIN (Account)")
         if tok:
             store.end_session(tok)
         self.send_json({"ok": True}, extra={"Set-Cookie": self.session_cookie("", 0)})
@@ -2600,6 +2614,7 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, BaseHTTPRequestHandler):
 load_settings()
 tv.setup(sys.modules[__name__])
 pinlock.setup(sys.modules[__name__])
+kids.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
@@ -2690,7 +2705,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

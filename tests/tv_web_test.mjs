@@ -2901,6 +2901,59 @@ try {
     await ec.close();
   }
 
+  {   // --- a kids profile (docs/kids-profile-plan.md): its adult's panel, Allow for kids, the device in it (its own Home), back with the PIN
+    const kc = await browser.newContext({ viewport: { width: 1280, height: 860 } });   // (its own sign-in: entering it ends that session)
+    const kp = await kc.newPage();
+    kp.on("pageerror", (e) => console.log("PAGEERROR (kids)", e.message));
+    const post = (path, body) => kp.evaluate(([p, b]) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), [path, body]);
+    await kp.goto(BASE + "/");
+    await post("/api/auth/login", { username: "viewer", password: "long enough pw" });
+    await kp.goto(BASE + "/#/");
+    await kp.reload();   // (signed in; the PIN comes after: a browser's page locks as it's left, once there's a PIN)
+    await kp.waitForSelector("#topbar:not([hidden])");
+    await post("/api/lock/pin", { pin: "2468" });
+    await post("/api/tv/addon", { url: `http://127.0.0.1:${MEDIA}/addon/web/manifest.json` });   // (the test addon, as earlier tests changed it)
+    await kp.evaluate(() => { location.hash = "#/account"; });
+    await kp.waitForSelector("#kids-panel #kid-add", { timeout: 15000 });
+    await kp.fill('#kid-add [name="name"]', "Kiddo");
+    await kp.selectOption('#kid-add [name="level"]', "kids");
+    await kp.click("#kid-add button");
+    await kp.waitForSelector('#kids-panel [data-kid] b:has-text("Kiddo")');
+    ok(true, "Kids profiles: an adult with a PIN makes one on Account");
+    await kp.evaluate(() => { location.hash = "#/title/movie/tt0000001"; });
+    await kp.waitForSelector("#t-kids", { timeout: 15000 }).catch(async (e) => {
+      console.log("on the title page:", (await kp.evaluate(() => document.querySelector("#view")?.innerText || "")).slice(0, 300));
+      throw e;
+    });
+    await kp.click("#t-kids");
+    await kp.click('#menu:not([hidden]) .menu-item:has-text("Kiddo")');
+    await kp.waitForFunction(() => /can watch it now/.test(document.querySelector("#toast")?.textContent || ""));
+    ok(true, "Allow for kids: on a title's page, for one of their kids");
+    await kp.evaluate(() => { location.hash = "#/account"; });
+    await kp.waitForSelector('#kids-panel [data-act="enter"]');
+    ok(/Test Movie/.test(await kp.textContent("#kids-panel")), "the panel lists what's allowed for that kid");
+    await kp.click('#kids-panel [data-act="enter"]');
+    await kp.click('#menu:not([hidden]) .menu-item:has-text("Yes")');
+    await kp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector("#view h1")?.textContent || ""), null, { timeout: 20000 });
+    ok(await kp.evaluate(() => document.body.classList.contains("kid") && getComputedStyle(document.querySelector('[data-nav="foryou"]')).display === "none"
+      && getComputedStyle(document.querySelector("#top-alerts")).display === "none"), "the device in the kids profile: its own Home; For you and the bell hidden");
+    await kp.waitForFunction(() => !document.querySelector("#kid-rows .spinner"), null, { timeout: 20000 });
+    ok(await kp.evaluate(() => [...document.querySelectorAll("#kid-rows h2")].map((h) => h.textContent).includes("Movies")), "its Home: movies for its level");
+    await kp.evaluate(() => { location.hash = "#/account"; });
+    await kp.waitForSelector("#kid-leave .kid-pad");
+    for (const k of ["1", "1", "1", "1", "ok"]) await kp.click(`#kid-leave [data-k="${k}"]`);
+    await kp.waitForFunction(() => /Wrong PIN/.test(document.querySelector("#kid-leave .kid-msg")?.textContent || ""));
+    ok(true, "Leave the kids profile: a wrong PIN is refused");
+    for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`#kid-leave [data-k="${k}"]`);
+    await kp.waitForFunction(() => /Hi, viewer/.test(document.querySelector("#view h1")?.textContent || "") && !document.body.classList.contains("kid"), null, { timeout: 20000 });
+    ok(true, "Leave the kids profile: the adult's PIN (a pad the remote can use) takes the device back");
+    await kp.evaluate(async () => {
+      for (const k of (await (await fetch("/api/kids")).json()).kids) await fetch(`/api/kids/${k.id}`, { method: "DELETE" });
+      await fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "2468" }) });
+    });
+    await kc.close();
+  }
+
   // --- a TV box with no keyboard: it shows a code, a signed-in phone enters it under Account
   const kctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
   await kctx.addInitScript(FAKE);

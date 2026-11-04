@@ -1,0 +1,463 @@
+"""Encore TV kids profiles (docs/kids-profile-plan.md; the owner's answers, 2026-11-04).
+
+A kids profile is a profile attached to an adult (store.tv_kids). Its sessions are denied by default: `gate` lets
+only the routes a kid needs through. Movies, shows and anime must be at or under its age level by their US rating
+(TMDB; not known yet, or unrated: hidden unless its adult allowed that title); `scrub` takes the rest out of every
+list it gets. YouTube goes through Restricted Mode (`RESTRICTED`: Google's `YouTube-Restrict: Strict` header on
+every request, so YouTube itself refuses what it hides) and its adult's approved channels.
+"""
+import concurrent.futures
+import re
+import threading
+import time
+import urllib.parse
+
+import animemap
+import pinlock
+import tmdb
+
+app = None
+
+
+def setup(app_module):
+    global app
+    app = app_module
+
+
+class Restricted(str):
+    """A YouTube cookie file ("" for none) whose requests go through Restricted Mode (ytv._opts)."""
+    restricted = True
+
+
+RESTRICTED = Restricted("")
+
+# The three levels (the owner's pick): US movie ratings and TV ratings at or under each
+LEVELS = {
+    "little": ("Little kids", {"G"}, {"TV-Y", "TV-G"}),
+    "kids": ("Kids", {"G", "PG"}, {"TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G", "TV-PG"}),
+    "teens": ("Teens", {"G", "PG", "PG-13"}, {"TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G", "TV-PG", "TV-14"}),
+}
+TOP_MOVIE = {"little": "G", "kids": "PG", "teens": "PG-13"}   # (Discover's certification.lte)
+
+# A few well-known kids' channels to start from (there's no open list of them: checked 2026-11-04); resolved by the
+# server, and any channel the adult adds counts the same
+STARTER_CHANNELS = ["@PBSKIDS", "@SesameStreet", "@NatGeoKids", "@scishowkids", "@msrachel", "@Blippi", "@Numberblocks",
+                    "@ArtforKidsHub", "@CosmicKidsYoga", "@crashcoursekids", "@SuperSimpleSongs", "@MarkRober"]
+
+# What a kids session may reach (everything else: 403). Its own history, positions, likes and lists are its own.
+_A = lambda methods, rx: (tuple(methods.split("|")), re.compile(rx))  # noqa: E731
+ALLOW = [
+    _A("GET", r"^/api/me$"), _A("GET", r"^/api/img$"), _A("POST", r"^/api/errors$"), _A("GET", r"^/api/updates$"),
+    _A("GET", r"^/api/connection$"),
+    # YouTube (through Restricted Mode)
+    _A("GET", r"^/api/tv/search$"), _A("GET", r"^/api/tv/channel/[^/]+$"), _A("GET", r"^/api/tv/playlist/[^/]+$"),
+    _A("GET", r"^/api/tv/watch/[^/]+$"), _A("POST", r"^/api/tv/(prefetch|warm)/[^/]+$"), _A("GET", r"^/api/tv/related/[^/]+$"),
+    _A("GET", r"^/api/tv/play/[^/]+$"), _A("GET", r"^/api/tv/(captions|storyboard|segments)/"),
+    _A("GET|HEAD", r"^/api/tv/(manifest|live|media)/"),
+    _A("GET", r"^/api/tv/(history|seen|likes|likes/ids|playlists|subscriptions|feed|live-now|positions|continue|queue|later|hidden)$"),
+    _A("POST", r"^/api/tv/(history|likes|playlists|positions|queue|later|hidden|timings|playing|report|device-settings)$"),
+    _A("GET", r"^/api/tv/device-settings$"), _A("GET|POST|DELETE", r"^/api/tv/playlists/\d{1,9}$"), _A("DELETE", r"^/api/tv/positions/[^/]+$"),
+    # this TV as a screen (its adult's phone can take it over); never casting to another one
+    _A("GET", r"^/api/(tv/)?screens(/events)?$"), _A("POST", r"^/api/(tv/)?screens/[A-Za-z0-9_-]{8,40}/(state|now)$"),
+    _A("GET", r"^/api/tv/android/(latest|apk)$"),
+    # movies and shows (through its adult's addon; titles checked)
+    _A("GET", r"^/api/tv/addon$"),
+    _A("GET", r"^/api/tv/addon/(home|search|continue|spotlight|person|person/\d{1,9})$"),
+    _A("GET", r"^/api/tv/addon/(catalog|meta|streams|play|sub|credits|where)/"), _A("GET|HEAD", r"^/api/tv/addon/media/"),
+    _A("POST", r"^/api/tv/addon/prefetch$"),
+    # anime (titles checked)
+    _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8})$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
+    _A("GET", r"^/api/tv/shows/skips/series/"), _A("POST", r"^/api/tv/shows/skips/learn$"),
+    _A("GET", r"^/api/lock/state$"), _A("POST", r"^/api/lock/active$"),
+    _A("GET", r"^/api/kids/home$"), _A("POST", r"^/api/kids/leave$"),
+]
+TITLE_ROUTE = re.compile(r"^/api/tv/addon/(?:meta|streams|play|media|sub|credits|where)/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})")
+ANIME_ROUTE = re.compile(r"^/api/tv/anime/(\d{1,8})$")
+SEARCHES = ("/api/tv/search", "/api/tv/addon/search", "/api/tv/anime/search")
+SCRUBBED = ("/api/tv/addon/", "/api/tv/anime/", "/api/kids/home")
+
+
+def gate(h, path, method):
+    """For every signed-in request (after the PIN lock's): a kids session reaches only ALLOW, and only titles it may
+    watch. Sets h.kid (the kids profile, or None)."""
+    h.kid = None
+    if not app.store.kid_parent(h.uid):
+        return
+    h.kid = app.store.kid(h.uid)
+    if not h.kid:
+        raise app.HTTPError(403, "Not in the kids profile")
+    if not any(method in ms and rx.match(path) for ms, rx in ALLOW):
+        raise app.HTTPError(403, "Not in the kids profile")
+    m = TITLE_ROUTE.match(path)
+    if m and not title_ok(h.kid, m.group(1), m.group(2), wait=True):
+        raise app.HTTPError(403, "Not for the kids profile")
+    m = ANIME_ROUTE.match(path)
+    if m and not title_ok(h.kid, "anime", m.group(1), wait=True):
+        raise app.HTTPError(403, "Not for the kids profile")
+    if path in SEARCHES:   # (its adult sees what it searched)
+        q = (urllib_q(h.path) or "").strip()
+        if q:
+            app.store.kids_log(h.uid, "search", q)
+
+
+def urllib_q(full):
+    return (urllib.parse.parse_qs(urllib.parse.urlsplit(full).query).get("q") or [""])[0][:200]
+
+
+# ----------------------------------------------------------------- titles: their US rating, at or under the level
+RATED_KEEP, UNRATED_KEEP = 30 * 86400, 3 * 86400
+_POOL = concurrent.futures.ThreadPoolExecutor(8, thread_name_prefix="kids")
+_MEMO, _MEMO_LOCK = {}, threading.Lock()   # key -> (rating or "", when): the database's copy, kept close
+
+
+def _kind(kind):
+    return "movie" if kind in ("movie", "animemovie") else "series"
+
+
+def show_id(item):
+    """An episode's id -> its show's ("tt…:1:2" -> "tt…", "kitsu:12:5" -> "kitsu:12", "tmdb:9:1:2" -> "tmdb:9")."""
+    p = item.split(":")
+    if p[0].startswith("tt"):
+        return p[0]
+    return ":".join(p[:2]) if len(p) >= 2 else item
+
+
+def rating(kind, ident):
+    """(rating, keys): the title's US rating ("" unrated or not found on TMDB), and the keys it's known by; rating None
+    when TMDB can't be asked right now."""
+    key = f"{kind}:{ident}"
+    with _MEMO_LOCK:
+        hit = _MEMO.get(key)
+    if hit is None:
+        got = app.store.cert_get(key)
+        if got:
+            hit = got
+            with _MEMO_LOCK:
+                _MEMO[key] = got
+    if hit and time.time() - hit[1] < (RATED_KEEP if hit[0] else UNRATED_KEEP):
+        return hit[0], [key]
+    try:
+        r, tid, media = _look_up(kind, ident)
+    except (tmdb.TmdbError, app.UpstreamError, ValueError, LookupError, OSError):
+        return None, [key]
+    keys = [key] + ([f"{media}:tmdb:{tid}"] if tid else [])
+    app.store.cert_set(keys, r)
+    with _MEMO_LOCK:
+        for k in keys:
+            _MEMO[k] = (r, time.time())
+    return r, keys
+
+
+def _look_up(kind, ident):
+    """(rating, tmdb id or None, "movie"|"series")."""
+    media = _kind(kind)
+    tid = None
+    if kind == "anime" or ident.startswith("kitsu:"):   # an anime: its IMDb id (the map), then TMDB
+        aid = int(ident) if kind == "anime" else animemap.anilist_of_kitsu(int(ident.split(":")[1]))
+        e = animemap.entry(aid) if aid else None
+        if not e or not e["imdb"]:
+            return "", None, media
+        media = "movie" if e["type"] == "MOVIE" else "series"
+        ident = e["imdb"][0]
+    if ident.startswith("tmdb:") and ident[5:].isdigit():
+        tid = int(ident[5:])
+    elif re.match(r"^tt\d{5,10}$", ident):
+        card = tmdb.tmdb_of(ident, media)
+        tid = card and card.get("tmdb")
+    if not tid:
+        return "", None, media
+    return tmdb.us_rating(media, tid), tid, media
+
+
+def title_ok(k, kind, ident, wait=False):
+    """May this kids profile see or play it? Fail closed: a rating not known yet is a no (wait: ask TMDB now)."""
+    if kind != "anime":
+        ident = show_id(ident)
+    s = k["settings"]
+    allowed = set(s.get("allowed") or [])
+    if f"{kind}:{ident}" in allowed or f"{_kind(kind)}:{ident}" in allowed:
+        return True
+    if ident.startswith("kitsu:") and ident[6:].isdigit():   # (allowed on its anime page: played by its Kitsu id)
+        aid = animemap.anilist_of_kitsu(int(ident[6:]))
+        if aid and f"anime:{aid}" in allowed:
+            return True
+    if wait:
+        r, keys = rating(kind, ident)
+    else:
+        r, keys = _known(kind, ident)
+    if any(x in allowed for x in keys):
+        return True
+    if not r:
+        return False
+    _, movies, shows = LEVELS.get(s.get("level"), LEVELS["little"])
+    return r in (movies if kind in ("movie", "animemovie") else shows if kind == "series" else movies | shows)
+
+
+def _known(kind, ident):
+    key = f"{kind}:{ident}"
+    with _MEMO_LOCK:
+        hit = _MEMO.get(key)
+    if hit is None:
+        hit = app.store.cert_get(key)
+    return (hit[0] if hit else None), [key]
+
+
+def _title_of(d):
+    """(kind, id) of a card that is a movie, a show, an episode or an anime; else None."""
+    t = d.get("type")
+    if t == "title" and isinstance(d.get("id"), str) and isinstance(d.get("kind"), str):
+        return d["kind"], d["id"]
+    if t == "addon" and isinstance(d.get("item"), str) and isinstance(d.get("kind"), str):
+        return d["kind"], d.get("show") or d["item"]
+    if t == "anime" and isinstance(d.get("id"), int):
+        return "anime", str(d["id"])
+    return None
+
+
+SCRUB_WAIT = 6.0
+
+
+def scrub(k, obj):
+    """Every movie, show, episode and anime in obj that this kids profile may not see, taken out of its lists. The
+    ratings not known yet are asked for (all at once, up to SCRUB_WAIT seconds); the rest stays out this time."""
+    found = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            t = _title_of(x)
+            if t:
+                found.append(t)
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(obj)
+    todo = list({t for t in found if _known(*t)[0] is None})
+    if todo:
+        jobs = [_POOL.submit(rating, *t) for t in todo]
+        concurrent.futures.wait(jobs, timeout=SCRUB_WAIT)   # (the slow ones go on, for next time)
+    verdict = {t: title_ok(k, *t) for t in set(found)}
+
+    def keep(x):
+        t = _title_of(x) if isinstance(x, dict) else None
+        return not t or verdict.get(t, False)
+
+    def clean(x):
+        if isinstance(x, dict):
+            return {key: clean(v) for key, v in x.items()}
+        if isinstance(x, list):
+            return [clean(v) for v in x if keep(v)]
+        return x
+    return clean(obj)
+
+
+# ----------------------------------------------------------------- time watched (its adult sees it)
+_BEATS, _BEATS_LOCK = {}, threading.Lock()
+
+
+def beat(uid, device, playing):
+    """The player's heartbeat (every 30 s while playing, and on each change): the time between two that were playing
+    counts (at most 90 s, so a lost heartbeat doesn't)."""
+    now = time.time()
+    with _BEATS_LOCK:
+        last = _BEATS.get((uid, device))
+        _BEATS[(uid, device)] = (now, playing)
+    if last and last[1] and 0 < now - last[0] <= 90:
+        app.store.kids_time_add(uid, time.strftime("%Y-%m-%d", time.localtime(now)), now - last[0])
+
+
+def days(n):
+    now = time.time()
+    return [time.strftime("%Y-%m-%d", time.localtime(now - i * 86400)) for i in range(n)]
+
+
+# ----------------------------------------------------------------- the adult's side, entering and leaving
+NAME_RE = re.compile(r"^[A-Za-z0-9 ._-]{1,32}$")
+TRIES = 5
+_TRIES, _TRIES_LOCK = {}, threading.Lock()   # kids session -> (wrong PINs, since)
+
+
+def clean_settings(old, change):
+    s = {"level": "little", "channels": [], "allowed": [], **(old or {})}
+    if "level" in change:
+        if change["level"] not in LEVELS:
+            raise ValueError("level is " + ", ".join(LEVELS))
+        s["level"] = change["level"]
+    ch = change.get("channel")
+    if isinstance(ch, dict):
+        cid = ch.get("id") if isinstance(ch.get("id"), str) and re.match(r"^UC[A-Za-z0-9_-]{22}$", ch.get("id") or "") else None
+        if not cid:
+            raise ValueError("a channel's id")
+        s["channels"] = [c for c in s["channels"] if c["id"] != cid]
+        if ch.get("on") is not False:
+            if len(s["channels"]) >= 200:
+                raise ValueError("up to 200 channels")
+            thumb = ch.get("thumb") if isinstance(ch.get("thumb"), str) and len(ch["thumb"]) < 1000 and app.allowed_host(ch["thumb"], app.IMG_HOSTS) else ""
+            s["channels"].append({"id": cid, "name": str(ch.get("name") or "")[:100], "thumb": thumb})
+    al = change.get("allow")
+    if isinstance(al, dict):
+        key = al.get("key")
+        if not isinstance(key, str) or not re.match(r"^(movie|series|anime):[A-Za-z0-9._:-]{1,170}$", key):
+            raise ValueError("a title")
+        s["allowed"] = [x for x in s["allowed"] if x != key] + ([key] if al.get("on") is not False else [])
+        s["allowed"] = s["allowed"][-1000:]
+        names = {k: v for k, v in (s.get("names") or {}).items() if k in s["allowed"]}   # (what the adult sees in the list)
+        if al.get("on") is not False and isinstance(al.get("name"), str):
+            names[key] = al["name"][:120]
+        s["names"] = names
+    return s
+
+
+def public(k):
+    s = k["settings"]
+    today = app.store.kids_time(k["id"], days(1)).get(days(1)[0], 0)
+    return {"id": k["id"], "name": k["name"], "level": s.get("level"), "level_name": LEVELS.get(s.get("level"), LEVELS["little"])[0],
+            "channels": s.get("channels") or [], "allowed": [{"key": x, "name": (s.get("names") or {}).get(x) or x} for x in s.get("allowed") or []],
+            "today": round(today)}
+
+
+class KidsRoutes:
+    def kid_of_mine(self, kid_id):
+        k = app.store.kid(int(kid_id))
+        if not k or k["parent_id"] != self.uid:
+            raise LookupError("not one of your kids profiles")
+        return k
+
+    def adult_only(self):
+        if getattr(self, "kid", None) or app.store.kid_parent(self.uid):
+            raise PermissionError("kids profiles can't do that")
+
+    def api_kids(self, qs):
+        """The adult's kids profiles, and whether they have a PIN (needed: it's what unlocks the kids profile)."""
+        self.adult_only()
+        self.send_json({"kids": [public(k) for k in app.store.kids_of(self.uid)], "pin": self.uid in pinlock.pins(),
+                        "levels": [{"id": k, "name": v[0]} for k, v in LEVELS.items()]})
+
+    def api_kids_create(self, qs):
+        """{name, level}: a kids profile attached to this one."""
+        self.adult_only()
+        b = self.read_body()
+        name = (b.get("name") or "").strip() if isinstance(b.get("name"), str) else ""
+        if not NAME_RE.match(name):
+            raise ValueError("a name: 1-32 letters, numbers, spaces, . _ -")
+        if self.uid not in pinlock.pins():
+            raise PermissionError("set a PIN first (Account → PIN lock): it's what lets you out of the kids profile")
+        if len(app.store.kids_of(self.uid)) >= 10:
+            raise ValueError("up to 10 kids profiles")
+        uid = app.store.create_kid(self.uid, name, clean_settings(None, {"level": b.get("level", "little")}))
+        app.log(f"{self.user['username']} made a kids profile ({name})")
+        self.send_json({"kid": public(app.store.kid(uid))})
+
+    def api_kids_set(self, qs, kid_id):
+        """{level?, channel?: {id, name, thumb, on}, allow?: {key, on}}."""
+        self.adult_only()
+        k = self.kid_of_mine(kid_id)
+        b = self.read_body()
+        s = clean_settings(k["settings"], b)
+        app.store.set_kid_settings(k["id"], s)
+        ch = b.get("channel")
+        if isinstance(ch, dict):   # (its subscriptions are its approved channels: Home's row, the channel's page)
+            c = next((x for x in s["channels"] if x["id"] == ch["id"]), None)
+            app.store.set_subscription(k["id"], {"id": ch["id"], "name": (c or {}).get("name") or "", "thumb": (c or {}).get("thumb") or ""},
+                                       c is not None)
+        self.send_json({"kid": public(app.store.kid(k["id"]))})
+
+    def api_kids_delete(self, qs, kid_id):
+        self.adult_only()
+        k = self.kid_of_mine(kid_id)
+        app.store.delete_user(k["id"])
+        app.log(f"{self.user['username']} removed a kids profile ({k['name']})")
+        self.send_json({"ok": True})
+
+    def api_kids_activity(self, qs, kid_id):
+        """What it searched, what it watched, and how long each day this week."""
+        self.adult_only()
+        k = self.kid_of_mine(kid_id)
+        week = days(7)
+        t = app.store.kids_time(k["id"], week)
+        videos = [{"title": h.get("title") or "", "channel": (h.get("channel") or {}).get("name") or "", "at": h.get("played")}
+                  for h in app.store.history(k["id"], 50, app="tv", once=True)]
+        titles = [{"name": w.get("name") or "", "kind": w["kind"], "at": w.get("last")} for w in app.store.title_watches(k["id"], 50)]
+        self.send_json({"searches": app.store.kids_log_list(k["id"], "search"), "videos": videos, "titles": titles,
+                        "days": [{"day": d, "seconds": round(t.get(d, 0))} for d in week]})
+
+    def api_kids_enter(self, qs, kid_id):
+        """This TV (this session) goes into the kids profile: the adult's session here ends, the kid's starts."""
+        self.adult_only()
+        k = self.kid_of_mine(kid_id)
+        if self.uid not in pinlock.pins():
+            raise PermissionError("set a PIN first (Account → PIN lock): it's what lets you out of the kids profile")
+        app.store.end_session(self.token())
+        token = app.store.new_session(k["id"], self.headers.get("User-Agent", ""))
+        app.log(f"{self.user['username']} put a TV in the kids profile ({k['name']})")
+        self.send_json({"ok": True}, extra={"Set-Cookie": self.session_cookie(token, app.store.SESSION_DAYS * 86400)})
+
+    def api_kids_leave(self, qs):
+        """{pin}: the adult's PIN takes this TV out of the kids profile, back to the adult. Five wrong ones: 15 minutes."""
+        k = getattr(self, "kid", None)
+        if not k:
+            raise PermissionError("this isn't a kids profile")
+        th = self.token() or ""
+        with _TRIES_LOCK:
+            n, since = _TRIES.get(th, (0, 0))
+            if n >= TRIES and time.time() - since < 900:
+                raise PermissionError("too many wrong PINs: try again in 15 minutes")
+        pin = self.read_body().get("pin")
+        p = pinlock.pins().get(k["parent_id"])
+        if not (p and isinstance(pin, str) and pinlock.PIN_RE.match(pin) and app.store.check_password(pin, p["hash"])):
+            with _TRIES_LOCK:
+                n, since = _TRIES.get(th, (0, 0))
+                _TRIES[th] = (n + 1, since if n else time.time())
+            return self.send_json({"ok": False, "error": "wrong PIN"}, status=403)
+        with _TRIES_LOCK:
+            _TRIES.pop(th, None)
+        parent = app.store.get_user(k["parent_id"])
+        app.store.end_session(self.token())
+        token = app.store.new_session(parent["id"], self.headers.get("User-Agent", ""))
+        app.log(f"{parent['username']} took a TV out of the kids profile ({k['name']})")
+        self.send_json({"ok": True}, extra={"Set-Cookie": self.session_cookie(token, app.store.SESSION_DAYS * 86400)})
+
+    def api_kids_home(self, qs):
+        """The kids profile's Home: its approved channels' newest videos, then movies and shows at or under its level."""
+        k = getattr(self, "kid", None)
+        if not k:
+            raise PermissionError("this isn't a kids profile")
+        level = k["settings"].get("level", "little")
+        rows = []
+        try:
+            if tmdb.available():
+                movies = tmdb.discover("movie", sort="popular", cert=TOP_MOVIE[level])
+                rows.append({"id": "kidmovies", "name": "Movies", "items": movies["items"]})
+                shows = tmdb.discover("series", genres=(10762, 10751), match="any", sort="popular")
+                rows.append({"id": "kidshows", "name": "Shows", "items": shows["items"]})
+        except (tmdb.TmdbError, app.UpstreamError, ValueError, KeyError):
+            pass
+        self.send_json({"rows": rows, "channels": k["settings"].get("channels") or [], "level": level})
+
+    def api_kids_suggested(self, qs):
+        """The starter list of kids' channels, looked up (a week)."""
+        self.adult_only()
+        import tv
+
+        def look(handle):
+            try:
+                c = tv.cached(("kidchan", handle), 7 * 86400, tv.tvp.channel, handle, "videos")
+                return {"id": c["id"], "name": c.get("name") or handle, "thumb": c.get("thumb") or ""} if str(c.get("id") or "").startswith("UC") else None
+            except Exception:   # (one that can't be found: left out)
+                return None
+        got = list(_POOL.map(look, STARTER_CHANNELS))
+        self.send_json({"channels": [c for c in got if c]})
+
+
+ROUTES = [
+    ("GET", r"^/api/kids$", KidsRoutes.api_kids, False),
+    ("POST", r"^/api/kids$", KidsRoutes.api_kids_create, False),
+    ("GET", r"^/api/kids/home$", KidsRoutes.api_kids_home, False),
+    ("GET", r"^/api/kids/channels/suggested$", KidsRoutes.api_kids_suggested, False),
+    ("POST", r"^/api/kids/leave$", KidsRoutes.api_kids_leave, False),
+    ("POST", r"^/api/kids/(\d{1,9})$", KidsRoutes.api_kids_set, False),
+    ("DELETE", r"^/api/kids/(\d{1,9})$", KidsRoutes.api_kids_delete, False),
+    ("GET", r"^/api/kids/(\d{1,9})/activity$", KidsRoutes.api_kids_activity, False),
+    ("POST", r"^/api/kids/(\d{1,9})/enter$", KidsRoutes.api_kids_enter, False),
+]

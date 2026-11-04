@@ -960,3 +960,16 @@ body[data-layout="tv"].fp-on main { top: 218px; }   /* (the row you're on goes r
 body.typing-now .dock { visibility: hidden; }
 /* the 10-foot layout in the app: room at the bottom of a page to scroll it clear of the corner player */
 body[data-layout="tv"].native.has-dock main { padding-bottom: 300px; }
+
+/* a kids profile (body.kid): what it can't use isn't shown (the server refuses it anyway) */
+body.kid #w-comments, body.kid #w-dl, body.kid #top-cast, body.kid #top-alerts, body.kid [data-nav="foryou"],
+body.kid [data-ov="mode:comments"], body.kid a[href^="#/movies/discover"], body.kid #home-edit, body.kid #t-follow,
+body.kid #t-lib, body.kid #t-remind, body.kid #an-remind { display: none !important; }
+body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger cards */
+.kid-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 76px)); gap: 10px; }
+.kid-pad .btn { justify-content: center; font-size: 1.2rem; }
+.kid-dots { font-size: 2rem; letter-spacing: .4em; min-height: 2.4rem; }
+.kid-msg { min-height: 1.3em; color: var(--danger, #ff6b6b); }
+.kid-card { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; display: grid; gap: 8px; }
+.kid-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.kid-find .field { max-width: 240px; }

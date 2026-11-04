@@ -46,6 +46,13 @@ profile's YouTube requests (to confirm against real YouTube on the owner's PC).
 - **Part 1** (first release): the model, Account (make one, level, channels, allowed titles, history, time used),
   switching this TV to the kids profile from the adult's Account and back with the adult's PIN, the gate, the filters,
   a simpler Home, no downloads/casting.
+- **Part 1 built (0.2.130):** `server/kids.py` (gate, `scrub`, `title_ok` with `tv_certs`, routes `/api/kids…`), the
+  Restricted Mode header (`kids.RESTRICTED` → `ytv._opts`; checked against real YouTube: the same search shares 0–5 of 20
+  results, and hidden videos answer "Video unavailable"), a kids profile using its adult's addon and access
+  (`store.get_addon`, `store.tv_access`), `Kids` in `web-tv/app.js` (its Home and Account, the adult's panel, Allow for
+  kids on title and anime pages), `body.kid` hiding what it can't use. Tests: `tv_addons_test.py` (the gate, levels,
+  Allow, Restricted Mode, the adult's view, leaving), `tv_web_test.mjs` (the flow in the page).
+  Entering it: from the adult's Account ("Put this TV in …'s profile"), which needs the adult's PIN lock PIN set.
 - **Part 2**: Who's watching? (only with more than one profile), lock a TV to it (until explicitly signed out), the
   adult's phone approves (leave, more time, ask to watch), bedtime (school nights apart; finish what's playing), the
   weekly summary, the adult taking over that TV from the phone while it stays in the kids profile.

@@ -225,6 +225,22 @@ def details(kind, tmdb_id):
     return clean_tmdb_title(d, tv)
 
 
+def us_rating(kind, tmdb_id):
+    """A title's US age rating ("PG-13", "TV-Y7", ...), "" when it has none (the kids profile's rules)."""
+    if kind == "series":
+        for r in _get(f"/tv/{int(tmdb_id)}/content_ratings").get("results") or []:
+            if isinstance(r, dict) and r.get("iso_3166_1") == "US" and isinstance(r.get("rating"), str):
+                return _s(r["rating"].strip(), 12) or ""
+        return ""
+    for r in _get(f"/movie/{int(tmdb_id)}/release_dates").get("results") or []:
+        if isinstance(r, dict) and r.get("iso_3166_1") == "US":
+            for x in r.get("release_dates") or []:
+                c = x.get("certification") if isinstance(x, dict) else None
+                if isinstance(c, str) and c.strip() and c.strip() not in ("NR", "Unrated"):
+                    return _s(c.strip(), 12)
+    return ""
+
+
 def recommendations(kind, tmdb_id):
     tv = kind == "series"
     return [t for t in (clean_tmdb_title(x, tv) for x in (_get(f"/{'tv' if tv else 'movie'}/{int(tmdb_id)}/recommendations", language="en-US").get("results") or [])[:20]) if t]

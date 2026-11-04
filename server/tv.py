@@ -31,6 +31,7 @@ import addons
 import alerts
 import anime
 import introdb
+import kids
 import dash
 import sponsorblock
 import titlerecs
@@ -467,11 +468,13 @@ def need_channel(v):
 
 # ---------------------------------------------------------------- streams
 def streams(uid, vid, fresh=False):
-    """Details + stream links for one video, looked up once and kept until the links expire."""
-    signed_in = bool(app.youtube_auth(uid))
+    """Details + stream links for one video, looked up once and kept until the links expire. A kids profile's go
+    through YouTube's Restricted Mode (YouTube itself refuses what it hides), kept apart from everyone else's."""
+    kid = bool(app.store.kid_parent(uid))
+    signed_in = bool(app.youtube_auth(uid)) and not kid
 
     def once():
-        details, s = tv_call(tvp.watch, vid, app.cookie_file(uid) if signed_in else None)
+        details, s = tv_call(tvp.watch, vid, kids.RESTRICTED if kid else app.cookie_file(uid) if signed_in else None)
         for k in STREAM_KINDS:
             s[k] = [f for f in s.get(k) or [] if app.allowed_host(f["url"], app.STREAM_HOSTS)]
         s["details"] = details
@@ -490,7 +493,7 @@ def streams(uid, vid, fresh=False):
             s["expire"] = time.time()
         s["lookup_s"] = round(time.time() - t0, 2)
         return s
-    return app.resolve_cached(("tvstream", vid, uid if signed_in else None), lookup, fresh)
+    return app.resolve_cached(("tvstream", vid, "kid" if kid else uid if signed_in else None), lookup, fresh)
 
 
 def playable(s):
@@ -2430,9 +2433,13 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
     """Mixed into app.Handler, so these run with the same session, limits and helpers."""
 
     def tv_cookie(self):
+        if getattr(self, "kid", None):
+            return kids.RESTRICTED   # (a kids profile: YouTube's Restricted Mode, never anyone's sign-in)
         return app.cookie_file(self.uid) if app.youtube_auth(self.uid) else None
 
     def tv_akey(self):
+        if getattr(self, "kid", None):
+            return "kid"   # (its YouTube answers are Restricted Mode's: kept apart)
         return self.uid if self.user["yt_auth"] else 0
 
     def api_tv_search(self, qs):
@@ -2501,7 +2508,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
     def api_tv_related(self, qs, vid):
         app.need_video_id(vid)
         try:
-            items = cached(("tvrel", vid), 3600, tvp.related, vid, cookiefile=self.tv_cookie())
+            items = cached(("tvrel", vid, self.tv_akey() == "kid"), 3600, tvp.related, vid, cookiefile=self.tv_cookie())
         except app.UpstreamError as e:   # nice to have: the video still plays without it
             return self.send_json({"items": [], "error": str(e)})
         hid = app.store.hidden(self.uid)   # "Not interested" / "Don't recommend": not in Up next either
@@ -2637,7 +2644,10 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
                         stopped=b.get("stopped") is True)
         dur = b.get("dur") if isinstance(b.get("dur"), (int, float)) and not isinstance(b.get("dur"), bool) and 0 < b.get("dur") < 864000 else 0
-        trakt_beat(self.uid, did, item, pos, dur, b.get("playing") is True, b.get("stopped") is True)   # (Trakt's live progress)
+        if getattr(self, "kid", None):
+            kids.beat(self.uid, did, b.get("playing") is True and b.get("stopped") is not True)   # (its adult sees how long)
+        else:
+            trakt_beat(self.uid, did, item, pos, dur, b.get("playing") is True, b.get("stopped") is True)   # (Trakt's live progress)
         SCREENS.now_playing(self.uid, did, None if b.get("stopped") is True else item and {"video": item, "pos": pos, "playing": b.get("playing") is True})
         self.send_json({"ok": True})
 
