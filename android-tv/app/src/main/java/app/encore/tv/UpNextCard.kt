@@ -36,6 +36,7 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
     private var forId: String? = null
     private var left = 0
     private var art = ""
+    private var labelText = "Up next"   // ("Next episode" for an episode: the page says which)
 
     private val image = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF222222.toInt()) }
     private val label = TextView(activity).apply { setTextColor(0xC8FFFFFF.toInt()); textSize = 13f }
@@ -82,14 +83,16 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
     }
 
     private fun drawLabel() {
-        label.text = if (left > 0) "Up next in $left" else "Up next"
+        label.text = if (left > 0) "$labelText in $left" else labelText
     }
 
-    /** {id (the video now), title, sub, art (the server's picture link), seconds (0: no countdown)}, or null: gone. */
+    /** {id (the video now), label ("Next episode" or "Up next"; older pages send none), title, sub, art (the server's
+     *  picture link), seconds (0: no countdown)}, or null: gone. */
     fun set(o: JSONObject?) {
         main.removeCallbacks(tick)
         if (o == null) { hide(); return }
         forId = o.optString("id")
+        labelText = o.optString("label").ifEmpty { "Up next" }
         title.text = o.optString("title")
         sub.text = o.optString("sub")
         sub.visibility = if (sub.text.isNullOrEmpty()) View.GONE else View.VISIBLE
