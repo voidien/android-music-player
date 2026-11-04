@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.127";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.128";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -4568,7 +4568,7 @@ async function renderAnimeShow(tok, id) {
       ${p.show.seasons.length + p.show.extras.length > 1 ? `<div class="chips an-seasons" id="an-seasons">${[...p.show.seasons, ...p.show.extras].map((x) =>
         `<a class="chip an-tab ${x.id === a.id ? "active" : ""}" href="#/anime/${x.id}" data-keep-scroll aria-current="${x.id === a.id}"><b>${esc(x.label)}</b>
           <small>${esc(x.name)}${x.entry ? ` · ${esc(x.entry.status === "CURRENT" || x.entry.status === "REPEATING" ? `Ep ${x.entry.progress}` : Anime.STATUS[x.entry.status])}` : ""}</small></a>`).join("")}</div>` : ""}
-      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2><div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" ${p.playable && x.id ? "" : "disabled"}>
+      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2><div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-hold ${p.playable && x.id ? "" : "disabled"}>
           <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
           <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
           <span class="small">${esc(x.overview || "")}</span></span></button>`).join("")}</div>`}
@@ -4582,8 +4582,10 @@ async function renderAnimeShow(tok, id) {
     $("#an-play")?.addEventListener("click", () => movie ? Titles.pick("movie", p.item, movieShow()) : Titles.pick("series", nextEp.id, epShow(nextEp)));
     $("#an-status").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">On my list as…</div></div></div>`,
       Anime.ORDER.map((s) => ({ label: Anime.STATUS[s], icon: e?.status === s ? "check" : "plus", run: () => set({ status: s }, Anime.STATUS[s]) }))
+        .concat(e && !movie && prog > 0 ? [{ label: "Start over from episode 1", icon: "refresh", run: () => set({ status: "CURRENT", progress: 0, reset: true }, "Starting over from episode 1") }] : [])
         .concat(e ? [{ label: "Remove from my list", icon: "trash", danger: true, run: () => set({ remove: true }, "Removed from your list") }] : []));
-    $("#an-minus")?.addEventListener("click", () => prog > 0 && set({ progress: prog - 1 }));
+    // set by hand (going back, Start over, an episode's menu): Trakt's older watches don't move it forward again
+    $("#an-minus")?.addEventListener("click", () => prog > 0 && set({ progress: prog - 1, reset: true }));
     $("#an-plus")?.addEventListener("click", () => (!a.episodes || prog < a.episodes) && set({ progress: prog + 1 }));
     $("#an-score").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">Score ${esc(a.name)}</div><div class="t-sub">Out of 10</div></div></div>`,
       [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => ({ label: `${n}`, icon: e?.score === n ? "check" : "star", run: () => set({ score: n }, `Scored ${n}`) }))
@@ -4596,6 +4598,14 @@ async function renderAnimeShow(tok, id) {
       const x = p.episodes.find((y) => y.n === +b.dataset.ep);
       if (x?.id) Titles.pick("series", x.id, epShow(x));
     });
+    // an episode's menu (hold OK on the remote, long-press, right-click): where you are, set by hand
+    const epMenu = (n) => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">Episode ${n}</div></div></div>`, [
+      { label: `Watched up to episode ${n}`, icon: "check", run: () => set({ progress: n, reset: true }, `Watched up to episode ${n}`) },
+      ...(n <= prog ? [{ label: `Not watched from episode ${n}`, icon: "close", run: () => set({ progress: n - 1, reset: true }, `Episode ${n} is next`) }] : []),
+    ]);
+    const epAt = (ev) => +ev.target.closest?.("[data-ep]")?.dataset.ep || 0;
+    view.querySelector(".episodes")?.addEventListener("hold", (ev) => { const n = epAt(ev); if (n) epMenu(n); });
+    view.querySelector(".episodes")?.addEventListener("contextmenu", (ev) => { const n = epAt(ev); if (n) { ev.preventDefault(); epMenu(n); } });
   };
   draw();
 }
@@ -6440,11 +6450,12 @@ const SpatialNav = (() => {
   // held long enough: timed here, or the app saw OK held (some WebViews hold back its keydown).
   // Once: the app's word and the timer can both come.
   function held(fromApp = false) {
-    const a = press?.a || document.activeElement?.closest?.("a.vcard");
+    const a = press?.a || document.activeElement?.closest?.("a.vcard, [data-hold]");
     const was = press?.held;
     if (press) { clearTimeout(press.timer); press.held = true; }
     if (fromApp) press = null;   // the app keeps the rest of the press (its keyup) to itself
     if (was) return;
+    if (a?.matches?.("[data-hold]")) { if (!Menu.isOpen()) a.dispatchEvent(new CustomEvent("hold", { bubbles: true })); return; }   // (its own menu)
     const v = a && cardVideo(a);
     if (v && !Menu.isOpen()) videoMenu(v);
   }
@@ -6458,7 +6469,7 @@ const SpatialNav = (() => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     lastKey = Date.now();
     const t = e.target;
-    if (e.key === "Enter" && t.matches?.("a.vcard") && !Menu.isOpen()) return okDown(e, t);
+    if (e.key === "Enter" && t.matches?.("a.vcard, [data-hold]") && !Menu.isOpen()) return okDown(e, t);
     if (e.key === "Enter" && !e.repeat && !Menu.isOpen()) {
       if (t.matches?.("select")) { e.preventDefault(); pickFrom(t); return; }
       // the remote's OK is Enter, which doesn't tick a checkbox by itself

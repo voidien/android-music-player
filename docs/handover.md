@@ -44,7 +44,10 @@ The rest of the queue and the owner's answers are on the decision page (artifact
   - The image builds, and every check passed in it except the TV page test and the TV build (stopped while memory ran short).
   - Waiting on the owner: the two TV key secrets, `client/actions.sh on android-music-player`, then the first run.
   - A read-only API token is at `~/.config/encore/forgejo-read.curl` (`curl -K`; never print it) to watch runs.
-- **Still waiting on the owner:** switching the servers' `origin` to Forgejo (a deploy key per server). Until then nothing reaches the servers.
+- **Servers now fetch from Forgejo** (the owner added the deploy key): every push to main reaches them within the hour.
+- **0.2.127–0.2.128:** the TV's top band shows the page's name off the cards; Trakt in full and anime from Trakt (docs/encore-tv.md).
+- **Two timing flakes in tv_web_test** (each passed on a rerun, code untouched): "TV overlay: Up next comes up once" and
+  "Skip intro for shows: known credits (past halfway)" (a 6 s clip moving on). Rerun once before suspecting a change.
 
 Written by the cloud session that built Encore TV 0.2.105–0.2.111, for the session that carries on from the owner's
 computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CLAUDE.md, AGENTS.md and

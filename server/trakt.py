@@ -43,7 +43,7 @@ def _app(body):
     return {**body, "client_id": CLIENT_ID, **({"client_secret": CLIENT_SECRET} if CLIENT_SECRET else {})}
 
 
-def _call(method, path, body=None, token=None):
+def _call(method, path, body=None, token=None, cap=4_000_000, timeout=None):
     if not available():
         raise TraktError("Trakt isn't set up on this server (its app's Client ID, on Profiles & server)")
     headers = {"Content-Type": "application/json", "trakt-api-version": "2", "trakt-api-key": CLIENT_ID,
@@ -53,8 +53,8 @@ def _call(method, path, body=None, token=None):
     req = urllib.request.Request((AUTH if path.startswith("/oauth/") else BASE) + path, data=json.dumps(body).encode() if body is not None else None, headers=headers, method=method)
     t0, ok = time.monotonic(), False
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            data = r.read(4_000_001)
+        with urllib.request.urlopen(req, timeout=timeout or TIMEOUT) as r:
+            data = r.read(cap + 1)
         ok = True
     except urllib.error.HTTPError as e:
         raise TraktError(f"Trakt answered {e.code}", e.code)
@@ -65,7 +65,9 @@ def _call(method, path, body=None, token=None):
     if not data.strip():
         return {}
     try:
-        return json.loads(data[:4_000_000])
+        if len(data) > cap:
+            raise TraktError("Trakt's answer was too big")
+        return json.loads(data)
     except ValueError:
         raise TraktError("Trakt's answer didn't look right")
 
@@ -139,8 +141,16 @@ def _ids(x):
     return imdb, tmdb
 
 
+def _row(kind, thing, imdb, tmdb_id, season, episode, at):
+    """One watched movie or episode: {kind, imdb, tmdb, name, year, season, episode, watched_at}."""
+    return {"kind": kind, "imdb": imdb, "tmdb": tmdb_id, "name": str(thing.get("title") or "")[:200],
+            "year": thing.get("year") if isinstance(thing.get("year"), int) else None,
+            "season": season if isinstance(season, int) else None, "episode": episode if isinstance(episode, int) else None,
+            "watched_at": str(at or "")[:30]}
+
+
 def history(token, limit=200):
-    """What the profile watched, newest first: [{kind, imdb, tmdb, name, year, season, episode, watched_at}]."""
+    """What the profile watched lately, newest first: [{kind, imdb, tmdb, name, year, season, episode, watched_at}]."""
     out = []
     for h in _call("GET", f"/sync/history?limit={int(limit)}", token=token) or []:
         if not isinstance(h, dict):
@@ -151,12 +161,37 @@ def history(token, limit=200):
         if not imdb and not tmdb_id:
             continue
         ep = h.get("episode") if isinstance(h.get("episode"), dict) else {}
-        out.append({"kind": "movie" if t == "movie" else "series", "imdb": imdb, "tmdb": tmdb_id, "name": str(thing.get("title") or "")[:200],
-                    "year": thing.get("year") if isinstance(thing.get("year"), int) else None,
-                    "season": ep.get("season") if isinstance(ep.get("season"), int) else None,
-                    "episode": ep.get("number") if isinstance(ep.get("number"), int) else None,
-                    "watched_at": str(h.get("watched_at") or "")[:30]})
+        out.append(_row("movie" if t == "movie" else "series", thing, imdb, tmdb_id, ep.get("season"), ep.get("number"), h.get("watched_at")))
     return out
+
+
+WATCHED_MAX = 50_000   # episodes and movies read from one profile's watched list
+
+
+def watched(token):
+    """Everything the profile has watched on Trakt, not only the latest plays: each movie, and each episode of every
+    show, as history() rows (watched_at: when it was last watched). The owner, 2026-11-04: an anime watched on Trakt
+    didn't show as watched in Encore."""
+    out = []
+    for m in _call("GET", "/sync/watched/movies", token=token, cap=32_000_000, timeout=60) or []:
+        thing = m.get("movie") if isinstance(m, dict) and isinstance(m.get("movie"), dict) else None
+        imdb, tmdb_id = _ids(thing)
+        if imdb or tmdb_id:
+            out.append(_row("movie", thing, imdb, tmdb_id, None, None, m.get("last_watched_at")))
+    for s in _call("GET", "/sync/watched/shows", token=token, cap=32_000_000, timeout=60) or []:
+        thing = s.get("show") if isinstance(s, dict) and isinstance(s.get("show"), dict) else None
+        imdb, tmdb_id = _ids(thing)
+        if not imdb and not tmdb_id:
+            continue
+        for se in s.get("seasons") or []:
+            if not isinstance(se, dict) or not isinstance(se.get("number"), int):
+                continue
+            for ep in se.get("episodes") or []:
+                if isinstance(ep, dict) and isinstance(ep.get("number"), int):
+                    out.append(_row("series", thing, imdb, tmdb_id, se["number"], ep["number"], ep.get("last_watched_at") or s.get("last_watched_at")))
+        if len(out) >= WATCHED_MAX:
+            break
+    return out[:WATCHED_MAX]
 
 
 def recommendations(token, kind):

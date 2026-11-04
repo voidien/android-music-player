@@ -303,6 +303,32 @@ def episode_of(kind, item):
     return None, None
 
 
+def position_aliases(user, positions):
+    """Where you stopped in an anime's episode, under its other id too: the Anime tab plays it by its Kitsu id, Movies &
+    shows by its IMDb id and season. {id: place} for the other ids that have no newer place of their own, so stopping
+    in one resumes in the other (the owner, 2026-11-04: "check over ... my last place if I stop in the middle")."""
+    if not on(user) or not animemap.loaded():
+        return {}
+    out = {}
+    for vid, p in positions.items():
+        if not vid.startswith("a:series:"):
+            continue
+        item = vid[len("a:series:"):]
+        aid, n = episode_of("series", item)
+        e = animemap.entry(aid) if aid and n else None
+        if not e:
+            continue
+        if item.startswith("kitsu:"):
+            alts = [f"a:series:{i}:{e['season']}:{n}" for i in e["imdb"] if e["season"] and animemap.imdb_season(i, e["season"]) == aid]
+        else:
+            alts = [f"a:series:kitsu:{e['kitsu']}:{n}"] if e["kitsu"] else []
+        for alt in alts:
+            newest = max((x["updated"] for x in (positions.get(alt), out.get(alt)) if x), default=0)
+            if alt != vid and p["updated"] > newest:
+                out[alt] = p
+    return out
+
+
 def mal_of(aid):
     """An AniList anime's MyAnimeList id (AniSkip's): from the id file, else AniList itself."""
     e = animemap.entry(aid)
@@ -312,6 +338,60 @@ def mal_of(aid):
         return (cards_of([aid]).get(aid) or {}).get("mal")
     except (app.UpstreamError, LookupError):
         return None
+
+
+# When Trakt and the anime list disagree (the owner's pick on the roadmap page): "further", whichever is further along
+# wins, so Trakt only moves the list forward
+TRAKT_RULE = "further"
+
+
+def from_trakt(uid, user, rows):
+    """Anime watched on Trakt (trakt.watched rows) move the anime list, and AniList with it when it's connected: a
+    show's season that can only be one anime (animemap.imdb_season) goes to the furthest episode watched there. Only
+    forward: an anime the list has as far along, further, or finished stays as it is. Returns how many moved."""
+    if not on(user):
+        return 0
+    import calendar
+
+    def when(t):
+        try:
+            return calendar.timegm(time.strptime(str(t)[:19], "%Y-%m-%dT%H:%M:%S"))
+        except (ValueError, TypeError):
+            return 0
+    eps, names = {}, {}   # (imdb, season) -> [(episode, when it was watched)]
+    for h in rows:
+        se, ep = h.get("season"), h.get("episode")
+        if h.get("kind") == "series" and h.get("imdb") and isinstance(se, int) and se > 0 and isinstance(ep, int) and ep > 0:
+            eps.setdefault((h["imdb"], se), []).append((ep, when(h.get("watched_at"))))
+            names[h["imdb"]] = h.get("name") or ""
+    found = {}   # AniList id -> ([(episode, when)], name)
+    for (imdb, se), got in eps.items():
+        aid = animemap.imdb_season(imdb, se)
+        if aid:
+            found.setdefault(aid, ([], names[imdb]))[0].extend(got)
+    if not found:
+        return 0
+    try:
+        cards = cards_of(list(found))
+    except (app.UpstreamError, LookupError):
+        cards = {}
+    connected, now, moved = bool(app.store.get_anilist(uid)), time.time(), 0
+    for aid, (got, name) in found.items():
+        old = app.store.anime_entry(uid, aid)
+        since = ((old or {}).get("title") or {}).get("reset") or 0   # (set by hand: only what Trakt saw after that counts)
+        n = max((ep for ep, at in got if at > since), default=0)
+        if not n or (old and (old["status"] == "COMPLETED" or (old["progress"] or 0) >= n)):
+            continue
+        card = cards.get(aid)
+        episodes = (card or {}).get("episodes") or (old or {}).get("title", {}).get("episodes")
+        e, _ = animelist.after_episode(old, n, episodes, anilist.finished_airing(card) if card else False, now)
+        app.store.set_anime_entry(uid, aid, e, title_of(card) if card else {"name": name}, dirty=connected)
+        moved += 1
+    if moved:
+        app.log(f"Trakt moved {moved} anime on the list of profile {uid}")
+        if connected:
+            app.background(send_dirty, uid)
+    return moved
 
 
 def note_watch(uid, user, v, pos, dur):
@@ -579,6 +659,8 @@ class AnimeRoutes:
 
     def api_tv_anime_list(self, qs):
         self.anime_need()
+        import tv
+        tv.trakt_import_due(self.uid)   # (what was watched on Trakt lately: on the list next time, at most every 6 h)
         status = self.q1(qs, "status") or None
         if status and status not in animelist.STATUSES:
             raise ValueError("status is " + ", ".join(animelist.STATUSES))
@@ -636,7 +718,8 @@ class AnimeRoutes:
                         "audio": audio_pref(self.user, e), "statuses": [{"id": s, "name": animelist.NAMES[s]} for s in animelist.STATUSES]})
 
     def api_tv_anime_list_set(self, qs):
-        """{id, status?, progress?, score? (1-10, 0 clears), audio? ("sub"|"dub"|null), remove?}"""
+        """{id, status?, progress?, score? (1-10, 0 clears), audio? ("sub"|"dub"|null), remove?, reset? (with progress: set by
+        hand to that episode)}"""
         self.anime_need()
         body = self.read_body()
         aid = body.get("id")
@@ -653,13 +736,19 @@ class AnimeRoutes:
             raise LookupError("AniList doesn't know that anime")
         old = app.store.anime_entry(self.uid, aid)
         change = {k: body[k] for k in ("status", "progress", "score") if k in body}
+        # set by hand to an episode ("Watched up to here", "Start over"): a finished one is being watched again, and
+        # Trakt's older watches no longer move it (the owner, 2026-11-04: "an easy option to reset ... to a new episode")
+        reset = body.get("reset") is True and isinstance(change.get("progress"), int)
+        if reset and "status" not in change and (((old or {}).get("status") == "COMPLETED" and change["progress"] < (card.get("episodes") or 10 ** 6))
+                                                  or ((old or {}).get("status") in (None, "PLANNING") and change["progress"] > 0)):
+            change["status"] = "CURRENT"   # (watched up to an episode of one planned, or of one finished: watching it)
         e = animelist.edit(old, change, card.get("episodes"), time.time()) if change or not old else {**old}
         if "audio" in body:
             if body["audio"] not in (*animelist.AUDIO, None):
                 raise ValueError("audio is sub, dub or null")
             e["audio"] = body["audio"]
-        app.store.set_anime_entry(self.uid, aid, e, title_of(card, animemap.kitsu_of(aid) if animemap.loaded() else None),
-                                  dirty=connected and bool(change or not old))
+        app.store.set_anime_entry(self.uid, aid, e, title_of(card, animemap.kitsu_of(aid) if animemap.loaded() else None) | (
+                                  {"reset": time.time()} if reset else {}), dirty=connected and bool(change or not old))
         if connected and (change or not old):
             app.background(send_dirty, self.uid)
         self.send_json({"entry": public_entry(app.store.anime_entry(self.uid, aid))})

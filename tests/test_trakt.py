@@ -26,3 +26,22 @@ def test_no_secret(monkeypatch):
 
 def test_auth_host():
     assert trakt.AUTH   # (tests: the fake; otherwise https://auth.trakt.tv)
+
+
+def test_watched_everything(monkeypatch):
+    """Everything watched on Trakt (the owner, 2026-11-04: an anime watched there didn't show as watched): each movie,
+    and each episode of every show, with when it was last watched; things without an IMDb or TMDB id are left out."""
+    answers = {
+        "/sync/watched/movies": [{"plays": 2, "last_watched_at": "2026-01-02T03:04:05.000Z", "movie": {"title": "A Film", "year": 2001, "ids": {"imdb": "tt0000010", "tmdb": 10}}},
+                                 {"movie": {"title": "No ids", "ids": {}}}, "junk"],
+        "/sync/watched/shows": [{"last_watched_at": "2026-02-01T00:00:00.000Z", "show": {"title": "A Show", "year": 2010, "ids": {"imdb": "tt0000020"}},
+                                 "seasons": [{"number": 1, "episodes": [{"number": 1, "last_watched_at": "2026-01-01T00:00:00.000Z"}, {"number": 2}]},
+                                             {"number": "x", "episodes": [{"number": 3}]}, {"number": 2, "episodes": [{"number": "y"}]}]},
+                                {"show": {"title": "No ids"}, "seasons": [{"number": 1, "episodes": [{"number": 1}]}]}],
+    }
+    calls = []
+    monkeypatch.setattr(trakt, "_call", lambda m, p, body=None, token=None, cap=None, timeout=None: calls.append((p, cap)) or answers[p])
+    rows = trakt.watched("tok")
+    assert [(r["kind"], r["imdb"], r["season"], r["episode"]) for r in rows] == [("movie", "tt0000010", None, None), ("series", "tt0000020", 1, 1), ("series", "tt0000020", 1, 2)]
+    assert rows[1]["watched_at"].startswith("2026-01-01") and rows[2]["watched_at"].startswith("2026-02-01")   # (an episode without its own time: the show's)
+    assert rows[0]["name"] == "A Film" and rows[0]["tmdb"] == 10 and all(cap and cap > 4_000_000 for _, cap in calls)   # (a big list is fine)

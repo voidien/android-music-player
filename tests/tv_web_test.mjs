@@ -1443,6 +1443,19 @@ try {
   await page.click('#menu .menu-item:has-text("Plan to watch")');
   await page.waitForFunction(() => /Plan to watch/.test(document.querySelector("#an-status")?.textContent || ""));
   ok(true, "Status: Plan to watch");
+  // an episode's menu (right-click, long-press, hold OK): where you are, set by hand (the owner: "an easy option to reset")
+  await page.click('.episodes .episode[data-ep="2"]', { button: "right" });
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Watched up to episode 2")');
+  await page.click('#menu .menu-item:has-text("Watched up to episode 2")');
+  await page.waitForFunction(() => /Ep 2 \/ 3/.test(document.querySelector("#an-progress")?.textContent || "") && /Watching/.test(document.querySelector("#an-status")?.textContent || ""));
+  ok(await page.$$eval(".episodes .episode.seen", (e) => e.length) === 2, "an episode's menu: Watched up to episode 2 (a planned one: watching it now)");
+  await page.click('.episodes .episode[data-ep="1"]', { button: "right" });
+  await page.click('#menu:not([hidden]) .menu-item:has-text("Not watched from episode 1")');
+  await page.waitForFunction(() => /Ep 0 \/ 3/.test(document.querySelector("#an-progress")?.textContent || ""));
+  ok(await page.$$eval(".episodes .episode.seen", (e) => e.length) === 0, "an episode's menu: Not watched from episode 1 (back to the start)");
+  await page.click("#an-status");
+  await page.click('#menu:not([hidden]) .menu-item:has-text("Plan to watch")');
+  await page.waitForFunction(() => /Plan to watch/.test(document.querySelector("#an-status")?.textContent || ""));
   await shot(page, "anime-page");
   await page.click("#an-audio");
   await page.waitForFunction(() => document.querySelector("#an-audio")?.getAttribute("aria-pressed") === "true");
@@ -2153,6 +2166,19 @@ try {
   ok(under.main >= under.pane - 1 && (under.card == null || under.card >= under.pane - 1) && (under.heading == null || under.heading >= under.main - 1),
     "focus pane: the page scrolls below it, nothing slides under it (the owner's photo) " + JSON.stringify(under));
   await shot(tv, "tv-focus-pane");
+  {   // holding OK on anything with its own menu (an anime's episode): it's asked for its menu; a press still clicks it
+    const r = await tv.evaluate(() => {
+      const b = document.createElement("button"); b.id = "hold-test"; b.dataset.hold = ""; b.textContent = "Hold me";
+      window.__hold = { holds: 0, clicks: 0 };
+      b.addEventListener("hold", () => window.__hold.holds++); b.addEventListener("click", () => window.__hold.clicks++);
+      document.querySelector("#view").prepend(b); b.focus();
+      return document.activeElement === b;
+    });
+    await tv.keyboard.down("Enter"); await sleep(800); await tv.keyboard.up("Enter");
+    await tv.keyboard.press("Enter"); await sleep(200);
+    const h = await tv.evaluate(() => { document.querySelector("#hold-test")?.remove(); return window.__hold; });
+    ok(r && h.holds === 1 && h.clicks === 1, "TV: holding OK on an anime's episode (anything with its own menu) opens its menu; a press still plays it " + JSON.stringify(h));
+  }
   await tv.focus("#home-edit");
   await sleep(300);
   ok(await tv.evaluate(() => document.querySelector("#focus-pane .fp-title").textContent === document.querySelector("#view h1").textContent.trim()

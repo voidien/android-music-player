@@ -1353,7 +1353,7 @@ def tmdb_cached(key, ttl, fn, *a, **kw):
 
 TRAKT_LOCK = threading.Lock()
 TRAKT_PENDING = {}   # profile -> {"code": Trakt's device code (kept here, not on the page), "until"}
-TRAKT_IMPORT_EVERY = 6 * 3600
+TRAKT_IMPORT_EVERY = int(os.environ.get("TRAKT_IMPORT_EVERY") or 6 * 3600)   # (tests: sooner)
 
 
 def trakt_call(fn, *a):
@@ -1396,16 +1396,48 @@ def _trakt_refresh(uid):
     return t["access"]
 
 
+TRAKT_RUNNING, TRAKT_RUNNING_LOCK = set(), threading.Lock()   # (one import per profile at a time)
+
+
 def trakt_import(uid):
-    """The profile's Trakt history into its watch log (For you, Next Up)."""
+    """Everything the profile watched on Trakt into its watch log (For you, Next Up, what's watched), and its anime onto
+    the Anime tab's list (and AniList). Once at a time per profile: connecting and the Anime tab can both ask."""
+    with TRAKT_RUNNING_LOCK:
+        if uid in TRAKT_RUNNING:
+            return
+        TRAKT_RUNNING.add(uid)
+    try:
+        _trakt_import(uid)
+    finally:
+        with TRAKT_RUNNING_LOCK:
+            TRAKT_RUNNING.discard(uid)
+
+
+def _trakt_import(uid):
     tok = trakt_token(uid)
     if not tok:
         return
     try:
-        app.store.import_trakt_history(uid, trakt.history(tok))
+        rows = trakt.watched(tok)
+        app.store.import_trakt_history(uid, rows)
         app.store.trakt_imported(uid)
     except trakt.TraktError as e:
         app.log("Trakt history skipped:", str(e)[:120])
+        return
+    user = app.store.get_user(uid)
+    if user:
+        try:
+            anime.from_trakt(uid, user, rows)
+        except (app.UpstreamError, LookupError, ValueError) as e:
+            app.log("Trakt to the anime list skipped:", str(e)[:120])
+
+
+def trakt_import_due(uid):
+    """Bring in Trakt (in the background) when it's been 6 hours; nothing when the profile hasn't connected it."""
+    t = app.store.get_trakt(uid)
+    if t and time.time() - (t.get("imported") or 0) > TRAKT_IMPORT_EVERY:
+        app.store.trakt_imported(uid)   # (once: two pages asking at once don't both fetch)
+        app.background(trakt_import, uid)
 
 
 def trakt_send(uid, item):
@@ -2822,7 +2854,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
 
     # -- where you stopped (every device), the queue, Watch Later
     def api_tv_positions(self, qs):
-        self.send_json({"positions": app.store.positions(self.uid)})
+        pos = app.store.positions(self.uid)
+        self.send_json({"positions": {**pos, **anime.position_aliases(self.user, pos)}})   # (an anime's episode under both its ids)
 
     def api_tv_position_set(self, qs):
         """{"video": {...}, "pos": seconds, "dur": seconds}. Sent on pause, on leaving a video, and

@@ -248,7 +248,8 @@ def _al_media(i, host):
          1002: ("Test Anime Season 2", "TV", "RELEASING", 12, {"episode": 5, "airingAt": now + 2 * 86400}, ["Action"]),
          1003: ("Anime Film", "MOVIE", "FINISHED", 1, None, ["Drama"]),
          1004: ("Trending Anime", "TV", "RELEASING", None, {"episode": 3, "airingAt": now + 5 * 86400}, ["Comedy"]),
-         1006: ("Test Show (anime)", "TV", "FINISHED", 4, None, ["Drama"])}.get(i)
+         1006: ("Test Show (anime)", "TV", "FINISHED", 4, None, ["Drama"]),
+         1066: ("Trakt Anime", "TV", "FINISHED", 12, None, ["Action"])}.get(i)
     if not d:
         return None
     name, fmt, status, eps, nxt, genres = d
@@ -344,7 +345,8 @@ def anime_map():
         {"type": "MOVIE", "anilist_id": 1003, "kitsu_id": 3, "imdb_id": ["tt0000099"], "themoviedb_id": {"movie": [99]}},
         {"type": "TV", "anilist_id": 1006, "kitsu_id": 6, "imdb_id": "tt0000002", "themoviedb_id": 301, "season": {"tmdb": 2, "tvdb": 2}},
         {"type": "TV", "anilist_id": 1007, "kitsu_id": 7, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}},
-        {"type": "TV", "anilist_id": 1008, "kitsu_id": 8, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}}]).encode()
+        {"type": "TV", "anilist_id": 1008, "kitsu_id": 8, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}},
+        {"type": "TV", "anilist_id": 1066, "kitsu_id": 66, "imdb_id": "tt0000066", "season": {"tmdb": 1}}]).encode()
 
 
 def kitsu_mappings(query):
@@ -486,6 +488,14 @@ def trakt_api(method, path, body, headers):
         return ok([{"type": "movie", "watched_at": "2026-10-01T20:00:00.000Z", "movie": {"title": "Another Film", "year": 1999, "ids": {"imdb": "tt0000003", "tmdb": 103}}},
                    {"type": "episode", "watched_at": "2026-10-02T20:00:00.000Z", "show": {"title": "Test Show", "year": 2019, "ids": {"imdb": "tt0000002", "tmdb": 301}},
                     "episode": {"season": 1, "number": 1}}])
+    if p == "/sync/watched/movies":   # everything watched there (not only the latest plays)
+        return ok([{"plays": 1, "last_watched_at": "2026-10-01T20:00:00.000Z", "movie": {"title": "Another Film", "year": 1999, "ids": {"imdb": "tt0000003", "tmdb": 103}}}])
+    if p == "/sync/watched/shows":   # (Trakt Anime: an anime watched long ago, past the latest plays, its season 1 one AniList anime)
+        return ok([{"plays": 1, "last_watched_at": "2026-10-02T20:00:00.000Z", "show": {"title": "Test Show", "year": 2019, "ids": {"imdb": "tt0000002", "tmdb": 301}},
+                    "seasons": [{"number": 1, "episodes": [{"number": 1, "plays": 1, "last_watched_at": "2026-10-02T20:00:00.000Z"}]}]},
+                   {"plays": 5, "last_watched_at": "2025-03-05T20:00:00.000Z", "show": {"title": "Trakt Anime", "year": 2024, "ids": {"imdb": "tt0000066"}},
+                    "seasons": [{"number": 1, "episodes": [{"number": n, "plays": 1, "last_watched_at": f"2025-03-0{n}T20:00:00.000Z"} for n in range(1, 6)]}]},
+                   {"plays": 1, "last_watched_at": "2025-01-01T20:00:00.000Z", "show": {"title": "No Ids"}, "seasons": [{"number": 1, "episodes": [{"number": 1}]}]}])
     if p.startswith("/sync/history") and method == "POST":
         TRAKT_CALLS.append(body)
         return ok({"added": {"movies": len(body.get("movies") or []), "episodes": 1 if body.get("shows") else 0}}, 201)

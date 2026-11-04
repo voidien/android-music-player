@@ -534,6 +534,26 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Trakt in full, anime from Trakt, and an anime's place under both its ids (0.2.128)
+
+The owner, 2026-11-04: an anime watched on Trakt didn't show as watched or watching in the app; "Can we sync trakt
+better?"; and "check over ... my last place if I stop in the middle of an episode".
+- **Everything watched on Trakt** (`trakt.watched`: `/sync/watched/movies` and `/sync/watched/shows`, not the last 200
+  plays) goes into the watch log every 6 hours: when For you is built, on connecting, and when the Anime tab's list is
+  opened (`trakt_import_due`). One import per profile at a time; each title is written once.
+- **Anime from Trakt** (`anime.from_trakt`): a show's season that can only be one AniList anime (`animemap.imdb_season`)
+  moves the Anime tab's list to the furthest episode watched there, and AniList with it. The owner's rule: whichever is
+  further along wins (`TRAKT_RULE`), so Trakt only moves it forward, and a finished one stays finished.
+- **Set by hand** (the owner: "an easy option to reset ... and set it to a new episode"): an episode's menu (hold OK,
+  long-press, right-click) has Watched up to episode N and Not watched from episode N; the list menu has Start over;
+  the − button counts too. A hand set (`reset` on `POST /api/tv/anime/list`) keeps its time in the entry's title
+  (`reset`), and Trakt's watches from before it no longer move it. A planned or finished one set to an episode is
+  Watching. Holding OK works on anything marked `data-hold` (SpatialNav sends it a `hold` event).
+- **Your place in an anime's episode** is under both its ids (`anime.position_aliases`, in `GET /api/tv/positions`):
+  the Anime tab plays by Kitsu id, Movies & shows by IMDb id and season; the newer place wins under both.
+- **Not yet:** Encore's place mid-episode isn't sent to Trakt (scrobbling: roadmap item 5), and Trakt's places from
+  other apps aren't read. AniList keeps only which episode you're on.
+
 ## A device's own settings, kept on the server (0.2.126, app 1.0.175)
 
 The owner, 2026-11-04: reinstalling the app (for the new signing key) reset the box to Standard player controls, and

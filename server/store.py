@@ -1047,39 +1047,49 @@ def set_title_tmdb(uid, key, tmdb, card):
 
 
 def import_trakt_history(uid, items):
-    """A profile's Trakt history (trakt.history, newest first) into its watch log: new titles marked "trakt";
-    titles Encore already has keep theirs (their episodes count as finished, so nothing goes back to Trakt)."""
+    """A profile's Trakt history, or everything watched there (trakt.watched), into its watch log: new titles marked
+    "trakt"; titles Encore already has keep theirs (their episodes count as finished, so nothing goes back to Trakt).
+    Each title is read and written once, however many of its episodes come in."""
     import calendar
     def when(s):
         try:
             return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
         except (ValueError, TypeError):
             return time.time()
+    by = {}
+    for h in items:
+        ident = h["imdb"] or (f"tmdb:{h['tmdb']}" if h["tmdb"] else None)
+        if ident:
+            by.setdefault(f"{h['kind']}:{ident}", []).append(h)
     c = conn()
     with c:
         c.execute("BEGIN IMMEDIATE")
-        for h in items:
-            ident = h["imdb"] or (f"tmdb:{h['tmdb']}" if h["tmdb"] else None)
-            if not ident:
-                continue
-            key = f"{h['kind']}:{ident}"
+        for key, hs in by.items():
+            kind, first = hs[0]["kind"], hs[0]
             r = c.execute("SELECT * FROM tv_title_watch WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
-            t = json.loads(r["title"]) if r else {"name": h["name"], "year": h["year"]}
-            at = when(h["watched_at"])
-            if h["kind"] == "series" and h["season"] is not None and h["episode"] is not None and h["imdb"]:
-                ep_id = f"{h['imdb']}:{h['season']}:{h['episode']}"
-                done = t.get("done") or []
-                if ep_id not in done:
-                    t["done"] = (done + [ep_id])[-DONE_KEEP:]
-                    t["episodes_done"] = len(t["done"])
-                last = t.get("last_episode")
-                if not last or (h["season"], h["episode"]) > (last.get("season") or 0, last.get("episode") or 0):
-                    t["last_episode"] = {"id": ep_id, "season": h["season"], "episode": h["episode"]}
+            t = json.loads(r["title"]) if r else {"name": first["name"], "year": first["year"]}
+            at = max(when(h["watched_at"]) for h in hs)
+            imdb = next((h["imdb"] for h in hs if h["imdb"]), None)
+            tmdb_id = next((h["tmdb"] for h in hs if h["tmdb"]), None)
+            eps = sorted((h["season"], h["episode"]) for h in hs if h["season"] is not None and h["episode"] is not None)
+            if kind == "series" and imdb and eps:
+                done = list(t.get("done") or [])
+                have, last = set(done), t.get("last_episode")
+                for se, ep in eps:
+                    ep_id = f"{imdb}:{se}:{ep}"
+                    if ep_id not in have:
+                        done.append(ep_id)
+                        have.add(ep_id)
+                    if not last or (se, ep) > (last.get("season") or 0, last.get("episode") or 0):
+                        last = {"id": ep_id, "season": se, "episode": ep}
+                t["done"] = done[-DONE_KEEP:]
+                t["episodes_done"] = len(t["done"])
+                t["last_episode"] = last
             c.execute("""INSERT OR REPLACE INTO tv_title_watch (user_id, title_key, kind, imdb, tmdb, title, last, progress, finished, source)
                          VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                      (uid, key, h["kind"], h["imdb"] or (r["imdb"] if r else None), h["tmdb"] or (r["tmdb"] if r else None), json.dumps(t),
-                       max(at, r["last"]) if r else at, 1.0 if h["kind"] == "movie" else (r["progress"] if r else 1.0),
-                       int(h["kind"] == "movie" or bool(r and r["finished"])), r["source"] if r else "trakt"))
+                      (uid, key, kind, imdb or (r["imdb"] if r else None), tmdb_id or (r["tmdb"] if r else None), json.dumps(t),
+                       max(at, r["last"]) if r else at, 1.0 if kind == "movie" else (r["progress"] if r else 1.0),
+                       int(kind == "movie" or bool(r and r["finished"])), r["source"] if r else "trakt"))
 
 
 def follow_title(uid, show_key, title, on):

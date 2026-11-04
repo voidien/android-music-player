@@ -56,7 +56,8 @@ def main():
            "ENCORE_FEATURES": "tv_addons,tv_anime", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "",
            "ANILIST_URL": f"{m}/anilist/graphql", "ANILIST_OAUTH_URL": f"{m}/anilist/oauth", "ANILIST_RATE": "1000",
            "ANILIST_CLIENT_ID": "alid", "ANILIST_CLIENT_SECRET": "alsecret", "ANILIST_REDIRECT_URL": f"http://127.0.0.1:{TV}/al/done",
-           "ANIME_MAP_URL": f"{m}/anime-map.json", "KITSU_URL": f"{m}/kitsu", "ANISKIP_URL": f"{m}/aniskip"}
+           "ANIME_MAP_URL": f"{m}/anime-map.json", "KITSU_URL": f"{m}/kitsu", "ANISKIP_URL": f"{m}/aniskip",
+           "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"{m}/trakt", "TRAKT_IMPORT_EVERY": "1"}
     for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
         env.pop(k, None)
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
@@ -241,6 +242,43 @@ def main():
         dl = until(lambda: [c for c in calls() if c["op"] == "Delete"] or None) or []
         check("removing goes to AniList", [c["vars"]["id"] for c in dl] == [603] or [c["vars"]["id"] for c in dl] == [502])
         check("Test: AniList", a.j("/api/admin/settings/test", method="POST", body={"service": "anilist"})["ok"])
+        # --- where you stopped in an anime's episode: under both its ids (the Anime tab's Kitsu id, Movies & shows' IMDb id)
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:series:kitsu:6:2", "show": "kitsu:6", "name": "Test Show (anime)"}, "pos": 300, "dur": 1440})
+        ps = a.j("/api/tv/positions")["positions"]
+        check("an anime episode stopped in the Anime tab resumes from Movies & shows too (S2 E2)",
+              ps.get("a:series:tt0000002:2:2", {}).get("pos") == 300 and ps["a:series:kitsu:6:2"]["pos"] == 300)
+        time.sleep(1.1)
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:series:tt0000002:2:2", "show": "tt0000002", "name": "Test Show", "season": 2, "episode": 2},
+                                                       "pos": 500, "dur": 1440})
+        ps = a.j("/api/tv/positions")["positions"]
+        check("and the other way: the newer place wins under both ids", ps["a:series:kitsu:6:2"]["pos"] == 500 and ps["a:series:tt0000002:2:2"]["pos"] == 500)
+        check("other anime and shows aren't touched", "a:series:tt0000002:1:2" not in ps and not any(k.startswith("a:series:kitsu:1:") and k not in ps for k in ps))
+
+        # --- Trakt: anime watched there move the list, and AniList with it, only forward; set by hand, Trakt's older
+        # watches don't move it again (the owner, 2026-11-04: an anime watched on Trakt didn't show as watched)
+        calls()   # (before connecting: the import starts at once, and its AniList change can come quickly)
+        a.j("/api/tv/trakt", method="POST", body={"start": True})
+        a.j("/api/tv/trakt", method="POST", body={"poll": True})
+        check("Trakt: connected", a.j("/api/tv/trakt", method="POST", body={"poll": True})["connected"])
+        e66 = until(lambda: next((c["entry"] for c in a.j("/api/tv/anime/list")["items"] if c["id"] == 1066), None), 15)
+        check("Trakt: an anime watched there (long ago, past the latest plays) is on the list, at the furthest episode",
+              e66 and e66["progress"] == 5 and e66["status"] == "CURRENT")
+        saved = until(lambda: [c for c in calls() if c["op"] == "Save" and c["vars"].get("media") == 1066] or None) or []
+        check("Trakt: and AniList follows", saved and saved[-1]["vars"].get("progress") == 5)
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1066, "progress": 2, "reset": True})
+        for _ in range(3):   # (each look at the list brings Trakt in again, here)
+            a.j("/api/tv/anime/list")
+            time.sleep(1.2)
+        e66 = next((c["entry"] for c in a.j("/api/tv/anime/list")["items"] if c["id"] == 1066), None)
+        check("Trakt: set back by hand (Watched up to episode 2), Trakt's older watches don't move it forward again",
+              e66 and e66["progress"] == 2 and e66["status"] == "CURRENT")
+        a.j("/api/tv/anime/list", method="POST", body={"id": 1066, "status": "COMPLETED"})
+        e66 = a.j("/api/tv/anime/list", method="POST", body={"id": 1066, "progress": 0, "status": "CURRENT", "reset": True})["entry"]
+        check("Start over: a finished one back at episode 0, watching", e66["progress"] == 0 and e66["status"] == "CURRENT")
+        e66 = a.j("/api/tv/anime/list", method="POST", body={"id": 1066, "status": "COMPLETED"})["entry"]
+        e66 = a.j("/api/tv/anime/list", method="POST", body={"id": 1066, "progress": 7, "reset": True})["entry"]
+        check("Watched up to episode 7 on a finished one: watching again, at 7", e66["progress"] == 7 and e66["status"] == "CURRENT")
+
         check("disconnect: the list stays", a.j("/api/tv/anilist", method="DELETE") == {"connected": False}
               and 1004 in [c["id"] for c in a.j("/api/tv/anime/list")["items"]])
         calls()
