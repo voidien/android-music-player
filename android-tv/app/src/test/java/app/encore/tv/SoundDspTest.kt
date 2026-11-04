@@ -79,7 +79,7 @@ class SoundDspTest {
 
     @Test fun evenVolumeBringsQuietUpAndLoudDown() {
         val s = SoundSettings.clean("even")
-        for ((amp, goal) in listOf(0.06 to -16.0, 0.35 to -16.0)) {   // (-27 and -12 dBFS RMS: within its +10 / -12 dB)
+        for ((amp, goal) in listOf(0.06 to -18.0, 0.35 to -18.0)) {   // (-27 and -12 dBFS RMS: within its +8 / -10 dB)
             val x = sine(1000.0, amp, 20.0)
             val y = run(s, x, 2)
             val tail = SoundDsp.rmsDb(y, y.size - rate * 2 * 2, y.size, 2, 0)   // the last 2 s
@@ -100,6 +100,52 @@ class SoundDspTest {
         assertTrue(last > 2.0)
     }
 
+    /** [parts] one after another: (amplitude, seconds) of a 1 kHz sine. */
+    private fun parts(vararg p: Pair<Double, Double>): ShortArray = p.map { (a, s) -> sine(1000.0, a, s) }.reduce { x, y -> x + y }
+
+    /** Runs [x] in 20 ms buffers; the even-out's gain after each. */
+    private fun gains(s: SoundSettings, x: ShortArray, channels: Int = 2): List<Double> {
+        val d = SoundDsp(rate, channels)
+        val out = mutableListOf<Double>()
+        var i = 0
+        while (i < x.size) {
+            val n = minOf(rate / 50 * channels, x.size - i)
+            d.process(x.copyOfRange(i, i + n), n / channels, s)
+            out += d.gainDb
+            i += n
+        }
+        return out
+    }
+
+    // the owner (2026-11-04): Even volume "comes in and out too often ... kinda bounces": it rode the gain up in every
+    // pause and down at every line. Lines (1 s) with the room between them (1 s, 16 dB down): the gain holds
+    @Test fun evenHoldsThroughPauses() {
+        val talk = parts(*Array(20) { listOf(0.2 to 1.0, 0.03 to 1.0) }.flatMap { it }.toTypedArray())
+        val g = gains(SoundSettings.clean("even"), talk)
+        val tail = g.drop(g.size / 2)
+        assertTrue("the gain swung ${tail.max() - tail.min()} dB", tail.max() - tail.min() < 1.5)
+    }
+
+    // a big jump (an explosion, 20 dB over the talk) comes down by at least 6 dB; the talk after it isn't left quieter
+    @Test fun evenTamesBigJumps() {
+        val s = SoundSettings.clean("even")
+        val y = run(s, parts(0.05 to 20.0, 0.5 to 2.0, 0.05 to 5.0), 2)
+        val at = { a: Double, b: Double -> SoundDsp.rmsDb(y, (a * rate).toInt() * 2, (b * rate).toInt() * 2, 2, 0) }
+        val talk = at(18.0, 20.0)
+        val boom = at(21.0, 22.0)
+        val after = at(24.0, 25.0)
+        assertTrue("the jump came out ${boom - talk} dB over the talk", boom - talk < 20.0 - 6.0)
+        assertTrue("the talk after it is ${talk - after} dB quieter", talk - after < 1.5)
+    }
+
+    // a quiet scene (16 dB under the talk, for 10 s) stays quiet: the gain doesn't climb to make it loud
+    @Test fun evenKeepsQuietScenesQuiet() {
+        val g = gains(SoundSettings.clean("even"), parts(0.05 to 20.0, 0.008 to 10.0))
+        val before = g[20 * 50 - 1]
+        val rose = g.drop(20 * 50).max() - before
+        assertTrue("rose $rose dB in the quiet scene", rose < 1.0)
+    }
+
     @Test fun quietIsNotBoosted() {
         val s = SoundSettings.clean("night")
         val hiss = sine(1000.0, 0.001, 5.0)   // (-63 dBFS: below the gate)
@@ -110,7 +156,7 @@ class SoundDspTest {
     }
 
     @Test fun neverPastTheCeiling() {
-        for (mode in listOf("night", "dialogue", "custom")) {
+        for (mode in listOf("night", "dialogue", "custom", "even")) {
             val s = if (mode == "custom") SoundSettings.clean("custom", 6, 6, 6, "lot") else SoundSettings.clean(mode)
             val loud = sine(150.0, 1.0, 2.0, channels = 6)
             val y = run(s, loud, 6)

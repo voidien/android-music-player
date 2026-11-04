@@ -35,21 +35,31 @@ data class SoundSettings(val mode: String = "off", val voice: Int = 0, val bass:
 class SoundParams(
     val centre: Double, val surround: Double, val lfe: Double,   // 5.1 / 7.1: the channels' gains
     val hpf: Double, val peak: Double, val low: Double, val high: Double,   // high-pass (0: none), voice peak at 2.5 kHz, shelves 150 Hz / 6 kHz
-    val agc: Agc?, val comp: Comp?, val ceiling: Double,
+    val agc: Agc?, val comp: Comp?, val ceiling: Double, val tame: Tame? = null,
 ) {
     /** The slow gain that evens the volume out: toward [target] (dB), within [down]..[up], moving at most [upRate] /
-     *  [downRate] dB a second, held while the sound is below [gate] (quiet: not boosted). */
-    class Agc(val target: Double, val up: Double, val down: Double, val upRate: Double, val downRate: Double, val gate: Double = -45.0)
+     *  [downRate] dB a second, held while the sound is below [gate] (quiet: not boosted).
+     *  With [relGate] > 0 it goes by the usual level (followed over [window] s) instead of the last 0.4 s, and only
+     *  sound within [relGate] dB of it counts: pauses and quiet scenes don't raise the gain, a short loud moment
+     *  doesn't lower it (that's [Tame]'s), and a change that lasts [settle] s does count (a louder film). */
+    class Agc(val target: Double, val up: Double, val down: Double, val upRate: Double, val downRate: Double, val gate: Double = -45.0,
+              val window: Double = 3.0, val relGate: Double = 0.0, val settle: Double = 4.0)
     class Comp(val threshold: Double, val ratio: Double, val attack: Double, val release: Double)
+    /** Loud moments come down gently: sound over [threshold] (dB, after the slow gain, over 0.3 s) is lowered by
+     *  [ratio], in over [attack] s and back over [release] s (slow, so it doesn't pump). */
+    class Tame(val threshold: Double, val ratio: Double, val attack: Double, val release: Double)
 
     companion object {
-        private val EVEN = Agc(-16.0, 10.0, -12.0, 2.0, 6.0)
+        // Even volume, gentle (the owner, 2026-11-04: the first version bounced: it rode a 0.4 s level up in every
+        // pause and down at every line): the usual level sets the gain slowly, big jumps over it are tamed
+        private val EVEN = Agc(-18.0, 8.0, -10.0, 0.75, 2.0, gate = -50.0, window = 3.0, relGate = 10.0)
+        private val EVEN_TAME = Tame(-12.0, 3.0, 0.08, 0.8)
         private val LITTLE = Agc(-16.0, 6.0, -6.0, 2.0, 6.0)
         private val NIGHT = Agc(-18.0, 12.0, -15.0, 4.0, 20.0)
         private val SQUASH = Comp(-26.0, 3.0, 0.005, 0.15)
 
         fun of(s: SoundSettings): SoundParams? = when (s.mode) {
-            "even" -> SoundParams(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, EVEN, null, -1.0)
+            "even" -> SoundParams(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, EVEN, null, -1.0, EVEN_TAME)
             "dialogue" -> SoundParams(6.0, -2.0, -3.0, 90.0, 4.0, -2.0, 0.0, null, null, -1.0)
             "night" -> SoundParams(6.0, -3.0, -6.0, 90.0, 3.0, -3.0, 0.0, NIGHT, SQUASH, -2.0)
             "custom" -> SoundParams(min(9.0, s.voice * 1.5), 0.0, 0.0, if (s.voice > 0) 80.0 else 0.0, s.voice.toDouble(), s.bass.toDouble(), s.treble.toDouble(),
@@ -155,6 +165,18 @@ class SoundDsp(private val rate: Int, private val channels: Int) {
     private var rel = 0.0
     private val limRelease = 1 - exp(-1.0 / (0.08 * rate))
     private val agcBlock = max(1, rate / 50)   // (the slow gain moves 50 times a second)
+    private val blockSec = agcBlock.toDouble() / rate
+    // the usual level (Agc.relGate): a mean square, followed only while the sound is near it; how long it's been far over
+    private var usualMs = Double.NaN
+    private var overFor = 0.0
+    private var holdFor = 0.0   // (s: after a moment outside it, the usual level waits for the sound to settle again)
+    // Tame: the level after the slow gain (0.3 s), the lowering it wants (linear) and has
+    private val tameK = 1 - exp(-1.0 / (0.3 * rate))
+    private var tameMs = 0.0
+    private var tameGoal = 1.0
+    private var tameGain = 1.0
+    private var tameAtt = 0.0
+    private var tameRel = 0.0
 
     /** The gain the even-out uses now, and the level it hears (Stats). */
     @Volatile var gainDb = 0.0
@@ -166,7 +188,8 @@ class SoundDsp(private val rate: Int, private val channels: Int) {
         for (b in hpf + peak + low + high) b.reset()
         kHp.reset(); kShelf.reset()
         meanSquare = 0.0; compEnv = -120.0; limGain = 1.0
-        if (!keepGain) agcDb = 0.0
+        tameMs = 0.0; tameGoal = 1.0; tameGain = 1.0; overFor = 0.0; holdFor = 0.0
+        if (!keepGain) { agcDb = 0.0; usualMs = Double.NaN }
     }
 
     private fun configure(s: SoundSettings) {
@@ -191,6 +214,9 @@ class SoundDsp(private val rate: Int, private val channels: Int) {
         ceiling = dbToLinear(q.ceiling)
         att = q.comp?.let { 1 - exp(-1.0 / (it.attack * rate)) } ?: 0.0
         rel = q.comp?.let { 1 - exp(-1.0 / (it.release * rate)) } ?: 0.0
+        tameAtt = q.tame?.let { 1 - exp(-1.0 / (it.attack * rate)) } ?: 0.0
+        tameRel = q.tame?.let { 1 - exp(-1.0 / (it.release * rate)) } ?: 0.0
+        if (q.tame == null) { tameGoal = 1.0; tameGain = 1.0 }
         val boost = maxOf(0.0, q.peak, q.low, q.high, if (surroundLayout) q.centre else 0.0)
         pre = if (q.agc == null && boost > 0) -min(6.0, boost) / 2 else 0.0
         if (q.agc == null) agcDb = 0.0
@@ -229,18 +255,49 @@ class SoundDsp(private val rate: Int, private val channels: Int) {
             // (one K-weighting filter shared by all channels: a rough mono sum, fine for a level)
             meanSquare += ((if (n > 0) sq / n else 0.0) - meanSquare) * levelK
             val agc = q.agc
-            if (agc != null && ++agcCount >= agcBlock) {
+            val tame = q.tame
+            if ((agc != null || tame != null) && ++agcCount >= agcBlock) {
                 agcCount = 0
                 val level = 10 * log10(meanSquare + 1e-12) + 3
                 levelDb = level
-                if (level > agc.gate) {
-                    val goal = (agc.target - level).coerceIn(agc.down, agc.up)
-                    val step = (if (goal > agcDb) agc.upRate else agc.downRate) * agcBlock / rate
-                    agcDb += (goal - agcDb).coerceIn(-step, step)
+                if (agc != null && level > agc.gate) {
+                    var ref = level
+                    var counts = true
+                    if (agc.relGate > 0) {
+                        if (usualMs.isNaN()) usualMs = meanSquare
+                        val off = level - (10 * log10(usualMs + 1e-12) + 3)
+                        when {
+                            off < -agc.relGate -> { counts = false; overFor = 0.0; holdFor = 1.0 }   // (a pause, a quiet scene: held)
+                            off > agc.relGate -> {   // (a loud moment: Tame's; one that lasts is the new level)
+                                overFor += blockSec; counts = overFor >= agc.settle
+                                if (!counts) holdFor = 1.0
+                            }
+                            holdFor > 0 -> { holdFor -= blockSec; counts = false; overFor = 0.0 }   // (coming back from one)
+                            else -> overFor = 0.0
+                        }
+                        if (counts) usualMs += (meanSquare - usualMs) * min(1.0, blockSec / agc.window)
+                        ref = 10 * log10(usualMs + 1e-12) + 3
+                    }
+                    if (counts) {
+                        val goal = (agc.target - ref).coerceIn(agc.down, agc.up)
+                        val step = (if (goal > agcDb) agc.upRate else agc.downRate) * blockSec
+                        agcDb += (goal - agcDb).coerceIn(-step, step)
+                    }
+                }
+                if (tame != null) {
+                    val over = 10 * log10(tameMs + 1e-12) + 3 - tame.threshold
+                    tameGoal = if (over > 0) dbToLinear(-over * (1 - 1 / tame.ratio)) else 1.0
                 }
                 gainDb = agcDb
             }
             var g = dbToLinear(pre + agcDb)
+            if (tame != null) {
+                var s2 = 0.0
+                for (c in 0 until channels) s2 += y[c] * y[c]
+                tameMs += (s2 / channels * g * g - tameMs) * tameK
+                tameGain += (tameGoal - tameGain) * (if (tameGoal < tameGain) tameAtt else tameRel)
+                g *= tameGain
+            }
             if (comp != null) {
                 var pk = 0.0
                 for (c in 0 until channels) pk = max(pk, abs(y[c] * g))

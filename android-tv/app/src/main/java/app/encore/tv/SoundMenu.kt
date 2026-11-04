@@ -24,7 +24,7 @@ class SoundMenu(private val activity: MainActivity) {
 
     private val what = mapOf(
         "off" to "The sound as it was mixed",
-        "even" to "Quiet parts and quiet dubs come up, loud ones come down, slowly: about the same volume all through",
+        "even" to "Loud moments come down gently and quiet dubs come up; quiet scenes stay quiet",
         "dialogue" to "Voices brought forward: the centre channel up on surround sound, the voice range lifted on stereo",
         "night" to "Loud moments squashed and quiet ones lifted, voices kept clear: nothing makes you reach for the remote",
         "custom" to "Your own: voices, bass and treble, and how much to even out the volume",
