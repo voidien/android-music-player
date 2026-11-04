@@ -128,6 +128,17 @@ bash tests/failover_test.sh                        # the backup server (tools/fa
 
 ## CI (GitHub Actions)
 
+**GitHub was suspended on 2026-11-03.** None of the workflows below run now. The code lives on the owner's
+Forgejo (`origin` = `git@forge.van-buri.ts.net:voidien/android-music-player.git`, reachable over Tailscale only,
+so a cloud session can't reach it). Until a Forgejo runner exists, the gate is the full local check list
+(`docs/handover.md`, "Local checks before a push"), run on the owner's PC. Servers' `auto-update.sh` still fetches
+from GitHub until each server's `origin` is switched to Forgejo, and no APK publishes until a runner or a manual
+upload replaces `android.yml` / `android-tv.yml`.
+
+**Local `tv_web_test.mjs` and fonts:** on a desktop with Noto Sans as the default, "no focus ring is cut off"
+fails on #/movies, even on untouched code. Run it with a fontconfig file that aliases sans-serif to DejaVu Sans
+(as CI's Ubuntu has): `FONTCONFIG_FILE=<that file> node tests/tv_web_test.mjs`.
+
 | Workflow | Runs on | Does |
 |---|---|---|
 | `.github/workflows/checks.yml` | every push, **only the parts it changed** (a `plan` job diffs against the branch's last green commit; nothing at all for a commit already green, i.e. a deploy) | pyflakes + all tests above; on non-publishing branches also `assembleRelease` + `lintRelease` (lint report uploaded as an artifact, **not** published) |
@@ -182,7 +193,7 @@ systemd) pull main and restart, and phones get offered the new APK. So:
 ## How updates reach users
 
 - **Server code:** `tools/update.sh` (manual) or `tools/auto-update.sh` (hourly timer, or the
-  admin's "Update Encore from GitHub" button, which drops `data/update-request`). These pull git,
+  admin's "Update Encore" button, which drops `data/update-request`). These pull git,
   re-run `dist/install_encore.py` into the running folder, and `docker compose up -d --build`.
   Status goes to `data/update-status.json`.
 - **Android app:** the scripts copy `Encore.apk` + `version.json` from the `android-apk` branch

@@ -1,4 +1,39 @@
-# Handover for the next Claude session (2026-11-03)
+# Handover for the next Claude session (2026-11-03, updated 2026-11-04)
+
+## 2026-11-04: Roadie, on the owner's PC (0.2.125, not on any server yet)
+
+The owner calls this session **Roadie**. It ran on the Omen (CachyOS). Toolchain: AGENTS.md and the CI notes there.
+
+**Built and checked locally**, all green (the full list below, the TV app's unit tests and lint):
+
+- **Still watching:** Keep watching (Yes) now plays the next episode. Before, a second ask restarted the same one.
+- **More:** it loads by itself as you scroll (search, catalogs, Discover, anime seasons, channels). The remote keeps its place. A failed load brings the button back. Comments keep their button.
+- **Discover** leaves out a title already shown when TMDB's pages overlap.
+- **Up next:** the card says "Next episode", then S/E and the episode name, then the show (page and app). YouTube says "Up next".
+- **Even volume** is gentler and steadier, in the app (`SoundDsp.kt`, 3 new tests) and the page.
+  - It learns the usual level only from in-range speech, so it holds through pauses.
+  - Big jumps come down through a soft compressor (`Tame`).
+  - Quiet scenes stay quiet.
+- **Update wording** no longer says GitHub.
+
+**Not done, and why.** On the night of 2026-11-04 the owner allowed a muted box test from 3:00 to 3:45 AM. The session ended its turn without scheduling a wakeup, so it never ran. Nothing was installed on the box (app 1.0.173) or the server (0.2.120). **Never tried on hardware:** everything above.
+
+**Still to do from the owner's critique (2026-11-04):**
+
+- related channels on channel pages;
+- More like this on movie and show pages (TMDB recommendations + Trakt related);
+- the big star badge on search posters (the cause isn't found yet; look on the box);
+- Trakt anime that's watched on Trakt but not marked in the app.
+
+The rest of the queue and the owner's answers are on the decision page (artifact 51HYsm7QX4jcVSZV9JJXrD, collection `picks`).
+
+**Releasing now (GitHub is suspended):**
+
+- Pushes go to Forgejo (`origin`): `ccr-24ed2358-dv4y3a` and `android-app`.
+- Servers don't get the update until their `origin` is switched to Forgejo. That needs a deploy key added in Forgejo and commands run on each server, which only the owner can do.
+- There's a new TV signing key at `~/.config/encore/encoretv-release.jks`. Never print its password.
+  - Installing an APK signed with it means uninstalling Encore TV first, which signs the box out until the owner's phone approves the code.
+  - So the owner does that step.
 
 Written by the cloud session that built Encore TV 0.2.105–0.2.111, for the session that carries on from the owner's
 computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CLAUDE.md, AGENTS.md and
