@@ -3118,7 +3118,7 @@ const Sound = (() => {
   const NAMES = { off: "Off", even: "Even volume", dialogue: "Clear dialogue", night: "Night", custom: "Custom" };
   const SHORT = { off: "Off", even: "Even", dialogue: "Dialogue", night: "Night", custom: "Custom" };
   const WHAT = { off: "The sound as it was mixed",
-    even: "Quiet parts and quiet dubs come up, loud ones come down, slowly: about the same volume all through, and from one title to the next",
+    even: "Loud moments come down gently and quiet dubs come up; quiet scenes stay quiet. About the same volume from one title to the next",
     dialogue: "Voices brought forward: the centre channel up on surround sound, the voice range lifted on stereo, less rumble",
     night: "Loud moments squashed and quiet ones lifted, voices kept clear: nothing makes you reach for the remote",
     custom: "Your own: voices, bass and treble, and how much to even out the volume" };
@@ -3133,8 +3133,11 @@ const Sound = (() => {
   // the numbers each choice means (the app has the same table)
   function params(s) {
     s = clean(s);
-    const agc = (t, up, down, upR, downR) => ({ target: t, up, down, upRate: upR, downRate: downR, gate: -45 });
-    if (s.mode === "even") return { centre: 0, surr: 0, lfe: 0, hpf: 0, peak: 0, low: 0, high: 0, agc: agc(-16, 10, -12, 2, 6), comp: null, ceil: -1 };
+    const agc = (t, up, down, upR, downR, more) => ({ target: t, up, down, upRate: upR, downRate: downR, gate: -45, window: 3, relGate: 0, settle: 4, ...more });
+    // Even volume, gentle (the owner: the first one bounced): the usual level sets the gain slowly, big jumps over it are
+    // tamed, pauses and quiet scenes don't count (relGate)
+    if (s.mode === "even") return { centre: 0, surr: 0, lfe: 0, hpf: 0, peak: 0, low: 0, high: 0, agc: agc(-18, 8, -10, 0.75, 2, { gate: -50, relGate: 10 }), comp: null,
+      tame: { thr: -12, ratio: 3, att: 0.08, rel: 0.8 }, ceil: -1 };
     if (s.mode === "dialogue") return { centre: 6, surr: -2, lfe: -3, hpf: 90, peak: 4, low: -2, high: 0, agc: null, comp: null, ceil: -1 };
     if (s.mode === "night") return { centre: 6, surr: -3, lfe: -6, hpf: 90, peak: 3, low: -3, high: 0, agc: agc(-18, 12, -15, 4, 20), comp: { thr: -26, ratio: 3, att: 0.005, rel: 0.15 }, ceil: -2 };
     if (s.mode === "custom") return { centre: Math.min(9, s.voice * 1.5), surr: 0, lfe: 0, hpf: s.voice > 0 ? 80 : 0, peak: s.voice, low: s.bass, high: s.treble,
@@ -3481,19 +3484,37 @@ const WebFx = (() => {
     to(n.peak.gain, p.peak); to(n.low.gain, p.low); to(n.high.gain, p.high);
     const boost = Math.max(0, p.peak, p.low, p.high, p.centre);
     if (!p.agc) { gain = boost ? -Math.min(6, boost) / 2 : 0; to(n.agc.gain, db(gain)); }   // (room for the boosts: the limiter isn't busy)
-    if (p.comp) { n.comp.threshold.value = p.comp.thr; n.comp.ratio.value = p.comp.ratio; n.comp.attack.value = p.comp.att; n.comp.release.value = p.comp.rel; n.comp.knee.value = 6; }
+    const c = p.comp || p.tame;   // (Even's tamer: the same node, gentler and slower)
+    if (c) { n.comp.threshold.value = c.thr; n.comp.ratio.value = c.ratio; n.comp.attack.value = c.att; n.comp.release.value = c.rel; n.comp.knee.value = 6; }
     else { n.comp.threshold.value = 0; n.comp.ratio.value = 1; }
     n.lim.threshold.value = p.ceil;
     clearInterval(timer); timer = null;
     if (p.agc) {
-      const buf = new Float32Array(n.meter.fftSize);
-      timer = setInterval(() => {   // the slow gain: toward the target, a few dB a second at most; held in near silence
+      const buf = new Float32Array(n.meter.fftSize), a = p.agc, dt = 0.25, k = 1 - Math.exp(-dt / 0.4);
+      const dbOf = (ms) => 10 * Math.log10(ms + 1e-12) + 3;   // (+3: a sine's RMS vs its peak, roughly LUFS-ish)
+      let ms = null, usual = null, overFor = 0, holdFor = 0;
+      // the slow gain: toward the target, a few dB a second at most; held in near silence. The level: about the last 0.4 s
+      // (as the app's). With relGate, the usual level instead, learned only from steady sound near it (SoundDsp.kt)
+      timer = setInterval(() => {
         n.meter.getFloatTimeDomainData(buf);
         let sum = 0; for (const x of buf) sum += x * x;
-        const level = 10 * Math.log10(sum / buf.length + 1e-12) + 3;   // (+3: a sine's RMS vs its peak, roughly LUFS-ish)
-        if (level < p.agc.gate) return;
-        const goal = Math.max(p.agc.down, Math.min(p.agc.up, p.agc.target - level));
-        const step = (goal > gain ? p.agc.upRate : p.agc.downRate) * 0.25;
+        ms = ms == null ? sum / buf.length : ms + (sum / buf.length - ms) * k;
+        const level = dbOf(ms);
+        if (level < a.gate) return;
+        let ref = level, counts = true;
+        if (a.relGate > 0) {
+          if (usual == null) usual = ms;
+          const off = level - dbOf(usual);
+          if (off < -a.relGate) { counts = false; overFor = 0; holdFor = 1; }   // (a pause, a quiet scene: held)
+          else if (off > a.relGate) { overFor += dt; counts = overFor >= a.settle; if (!counts) holdFor = 1; }   // (a loud moment: the tamer's)
+          else if (holdFor > 0) { holdFor -= dt; counts = false; overFor = 0; }
+          else overFor = 0;
+          if (counts) usual += (ms - usual) * Math.min(1, dt / a.window);
+          ref = dbOf(usual);
+        }
+        if (!counts) return;
+        const goal = Math.max(a.down, Math.min(a.up, a.target - ref));
+        const step = (goal > gain ? a.upRate : a.downRate) * dt;
         gain += Math.max(-step, Math.min(step, goal - gain));
         n.agc.gain.setTargetAtTime(db(gain), ctx.currentTime, 0.1);
       }, 250);
