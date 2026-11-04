@@ -90,6 +90,7 @@ const FAKE = () => {
     videoCorner: (j) => log.push(["videoCorner", j === "null" ? null : JSON.parse(j)]),
     play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; P.dur = null; state(); },
     upNext: (j) => log.push(["upNext", j === "null" ? null : JSON.parse(j)]),
+    setBack: (k) => log.push(["setBack", k]),
     setSleep: (j) => log.push(["setSleep", j === "null" ? null : JSON.parse(j)]),
     sleepNow: (ms) => { log.push(["sleepNow", ms]); P.playing = false; state(); },
     sleepCancel: () => log.push(["sleepCancel"]),
@@ -1329,6 +1330,14 @@ try {
   await page.click('#d-grid .tcard[href="#/title/series/tmdb%3A301"]');
   await page.waitForSelector("#t-follow");
   ok(/Test Show/.test(await page.textContent(".t-info h1")) && await page.$(".episodes .episode"), "a Discover card opens the show (from your addon)");
+  // Remind me: a show you don't follow, its next episode
+  await page.waitForFunction(() => /^Remind me: S2 E4 · \S/.test(document.querySelector("#t-remind")?.textContent.trim() || ""));
+  await page.click("#t-remind");
+  await page.waitForFunction(() => document.querySelector("#t-remind").getAttribute("aria-pressed") === "true" && /Reminder set: S2 E4/.test(document.querySelector("#t-remind").textContent));
+  ok((await (await page.request.get(BASE + "/api/tv/reminders")).json()).items.length === 1, "Remind me: on a show's page, its next episode, kept for the profile");
+  await page.click("#t-remind");
+  await page.waitForFunction(() => document.querySelector("#t-remind").getAttribute("aria-pressed") === "false");
+  ok((await (await page.request.get(BASE + "/api/tv/reminders")).json()).items.length === 0, "Remind me: and off again");
   await page.click("#t-follow");
   await page.waitForFunction(() => document.querySelector("#t-follow").getAttribute("aria-pressed") === "true");
   await page.goto(BASE + "/#/shows");
@@ -1337,6 +1346,15 @@ try {
   await page.goto(BASE + "/#/movies/follows");
   await page.waitForSelector('.tcard[href="#/title/series/tt0000002"]');
   ok(true, "Shows you follow");
+  // Home's Coming this week: its episode next week, when it's out on the still, to its page on that season
+  await page.goto(BASE + "/#/");
+  await page.waitForSelector('#home-more [data-row="coming"] a.vcard.coming', { timeout: 30000 });
+  const cwk = await page.$eval('#home-more [data-row="coming"] a.vcard.coming', (a) => ({ when: a.querySelector(".when").textContent, title: a.querySelector(".v-title").textContent,
+    sub: a.querySelector(".v-sub").textContent, href: a.getAttribute("href") }));
+  // (the test show's season 2 is an anime, AniList 1006: its card opens the Anime tab's page, like everywhere)
+  ok(/^S2 E4/.test(cwk.sub) && /^(Today|Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(cwk.when) && ["#/anime/1006", "#/title/series/tt0000002?s=2"].includes(cwk.href),
+    "Home: Coming this week, with the day it's out, to its page " + JSON.stringify(cwk));
+  ok(!(await page.$('#home-more [data-row="airing"]')), "Home: no separate Anime airing this week row any more");
 
   // no TMDB key: the Movies tab says what Discover needs, and where to add it
   const setKey = (k) => page.evaluate((k) => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_key: k }) }), k);
@@ -2093,7 +2111,8 @@ try {
   ok(await tv.evaluate(() => !document.querySelector("#nav-now").hidden && document.querySelector("#dock-thumb").offsetWidth > 0), "browsing while it plays: a picture of the video in the corner, and Playing in the side menu");
   ok(await tv.evaluate(() => !document.querySelector('#home-more [data-row="spotlight"]')), "the TV with its focus pane: no Spotlight banner on Home (the pane does its job)");
   await tv.focus('.side-nav a[data-nav="home"]'); await tv.keyboard.press("ArrowRight");
-  ok(await tv.evaluate(() => !!document.activeElement.closest("#view .grid")), "right from the side menu goes to the page's first videos, not its search box");
+  ok(await tv.evaluate(() => !!document.activeElement.closest("#view .grid") && ["live", "subs", "foryou", "later"].includes(document.activeElement.closest("[data-row]")?.dataset.row)),
+    "right from the side menu goes to the page's first videos (Home: its first YouTube row), not its search box");
   // the focus pane (10-foot): the top of the screen shows the card you're on
   await tv.waitForFunction(() => document.body.classList.contains("fp-on") && document.querySelector("#focus-pane .fp-title")?.textContent, null, { timeout: 5000 });
   ok(await tv.evaluate(() => document.querySelector("#focus-pane .fp-title").textContent === document.activeElement.querySelector(".v-title")?.textContent
@@ -2104,6 +2123,16 @@ try {
   await sleep(300);
   ok(await tv.evaluate(() => document.activeElement.matches(".vcard") && document.querySelector("#focus-pane .fp-title").textContent === document.activeElement.querySelector(".v-title")?.textContent),
     "focus pane: it follows the remote");
+  for (const k of ["ArrowDown", "ArrowDown", "ArrowUp"]) { await tv.keyboard.press(k); await sleep(250); }
+  const under = await tv.evaluate(() => {
+    const p = document.querySelector("#focus-pane").getBoundingClientRect(), m = document.querySelector("main").getBoundingClientRect();
+    const a = document.activeElement.closest("#view") ? document.activeElement.getBoundingClientRect() : null;
+    const h = document.activeElement.closest(".home-row")?.querySelector("h2")?.getBoundingClientRect();
+    return { pane: Math.round(p.bottom), main: Math.round(m.top), card: a && Math.round(a.top), heading: h ? Math.round(h.top) : null };
+  });
+  ok(under.main >= under.pane - 1 && (under.card == null || under.card >= under.pane - 1) && (under.heading == null || under.heading >= under.main - 1),
+    "focus pane: the page scrolls below it, nothing slides under it (the owner's photo) " + JSON.stringify(under));
+  await shot(tv, "tv-focus-pane");
   await tv.evaluate(() => { const c = [...document.querySelectorAll("#home-more .home-row a")].at(-1); c.focus(); c.scrollIntoView({ block: "center" }); });   // (Home's last row: anime airing, here)
   await tv.keyboard.press("ArrowDown");
   ok(await tv.evaluate(() => document.activeElement?.id === "home-edit"), "down from Home's last row: Edit Home");
@@ -2307,6 +2336,39 @@ try {
   await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause", null, { timeout: 10000 });
   ok(await phone.evaluate(() => window.__cs.at(-1)?.playing === false), "the notification's Pause: the TV pauses, and the notification shows Play");
   await phone.evaluate(() => { delete document.hidden; delete window.EncoreTVAndroid; return fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "1357" }) }); });
+  // Type with your phone: the remote's box. Nothing open on the TV: typing opens its Search, with the words, as you type
+  const tvHash = await tvp.evaluate(() => location.hash);
+  ok(/Type on Living room TV/.test(await phone.textContent("#r-type-l")), "typing: the remote has a box to type on the TV");
+  await phone.fill("#r-text", "cat");
+  await tvp.waitForFunction(() => location.hash.startsWith("#/search") && document.querySelector("#page-q")?.value === "cat", null, { timeout: 10000 });
+  ok(true, "typing: with nothing open on the TV, the phone's words open its Search, as you type");
+  // the TV opens a box (OK on it): the phone's box says which, has what's in it, and is ready to type
+  await tvp.focus("#page-q"); await tvp.keyboard.press("Enter");
+  await phone.waitForFunction(() => /Typing on Living room TV: Search/.test(document.querySelector("#r-type-l")?.textContent || "") && document.activeElement?.id === "r-text", null, { timeout: 10000 });
+  ok(await phone.inputValue("#r-text") === "cat", "typing: the TV opened a box: the phone says which, with what's in it, ready to type");
+  await phone.fill("#r-text", "cats");
+  await tvp.waitForFunction(() => document.querySelector("#page-q")?.value === "cats", null, { timeout: 10000 });
+  ok(true, "typing: letter by letter into the TV's box");
+  await phone.press("#r-text", "Enter");
+  await tvp.waitForFunction(() => /[?&]q=cats/.test(location.hash), null, { timeout: 10000 });
+  ok(true, "typing: Enter on the phone is Enter on the TV (it searches)");
+  await phone.waitForFunction(() => /^Type on Living room TV/.test(document.querySelector("#r-type-l")?.textContent || ""), null, { timeout: 10000 });
+  ok(true, "typing: the TV's box closed: the phone's box goes back to opening its Search");
+  // in the app, the remote not in front: a notification to type into (its reply goes to the TV, with Enter)
+  await phone.evaluate(() => { window.__tn = []; window.EncoreTVAndroid = { typeRequest: (j) => window.__tn.push(j === "null" ? null : JSON.parse(j)), typeNotifyOn: () => true };
+    Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await tvp.waitForSelector("#page-q");
+  await tvp.focus("#page-q"); await tvp.keyboard.press("Enter");
+  await phone.waitForFunction(() => window.__tn.at(-1)?.label === "Search", null, { timeout: 10000 });
+  const tn = await phone.evaluate(() => window.__tn.at(-1));
+  ok(tn.screen === "Living room TV" && tn.kind === "search" && tn.field && tn.locked === false, "typing: the phone app's notification: which TV and which box " + JSON.stringify(tn));
+  await phone.evaluate((f) => TypeNote.fromApp({ type: "typereply", text: "dogs", field: f }), tn.field);
+  await tvp.waitForFunction(() => /[?&]q=dogs/.test(location.hash), null, { timeout: 10000 });
+  ok(true, "typing: a reply in the notification types it on the TV, and searches");
+  await phone.waitForFunction(() => window.__tn.at(-1) === null, null, { timeout: 10000 });
+  ok(true, "typing: the notification goes once the TV's box closes");
+  await phone.evaluate(() => { delete document.hidden; delete window.EncoreTVAndroid; });
+  await tvp.evaluate((h) => { location.hash = h; }, tvHash);
   // leaving the remote: a bar on every page brings it back (also after the page reloads)
   await phone.click('#bottom-nav a[href="#/"]');
   await phone.waitForSelector("#castbar:not([hidden])");
@@ -2517,6 +2579,35 @@ try {
     await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).length >= 1, null, { timeout: 15000 });
     ok((await cards()).pop().seconds === 0, "Up next: with Autoplay off, the card with no countdown");
     await tvp.evaluate(() => store.set(ukey("autoplay"), true));
+    // a YouTube video: what plays next changes while the card is up (one found to be watched, Hide watched on): the card
+    // follows, so it names what plays (the QA report: it named one, another played)
+    await tvp.evaluate(() => Player.open("vvvvvvvvvv2", { force: true }));
+    await tvp.waitForFunction(() => window.__fake.P.id === "vvvvvvvvvv2" && Player.current?.id === "vvvvvvvvvv2", null, { timeout: 20000 });
+    const ytPick = await tvp.evaluate(() => {
+      window.__upNext = Player.upNext; window.__playsOn = Player.playsOn;
+      window.__pick = { id: "pick0000001", title: "First pick" };
+      Player.upNext = () => window.__pick; Player.playsOn = () => true;
+      const P = window.__fake.P; P.hold = true; P.dur = 1400; P.pos = 1392; P.playing = true;
+      window.__fake.log.length = 0;
+      window.__encoreTVNative(JSON.stringify({ type: "state", id: P.id, pos: 1392, dur: 1400, playing: true }));
+      return true;
+    });
+    await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "upNext" && l[1]?.title === "First pick"), null, { timeout: 10000 });
+    await tvp.evaluate(() => { window.__pick = { id: "pick0000002", title: "Second pick" };
+      window.__encoreTVNative(JSON.stringify({ type: "state", id: window.__fake.P.id, pos: 1393, dur: 1400, playing: true })); });
+    await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).at(-1)?.[1].title === "Second pick", null, { timeout: 10000 });
+    ok(ytPick, "Up next: the card follows when what plays next changes (it names the one that plays)");
+    await tvp.evaluate(() => { Player.upNext = window.__upNext; Player.playsOn = window.__playsOn; UpNext.clear(); });
+    // Back (the QA report: 14 presses through every tab): the app is told what kind of page this is
+    const backOf = async (h) => { await tvp.evaluate((x) => { location.hash = x; }, h); await sleep(400); return tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1]); };
+    const kinds = [await backOf("#/search"), await backOf("#/library"), await backOf("#/"), await backOf("#/channel/UCaaaaaaaaaaaaaaaaaaaaaa")];
+    ok(JSON.stringify(kinds) === JSON.stringify(["tab", "tab", "home", ""]), "Back: a tab goes Home, Home asks before leaving, other pages go back a page " + JSON.stringify(kinds));
+    // leaving the app (Back on Home, twice): a video stops; Sound only (or music) goes on
+    await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "leave", soundOnly: true })));
+    ok(await tvp.evaluate(() => Player.current?.id === "vvvvvvvvvv2"), "leaving with Sound only: it goes on");
+    await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "leave", soundOnly: false })));
+    await tvp.waitForFunction(() => !Player.current, null, { timeout: 5000 });
+    ok(true, "leaving with a video: it stops (nothing on screen to watch)");
     // the sleep timer: at the end of this one: the sound fades over its last 30 s, then paused and black; no Up next card
     await playEp();
     await tvp.evaluate(() => { window.__fake.log.length = 0; Sleep.set("end"); });

@@ -363,8 +363,8 @@ Also: the owner hasn't tested TV remote navigation fully yet, and will report.
 2. **Built (0.2.115; the app update).** **Match the TV's frame rate** for movies (24p on a 60 Hz TV judders): the app switches the TV's refresh rate while a film plays, where Android allows (11+). A setting: everything (the owner's default, YouTube too), movies & shows only, off. Playback holds until the TV has switched.
 3. **Built (0.2.115).** **Sync nudges:** subtitles earlier / later in 0.25 s steps, remembered per version (the owner's choice: files are timed differently); audio delay for a receiver or Bluetooth that lags, remembered per device.
 4. **Built (0.2.116).** **Skip intro for regular shows** (item 3 above). Decided: TheIntroDB, then IntroDB (asked from the device, as TheIntroDB's terms want); hand skips learned for every profile on the server; intro, recap and credits each a button by default; intros sent to TheIntroDB with the profile's own key, confirmed each time.
-5. **Type with your phone:** while a search box is open on the TV, the phone's remote has a text field; what's typed shows on the TV.
-6. **A "Coming this week" row on Home:** followed shows' and anime's episodes in the next 7 days, by day (the server has them: New episodes' "soon").
+5. **Built (0.2.121).** **Type with your phone:** the phone's remote has a box that types onto the TV live; it pops up when the TV opens a text box; with none open it opens the TV's Search. A notification to type into while the phone controls the TV (docs/encore-tv.md).
+6. **Built (0.2.123).** **A "Coming this week" row on Home:** followed shows' and Watching anime's episodes in the next 7 days, a day badge on each, plus Remind me on a show's or an anime's page (docs/encore-tv.md).
 
 Not wanted: one search for everything. Not picked (for now): mark watched in bulk, What's new after an update, a problem report from the TV, measuring speed on the box. Then items 4–8.
 

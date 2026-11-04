@@ -102,9 +102,9 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         val dash = kind == "dash"
         val live = o.optBoolean("live")
         val meta = MediaMetadata.Builder()
-            .setTitle(o.optString("title"))
-            .setArtist(o.optString("channel"))
-            .setArtworkUri(o.optString("art").takeIf { it.isNotEmpty() }?.let { Uri.parse(it) })
+            .setTitle(o.optString("title").takeUnless { o.isNull("title") })
+            .setArtist(o.optString("channel").takeUnless { o.isNull("channel") || it.isEmpty() })   // (a JSON null is "null" to optString)
+            .setArtworkUri(o.optString("art").takeIf { it.isNotEmpty() && !o.isNull("art") }?.let { Uri.parse(it) })
             .setDurationMs(o.optLong("duration").takeIf { it > 0 }?.let { it * 1000 })
             .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
             .setIsPlayable(true)

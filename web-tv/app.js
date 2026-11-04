@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.120";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.124";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -795,7 +795,7 @@ async function start(user) {
   Alerts.start();   // new episodes and videos: the badge on New (top bar)
   // (playing counts as use; so does controlling a TV: the notification's and lock screen's Play / Pause go through this page)
   PinLock.start({ playing: () => (!!Player.current && !Player.engine.paused) || !!Cast.screen, tv: tvMode, onUnlock: () => route(), signedOut: () => location.reload() });
-  Cast.resume();    // this phone was playing on a TV
+  Cast.resume().then(() => TypeNote.pending());    // this phone was playing on a TV (and a reply typed meanwhile in the typing notification)
   $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
   $("#top-cast").onclick = () => castFirst();
   Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
@@ -1105,6 +1105,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
       cb.state?.(); cb.time?.();
     } else if (m.type === "ended" && m.id === cur) cb.ended?.();
     else if (m.type === "error" && m.id === cur) cb.error?.(m.message || "couldn't play this video");
+    else if (m.type === "command" && m.name === "leave") Player.leaving(m);   // (Back on Home, twice: the app is left)
     else if (m.type === "command") cb.command?.(m.name, m);
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
     else if (m.type === "tracks" && m.id === cur) Titles.remember(Player.current, m);   // audio or subtitles picked on the app's player
@@ -1117,6 +1118,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "hdr") cb.command?.("hdr", m);   // the HDR switch on the app's player
     else if (m.type === "stall" && m.id === cur) cb.stall?.(m.why);   // stuck loading: the app started it again
     else if (m.type === "cast") window.dispatchEvent(new CustomEvent("encore-cast", { detail: m }));   // the notification, while casting
+    else if (m.type === "typereply" || m.type === "typeopen") TypeNote.fromApp(m);   // the typing notification: its reply, or its tap
     else if (m.type === "ccpos" && typeof m.x === "number" && typeof m.y === "number") CC.fromApp(m.x, m.y);   // moved on the app's player
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
@@ -1456,7 +1458,12 @@ const Player = (() => {
     $("#nav-now").hidden = !!slot || !cur;   // side menu: back to what's playing
     E.showVideo?.(!!slot);
     Controls.placed((!!slot || popped) && !!cur);
+    const had = document.body.classList.contains("has-dock");
     document.body.classList.toggle("has-dock", !dock.hidden);
+    // the corner player gone (Stop on it): the remote back on the page, not nowhere (the QA report)
+    if (had && dock.hidden && SpatialNav.on && (!document.activeElement || document.activeElement === document.body || dock.contains(document.activeElement))) {
+      setTimeout(() => SpatialNav.settle(), 0);
+    }
     corner();
   }
   // the app (TV): its video keeps playing in the corner while you browse, drawn by the app where the page shows the
@@ -1470,7 +1477,7 @@ const Player = (() => {
     document.body.classList.add("corner-live");
     const th = $("#dock-thumb");
     let msg = "null";
-    if (cur && !dock.hidden && th && !Menu.isOpen() && !document.hidden) {
+    if (cur && !dock.hidden && th && !Menu.isOpen() && !document.hidden && !document.body.classList.contains("typing-now")) {
       const r = th.getBoundingClientRect(), hw = document.documentElement.getBoundingClientRect().width;
       const f = hw > 0 ? innerWidth / hw : 1;
       if (r.width > 0 && r.height > 0) msg = JSON.stringify({ x: r.left * f, y: r.top * f, w: r.width * f, h: r.height * f, vw: innerWidth, vh: innerHeight });
@@ -1481,6 +1488,13 @@ const Player = (() => {
   }
   addEventListener("resize", () => corner());
   document.addEventListener("visibilitychange", () => corner());
+  // typing in a box (OK on it, a TV's keyboard up): the corner player steps aside (it covered the box's end)
+  new MutationObserver(() => {
+    const on = !!document.querySelector("[data-typing]");
+    if (document.body.classList.contains("typing-now") === on) return;
+    document.body.classList.toggle("typing-now", on);
+    corner();
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-typing"] });
   if ($("#menu")) new MutationObserver(() => corner()).observe($("#menu"), { attributes: true, attributeFilter: ["hidden"] });
   // the remote: holding Play/Pause (or Right at the end of a row) goes to the corner player: back to the video, pause, next, stop
   function focusDock() {
@@ -1529,6 +1543,12 @@ const Player = (() => {
   }
   // follow the video: if the watch page is open, show the next one there too
   function go(id) {
+    if (document.hidden) {   // (the app out of sight: play it now; the watch page shows it when you're back)
+      if ($("#stage-slot")) history.replaceState(history.state, "", `#/watch/${enc(id)}`);
+      open(id).catch((e) => report(`Out of sight: the next one didn't start (${e.message})`, false));
+      setTimeout(() => { if (document.hidden && cur?.id === id && shown !== id) report("Out of sight: the next one still hadn't started after 20 s", false); }, 20000);
+      return;
+    }
     if ($("#stage-slot")) toWatch(id);
     else open(id);
   }
@@ -1625,6 +1645,7 @@ const Player = (() => {
     corner();
   }
   E.on("ended", () => {
+    if (cur && shown !== cur.id && document.hidden) report("Out of sight: an ending was heard before its video counted as loaded", false);
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
     const it = cur;
@@ -1727,6 +1748,8 @@ const Player = (() => {
     // 30 s before the end: get the next video ready, so autoplay starts it at once
     const left = (E.duration || 0) - (E.time || 0);
     if (autoplay() && !E.live && E.duration > 60 && left > 0 && left < 30) { const n = upNext(); if (n) Prefetch.go(n.id); }
+    // ...and 15 s into it (a list, an album): the next one ready for Next too (it took 4.5 to 8 s: the QA report)
+    else if (!E.live && E.time > 15 && (qi >= 0 || Queue.items.length)) { const n = upNext(); if (n) Prefetch.go(n.id); }
     // an episode, 3 minutes before its end: the next one's versions looked up (Next and its end start it at once)
     if (cur?.type === "addon" && cur.season != null && E.duration > 600 && left > 0 && left < 180 && aheadFor !== cur.id) {
       aheadFor = cur.id;
@@ -1748,7 +1771,13 @@ const Player = (() => {
     if (document.hidden && !E.paused && matchMedia("(pointer: coarse)").matches) E.setAudioOnly(true);
     else if (!document.hidden && E.audioOnly) E.setAudioOnly(false);
   });
-  return { open, openAddon, next, stop, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+  // the app is being left (Back on Home): a video stops (nothing on screen to watch); music and Sound only go on
+  function leaving(m = {}) {
+    if (!cur) return;
+    const music = !!m.soundOnly || E.audioOnly || /\s-\sTopic$/.test(cur.channel?.name || "");
+    if (!music) stop();
+  }
+  return { open, openAddon, next, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
     upNext, playsOn: () => autoplay() || qi < queue.length - 1 || Queue.items.length > 0 };
 })();
 
@@ -2470,8 +2499,12 @@ function route() {
   TvCards.stop();   // (the settings pages' cards: only while one of them is on screen)
   TvCards.before(path);
   if (!path.startsWith("/remote/")) leaveRemote();   // the cast bar keeps listening while casting
+  if (!path.startsWith("/remote/") && Cast.text) TypeNote.tell();   // (off the remote with a box open on the TV: the app's notification)
   const watching = path.startsWith("/watch/") || path.startsWith("/play/");
   FocusPane.route(path);
+  // the app's Back: from a tab, Home; on Home, "Press Back again to leave"; elsewhere back a page (it went through every
+  // tab ever opened: the QA report)
+  try { window.EncoreTVAndroid?.setBack?.(path === "/" || path === "" ? "home" : TOP_TABS.test(path) ? "tab" : ""); } catch { /* an older app */ }
   Player.park(watching);
   const nav = /^\/(watch|movies|shows|title|play|anime)\b/.test(path) ? "watch" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
@@ -2859,6 +2892,47 @@ function acard(a) {
     <div class="v-title">${esc(a.name)}</div><div class="v-sub">${esc(sub)}</div></a>`;
 }
 const posterRow = (items) => `<div class="grid ${CardStyle.wide ? "backdrops" : "posters"} row">${items.map(tcard).join("")}</div>`;
+// when something comes out, short: "Today 9:00 PM", "Tomorrow", "Thu 8:00 AM" (a day only: the show's own day, not moved
+// by time zones). x: {at (s), timed, day: "YYYY-MM-DD"}
+function comingWhen(x) {
+  const now = new Date(), midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  if (x.timed && x.at) {
+    const d = new Date(x.at * 1000), days = Math.round((midnight(d) - midnight(now)) / 86400000);
+    return `${days <= 0 ? "Today" : days === 1 ? "Tomorrow" : d.toLocaleDateString([], { weekday: "short" })} ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  }
+  if (!x.day) return "";
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const days = Math.round((Date.parse(`${x.day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : new Date(`${x.day}T12:00:00Z`).toLocaleDateString([], { weekday: "short", timeZone: "UTC" });
+}
+// Home's Coming this week: the episode's still (an anime's banner), when it's out on it, the show, which episode; opens
+// the show's page (Remind me is there)
+function comingCard(x) {
+  const when = comingWhen(x), sub = x.sub + (x.more ? ` · +${x.more} more` : "");
+  const fp = FocusPane.note(`c:${x.key}`, { art: x.thumb, title: x.title, meta: [when, sub, x.reminder ? "Reminder set" : ""].filter(Boolean).join(" · ") });
+  return `<a class="vcard coming" href="${esc(x.link)}"${fp}><div class="thumb"><img loading="lazy" src="${img(x.thumb, 544)}" alt="">
+    <span class="ep-badge when">${esc(when)}</span>${x.reminder ? `<span class="badge" aria-label="Reminder set">${svg("bell")}</span>` : ""}</div>
+    <div class="v-title">${esc(x.title)}</div><div class="v-sub">${esc(sub)}</div></a>`;
+}
+// Remind me, on a show's or an anime's page: its next episode, told when it's out (alerts: the bell, and the phone app),
+// following it or not
+const Remind = {
+  button: (id) => `<button class="btn" id="${id}" aria-pressed="false">${svg("bell")} Remind me</button>`,
+  async wire(btn, body, key, what) {
+    if (!btn) return;
+    const draw = (on) => { btn.setAttribute("aria-pressed", String(on)); btn.innerHTML = `${svg(on ? "check" : "bell")} ${esc(on ? `Reminder set: ${what}` : `Remind me: ${what}`)}`; };
+    draw(false);
+    try { draw(((await api("/api/tv/reminders")).items || []).some((r) => r.key === key)); } catch { /* as it is */ }
+    btn.onclick = async () => {
+      const on = btn.getAttribute("aria-pressed") !== "true";
+      try {
+        await api("/api/tv/reminders", { method: "POST", body: { ...body, ...(on ? {} : { remove: true }) } });
+        draw(on);
+        toast(on ? `You'll be told when ${what} is out` : "Reminder off");
+      } catch (e) { toast(e.message); }
+    };
+  },
+};
 // OK on a Continue watching card (or a new episode, or Next up): resume it (the same version), go to its page, another
 // version, or take it off Continue watching
 document.addEventListener("click", (e) => {
@@ -3172,6 +3246,9 @@ const UpNext = (() => {
     const cr = Sponsor.creditsAt(cur.id);
     const at = episode ? (cr != null && cr > E.duration * 0.5 ? cr : E.duration - 30) : E.duration - COUNT;   // (credits only past halfway)
     if (E.time < at - 5 && (forId === cur.id || held === cur.id)) { clear(); held = null; return; }   // (rewound, or started again: it comes again at the credits)
+    // showing: what plays next can change meanwhile (a video found to be watched, with Hide watched on): the card
+    // follows, so it names the one that plays (the QA report: it named one, another played)
+    if (forId === cur.id && !episode && next?.id && Player.upNext()?.id !== next.id && E.time < E.duration - 1.5) { show(cur, false); return; }
     if (forId === cur.id || held === cur.id) return;
     if (E.time < at || E.time > E.duration - 1.5) return;
     forId = cur.id;
@@ -3187,7 +3264,7 @@ const UpNext = (() => {
     } else {
       const v = Player.upNext();
       if (!v || !Player.playsOn()) return;   // (YouTube: only when something would play on by itself)
-      n = { title: v.title, sub: v.channel?.name || "", thumb: v.thumb };
+      n = { id: v.id, title: v.title, sub: v.channel?.name || "", thumb: v.thumb };
     }
     if (my !== seq || Player.current?.id !== cur.id) return;
     next = n;
@@ -3539,6 +3616,9 @@ async function renderTitle(tok, kind, id, season) {
     : { title: t.name, name: t.name, poster: t.poster, thumb: t.background || t.poster, back: `#/title/${enc(kind)}/${enc(t.id)}` };
   const movie = !t.episodes.length;
   const resumeAt = movie ? pos(Titles.key(kind, t.id)) : 0;
+  // Remind me: its next episode coming out (a show you don't follow: following tells you anyway)
+  const nowIso = new Date().toISOString();
+  const soonEp = movie || t.following ? null : t.episodes.filter((e) => e.season > 0 && e.released && e.released > nowIso).sort((x, y) => (x.released < y.released ? -1 : 1))[0];
   const episodesOf = (n) => t.episodes.filter((e) => e.season === n).map((e) => {
     const at = pos(Titles.key(kind, e.id));
     return `<button class="episode" data-ep="${esc(e.id)}"><img loading="lazy" src="${img(e.thumb || t.background || t.poster, 544)}" alt="">
@@ -3557,6 +3637,7 @@ async function renderTitle(tok, kind, id, season) {
             <button class="btn" id="t-versions">Versions…</button>` : ""}
           <button class="btn" id="t-lib" aria-haspopup="menu">${Library.button(t.library)}</button>
           ${movie ? "" : `<button class="btn" id="t-follow" aria-pressed="${!!t.following}">${svg(t.following ? "check" : "bell")} ${t.following ? "Following" : "Follow"}</button>`}
+          ${soonEp ? Remind.button("t-remind") : ""}
           ${t.trailer ? `<a class="btn" href="#/watch/${enc(t.trailer)}">Trailer</a>` : ""}
         </div>
         <div id="t-cast" class="t-cast"></div></div></div>
@@ -3581,6 +3662,11 @@ async function renderTitle(tok, kind, id, season) {
   if (movie) {
     $("#t-play").onclick = () => Titles.play(kind, t.id, show(null), Titles.lastVersion(kind, t.id));
     $("#t-versions").onclick = () => Titles.pick(kind, t.id, show(null));
+  }
+  if (soonEp) {
+    const r = soonEp.released, timed = !/T00:00:00(\.0+)?Z$/.test(r) && r.length > 10;
+    Remind.wire($("#t-remind"), { kind: "series", show: t.id, season: soonEp.season, episode: soonEp.episode }, `series:${t.id}:${soonEp.season}:${soonEp.episode}`,
+      `S${soonEp.season} E${soonEp.episode} · ${comingWhen({ at: Date.parse(r) / 1000, timed, day: r.slice(0, 10) })}`);
   }
   $("#t-follow")?.addEventListener("click", async (e) => {
     const b = e.currentTarget, on = b.getAttribute("aria-pressed") !== "true";
@@ -4272,6 +4358,8 @@ async function renderAnimeShow(tok, id) {
   const epShow = (x) => ({ title: `${a.name} · Ep ${x.n}${x.name ? ` · ${x.name}` : ""}`, name: a.name, show: p.item, season: 1, episode: x.n, episode_name: x.name,
     poster: a.poster, thumb: x.thumb || a.banner || a.poster, back: `#/anime/${a.id}` });
   const movieShow = () => ({ title: a.name, name: a.name, poster: a.poster, thumb: a.banner || a.poster, back: `#/anime/${a.id}` });
+  // Remind me: its next episode's airing time (AniList's), when it's not on your Watching list (that tells you anyway)
+  const remindable = () => a.next?.at && a.next.at * 1000 > Date.now() && !["CURRENT", "REPEATING"].includes(e?.status);
   const draw = () => {
     const prog = e?.progress || 0;
     const nextEp = movie ? null : p.episodes.find((x) => x.n === prog + 1) || (!e ? p.episodes[0] : null);
@@ -4291,6 +4379,7 @@ async function renderAnimeShow(tok, id) {
               <b id="an-progress">Ep ${prog}${a.episodes ? ` / ${a.episodes}` : ""}</b><button class="btn small" id="an-plus" aria-label="One episode more">+</button></span>` : ""}
             <button class="btn" id="an-score">★ ${e?.score ? `${e.score}` : "Score"}</button>
             <button class="btn" id="an-audio" aria-pressed="${audio === "dub"}">${audio === "dub" ? "Dub" : "Sub"}</button>
+            ${remindable() ? Remind.button("an-remind") : ""}
           </div>
           ${p.sites?.length ? Where.row({ sites: p.sites }) : ""}
           ${p.playable ? "" : `<p class="muted small">${p.kitsu ? 'To play it, add your addon (AIOStreams) link on the <a href="#/account">Account</a> page.' : "Encore can't find this one in anime addons yet."}</p>`}
@@ -4319,6 +4408,8 @@ async function renderAnimeShow(tok, id) {
       [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => ({ label: `${n}`, icon: e?.score === n ? "check" : "star", run: () => set({ score: n }, `Scored ${n}`) }))
         .concat(e?.score ? [{ label: "Clear the score", icon: "close", run: () => set({ score: 0 }) }] : []));
     $("#an-audio").onclick = () => set({ audio: audio === "dub" ? "sub" : "dub" }, audio === "dub" ? "Subtitled versions first" : "Dubbed versions first");
+    if (remindable()) Remind.wire($("#an-remind"), { kind: "anime", id: a.id, episode: a.next.episode }, `anime:${a.id}:${a.next.episode}`,
+      `Episode ${a.next.episode} · ${comingWhen({ at: a.next.at, timed: true })}`);
     view.querySelector(".episodes")?.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-ep]"); if (!b) return;
       const x = p.episodes.find((y) => y.n === +b.dataset.ep);
@@ -4449,8 +4540,9 @@ async function renderHome(tok) {
     if (stale(tok)) return;
     const box = $(`#home-more [data-row="${r.id}"]`);
     if (box) box.innerHTML = html;
-    // the remote lands as soon as there's something to land on (an empty row isn't: it went to a recent search)
-    if (SpatialNav.on && html && !landed) { landed = true; SpatialNav.settle(); }
+    // the remote lands as soon as a YouTube row has something (an empty row isn't: it went to a recent search; the
+    // banner isn't: OK there started a movie); with none, once all are in
+    if (SpatialNav.on && html && !landed && YT_ROWS.has(r.id)) { landed = true; SpatialNav.settle(); }
   }));
   if (stale(tok)) return;
   // (once the rows are in: while they load it was the only thing to land on, and the remote came back to it)
@@ -4508,6 +4600,10 @@ const Spotlight = (() => {
 
 // Home's rows (HomeRows.list: in the profile's order, settings tv_home [{id, on}]; rows it doesn't know yet come at
 // the end, shown). YouTube's first by default (the owner's choice), then movies, shows and anime
+// the side menu's pages (and the Watch tabs): Back goes Home from them
+const TOP_TABS = /^\/(foryou|watch|movies|shows|anime|search|library|alerts|account)$/;
+// Home's YouTube rows: the remote lands on the first of these that has something (the owner's pick)
+const YT_ROWS = new Set(["live", "subs", "foryou", "later"]);
 const HomeRows = (() => {
   const ROWS = [
     { id: "spotlight", name: "Spotlight", what: "A big banner: what to continue, and new episodes (not with the TV's focus pane)", need: "tv_addons" },
@@ -4518,7 +4614,7 @@ const HomeRows = (() => {
     { id: "later", name: "Watch later", what: "YouTube" },
     { id: "alerts", name: "New for you", what: "New episodes, anime and videos from channels with a bell" },
     { id: "newEpisodes", name: "New episodes", what: "Shows you follow", need: "tv_addons" },
-    { id: "airing", name: "Anime airing this week", what: "Anime on your list", need: "tv_anime" },
+    { id: "coming", name: "Coming this week", what: "New episodes of shows you follow, anime you're watching and reminders, the next 7 days", need: ["tv_addons", "tv_anime"] },
     { id: "library", name: "Your library", what: "Movies and shows you want to watch or are watching", need: "tv_addons" },
     { id: "animePlan", name: "Anime: plan to watch", what: "From your anime list", need: "tv_anime" },
   ];
@@ -4533,7 +4629,7 @@ const HomeRows = (() => {
     });
     return out;
   }
-  const allowed = (r) => !r.need || Features.has(r.need);
+  const allowed = (r) => !r.need || [].concat(r.need).some((f) => Features.has(f));
   const here = (r) => r.id !== "spotlight" || !document.body.classList.contains("fp-on");   // (the TV's focus pane does the Spotlight's job)
   const sh = { shelf: true };
   const head = (title, link, label = "See all") => link ? `<div class="shelf-head"><h2>${title}</h2><a class="chip small" href="${link}">${label}</a></div>` : `<h2>${title}</h2>`;
@@ -4578,10 +4674,9 @@ const HomeRows = (() => {
       const ne = await api("/api/tv/addon/new-episodes", { timeout: 60000 });
       return ne.new?.length ? head("New episodes", "#/movies/follows", "Shows you follow") + grid(ne.new, sh) : "";
     }
-    if (id === "airing") {
-      const h = await animeHome(shared);
-      return h.airing?.length ? head("Anime airing this week", "#/anime") + `<div class="soon">${h.airing.map((c) =>
-        `<a class="soon-row" href="#/anime/${c.id}"><b>${esc(Anime.airs(c.next.at))}</b> <span>${esc(c.name)} · Ep ${c.next.episode}</span></a>`).join("")}</div>` : "";
+    if (id === "coming") {
+      const r = await api("/api/tv/coming", { timeout: 60000 });
+      return r.items?.length ? `<h2>Coming this week</h2><div class="grid shelf">${r.items.map(comingCard).join("")}</div>` : "";
     }
     if (id === "library") {
       const lib = await api("/api/tv/addon/library");
@@ -4663,13 +4758,15 @@ async function renderSearch(tok, q, f, s) {
   if (s === "titles") return titleResults(tok, q, $("#results"));
   if (s === "anime") return animeResults(tok, q, $("#results"));
   store.set(ukey("recentSearches"), [q, ...recent.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 12));
+  // (still this search's page: its spinner is up for these words; a redraw meanwhile left it spinning for good)
+  const mine = () => !stale(tok) || (location.hash.startsWith("#/search") && $("#page-q")?.value === q && !!$("#results .spinner"));
   try {
-    const { results } = await api(`/api/tv/search?q=${enc(q)}${f ? "&f=" + enc(f) : ""}`);
-    if (stale(tok)) return;
+    const { results } = await api(`/api/tv/search?q=${enc(q)}${f ? "&f=" + enc(f) : ""}`, { timeout: 25000 });
+    if (!mine()) return;
     const chans = results.filter((c) => c.type === "channel");
     const rest = results.filter((c) => c.type !== "channel");
     $("#results").innerHTML = (chans.length ? grid(chans, { cls: "channels" }) : "") + grid(rest, { empty: "Nothing found." });
-  } catch (e) { if (!stale(tok)) $("#results").innerHTML = failed(e); }
+  } catch (e) { if (mine()) $("#results").innerHTML = failed(e.name === "AbortError" ? new Error("YouTube took too long to answer") : e); }
 }
 
 async function renderWatch(tok, id, qs) {
@@ -5477,7 +5574,7 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label>
-      ${document.body.dataset.layout === "tv" ? `<label class="sb-row"><span>Details of the card you're on, at the top<br><span class="muted small">Its picture, name, description and how far you got, like a TV's home screen</span></span>
+      ${document.body.dataset.layout === "tv" ? `<label class="sb-row"><span>Big preview at the top<br><span class="muted small">The card you're on, shown big at the top of the screen (its picture, name, description and how far you got), like a TV's home screen. The page scrolls below it.</span></span>
         <input type="checkbox" id="acc-fp" ${FocusPane.enabled() ? "checked" : ""}></label>` : ""}
       <label class="sb-row"><span>Movies &amp; shows in rows</span><select id="acc-cards" aria-label="Movies and shows in rows">${Object.entries(CardStyle.NAMES).map(([k, n]) =>
         `<option value="${k}" ${CardStyle.get() === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label></div>
@@ -5507,6 +5604,9 @@ async function renderAccount(tok) {
       <p class="muted small">Phones signed in to this profile can send videos to this device while Encore TV is open on it (Cast button on a video).</p>
       <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
       <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label></div>
+    ${window.EncoreTVAndroid?.typeNotifyOn && !tvMode ? `<div class="panel"><h2 class="panel-h">Type on your TV</h2>
+      <p class="muted small">While this phone controls your TV, the remote has a box that types onto the TV, letter by letter. When the TV opens a text box (a search, say) and the remote isn't in front, a notification lets you type into it.</p>
+      <label class="sb-row"><span>Be a keyboard for the TV (the notification)</span><input type="checkbox" id="acc-typing" ${window.EncoreTVAndroid.typeNotifyOn() ? "checked" : ""}></label></div>` : ""}
     <div class="panel"><h2 class="panel-h">Alerts</h2>
       <p class="muted small">New episodes of shows you follow, anime you're watching, and new videos from channels you put a bell on (on a
         channel's page) show under the bell at the top. ${window.EncoreTVAndroid?.alertsOn && !tvMode ? "This phone tells you about them too, about once an hour, never between 10 pm and 8 am." : "The Encore TV app on your phone tells you about them too, about once an hour, never between 10 pm and 8 am."}</p>
@@ -5533,7 +5633,8 @@ async function renderAccount(tok) {
   SpeedTest.wire();
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-cards").onchange = (e) => { CardStyle.set(e.target.value); toast("Saved on this device"); };
-  $("#acc-fp")?.addEventListener("change", (e) => { FocusPane.set(e.target.checked); toast(e.target.checked ? "The focus pane is on" : "The focus pane is off"); });
+  $("#acc-fp")?.addEventListener("change", (e) => { FocusPane.set(e.target.checked); toast(e.target.checked ? "Big preview at the top: on" : "Big preview at the top: off"); });
+  $("#acc-typing")?.addEventListener("change", (e) => { try { window.EncoreTVAndroid.setTypeNotify(e.target.checked); } catch { /* older app */ } toast(e.target.checked ? "This phone offers to type when your TV opens a text box" : "No typing notifications on this phone"); });
   $("#acc-alerts")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setAlerts(e.target.checked); toast(e.target.checked ? "This phone will tell you about new episodes and videos" : "No alerts on this phone"); });
   $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
@@ -6038,14 +6139,38 @@ const SpatialNav = (() => {
     const picked = fresh === location.hash; fresh = null;   // (picked from a list: its top; Back: where you were)
     try { const k = !picked && places.get(location.hash); again = k && $(`#view ${k}`); } catch { /* an odd address */ }
     if (again && visible(again) && (!again.matches("input") || location.hash.startsWith("#/search"))) return again;
+    if (/^#?\/?$/.test(location.hash.replace(/^#/, ""))) {   // Home: the first card of its first YouTube row (in the profile's order)
+      for (const row of $$("#home-more [data-row]")) {
+        if (!YT_ROWS.has(row.dataset.row)) continue;
+        const el = $$(".grid a", row).find(visible); if (el) return el;
+      }
+    }
     const firsts = location.hash.startsWith("#/search") ? ["#view input[type=search]", "#view .grid a"]
-      : ["#view .title-page .actions .btn.accent", "#view .anime-page .actions .btn", "#view .d-cards .d-card", "#view .spotlight .btn.accent", "#view .grid a", "#view .chip", "#view input[type=search]"];
+      : ["#view .title-page .actions .btn.accent", "#view .anime-page .actions .btn", "#view .d-cards .d-card", "#view .grid a", "#view .spotlight .btn", "#view .chip", "#view input[type=search]"];
     for (const q of firsts) { const el = $$(q).find(visible); if (el) return el; }
     return $$(SEL, $("#view")).find((el) => visible(el) && !el.closest("[hidden]")) || null;   // else the first thing on it
   }
   // presses close together (a held arrow): the page jumps along with the focus; a smooth scroll for each one fell
   // further and further behind
   let lastMove = 0;
+  // where the card you land on goes: the middle of the screen; with the big preview at the top, its row right under
+  // the preview with its heading in view, so no half row shows above it (a card too tall for that: the middle)
+  // (a row's heading: the h2, or the heading line with its See all, just before the row)
+  const headingOf = (el) => {
+    const box = el.closest(".grid, .soon, .chips, .d-cards, .an-row, .cast-row");
+    const h = box?.previousElementSibling;
+    return h?.matches("h2, .shelf-head") ? h : null;
+  };
+  function reveal(el, behavior = "auto") {
+    const m = $("main");
+    if (!document.body.classList.contains("fp-on") || !m?.contains(el)) return el.scrollIntoView({ block: "center", inline: "nearest", behavior });
+    const mr = m.getBoundingClientRect(), h = headingOf(el);
+    const top = (h || el).getBoundingClientRect().top - (h ? 6 : 12), bottom = el.getBoundingClientRect().bottom + 12;
+    if (bottom - top > mr.height) return el.scrollIntoView({ block: "center", inline: "nearest", behavior });
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });   // (along its row first)
+    const by = (h || el).getBoundingClientRect().top - (h ? 6 : 12) - mr.top;
+    if (Math.abs(by) > 1) m.scrollBy({ top: by, behavior });
+  }
   const glide = () => { const now = performance.now(), slow = now - lastMove > 280; lastMove = now; return slow ? "smooth" : "auto"; };
   function move(key, held = false) {
     const cur = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -6053,14 +6178,16 @@ const SpatialNav = (() => {
     // from the side menu, right goes into the page (not the search box at the top)
     if (cur?.closest(".side-nav, .brand") && key === "ArrowRight") {
       const el = landing();
-      if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "center", inline: "nearest", behavior }); return true; }
+      if (el) { el.focus({ preventScroll: true }); reveal(el, behavior); return true; }
     }
     // past the top or the bottom of the page: on to the top bar, or the corner player
     let next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
     // nothing further right in a row (or below the page): the corner player, while something plays
-    if ((!next || (key === "ArrowDown" && !next.closest("#view, #dock"))) && (key === "ArrowRight" || key === "ArrowDown") && cur?.closest("#view") && !$("#dock").hidden) {
+    if ((!next || (key === "ArrowDown" && !next.closest("#view, #dock"))) && (key === "ArrowRight" || (key === "ArrowDown" && !held)) && cur?.closest("#view") && !$("#dock").hidden) {
       next = $("#dock-open");
     }
+    // Down from the page never leaves it for the side menu (it went to Account, at the menu's foot, and the page stopped)
+    if (key === "ArrowDown" && next && cur?.closest("#view") && !next.closest("#view, #dock")) next = null;
     // Left from the side menu (nothing further left): the corner player too
     if (!next && key === "ArrowLeft" && cur?.closest(".side-nav, .brand, #topbar") && !$("#dock").hidden) next = $("#dock-open");
     if (!next) {
@@ -6068,7 +6195,7 @@ const SpatialNav = (() => {
       return false;
     }
     next.focus({ preventScroll: true });
-    next.scrollIntoView({ block: "center", inline: "nearest", behavior });
+    reveal(next, behavior);
     return true;
   }
   const locked = (el) => TextLock.locked(el);   // (text boxes: web-shared/textlock.js)
@@ -6157,7 +6284,7 @@ const SpatialNav = (() => {
     const el = landing() || (into ? null : $("#top-q"));
     if (!el) return;
     el.focus({ preventScroll: true });
-    el.scrollIntoView({ block: "center", inline: "nearest" });
+    reveal(el);
   }
   if (tvMode) {
     document.body.classList.add("tvmode");
@@ -6358,6 +6485,87 @@ function setScreenVolume(level) {
   try { if (window.EncoreTVAndroid?.setVolume) return window.EncoreTVAndroid.setVolume(level); } catch { /* old app */ }
   $("#video").volume = level / 100;
 }
+// Type with your phone, the screen's side: a text box opened here (OK on it, with a TV remote; focused, in a browser)
+// is told to the phones controlling this screen, which then type into it, letter by letter ("type" commands, the
+// whole text each time). With no box open, a phone's typing opens Search here, with its words, as it types.
+const TypeIn = (() => {
+  const TEXT = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden]):not([type=file]), textarea";
+  const KINDS = ["search", "password", "email", "url", "number", "tel"];
+  let cur = null, seq = 0, sent = null, timer = 0, want = null;
+  const label = (el) => (el.getAttribute("aria-label") || el.placeholder || "Text").slice(0, 80);
+  const kind = (el) => (el.tagName === "INPUT" && KINDS.includes(el.type) ? el.type : "text");
+  function tell() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {   // (a moment later: moving between boxes, or a page drawn again, isn't a close and an open)
+      if (!Screen.listening) return;
+      const el = cur?.isConnected ? cur : null;
+      const body = el ? { open: true, field: el.dataset.tt, label: label(el), kind: kind(el), value: el.type === "password" ? "" : el.value } : { open: false };
+      const key = el ? `${body.field}|${body.label}|${body.kind}` : "";
+      if (key === sent) return;
+      sent = key;
+      api(`/api/tv/screens/${Screen.id()}/text`, { method: "POST", body }).catch(() => { sent = null; });
+    }, 150);
+  }
+  function opened(el) { if (!el.matches?.(TEXT) || el.disabled) return; if (!el.dataset.tt) el.dataset.tt = `t${++seq}`; cur = el; tell(); }
+  function closed(el) { if (cur === el) { cur = null; tell(); } }
+  // a TV remote: a box is open while TextLock lets you type in it (OK on it); a browser: while it has the focus
+  new MutationObserver((ms) => {
+    for (const m of ms) {
+      if (m.type === "attributes") { if (m.target.dataset.typing) opened(m.target); else closed(m.target); }
+      else if (cur && !cur.isConnected) { cur = null; tell(); }   // (the page moved on)
+    }
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-typing"] });
+  document.addEventListener("focusin", (e) => { if (!tvMode) opened(e.target); });
+  document.addEventListener("focusout", (e) => { if (!tvMode) closed(e.target); });
+  // where a phone's typing goes: the open box (the one it names); else this screen's Search page, opened for it
+  async function box(field) {
+    const named = field && document.querySelector(`[data-tt="${CSS.escape(field)}"]`);
+    if (named?.isConnected) return named;
+    if (cur?.isConnected) return cur;
+    if (!location.hash.startsWith("#/search")) location.hash = "#/search";
+    for (let i = 0; i < 60; i++) { const q = $("#page-q"); if (q) return q; await new Promise((r) => setTimeout(r, 50)); }
+    return null;
+  }
+  async function type(c) {
+    want = c;   // (letters come quickly: the last one wins)
+    const el = await box(c.field);
+    if (!el || want !== c) return;
+    if (el.value !== c.text) { el.value = c.text; el.dispatchEvent(new Event("input", { bubbles: true })); }   // (its suggestions follow)
+    if (document.activeElement !== el) el.focus({ preventScroll: true });   // (no keyboard: that's OK on it, here)
+    if (c.enter) { if (el.form) el.form.requestSubmit(); else el.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+  return { type, get open() { return cur; } };
+})();
+
+// Type with your phone, the phone's side in the app: while this phone controls a TV and the TV opens a text box, a
+// notification to type into (its reply field) when the remote page isn't in front. A password box, or the PIN lock
+// on: no reply field, tapping it opens the remote. Account turns it off on this phone (and so does the notification).
+const TypeNote = (() => {
+  const B = () => window.EncoreTVAndroid;
+  let shown = false;
+  function tell(sc = Cast.screen, t = Cast.text) {
+    const b = B();
+    if (typeof b?.typeRequest !== "function") return;
+    const front = !document.hidden && location.hash.startsWith("#/remote/");
+    const on = t && sc && !front && (typeof b.typeNotifyOn !== "function" || b.typeNotifyOn());
+    try {
+      if (on) { b.typeRequest(JSON.stringify({ screen: sc.name, label: t.label, kind: t.kind, field: t.field, locked: !!PinLock.locked })); shown = true; }
+      else if (shown) { b.typeRequest("null"); shown = false; }
+    } catch { /* an older app */ }
+  }
+  function fromApp(m) {
+    if (m.type === "typereply" && Cast.screen && typeof m.text === "string") {   // typed in the notification: to the TV, and Enter
+      Cast.cmd({ cmd: "type", text: m.text.slice(0, 300), ...(m.field ? { field: m.field } : {}), enter: true });
+    } else if (m.type === "typeopen" && Cast.screen) location.hash = `#/remote/${enc(Cast.screen.id)}`;   // its tap: the remote, ready to type
+  }
+  // a reply (or a tap) that came while the page wasn't open: once it's back, and casting again
+  function pending() {
+    try { const j = B()?.takeTypeReply?.(); if (j) fromApp(JSON.parse(j)); } catch { /* an older app */ }
+  }
+  document.addEventListener("visibilitychange", () => tell());
+  return { tell, fromApp, pending };
+})();
+
 const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFirst, wireRemote, leaveRemote } = ScreenKit({
   deps: { api, store, toast, enc, esc, $, setIcon, Menu, tvMode },
   prefix: "/api/tv/screens", keys: { id: "tv.screenId", name: "tv.screenName", on: "tv.screen", cast: "tv.cast" }, item: "video",
@@ -6400,6 +6608,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
       }
       else if (c.cmd === "volume") setScreenVolume(c.level != null ? c.level : screenVolume() + (c.by || 0));
       else if (c.cmd === "sleep") Sleep.set(c.value);   // the sleep timer, from a phone
+      else if (c.cmd === "type") await TypeIn.type(c);   // typing from a phone (letter by letter)
     },
   },
   cast: {
@@ -6409,6 +6618,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
     what: (sc) => sc.now?.video ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.video.title}` : "Nothing playing",
     stopLocal: async () => { if (Player.current) await Player.stop(); },
     bridge: () => window.EncoreTVAndroid,
+    onText: (sc, t) => TypeNote.tell(sc, t),   // (Type with your phone: the app's notification)
     appState: (sc, st) => ({ screen: sc.name, title: st.video.title || "", channel: castSub(st.video),
       art: st.video.thumb ? new URL(img(st.video.thumb, 544), location.href).href : "", playing: !!st.playing,
       pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000), live: !!st.live }),
@@ -6599,6 +6809,8 @@ async function renderRemote(tok, sid) {
       <button class="btn" id="r-volup" aria-label="Volume up">${svg("volume")} +</button>
       ${sc.chromecast && CastBackend.queueable() ? `<button class="btn" id="r-cc" aria-label="Subtitles">${svg("cc")} Subtitles</button>` : ""}
     </div>
+    ${sc.chromecast ? "" : `<form class="remote-type" id="r-type" autocomplete="off" role="search"><label class="muted small" id="r-type-l" for="r-text"></label>
+      <input class="field" id="r-text" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"></form>`}
     ${sc.chromecast ? "" : `<div class="remote-row"><button class="btn" id="r-sleep">${svg("clock")} <span id="r-sleep-t">Sleep timer</span></button></div>`}
     <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button></div>
     <div class="remote-row"><button class="btn" id="r-leave" aria-label="Disconnect this phone; the video keeps playing on the screen">Leave it playing</button><button class="btn danger" id="r-stop">Stop casting</button></div>
@@ -6636,6 +6848,31 @@ async function renderRemote(tok, sid) {
     const lost = $("#r-lost"); lost.hidden = !Cast.lost; lost.textContent = Cast.lost ? `Reconnecting to ${sc.name}… (what's on keeps playing)` : "";
   };
   draw();
+  // Type with your phone: always here; when the TV opens a text box it says which, has what's in it, and gets the keyboard
+  // (letters go as you type; Enter is Enter there). Nothing open on the TV: what you type opens its Search, as you type
+  const tbox = $("#r-text");
+  if (tbox) {
+    let field = null, tt = 0;
+    const drawText = (t) => {
+      if (!$("#r-text")) return offText();
+      const was = field;
+      field = t?.field || null;
+      $("#r-type-l").textContent = t ? `Typing on ${sc.name}: ${t.label}` : `Type on ${sc.name}`;
+      tbox.placeholder = t ? t.label : "Type to search there";
+      tbox.type = t?.kind === "password" ? "password" : "text";
+      if (field && field !== was) {
+        tbox.value = t.value || "";
+        tbox.focus({ preventScroll: true });
+        try { window.EncoreTVAndroid?.showKeyboard?.(); } catch { /* an older app */ }
+      } else if (!field && was) tbox.value = "";
+    };
+    const offText = Cast.onText(drawText);
+    drawText(Cast.text);
+    const send = (enter = false) => cmd({ cmd: "type", text: tbox.value.slice(0, 300), ...(field ? { field } : {}), ...(enter ? { enter: true } : {}) });
+    tbox.oninput = () => { clearTimeout(tt); tt = setTimeout(send, 120); };
+    $("#r-type").onsubmit = (e) => { e.preventDefault(); clearTimeout(tt); send(true); if (!field) tbox.value = ""; tbox.blur(); };
+  }
+  TypeNote.tell();   // (in front now: no notification)
   // play/pause, next, volume, seek, Reconnect, Leave it playing, Stop casting, Continue here: shared (web-shared/screens.js)
   rm = wireRemote({ sc, get st() { return st; }, set st(v) { st = v; }, draw, fmtTime,
     here: async (v, at) => {

@@ -466,6 +466,25 @@ def main():
         check("New episodes: out lately, not finished", [e["id"] for e in ne["new"]] == ["a:series:tt0000002:2:3"])
         check("Coming soon: next week's", [e["id"] for e in ne["soon"]] == ["a:series:tt0000002:2:4"] and ne["follows"] == 1)
         check("others don't follow it", b.j("/api/tv/addon/follows")["items"] == [] and b.j("/api/tv/addon/new-episodes")["new"] == [])
+        # --- Coming this week (Home), and Remind me
+        co = a.j("/api/tv/coming")["items"]
+        check("Coming this week: a followed show's episode next week, to its page on that season, with its day",
+              [x["key"] for x in co] == ["ep:a:series:tt0000002:2:4"] and co[0]["link"] == "#/title/series/tt0000002?s=2"
+              and co[0]["sub"].startswith("S2 E4") and co[0]["timed"] is False and len(co[0]["day"]) == 10 and co[0]["at"] > time.time() and not co[0]["reminder"])
+        check("Coming this week: others' are their own", b.j("/api/tv/coming")["items"] == [])
+        rem = lambda who, **k: who.req("/api/tv/reminders", "POST", {"kind": "series", "show": "tt0000002", "season": 2, "episode": 4, **k})  # noqa: E731
+        check("Remind me: an episode coming, without following the show", rem(b)[0] == 200
+              and [x["key"] for x in b.j("/api/tv/reminders")["items"]] == ["series:tt0000002:2:4"])
+        bco = b.j("/api/tv/coming")["items"]
+        check("Remind me: it's in Coming this week too, marked", [x["key"] for x in bco] == ["ep:a:series:tt0000002:2:4"] and bco[0]["reminder"])
+        check("Remind me: not one that's out, not one that isn't there, a show's id",
+              rem(b, episode=3)[0] == 400 and rem(b, season=9, episode=9)[0] == 404 and rem(b, show="../x")[0] == 400
+              and b.req("/api/tv/reminders", "POST", {"kind": "film"})[0] == 400)
+        check("Remind me: off", rem(b, remove=True)[0] == 200 and b.j("/api/tv/reminders")["items"] == [] and b.j("/api/tv/coming")["items"] == [])
+        rem(a)
+        co = a.j("/api/tv/coming")["items"]
+        check("Coming this week: followed and reminded: once", len(co) == 1 and co[0]["reminder"])
+        rem(a, remove=True)
         # --- Skip intro for regular shows: where the page asks (TheIntroDB, then IntroDB), learned hand skips, a key
         sk = a.j("/api/tv/shows/skips/series/tt0000002:1:2?len=1400")
         check("show skips: TheIntroDB then IntroDB, by the show's IMDb id, season, episode (and the file's length)",

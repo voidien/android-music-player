@@ -38,6 +38,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun backWanted(on: Boolean) { activity.pageWantsBack = on }
 
+    /** What Back does on the page shown now: "home" (asks, then leaves the app), "tab" (goes Home), "" (back a page). */
+    @JavascriptInterface
+    fun setBack(kind: String) { if (trusted()) activity.backKind = if (kind == "home" || kind == "tab") kind else "" }
+
     /** Chromecast (Chromecast.kt): the page's cast.js drives these; the answers come through window.__castNative. */
     @JavascriptInterface
     fun castAvailable(): Boolean = activity.chromecast.available()
@@ -106,6 +110,27 @@ class Bridge(private val activity: MainActivity) {
     /** Alerts on this phone (Alerts.kt): new episodes and videos, about hourly, not at night. A TV box: never. */
     @JavascriptInterface
     fun alertsOn(): Boolean = !activity.isTV && Prefs.alerts(activity)
+
+    /** Type with your phone (TypeNotify): the TV this phone controls opened a text box ({screen, label, kind, field,
+     *  locked}), or "null" (it closed, or the remote's in front). */
+    @JavascriptInterface
+    fun typeRequest(json: String) = ui {
+        if (activity.isTV) return@ui
+        if (json == "null") TypeNotify.cancel(activity) else TypeNotify.show(activity, JSONObject(json))
+    }
+
+    @JavascriptInterface
+    fun typeNotifyOn(): Boolean = !activity.isTV && Prefs.typeNotify(activity)
+
+    @JavascriptInterface
+    fun setTypeNotify(on: Boolean) = ui {
+        Prefs.setTypeNotify(activity, on)
+        if (on) activity.askNotificationsAgain() else TypeNotify.cancel(activity)
+    }
+
+    /** A reply typed (or a tap) while the page wasn't open: the page sends it once it's back. "" if none. */
+    @JavascriptInterface
+    fun takeTypeReply(): String = if (trusted()) TypeNotify.take() else ""
 
     @JavascriptInterface
     fun setAlerts(on: Boolean) = ui {

@@ -259,6 +259,9 @@ def main():
         me.j("/api/tv/history", method="POST", body={"video": v2})
         h = me.j("/api/tv/history")["items"]
         check("history (a double report counted once)", [x["id"] for x in h] == ["vvvvvvvvvv2", "vvvvvvvvvv1"])
+        me.j("/api/tv/history", method="POST", body={"video": v1})
+        check("history: each video once, at its latest play (the QA report: the same video many times)",
+              [x["id"] for x in me.j("/api/tv/history")["items"]] == ["vvvvvvvvvv1", "vvvvvvvvvv2"])
         check("history stores a clean video", set(h[0]) == {"type", "id", "title", "channel", "duration", "views", "published", "thumb", "live", "short", "played"})
         check("music history separate", me.j("/api/history")["tracks"] == [])
         evil = {**v1, "title": "x" * 5000, "thumb": "https://evil.example/x.jpg", "channel": {"name": "n", "id": "../../x"}, "extra": "<script>"}
@@ -624,6 +627,34 @@ def main():
         me.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "seek", "by": 10})
         c = tv_events.get(timeout=10)
         check("remote: seek forward", c["cmd"] == "seek" and c["by"] == 10)
+        # Type with your phone: the TV says a text box opened; the remote hears it, and types into it
+        tvc.j("/api/tv/screens/livingroom1234/text", method="POST", body={"open": True, "field": "q1", "label": "Search YouTube", "kind": "search", "value": "ca"})
+        t = remote.get(timeout=10)
+        while t.get("type") != "text":
+            t = remote.get(timeout=10)
+        check("typing: the remote hears the TV opened a text box (its name and what's in it)",
+              t["text"]["field"] == "q1" and t["text"]["label"] == "Search YouTube" and t["text"]["kind"] == "search" and t["text"]["value"] == "ca")
+        check("typing: and the phones' list says so", me.j("/api/tv/screens")["screens"][0]["text"]["field"] == "q1")
+        me.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "type", "text": "cats\x07", "field": "q1"})
+        c = tv_events.get(timeout=10)
+        check("typing: the TV gets the text (no control characters), live", c["cmd"] == "type" and c["text"] == "cats" and c["field"] == "q1" and c["enter"] is False)
+        me.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "type", "text": "x" * 400, "enter": True})
+        c = tv_events.get(timeout=10)
+        check("typing: 300 characters at most; Enter; no box named: the TV picks (its Search)", len(c["text"]) == 300 and c["enter"] is True and "field" not in c)
+        check("typing: text only", me.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "type", "text": 5})[0] == 400)
+        tvc.j("/api/tv/screens/livingroom1234/text", method="POST", body={"open": True, "field": "pw", "label": "Password", "kind": "password", "value": "secret"})
+        t = remote.get(timeout=10)
+        while t.get("type") != "text":
+            t = remote.get(timeout=10)
+        check("typing: a password box's contents never go to phones", t["text"]["kind"] == "password" and t["text"]["value"] == "")
+        check("typing: a box's name is checked", tvc.req("/api/tv/screens/livingroom1234/text", method="POST", body={"open": True, "field": "../x"})[0] == 400)
+        tvc.j("/api/tv/screens/livingroom1234/text", method="POST", body={"open": False})
+        t = remote.get(timeout=10)
+        while t.get("type") != "text":
+            t = remote.get(timeout=10)
+        check("typing: the box closed", t["text"] is None and me.j("/api/tv/screens")["screens"][0]["text"] is None)
+        check("typing: other profiles can't", other.req("/api/tv/screens/livingroom1234/text", method="POST", body={"open": False})[0] == 404)
+        check("typing: not the music app's screens", me.req("/api/screens/livingroom1234/command", method="POST", body={"cmd": "type", "text": "a"})[0] in (400, 404))
         check("a screen that isn't open", me.req("/api/tv/screens/kitchenscreen1/command", method="POST", body={"cmd": "pause"})[0] == 404)
         check("screens need a session", anon.req("/api/tv/screens")[0] == 401)
 

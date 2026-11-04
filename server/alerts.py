@@ -6,12 +6,18 @@ the profile's alerts began, so nothing pings for the past). The Encore TV app on
 at night) and notifies what came after the last one it notified. Pages show a badge for what came after the profile
 last looked (POST /api/tv/alerts/seen).
 
+Also episodes a profile asked to be reminded of (Remind me, on a show's or an anime's page; following it or not), once
+they're out, and Home's Coming this week (GET /api/tv/coming): followed shows' episodes, Watching anime and reminders
+in the next 7 days, soonest first.
+
 Only catalog and episode lists are read from the profile's addon (as for New episodes); never a stream.
 """
+import datetime
 import re
 import time
 import urllib.parse
 
+import addons
 import anime
 
 app = None   # the server module (app.py), set by setup() (tv.setup calls it)
@@ -23,6 +29,7 @@ def setup(app_module):
 
 
 WINDOW = 7 * 86400          # alerts are the last week's
+COMING = 7 * 86400          # Coming this week: the next 7 days
 COLLECT_TTL = 600           # what's out is looked up at most every 10 minutes per profile
 BELLS_MAX = 100
 CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
@@ -83,6 +90,58 @@ def aired_anime(uid, now=None):
     return out
 
 
+def release_of(released):
+    """An addon episode's release (ISO: a day, or a day and a time): (timestamp, has a time), or (None, False)."""
+    if not isinstance(released, str) or len(released) < 10:
+        return None, False
+    try:
+        d = datetime.datetime.fromisoformat(released[:19] if len(released) >= 19 else released[:10])
+    except ValueError:
+        return None, False
+    d = d.replace(tzinfo=datetime.timezone.utc)
+    return d.timestamp(), (d.hour, d.minute, d.second) != (0, 0, 0)
+
+
+def coming_episode(e, reminder=False):
+    """A show's episode coming out (tv.addon_episode, unified) for Coming this week: its page, on that season (an
+    anime's: the Anime tab's)."""
+    at, timed = release_of(e.get("released"))
+    sub = f"S{e['season']} E{e['episode']}" + (f" · {e['episode_name']}" if e.get("episode_name") else "")
+    link = f"#/anime/{e['anilist']}" if e.get("anilist") else f"#/title/series/{urllib.parse.quote(e['show'], safe='')}?s={e['season']}"
+    return {"key": "ep:" + e["id"], "kind": "episode", "title": e.get("name") or "", "sub": sub, "thumb": e.get("thumb") or e.get("poster"),
+            "at": at, "day": (e.get("released") or "")[:10], "timed": timed, "link": link, "group": e.get("anilist") or e.get("show"),
+            "reminder": reminder, "item": e}
+
+
+def coming_anime(card, episode, at, reminder=False):
+    name = card.get("show_name") or card.get("name") or "Anime"
+    part = f" ({card['part']})" if card.get("part") else ""
+    return {"key": f"anime:{card['id']}:{episode}", "kind": "anime", "title": name + part, "sub": f"Episode {episode}",
+            "thumb": card.get("banner") or card.get("poster"), "at": at, "day": None, "timed": True, "link": f"#/anime/{card['id']}",
+            "group": card["id"], "reminder": reminder, "item": {"type": "anime", "id": card["id"], "episode": episode}}
+
+
+def airing_soon(uid, now, end):
+    """Anime the profile is Watching with their next episode between now and [end]: [show card (with "next")]."""
+    watching = anime.by_show([e for e in app.store.anime_list(uid) if e["status"] in ("CURRENT", "REPEATING")])
+    if not watching:
+        return []
+    cards = anime.cards_of([e["anilist_id"] for e in watching][:100])
+    out = []
+    for e in watching:
+        c = cards.get(e["anilist_id"])
+        nxt = (c or {}).get("next") or {}
+        if nxt.get("at") and nxt.get("episode") and now < nxt["at"] <= end:
+            out.append(anime.show_card(anime.list_card(e, c)))
+    return out
+
+
+def reminder_alert(r):
+    """A reminded episode, out now."""
+    it = r["item"]
+    return anime_alert(it, it["episode"]) if it.get("type") == "anime" else episode_alert(it)
+
+
 class AlertsRoutes:
     """Mixed into tv.TVRoutes."""
 
@@ -105,12 +164,103 @@ class AlertsRoutes:
                 out += [anime_alert(c, n) for c, n in aired_anime(self.uid)]
             except (app.UpstreamError, LookupError, ValueError) as e:
                 app.log("alerts: anime skipped:", str(e)[:120])
+        now = time.time()
+        out += [reminder_alert(r) for r in app.store.reminders(self.uid, now) if now - WINDOW < r["at"] <= now]   # (Remind me: out now)
         bells = app.user_settings(self.user).get("tv_bells") or []
         if bells:
             since = time.time() - WINDOW
             vids = tv.subscription_feed([{"id": c} for c in bells], limit=200)
             out += [video_alert(v) for v in vids if (v.get("published") or 0) >= since and not v.get("short")]
+        seen = set()
+        out = [a for a in out if not (a["key"] in seen or seen.add(a["key"]))]   # (a reminded episode of a show it follows: once)
         return app.CACHE.put(key, out, COLLECT_TTL)
+
+    def api_tv_coming(self, qs):
+        """Home's Coming this week: {"items": [{key, kind, title, sub, thumb, at, day, timed, link, reminder, more}]}: the
+        next 7 days' episodes of followed shows, Watching anime and reminders, one per show (its first; "more": how many
+        after it), soonest first."""
+        now = time.time()
+        end = now + COMING
+        found = []
+        if app.has_feature(self.user, "tv_addons") and app.store.get_addon(self.uid):
+            try:
+                _, soon = self.followed_episodes(back_days=0, ahead_days=7)
+                found += [coming_episode(e) for e in anime.unify(self.user, soon, once=False)]
+            except (app.UpstreamError, LookupError, ValueError, PermissionError) as e:
+                app.log("coming: followed shows skipped:", str(e)[:120])
+        if app.has_feature(self.user, "tv_anime"):
+            try:
+                found += [coming_anime(c, c["next"]["episode"], c["next"]["at"]) for c in airing_soon(self.uid, now, end)]
+            except (app.UpstreamError, LookupError, ValueError) as e:
+                app.log("coming: anime skipped:", str(e)[:120])
+        for r in app.store.reminders(self.uid, now):
+            if now < r["at"] <= end:
+                it = r["item"]
+                found.append(coming_anime(it, it["episode"], r["at"], True) if it.get("type") == "anime" else coming_episode(it, True))
+        found = [x for x in found if x["at"] and now - 3600 < x["at"] <= end]
+        found.sort(key=lambda x: (x["at"], x["key"]))
+        shows, out = {}, []
+        for x in found:
+            g = x["group"] or x["key"]
+            if g in shows:
+                if x["key"] != shows[g]["key"]:
+                    shows[g]["more"] = shows[g].get("more", 0) + 1
+                shows[g]["reminder"] = shows[g]["reminder"] or x["reminder"]
+                continue
+            shows[g] = x
+            out.append(x)
+        self.send_json({"items": [{k: v for k, v in x.items() if k != "group"} for x in out[:30]]})
+
+    def api_tv_reminders(self, qs):
+        self.send_json({"items": [{"key": r["key"], "at": r["at"]} for r in app.store.reminders(self.uid)]})
+
+    def api_tv_reminders_set(self, qs):
+        """Remind me: {"kind": "series", "show", "season", "episode"} or {"kind": "anime", "id", "episode"}; "remove": true
+        to take it off. The release time is Encore's own (the show's episode list; AniList's next airing), not the page's."""
+        import tv
+        b = self.read_body()
+        num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 100000 else None  # noqa: E731
+        ep, now = num(b.get("episode")), time.time()
+        if b.get("kind") == "series":
+            app.need_access(self.user, "tv_addons")
+            show, season = b.get("show"), num(b.get("season"))
+            if not isinstance(show, str) or not addons.ITEM_ID_RE.match(show) or show.count(":") > 1 or season is None or ep is None:
+                raise ValueError("show, season and episode")
+            key = f"series:{show}:{season}:{ep}"
+            if b.get("remove") is True:
+                app.store.remove_reminder(self.uid, key)
+                return self.send_json({"ok": True, "key": key, "on": False})
+            t = self.show_meta(self.addon(), "series", show)
+            e = next((x for x in t["episodes"] if x["season"] == season and x["episode"] == ep), None)
+            if not e:
+                raise LookupError("that episode isn't in the show's list")
+            at, _ = release_of(e.get("released"))
+            if not at:
+                raise ValueError("that episode has no date yet")
+            if at <= now:
+                raise ValueError("that episode is out already")
+            item = tv.addon_episode(t, e)
+        elif b.get("kind") == "anime":
+            app.need_access(self.user, "tv_anime")
+            aid = num(b.get("id"))
+            if not aid or ep is None:
+                raise ValueError("id and episode")
+            key = f"anime:{aid}:{ep}"
+            if b.get("remove") is True:
+                app.store.remove_reminder(self.uid, key)
+                return self.send_json({"ok": True, "key": key, "on": False})
+            c = anime.cards_of([aid]).get(aid)
+            nxt = (c or {}).get("next") or {}
+            if nxt.get("episode") != ep or not nxt.get("at") or nxt["at"] <= now:
+                raise ValueError("AniList has no airing time for that episode")
+            sc = anime.show_card(c)
+            at, item = nxt["at"], {"type": "anime", "id": aid, "name": sc.get("show_name") or c.get("name"), "part": sc.get("part"),
+                                   "poster": c.get("poster"), "episode": ep}
+        else:
+            raise ValueError("kind: series or anime")
+        app.store.set_reminder(self.uid, key, item, at)
+        app.CACHE.drop(("tvalerts", self.uid))
+        self.send_json({"ok": True, "key": key, "on": True, "at": at})
 
     def api_tv_alerts(self, qs):
         """{"items": [alert + "at"], "unread": count since the profile last looked, "seen", "now"}"""
@@ -134,4 +284,7 @@ class AlertsRoutes:
 ROUTES = [
     ("GET", r"^/api/tv/alerts$", AlertsRoutes.api_tv_alerts, False),
     ("POST", r"^/api/tv/alerts/seen$", AlertsRoutes.api_tv_alerts_seen, False),
+    ("GET", r"^/api/tv/coming$", AlertsRoutes.api_tv_coming, False),
+    ("GET", r"^/api/tv/reminders$", AlertsRoutes.api_tv_reminders, False),
+    ("POST", r"^/api/tv/reminders$", AlertsRoutes.api_tv_reminders_set, False),
 ]

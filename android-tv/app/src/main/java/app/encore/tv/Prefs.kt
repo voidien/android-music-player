@@ -31,6 +31,11 @@ object Prefs {
 
     fun setAlerts(c: Context, on: Boolean) = sp(c).edit().putBoolean("alerts", on).apply()
 
+    /** Type with your phone: the notification to type into a box the TV opened, while controlling it (Account). */
+    fun typeNotify(c: Context): Boolean = sp(c).getBoolean("typeNotify", true)
+
+    fun setTypeNotify(c: Context, on: Boolean) = sp(c).edit().putBoolean("typeNotify", on).apply()
+
     fun askedAlerts(c: Context): Boolean = sp(c).getBoolean("askedAlerts", false)
 
     fun setAskedAlerts(c: Context) = sp(c).edit().putBoolean("askedAlerts", true).apply()

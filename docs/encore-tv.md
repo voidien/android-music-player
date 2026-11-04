@@ -534,6 +534,68 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## The onn 4K Plus QA report, first fixes (0.2.124; the app parts need the app update)
+
+The QA session with adb on the owner's onn 4K Plus (app 1.0.173, server 0.2.120) found 8 major and 11 minor issues.
+Fixed here (the owner's choices in quotes):
+- **B2 Up next named one video, another played:** the card is made ~10 s before the end, the pick at the end; a video
+  found to be watched meanwhile (Hide watched) changed it. The card now follows the pick while it's up.
+- **B4 Back walked through every tab (14 presses):** the page tells the app what it shows (`Bridge.setBack`): a tab
+  (`TOP_TABS`) → Back goes Home; Home → "Press Back again to leave Encore TV" (the owner's pick), then leaves.
+- **Leaving the app (Back on Home):** "videos stop, music goes on": a video stops; Sound only or a YouTube Music track
+  (a "… - Topic" channel) plays on (`Player.leaving`).
+- **OK with the controls hidden pauses at once** (the owner's pick; the onn remote has no play/pause key) and shows
+  the controls on play/pause.
+- **Home's first focus:** "the first YouTube row" (Live now, subscriptions, For you, Watch later, in the profile's
+  order), not the banner's Play (one OK started a movie). The early landing waits for a YouTube row.
+- **B5 the corner player trapped the remote:** a held Down at the bottom of a page stays there; Down never leaves
+  the page for the side menu; when the corner player closes the remote lands back on the page; while typing in a
+  box the corner player steps aside (m1), and pages scroll clear of it.
+- **B6 History listed a video many times:** the History page shows each video once, at its latest play (the log
+  itself is kept: For you weighs repeats).
+- **B7 a search that never came back:** its answer is shown even if the page was redrawn meanwhile (its spinner
+  still up for those words); 25 s, then "YouTube took too long to answer" with Try again.
+- **m2 Next was slow (4.5–8 s):** in a list or the queue, the next video is looked up 15 s into the one playing.
+- **m3:** a JSON null no longer reaches the media session as "null".
+- **B1 an album stopped after one track out of sight:** not found by reading the code. Now, out of sight, the next
+  one starts straight in the player (no page change), and Server stats gets a line if it still doesn't start. The
+  next QA run tells which.
+- **Not yet:** B3 stalls (15–30 s; need the server's Speed and Bandwidth around one), B8 the black screen at launch
+  (needs the box), and the minors m4–m11, P1 (next round).
+
+## Coming this week and Remind me (0.2.123)
+
+The owner's choices: one Home row for shows and anime (it replaces "Anime airing this week"); cards with a day badge;
+opening one goes to the show's page, which has Remind me.
+- **Coming this week** (`GET /api/tv/coming`, alerts.py; Home row `coming`, `comingCard`): the next 7 days' episodes of
+  shows you follow, anime you're Watching (AniList's next airing) and your reminders, one card per show (its first
+  episode; "+3 more" after it), soonest first. The badge: "Today 9:00 PM", "Tomorrow", "Thu" (an addon episode with
+  only a day keeps that day; no time-zone shift). Opens the show's page on that season, or the anime's page.
+- **Remind me** (`POST /api/tv/reminders`, store `tv_reminders`): on a show's page you don't follow (its next episode
+  with a date) and an anime's page not on your Watching list (its next airing). The server finds the release time
+  itself (the show's episode list, AniList), refuses one that's out already, and keeps it until 2 weeks after.
+  Once it's out it's an alert like a followed show's (the same key, so a followed one is told once): the bell, and
+  the phone app's hourly check. Reminders show in Coming this week, marked with a bell.
+
+## Type with your phone (0.2.121; the notification needs the app update)
+
+The owner's choices: the phone's remote always has a box, and it also pops up (with the keyboard) when the TV opens a
+text box; any text box; live, letter by letter; with nothing open on the TV, typing opens its Search as you type; a
+notification only while the phone controls the TV, with a switch to turn it off; with Encore's PIN lock on, unlock first.
+- **The TV** (`TypeIn` in web-tv/app.js): a box is open while TextLock lets you type in it (OK on it, with a remote), or
+  while it has the focus (a browser as a screen). It tells the server (`POST /api/tv/screens/<id>/text`: which box,
+  its name, its kind, what's in it; never a password's contents), and the phones watching that screen hear
+  `{type: "text"}` on their stream (the screens list has it too). A phone's `type` command (the whole text each time,
+  300 characters at most, no control characters; `enter`) goes into the open box, or the box it names; with none,
+  the TV opens Search and types there, so its suggestions follow. Enter submits the box's form.
+- **The phone's remote** (`renderRemote`): "Type on <TV>". When the TV opens a box: "Typing on <TV>: <its name>", what's
+  in it, the focus and the keyboard. A password box is a password box on the phone too.
+- **The notification** (`TypeNote` in the page, `TypeNotify.kt` in the app): when the TV opens a box and the remote
+  isn't in front, a heads-up notification "Type on <TV>" with a reply field; the reply types it and presses Enter.
+  A password box or the PIN lock on: no reply field, the tap opens the remote (after the PIN). Turn off on the
+  notification, or Account → Type on your TV. Only while controlling a TV: Android puts a closed app to sleep and
+  Encore has no push service, so this is what works without a permanent notification (the owner's pick).
+
 ## Notification and lock-screen Play / Pause while controlling a screen: checked (0.2.120)
 
 The owner asked to double-check this in Encore, Encore TV and Gizz Tapes. How it works in all three (the same code):
@@ -552,7 +614,7 @@ nothing pauses the page in the background.
 ## New layouts: focus pane, backdrop cards, episode cards, Spotlight (0.2.120)
 
 The owner picked all four from a brainstorm of layouts and card styles.
-- **Focus pane** (`FocusPane`, the 10-foot layout only; Account → Layout, on by default): the top of the screen shows the card you're on, like a TV's home screen: its backdrop, logo or name, what it is, its description and how far you got. It changes 90 ms after you land on a card, so fast scrolling stays smooth. Browsing pages only (Home, the Watch tabs, Search, lists, channels), never the player. Each card says what to show (`FocusPane.note(key, d)`, a `data-fp` attribute), so the pane never asks the server.
+- **Focus pane** (`FocusPane`, the 10-foot layout only; Account → Layout → Big preview at the top, on by default): the top of the screen shows the card you're on, like a TV's home screen: its backdrop, logo or name, what it is, its description and how far you got. It changes 90 ms after you land on a card, so fast scrolling stays smooth. Browsing pages only (Home, the Watch tabs, Search, lists, channels), never the player. The page scrolls in the space below it (0.2.122: it used to scroll under it, cutting rows off, the owner's photo), and the row you move to goes right under it with its heading (`reveal` in SpatialNav; a card too tall for that goes to the middle). Each card says what to show (`FocusPane.note(key, d)`, a `data-fp` attribute), so the pane never asks the server.
 - **Backdrop + logo cards** (`CardStyle`, Account → Card style, on each device): movies and shows as wide cards, the title's backdrop with its logo on it (its name when there's no logo), instead of posters. The addon's `logo` is now kept with each title (`addons.clean_title`).
 - **Episode cards with time left**: an episode in Continue watching, New episodes and Next up shows "S2 E3" on its still, and "Episode name · 18 min left" under it (`timeLeft`).
 - **Spotlight** (a Home row, first by default; Edit Home hides or moves it): a big banner for what you're watching and new episodes of shows you follow, up to 6, each title once (an anime by its AniList id). Backdrop, logo, what it is, its description, Resume or Play, More info. It moves on every 9 s, but never while the remote or the mouse is on it, or the page is out of sight; its dots pick one. On a TV with the focus pane on it's left out (the pane does the same job). Server: `GET /api/tv/addon/spotlight`.

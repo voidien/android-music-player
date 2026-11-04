@@ -1054,7 +1054,7 @@ class Screens:
     def mine(self, uid, app="tv"):
         """The profile's open screens of one app (Encore TV's, or the music app's)."""
         with self.lock:
-            return [{"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now")}
+            return [{"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now"), "text": v.get("text")}
                     for k, v in self.screens.items() if v["uid"] == uid and v["conn"] and v.get("app", "tv") == app]
 
     def now_playing(self, uid, sid, now):
@@ -1071,6 +1071,14 @@ class Screens:
                 sc["state"] = {}   # nothing cast on it any more (a remote opened later doesn't show the old video)
             sc["commands"] = (sc["commands"] + [cmd])[-20:]
             sc["gen"] += 1
+            self.lock.notify_all()
+
+    def text(self, uid, sid, t):
+        """A text box opened on the screen (or closed: None), for the phones controlling it (Type with your phone)."""
+        with self.lock:
+            sc = self.get(uid, sid)
+            sc["text"] = t and {**t, "at": time.time()}
+            sc["tgen"] = sc.get("tgen", 0) + 1
             self.lock.notify_all()
 
     def report(self, uid, sid, state):
@@ -1103,7 +1111,23 @@ def clean_state(st, app="tv", user=None):
     return out
 
 
-CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue", "sleep")
+CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue", "sleep", "type")
+FIELD_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")   # a text box on a screen, as it names it
+TEXT_KINDS = ("text", "search", "password", "email", "url", "number", "tel")
+TYPE_MAX = 300
+
+
+def clean_text(b):
+    """What a screen says about the text box it has open ({open: false}: none): which box, its name, what kind, what's
+    in it (never a password's)."""
+    if not isinstance(b, dict) or b.get("open") is not True:
+        return None
+    field = b.get("field")
+    if not isinstance(field, str) or not FIELD_RE.match(field):
+        raise ValueError("field: letters, digits, - and _")
+    kind = b.get("kind") if b.get("kind") in TEXT_KINDS else "text"
+    return {"field": field, "label": _s(b.get("label"), 80) or "Text", "kind": kind,
+            "value": "" if kind == "password" else (b.get("value") if isinstance(b.get("value"), str) else "")[:TYPE_MAX]}
 SLEEP_CHOICES = ("off", "end", "15", "30", "60", "90")   # the sleep timer (Encore TV): off, at the end of this one, minutes
 
 
@@ -1126,6 +1150,13 @@ def clean_command(c, app="tv", user=None):
             raise ValueError("unknown command")
         out["next"] = bool(c.get("next"))
         out["tracks"] = [app_clean_track(t) for t in (c.get("tracks") if isinstance(c.get("tracks"), list) else [])[:100]]
+    if c["cmd"] == "type":   # (Encore TV: typing from a phone, into the screen's open text box, or its Search)
+        if app == "music" or not isinstance(c.get("text"), str):
+            raise ValueError("type: text")
+        out["text"] = "".join(ch for ch in c["text"] if ch >= " " or ch == "\t")[:TYPE_MAX]   # (no control characters)
+        if isinstance(c.get("field"), str) and FIELD_RE.match(c["field"]):
+            out["field"] = c["field"]
+        out["enter"] = c.get("enter") is True
     if c["cmd"] == "sleep":   # (Encore TV: the sleep timer, from a phone)
         if app == "music" or c.get("value") not in SLEEP_CHOICES:
             raise ValueError("sleep: off, end, 15, 30, 60 or 90")
@@ -2597,7 +2628,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
 
     # -- library: the same lists as the music app's (store.py, app="tv")
     def api_tv_history(self, qs):
-        self.send_json({"items": app.store.history(self.uid, app="tv")})
+        self.send_json({"items": app.store.history(self.uid, app="tv", once=True)})   # (each video once: the QA report's duplicates)
 
     def api_tv_seen(self, qs):
         """What the profile has seen (for Up next to leave out, in any list: a row you started from, the suggestions)."""
@@ -2987,6 +3018,14 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         SCREENS.command(self.uid, sid, clean_command(self.read_body(), self.screens_app(), self.user))
         self.send_json({"ok": True})
 
+    def api_tv_screen_text(self, qs, sid):
+        """The screen opened a text box ({open: true, field, label, kind, value}) or closed it ({open: false}): the phones
+        controlling it can type into it."""
+        if self.screens_app() != "tv":
+            raise LookupError("no such page")
+        SCREENS.text(self.uid, sid, clean_text(self.read_body()))
+        self.send_json({"ok": True})
+
     def api_tv_screen_state(self, qs, sid):
         """The screen says what it's playing (only while it's being driven)."""
         SCREENS.report(self.uid, sid, clean_state(self.read_body(), self.screens_app(), self.user))
@@ -3011,24 +3050,28 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
             return n if n is not None and n is not sc and n["uid"] == uid and n["conn"] else None
         try:
             self.sse()
-            gen, last = -1, time.time()
+            gen, tgen, last = -1, -1, time.time()
             while True:
                 with SCREENS.lock:
-                    SCREENS.lock.wait_for(lambda: sc["gen"] != gen or not sc["conn"], timeout=2)
+                    SCREENS.lock.wait_for(lambda: sc["gen"] != gen or sc.get("tgen", 0) != tgen or not sc["conn"], timeout=2)
                     if not sc["conn"]:
                         # the screen's connection dropped or was replaced (a network blip, the page
                         # reconnecting): follow it when it's back, so the phone stays its remote
                         SCREENS.lock.wait_for(back, timeout=SCREEN_GRACE)
                         n = back()
                         if n is not None:
-                            sc, gen = n, -1
+                            sc, gen, tgen = n, -1, -1
                             continue
                     gone, changed, gen, state = not sc["conn"], sc["gen"] != gen, sc["gen"], dict(sc["state"])
+                    tchanged, tgen, text = sc.get("tgen", 0) != tgen, sc.get("tgen", 0), sc.get("text")
                 if gone:
                     self.sse_send({"type": "gone"})
                     return
                 if changed:
                     self.sse_send({"type": "state", **state})
+                    last = time.time()
+                if tchanged and (text or tgen):   # (a text box opened or closed on it: Type with your phone)
+                    self.sse_send({"type": "text", "text": text})
                     last = time.time()
                 elif self.peer_closed():
                     return
@@ -3273,6 +3316,7 @@ ROUTES = [
     ("GET", r"^/api/tv/screens/events$", TVRoutes.api_tv_screen_events, False),
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/command$", TVRoutes.api_tv_screen_command, False),
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/state$", TVRoutes.api_tv_screen_state, False),
+    ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/text$", TVRoutes.api_tv_screen_text, False),
     ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/watch$", TVRoutes.api_tv_screen_watch, False),
     ("GET", r"^/api/tv/live-now$", TVRoutes.api_tv_live_now, False),
     ("GET", r"^/api/tv/admin/live$", TVRoutes.api_tv_admin_live, True),

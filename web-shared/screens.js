@@ -11,7 +11,8 @@
 //   screen    this device as a screen: {defName(), state() -> what to report, handle(c, {drive}), onStart()}
 //   cast      the phone side: {emptySub, armedText(sc), appState(sc, st) -> what the Android notification shows,
 //             bridge() -> the app's bridge, stopLocal() -> stop what plays here, none: "No screen found…",
-//             what(sc) -> the line for a screen in the list}
+//             what(sc) -> the line for a screen in the list, onText(sc, text)? -> a text box opened (or closed: null)
+//             on the screen (Encore TV: Type with your phone)}
 //   chrome    optional, the Chromecast as a screen (Encore TV runs its list itself): {available(), screen(),
 //             first(sc), cmd(body), leave(), stop()}. Encore sends a Chromecast through its player instead (AudioOut).
 //
@@ -111,8 +112,10 @@ window.ScreenKit = (cfg) => {
   // remote. Remembered on this device, so it's back after the app reopens.
   const Cast = (() => {
     let sc = null, st = {}, es = null, armed = false;   // armed: a screen picked first, nothing sent to it yet
+    let tx = null;                                      // the text box open on the screen ({field, label, kind, value}), or null
     let lost = 0, retryT = null;                        // lost: when the line to the screen went (0: it's fine)
-    const subs = new Set();
+    const subs = new Set(), tsubs = new Set();
+    function setText(t) { tx = t || null; tsubs.forEach((f) => f(tx)); cfg.cast.onText?.(sc, tx); }
     function draw() {
       tellApp();   // (the app's notification: what's on the screen, or gone when casting ends)
       const on = !!sc && !location.hash.startsWith("#/remote/");
@@ -155,7 +158,8 @@ window.ScreenKit = (cfg) => {
           if (!m[ITEM] && st[ITEM]) return;   // (a screen not reporting yet: keep what's known)
           if (armed) return;                  // (what it had on before: not what you're casting)
           st = m; draw(); subs.forEach((f) => f(st));
-        } else if (m.type === "gone") reconnect();
+        } else if (m.type === "text") setText(m.text);   // (a text box opened or closed on it: typing from this phone)
+        else if (m.type === "gone") reconnect();
       };
       my.onerror = () => { if (my === es && my.readyState === EventSource.CLOSED) reconnect(); };   // (otherwise it retries by itself)
     }
@@ -170,7 +174,7 @@ window.ScreenKit = (cfg) => {
       let found = null;
       try { found = (await api(P)).screens.find((x) => x.id === sc?.id); } catch { /* offline for now */ }
       if (!sc) return;
-      if (found) { sc.name = found.name; listen(); return; }
+      if (found) { sc.name = found.name; if ((found.text?.field || null) !== (tx?.field || null)) setText(found.text); listen(); return; }
       if (!now && Date.now() - lost > 120000) { toast(`${sc.name} went away`); end(); return; }
       retryT = setTimeout(reconnect, 5000);
     }
@@ -189,7 +193,7 @@ window.ScreenKit = (cfg) => {
     function start(screen, state, arm = false) {
       if (sc?.id === screen.id && (es || sc.chromecast)) { if (!arm) armed = false; return; }
       armed = arm;
-      sc = { id: screen.id, name: screen.name, ...(screen.chromecast ? { chromecast: true } : {}) }; st = state || {};
+      sc = { id: screen.id, name: screen.name, ...(screen.chromecast ? { chromecast: true } : {}) }; st = state || {}; tx = screen.text || null;
       if (!sc.chromecast) store.set(K.cast, sc);   // (a Chromecast session can't be picked up again after a restart)
       listen(); draw();
     }
@@ -197,6 +201,7 @@ window.ScreenKit = (cfg) => {
     function end(leave = false) {
       if (sc?.chromecast) leave ? chrome.leave() : chrome.stop();
       es?.close(); es = null; sc = null; st = {}; armed = false; lost = 0; clearTimeout(retryT);
+      if (tx) setText(null);
       store.del(K.cast);
       draw(); subs.forEach((f) => f(null));
       $("#top-cast")?.classList.remove("on");
@@ -220,7 +225,8 @@ window.ScreenKit = (cfg) => {
     // the phone woke up or came back to the app: still in touch with the screen?
     document.addEventListener("visibilitychange", () => { if (!document.hidden && sc) { if (!es || es.readyState === EventSource.CLOSED) reconnect(); else hello(); } });
     return { start, end, resume, cmd, draw, refresh, hello, push, get lost() { return !!lost; }, get screen() { return sc; }, get state() { return st; },
-      on: (f) => { subs.add(f); return () => subs.delete(f); } };
+      on: (f) => { subs.add(f); return () => subs.delete(f); },
+      get text() { return tx; }, onText: (f) => { tsubs.add(f); return () => tsubs.delete(f); } };
   })();
 
   // ----------------------------------------------------------------- the remote page: what both share

@@ -910,8 +910,8 @@ body.fp-on .fp-meta { color: var(--muted); font-size: .85rem; }
 body.fp-on .fp-about { margin: 0; font-size: .82rem; line-height: 1.4; color: var(--text); opacity: .85; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 body.fp-on .fp-prog { height: 4px; width: 220px; background: rgba(255, 255, 255, .2); border-radius: 2px; overflow: hidden; }
 body.fp-on .fp-prog span { display: block; height: 100%; background: var(--accent); }
-body[data-layout="tv"].fp-on main { padding-top: 228px; }
-html:has(body[data-layout="tv"].fp-on) { scroll-padding-top: 230px; }
+/* the page scrolls below the pane, never under it (a padding let rows slide up behind it, cut off) */
+body[data-layout="tv"].fp-on main { top: 218px; }   /* (the row you're on goes right under it: SpatialNav's reveal) */
 
 /* Home's Spotlight: a big banner, the title's backdrop behind its logo, what it is and Play / More info */
 .spotlight { position: relative; margin: 4px 0 18px; border-radius: 18px; overflow: hidden; min-height: 300px; background: var(--card); }
@@ -930,3 +930,15 @@ html:has(body[data-layout="tv"].fp-on) { scroll-padding-top: 230px; }
 .sp-dot[aria-pressed="true"] { background: #fff; width: 22px; border-radius: 6px; }
 .sp-dot:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 640px) { .spotlight { min-height: 260px; } .sp-text { padding: 22px 18px 34px; } .sp-logo { max-width: 220px; max-height: 80px; } .sp-name { font-size: 1.5rem; } }
+
+/* the phone's remote: type on the TV (Type with your phone) */
+.remote-type { display: grid; gap: 6px; margin: 6px 0 10px; }
+.remote-type .field { width: 100%; font-size: 1.05rem; }
+
+/* Home's Coming this week: when it's out, on the still */
+.vcard.coming .ep-badge.when { background: var(--accent); color: var(--on-accent, #000); }
+
+/* typing in a box on a TV: the corner player steps aside (it covered the end of the box) */
+body.typing-now .dock { visibility: hidden; }
+/* the 10-foot layout in the app: room at the bottom of a page to scroll it clear of the corner player */
+body[data-layout="tv"].native.has-dock main { padding-bottom: 300px; }

@@ -9,9 +9,10 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new se
 - Server-wide settings (features, TMDB/Trakt/AniList keys, addon addresses; were .env): `server/settings.py`, the admin page Profiles & server (`web-shared/admin.js`, `admin.css`: the same page in Encore and Encore TV at #/admin); its Health, Bandwidth, Speed and errors are on Encore TV's Server stats (#/admin/stats, `Admin.serverStats`)
 - Bandwidth (every relayed stream, speed tests, per day; Server stats → Bandwidth): `server/bandwidth.py` · getting off Funnel: `docs/bandwidth.md`
 - Speed (how long things take: server, addon/TMDB/Trakt/AniList/YouTube, each device; Server stats → Speed): `server/timings.py`
-- Encore TV alerts (new episodes, anime, bell channels; phone notifications): `server/alerts.py` · app `android-tv/.../Alerts.kt` · page `Alerts` in `web-tv/app.js`
+- Encore TV alerts (new episodes, anime, bell channels, Remind me; phone notifications) and Home's Coming this week: `server/alerts.py` · app `android-tv/.../Alerts.kt` · page `Alerts`, `comingCard`, `Remind` in `web-tv/app.js`
 - PIN lock for browsers and phone apps (both sites): `server/pinlock.py` (enforced per session) · `web-shared/pinlock.js`
 - Tests: `tests/` (fake providers `fake_provider.py`, `fake_tv.py`; fake media host `mock_media.py`)
 - Encore TV design, decisions and TODOs: `docs/encore-tv.md`; next features, planned: `docs/encore-tv-plan.md`
 - Encore TV Anime tab (flag `tv_anime`): `server/anime.py` (routes, sync) · `anilist.py` · `animemap.py` (AniList ↔ Kitsu ids) · `animelist.py` (list rules) · `aniskip.py` (Skip intro / recap / credits) · design: `docs/encore-tv-anime-plan.md`
+- Encore TV Type with your phone: `TypeIn` (the TV) and `TypeNote` (the phone) in `web-tv/app.js`, the remote's box in `renderRemote`, `POST /api/tv/screens/<id>/text` and the `type` command in `server/tv.py`, the notification `android-tv/.../TypeNotify.kt`
 - Encore TV Skip intro for regular shows (TheIntroDB, IntroDB, learned hand skips): `server/introdb.py` · page `Sponsor.loadShow`

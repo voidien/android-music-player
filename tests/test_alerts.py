@@ -73,3 +73,26 @@ def test_anime_episode_out_when_past_your_progress(monkeypatch):
     assert [n for _, n in alerts.aired_anime(7, now)] == [5]
     nxt["at"] = now - 3600   # (6 aired an hour ago: the next is unknown yet; 5 is over a week old)
     assert alerts.aired_anime(7, now) == []
+
+
+def test_release_times():
+    at, timed = alerts.release_of("2026-11-06T00:00:00.000Z")
+    assert timed is False and time.gmtime(at)[:3] == (2026, 11, 6), "a day only"
+    at, timed = alerts.release_of("2026-11-06T21:30:00.000Z")
+    assert timed is True and time.gmtime(at)[3:5] == (21, 30), "a day and a time (UTC)"
+    assert alerts.release_of("2026-11-06")[0] and alerts.release_of("soon") == (None, False) and alerts.release_of(None) == (None, False)
+
+
+def test_reminders_kept_two_weeks_and_out_ones_alert():
+    store.init(os.path.join(tempfile.mkdtemp(), "encore.db"))
+    uid = store.create_user("Viewer", "password99")
+    ep = {"type": "addon", "id": "a:series:tt1:2:4", "name": "Show", "season": 2, "episode": 4, "released": "2026-11-06"}
+    store.set_reminder(uid, "series:tt1:2:4", ep, 5000)
+    store.set_reminder(uid, "anime:7:3", {"type": "anime", "id": 7, "name": "An", "episode": 3}, 4000)
+    assert [r["key"] for r in store.reminders(uid, now=4500)] == ["anime:7:3", "series:tt1:2:4"], "soonest first"
+    r = store.reminders(uid, now=4500)
+    assert alerts.reminder_alert(r[0])["key"] == "anime:7:3" and alerts.reminder_alert(r[1])["key"] == "ep:a:series:tt1:2:4", \
+        "the same keys as a followed show's or a Watching anime's alert (so it's told once)"
+    assert [r["key"] for r in store.reminders(uid, now=4000 + store.REMINDERS_KEEP + 1)] == ["series:tt1:2:4"], "gone 2 weeks after it's out"
+    store.remove_reminder(uid, "series:tt1:2:4")
+    assert store.reminders(uid, now=4500) == []

@@ -269,6 +269,11 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS session_locks (token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE, "
      "locked INTEGER NOT NULL DEFAULT 0, active REAL NOT NULL DEFAULT 0, exempt INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0)",
      "DROP TABLE IF EXISTS session_locks"),
+    # Encore TV Remind me (alerts.py): an episode (of a show, or an anime) a profile wants to hear about when it's out,
+    # following it or not. at: when it comes out. Kept 2 weeks past that
+    ("CREATE TABLE IF NOT EXISTS tv_reminders (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "key TEXT NOT NULL, item TEXT NOT NULL, at REAL NOT NULL, added REAL NOT NULL, PRIMARY KEY (user_id, key))",
+     "DROP TABLE IF EXISTS tv_reminders"),
 ]
 
 
@@ -627,9 +632,16 @@ def fill_channel(video_id, channel):
                       (ch, video_id))
 
 
-def history(uid, limit=200, app=""):
+def history(uid, limit=200, app="", once=False):
+    """What was played, newest first. once: each video once (its latest play), for the History page; the full log
+    (every play) is what For you weighs."""
+    t = _t('history', app)
+    if once:
+        return [{**json.loads(r["track"]), "played": r["played"]} for r in conn().execute(
+            f"SELECT track, played FROM {t} WHERE user_id=? AND id IN (SELECT MAX(id) FROM {t} WHERE user_id=? GROUP BY video_id) "
+            "ORDER BY played DESC LIMIT ?", (uid, uid, limit))]
     return [{**json.loads(r["track"]), "played": r["played"]} for r in conn().execute(
-        f"SELECT track, played FROM {_t('history', app)} WHERE user_id=? ORDER BY played DESC LIMIT ?", (uid, limit))]
+        f"SELECT track, played FROM {t} WHERE user_id=? ORDER BY played DESC LIMIT ?", (uid, limit))]
 
 
 def history_ids(uid, app=""):
@@ -1143,6 +1155,33 @@ def set_introdb_key(uid, key):
 
 
 ALERTS_KEEP = 30 * 86400
+REMINDERS_KEEP = 14 * 86400
+REMINDERS_MAX = 100
+
+
+def reminders(uid, now=None):
+    """Encore TV Remind me: [{"key", "item", "at"}] soonest first (those out over 2 weeks ago go)."""
+    now = now or time.time()
+    c = conn()
+    with c:
+        c.execute("DELETE FROM tv_reminders WHERE user_id=? AND at<?", (uid, now - REMINDERS_KEEP))
+    return [{"key": r["key"], "item": json.loads(r["item"]), "at": r["at"]}
+            for r in c.execute("SELECT key, item, at FROM tv_reminders WHERE user_id=? ORDER BY at", (uid,))]
+
+
+def set_reminder(uid, key, item, at):
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        n = c.execute("SELECT COUNT(*) FROM tv_reminders WHERE user_id=? AND key!=?", (uid, key)).fetchone()[0]
+        if n >= REMINDERS_MAX:
+            raise ValueError(f"up to {REMINDERS_MAX} reminders")
+        c.execute("INSERT OR REPLACE INTO tv_reminders (user_id, key, item, at, added) VALUES (?,?,?,?,?)",
+                  (uid, key, json.dumps(item), float(at), time.time()))
+
+
+def remove_reminder(uid, key):
+    _tx("DELETE FROM tv_reminders WHERE user_id=? AND key=?", (uid, key))
 
 
 def alerts_mark(uid, keys, now=None):

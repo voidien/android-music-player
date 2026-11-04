@@ -31,6 +31,7 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
   - `node tests/tv_web_test.mjs` (about 5 minutes; needs ffmpeg)
   - `node --check` any JS you touch, and don't hide its output: an inline `//` once ate a line.
 - **tv_web_test races:** wait for the page you mean (hash and heading), not a class that another page has too. Home loads its rows one by one now.
+- **Test runs (the owner, 2026-11-04):** while fixing, run only the tests a change touches; the full `tv_web_test.mjs` once, right before each push (about 3 minutes here, 3 in CI). CI stays as it is.
 - **waitForFunction doesn't wait on a fetch:** a predicate that returns a Promise counts as true at once. To wait on the server, use the tests' `waitFor(page, fn, arg, opts)`, which asks again until it's true. This was the "and locks it: only admins change it" flake (0.2.110, 0.2.120): it read the profile before the lock had been sent.
 
 ## Where things stand (0.2.111, released)
@@ -79,8 +80,13 @@ controlling a screen, checked in all three apps (fixed: the PIN lock blocked it)
 the PIN lock in the phone apps, the focus pane with a real remote, and lock-screen Play / Pause after the phone has
 been locked a long while (Android's battery saving).
 
-**Next, the owner's order:** type with your phone, a Coming this week row on Home, then the list below from the kids
-profile on.
+**0.2.121:** Type with your phone (docs/encore-tv.md). Untried on hardware: the typing notification's reply field.
+
+**0.2.122:** the big preview at the top no longer covers rows (the owner's photo). **0.2.123:** Coming this week and Remind me.
+**0.2.124:** first fixes from the onn QA report (docs/encore-tv.md). Still open from it: B1 (look at Server stats'
+problems for "Out of sight: …" after a background album), B3 stalls, B8 the black launch, minors m4–m11 and P1.
+
+**Next, the owner's order:** the list below from the kids profile on.
 
 ## Next on the roadmap (docs/encore-tv-plan.md §I, in this order)
 

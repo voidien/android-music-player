@@ -178,6 +178,15 @@ def main():
         r = finish(a, "kitsu:2:4", "Test Anime Season 2", "kitsu:2")
         check("still airing: Watching 4 (not Completed)", r["anime"]["progress"] == 4 and not r["anime"]["completed"])
         check("the airing one: on home's Airing this week", [c["id"] for c in a.j("/api/tv/anime/home")["airing"]] == [1002])
+        nx = a.j("/api/tv/anime/home")["airing"][0]["next"]
+        co = [x for x in a.j("/api/tv/coming")["items"] if x["kind"] == "anime"]
+        check("Coming this week: the Watching anime's next episode, at its time, to its page",
+              [x["key"] for x in co] == [f"anime:1002:{nx['episode']}"] and co[0]["link"] == "#/anime/1002" and co[0]["timed"] and co[0]["at"] == nx["at"])
+        remi = lambda who, **k: who.req("/api/tv/reminders", "POST", {"kind": "anime", "id": 1002, "episode": nx["episode"], **k})  # noqa: E731
+        check("Remind me: an anime's next episode, not on the list", remi(b)[0] == 200
+              and [(x["key"], x["reminder"]) for x in b.j("/api/tv/coming")["items"]] == [(f"anime:1002:{nx['episode']}", True)])
+        check("Remind me: only the episode AniList says is next", remi(b, episode=nx["episode"] + 5)[0] == 400)
+        check("Remind me: off", remi(b, remove=True)[0] == 200 and b.j("/api/tv/coming")["items"] == [])
         r = a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:series:tt0000002:2:3", "show": "tt0000002", "name": "Test Show",
                                                                      "season": 2, "episode": 3}, "pos": 2390, "dur": 2400})
         check("Movies & shows too: a show's season that is one anime", r.get("anime", {}).get("id") == 1006 and r["anime"]["progress"] == 3)

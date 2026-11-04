@@ -217,7 +217,15 @@ class MainActivity : Activity() {
         return Regex("https?://[^\\s<>\"']+").find(text)?.value?.trimEnd(')', '.', ',', ';', '!', '?')
     }
 
+    /** Opened from the typing notification (TypeNotify): once. */
+    private fun typeOpen(i: Intent?): Boolean {
+        if (i == null || i.getStringExtra("encore.type") != "open") return false
+        i.removeExtra("encore.type")
+        return true
+    }
+
     private fun startUrl(server: String): String {
+        if (typeOpen(intent)) TypeNotify.pending = JSONObject().put("type", "typeopen")   // (the page takes it once it's back)
         val link = linkIn(intent) ?: return "$server/"
         if (ownSite(link, server)) return link   // an Encore link (what Share makes): the page opens at it as it is
         return server.trimEnd('/') + "/#/open?u=" + Uri.encode(link)
@@ -233,6 +241,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (typeOpen(intent)) { toPage(JSONObject().put("type", "typeopen")); return }   // (the typing notification: the remote)
         val link = linkIn(intent) ?: return
         val server = Prefs.server(this)
         if (server != null && ownSite(link, server)) { web?.loadUrl(link); return }
@@ -574,6 +583,16 @@ class MainActivity : Activity() {
             if (event.action == KeyEvent.ACTION_UP) pressOffer()
             return true
         }
+        // OK with the controls hidden (a TV, the video full screen): pause or play at once, like YouTube's app (the onn
+        // remote has no play/pause key). The controls come up with it, on play/pause, so OK again plays again
+        if (ok && isTV && videoShown && !overlayShown && fullscreen() && !video.isControllerFullyVisible) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) player.controller?.let {
+                if (it.playWhenReady) it.pause() else it.play()
+                video.showController()
+                video.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
+            }
+            return true
+        }
         // remote shortcuts while the video fills the screen and its controls are hidden (SeekExtras)
         if (videoShown && !overlayShown && fullscreen() && !video.isControllerFullyVisible && seek.onKey(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_SEARCH || event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST) {
@@ -863,9 +882,29 @@ class MainActivity : Activity() {
             // TV: the video fills the screen, so Back first leaves it (the page goes back too)
             videoShown && isTV -> toPage(JSONObject().put("type", "command").put("name", "back"))
             videoShown && fullscreen() -> setFullscreen(false)
-            w != null && w.canGoBack() -> w.goBack()
-            else -> moveTaskToBack(true)
+            // one of the page's tabs (For you, Search, Library…): Back goes Home, not through every tab you opened
+            backKind == "tab" -> web?.evaluateJavascript("location.hash = '#/'", null)
+            backKind == "home" || w == null || !w.canGoBack() -> leave()
+            else -> w.goBack()
         }
+    }
+
+    /** The page's kind (Bridge.setBack): "home" (Back asks, then leaves), "tab" (Back goes Home), "" (its own history). */
+    @Volatile
+    var backKind = ""
+    private var leaveAskedAt = 0L
+
+    /** Back on Home: on a TV, "Press Back again to leave" first. Leaving, the page stops a video (music and Sound only go on). */
+    private fun leave() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (isTV && now - leaveAskedAt > 2500) {
+            leaveAskedAt = now
+            Toast.makeText(this, "Press Back again to leave Encore TV", Toast.LENGTH_SHORT).show()
+            return
+        }
+        leaveAskedAt = 0
+        if (isTV) toPage(JSONObject().put("type", "command").put("name", "leave").put("soundOnly", player.audioOnlyChosen))
+        moveTaskToBack(true)
     }
 
     /** A message for the web page (see window.__encoreTVNative in web-tv/app.js). */
