@@ -73,9 +73,11 @@ cp "$OUT" "$WORK/$APK"
 cat "$WORK/version.json"
 if [ -n "$DRY" ]; then echo "Dry run: nothing published. The APK: $OUT"; exit 0; fi
 
+# on top of the published build (never a force-push: the branch keeps every build, about 10 MB each)
 URL=$(git remote get-url origin)
 git -C "$WORK" init -q -b "$BRANCH"
+if git -C "$WORK" fetch -q "$URL" "$BRANCH" 2>/dev/null; then git -C "$WORK" reset -q --soft FETCH_HEAD; fi
 git -C "$WORK" add "$APK" version.json
 git -C "$WORK" commit -qm "$NAME build $CODE ($SHA)"
-git -C "$WORK" push -fq "$URL" "$BRANCH"
+git -C "$WORK" push -q "$URL" "HEAD:refs/heads/$BRANCH"
 echo "Published $NAME build $CODE ($SHA) on $BRANCH. Encore servers hand it to devices at their next update check (hourly)."
