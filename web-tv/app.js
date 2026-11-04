@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.126";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.127";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -388,20 +388,30 @@ const FocusPane = (() => {
     prog.hidden = !(d.pos && d.dur);
     if (d.pos && d.dur) prog.firstElementChild.style.width = `${Math.min(100, Math.round(100 * d.pos / d.dur))}%`;
   }
+  // off the cards (a page's buttons, its chips): the page's own name, so the last card's details don't hang there (the
+  // owner's photo, 2026-11-04: Library, on Movies & shows, still showed the video before it)
+  let plainD = null;
+  function plain() {
+    const title = $("#view h1")?.textContent?.trim() || "";
+    return plainD?.title === title ? plainD : (plainD = { title });
+  }
   // which pages have it: those of cards (browsing), on the 10-foot layout
   const PAGES = /^\/($|foryou$|watch$|movies($|\/(library|follows|foryou|search))|shows$|anime($|\/list|\/search)|search$|library$|later$|subscriptions$|liked$|history$|alerts$|channel\/|playlist\/)/;
   function route(path) {
     const on = enabled() && document.body.dataset.layout === "tv" && PAGES.test(path);
     document.body.classList.toggle("fp-on", on);
-    if (on) { pane(); shown = null; }
+    if (!on) return;
+    pane(); shown = null;
+    clearTimeout(timer);   // (a new page: its name until the remote lands on a card, not the last page's card)
+    timer = setTimeout(() => { if (!document.activeElement?.closest?.("[data-fp]")) draw(plain()); }, 250);
   }
   document.addEventListener("focusin", (e) => {
     if (!active()) return;
     const card = e.target.closest?.("[data-fp]");
     const d = card && data.get(card.dataset.fp);
-    if (!d) return;
+    if (!d && !e.target.closest?.("#view")) return;   // (the side menu, the corner player: it stays as it was)
     clearTimeout(timer);
-    timer = setTimeout(() => draw(d), 90);
+    timer = setTimeout(() => draw(d || plain()), 90);
   });
   return { note, route, enabled, set: (on) => store.set(KEY, !!on) };
 })();
@@ -422,11 +432,13 @@ function vcard(v, list) {
     <div class="v-sub">${esc(meta(v))}</div></a>`;
 }
 function ccard(c) {
-  return `<a class="ccard" href="#/channel/${enc(c.id)}"><img loading="lazy" src="${img(c.thumb, 226)}" alt="">
+  const fp = FocusPane.note(`c:${c.id}`, { title: c.title, meta: c.subtitle || "" });   // (no picture: a channel's is a small round one)
+  return `<a class="ccard" href="#/channel/${enc(c.id)}"${fp}><img loading="lazy" src="${img(c.thumb, 226)}" alt="">
     <div class="v-title">${esc(c.title)}</div><div class="v-sub">${esc(c.subtitle || "")}</div></a>`;
 }
 function pcard(p) {
-  return `<a class="vcard" href="#/playlist/${enc(p.id)}">
+  const fp = FocusPane.note(`p:${p.id}`, { art: p.thumb, title: p.title, meta: [p.subtitle, p.count != null ? `${p.count} videos` : "Playlist"].filter(Boolean).join(" · ") });
+  return `<a class="vcard" href="#/playlist/${enc(p.id)}"${fp}>
     <div class="thumb"><img loading="lazy" src="${img(p.thumb, 544)}" alt=""><span class="badge">${p.count != null ? esc(p.count) + " videos" : "Playlist"}</span></div>
     <div class="v-title">${esc(p.title)}</div><div class="v-sub">${esc(p.subtitle || "")}</div></a>`;
 }

@@ -2133,7 +2133,8 @@ try {
   ok(await tv.evaluate(() => !!document.activeElement.closest("#view .grid") && ["live", "subs", "foryou", "later"].includes(document.activeElement.closest("[data-row]")?.dataset.row)),
     "right from the side menu goes to the page's first videos (Home: its first YouTube row), not its search box");
   // the focus pane (10-foot): the top of the screen shows the card you're on
-  await tv.waitForFunction(() => document.body.classList.contains("fp-on") && document.querySelector("#focus-pane .fp-title")?.textContent, null, { timeout: 5000 });
+  await tv.waitForFunction(() => document.body.classList.contains("fp-on") && document.querySelector("#focus-pane .fp-title")?.textContent
+    && document.querySelector("#focus-pane .fp-title").textContent === document.activeElement.querySelector(".v-title")?.textContent, null, { timeout: 5000 }).catch(() => {});
   ok(await tv.evaluate(() => document.querySelector("#focus-pane .fp-title").textContent === document.activeElement.querySelector(".v-title")?.textContent
     && getComputedStyle(document.querySelector("#focus-pane")).display === "block"), "focus pane: the card you're on, at the top of the TV's screen");
   await tv.evaluate(() => [...document.querySelectorAll("#home-more .grid")].find((g) => g.querySelectorAll(".vcard").length > 1)?.querySelector(".vcard").focus());   // (a row of 2 or more)
@@ -2152,6 +2153,11 @@ try {
   ok(under.main >= under.pane - 1 && (under.card == null || under.card >= under.pane - 1) && (under.heading == null || under.heading >= under.main - 1),
     "focus pane: the page scrolls below it, nothing slides under it (the owner's photo) " + JSON.stringify(under));
   await shot(tv, "tv-focus-pane");
+  await tv.focus("#home-edit");
+  await sleep(300);
+  ok(await tv.evaluate(() => document.querySelector("#focus-pane .fp-title").textContent === document.querySelector("#view h1").textContent.trim()
+    && !document.querySelector("#focus-pane .fp-meta").textContent && !document.querySelector("#focus-pane .fp-art").style.backgroundImage),
+    "focus pane: off the cards (a button), the page's name, not the last card's details (the owner's photo)");
   await tv.evaluate(() => { const c = [...document.querySelectorAll("#home-more .home-row a")].at(-1); c.focus(); c.scrollIntoView({ block: "center" }); });   // (Home's last row: anime airing, here)
   await tv.keyboard.press("ArrowDown");
   ok(await tv.evaluate(() => document.activeElement?.id === "home-edit"), "down from Home's last row: Edit Home");
