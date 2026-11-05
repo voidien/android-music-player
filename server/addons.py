@@ -313,7 +313,10 @@ HEADER_OK = re.compile(r"^(user-agent|referer|origin)$", re.I)   # what app.upst
 
 
 # a version's torrent (debrid.py gets it ready on Real-Debrid): the stream's infoHash, or one its text carries (AIOStreams'
-# format with {stream.infoHash}; its binge group). Never one in its link: that may be anything.
+# format with {stream.infoHash}; its binge group), else the one its link's path holds when it holds exactly one: Comet's,
+# Torrentio's and Meteor's links name the torrent that way (the owner's AIOStreams, 2026-11-04: every one of ~900
+# versions, one hash each, nearly all different; their format's {stream.infoHash} came out empty). The link is only read
+# here, never fetched.
 HEX40 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])")
 B32_RE = re.compile(r"^[A-Za-z2-7]{32}$")
 PACK_RE = re.compile(r"\bE(?:P)?\s?(\d{1,3})\s*[-\u2013~]\s*E?(?:P)?\s?(\d{1,3})\b", re.I)
@@ -330,7 +333,17 @@ def hash_of(s, text):
             return base64.b32decode(ih.upper()).hex()
     hints = s.get("behaviorHints") if isinstance(s.get("behaviorHints"), dict) else {}
     m = HEX40.search(text + "\n" + str(hints.get("bingeGroup") or ""))
-    return m.group(0).lower() if m else None
+    if m:
+        return m.group(0).lower()
+    url = s.get("url")
+    if isinstance(url, str):
+        try:
+            found = {x.lower() for x in HEX40.findall(urllib.parse.unquote(urllib.parse.urlsplit(url).path))}
+        except ValueError:
+            found = set()
+        if len(found) == 1:
+            return found.pop()
+    return None
 
 
 def pack_of(text):

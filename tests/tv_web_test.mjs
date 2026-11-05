@@ -2093,11 +2093,13 @@ try {
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => !document.body.classList.contains("tv-overlay"));
   ok(await tv.evaluate(() => location.hash.startsWith("#/watch/vvvvvvvvvv1")), "TV overlay: then Back closes the panel, still watching");
-  await tv.evaluate(() => { window.__ovDraws = 0; new MutationObserver(() => window.__ovDraws++).observe(document.querySelector("#tv-overlay"), { childList: true }); });
+  // (the 6-second clip held: on a busy machine it ended inside the count, and the next video drew the panel again)
+  await tv.evaluate(() => { window.__fake.P.hold = true; window.__ovDraws = 0; new MutationObserver(() => window.__ovDraws++).observe(document.querySelector("#tv-overlay"), { childList: true }); });
   await overlay(true);
   await tv.waitForFunction(() => document.activeElement?.matches?.("#tv-overlay .tv-ov-row a.vcard"));
   await sleep(1200);
   ok(await tv.evaluate(() => window.__ovDraws === 1), "TV overlay: Up next comes up once (drawn once, not a placeholder and then the row)");
+  await tv.evaluate(() => { window.__fake.P.hold = false; });
   const pick = await tv.evaluate(() => document.activeElement.getAttribute("href").match(/#\/watch\/([^?]+)/)[1]);
   const hist = await tv.evaluate(() => history.length);
   await tv.keyboard.press("Enter");

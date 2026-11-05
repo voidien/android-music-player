@@ -59,7 +59,19 @@ def test_whether_the_debrid_service_has_it():
         assert addons.cached_of(text) is want, text
     c = addons.clean_stream({"name": "🔥4K UHD", "description": "❌ Not Ready (RD)", "url": "https://cdn.example/a.mkv",
                              "behaviorHints": {"filename": "Ready.Player.One.mkv"}})
-    assert c["public"]["cached"] is False
+    assert c["public"]["cached"] is False and c["hash"] is None and c["public"]["hashed"] is False
+
+
+def test_a_versions_torrent():
+    h = "ab" * 20
+    link = lambda u: addons.clean_stream({"name": "4K", "description": "❌ Not Ready (RD)", "url": u})  # noqa: E731
+    # its link names the torrent (Comet's, Torrentio's, Meteor's): read, never fetched
+    assert link(f"https://comet.example/playback/eyJjb25maWciOnt9/{h}/0/n/file.mkv")["hash"] == h
+    assert link(f"https://torrentio.example/resolve/realdebrid/KEY/{h.upper()}/null/0/file.mkv")["hash"] == h
+    assert link(f"https://x.example/{h}/{'cd' * 20}/f.mkv")["hash"] is None, "two in the link: not sure which"
+    assert link(f"https://x.example/play?h={h}")["hash"] is None, "the query isn't read"
+    # the text first (AIOStreams' {stream.infoHash}), then the stream's own infoHash field
+    assert addons.clean_stream({"name": "4K", "description": f"🔗 {'ef' * 20}", "url": f"https://x.example/{h}/f.mkv"})["hash"] == "ef" * 20
 
 
 def test_streams_keep_links_with_a_url_only():

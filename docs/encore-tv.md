@@ -616,7 +616,9 @@ Decided on the "What's next, in phases" page (the owner, 2026-11-04). The audit'
   "UHD" and "DTS-HD" aren't "HD"); "⏱️ 23m:40s" is the file's length (`length`: a version that doesn't say Ready or Not
   Ready, playing a file under 3 minutes and a fifth of that, is the "not cached yet" clip too); "🌱 37" is how many share
   its torrent (`seeders`: the next episode or season ahead, and "Nobody is sharing this one", pick the one most share).
-  For Get it ready the format needs the torrent's hash: `{?🔗 {stream.infoHash}?}` as its last line (Encore hides it).
+  The torrent's hash (0.2.134): from the stream's `infoHash`, else its text (`{stream.infoHash}`, hidden), else its
+  link's path when that holds exactly one 40-character hash, as Comet's, Torrentio's and Meteor's do (read, never
+  fetched). On the owner's AIOStreams the format's `{stream.infoHash}` came out empty; the links gave every one.
 - **Trakt's live progress goes in order:** each profile's scrobbles are sent one at a time from a queue
   (`trakt_queue`); two heartbeats a moment apart ("playing", then "stopped") used to go in two background tasks that
   could reach Trakt the wrong way round, leaving it thinking the episode still played.
