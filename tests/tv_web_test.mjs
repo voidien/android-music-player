@@ -831,14 +831,19 @@ try {
     // with a Real-Debrid key (a fake Real-Debrid): Versions… offers to get the Not Ready one ready, and asks for it
     const post = (u, b, m = "POST") => page.evaluate(([x, y, z]) => fetch(x, { method: z, headers: { "Content-Type": "application/json" }, body: y && JSON.stringify(y) }).then((r) => r.status), [u, b, m]);
     ok(await post("/api/tv/debrid", { key: "rdgoodkey0123456789abcdef" }) === 200, "Real-Debrid: a profile's key");
+    // (the list itself only marks a version on Real-Debrid; what it thinks is behind holding the version: the owner's ask)
+    const nrItem = '#menu:not([hidden]) .menu-item[data-hold]:has-text("4K UHD")';
     await page.evaluate(() => Titles.pick("movie", "tt0000045", { title: "Uncached Film", name: "Uncached Film" }));
-    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Get it ready on Real-Debrid")', { timeout: 20000 });
+    await page.waitForSelector(nrItem, { timeout: 20000 });
+    ok(!(await page.$('#menu:not([hidden]) .menu-item:has-text("Get it ready")')), "Versions…: no Real-Debrid explaining in the list itself");
+    await page.click(nrItem, { button: "right" });   // (hold OK on a TV, long-press on a phone)
+    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Get it ready on Real-Debrid")', { timeout: 10000 });
     await page.click('#menu:not([hidden]) .menu-item:has-text("Get it ready on Real-Debrid")');
     await page.waitForFunction(() => /Asked Real-Debrid for it/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 15000 });
-    ok(true, "Versions…: Get it ready on Real-Debrid under a Not Ready version, and it's asked for (nothing plays)");
+    ok(true, "Versions…: holding a Not Ready version: Get it ready on Real-Debrid, and it's asked for (nothing plays)");
     await page.evaluate(() => Titles.pick("movie", "tt0000045", { title: "Uncached Film", name: "Uncached Film" }));
-    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Getting it ready on Real-Debrid"), #menu:not([hidden]) .menu-item:has-text("On your Real-Debrid")', { timeout: 20000 });
-    ok(true, "Versions…: then it says how far Real-Debrid is, or that it's ready");
+    await page.waitForFunction(() => [...document.querySelectorAll("#menu:not([hidden]) .menu-item")].some((b) => /⏳ RD \d+%|⚡ On RD/.test(b.textContent)), null, { timeout: 20000 });
+    ok(true, "Versions…: then just a short mark on it (⏳ RD 40%, or ⚡ On RD)");
     await page.keyboard.press("Escape");
     await post("/api/tv/debrid", null, "DELETE");
     await sleep(300);

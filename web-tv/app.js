@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.134";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.135";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -533,7 +533,7 @@ const Menu = (() => {
     actions = items.filter(Boolean);
     el.innerHTML = head + actions.map((a, i) => a.title
       ? `<div class="menu-title">${esc(a.title)}</div>`
-      : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}">${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`).join("");
+      : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}"${a.hold ? " data-hold" : ""}>${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`).join("");
   }
   let shown = 0;   // which menu is open (show() says, so a late update() doesn't land on another one)
   // opts.onClose: after it closes, once its history entry is gone (whichever way: an item, Back, the backdrop)
@@ -565,6 +565,16 @@ const Menu = (() => {
     close();
   });
   bd.addEventListener("click", () => close());
+  // an item with a hidden menu of its own (a version's Real-Debrid details): hold OK on it, long-press it, or right-click
+  const held = (e) => {
+    const b = e.target.closest("[data-act]"), a = b && actions[+b.dataset.act];
+    if (!a?.hold) return;
+    e.preventDefault();
+    pending = a.hold;
+    close();
+  };
+  el.addEventListener("hold", held);
+  el.addEventListener("contextmenu", held);
   window.addEventListener("popstate", () => {
     if (open && !history.state?.menu) close(true);
     else if (!open && pending) { const a = pending; pending = null; a(); }
@@ -1644,7 +1654,7 @@ const Player = (() => {
     if (my !== loadSeq) return plan;
     loading = true;
     // the app fetches it itself when the profile chose so (a browser always through the server: its page only plays from there)
-    const p = { ...(E.native && plan.direct ? { ...plan, url: plan.direct } : plan), remember: Titles.picks(cur) };
+    const p = { ...plan, remember: Titles.picks(cur) };   // (always the server's relay: never a link of the addon's or Real-Debrid's)
     Cover.step(id, "Starting…");
     Sound.start(cur);
     clipStart = opts.start ?? savedPos(id);   // (where it was: a version that turns out to be the debrid service's clip goes on from there)
@@ -3045,11 +3055,12 @@ const Titles = (() => {
     return v.name.split("\n").map((x) => x.trim()).filter(Boolean).join(" ") || tags(v) || "Version";
   }
   function sub(v) {
-    const lines = v.lines.length ? v.lines : [v.name.trim() ? tags(v) : "", v.filename].filter(Boolean);
-    const rd = v.rd?.ready ? (v.rd.on_account ? "✓ On your Real-Debrid: plays straight from there" : "✓ Ready on Real-Debrid (asked from Encore)") : "";
-    const warn = webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : rd)
+    let lines = v.lines.length ? v.lines : [v.name.trim() ? tags(v) : "", v.filename].filter(Boolean);
+    if (v.rd?.ready) lines = lines.filter((x) => !/\bnot ready\b/i.test(x));   // (on Real-Debrid now: the addon's "Not Ready" is old news)
+    const rd = v.rd?.ready ? "⚡ On RD" : v.rd && !v.rd.failed && !v.rd.dead ? `⏳ RD ${v.rd.progress}%` : "";
+    const warn = webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
-    return [...lines.map((x) => x.trim()), warn].filter(Boolean).join("\n");
+    return [...lines.map((x) => x.trim()), rd, warn].filter(Boolean).join("\n");   // (the RD mark next to a warning, not instead of it)
   }
   // Dolby Vision without an HDR10 layer (most WEB-DL "DV" files): only boxes with a Dolby Vision decoder show its colours right
   function dvOnlyHere(v) {
@@ -3113,12 +3124,11 @@ const Titles = (() => {
       const chips = groups.length ? `<div class="vf" id="vf">${groups.map((g) => `<div class="chips wrap vf-row"><span class="muted small vf-lab">${g.name}</span>${g.chips.map((c) =>
         `<button class="chip small ${want[g.k].includes(c.v) ? "active" : ""}" data-vf="${g.k}" data-vv="${c.v}" aria-pressed="${want[g.k].includes(c.v)}">${esc(c.name)} <span class="vf-n">${c.n}</span></button>`).join("")}</div>`).join("")}
         ${any ? '<div class="chips vf-row"><button class="chip small" data-vf="clear">Clear</button></div>' : ""}</div>` : "";
-      const noHash = debrid && list.some((v) => v.cached === false && !v.hashed);
+      // (Real-Debrid: a short mark on the version, the rest behind holding it: the owner, "too much explanation for people
+      // just wanting to watch tv")
       Menu.update(menu, head(line).replace(/<\/div><\/div>$/, `${chips}</div></div>`),
-        [...list.flatMap((v) => [{ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v) },
-          debrid ? readyItem(kind, item, show, v, list) : null].filter(Boolean)),
-        noHash ? { label: "Some Not Ready versions can't be got ready", sub: "Your addon's list doesn't say their torrent: in AIOStreams, add {stream.infoHash} to your format's description.", icon: "info", run: () => {} } : null]
-          .filter(Boolean));
+        list.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v),
+          hold: debrid ? () => rdMenu(kind, item, show, v, list) : null })));
       const vf = $("#vf");
       if (vf) vf.onclick = (e) => {
         const b = e.target.closest("[data-vf]"); if (!b) return;
@@ -3131,17 +3141,20 @@ const Titles = (() => {
     };
     draw();
   }
-  // under a Not Ready version (with a Real-Debrid key, and its torrent known): get it ready, or how far Real-Debrid is;
-  // under one on the account: its file's details and Real-Debrid's lighter copy (the owner's picks, 2026-11-04)
+  // holding a version in Versions… (with a Real-Debrid key): what Real-Debrid thinks of it, and what can be done there
+  function rdMenu(kind, item, show, v, all) {
+    if (v.rd?.ready) return rdFile(kind, item, show, v);
+    const it = readyItem(kind, item, show, v, all);
+    const head = `<div class="menu-head"><div><div class="t-title">${esc(label(v))}</div><div class="t-sub">${esc(
+      v.cached === false ? (v.hashed ? "Not on Real-Debrid yet" : "Not on Real-Debrid yet, and your addon doesn't say which torrent it is") : "Real-Debrid has it")}</div></div></div>`;
+    Menu.show(head, [it, { label: "Play this version", icon: "play", run: () => play(kind, item, show, v.v) }].filter(Boolean));
+  }
+  // the hidden menu's line for a Not Ready version: get it ready, or how far Real-Debrid is (the owner's picks, 2026-11-04)
   const mins = (s) => s < 90 ? "under 2 min" : s < 5400 ? `about ${Math.round(s / 60)} min` : `about ${Math.round(s / 3600)} h`;
   const rdNow = (j) => [`${j.progress}%`, j.speed ? `${fmtBytes(j.speed)}/s` : "", j.seeders != null ? `${j.seeders} sharing` : "", j.left ? `${mins(j.left)} left` : ""]
     .filter(Boolean).join(" · ");
   function readyItem(kind, item, show, v, all) {
-    if (v.rd?.ready) {
-      return { label: "On your Real-Debrid: the file's details", icon: "info", sub: "What Real-Debrid read from it, and its lighter copy for a slow connection",
-        run: () => rdFile(kind, item, show, v) };
-    }
-    if (v.cached !== false || !v.hashed) return null;
+    if (v.rd?.ready || v.cached !== false || !v.hashed) return null;
     const what = v.pack ? (v.pack === "the whole season" ? "the whole season" : v.pack) : "it";
     if (v.rd?.dead) {   // (nobody sharing it: the next Not Ready one that says its torrent, not asked for yet)
       const other = all.filter((x) => x !== v && x.cached === false && x.hashed && !x.rd)   // (the one most people share, as its text says)
@@ -3184,8 +3197,8 @@ const Titles = (() => {
       d.audio.length ? `Sound: ${d.audio.join(", ")}` : "", `${d.subtitles} subtitle${d.subtitles === 1 ? "" : "s"} in the file`].filter(Boolean).join(" · ")
       : "Real-Debrid didn't say more about this file";
     Menu.update(menu, head(line), [
-      { label: "Play it (straight from Real-Debrid)", icon: "play", run: () => play(kind, item, show, v.v) },
-      r.light ? { label: "Play Real-Debrid's lighter copy", icon: "play", sub: "For a slow connection: smaller, and it may not seek", run: () => play(kind, item, show, v.v, true) } : null,
+      { label: "Play", icon: "play", run: () => play(kind, item, show, v.v) },
+      r.light ? { label: "Play the lighter copy", icon: "play", sub: "For a slow connection: smaller, and it may not seek", run: () => play(kind, item, show, v.v, true) } : null,
     ].filter(Boolean));
   }
   function play(kind, item, show, v, light = false) {
@@ -4574,7 +4587,7 @@ async function renderPlay(tok, k, qs) {
 function versionLine(ver) {
   if (!ver) return "";
   const label = Titles.label(ver), tags = Titles.tags(ver);
-  const rd = ver.realdebrid === "light" ? " · Real-Debrid's lighter copy" : ver.realdebrid === "direct" ? " · straight from your Real-Debrid" : "";
+  const rd = ver.realdebrid === "light" ? " · RD, lighter copy" : ver.realdebrid === "direct" ? " · RD" : "";
   return `<details class="w-version muted small"><summary>Version: <b>${esc(label)}</b>${tags && !label.includes(tags) ? ` · ${esc(tags)}` : ""}${esc(rd)}</summary>
       ${ver.lines.length ? `<div class="w-version-lines">${esc(ver.lines.map((x) => x.trim()).join("\n"))}</div>` : ""}${ver.filename ? `<div class="w-version-lines">${esc(ver.filename)}</div>` : ""}</details>
     ${Titles.whyNot(ver) ? `<div class="note">${esc(Titles.whyNot(ver))}</div>` : ""}`;
@@ -6568,9 +6581,7 @@ async function addonPanel(el) {
       <input class="field" name="url" type="url" inputmode="url" placeholder="${st.configured ? "Paste a new link to replace it" : "https://…/manifest.json"}" ${st.configured ? "" : "required"}>
       <button class="btn accent">${st.configured ? "Replace" : "Add"}</button></form>`}
     <div class="err" id="addon-err" role="alert"></div>
-    ${st.configured && !st.locked ? `<label class="sb-row"><span>Versions play<br><span class="muted small">Through Encore: your server fetches them (your debrid service sees one address; uses your server's upload). Directly: the Encore TV app fetches them itself (a browser always goes through Encore).</span></span>
-      <select id="addon-playback" aria-label="Versions play">${[["relay", "Through Encore"], ["direct", "Directly (app)"]].map(([k, n]) =>
-        `<option value="${k}" ${st.playback === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}
+    ${st.configured ? '<p class="muted small" id="addon-playback">Versions play through your server: your debrid service and your addon only see its address.</p>' : ""}
     <div id="addon-services"></div><div id="addon-trakt"></div><div id="addon-debrid"></div>`;
   myServicesPanel($("#addon-services"));
   traktPanel($("#addon-trakt"));
@@ -6587,9 +6598,6 @@ async function addonPanel(el) {
   $("#addon-remove")?.addEventListener("click", async () => {
     if (!confirm("Remove this addon from your profile? Where you stopped in its movies and shows is kept.")) return;
     try { await api("/api/tv/addon", { method: "DELETE" }); toast("Removed"); addonPanel(el); } catch (er) { toast(er.message); }
-  });
-  $("#addon-playback")?.addEventListener("change", async (e) => {
-    try { await api("/api/tv/addon", { method: "POST", body: { playback: e.target.value } }); toast("Saved (from the next video)"); } catch (er) { toast(er.message); }
   });
 }
 
@@ -7159,7 +7167,7 @@ const SpatialNav = (() => {
     if (press) { clearTimeout(press.timer); press.held = true; }
     if (fromApp) press = null;   // the app keeps the rest of the press (its keyup) to itself
     if (was) return;
-    if (a?.matches?.("[data-hold]")) { if (!Menu.isOpen()) a.dispatchEvent(new CustomEvent("hold", { bubbles: true })); return; }   // (its own menu)
+    if (a?.matches?.("[data-hold]")) { if (!Menu.isOpen() || a.closest("#menu")) a.dispatchEvent(new CustomEvent("hold", { bubbles: true })); return; }   // (its own menu)
     const v = a && cardVideo(a);
     if (v && !Menu.isOpen()) videoMenu(v);
   }
@@ -7173,7 +7181,7 @@ const SpatialNav = (() => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     lastKey = Date.now();
     const t = e.target;
-    if (e.key === "Enter" && t.matches?.("a.vcard, [data-hold]") && !Menu.isOpen()) return okDown(e, t);
+    if (e.key === "Enter" && t.matches?.("a.vcard, [data-hold]") && (!Menu.isOpen() || t.closest("#menu"))) return okDown(e, t);
     if (e.key === "Enter" && !e.repeat && !Menu.isOpen()) {
       if (t.matches?.("select")) { e.preventDefault(); pickFrom(t); return; }
       // the remote's OK is Enter, which doesn't tick a checkbox by itself

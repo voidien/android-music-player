@@ -976,7 +976,10 @@ def continue_watching(uid, limit=40, titles=False):
 
 
 # ------------------------------------------------- Encore TV: each profile's addon (movies and shows)
-ADDON_PLAYBACK = ("relay", "direct")
+# how versions play: always through the server (Through Encore). "direct" (a device fetching the link itself) is gone: the
+# owner, 2026-11-04, "Don't let streaming from RD or aios plugin come from anywhere but the server IP" (Real-Debrid sees
+# one address, the server's); a profile that had it plays through the server.
+ADDON_PLAYBACK = ("relay",)
 
 
 def get_addon(uid):
@@ -984,19 +987,19 @@ def get_addon(uid):
     plays through its adult's."""
     uid = kid_parent(uid) or uid
     r = conn().execute("SELECT url, manifest, playback, updated FROM tv_addon WHERE user_id=?", (uid,)).fetchone()
-    return {"url": r["url"], "manifest": json.loads(r["manifest"]), "playback": r["playback"], "updated": r["updated"]} if r else None
+    return {"url": r["url"], "manifest": json.loads(r["manifest"]), "playback": "relay", "updated": r["updated"]} if r else None
 
 
 def set_addon(uid, url, manifest, playback="relay"):
     if playback not in ADDON_PLAYBACK:
-        raise ValueError("playback is relay or direct")
+        raise ValueError("Versions always play through your server")
     _tx("INSERT OR REPLACE INTO tv_addon (user_id, url, manifest, playback, updated) VALUES (?,?,?,?,?)",
         (uid, url, json.dumps(manifest), playback, time.time()))
 
 
 def set_addon_playback(uid, playback):
     if playback not in ADDON_PLAYBACK:
-        raise ValueError("playback is relay or direct")
+        raise ValueError("Versions always play through your server")
     _tx("UPDATE tv_addon SET playback=?, updated=? WHERE user_id=?", (playback, time.time(), uid))
 
 

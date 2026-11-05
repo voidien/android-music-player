@@ -16,8 +16,9 @@ addon.
    to anyone). Without the switch, the profile's pages don't show the tab and the server answers 404
    (`store.tv_access`, `app.has_feature`).
 3. Each profile, Encore TV → Account → **Movies & shows** (unless locked): paste the AIOStreams install link (Save & Install →
-   Direct Manifest URL, `…/stremio/<uuid>/<password>/manifest.json`). Pick **Versions play**: *Through Encore*
-   (default) or *Directly (app)*.
+   Direct Manifest URL, `…/stremio/<uuid>/<password>/manifest.json`). Versions always play **through Encore**: the
+   server fetches them, so the debrid service and the addon only ever see the server's address (*Directly (app)* was
+   taken out in 0.2.135, the owner: "Don't let streaming from RD or aios plugin come from anywhere but the server IP").
 4. **Watch** (one item in the menu; tabs Movies | Shows | Anime, the last one used opens next time). Movies and Shows: Continue watching, a row per catalog, search; a title's page has Play / Resume and
    Versions…; a show's page has its seasons and episodes (an episode opens its versions; OK plays the first).
 5. Optional, for Discover and For you: a free TMDB key (themoviedb.org → Settings → API; the v3 key or the read
@@ -199,8 +200,8 @@ The other services open outside Encore as before.
   `/api/tv/addon/media/<type>/<id>/<v>?s=<sig>`: the server relays the version (ranges, pieces, a fresh lookup
   when the link stops working) through the same `proxy_stream` as YouTube. The signature covers the profile, so
   another profile's link doesn't work, and the real link is looked up from that profile's own streams, never
-  taken from the request. With *Directly*, the plan also has `direct` (the link itself); the Android app plays
-  that, a browser always uses the relay (its page only plays from its own server).
+  taken from the request. The plan's `direct` is always null (older apps read it): no device gets a version's link,
+  nor Real-Debrid's (`debrid.direct` is fetched by the server's relay only).
 - Addresses (SSRF): the server only fetches public https hosts (resolved, every address global) or hosts in
   Server settings → "Addons on your network", redirects included (`addons.url_ok`, `_CheckedRedirects`, and `app.upstream`'s host check).
   A name can still be pointed elsewhere between the check and the connection (DNS rebinding); keep the instance

@@ -42,13 +42,11 @@ window.AdminKit = (cfg) => {
     return `<div class="tv-access"><span class="muted small">Encore TV</span>
       ${has("tv_addons") ? box("tv_addons", "Movies &amp; shows") : ""}${has("tv_anime") ? box("tv_anime", "Anime") : ""}
       ${has("tv_addons") ? `${box("locked", "Only admins change their addon")}
-      <span class="muted small tv-addon-line">${a.configured ? `Addon: ${esc(a.name || "")} <span class="mono">${esc(a.host || "")}</span> · ${a.playback === "direct" ? "Directly (app)" : "Through Encore"}` : "No addon yet"}</span>
+      <span class="muted small tv-addon-line">${a.configured ? `Addon: ${esc(a.name || "")} <span class="mono">${esc(a.host || "")}</span> · through this server` : "No addon yet"}</span>
       <button class="btn small" data-act="tv-addon">${a.configured ? "Change addon…" : "Set up addon…"}</button>
       ${a.configured ? '<button class="btn small" data-act="tv-addon-remove">Remove addon</button>' : ""}
       <form class="row-form tv-addon-form" hidden autocomplete="off">
         <input class="field" name="url" type="url" inputmode="url" placeholder="${a.configured ? "New install link (empty: keep the current one)" : "AIOStreams install link …/manifest.json"}" ${a.configured ? "" : "required"}>
-        <select class="field" name="playback" aria-label="Versions play">${[["relay", "Through Encore"], ["direct", "Directly (app)"]].map(([k, n]) =>
-          `<option value="${k}" ${(a.playback || "relay") === k ? "selected" : ""}>${n}</option>`).join("")}</select>
         <button class="btn accent small">Save</button><div class="err" role="alert"></div></form>` : ""}</div>`;
   }
 
@@ -333,7 +331,8 @@ window.AdminKit = (cfg) => {
         const f = e.target.closest(".tv-addon-form"); if (!f) return;
         e.preventDefault();
         const uid = +f.closest("[data-uid]").dataset.uid, d = Object.fromEntries(new FormData(f));
-        const body = { playback: d.playback, ...(d.url.trim() ? { url: d.url.trim() } : {}) };
+        if (!d.url.trim()) { f.querySelector(".err").textContent = "Paste the addon's install link"; return; }
+        const body = { url: d.url.trim() };   // (versions always play through this server: no choice to send)
         f.querySelector(".err").textContent = "";
         f.querySelector("button.accent").disabled = true;
         try { await api(`/api/admin/users/${uid}/addon`, { method: "POST", body, timeout: 45000 }); toast("Addon saved"); cfg.route(); }

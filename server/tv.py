@@ -1767,7 +1767,7 @@ def set_addon(uid, body, who):
     """{"url"?, "playback"?} for a profile's addon (the profile itself, or an admin for it)."""
     playback = body.get("playback")
     if playback is not None and playback not in app.store.ADDON_PLAYBACK:
-        raise ValueError("playback is relay or direct")
+        raise ValueError("Versions always play through your server (your debrid service and your addon only see its address)")
     if body.get("url") is not None:
         url, _ = addons.base_of(body.get("url"))
         try:
@@ -2001,8 +2001,8 @@ class AddonRoutes:
         self.send_json({"versions": [{**s["public"], **({"rd": rd(s.get("hash"))} if has else {})} for s in found], "debrid": bool(has)})
 
     def api_tv_addon_play(self, qs, type_, item):
-        """How to play one version (?v=; the first one without it): through the server (the profile's default), and
-        for devices allowed to fetch it themselves (playback "direct"), the link itself as "direct"."""
+        """How to play one version (?v=; the first one without it): always through the server, never the link itself
+        (its "direct" is null for older apps): Real-Debrid and the addon only ever see the server's address."""
         a = self.addon()
         found = anime.order_streams(self.user, item, self.addon_streams(a, type_, item))
         v = self.q1(qs, "v")
@@ -2023,7 +2023,7 @@ class AddonRoutes:
         rdl = debrid.direct(self.uid, s.get("hash"), type_, item) if has and (s.get("hash") or "") in acct else None
         light = bool(rdl) and self.q1(qs, "light") == "1" and bool(debrid.light(self.uid, s.get("hash"), type_, item))
         relay = f"/api/tv/addon/media/{type_}/{urllib.parse.quote(item, safe=':')}/{p['v']}?s={addon_sig(self.uid, type_, item, p['v'])}" + ("&light=1" if light else "")
-        plan = {"type": "progressive", "url": relay, "direct": (rdl["url"] if rdl and not light else s["url"]) if a["playback"] == "direct" else None,
+        plan = {"type": "progressive", "url": relay, "direct": None,
                 "realdebrid": "light" if light else ("direct" if rdl else None),
                 "mime": s["mime"], "container": p["container"], "heights": [p["height"]] if p["height"] else [], "audio": None,
                 "codec": p["codec"], "hdr": p["hdr"] or p["dv"], "version": p, "addon": True,

@@ -92,10 +92,13 @@ def main():
               and b.req("/api/tv/addon", "POST", {"playback": "direct"})[0] == 403 and b.req("/api/tv/addon", "DELETE")[0] == 403
               and b.j("/api/tv/addon")["locked"] and b.j("/api/tv/addon")["name"] == "AIOStreams cfgB")
         check("the lock doesn't stop admins' own", a.j("/api/tv/addon")["locked"] is False)
-        r = a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgC"), "playback": "direct"})
+        check("versions always play through the server: a device fetching the link itself isn't offered (the owner: only the server's address)",
+              a.req(f"/api/admin/users/{sam['id']}/addon", "POST", {"url": link("cfgC"), "playback": "direct"})[0] == 400
+              and a.req("/api/tv/addon", "POST", {"playback": "direct"})[0] == 400)
+        r = a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgC")})
         u = next(x for x in r["users"] if x["id"] == sam["id"])
         check("an admin sets up Sam's addon; the link isn't shown, even to the admin",
-              u["tv"]["addon"] == {"configured": True, "name": "AIOStreams cfgC", "host": f"127.0.0.1:{MEDIA}", "playback": "direct"}
+              u["tv"]["addon"] == {"configured": True, "name": "AIOStreams cfgC", "host": f"127.0.0.1:{MEDIA}", "playback": "relay"}
               and "manifest.json" not in json.dumps(r) and "cfgC" not in json.dumps(r).replace("AIOStreams cfgC", ""))
         check("Sam has it", b.j("/api/tv/addon")["name"] == "AIOStreams cfgC")
         check("an admin: a link Encore mustn't use is refused", a.req(f"/api/admin/users/{sam['id']}/addon", "POST", {"url": "http://10.0.0.1/manifest.json"})[0] == 400)
@@ -275,13 +278,13 @@ def main():
               ts["encore"]["available"] is False and ts["encore-tv"]["available"] and ts["encore-tv"]["since_direct"] == 4000000
               and ts["encore-tv"]["since_relayed"] == 1000000 and ts["encore-tv"]["now_direct_mbps"] > 0 and ts["encore-tv"]["now_relayed_mbps"] > 0)
 
-        # --- devices fetch it themselves (the profile's choice)
-        check("playback: direct", a.j("/api/tv/addon", method="POST", body={"playback": "direct"})["playback"] == "direct")
+        # --- a device never gets the link itself: versions always play through the server (the owner, 2026-11-04: Real-Debrid
+        # and the addon only ever see the server's address)
         d = a.j("/api/tv/addon/play/movie/tt0000001")
-        check("direct: the device gets the link (and the relay stays there for browsers)",
-              d["direct"] == f"http://127.0.0.1:{MEDIA}/videoplayback/addonmovie1.136.mp4" and d["url"].startswith("/api/tv/addon/media/"))
-        check("other profiles keep theirs", b.j("/api/tv/addon/play/movie/tt0000001")["direct"] is None)
-        check("playback: only relay or direct", a.req("/api/tv/addon", "POST", {"playback": "torrent"})[0] == 400)
+        check("the device gets only the server's relay, never the version's link", d["direct"] is None and d["url"].startswith("/api/tv/addon/media/")
+              and "videoplayback" not in json.dumps(d))
+        check("playback: through the server only", a.req("/api/tv/addon", "POST", {"playback": "torrent"})[0] == 400
+              and a.req("/api/tv/addon", "POST", {"playback": "direct"})[0] == 400 and a.j("/api/tv/addon")["playback"] == "relay")
 
         # --- where you stopped
         item = {"id": "a:movie:tt0000001", "name": "Test Movie (cfgA)", "poster": f"http://127.0.0.1:{MEDIA}/img/p1.jpg", "duration": 6000}

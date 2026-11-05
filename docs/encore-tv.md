@@ -587,7 +587,9 @@ Decided on the "What's next, in phases" page (the owner, 2026-11-04). The audit'
   "Getting versions Ready on Real-Debrid" (artifact HTciJorRaV8zZrwWpnrGQG).
 - **Getting a version ready on Real-Debrid (the owner's picks, 2026-11-04; `server/debrid.py`).** Each profile may add
   its own Real-Debrid API key (Account → Movies & shows → Real-Debrid; checked with Real-Debrid's `/user`, kept like the
-  Trakt sign-in in `tv_debrid`, never sent to a page). Under a Not Ready version in Versions…, **Get it ready on
+  Trakt sign-in in `tv_debrid`, never sent to a page). In Versions… a version only gets a short mark ("⚡ On RD", "⏳ RD
+  40%"; the owner, 0.2.135: "too much explanation for people just wanting to watch tv"); **holding it** (hold OK, a
+  long-press, a right-click: `Menu` items with `hold`, `rdMenu`) opens what Real-Debrid thinks. There, **Get it ready on
   Real-Debrid** (a season pack: "Get E1–6 ready", from any of its episodes; `addons.pack_of`) adds its torrent to the
   account by its hash (`addons.hash_of`: the stream's `infoHash`, or one its text carries: AIOStreams' format with
   `{stream.infoHash}`; never one in its link; a hash in the lines isn't shown) and picks its video files. Nothing plays,
