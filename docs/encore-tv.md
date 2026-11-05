@@ -564,6 +564,20 @@ for playing on the box only. Found and fixed:
   iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
   (docs/vps/).
 
+## Hold OK on a computer, and Stats in a browser (0.2.147, app 1.0.185; the owner, 2026-11-05)
+
+- "Anywhere you have to hold down ok (English audio for anime) you cannot do that on the web browser via PC." Right-click
+  always worked, but nothing said so. Off a TV (`tvMode` false), a menu row with a hidden menu (a version in Versions…)
+  has a ⋮ button next to it (`.menu-more`), and the version's mark says "English audio: ⋮" (a TV still says hold OK).
+  The keyboard's menu key or Shift+F10 opens it too (`menuKey`), as on video cards, Continue watching and episodes.
+  Continue watching's click menu has Remove off a TV (a TV keeps it behind hold OK). An anime's Episodes say right-click.
+- A browser plays a version's own sound: a borrowed English track is Matroska, often DTS or TrueHD, which browsers don't
+  play. Add English audio says so in a browser (it still gets the English subtitles); the TV and the app play the sound.
+- "No stats button when using the default player on anime": the app's Stats sat behind the gear's dialog, which the
+  standard controls' Audio and Subtitles buttons skip for a movie or an episode. It's in More now (both kinds). A
+  browser's player had none: `PlayStats` (More, and the gear for a YouTube video) shows the picture, the stream or the
+  version's file, colours, loaded ahead, dropped frames, stops to load and the way in (`/api/connection`), every second.
+
 ## What's new on the server, collections, and the TV's Play Next row (0.2.141, app 1.0.182; the owner's asks, 2026-11-04)
 
 - **The server's What's new** (the owner: "show a change log for when I update the server"): `server/changes.json`,

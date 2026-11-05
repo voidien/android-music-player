@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.146";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.147";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -526,15 +526,21 @@ const loading = (msg = "") => `<div class="empty"><span class="spinner"></span> 
 const failed = (e) => `<div class="empty">Couldn't load this: ${esc(e.message)}<br><br><button class="btn" data-retry>Try again</button></div>`;
 view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) route(); });
 
+// the keyboard's menu key (or Shift+F10): what holding OK does on a TV
+const menuKey = (e) => e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
+
 // ------------------------------------------------------------- menu sheet (from web/app.js)
 const Menu = (() => {
   const el = $("#menu"), bd = $("#sheet-backdrop");
   let actions = [], open = false, pending = null, back = null, closed = null, backTo = null;
   function draw(head, items) {
     actions = items.filter(Boolean);
-    el.innerHTML = head + actions.map((a, i) => a.title
-      ? `<div class="menu-title">${esc(a.title)}</div>`
-      : `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}"${a.hold ? " data-hold" : ""}>${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`).join("");
+    el.innerHTML = head + actions.map((a, i) => {
+      if (a.title) return `<div class="menu-title">${esc(a.title)}</div>`;
+      const item = `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}"${a.hold ? " data-hold" : ""}>${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`;
+      // (a TV holds OK on it; a computer or a phone has this button too: right-click and long-press can't be seen)
+      return a.hold && !tvMode ? `<div class="menu-row">${item}<button class="menu-more" data-more="${i}" aria-label="More for this one" title="More (or right-click)">${svg("more")}</button></div>` : item;
+    }).join("");
   }
   let shown = 0;   // which menu is open (show() says, so a late update() doesn't land on another one)
   // opts.onClose: after it closes, once its history entry is gone (whichever way: an item, Back, the backdrop)
@@ -565,6 +571,8 @@ const Menu = (() => {
     else if (pending) { const a = pending; pending = null; setTimeout(a, 0); }
   }
   el.addEventListener("click", (e) => {
+    const m = e.target.closest("[data-more]"), ma = m && actions[+m.dataset.more];
+    if (ma?.hold) { pending = ma.hold; close(); return; }
     const b = e.target.closest("[data-act]"); if (!b) return;
     pending = actions[+b.dataset.act].run;   // actions may navigate: run them once the menu's history entry is gone
     close();
@@ -580,6 +588,7 @@ const Menu = (() => {
   };
   el.addEventListener("hold", held);
   el.addEventListener("contextmenu", held);
+  el.addEventListener("keydown", (e) => { if (menuKey(e)) held(e); });
   window.addEventListener("popstate", () => {
     if (open && !history.state?.menu) close(true);
     else if (!open && pending) { const a = pending; pending = null; a(); }
@@ -683,7 +692,7 @@ document.addEventListener("contextmenu", (e) => {
   if (v) { e.preventDefault(); videoMenu(v); }
 });
 document.addEventListener("keydown", (e) => {   // the menu key on a video (holding OK: SpatialNav)
-  if (e.key === "ContextMenu") {
+  if (menuKey(e)) {
     const a = document.activeElement?.closest?.("a.vcard"); const v = a && cardVideo(a);
     if (v) { e.preventDefault(); if (!Menu.isOpen()) videoMenu(v); }
   }
@@ -1289,6 +1298,31 @@ const WebEngine = (() => {
     },
     get audioOnly() { return audioOnly; },
     get hasAudio() { return !!plan?.audio; },   // (a sound-only stream to switch to)
+    // what's really playing (Stats), as the app's (QualityMenu.stats)
+    stats() {
+      const el = media(), out = [];
+      let t = null, est = 0;
+      try { t = sp && plan && plan.type !== "progressive" ? sp.getVariantTracks().find((x) => x.active) : null; est = sp && t ? sp.getStats().estimatedBandwidth || 0 : 0; } catch { /* (between videos) */ }
+      out.push(`Picture: ${audioOnly ? "off (sound only)" : video.videoWidth ? `${video.videoWidth} × ${video.videoHeight}` : "not yet"}${t?.frameRate ? ` at ${Math.round(t.frameRate)} fps` : ""}`);
+      if (t) {
+        const kbps = Math.round((t.videoBandwidth || t.bandwidth || 0) / 1000);
+        out.push(`Stream: ${t.width} × ${t.height}, ${t.videoCodec || "?"}${kbps ? `, ${kbps.toLocaleString()} kbps` : ""}`);
+        if (t.audioCodec) out.push(`Sound: ${t.audioCodec}${t.channelsCount ? `, ${t.channelsCount} channels` : ""}`);
+      }
+      const p = plan?.version;   // (a movie's or an episode's version: its own file, as it is)
+      if (p) {
+        out.push(`Version: ${[p.height ? (p.height >= 2160 ? "4K" : `${p.height}p`) : "", (p.codec || "").toUpperCase(), (p.container || "").toUpperCase(), p.size ? fmtBytes(p.size) : ""].filter(Boolean).join(" · ") || "its file, as it is"}`);
+        out.push(`Sound: ${[(p.audio || "").toUpperCase(), p.channels].filter(Boolean).join(" ") || "as the file has it"}${plan.borrowed ? " (the English one plays in the Encore TV app)" : ""}`);
+      }
+      out.push(`Colours: ${plan?.hdr ? "HDR" : "SDR"}${plan?.hdr ? `; this screen ${matchMedia("(dynamic-range: high)").matches ? "shows HDR" : "doesn't show HDR"}` : ""}`);
+      const b = el.buffered, now = el.currentTime || 0;
+      let ahead = 0;
+      for (let i = 0; i < b.length; i++) if (b.start(i) <= now + 0.5 && b.end(i) > now) ahead = b.end(i) - now;
+      out.push(`Loaded ahead: ${Math.round(ahead)} s`);
+      try { const q = video.getVideoPlaybackQuality?.(); if (q?.totalVideoFrames) out.push(`Frames dropped: ${q.droppedVideoFrames.toLocaleString()} of ${q.totalVideoFrames.toLocaleString()}`); } catch { /* (an older browser) */ }
+      if (est) out.push(`Connection speed (the player's estimate): ${(est / 1e6).toFixed(1)} Mbps`);
+      return out;
+    },
     async stop() { video.pause(); audio.pause(); audio.removeAttribute("src"); if (sp) await sp.unload().catch(() => {}); else video.removeAttribute("src"); plan = null; },
     showVideo() { /* the <video> is part of the page */ },
   };
@@ -2160,7 +2194,7 @@ const Player = (() => {
     const music = !!m.soundOnly || E.audioOnly || /\s-\sTopic$/.test(cur.channel?.name || "");
     if (!music) stop();
   }
-  return { open, openAddon, next, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+  return { open, openAddon, next, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
     upNext, playsOn };
 })();
 
@@ -2180,6 +2214,7 @@ const Quality = (() => {
   }
   function setSpeed(r) { store.set(ukey("speed"), r); applySpeed(); }
 
+  const STATS = '<button class="ctl-menu-item" role="menuitem" data-stats><span class="ctl-check"></span>Stats</button>';
   const speedItems = () => (speedOk() ? `<div class="ctl-menu-h">Speed</div>` + SPEEDS.map((r) => `<button class="ctl-menu-item" role="menuitemradio" aria-checked="${r === speed()}" data-speed="${r}">
         <span class="ctl-check">${r === speed() ? "✓" : ""}</span>${r === 1 ? "Normal" : `${r}×`}</button>`).join("") : "");
   function draw() {
@@ -2190,7 +2225,7 @@ const Quality = (() => {
     const btn = $("#ctl-settings");
     btn.hidden = Player.current?.type === "addon";   // always there (it says why when there's nothing to pick), but a movie's one file has no qualities
     const menu = $("#ctl-menu");
-    if (!menu.hidden) menu.innerHTML = items(qs, w) + speedItems();
+    if (!menu.hidden) menu.innerHTML = items(qs, w) + speedItems() + STATS;
     // the watch page's drop-down: only for older Android apps (newer ones have a quality button on their player)
     const el = $("#quality"); if (!el) return;
     el.hidden = !qs.length || !E.native || typeof window.EncoreTVAndroid?.qualityButton === "function";
@@ -2210,9 +2245,10 @@ const Quality = (() => {
     const menu = $("#ctl-menu");
     menu.hidden = !open;
     $("#ctl-settings").setAttribute("aria-expanded", String(open));
-    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()) + speedItems(); menu.querySelector('[aria-checked="true"]')?.focus(); }
+    if (open) { menu.innerHTML = items(Player.engine.qualities(), want()) + speedItems() + STATS; menu.querySelector('[aria-checked="true"]')?.focus(); }
   }
   $("#ctl-menu").addEventListener("click", (e) => {
+    if (e.target.closest("[data-stats]")) { toggle(false); PlayStats.show(); return; }
     const sp = e.target.closest("[data-speed]");
     if (sp) { setSpeed(+sp.dataset.speed); toggle(false); return; }
     const b = e.target.closest("[data-q]"); if (!b) return;
@@ -2222,6 +2258,30 @@ const Quality = (() => {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#ctl-menu").hidden) toggle(false); });
   document.addEventListener("change", (e) => { if (e.target.id === "quality") set(+e.target.value); });
   return { draw, toggle, set, setSpeed, isOpen: () => !$("#ctl-menu").hidden };
+})();
+
+// ------------------------------------------------------------ Stats (a browser's player)
+// What's really playing here, every second while it's open: the picture's size, the stream or the version's file, the
+// colours, how much is loaded ahead, dropped frames, and which way this device reaches the server (as Test connection says)
+const PlayStats = (() => {
+  let path = null;
+  const host = location.hostname;
+  const head = () => {
+    const E = Player.engine, v = Player.current;
+    const lines = [...(E.stats?.() || ["Nothing playing"]),
+      `Stopped to load: ${Player.health?.()?.stalls ?? 0} time${Player.health?.()?.stalls === 1 ? "" : "s"} (not counting the start or seeks)`,
+      `Connected by: ${path ? `${SpeedTest.PATH[path] || path} (${host})` : host}`];
+    return `<div class="menu-head"><div><div class="t-title">Stats</div><div class="t-sub">${esc(v?.title || "")}</div></div></div>
+      <div class="menu-stats" tabindex="0">${lines.map(esc).join("\n")}</div>`;
+  };
+  function show() {
+    if (Player.engine.native) return;   // (the app's own: the gear → Stats)
+    const items = [{ label: "OK", icon: "check", run: () => {} }];
+    const id = Menu.show(head(), items);
+    const t = setInterval(() => { if (!Menu.update(id, head(), items)) clearInterval(t); }, 1000);
+    if (!path) api("/api/connection").then((r) => { path = r.path; Menu.update(id, head(), items); }).catch(() => {});
+  }
+  return { show };
 })();
 
 // ------------------------------------------------------------ captions: how they look
@@ -2740,6 +2800,7 @@ const Controls = (() => {
         { k: "picture", top: true, icon: "aspect", on: Picture.mode !== "fit", label: `Picture size: ${Picture.name}`, run: () => Picture.menu() },
         { k: "fx", top: true, icon: "eq", on: Sound.now.mode !== "off", label: `Sound: ${Sound.label(Sound.now)}`, run: () => Sound.menu() },
         { k: "sleep", icon: "clock", on: Sleep.on, label: Sleep.label(), run: () => Sleep.menu() },
+        { k: "stats", icon: "chart", label: "Stats", run: () => PlayStats.show() },
         { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
       ].filter(Boolean);
     }
@@ -2764,6 +2825,7 @@ const Controls = (() => {
       { k: "info", icon: "info", label: "About this video", run: () => toPart(".w-desc", true) },
       kidMode() ? null : { k: "comments", icon: "comments", label: "Comments", run: () => toPart("#w-comments", true) },
       (E().captions?.() || []).length ? { k: "cc", icon: "cc", on: (E().captions?.() || []).some((c) => c.active), label: "Captions", run: () => CC.menu() } : null,
+      { k: "stats", icon: "chart", label: "Stats", run: () => PlayStats.show() },
       { k: "settings", icon: "gear", label: "Quality and settings", run: () => Quality.toggle(), only: "big" },
       { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
     ].filter(Boolean);
@@ -3123,7 +3185,7 @@ const Titles = (() => {
     if (v.rd?.ready) lines = lines.filter((x) => !/\bnot ready\b/i.test(x));   // (on Real-Debrid now: the addon's "Not Ready" is old news)
     const rd = [v.rd?.ready ? "⚡ On RD" : v.rd && !v.rd.failed && !v.rd.dead ? `⏳ RD ${v.rd.progress}%` : "",
       v.borrow?.state === "ready" ? "＋ English audio" : /^(queued|waiting|reading|aligning)$/.test(v.borrow?.state || "") ? `⏳ English audio ${v.borrow.progress}%`
-        : v.borrow?.state === "can" ? "English audio: hold OK" : ""]
+        : v.borrow?.state === "can" ? (tvMode ? "English audio: hold OK" : "English audio: ⋮") : ""]
       .filter(Boolean).join(" · ");
     const warn = v.other ? "⚠ maybe another title"   // (addons.other_titles: another year, or a show's episodes)
       : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
@@ -3246,7 +3308,8 @@ const Titles = (() => {
     };
     if (b.state === "can" || b.state === "maybe") return [{ label: `Add English audio from ${b.from}`, icon: "audio",
       sub: b.state === "maybe" ? "Its text doesn't say its languages: Encore checks it has no English, then lines the other's up with it (a few minutes)"
-        : "Encore takes its English sound and subtitles, lines them up with this version (a few minutes), then this one plays with them", run: ask }, pickOne];
+        : "Encore takes its English sound and subtitles, lines them up with this version (a few minutes), then this one plays with them", run: ask }, pickOne].map((x, i) =>
+      (i || window.EncoreTVAndroid ? x : { ...x, sub: `${x.sub}. In a browser only the English subtitles: the sound plays in the Encore TV app` }));
     if (b.state === "ready") return [{ label: `English audio added (from ${b.from})`, icon: "check",
       sub: [b.sound ? soundLine(b.sound) : "", b.matched === false ? "may not line up exactly: Audio & subtitles → Audio delay" : "in the Audio menu"].filter(Boolean).join(" · "),
       run: () => play(kind, item, show, v.v) }, pickOne,
@@ -3503,7 +3566,7 @@ document.addEventListener("click", (e) => {
 const cwCard = (el) => { const c = el?.closest?.("a.vcard[data-cw]"); return c && Titles.known.get(c.dataset.cw); };
 document.addEventListener("contextmenu", (e) => { const a = cwCard(e.target); if (a) { e.preventDefault(); continueMenu(a, true); } });
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "ContextMenu") return;
+  if (!menuKey(e)) return;
   const a = cwCard(document.activeElement);
   if (a) { e.preventDefault(); if (!Menu.isOpen()) continueMenu(a, true); }
 });
@@ -3520,7 +3583,7 @@ function continueMenu(a, held = false) {
     { label: at ? `Resume from ${fmtTime(at)}${v ? " (the same version)" : ""}` : `Play${ep ? ` ${ep}` : ""}`, icon: "play", run: () => Titles.play(p.kind, p.item, show, v) },
     { label: p.kind === "series" ? `Go to ${pageName}` : `Go to ${pageName}'s page`, icon: "film", run: () => { location.hash = page; } },
     { label: "Other versions…", icon: "plList", run: () => Titles.pick(p.kind, p.item, show) },
-    held && at && !a.next && !a.pickup ? { label: "Remove from Continue watching", icon: "close", danger: true, run: async () => {
+    (held || !tvMode) && at && !a.next && !a.pickup ? { label: "Remove from Continue watching", icon: "close", danger: true, run: async () => {
       try { await Positions.forget(a.id); toast("Removed from Continue watching"); } catch (er) { toast(er.message); }
       route();
     } } : null,
@@ -5043,7 +5106,7 @@ async function renderAnimeShow(tok, id) {
       ${p.show.seasons.length + p.show.extras.length > 1 ? `<div class="chips an-seasons" id="an-seasons">${[...p.show.seasons, ...p.show.extras].map((x) =>
         `<a class="chip an-tab ${x.id === a.id ? "active" : ""}" href="#/anime/${x.id}" data-keep-scroll aria-current="${x.id === a.id}"><b>${esc(x.label)}</b>
           <small>${esc(x.name)}${x.entry ? ` · ${esc(x.entry.status === "CURRENT" || x.entry.status === "REPEATING" ? `Ep ${x.entry.progress}` : Anime.STATUS[x.entry.status])}` : ""}</small></a>`).join("")}</div>` : ""}
-      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2><div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-hold ${p.playable && x.id ? "" : "disabled"}>
+      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2>${tvMode ? "" : '<p class="muted small ep-tip">Right-click an episode (long-press on a phone) to mark how far you are.</p>'}<div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-hold ${p.playable && x.id ? "" : "disabled"}>
           <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
           <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
           <span class="small">${esc(x.overview || "")}</span></span></button>`).join("")}</div>`}
@@ -5082,6 +5145,7 @@ async function renderAnimeShow(tok, id) {
     const epAt = (ev) => +ev.target.closest?.("[data-ep]")?.dataset.ep || 0;
     view.querySelector(".episodes")?.addEventListener("hold", (ev) => { const n = epAt(ev); if (n) epMenu(n); });
     view.querySelector(".episodes")?.addEventListener("contextmenu", (ev) => { const n = epAt(ev); if (n) { ev.preventDefault(); epMenu(n); } });
+    view.querySelector(".episodes")?.addEventListener("keydown", (ev) => { const n = menuKey(ev) && epAt(ev); if (n) { ev.preventDefault(); epMenu(n); } });
   };
   draw();
 }
@@ -6479,7 +6543,7 @@ const SpeedTest = (() => {
       <p class="muted" style="margin:.4em 0">This is Encore to this device. A movie also has to come from your debrid service to Encore${state.me?.is_admin ? ": Server stats → Bandwidth shows that side too" : ""}.</p>`;
   }
   const wire = () => { const el = $("#speed"); el?.querySelector("#speed-go").addEventListener("click", () => run(el)); };
-  return { panel, wire, run };
+  return { panel, wire, run, PATH };
 })();
 
 // ------------------------------------------------------- app & server updates

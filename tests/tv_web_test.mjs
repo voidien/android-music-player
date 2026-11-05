@@ -920,21 +920,33 @@ try {
       "borrowed tracks: the Japanese-only 4K (English only in its subtitles) can borrow English audio from the dual-audio remux");
     await page.evaluate(() => Titles.pick("series", "kitsu:9:1", { title: "Format Anime", name: "Format Anime" }));
     const subItem = '#menu:not([hidden]) .menu-item[data-hold]:has-text("4K UHD")';
+    const subMore = '#menu:not([hidden]) .menu-row:has(.menu-item[data-hold]:has-text("4K UHD")) .menu-more';
     await page.waitForSelector(subItem, { timeout: 20000 });
-    await page.click(subItem, { button: "right" });
+    // a computer can't hold OK (the owner, 2026-11-05): the mark points at the ⋮ next to the version, which opens it
+    ok(/English audio: ⋮/.test(await page.textContent(subItem)) && !/hold OK/.test(await page.textContent(subItem)) && !!(await page.$(subMore)),
+      "a computer: the version's mark says English audio is behind its ⋮, and the ⋮ is there");
+    await page.click(subMore);
     await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Add English audio from the 1080p version")', { timeout: 10000 });
+    ok(/In a browser only the English subtitles/.test(await page.textContent('#menu:not([hidden]) .menu-item:has-text("Add English audio from the 1080p version")')),
+      "a computer: Add English audio says a browser gets only its subtitles (the sound plays in the app)");
     await page.click('#menu:not([hidden]) .menu-item:has-text("Add English audio from the 1080p version")');
     await page.waitForFunction(() => /English audio/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 15000 });
     await page.waitForSelector('#menu:not([hidden]) .menu-item[data-hold]:has-text("4K UHD")', { timeout: 20000 });
     ok(true, "borrowed tracks: then back on Versions… (not the episodes: the owner, 2026-11-04)");
-    await page.click(subItem, { button: "right" });
+    await page.focus(subItem);
+    await page.keyboard.press("Shift+F10");   // (the keyboard's menu key: what holding OK does)
     await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Play this version")', { timeout: 10000 });
+    ok(true, "a computer: the menu key (Shift+F10) on a version opens its hidden menu");
     await page.keyboard.press("Escape");
     await page.waitForSelector('#menu:not([hidden]) .menu-item[data-hold]:has-text("4K UHD")', { timeout: 20000 });
     ok(true, "a version's hidden menu: Back goes back to Versions…");
     await waitFor(page, (v) => fetch("/api/tv/addon/borrow?kind=series&item=kitsu:9:1").then((r) => r.json()).then((d) => d.versions[v]?.state === "failed"), lendee.v, { timeout: 30000 });
     ok(true, "borrowed tracks: Add English audio from the 1080p version, asked for (and, with no English in these files, it says it couldn't)");
     // which version's English (the owner: "some sound better than others"): each one as its text says it is
+    // (Versions… again: the list on screen may be from while it was still trying, whose menu has only how far it's got)
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelector("#menu").hidden);
+    await page.evaluate(() => Titles.pick("series", "kitsu:9:1", { title: "Format Anime", name: "Format Anime" }));
     await page.waitForSelector(subItem, { timeout: 20000 });
     await page.click(subItem, { button: "right" });
     await page.click('#menu:not([hidden]) .menu-item:has-text("Pick which version\'s English")');
@@ -964,6 +976,17 @@ try {
         open: document.querySelector("#w-ver details")?.open, season: [...document.querySelectorAll("#w-season [data-ep]")].map((b) => b.dataset.ep) }));
       ok(/Aired /.test(info.about) && /Test Show/.test(info.about) && /^Version: .*FHD/.test(info.ver) && info.open === false && info.season.join() === "tt0000002:1:3",
         "the playing page: when the episode aired, the show, the version folded into one line, and the rest of the season " + JSON.stringify(info));
+      // Stats in a browser's player (the owner, 2026-11-05: none on a movie or an episode): in More (⋮), kept up to date
+      // (once the episode is the one playing: the video's time moves before the page has it)
+      await page.waitForFunction(() => Player.current?.type === "addon" && document.querySelector("#video").currentTime > 0.3, null, { timeout: 30000 });
+      await page.evaluate(() => document.querySelector("#ctl-more").click());
+      await page.click('#menu:not([hidden]) .menu-item:has-text("Stats")');
+      await page.waitForSelector("#menu:not([hidden]) .menu-stats");
+      const st = await page.textContent("#menu .menu-stats");
+      ok(/Picture: \d+ × \d+/.test(st) && /Version: /.test(st) && /Loaded ahead: \d+ s/.test(st) && /Connected by: /.test(st),
+        "a browser's player: More → Stats on an episode: the picture, the version, loaded ahead, the way in (" + st.split("\n").slice(0, 3).join("; ") + ")");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.querySelector("#menu").hidden);
     }
     {   // Skip intro for a regular show: TheIntroDB's times (asked from this page), on the player's bar and its Skip button
       const n = await page.evaluate(() => Sponsor.loadShow(Player.current, 1400));
@@ -1371,8 +1394,8 @@ try {
   await page.keyboard.press("Enter");   // OK on it: what to do
   await page.waitForSelector("#menu:not([hidden]) .menu-item");
   const cw = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
-  ok(/^Resume from 25:00/.test(cw[0]) && /^Go to Test Movie/.test(cw[1]) && cw[2] === "Other versions…" && cw.length === 3,
-    "Continue watching: OK asks: resume, its page, or other versions (" + cw.join(", ") + ")");
+  ok(/^Resume from 25:00/.test(cw[0]) && /^Go to Test Movie/.test(cw[1]) && cw[2] === "Other versions…" && cw[3] === "Remove from Continue watching" && cw.length === 4,
+    "Continue watching on a computer: a click asks: resume, its page, other versions, or Remove (nothing to hold) (" + cw.join(", ") + ")");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
   await page.click('#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]', { button: "right" });   // (holding it: a long-press, or OK held on the remote)

@@ -301,6 +301,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "Screen off (the sound plays on)" to "screenoff",
             activity.sleepLabel() to "sleep",
             (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly",
+            "Stats" to "stats",
         ) else listOfNotNull(
             if (!live) "Sound: " + Sound.name(Sound.settings.mode) to "sound" else null,
             if (activity.seek.hasChapters) "Chapters" to "chapters" else null,
@@ -319,6 +320,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             if (tv || page) "Comments" to "comments" else null,
             if (tv) "Up next" to "upnext" else null,
             if (tv || page) "Search" to "search" else null,
+            "Stats" to "stats",
         )
         android.app.AlertDialog.Builder(activity)
             .setTitle(title.text.toString().ifBlank { "This video" })
@@ -367,6 +369,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         val page = { activity.toPage(JSONObject().put("type", "command").put("name", "action").put("what", what)) }
         when (what) {
             "options" -> options()
+            "stats" -> activity.quality.stats()
             "tracks" -> gear?.performClick()   // (the gear opens Audio & subtitles for a movie or an episode)
             "audio" -> activity.quality.tracks.openAudio()
             "subs" -> activity.quality.tracks.openSubtitles()

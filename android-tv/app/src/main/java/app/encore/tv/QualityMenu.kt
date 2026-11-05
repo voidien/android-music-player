@@ -76,8 +76,9 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         b.show()
     }
 
-    /** What's really playing: the picture's size, the stream, its colours (HDR10 or SDR), the screen. */
-    private fun stats() {
+    /** What's really playing: the picture's size, the stream, its colours (HDR10 or SDR), the screen. (Also the
+     *  standard controls' More: the gear's own dialog hid it for a movie or an episode, behind Audio & subtitles.) */
+    fun stats() {
         val p = player() ?: return
         val f = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
             .firstNotNullOfOrNull { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }

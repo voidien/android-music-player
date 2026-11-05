@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.147",
+  "date": "2026-11-05",
+  "title": "Everything you hold OK for on the TV works on a computer, and Stats on movies and episodes",
+  "notes": [
+   "On a computer, a version in Versions… has a ⋮ button next to it, which opens what holding OK opens on the TV: English audio, Real-Debrid and the rest. Its mark says \"English audio: ⋮\" instead of \"hold OK\". Right-click, the keyboard's menu key or Shift+F10 work too.",
+   "On a computer, clicking a Continue watching card offers Remove from Continue watching straight away. The TV still keeps it behind holding OK.",
+   "An anime's Episodes say right-click to mark how far you are.",
+   "Add English audio says what a browser gets: the English subtitles only. The borrowed English sound plays on the TV and in the app; browsers can't play those sound formats.",
+   "The app's More list has Stats, for movies, episodes and YouTube videos. Before, a movie or an episode had it only behind the gear's dialog, which the Audio and Subtitles buttons skip.",
+   "The browser's player has Stats now, in More (⋮) and in the gear's menu for a YouTube video: picture size, the stream or the version's file, colours, how much is loaded ahead, dropped frames, how often it stopped to load, and which way this device reaches the server. It updates every second."
+  ]
+ },
+ {
   "version": "0.2.146",
   "date": "2026-11-05",
   "title": "The next episode really starts in English, and fixes from testing on your box",
@@ -418,16 +431,6 @@
    "The phone's remote shows the show and the episode under the title.",
    "The loading picture: in the TV app it now stays up until the new video's first picture (it went too soon), and",
    "Also includes 0.2.104 (moving fast on the TV, Watch on YouTube in Encore), which didn't go out: its test file"
-  ]
- },
- {
-  "version": "0.2.104",
-  "date": "2026-11-03",
-  "title": "The TV keeps up when you move fast; Watch on YouTube opens in Encore",
-  "notes": [
-   "Holding an arrow on the remote, or pressing quickly, no longer leaves the page trailing behind: it jumps along",
-   "\"Watch on YouTube\" for a movie or show searches for it in Encore instead of opening YouTube's app.",
-   "A test holds the remote on a 400-video page with the CPU slowed, to keep it that way."
   ]
  }
 ]
