@@ -577,6 +577,12 @@ for playing on the box only. Found and fixed:
   standard controls' Audio and Subtitles buttons skip for a movie or an episode. It's in More now (both kinds). A
   browser's player had none: `PlayStats` (More, and the gear for a YouTube video) shows the picture, the stream or the
   version's file, colours, loaded ahead, dropped frames, stops to load and the way in (`/api/connection`), every second.
+- Anime in the Spotlight (0.2.148): an empty box for the logo and no backdrop. The Kitsu addon's anime backdrops and
+  logos are on assets.fanart.tv, which wasn't a picture site the server fetches from (and a server's saved list, copied
+  from .env, replaced the default). The usual sites (`settings.DEFAULT_IMG`, fanart.tv added) now always count, and
+  Profiles & server's list adds to them (`settings.img_hosts`). A logo that still won't load gives way to the name
+  (`data-name`), and the backdrop has the episode's picture or the poster under it. On a phone the current dot was a big
+  white square: its `background` shorthand reset the finger-sized button's `background-clip`.
 
 ## What's new on the server, collections, and the TV's Play Next row (0.2.141, app 1.0.182; the owner's asks, 2026-11-04)
 

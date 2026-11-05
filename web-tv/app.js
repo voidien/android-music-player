@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.147";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.148";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -223,6 +223,9 @@ const textOnly = () => document.body.dataset.layout === "text";
 const img = (url, size = 544) => (textOnly() ? "data:," : url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
 document.addEventListener("error", (e) => {
   const el = e.target; if (el.tagName !== "IMG" || el.src.endsWith("/logo.svg") || textOnly()) return;
+  if (el.dataset.name != null) {   // a title's logo (the Spotlight): its name instead of an empty box
+    const h = document.createElement("h2"); h.className = "sp-name"; h.textContent = el.dataset.name; el.replaceWith(h); return;
+  }
   el.classList.add("fallback"); el.src = "/logo.svg";
 }, true);
 
@@ -5296,8 +5299,10 @@ const Spotlight = (() => {
     const label = part ? `Resume${x.season != null ? ` S${x.season} E${x.episode}` : ""}` : x.season != null ? `Play S${x.season} E${x.episode}` : "Play";
     const meta = [x.new ? "New episode" : x.next ? "Next up" : part ? timeLeft(x.pos, x.dur) : "",
       x.season != null ? `S${x.season} E${x.episode}${x.episode_name ? ` · ${x.episode_name}` : ""}` : "", x.year, (x.genres || []).join(", "), x.rating ? `★ ${x.rating}` : ""].filter(Boolean).join(" · ");
-    return `<div class="sp-art" style="background-image:url('${esc(img(x.background, 1080))}')"></div>
-      <div class="sp-text">${x.logo ? `<img class="sp-logo" src="${img(x.logo, 544)}" alt="${esc(x.name)}">` : `<h2 class="sp-name">${esc(x.name)}</h2>`}
+    // (a backdrop that won't load: the picture under it shows, the episode's or the poster; the owner's anime, 2026-11-05)
+    const under = [x.thumb, x.poster].find((u) => u && u !== x.background);
+    return `<div class="sp-art" style="background-image:url('${esc(img(x.background, 1080))}')${under ? `, url('${esc(img(under, 1080))}')` : ""}"></div>
+      <div class="sp-text">${x.logo ? `<img class="sp-logo" src="${img(x.logo, 544)}" alt="${esc(x.name)}" data-name="${esc(x.name)}">` : `<h2 class="sp-name">${esc(x.name)}</h2>`}
         <div class="sp-meta">${esc(meta)}</div>${x.about ? `<p class="sp-about">${esc(x.about)}</p>` : ""}
         ${part ? `<div class="sp-prog"><span style="width:${Math.min(100, Math.round(100 * x.pos / x.dur))}%"></span></div>` : ""}
         <div class="actions"><a class="btn accent" href="#/play/${enc(x.id)}">${svg("play")} ${esc(label)}</a><a class="btn" href="${esc(page)}">More info</a></div></div>`;

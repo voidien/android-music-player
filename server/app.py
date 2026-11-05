@@ -50,7 +50,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.147"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.148"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -118,7 +118,7 @@ def apply_settings():
     global FEATURES, IMG_HOSTS
     v = settings.effective(store.get_server_settings())
     FEATURES = frozenset(v["features"])
-    IMG_HOSTS = BASE_IMG_HOSTS + tuple(v["addon_img_hosts"])
+    IMG_HOSTS = tuple(dict.fromkeys(BASE_IMG_HOSTS + settings.img_hosts(v["addon_img_hosts"])))
     tmdb.KEY, tmdb.REGION = v["tmdb_key"], settings.region(v["tmdb_region"])
     trakt.CLIENT_ID, trakt.CLIENT_SECRET, trakt.REDIRECT = v["trakt_client_id"], v["trakt_client_secret"], v["trakt_redirect_url"]
     anilist.CLIENT_ID, anilist.CLIENT_SECRET, anilist.REDIRECT = v["anilist_client_id"], v["anilist_client_secret"], v["anilist_redirect_url"]

@@ -2322,7 +2322,9 @@ class AddonRoutes:
             except (app.UpstreamError, ValueError, LookupError):
                 t = {}
             ep = next((e for e in t.get("episodes") or [] if e["id"] == x.get("item")), None)
+            # (poster: under the backdrop, for when that won't load: the page's Spotlight)
             return {**x, "kind": kind, "background": t.get("background") or x.get("thumb") or t.get("poster"), "logo": t.get("logo"),
+                    "poster": x.get("poster") or t.get("poster"),
                     "about": (t.get("description") or (ep or {}).get("overview") or "")[:500], "year": t.get("year"), "genres": (t.get("genres") or [])[:3],
                     "rating": t.get("rating"), "new": x in new}
         jobs = [FANOUT.submit(dress, x) for x in chosen]

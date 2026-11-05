@@ -9,6 +9,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import settings  # noqa: E402
 
 
+def test_the_usual_picture_sites_always_count():
+    # (a list saved from .env before fanart.tv was one of them: the Kitsu addon's anime backdrops and logos, 2026-11-05)
+    for saved in (["127.0.0.1"], [], ["metahub.space", "image.tmdb.org"]):
+        hosts = settings.img_hosts(saved)
+        assert "fanart.tv" in hosts and "kitsu.app" in hosts and all(h in hosts for h in saved) and len(hosts) == len(set(hosts))
+
+
 def test_values_are_checked():
     assert settings.clean("features", "tv_addons, tv_anime,tv_addons") == ["tv_addons", "tv_anime"]
     assert settings.clean("addon_hosts", "192.168.1.10:3000, AIO.lan") == ["192.168.1.10:3000", "aio.lan"]

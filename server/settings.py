@@ -11,7 +11,16 @@ import os
 import re
 import urllib.parse
 
-DEFAULT_IMG = ("metahub.space", "image.tmdb.org", "m.media-amazon.com", "anilist.co", "kitsu.app", "kitsu.io")
+# the pictures addons and metadata point at: Stremio's, TMDB's, IMDb's, AniList's, Kitsu's, and fanart.tv's (the Kitsu addon's
+# anime backdrops and logos: the owner's Spotlight showed an empty box, 2026-11-05). Always allowed (app.apply_settings);
+# Profiles & server's "Where posters may come from" adds to them
+DEFAULT_IMG = ("metahub.space", "image.tmdb.org", "m.media-amazon.com", "anilist.co", "kitsu.app", "kitsu.io", "fanart.tv")
+
+
+def img_hosts(saved):
+    """Where pictures may come from: the usual ones always, then what Profiles & server adds (a list saved before one of
+    the usual ones was added, fanart.tv in 0.2.148, still gets it)."""
+    return tuple(dict.fromkeys(DEFAULT_IMG + tuple(saved or ())))
 DEFAULT_META = "https://v3-cinemeta.strem.io"
 DEFAULT_OPENSUBS = "https://opensubtitles-v3.strem.io"   # (its free Stremio addon: no key)
 

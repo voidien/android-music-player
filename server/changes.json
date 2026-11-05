@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.148",
+  "date": "2026-11-05",
+  "title": "Anime pictures and logos show up, and no big white square under the Spotlight",
+  "notes": [
+   "Anime in the Spotlight, and in the \"Backdrops with the title's logo\" cards, show their backdrop and logo again instead of an empty dark box. The Kitsu addon keeps those pictures on fanart.tv, which wasn't one of the sites your server fetches pictures from. Your server's saved list, copied from .env, had replaced the built-in one.",
+   "The usual picture sites (Stremio's, TMDB's, IMDb's, AniList's, Kitsu's and fanart.tv) now always count. Profiles & server → \"Where posters may come from\" adds to them instead of replacing them.",
+   "If a logo still won't load, the Spotlight shows the title's name, and a backdrop that won't load shows the episode's picture or the poster.",
+   "On a phone, the Spotlight's dot for the slide showing is a small white pill again, not a big white square."
+  ]
+ },
+ {
   "version": "0.2.147",
   "date": "2026-11-05",
   "title": "Everything you hold OK for on the TV works on a computer, and Stats on movies and episodes",
@@ -418,19 +429,6 @@
    "An anime episode or film now offers \"Skip intro\", \"Skip recap\" and \"Skip credits\" at the right moment, from",
    "Account → Anime: for intros, recaps and credits, show a Skip button (the default), skip automatically, or do",
    "It works with the TV app you have; nothing to update there."
-  ]
- },
- {
-  "version": "0.2.105",
-  "date": "2026-11-03",
-  "title": "Your phone sees and controls a movie or an episode playing on the TV",
-  "notes": [
-   "A TV playing a movie, an episode or an anime (not only YouTube) now shows on your phone as \"Playing: …\", so you",
-   "Casting first and then opening a movie or an episode on the phone sends it to the TV, like a video.",
-   "When casting ends, the TV goes back to the movie it was playing, on its own page.",
-   "The phone's remote shows the show and the episode under the title.",
-   "The loading picture: in the TV app it now stays up until the new video's first picture (it went too soon), and",
-   "Also includes 0.2.104 (moving fast on the TV, Watch on YouTube in Encore), which didn't go out: its test file"
   ]
  }
 ]

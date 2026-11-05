@@ -1421,6 +1421,12 @@ try {
     meta: document.querySelector(".spotlight .sp-meta").textContent, about: document.querySelector(".spotlight .sp-about")?.textContent || "" }));
   ok(spot.play === "#/play/a%3Amovie%3Att0000001" && spot.label === "Resume" && spot.more === "#/title/movie/tt0000001" && /b\.jpg/.test(spot.art) && /left/.test(spot.meta) && /testing/.test(spot.about),
     "Home: the Spotlight banner: backdrop, time left, description, Resume and More info (" + JSON.stringify(spot) + ")");
+  // a logo that won't load (the owner's anime, 2026-11-05: an empty box): the name instead (here a site the server won't fetch from)
+  await page.evaluate(() => document.querySelector(".spotlight .sp-text").insertAdjacentHTML("afterbegin",
+    '<img class="sp-logo" id="sp-bad" src="/api/img?u=https%3A%2F%2Fnot-allowed.example%2Flogo.png&s=544" data-name="Logo Test">'));
+  await page.waitForFunction(() => !document.querySelector("#sp-bad") && [...document.querySelectorAll(".spotlight .sp-name")].some((h) => h.textContent === "Logo Test"), null, { timeout: 15000 });
+  ok(true, "Spotlight: a logo that won't load gives way to the title's name, not an empty box");
+  ok(/b\.jpg.*, url\(.*p1\.jpg/.test(spot.art), "Spotlight: the backdrop has the poster under it, for when it won't load");
   // swiping it (a phone): sideways, the next one or the one before; up and down is the page's; the tap that ends a swipe
   // doesn't press Play (the owner, 2026-11-04: "I expect I could swipe them")
   const spN = await page.$$eval(".sp-dot", (d) => d.length);
@@ -1825,6 +1831,17 @@ try {
   // --- phone in a browser: screen off = sound only, then back to video
   const mctx = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
   const m = await mctx.newPage();
+  {   // a phone: the Spotlight's dot for the one showing is a small pill (its bigger button for a finger was all white: the owner, 2026-11-05)
+    const pg = await mctx.newPage();
+    await pg.goto(BASE + "/#/");
+    await pg.waitForSelector("#view > *", { timeout: 30000 });
+    // (by now this run's profile has nothing for a Spotlight: its dots, drawn as Home draws them)
+    await pg.evaluate(() => document.querySelector("#view").insertAdjacentHTML("afterbegin",
+      '<section class="spotlight" id="sp-test"><div class="sp-dots"><button class="sp-dot" data-sp="0" aria-pressed="true"></button><button class="sp-dot" data-sp="1" aria-pressed="false"></button></div></section>'));
+    const d = await pg.evaluate(() => { const s = getComputedStyle(document.querySelector('.sp-dot[aria-pressed="true"]')); return { coarse: matchMedia("(pointer: coarse)").matches, clip: s.backgroundClip, w: s.width, h: s.height }; });
+    ok(d.coarse && d.clip === "content-box" && d.w === "22px" && d.h === "10px", "a phone: the Spotlight's current dot is a small pill inside its finger-sized button (" + JSON.stringify(d) + ")");
+    await pg.close();
+  }
   {   // a phone: every poster in a row the same size (the first one was squeezed in a long row, stretched in a short one)
     const pg = await mctx.newPage();
     for (const h of ["#/anime"]) {   // (Movies, by now in this run, has no addon rows)
