@@ -327,14 +327,14 @@ def main():
         print("✓ admin: last admin protected, password reset, delete profile, status")
 
         # --- "Update Encore": a request file the server's update service watches
-        assert st["encore_update"] == {"status": None, "requested": False}
+        assert st["encore_update"] == {"status": None, "requested": False, "coming": []}
         assert other.req("/api/admin/update-encore", "POST", {})[0] in (401, 403)
         u = admin.j("/api/admin/update-encore", method="POST", body={})
         assert u["requested"] and os.path.exists(os.path.join(data, "update-request"))
         os.remove(os.path.join(data, "update-request"))   # what tools/auto-update.sh does
         with open(os.path.join(data, "update-status.json"), "w") as f:
             json.dump({"at": 1, "state": "ok", "message": "Up to date (Encore 9.9)."}, f)
-        assert admin.j("/api/admin/status")["encore_update"] == {"status": {"at": 1, "state": "ok", "message": "Up to date (Encore 9.9)."}, "requested": False}
+        assert admin.j("/api/admin/status")["encore_update"] == {"status": {"at": 1, "state": "ok", "message": "Up to date (Encore 9.9)."}, "requested": False, "coming": []}
         print("✓ admins can ask the server to update itself")
 
         # --- Health and Recent problems (Profiles & server)

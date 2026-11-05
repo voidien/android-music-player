@@ -543,6 +543,11 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
   ones before by name; `Updates.afterUpdate` in web-shared/account.js, both apps). A profile from before the server
   started that never saw one gets this version's; one made since, nothing until the next update. Account → App &
   updates has the list too ("What's new on the server").
+  **0.2.143 (the owner: "a changelog for updating the server… definitely the thing I want next"):** a What's new button
+  on the server's line (a fold-out had no button, so a TV's Account cards never showed it), opening the notes in a
+  menu; and **What's coming** for admins while an update waits: `tools/auto-update.sh` saves the new code's
+  `server/changes.json` as `data/update-changes.json`, and `encore_update_state` lists the versions after the running
+  one (`coming`), with a What's coming button next to Update server.
 - **Collections and watch order:** a movie in a TMDB collection (Star Wars, Toy Story…) shows it under its details, in
   release order, with Release order / Story order chips where the titles give the story's order (Episode I, Part 2,
   Chapter Three: `tmdb.story_number`); this one marked, the ones you finished ✓ Seen, the first you haven't Watch next.

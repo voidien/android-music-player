@@ -464,6 +464,12 @@ def main():
         check("What's new: what this profile saw is kept (an older one: shown again after)", me.j("/api/updates?app=tv")["seen"] == "0.2.1"
               and me.req("/api/updates/seen", "POST", {"version": "<b>"})[0] == 400)
         me.j("/api/updates/seen", method="POST", body={"version": up["version"]})
+        with open(os.path.join(data, "update-changes.json"), "w") as f:   # (what tools/auto-update.sh saves: the update waiting)
+            json.dump([{"version": "9.9.9", "date": "2099-01-01", "title": "Coming", "notes": ["A thing"]}, up["changes"][0]], f)
+        srv = me.j("/api/updates?app=tv")["server"]
+        check("What's coming: the waiting update's versions (only those after this one), for admins",
+              [c["version"] for c in srv["coming"]] == ["9.9.9"] and "server" not in other.j("/api/updates?app=tv"))
+        os.remove(os.path.join(data, "update-changes.json"))
         # the yearly recap (recap.py): Encore TV's year, the music year, its top song playing from this server, "seen"
         year = _time.strftime("%Y")
         check("the recap: out (RECAP_ALWAYS here), not watched yet", me.j("/api/me")["recap"] == {"year": year, "seen": False})

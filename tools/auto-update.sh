@@ -90,6 +90,16 @@ if [ "$NEW_CODE" = 0 ] && [ -z "$STALE" ]; then
   exit 0
 fi
 
+# what the new version brings (its server/changes.json): Account → App & updates shows it before it's installed
+if [ "$NEW_CODE" != 0 ]; then
+  if git -C "$SRC" show "origin/$BRANCH:server/changes.json" > "$TARGET/data/update-changes.json.new" 2>/dev/null; then
+    chmod 644 "$TARGET/data/update-changes.json.new"
+    mv "$TARGET/data/update-changes.json.new" "$TARGET/data/update-changes.json"
+  else
+    rm -f "$TARGET/data/update-changes.json.new"
+  fi
+fi
+
 # new server code: only while nobody's listening, unless an admin asked (checked again next hour)
 if [ -z "$ASKED" ]; then
   BUSY=$(docker exec encore python3 -c '

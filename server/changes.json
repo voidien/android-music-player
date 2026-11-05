@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.143",
+  "date": "2026-11-04",
+  "title": "What's new on your server, any time, and what an update brings before you install it",
+  "notes": [
+   "Account → App & updates has a What's new button on the server's line: the latest version's notes, and the ones before. It works on a TV too (it used to be a fold-out a TV couldn't open).",
+   "When an update is waiting, admins see what it brings there (What's coming) before pressing Update server. This starts with the update after this one."
+  ]
+ },
+ {
   "version": "0.2.142",
   "date": "2026-11-04",
   "title": "English audio from another version is easier to find, and Back goes back to Versions",
@@ -418,19 +427,6 @@
    "The next episode's versions are looked up 3 minutes before an episode ends, so it starts at once.",
    "Movies and episodes in the TV app: separate Audio and Subtitles buttons (with their names on them in the big",
    "On a TV, no button or card is cut off any more: rows have room for the focus ring, and no page can slide"
-  ]
- },
- {
-  "version": "0.2.100",
-  "date": "2026-11-03",
-  "title": "TV settings cards, refined; a show's cast under its description",
-  "notes": [
-   "Nothing is cut off at the left any more: a row leaves room for the lit card's",
-   "A card no longer bounces: it lights up where it is, and the cards change in",
-   "Coming back to a settings page, its old form no longer shows for a moment.",
-   "More on each card, kept short: whose it is, what it's for (a button that only",
-   "Themes show their colours. A row's short introduction sits under its heading.",
-   "A show's or movie's cast and crew is a compact row under its description, so"
   ]
  }
 ]

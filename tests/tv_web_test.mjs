@@ -620,8 +620,10 @@ try {
   await sleep(1500);
   ok(await page.evaluate(() => document.querySelector("#menu").hidden), "What's new: only once");
   await page.goto(BASE + "/#/account");
-  await page.waitForSelector(".upd-server-news summary");   // (folded: its versions inside)
-  ok(await page.$$eval(".upd-server-news .upd-ver", (x) => x.length) >= 2, "Account → App & updates: What's new on the server");
+  await page.click("#upd-news");
+  await page.waitForSelector('#menu:not([hidden]) .t-title:has-text("What\'s new on your server")', { timeout: 10000 });
+  ok(await page.$$eval("#menu .upd-ver", (x) => x.length) >= 2, "Account → App & updates: What's new, any time (a button: a card on a TV)");
+  await page.click('#menu:not([hidden]) .menu-item:has-text("OK")');
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");

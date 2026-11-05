@@ -50,7 +50,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.142"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.143"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -993,14 +993,25 @@ def server_changes():
 CHANGES = server_changes()
 
 
+def _vtuple(v):
+    return tuple(int(x) for x in str(v).split(".")) if re.match(r"^\d+\.\d+\.\d+$", str(v)) else (0,)
+
+
 def encore_update_state():
-    """What the server's update service last said (missing: it isn't set up yet)."""
+    """What the server's update service last said (missing: it isn't set up yet), and what the waiting update brings:
+    the versions after this one in its changes.json (tools/auto-update.sh saves it as data/update-changes.json)."""
     try:
         with open(os.path.join(DATA_DIR, "update-status.json")) as f:
             status = json.load(f)
     except (OSError, ValueError):
         status = None
-    return {"status": status, "requested": os.path.exists(os.path.join(DATA_DIR, "update-request"))}
+    coming = []
+    try:
+        with open(os.path.join(DATA_DIR, "update-changes.json"), encoding="utf-8") as f:
+            coming = [c for c in json.load(f) if isinstance(c, dict) and _vtuple(c.get("version")) > _vtuple(APP_VERSION)][:12]
+    except (OSError, ValueError, TypeError):
+        coming = []
+    return {"status": status, "requested": os.path.exists(os.path.join(DATA_DIR, "update-request")), "coming": coming}
 
 
 def busy_reason():

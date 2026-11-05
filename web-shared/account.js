@@ -92,19 +92,23 @@ window.AccountKit = (cfg) => {
     const serverNews = (since) => (info?.changes || []).filter((c) => !since || cmp(c.version, since) > 0);
     const newsHtml = (list) => list.map((c) => `<div class="upd-ver"><b>Encore ${esc(c.version)}</b>${c.date ? ` <span class="muted small">${esc(c.date)}</span>` : ""}
       <div class="small">${esc(c.title)}</div>${c.notes?.length ? `<ul>${c.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`).join("");
+    // notes in a menu (a TV's remote can reach it: Account's TV cards are built from buttons): the newest in full, the
+    // ones before by their titles (short on a TV)
+    function notesMenu(title, sub, list) {
+      if (!list.length || !cfg.menu) return;
+      const [top, ...rest] = list;
+      cfg.menu(`<div class="menu-head"><div><div class="t-title">${esc(title)}</div><div class="t-sub">${esc(sub)}</div>
+        <div class="upd-news upd-after">${newsHtml([top])}${rest.map((c) => `<div class="upd-ver small"><b>Encore ${esc(c.version)}</b> ${esc(c.title)}</div>`).join("")}</div></div></div>`,
+        [{ label: "OK", icon: "check", run: () => {} }]);
+    }
     // once after the server updates: what's new since the version this profile last saw (the server keeps it: one
-    // device shows it); the newest in full, the ones before by their titles (short on a TV)
+    // device shows it)
     function afterUpdate() {
       const v = info?.version, was = info?.seen;
       if (!v || !was || !cfg.menu || cmp(v, was) <= 0) return;
       info.seen = v;
       api("/api/updates/seen", { method: "POST", body: { version: v } }).catch(() => {});
-      const list = serverNews(was).slice(0, 3);
-      if (!list.length) return;
-      const [top, ...rest] = list;
-      cfg.menu(`<div class="menu-head"><div><div class="t-title">What's new on your server</div><div class="t-sub">${was ? `Encore ${esc(was)} → ${esc(v)}` : `Encore ${esc(v)}`}</div>
-        <div class="upd-news upd-after">${newsHtml([top])}${rest.map((c) => `<div class="upd-ver small"><b>Encore ${esc(c.version)}</b> ${esc(c.title)}</div>`).join("")}
-        <div class="muted small">All of it: Account → App &amp; updates</div></div></div></div>`, [{ label: "OK", icon: "check", run: () => {} }]);
+      notesMenu("What's new on your server", `Encore ${was} → ${v} · again any time: Account → App & updates`, serverNews(was).slice(0, 3));
     }
     function panel() {
       const native = !!B(), list = news(), shown = list.slice(0, 25);
@@ -117,7 +121,10 @@ window.AccountKit = (cfg) => {
       const srv = info?.server;
       const serverRow = `<div class="sb-row"><span><b>Server</b> Encore ${esc(info?.version || cfg.state.version || "?")}${srv ? `<br><span class="muted small" id="upd-srv-text">${esc(serverText(srv))}</span>` : ""}</span>
         ${srv ? `<button class="btn${serverReady() ? " accent" : ""}" id="upd-server">${serverReady() ? "Update server" : "Check now"}</button>` : ""}</div>
-        ${info?.changes?.length ? `<details class="upd-news upd-server-news"${pageReady() ? " open" : ""}><summary><b>What's new on the server</b></summary>${newsHtml(info.changes.slice(0, 6))}</details>` : ""}`;
+        ${srv?.coming?.length ? `<div class="sb-row"><span><b>The update waiting</b><br><span class="muted small">Encore ${esc(srv.coming[0].version)}: ${esc(srv.coming[0].title)}</span></span>
+          <button class="btn" id="upd-coming">What's coming</button></div>` : ""}
+        ${info?.changes?.length ? `<div class="sb-row"><span><b>What's new on the server</b><br><span class="muted small">Encore ${esc(info.changes[0].version)}: ${esc(info.changes[0].title)}</span></span>
+          <button class="btn" id="upd-news">What's new</button></div>` : ""}`;
       const serverAddr = native ? `<div class="sb-row"><span><b>Connected to</b><br><span class="muted small">${esc(location.host)}</span></span><button class="btn" id="upd-change">Change server</button></div>` : "";
       return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}</div>`;
     }
@@ -137,6 +144,9 @@ window.AccountKit = (cfg) => {
       $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); if (location.protocol === "https:") toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
       $("#upd-check")?.addEventListener("click", async (e) => { e.target.disabled = true; await load(true); if (appReady()) redraw(); else { try { B().checkForUpdate(); } catch { toast("Up to date"); } e.target.disabled = false; } });
       $("#upd-page")?.addEventListener("click", () => cfg.reload());
+      $("#upd-news")?.addEventListener("click", () => notesMenu("What's new on your server", `Encore ${info.version}`, (info.changes || []).slice(0, 6)));
+      $("#upd-coming")?.addEventListener("click", () => notesMenu("What the update brings", `Encore ${info.version} → ${info.server.coming[0].version}`,
+        [...info.server.coming].sort((a, b) => cmp(b.version, a.version)).slice(0, 6)));
       $("#upd-change")?.addEventListener("click", () => B().changeServer());
       $("#upd-server")?.addEventListener("click", async (e) => {
         e.target.disabled = true;
