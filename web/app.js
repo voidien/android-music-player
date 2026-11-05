@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.140";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.141";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1150,6 +1150,7 @@ async function renderRemote(tok, sid) {
 // sign-in code, "Sign in a TV", app & updates, app lock, passkeys (web-shared/account.js)
 const { TvCode, linkPanel, wireLink, Updates, registerAppCert, appLockPanel, wireAppLock, passkeyPanel, wirePasskeys } = AccountKit({
   $, esc, api, toast, store, state, get tvMode() { return tvMode; }, version: APP_VERSION, app: "music", bridge: () => window.EncoreAndroid,
+  menu: (head, items) => Menu.show(head, items),   // (the server's What's new, once after it updates)
   apkUrl: "/api/android/apk", apkFor: "for phones and tablets", reload: () => Updater.reloadNow(), start: (user) => start(user),
 });
 
@@ -1252,7 +1253,7 @@ async function start(user, offline = false) {
 // what needs the server, at the start or once it's back after starting offline
 function onlineParts(user) {
   Screen.start(); Cast.resume();   // a TV box (or a device switched on in Account) listens for its profile's phones
-  Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
+  Updates.load().then(() => Updates.afterUpdate());   // a dot on the avatar when a new app (or, for admins, server) is ready; What's new after the server updated
   registerAppCert(user);
 }
 let startedOffline = false;

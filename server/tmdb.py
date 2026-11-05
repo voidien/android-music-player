@@ -241,6 +241,37 @@ def us_rating(kind, tmdb_id):
     return ""
 
 
+ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10, "xi": 11, "xii": 12}
+WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+
+def story_number(title):
+    """Where a film puts itself in its story, when its title says ("Episode IV", "Part 2", "Chapter Three"), or None."""
+    m = re.search(r"\b(?:episode|part|chapter|vol(?:ume|\.)?)\s+([ivx]{1,4}|\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b", title or "", re.I)
+    if not m:
+        return None
+    w = m.group(1).lower()
+    return int(w) if w.isdigit() else ROMAN.get(w) or WORDS.get(w)
+
+
+def collection(tmdb_id):
+    """The collection a movie is part of (TMDB's: Star Wars, Toy Story…): {id, name, overview, poster, items: [cards,
+    each with "released" and "story"]} in release order, or None."""
+    d = _get(f"/movie/{int(tmdb_id)}", language="en-US")
+    c = d.get("belongs_to_collection") if isinstance(d.get("belongs_to_collection"), dict) else None
+    if not c or not isinstance(c.get("id"), int):
+        return None
+    full = _get(f"/collection/{c['id']}", language="en-US")
+    items = []
+    for x in full.get("parts") or []:
+        card = clean_tmdb_title(x, False)
+        if card and isinstance(x.get("release_date"), str) and x["release_date"]:   # (not out, not even dated: left out)
+            items.append({**card, "released": x["release_date"][:10], "story": story_number(card["name"])})
+    items.sort(key=lambda t: t["released"])
+    return {"id": c["id"], "name": _s(full.get("name") or c.get("name"), 200), "overview": _s(full.get("overview"), 600),
+            "poster": _img(full.get("poster_path") or c.get("poster_path")), "items": items[:40]}
+
+
 def recommendations(kind, tmdb_id):
     tv = kind == "series"
     return [t for t in (clean_tmdb_title(x, tv) for x in (_get(f"/{'tv' if tv else 'movie'}/{int(tmdb_id)}/recommendations", language="en-US").get("results") or [])[:20]) if t]

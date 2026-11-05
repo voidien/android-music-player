@@ -2594,6 +2594,29 @@ class AddonRoutes:
                 app.log("More like this: Trakt's part skipped:", str(e)[:120])
         self.send_json({"items": [x for x in items if x.get("tmdb") != n][:24]})
 
+    def api_tv_addon_collection(self, qs, type_, item):
+        """A movie's collection, in release order, with a story order where the titles give one (Episode I, Part 2…),
+        each one this profile finished ticked and the first one it hasn't marked next (the owner's pick, 2026-11-04).
+        ?name=&year= as for credits. {"collection": null} when it's in none (or without TMDB)."""
+        app.need_access(self.user, "tv_addons")
+        if type_ != "movie" or not tmdb.available():
+            return self.send_json({"collection": None})
+        try:
+            n = self.tmdb_id_for(qs, type_, item)
+            c = tmdb_cached(("tmdbcoll", n), 86400, tmdb.collection, n) if n else None
+        except app.UpstreamError as e:
+            app.log("collection skipped (TMDB):", str(e)[:120])
+            c = None
+        if not c or len(c["items"]) < 2:
+            return self.send_json({"collection": None})
+        seen = {w["tmdb"] for w in app.store.title_watches(self.uid, 2000) if w["kind"] == "movie" and w.get("tmdb")
+                and (w.get("finished") or (w.get("progress") or 0) >= 0.9)}
+        items = [{**x, "seen": x["tmdb"] in seen, "this": x["tmdb"] == n} for x in c["items"]]
+        nxt = next((x["id"] for x in items if not x["seen"]), None)
+        story = all(x["story"] for x in items) and len({x["story"] for x in items}) == len(items) \
+            and [x["story"] for x in items] != sorted(x["story"] for x in items)
+        self.send_json({"collection": {**{k: c[k] for k in ("id", "name", "overview", "poster")}, "items": items, "next": nxt, "story": story}})
+
     def api_tv_addon_credits(self, qs, type_, item):
         """?name=&year= for titles TMDB can't look up by id (an anime by its Kitsu id). Without a TMDB key:
         {"available": false} (the page keeps the addon's names, as links to search)."""
@@ -3974,6 +3997,7 @@ ROUTES = [
     ("POST", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library_set, False),
     ("GET", r"^/api/tv/addon/credits/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_credits, False),
     ("GET", r"^/api/tv/addon/similar/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_similar, False),
+    ("GET", r"^/api/tv/addon/collection/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_collection, False),
     ("GET", r"^/api/tv/addon/person$", TVRoutes.api_tv_addon_person, False),
     ("GET", r"^/api/tv/addon/where/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_where, False),
     ("GET", r"^/api/tv/addon/services$", TVRoutes.api_tv_addon_services, False),

@@ -50,7 +50,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.140"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.141"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -978,6 +978,19 @@ def update_ytdlp():
 ACTIVE_STREAMS = [0]
 STREAMS_LOCK = threading.Lock()
 LAST_STREAM = [0.0]   # when a song was last sent to someone (the Android app buffers far ahead)
+
+
+def server_changes():
+    """The server's What's new (server/changes.json, made by tools/server_changes.py at each release): [{version, date,
+    title, notes}], newest first."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "changes.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+CHANGES = server_changes()
 
 
 def encore_update_state():
@@ -2495,11 +2508,25 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
         app build this server hands out (with what changed), and for admins the server's own
         update service (tools/auto-update.sh)."""
         which = self.q1(qs, "app")
-        out = {"version": APP_VERSION,
+        out = {"version": APP_VERSION, "changes": CHANGES[:12],   # (the server's own What's new: the last versions)
                "app": self.android_build("android-tv", "EncoreTV.apk") if which == "tv" else self.android_build()}
         if self.user["is_admin"]:
             out["server"] = encore_update_state()
+        # the last version whose What's new this profile saw (shown once after the server updates): a profile from before
+        # this server started, that never saw one, gets this version's; one made since, nothing until the next update
+        seen = user_settings(self.user).get("server_seen")
+        if not (isinstance(seen, str) and re.match(r"^\d+\.\d+\.\d+$", seen)):
+            seen = APP_VERSION if self.user["created"] >= STARTED or len(CHANGES) < 2 else CHANGES[1]["version"]
+        out["seen"] = seen
         self.send_json(out)
+
+    def api_updates_seen(self, qs):
+        """{"version"}: this profile saw the server's What's new up to it."""
+        v = self.read_body().get("version")
+        if not (isinstance(v, str) and re.match(r"^\d{1,4}\.\d{1,4}\.\d{1,5}$", v)):
+            raise ValueError("version: 0.2.x")
+        store.update_settings(self.uid, {"server_seen": v})
+        self.send_json({"ok": True})
 
     def api_admin_errors(self, qs):
         self.send_json({"errors": list(reversed(ERRORS)), "page_errors": list(reversed(PAGE_ERRORS)), "health": health()})
@@ -2710,6 +2737,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_update, A),
     ("DELETE", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_delete, A),
     ("GET", r"^/api/updates$", Handler.api_updates, False),
+    ("POST", r"^/api/updates/seen$", Handler.api_updates_seen, False),
     ("POST", r"^/api/cast/link$", Handler.api_cast_link, False),
     ("POST", r"^/api/passkey/register/options$", Handler.api_passkey_register_options, False),
     ("POST", r"^/api/passkey/register/finish$", Handler.api_passkey_register_finish, False),

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.140";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.141";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -804,6 +804,7 @@ async function reloadPlaylists() { state.playlists = (await api("/api/tv/playlis
 // sign-in code, "Sign in a TV", app & updates, app lock, passkeys (web-shared/account.js)
 const { TvCode, linkPanel, wireLink, Updates, registerAppCert, appLockPanel, wireAppLock, passkeyPanel, wirePasskeys } = AccountKit({
   $, esc, api, toast, store, state, get tvMode() { return tvMode; }, version: APP_VERSION, app: "tv", bridge: () => window.EncoreTVAndroid,
+  menu: (head, items) => Menu.show(head, items),   // (the server's What's new, once after it updates)
   apkUrl: "/api/tv/android/apk", apkFor: "for phones, tablets and TV boxes", reload: () => location.reload(), start: (user) => start(user),
 });
 
@@ -993,7 +994,7 @@ async function start(user) {
   Cast.resume().then(() => TypeNote.pending());    // this phone was playing on a TV (and a reply typed meanwhile in the typing notification)
   $("#top-cast").hidden = tvMode;   // phones and computers: pick a TV before the video
   $("#top-cast").onclick = () => castFirst();
-  Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
+  Updates.load().then(() => Updates.afterUpdate());   // a dot on the avatar when a new app (or, for admins, server) is ready; What's new after the server updated
   if (!user.kid) registerAppCert(user);
   Kids.phoneAsks();   // (the phone app: their kids' asks as notifications, with Yes and No)
   DeviceSettings.start();   // (the app: this device's settings back after a reinstall, and kept on the server)
@@ -4150,6 +4151,7 @@ async function renderTitle(tok, kind, id, season) {
           ${t.trailer ? `<a class="btn" href="#/watch/${enc(t.trailer)}">Trailer</a>` : ""}
         </div>
         <div id="t-cast" class="t-cast"></div></div></div>
+    ${movie ? '<div id="t-collection"></div>' : ""}
     ${movie ? "" : `<div class="chips" id="t-seasons">${seasons.map((x) => `<a class="chip ${x === sn ? "active" : ""}" data-season="${x}" href="#/title/${enc(kind)}/${enc(t.id)}?s=${x}">${x === 0 ? "Specials" : `Season ${x}`}</a>`).join("")}</div>
       <div class="episodes">${episodesOf(sn)}</div>`}
     <div id="t-similar"></div>
@@ -4163,6 +4165,7 @@ async function renderTitle(tok, kind, id, season) {
     history.replaceState(history.state, "", a.getAttribute("href"));
   });
   castRow(tok, kind, t);
+  if (movie) collectionRow(tok, kind, t);
   similarRow(tok, kind, t);
   // its versions, got ready while you look: the movie, or the episode you'd play next
   const upNext = movie ? null : lastEp || t.episodes.find((e) => e.season === sn && !(pos(Titles.key(kind, e.id)) > 0));
@@ -4456,6 +4459,30 @@ async function castRow(tok, kind, t) {
   if (!names || !t.cast.length) return;
   const to = (n) => c?.available ? `#/person?name=${enc(n)}` : `#/movies/search?q=${enc(n)}&cast=1`;
   names.innerHTML = t.cast.map((n) => `<a class="cast-link" href="${to(n)}">${esc(n)}</a>`).join(", ");
+}
+
+// A movie's collection (TMDB's: Star Wars, Toy Story…), under its details: in release order, or the story's when the titles
+// give one (Episode I, Part 2: a switch), the ones you've seen ticked and the first you haven't marked to watch next
+// (the owner's pick, 2026-11-04)
+async function collectionRow(tok, kind, t) {
+  let r = null;
+  try { r = await api(`/api/tv/addon/collection/${enc(kind)}/${enc(t.id)}?name=${enc(t.name || "")}&year=${enc(t.year || "")}`, { timeout: 30000 }); } catch { return; }
+  const c = r?.collection, box = $("#t-collection");
+  if (stale(tok) || !c || !box) return;
+  const orderKey = ukey(`collectionOrder:${c.id}`);
+  const draw = () => {
+    const story = c.story && store.get(orderKey, "release") === "story";
+    const items = [...c.items].sort((a, b) => story ? a.story - b.story : a.released < b.released ? -1 : 1)
+      .map((x) => ({ ...x, why: x.this ? "This one" : x.seen ? "✓ Seen" : x.id === c.next ? "Watch next" : String(x.year || "") }));
+    box.innerHTML = `<div class="shelf-head"><h2>${esc(c.name)}</h2>${c.story ? `<div class="chips" id="t-coll-order">
+      <button class="chip small ${story ? "" : "active"}" data-order="release" aria-pressed="${!story}">Release order</button>
+      <button class="chip small ${story ? "active" : ""}" data-order="story" aria-pressed="${story}">Story order</button></div>` : ""}</div>${posterRow(items)}`;
+    $("#t-coll-order")?.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-order]"); if (!b) return;
+      store.set(orderKey, b.dataset.order); draw(); $(`#t-coll-order [data-order="${b.dataset.order}"]`)?.focus({ preventScroll: true });
+    });
+  };
+  draw();
 }
 
 // More like this, under a title's page (the owner's pick, 2026-11-04): TMDB's recommendations, then Trakt's related
@@ -5189,6 +5216,21 @@ const Spotlight = (() => {
   return { html, get count() { return items.length; } };
 })();
 
+// the TV home screen's Play Next row (the app's WatchNext.kt; the owner's idea, 2026-11-04): Home's Continue watching,
+// each card opening Encore TV on it (a public picture: the box's home screen has no sign-in)
+function playNextRow(items) {
+  const B = window.EncoreTVAndroid;
+  if (typeof B?.setWatchNext !== "function") return;
+  const pic = (u) => (typeof u === "string" && u.startsWith("https://") ? u : "");
+  const list = items.slice(0, 12).map((x) => x.type === "addon" || String(x.id).startsWith("a:")
+    ? { id: x.id, kind: x.season != null ? "episode" : "movie", title: x.name || x.title || "", episodeTitle: x.episode_name || "",
+      sub: x.season != null ? `S${x.season} E${x.episode}${x.episode_name ? ` · ${x.episode_name}` : ""}` : "", art: pic(x.thumb || x.poster),
+      pos: Positions.get(x.id) || x.pos || 0, dur: x.dur || 0, at: x.updated || 0, season: x.season ?? null, episode: x.episode ?? null, link: `#/play/${enc(x.id)}` }
+    : { id: x.id, kind: "video", title: x.title || "", sub: x.channel?.name || "", art: pic(x.thumb), pos: Positions.get(x.id) || 0,
+      dur: x.duration || 0, at: x.updated || 0, link: `#/watch/${enc(x.id)}` });
+  try { B.setWatchNext(JSON.stringify(list)); } catch { /* an older app */ }
+}
+
 // Home's rows (HomeRows.list: in the profile's order, settings tv_home [{id, on}]; rows it doesn't know yet come at
 // the end, shown). YouTube's first by default (the owner's choice), then movies, shows and anime
 // the side menu's pages (and the Watch tabs): Back goes Home from them
@@ -5234,6 +5276,7 @@ const HomeRows = (() => {
       const vids = yt.items.filter((v) => Positions.get(v.id) > 0);   // (this device may know it's finished since)
       const items = [...vids, ...ti.items].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 16);
       if (ti.items.length) Titles.prefetch(ti.items.slice(0, 2).map((x) => Titles.parse(x.id)));
+      playNextRow(items);
       return items.length ? `<h2>Continue watching</h2>${grid(items, { ...sh, meta: { single: true } })}` : "";
     }
     if (id === "spotlight") {

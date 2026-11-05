@@ -75,6 +75,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource:$media3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")   // alerts on phones: about hourly (Alerts.kt)
+    implementation("androidx.tvprovider:tvprovider:1.1.0")   // the TV home screen's Play Next row (WatchNext.kt)
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.android.gms:play-services-cast-framework:21.5.0")   // Chromecast
     implementation("androidx.mediarouter:mediarouter:1.7.0")

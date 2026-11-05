@@ -608,6 +608,20 @@ try {
   await page.goto(BASE + "/#/stats");
   await page.waitForSelector(".stats-page .recap-banner a[href='#/recap']");
   ok(true, "the recap: on Your stats after it's watched (Watch again)");
+  // the server's What's new (the owner's ask, 2026-11-04): once after it updates (here: a profile that last saw an old one)
+  await page.evaluate(() => fetch("/api/updates/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "0.2.130" }) }));
+  await page.reload();
+  await page.waitForSelector('#menu:not([hidden]) .t-title:has-text("What\'s new on your server")', { timeout: 15000 });
+  ok(/Encore 0\.2\.130 → /.test(await page.textContent("#menu .t-sub")) && await page.$$eval("#menu .upd-ver", (x) => x.length) >= 2,
+    "What's new on your server: once after it updates, from the version this profile saw (the newest in full, the ones before by name)");
+  await page.click('#menu:not([hidden]) .menu-item:has-text("OK")');
+  await page.reload();
+  await page.waitForSelector("#view h1");
+  await sleep(1500);
+  ok(await page.evaluate(() => document.querySelector("#menu").hidden), "What's new: only once");
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector(".upd-server-news summary");   // (folded: its versions inside)
+  ok(await page.$$eval(".upd-server-news .upd-ver", (x) => x.length) >= 2, "Account → App & updates: What's new on the server");
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
@@ -1007,6 +1021,14 @@ try {
   await page.waitForSelector('#t-similar .tcard[href="#/title/movie/tmdb%3A102"]');
   ok(await page.$$eval("#t-similar .tcard .v-title", (c) => c.map((x) => x.textContent).join("|")) === "Recommended Film|Fourth Film|Film 105",
     "a movie's page: More like this, from TMDB and Trakt (never itself)");
+  // its collection (TMDB's), in release order, then the story's order where the titles give one (Episode I, II, III)
+  await page.waitForSelector("#t-collection .tcard");
+  const collNames = () => page.$$eval("#t-collection .tcard .v-title", (c) => c.map((x) => x.textContent.replace("Test Saga: ", "")).join("|"));
+  ok(await collNames() === "Episode III|Episode II|Episode I" && /This one/.test(await page.textContent("#t-collection")),
+    "a movie's collection: in release order, this one marked");
+  await page.click('#t-coll-order [data-order="story"]');
+  ok(await collNames() === "Episode I|Episode II|Episode III", "a movie's collection: Story order (where the titles give one)");
+  await page.click('#t-coll-order [data-order="release"]');
   await page.click('#t-similar a[href^="#/movies/like/movie/tt0000001"]');
   await page.waitForFunction(() => /^More like Test Movie/.test(document.querySelector("#view h1")?.textContent || "") && document.querySelectorAll("#view .grid .tcard").length === 3);
   ok(await page.evaluate(() => document.querySelector(".side-nav a.active")?.dataset.nav === "watch"), "More like this: See all, a page of them (under Watch)");

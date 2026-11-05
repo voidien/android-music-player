@@ -87,6 +87,25 @@ window.AccountKit = (cfg) => {
       if (!st) return "Automatic updates aren't set up. On the server, run once: sudo sh tools/install-auto-update.sh";
       return `${st.message || st.state}${st.at ? ` · checked ${new Date(st.at * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : ""}`;
     }
+    // the server's What's new (server/changes.json): every version newer than `since` (all of them: the last few)
+    const cmp = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+    const serverNews = (since) => (info?.changes || []).filter((c) => !since || cmp(c.version, since) > 0);
+    const newsHtml = (list) => list.map((c) => `<div class="upd-ver"><b>Encore ${esc(c.version)}</b>${c.date ? ` <span class="muted small">${esc(c.date)}</span>` : ""}
+      <div class="small">${esc(c.title)}</div>${c.notes?.length ? `<ul>${c.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`).join("");
+    // once after the server updates: what's new since the version this profile last saw (the server keeps it: one
+    // device shows it); the newest in full, the ones before by their titles (short on a TV)
+    function afterUpdate() {
+      const v = info?.version, was = info?.seen;
+      if (!v || !was || !cfg.menu || cmp(v, was) <= 0) return;
+      info.seen = v;
+      api("/api/updates/seen", { method: "POST", body: { version: v } }).catch(() => {});
+      const list = serverNews(was).slice(0, 3);
+      if (!list.length) return;
+      const [top, ...rest] = list;
+      cfg.menu(`<div class="menu-head"><div><div class="t-title">What's new on your server</div><div class="t-sub">${was ? `Encore ${esc(was)} → ${esc(v)}` : `Encore ${esc(v)}`}</div>
+        <div class="upd-news upd-after">${newsHtml([top])}${rest.map((c) => `<div class="upd-ver small"><b>Encore ${esc(c.version)}</b> ${esc(c.title)}</div>`).join("")}
+        <div class="muted small">All of it: Account → App &amp; updates</div></div></div></div>`, [{ label: "OK", icon: "check", run: () => {} }]);
+    }
     function panel() {
       const native = !!B(), list = news(), shown = list.slice(0, 25);
       const appRow = native
@@ -97,7 +116,8 @@ window.AccountKit = (cfg) => {
       const pageRow = pageReady() ? `<div class="sb-row"><span><b>This page</b><br><span class="muted small">Encore ${esc(info.version)} is ready (this is ${esc(cfg.version)})</span></span><button class="btn accent" id="upd-page">Reload</button></div>` : "";
       const srv = info?.server;
       const serverRow = `<div class="sb-row"><span><b>Server</b> Encore ${esc(info?.version || cfg.state.version || "?")}${srv ? `<br><span class="muted small" id="upd-srv-text">${esc(serverText(srv))}</span>` : ""}</span>
-        ${srv ? `<button class="btn${serverReady() ? " accent" : ""}" id="upd-server">${serverReady() ? "Update server" : "Check now"}</button>` : ""}</div>`;
+        ${srv ? `<button class="btn${serverReady() ? " accent" : ""}" id="upd-server">${serverReady() ? "Update server" : "Check now"}</button>` : ""}</div>
+        ${info?.changes?.length ? `<details class="upd-news upd-server-news"${pageReady() ? " open" : ""}><summary><b>What's new on the server</b></summary>${newsHtml(info.changes.slice(0, 6))}</details>` : ""}`;
       const serverAddr = native ? `<div class="sb-row"><span><b>Connected to</b><br><span class="muted small">${esc(location.host)}</span></span><button class="btn" id="upd-change">Change server</button></div>` : "";
       return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}</div>`;
     }
@@ -124,7 +144,7 @@ window.AccountKit = (cfg) => {
         catch (er) { toast(er.message); e.target.disabled = false; }
       });
     }
-    return { load, badge, panel, wire };
+    return { load, badge, panel, wire, afterUpdate };
   })();
 
   // The Android apps: an admin signing in tells the server the app's certificate, so Android lets the
@@ -181,7 +201,8 @@ window.AccountKit = (cfg) => {
       } catch (er) { lockBox.checked = false; toast(er.message); }
       lockBox.disabled = false;
     };
-    $("#pk-add").onclick = async () => {
+    const add = $("#pk-add");   // (gone when the page moved on while the list loaded)
+    if (add) add.onclick = async () => {
       try { draw((await Passkey.register(api)).passkeys); toast("Passkey added: next time, sign in with it"); } catch (er) { toast(er.message); }
     };
   }

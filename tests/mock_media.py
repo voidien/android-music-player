@@ -450,6 +450,10 @@ def tmdb(path, query, host):
                                       "free": [{"provider_id": 999, "provider_name": "Odd Service", "display_priority": 20}]}}})
     if p == "/find/tt0000003":
         return ok({"movie_results": [m(103, "Another Film", year="1999")], "tv_results": []})
+    if p == "/collection/9001":
+        return ok({"id": 9001, "name": "Test Saga Collection", "overview": "Three films.", "poster_path": "/c.jpg", "parts": [
+            {**m(101, "Test Saga: Episode II"), "release_date": "2020-05-01"}, {**m(105, "Test Saga: Episode I"), "release_date": "2023-05-01"},
+            {**m(103, "Test Saga: Episode III"), "release_date": "1999-05-01"}, {**m(106, "Test Saga: Episode IV"), "release_date": ""}]})
     if p == "/movie/101/recommendations":
         return ok({"results": [m(102, "Recommended Film", (35,)), m(101, "Test Movie (TMDB)"), m(104, "Fourth Film")]})
     if p == "/movie/103/recommendations":
@@ -467,6 +471,8 @@ def tmdb(path, query, host):
     md = re.match(r"^/movie/(\d+)$", p)
     if md:
         d = {**m(int(md.group(1)), f"Film {md.group(1)}"), "genres": [{"id": 18, "name": "Drama"}]}
+        if md.group(1) == "101":   # (part of a collection: three films, the story's order not the release order)
+            d["belongs_to_collection"] = {"id": 9001, "name": "Test Saga Collection", "poster_path": "/c.jpg"}
         if q.get("append_to_response") == "credits" and md.group(1) == "101":
             d["credits"] = {"cast": [{**actor, "character": "Hero", "order": 0}, {"id": 503, "name": "No Photo", "character": "Sidekick", "order": 1}],
                             "crew": [{"id": 502, "name": "Test Director", "job": "Director", "profile_path": None}, {"id": 509, "name": "Grip", "job": "Grip"}]}

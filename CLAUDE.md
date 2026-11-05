@@ -20,4 +20,6 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new se
 - Encore TV Stats (time watched from the heartbeat, Your stats, Everyone's, Your week alert, history CSV) and Home's Pick back up?: `server/stats.py` · `api_tv_addon_pickup` in `tv.py` · page `renderStats`, `renderHousehold` · design: "Phase 5" in `docs/encore-tv.md`
 - The yearly recap (1 Dec - 31 Jan, both apps; the top song plays quietly): `server/recap.py` · store `play_year` · page `Recap` in `web-tv/app.js` and `web/app.js` · design: "Phase 6" in `docs/encore-tv.md`
 - Encore TV borrowed tracks (English audio and subtitles from another version, lined up with ffmpeg; app `BorrowedAudio.kt`) and OpenSubtitles: `server/borrow.py` · `addons.opensubtitles` · page `borrowItems`, `Borrow` · design: docs/encore-tv.md "English audio and subtitles from another version"
+- The server's What's new after an update (both apps): `server/changes.json` made by `tools/server_changes.py` at each release · `Updates.afterUpdate` in `web-shared/account.js`
+- Encore TV collections (`tmdb.collection`, `api_tv_addon_collection`, page `collectionRow`) and the TV home screen's Play Next row (app `WatchNext.kt`, page `playNextRow`)
 - Encore TV Skip intro for regular shows (TheIntroDB, IntroDB, learned hand skips): `server/introdb.py` · page `Sponsor.loadShow`

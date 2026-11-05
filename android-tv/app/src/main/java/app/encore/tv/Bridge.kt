@@ -200,6 +200,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setNext(json: String) = ui { activity.player.setNext(if (json == "null") null else runCatching { JSONObject(json) }.getOrNull()) }
 
+    /** Home's Continue watching, for the TV home screen's Play Next row (WatchNext.kt): only on TVs. */
+    @JavascriptInterface
+    fun setWatchNext(json: String) { if (trusted() && activity.isTV) WatchNext.set(activity, json) }
+
     /** Up next over the player: {id, title, sub, art, seconds}, or "null"; the answer comes back as {type: "upnext", id, go}. */
     @JavascriptInterface
     fun upNext(json: String) = ui { activity.upNext.set(if (json == "null") null else JSONObject(json)) }

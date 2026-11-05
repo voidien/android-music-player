@@ -492,6 +492,13 @@ def main():
         check("borrowed tracks: removed (and offered again)", a.j("/api/tv/addon/borrow?kind=movie&item=tt0000048")["versions"] == {}
               and next(v for v in a.j("/api/tv/addon/streams/movie/tt0000048")["versions"] if v["height"] == 2160)["borrow"]["state"] == "can"
               and "borrowed" not in a.j(f"/api/tv/addon/play/movie/tt0000048?v={raw4k['v']}"))
+        col = a.j("/api/tv/addon/collection/movie/tt0000001")["collection"]
+        check("collection: a movie's, in release order (not dated yet: left out), the story order where the titles give one, "
+              "this one marked, seen ticked, the next one to watch " + json.dumps([(x["id"], x["seen"]) for x in col["items"]] + [col["next"]]),
+              col["name"] == "Test Saga Collection" and [x["id"] for x in col["items"]] == ["tmdb:103", "tmdb:101", "tmdb:105"]
+              and [x["story"] for x in col["items"]] == [3, 2, 1] and col["story"] is True and [x["this"] for x in col["items"]] == [False, True, False]
+              and col["next"] == next((x["id"] for x in col["items"] if not x["seen"]), None) and not col["items"][1]["seen"]
+              and a.j("/api/tv/addon/collection/movie/tt0000003")["collection"] is None and a.j("/api/tv/addon/collection/series/tt0000002")["collection"] is None)
         pp = a.j("/api/tv/addon/person/501")
         check("a person's page: who they are, their movies and shows newest first, saying their part (no talk shows, no 'Himself')",
               pp["name"] == "Test Actor" and pp["born"] == "1980-02-03" and pp["as"] == "acting" and "testing" in pp["bio"]

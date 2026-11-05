@@ -534,6 +534,26 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## What's new on the server, collections, and the TV's Play Next row (0.2.141, app 1.0.182; the owner's asks, 2026-11-04)
+
+- **The server's What's new** (the owner: "show a change log for when I update the server"): `server/changes.json`,
+  each version's title and notes from its release commit (`tools/server_changes.py`; the release step in AGENTS.md).
+  `GET /api/updates` carries the last 12 and `seen`, the last version whose notes this profile saw (kept on the server:
+  `POST /api/updates/seen`). Once after an update the page shows "What's new on your server" (the newest in full, the
+  ones before by name; `Updates.afterUpdate` in web-shared/account.js, both apps). A profile from before the server
+  started that never saw one gets this version's; one made since, nothing until the next update. Account → App &
+  updates has the list too ("What's new on the server").
+- **Collections and watch order:** a movie in a TMDB collection (Star Wars, Toy Story…) shows it under its details, in
+  release order, with Release order / Story order chips where the titles give the story's order (Episode I, Part 2,
+  Chapter Three: `tmdb.story_number`); this one marked, the ones you finished ✓ Seen, the first you haven't Watch next.
+  Films not out and not even dated are left out. `GET /api/tv/addon/collection/movie/<id>` (kept a day; kids profiles
+  scrubbed like every addon list).
+- **The TV's Play Next row** (the owner's idea): on a TV the app puts Home's Continue watching on the box's home screen
+  (Android TV's Play Next; Google TV's Continue watching: `WatchNext.kt`, androidx.tvprovider, the
+  WRITE_EPG_DATA permission), each card opening Encore TV on it (`<server>/#/play/…` or `#/watch/…`, the app's own
+  site). Only public pictures (the home screen has no sign-in). A card you take off the row there stays off;
+  gone from Continue watching, it goes from the row too. `Bridge.setWatchNext`, page `playNextRow`.
+
 ## English audio and subtitles from another version, and OpenSubtitles (0.2.140, app 1.0.181; the owner's picks, 2026-11-04)
 
 - **The ask:** a Japanese-only 4K anime release with the English sound of the dual-audio 1080p one. There's no dub to

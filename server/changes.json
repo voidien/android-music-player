@@ -1,0 +1,436 @@
+[
+ {
+  "version": "0.2.141",
+  "date": "2026-11-04",
+  "title": "What's new when your server updates, movie collections, and your shows on the TV's home screen",
+  "notes": [
+   "When your server updates, Encore shows what's new in it, once. It's also under Account → App & updates, for the last few versions.",
+   "A movie that's part of a collection (Star Wars, Toy Story…) shows the whole collection under its details, in release order, or the story's order when the titles say it. The ones you've seen are ticked, and the next one to watch is marked.",
+   "On a TV box, what you're watching in Encore TV shows on the box's home screen (Play Next, or Continue watching on Google TV), so you can pick it back up without opening Encore first."
+  ]
+ },
+ {
+  "version": "0.2.140",
+  "date": "2026-11-04",
+  "title": "English audio and subtitles from another version, and English subtitles from OpenSubtitles",
+  "notes": [
+   "A version with no English sound (a Japanese-only 4K anime release, say) can borrow it from another version of the same episode: hold OK on it in Versions… and pick Add English audio from the 1080p version. Your server takes that version's English sound and subtitles, lines them up with the 4K (a few minutes), and the TV app then plays the 4K picture with them. The Audio menu says where they're from.",
+   "For an anime set to Dub, it happens by itself when the version playing has no English, and for the next episode too. When it's ready mid-episode, Switch picks it up from the same spot.",
+   "When two versions don't quite line up (another cut), you still get it, and Audio delay fixes the timing.",
+   "Borrowed tracks use up to 20 GB on the server and go 2 weeks after they're watched.",
+   "Movies and shows also get English subtitles from OpenSubtitles (no account needed). Profiles & server can turn it off.",
+   "Encore now reads your AIOStreams format's languages properly: the flags after 🗣 are a version's sound, those after 📝 its subtitles. A 4K with English subtitles only no longer counts as dual audio (it was offered first to anime set to Dub).",
+   "Pick back up? on Home: Not now takes a show or movie off that row until you play it again."
+  ]
+ },
+ {
+  "version": "0.2.139",
+  "date": "2026-11-04",
+  "title": "Your year, from 1 December, in both apps",
+  "notes": [
+   "From 1 December to the end of January, Encore TV's Home has a banner for your year, until you've watched it (then it's under Your stats). It's a few cards: how long you watched and on how many days, your longest streak, your show, movie, channel and video of the year, your genres, your biggest day and month, and your music year. Your top song of the year plays quietly under it, with Stop music.",
+   "Kids profiles get their own year.",
+   "Encore (music) has your year in music too: minutes, songs and artists, your song of the year (playing quietly), and your top songs, artists and album. Its Home has the banner until you've seen it.",
+   "Every play now counts towards the year, not only the last 500."
+  ]
+ },
+ {
+  "version": "0.2.138",
+  "date": "2026-11-04",
+  "title": "Your stats, Everyone's, a Sunday \"Your week\", your history as a file, and Pick back up? on Home",
+  "notes": [
+   "Library → Your stats: how long you've watched today, this week, month and year, your streak (days with 15 minutes or more), the last 30 days, and what you watched most (shows and movies, channels, videos, genres). It counts time really playing from now on, with an estimate of before from your history.",
+   "Admins see everyone's time there too (Everyone's), kids profiles included.",
+   "Your week, on Sundays: an alert with last week's time and what you watched most. It's off until you turn it on from Your stats.",
+   "Download your history (on a phone or a computer): every YouTube play and the time on each thing, as a spreadsheet file.",
+   "Home has a Pick back up? row: shows and movies you stopped partway over 3 weeks ago, each with how long ago (Edit Home can hide it).",
+   "On a TV, a show's page starts on its buttons again, not on More like this under the episodes."
+  ]
+ },
+ {
+  "version": "0.2.137",
+  "date": "2026-11-04",
+  "title": "More like this, related channels, and where you are in a show when you search",
+  "notes": [
+   "A movie's or a show's page ends with More like this: picks from TMDB and Trakt, with See all for a page of them. Kids profiles see only what they may watch.",
+   "A channel's page has a Related tab: channels like it, from what YouTube suggests next to its videos, the channels it features, and what its other subscribers on your server also follow (never who). The ones you subscribe to say so.",
+   "Searching for a show you're partway through says the episode you'd watch next on its card (\"Next: S2 E3\").",
+   "After the last episode of a show that's out, the card at the credits offers More like this (and Close) instead of a next episode, and nothing counts down."
+  ]
+ },
+ {
+  "version": "0.2.136",
+  "date": "2026-11-04",
+  "title": "The remote and the screen fixes from the box audit",
+  "notes": [
+   "On a TV, what's playing is now a small chip at the top right (play/pause, next, stop; OK opens the player) instead of a video over the page, so it no longer covers posters. Up from the page's top row reaches it; Right at the end of a row, Down past the page and Left from the side menu no longer fall into it.",
+   "Playing in the side menu keeps its place, dimmed and skipped when nothing plays, so the menu is always the same length. Left into the side menu lands on the page you're on.",
+   "Search: Up from the box goes to the section you search (it landed on Anime). The first YouTube results show at once, and the rest arrive while you look.",
+   "A focused card's picture no longer covers its title, and a page's header stays in view at the top.",
+   "The player's panel never opens with Subscribe picked, so one stray OK doesn't subscribe.",
+   "The app: its player buttons show the focus clearly, its menus (Quality, CC, Sound, Audio and subtitles) appear at once and in place, and Left or Right with nowhere to go stays on the page.",
+   "Groundwork for what's next (More like this, related channels, \"Next: S2 E3\" in search): the server's side, not used by the page yet."
+  ]
+ },
+ {
+  "version": "0.2.135",
+  "date": "2026-11-04",
+  "title": "Real-Debrid stays out of the way while you watch, and every stream comes only from your server",
+  "notes": [
+   "In Versions…, a version on your Real-Debrid just says \"⚡ On RD\" (one it's fetching, \"⏳ RD 40%\") and plays straight from there. Everything else (Get it ready, the file's details, the lighter copy) is behind holding OK on the version, or a long-press or right-click.",
+   "Versions always play through your server: Real-Debrid and your AIOStreams only ever see its address. The \"Directly (app)\" choice is gone, and a profile that had it now plays through the server."
+  ]
+ },
+ {
+  "version": "0.2.134",
+  "date": "2026-11-04",
+  "title": "Every Not Ready version can be got ready on Real-Debrid, its torrent read from your format's 🔗 line or from its own link",
+  "notes": [
+   "Encore finds which torrent a version is from the 🔗 line in your AIOStreams format, or, when a version doesn't have it, from its own link (Comet's, Torrentio's and Meteor's links name it). The link is only read, never opened.",
+   "On your AIOStreams that's every Not Ready version: Get it ready on Real-Debrid is offered under each one in Versions… once your Real-Debrid key is in Account → Movies & shows."
+  ]
+ },
+ {
+  "version": "0.2.133",
+  "date": "2026-11-04",
+  "title": "Encore reads more of your AIOStreams format: FHD and HD, each file's length, and how many share a torrent",
+  "notes": [
+   "Versions named FHD or HD now count as 1080p and 720p, so the quality chips and \"the same kind of version as the last episode\" work for them.",
+   "A version that gives its length but not whether it's Ready, and plays a file far shorter than that, is taken for the \"not cached yet\" clip: not counted, and a Ready version plays instead.",
+   "When Encore gets an episode or season ready by itself, or nobody is sharing one, it picks the Not Ready version the most people share.",
+   "For Get it ready, add {?🔗 {stream.infoHash}?} as the last line of your AIOStreams format: Encore hides it from the version's text."
+  ]
+ },
+ {
+  "version": "0.2.132",
+  "date": "2026-11-04",
+  "title": "Who's watching? and TVs locked to a kids profile, playback fixes from the box audit, and Real-Debrid with your own key",
+  "notes": [
+   "Who's watching? when the app starts, with the profiles signed in on that TV and their kids. A TV can be locked to a kids profile: it always starts there, and your PIN takes it out for now. Your phone's remote can take over the kids' TV, with their rules still on. A kid's asks reach your phone even when Encore is closed.",
+   "Albums and playlists play every track in order, watched or not. Up next plays the video its card names. Music plays on behind the TV's home screen. Nothing plays by itself after a Short. Holding left or right seeks faster the longer you hold. Long videos show the hour. Server stats has a Playback health list.",
+   "A version Real-Debrid doesn't have yet no longer counts as watched when its \"not cached yet\" clip ends: a Ready version plays instead, and Encore picks Ready ones first.",
+   "With your Real-Debrid key (Account → Movies & shows): Get it ready in Versions… (a season pack: the whole season), with how far, how fast and how many share it, and a bell alert when it's done. What's on your account plays straight from Real-Debrid, with the file's details and a lighter copy. The next episode and the next season get ready while you watch. Premium alert, tidying, and a Your Real-Debrid page.",
+   "Trakt's live progress now goes in order, so it no longer thinks an episode still plays after you stopped."
+  ]
+ },
+ {
+  "version": "0.2.131",
+  "date": "2026-11-04",
+  "title": "Kids profiles: bedtime (school nights apart), asking you for more time or to watch something, and their week on Sunday",
+  "notes": [
+   "Bedtime, one time for school nights and one for the weekend. What's playing finishes, then nothing new starts until morning.",
+   "At bedtime the TV can ask you for 15, 30 or 60 more minutes. You answer on Encore (a bar at the bottom, or Account), or type your PIN on the TV.",
+   "In a search, a title over its level shows as just its name, with \"Ask to watch\". Yes is for a day, Always adds it to the allowed list, and No keeps it hidden.",
+   "Your alerts: what your kids ask, and each one's week (how long, what) on Sundays."
+  ]
+ },
+ {
+  "version": "0.2.130",
+  "date": "2026-11-04",
+  "title": "The server's own version, and the installer that holds this code (the last commit missed both)",
+  "notes": []
+ },
+ {
+  "version": "0.2.129",
+  "date": "2026-11-04",
+  "title": "Trakt sees what you're watching and keeps your place, a place paused in another Trakt app resumes here, How was it?, and every sound track in the Audio menu",
+  "notes": [
+   "Live progress: Trakt sees what's playing. Pause or stop partway and Trakt keeps your place, for any app. Finishing marks it watched there.",
+   "Paused something in another Trakt app? Its page here offers to resume there too. Remove from Continue watching removes Trakt's place as well.",
+   "After a movie, or a show's last episode: How was it? 1 to 10, or Skip, to Trakt. Asked once, after it stops playing.",
+   "The Audio menu lists every sound track in the version, and says which ones this box can't play, instead of leaving them out."
+  ]
+ },
+ {
+  "version": "0.2.128",
+  "date": "2026-11-04",
+  "title": "Everything you watched on Trakt counts, anime from Trakt show on the Anime tab and AniList, and an easy reset",
+  "notes": [
+   "Trakt in full: every show and movie you've watched there, not only the last 200 plays.",
+   "An anime watched on Trakt moves your Anime tab list, and AniList with it. Whichever is further along wins, so nothing goes backwards.",
+   "Set it yourself: an episode's menu (hold OK, long-press or right-click) has \"Watched up to episode N\" and \"Not watched from episode N\", and the list menu has \"Start over\". After that, Trakt's older watches don't move it again.",
+   "Stopped partway through an anime episode in the Anime tab? Movies & shows resumes it there too, and the other way round."
+  ]
+ },
+ {
+  "version": "0.2.127",
+  "date": "2026-11-04",
+  "title": "Off the cards, the top of the TV's pages shows the page's name, not the last card's details",
+  "notes": [
+   "On Library's Movies & shows, say, the band at the top no longer shows the video you passed on the way.",
+   "Playlist and channel cards show their details there too."
+  ]
+ },
+ {
+  "version": "0.2.126",
+  "date": "2026-11-04",
+  "title": "Your TV's settings are kept on your server, so a reinstall or a new box gets them back; swipe the Spotlight on a phone",
+  "notes": [
+   "Kept: the app's Player controls, darken, frame rate, audio delay and pause when the TV is off, and the page's card layout, focus pane, captions, quality, speed, Autoplay, Hide watched and Sound for YouTube.",
+   "A new box takes your other TV's settings, all but its audio delay.",
+   "Swipe Home's Spotlight left or right on a phone. Its dots are bigger to tap."
+  ]
+ },
+ {
+  "version": "0.2.125",
+  "date": "2026-11-04",
+  "title": "More loads by itself as you scroll, and Discover never shows a title twice",
+  "notes": [
+   "Search, catalogs, Discover, anime seasons and channels load the next lot when you scroll near the end. There's no More button to press, and the remote stays where it was.",
+   "If a load fails, the More button comes back so you can try again.",
+   "Discover leaves out a title it already showed when the next page repeats it."
+  ]
+ },
+ {
+  "version": "0.2.124",
+  "date": "2026-11-04",
+  "title": "Versions 0.2.121 to 0.2.124 in one commit",
+  "notes": []
+ },
+ {
+  "version": "0.2.120",
+  "date": "2026-11-03",
+  "title": "New layouts, and lock-screen controls while casting with a PIN",
+  "notes": [
+   "Focus pane (on the TV): the top of the screen shows the card you're on, big:",
+   "Backdrop + logo cards: movies and shows as wide cards, the backdrop with the",
+   "Episode cards: \"S2 E3\" on the still, and \"Episode name · 18 min left\" under it.",
+   "Spotlight on Home: a big banner for what you're watching and new episodes of",
+   "Edit Home: a new row (like Spotlight) now shows in its usual place, not at the end."
+  ]
+ },
+ {
+  "version": "0.2.119",
+  "date": "2026-11-03",
+  "title": "Search asks what to search, and three new themes",
+  "notes": [
+   "The Search page (the bottom menu's Search and the top bar's box) now has a switch: YouTube, Movies & shows, or Anime. The first time it asks instead of assuming YouTube; after that it starts on what you picked last. Switching keeps your words.",
+   "Each tab still searches its own kind: Home's box and the mic search YouTube, Movies & Shows share their box, and Anime has its own.",
+   "New themes in Account: OLED Black (true black, so an OLED or your TV's backlight goes fully dark around the picture), Sakura Night (cherry-blossom pink on a night sky), and Retro CRT (phosphor amber and terminal green)."
+  ]
+ },
+ {
+  "version": "0.2.118",
+  "date": "2026-11-03",
+  "title": "Encore and Encore TV 0.2.118: a PIN lock for browsers and the phone apps",
+  "notes": [
+   "Set a PIN (4 to 8 digits) in Account → PIN lock. Your browsers and phone apps then lock the moment you switch away (another tab, closing it, the app in the background) when nothing is playing, and after 15 minutes without use (5, 30 or 60 if you prefer).",
+   "Your server enforces it: a locked browser gets nothing from the server until the right PIN, so it can't be got around from the page.",
+   "Unlock with the number pad (a finger or a TV remote) or by typing. Playing something counts as use, so a film or playlist never locks partway.",
+   "5 wrong PINs sign that browser out. Forgot it? Sign out and back in with your password, and set a new one.",
+   "TV boxes don't lock. A phone's new-episode notifications still arrive while it's locked."
+  ]
+ },
+ {
+  "version": "0.2.117",
+  "date": "2026-11-03",
+  "title": "One anime, one name, one page",
+  "notes": [
+   "An anime could show up twice: under its Japanese (romaji) name from an anime catalog, and its English name from the Anime tab. Continue watching then listed it twice, and Next up offered the episode you were partway through. Now each anime is one show everywhere, matched by its AniList id whether it came from an anime catalog, a regular show catalog or the Anime tab.",
+   "Continue watching lists each anime once (the most recent of where you stopped and Next up). A Next up no longer appears for an anime episode you're in the middle of.",
+   "Names: English, with the romaji in small type underneath where there's room.",
+   "Opening an anime from Shows, search, Home or Continue watching always goes to the Anime tab's page (your list status, episodes, Sub/Dub, airing). There's no second Shows page for it anymore.",
+   "Anime stay in the Shows rows and search, each appearing once."
+  ]
+ },
+ {
+  "version": "0.2.116",
+  "date": "2026-11-03",
+  "title": "Skip intro, recap and credits for regular shows",
+  "notes": [
+   "Shows now get Skip intro, Skip recap and Skip credits buttons, like anime. The times come from TheIntroDB, then IntroDB (two free community databases), asked by your TV, phone or browser itself.",
+   "When an episode isn't in either, Encore uses what it has learned: skip an intro by hand (one jump, or a few presses forward, early in an episode) and it remembers it for that show's season, for everyone on your server.",
+   "Known credits are also when the Up next card comes.",
+   "Always a button unless you choose otherwise: Account → Shows has Show a Skip button / Skip automatically / Do nothing for intros, recaps and credits.",
+   "Optional: add your own TheIntroDB key in Account → Shows (it stays on your server). After you skip an intro by hand that TheIntroDB doesn't have, Encore offers to send it, and you say yes each time."
+  ]
+ },
+ {
+  "version": "0.2.115",
+  "date": "2026-11-03",
+  "title": "Episode details under the player, frame rate matching, subtitle and audio sync",
+  "notes": [
+   "Under the player, for an episode: when it aired, how long it is, its description, and a line about the show (year, genres, rating, with its summary a tap away). Then the rest of the season, each with its picture and description: tap one to play it, in the version most like this one. Watched ones are marked. Movies get their own description, year, genres and rating.",
+   "The version's long addon lines now fold into one line (\"Version: FHD · 1080p · HEVC · 430 MB\") that opens to show them all. It updates when Encore moves on to another version by itself.",
+   "Match the TV's frame rate (TV app): a film at 24 frames a second switches your TV to 24 Hz, so slow pans don't judder. Playback waits while the TV switches, and the TV goes back to its own rate when you leave Encore. Account → Match the TV's frame rate: everything (YouTube too), movies & shows only, or off.",
+   "Subtitle timing: earlier or later in quarter-second steps, from Audio & subtitles (or the Subtitles list). Remembered for that version, on the TV app and in a browser.",
+   "Audio delay (TV app): the sound earlier or later than the picture in 50 ms steps, for a receiver or Bluetooth that lags. Remembered on that device. It's in Audio & subtitles and the Audio list."
+  ]
+ },
+ {
+  "version": "0.2.114",
+  "date": "2026-11-03",
+  "title": "A movie version that won't play moves on to the next one by itself",
+  "notes": [
+   "When a version of a movie or episode won't start, Encore now tries the next best one by itself: the most like it, of the versions that play on this device, from the same spot. A message says which one it's trying. Up to 3 versions in a row, then it tells you and points you to Versions….",
+   "A version that was playing and then dropped is tried once more first, as before (usually a dropped connection).",
+   "In a browser, a version whose file won't load used to sit on a black screen with no message; it now counts as a failed start and moves on.",
+   "The next episodes start in the version that worked."
+  ]
+ },
+ {
+  "version": "0.2.113",
+  "date": "2026-11-03",
+  "title": "Movie pages on phones fit the screen again, and Versions opens",
+  "notes": [
+   "On a phone, a movie or show with a long cast made its page wider than the screen: it scrolled sideways, the description didn't wrap, and the phone zoomed out so far that Versions… opened off the screen (the page just went dim). The details now keep to the screen's width and the cast row scrolls by itself.",
+   "Every main page was checked at phone width, and a test now covers a long cast.",
+   "Planned next, in your order: try the next version by itself when one won't start, match the TV's frame rate for movies, subtitle and audio sync nudges, then Skip intro for regular shows, typing on the TV from your phone, and a Coming this week row on Home."
+  ]
+ },
+ {
+  "version": "0.2.112",
+  "date": "2026-11-03",
+  "title": "An Up next card at the credits, and a sleep timer",
+  "notes": [
+   "Up next: at an episode's credits (where the anime's credits start, otherwise 30 seconds before the end), a card with the next episode's picture and title, Play now and Cancel, counting down from 10 when Autoplay is on. With Autoplay off it still shows, with no countdown: nothing starts unless you press Play now.",
+   "On YouTube it comes in the last 10 seconds, when something would play on by itself.",
+   "Cancel (or Back) means nothing plays after this one. Rewind to before the credits and it comes again there.",
+   "Sleep timer, in the player's More list and on your phone's remote: at the end of this episode or video, or after 15, 30, 60 or 90 minutes. The sound fades over the last 30 seconds, the video pauses and the screen goes fully black, so your TV's backlight goes off. Any button brings the picture back, paused where it was. Press anything during the fade and you keep watching (the timer turns off).",
+   "Your phone's remote shows the time left.",
+   "The card on the TV app's own player, and the fade there, need this app update."
+  ]
+ },
+ {
+  "version": "0.2.111",
+  "date": "2026-11-03",
+  "title": "Alerts for new episodes, anime and channels you put a bell on",
+  "notes": [
+   "A bell at the top of every page (on a TV, at the bottom of the left menu) counts what's new since you last looked: new episodes of shows you follow, new episodes of anime you're watching, and new videos from YouTube channels you put a bell on (the new Bell button next to Subscribe on a channel's page).",
+   "New for you lists them, newest first, and clears the count. Home has a New for you row too (after YouTube's rows; move or hide it with Edit Home).",
+   "On phones, the Encore TV app (this update) tells you with a notification, about once an hour, never between 10 pm and 8 am: what came at night comes at the first check after 8. Tap it to open the episode, anime or video. Turn it off for a phone in Account → Alerts. TV boxes don't notify.",
+   "Turning alerts on doesn't bring a pile of old ones: only what comes out after that.",
+   "Also in this version: Home you arrange (Edit Home, at the bottom of Home), from 0.2.110, which wasn't released on its own."
+  ]
+ },
+ {
+  "version": "0.2.110",
+  "date": "2026-11-03",
+  "title": "Arrange your own Home",
+  "notes": [
+   "Edit Home, at the bottom of Home: move each row up or down and show or hide it, with big buttons for the remote. It's saved to your profile, so every TV and phone gets the same Home. \"Back to the usual rows\" undoes it.",
+   "New rows on Home: one Continue watching for YouTube, movies, shows and anime together (newest first), New episodes of shows you follow, Anime airing this week, Your library, Anime: plan to watch, and Watch later. YouTube's rows still come first unless you move them.",
+   "Each row loads by itself, so a slow one no longer holds up the rest."
+  ]
+ },
+ {
+  "version": "0.2.109",
+  "date": "2026-11-03",
+  "title": "Posters in a row are all the same size on phones",
+  "notes": [
+   "On a phone, the first poster in a row (Continue watching, Plan to watch, …) came out squeezed in a long row or",
+   "Planned next, in order (docs/encore-tv-plan.md §I): a Home you arrange plus new-episode alerts; an Up next card"
+  ]
+ },
+ {
+  "version": "0.2.108",
+  "date": "2026-11-03",
+  "title": "\"Still watching?\" before episodes play on and on",
+  "notes": [
+   "When episodes play on by themselves, the third one in a row that starts with nothing pressed (or after 3 hours)",
+   "It never asks while you're only listening: the player's Screen off, or Sound only.",
+   "Presses on the TV app's own player and commands from your phone count, so it doesn't ask while you're using it.",
+   "Docs: the Sound tools as built, and these choices."
+  ]
+ },
+ {
+  "version": "0.2.107",
+  "date": "2026-11-03",
+  "title": "Sound tools in the browser player (even volume, clear dialogue, night, custom)",
+  "notes": [
+   "A Sound button on the player (movies, shows and YouTube): Even volume (quiet parts and quiet dubs come up, loud",
+   "Remembered per show or movie; YouTube videos have one setting of their own. Account → Sound sets the default",
+   "This round works in browsers. The TV app gets the same choices in its own player with its next update (the page"
+  ]
+ },
+ {
+  "version": "0.2.106",
+  "date": "2026-11-03",
+  "title": "Skip intro, recap and credits for anime",
+  "notes": [
+   "An anime episode or film now offers \"Skip intro\", \"Skip recap\" and \"Skip credits\" at the right moment, from",
+   "Account → Anime: for intros, recaps and credits, show a Skip button (the default), skip automatically, or do",
+   "It works with the TV app you have; nothing to update there."
+  ]
+ },
+ {
+  "version": "0.2.105",
+  "date": "2026-11-03",
+  "title": "Your phone sees and controls a movie or an episode playing on the TV",
+  "notes": [
+   "A TV playing a movie, an episode or an anime (not only YouTube) now shows on your phone as \"Playing: …\", so you",
+   "Casting first and then opening a movie or an episode on the phone sends it to the TV, like a video.",
+   "When casting ends, the TV goes back to the movie it was playing, on its own page.",
+   "The phone's remote shows the show and the episode under the title.",
+   "The loading picture: in the TV app it now stays up until the new video's first picture (it went too soon), and",
+   "Also includes 0.2.104 (moving fast on the TV, Watch on YouTube in Encore), which didn't go out: its test file"
+  ]
+ },
+ {
+  "version": "0.2.104",
+  "date": "2026-11-03",
+  "title": "The TV keeps up when you move fast; Watch on YouTube opens in Encore",
+  "notes": [
+   "Holding an arrow on the remote, or pressing quickly, no longer leaves the page trailing behind: it jumps along",
+   "\"Watch on YouTube\" for a movie or show searches for it in Encore instead of opening YouTube's app.",
+   "A test holds the remote on a 400-video page with the CPU slowed, to keep it that way."
+  ]
+ },
+ {
+  "version": "0.2.103",
+  "date": "2026-11-03",
+  "title": "Discover on a TV is one row of filter cards, with the results right under it",
+  "notes": [
+   "On a TV, Discover's filters are one row of cards (Sort, Genres, Years, Rating, Age rating, Language, Length,",
+   "Phones, tablets and computers keep the full rows."
+  ]
+ },
+ {
+  "version": "0.2.102",
+  "date": "2026-11-03",
+  "title": "A picture while things load, the old video fades out, anime pages open at the top",
+  "notes": [
+   "While a video, movie or episode loads, its thumbnail shows (blurred and dimmed) with its title and what's",
+   "Picking a new video while one plays: the old one's sound fades out and it pauses, instead of playing on until",
+   "On a TV, an anime's page opened on \"More like this\", at the bottom of its episode list: it now opens at the top,",
+   "A movie's player no longer shows the YouTube quality button after it starts.",
+   "Planned (not built): sound tools for dubs and odd mixes (even volume, clear dialogue, night mode, per-show EQ),"
+  ]
+ },
+ {
+  "version": "0.2.101",
+  "date": "2026-11-03",
+  "title": "Next plays the next episode in the same kind of version; Audio and Subtitles buttons; nothing cut off on TV",
+  "notes": [
+   "Next (the player's button, the remote's Next) now plays a show's or an anime's next episode, and the end of an",
+   "The next episode starts in the version most like the one you were watching: the same release where your addon",
+   "The next episode's versions are looked up 3 minutes before an episode ends, so it starts at once.",
+   "Movies and episodes in the TV app: separate Audio and Subtitles buttons (with their names on them in the big",
+   "On a TV, no button or card is cut off any more: rows have room for the focus ring, and no page can slide"
+  ]
+ },
+ {
+  "version": "0.2.100",
+  "date": "2026-11-03",
+  "title": "TV settings cards, refined; a show's cast under its description",
+  "notes": [
+   "Nothing is cut off at the left any more: a row leaves room for the lit card's",
+   "A card no longer bounces: it lights up where it is, and the cards change in",
+   "Coming back to a settings page, its old form no longer shows for a moment.",
+   "More on each card, kept short: whose it is, what it's for (a button that only",
+   "Themes show their colours. A row's short introduction sits under its heading.",
+   "A show's or movie's cast and crew is a compact row under its description, so"
+  ]
+ },
+ {
+  "version": "0.2.99",
+  "date": "2026-11-03",
+  "title": "On a TV, the settings pages are rows of cards",
+  "notes": [
+   "OK on a card with choices opens them as big buttons (the current one ticked);",
+   "OK on a switch flips it, on a button presses it;",
+   "OK on a text card asks for the text (the keyboard comes up only then);",
+   "numbers (Server stats) are cards to look at, and a topic that's more than"
+  ]
+ }
+]

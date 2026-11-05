@@ -456,6 +456,14 @@ def main():
         check("the Sunday alert: off until turned on", me.j("/api/me/settings", method="POST", body={"tv_week_alert": True})["settings"]["tv_week_alert"] is True)
         me.j("/api/me/settings", method="POST", body={"tv_week_alert": False})
         me.j("/api/tv/playing", method="POST", body={"device": "statstv000001", "stopped": True})
+        # the server's What's new (server/changes.json): the last versions' notes; seen once per profile after an update
+        up = me.j("/api/updates?app=tv")
+        check("What's new on the server: its own version first, with its notes; a profile made since it started has seen it",
+              up["changes"][0]["version"] == up["version"] and up["changes"][0]["title"] and up["seen"] == up["version"])
+        me.j("/api/updates/seen", method="POST", body={"version": "0.2.1"})
+        check("What's new: what this profile saw is kept (an older one: shown again after)", me.j("/api/updates?app=tv")["seen"] == "0.2.1"
+              and me.req("/api/updates/seen", "POST", {"version": "<b>"})[0] == 400)
+        me.j("/api/updates/seen", method="POST", body={"version": up["version"]})
         # the yearly recap (recap.py): Encore TV's year, the music year, its top song playing from this server, "seen"
         year = _time.strftime("%Y")
         check("the recap: out (RECAP_ALWAYS here), not watched yet", me.j("/api/me")["recap"] == {"year": year, "seen": False})

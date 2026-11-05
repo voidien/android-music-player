@@ -76,8 +76,14 @@ serve the old pages until the version changes), then regenerate the installer:
 
 ```sh
 sed -i 's/"0\.2\.30"/"0.2.31"/' server/app.py web/app.js web/sw.js web-tv/app.js web-tv/sw.js
+python3 tools/server_changes.py --next MSG   # the server's What's new: this version's notes, from the commit message file
 python3 tools/build_installer.py        # rewrites dist/install_encore.py; commit it too
 ```
+
+`server/changes.json` is the server's own What's new (shown once after it updates, and under Account → App &
+updates): each version's title and "- " lines from its release commit. Write the commit message to a file first, run
+`tools/server_changes.py --next <file>`, then commit with that same file. `build_installer.py` refuses a
+`changes.json` that doesn't start with the version being released.
 
 `dist/install_encore.py` embeds server/, web/, web-tv/ and tests/. If it's stale, servers install old code.
 

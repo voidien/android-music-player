@@ -91,6 +91,10 @@ def check_versions():
     }
     if len(set(found.values())) != 1:
         raise SystemExit(f"version mismatch, bump them together: {found}")
+    import json
+    changes = json.load(open(os.path.join(ROOT, "server", "changes.json")))   # (the server's What's new)
+    if not changes or changes[0]["version"] != found["server/app.py"]:
+        raise SystemExit(f"server/changes.json doesn't start with {found['server/app.py']}: run tools/server_changes.py --next <the commit message's file>")
     return found["server/app.py"]
 
 
