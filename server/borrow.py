@@ -375,7 +375,8 @@ def start(uid, a, kind, item, v, auto=False, donor=None):
         d = donor_for(found, s, maybe=not auto)
     if not d:
         raise LookupError("No other version of this one has English audio")
-    info = {"from": label_of(d["public"]), "donor": d["public"]["v"], "auto": auto, "target_name": s["public"].get("name") or ""}
+    info = {"from": label_of(d["public"]), "donor": d["public"]["v"], "auto": auto, "target_name": s["public"].get("name") or "",
+            "donor_like": {k: d["public"].get(k) for k in ("height", "source", "audio", "channels")}}
     row = app.store.borrow_put(uid, kind, item, v, status="queued", progress=0, info=info, error="")
     _go(row["id"], uid, a, kind, item, v)
     return app.store.borrow_by_id(row["id"])
@@ -580,24 +581,57 @@ def for_plan(uid, kind, item, v, sig):
     return audio, subs
 
 
-def auto(uid, a, kind, item, s, found):
-    """An anime set to Dub, playing a version with no English: its English got ready (and the next episode's version
-    like it, ahead). In the background; never for one asked for already."""
+def show_lent(uid, show):
+    """Has this profile got English for an episode of this show before (its next ones then come by themselves)?"""
+    return bool(app.store.borrow_show_latest(uid, "series", show))
+
+
+def _like(found, s, like):
+    """The donor most like the one used before for this show (the same quality, source and sound: the owner picks the
+    one that sounds best), else the usual pick."""
+    cands = donors(found, s)
+    if not cands or not like:
+        return None
+    score = lambda x: sum(x["public"].get(k) == like.get(k) for k in ("height", "source", "audio", "channels"))  # noqa: E731
+    best = max(cands, key=score)
+    return best if score(best) else None
+
+
+def auto(uid, a, kind, item, s, found, this=True, maybe=False):
+    """By itself (an anime set to Dub, or a show this profile got English for before): this episode's English got
+    ready when it has none (this), and the next episode's version like it, ahead, while this one plays; from a donor
+    like the one used before. In the background; never for one asked for already."""
     def go():
         try:
-            if donor_for(found, s) and not app.store.borrow_get(uid, kind, item, s["public"]["v"]):
-                start(uid, a, kind, item, s["public"]["v"], auto=True)
-            nxt = _next_like(uid, a, kind, item, s)
+            prev = app.store.borrow_show_latest(uid, kind, tv_show(item)) if kind == "series" else None
+            like = (prev or {}).get("info", {}).get("donor_like")
+            v = s["public"]["v"]
+            if this and not app.store.borrow_get(uid, kind, item, v) and donor_for(found, s, maybe=maybe):
+                d = _like(found, s, like)
+                start(uid, a, kind, item, v, auto=not maybe, donor=d["public"]["v"] if d else None)
+            nxt = _next_like(uid, a, kind, item, s, maybe=maybe)
             if nxt and not app.store.borrow_get(uid, kind, nxt[0], nxt[1]["public"]["v"]):
-                start(uid, a, kind, nxt[0], nxt[1]["public"]["v"], auto=True)
+                nfound = _found(uid, a, kind, nxt[0])
+                d = _like(nfound, nxt[1], like)
+                start(uid, a, kind, nxt[0], nxt[1]["public"]["v"], auto=not maybe, donor=d["public"]["v"] if d else None)
         except (LookupError, BorrowError, ValueError, app.UpstreamError) as e:
             app.log("borrowed tracks (by itself) skipped:", str(e)[:120])
     POOL.submit(go)
 
 
-def _next_like(uid, a, kind, item, s):
+def tv_show(item):
+    import tv
+    return tv.show_of(item)
+
+
+def _found(uid, a, kind, item):
+    import tv
+    return tv.addon_streams_for(uid, a, kind, item)
+
+
+def _next_like(uid, a, kind, item, s, maybe=False):
     """The next episode's version most like this one (the same quality, container and kind of release), when it too
-    has no English: (episode id, stream) or None."""
+    has no English (or, maybe: doesn't say): (episode id, stream) or None."""
     import tv
     if kind != "series":
         return None
@@ -610,9 +644,9 @@ def _next_like(uid, a, kind, item, s):
     found = tv.addon_streams_for(uid, a, kind, nid)
     p = s["public"]
     words = set(re.findall(r"[a-z0-9]{3,}", (p.get("name") or "").lower()))
-    like = [x for x in found if x["public"].get("height") == p.get("height") and wants_english(x["public"])]
+    like = [x for x in found if x["public"].get("height") == p.get("height") and (wants_english(x["public"]) or (maybe and unknown(x["public"])))]
     like.sort(key=lambda x: -len(words & set(re.findall(r"[a-z0-9]{3,}", (x["public"].get("name") or "").lower()))))
-    return (nid, like[0]) if like and donor_for(found, like[0]) else None
+    return (nid, like[0]) if like and donor_for(found, like[0], maybe=maybe) else None
 
 
 # ----------------------------------------------------------------- routes (mixed into app.Handler)

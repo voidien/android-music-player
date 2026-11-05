@@ -1854,6 +1854,13 @@ def borrow_update(jid, **kw):
         _tx(f"UPDATE tv_borrowed SET {', '.join(k + '=?' for k in cols)} WHERE id=?", (*cols.values(), jid))
 
 
+def borrow_show_latest(uid, kind, show):
+    """This profile's newest ready borrowed track for an episode of this show, or None."""
+    return _borrow_row(conn().execute(
+        "SELECT * FROM tv_borrowed WHERE user_id=? AND kind=? AND item LIKE ? AND status='ready' ORDER BY done DESC LIMIT 1",
+        (uid, kind, show.replace("%", "") + ":%")).fetchone())
+
+
 def borrow_drop(jid):
     _tx("DELETE FROM tv_borrowed WHERE id=?", (jid,))
 

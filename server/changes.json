@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.145",
+  "date": "2026-11-04",
+  "title": "Borrowed English audio starts in English, Switch works, and the next episode's is ready before you get there",
+  "notes": [
+   "An episode with English audio from another version now starts in English, even for an anime on Sub (it was picking Japanese).",
+   "Picking English in the player's Audio menu when it's ready already switches to it at once, at the same spot. Switch, when it gets ready while you watch, plays it in English.",
+   "Once you've got English for one episode of a show, the next episodes get theirs by themselves: while one plays, the next one's English is got ready ahead, so autoplay starts it in English. It comes from the same kind of version you picked (a smaller WEB-DL is much quicker than a 5 GB BluRay remux)."
+  ]
+ },
+ {
   "version": "0.2.144",
   "date": "2026-11-04",
   "title": "Pick which version's English audio to borrow, and see how each one sounds",
@@ -412,18 +422,6 @@
   "notes": [
    "On a TV, Discover's filters are one row of cards (Sort, Genres, Years, Rating, Age rating, Language, Length,",
    "Phones, tablets and computers keep the full rows."
-  ]
- },
- {
-  "version": "0.2.102",
-  "date": "2026-11-03",
-  "title": "A picture while things load, the old video fades out, anime pages open at the top",
-  "notes": [
-   "While a video, movie or episode loads, its thumbnail shows (blurred and dimmed) with its title and what's",
-   "Picking a new video while one plays: the old one's sound fades out and it pauses, instead of playing on until",
-   "On a TV, an anime's page opened on \"More like this\", at the bottom of its episode list: it now opens at the top,",
-   "A movie's player no longer shows the YouTube quality button after it starts.",
-   "Planned (not built): sound tools for dubs and odd mixes (even volume, clear dialogue, night mode, per-show EQ),"
   ]
  }
 ]

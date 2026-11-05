@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.144";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.145";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1337,7 +1337,8 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: /\(from /.test(x.label || "") ? x.label : Titles.langName(x.lang) || x.label, url: abs(x.url) })),
       borrowed: p.borrowed ? { audio: abs(p.borrowed.audio), label: p.borrowed.label } : null,   // (English sound from another version: borrow.py)
       lend: p.lend ? { label: /^(queued|waiting|reading|aligning)$/.test(p.lend.state) ? `English from ${p.lend.from}: getting it ready…` : `English from ${p.lend.from}…` } : null,
-      tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: (({ sound, ...r }) => r)(p.remember || {}) },   // eslint-disable-line no-unused-vars
+      tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart",
+        remember: (({ sound, ...r }) => (p.borrowed && r.audio && !/^en/.test(r.audio) ? (({ audio, ...x }) => x)(r) : r))(p.remember || {}) },   // eslint-disable-line no-unused-vars
       picture: p.remember?.picture || "fit", subShift: SubShift.get(p.version?.v) } : {}) });
   const took = (p, startAt, d) => {   // (this page's idea of what plays, and the app's time bar's chapters and pictures)
     cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [], qualities: p.qualities || [], codec: p.codec || "", live: !!p.live };
@@ -1968,7 +1969,8 @@ const Player = (() => {
     if (!p || !v) return;
     try {
       const r = await api("/api/tv/addon/borrow", { method: "POST", body: { kind: p.kind, item: p.item, v }, timeout: 45000 });
-      toast(r.borrow.state === "ready" ? "English audio is ready" : `Getting English audio ready from ${r.borrow.from}: Encore offers to switch when it's done`, 7000);
+      if (r.borrow.state === "ready") { toast("Switching to English…"); return openAddon(cur.id, null, { force: true, start: E.time }).catch((e) => toast(e.message)); }
+      toast(`Getting English audio ready from ${r.borrow.from}: Encore offers to switch when it's done`, 7000);
       Borrow.watch(p.kind, p.item, v);
     } catch (e) { toast(e.message, 8000); }
   });

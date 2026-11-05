@@ -589,7 +589,15 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
   WEB-DL…; `GET /api/tv/addon/borrow/donors`); picking one replaces the track (`POST /api/tv/addon/borrow` with
   `donor`). A ready track says how it sounds: codec, channels, bitrate, and its loudness measured start to end (EBU
   R128 with ffmpeg's ebur128: "−24 LUFS, normal"; loud above −16, quiet below −27). Even volume (Sound) evens out a loud
-  or quiet one. **By itself** for an anime set to
+  or quiet one.
+  **0.2.145 (the owner: "it still auto selects Japanese", "taking so long", Switch "doesn't work"):** a version with
+  borrowed English starts in English (`tracks.audio = ["en"]`, the show's remembered Japanese set aside; an anime on
+  Sub otherwise starts in Japanese); the app's Audio menu's English, when it's ready already, reopens at the same place
+  with it (it only said "ready"); and once a profile got English for one episode of a show, its next ones come by
+  themselves: while an episode plays, the next episode's version like it is got ready ahead (`borrow.show_lent`,
+  `auto`), from a donor like the one used before (the same height, source and sound: the owner picks the one that
+  sounds best, and a WEB-DL is much quicker to read than a 5 GB remux). A version that doesn't say its languages, in
+  such a show, is tried too (the job checks it first). **By itself** for an anime set to
   Dub when the version playing has no English (and for the next episode's version like it); while it plays, Encore
   asks every 20 s and offers Switch when it's ready (the same place, with the English).
 - **Playing:** the play plan's `borrowed: {audio, label, matched}` and the borrowed subtitles; the app merges the sound

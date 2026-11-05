@@ -183,6 +183,17 @@ def addon(path, host):
                             "behaviorHints": {"defaultVideoId": "tt0000001", "hasScheduledVideos": False}}})
     if rest == "meta/movie/tt0000045":   # a film whose first version the debrid service doesn't have yet (it plays a clip)
         return ok({"meta": {"id": "tt0000045", "type": "movie", "name": "Uncached Film", "releaseInfo": "2020", "poster": f"{base}/img/p1.jpg"}})
+    if rest == "meta/series/tt0000049":   # borrowed tracks, a show: its next episode's English comes by itself
+        return ok({"meta": {"id": "tt0000049", "type": "series", "name": "Borrow Show", "releaseInfo": "2024",
+                            "videos": [{"id": f"tt0000049:1:{e}", "season": 1, "episode": e, "name": f"Episode {e}", "released": "2024-01-01"} for e in (1, 2, 3)]}})
+    if re.match(r"^stream/series/tt0000049:1:[123]$", rest):
+        return ok({"streams": [
+            {"name": "AIOStreams\n2160p", "description": "Borrow.Show.S01.2160p.WEB-DL.RAW.mkv", "url": f"{base}/files/borrow-target.mkv",
+             "behaviorHints": {"filename": "Borrow.Show.S01.2160p.WEB-DL.RAW.mkv"}},
+            {"name": "AIOStreams\n1080p", "description": "Borrow.Show.S01.1080p.BluRay.REMUX.Dual.Audio.FLAC.2.0.mkv", "url": f"{base}/files/borrow-donor.mkv",
+             "behaviorHints": {"filename": "Borrow.Show.S01.1080p.BluRay.REMUX.Dual.Audio.FLAC.2.0.mkv"}},
+            {"name": "AIOStreams\n720p", "description": "Borrow.Show.S01.720p.WEB-DL.Dual.Audio.AAC.2.0.mkv", "url": f"{base}/files/borrow-donor.mkv",
+             "behaviorHints": {"filename": "Borrow.Show.S01.720p.WEB-DL.Dual.Audio.AAC.2.0.mkv"}}]})
     if rest == "stream/movie/tt0000048":   # borrowed tracks: a Japanese-only 4K, and a dual-audio 1080p with English sound and subtitles
         return ok({"streams": [
             {"name": "AIOStreams\n2160p", "description": "Borrow.Test.2160p.BluRay.RAW.mkv", "url": f"{base}/files/borrow-target.mkv",

@@ -508,6 +508,29 @@ def main():
         check("borrowed tracks: swapped for another version's English (the one picked)", bst.get("state") == "ready" and bst["from"] == "the 720p version"
               and a.j(f"/api/tv/addon/borrow/donors?kind=movie&item=tt0000048&v={raw4k['v']}")["using"] == web720["v"]
               and a.req("/api/tv/addon/borrow", "POST", {**body, "donor": raw4k["v"]})[0] == 404)
+        check("borrowed tracks: with English got for it, it starts in English (the show's usual was Japanese)",
+              a.j(f"/api/tv/addon/play/movie/tt0000048?v={raw4k['v']}")["tracks"] == {"audio": ["en"], "subs": "smart", "borrowed": True})
+        # a show: English got for one episode (from the 720p, picked), the next one's comes by itself, from one like it
+        def ver(ep, h):
+            return next(v for v in a.j(f"/api/tv/addon/streams/series/tt0000049:1:{ep}")["versions"] if v["height"] == h)
+
+        def ready(ep, v, donor=None):
+            for _ in range(300):
+                b_ = a.j(f"/api/tv/addon/borrow?kind=series&item=tt0000049:1:{ep}")["versions"].get(v) or {}
+                if b_.get("state") in ("ready", "failed") and (not donor or b_.get("donor") == donor):
+                    return b_
+                time.sleep(0.2)
+            return {}
+        e1, e1web = ver(1, 2160), ver(1, 720)
+        a.j("/api/tv/addon/borrow", method="POST", body={"kind": "series", "item": "tt0000049:1:1", "v": e1["v"], "donor": e1web["v"]})
+        check("a show: English for episode 1 (from the 720p, picked)", ready(1, e1["v"], e1web["v"]).get("from") == "the 720p version")
+        p1 = a.j(f"/api/tv/addon/play/series/tt0000049:1:1?v={e1['v']}")
+        e2, e2web = ver(2, 2160), ver(2, 720)
+        b2 = ready(2, e2["v"])
+        check("a show: while episode 1 plays, episode 2's English is got ready by itself, from a version like the one picked " + json.dumps(b2),
+              p1.get("borrowed") and b2.get("state") == "ready" and b2.get("donor") == e2web["v"])
+        p2 = a.j(f"/api/tv/addon/play/series/tt0000049:1:2?v={e2['v']}")
+        check("a show: episode 2 then plays in English at once", p2.get("borrowed") and p2["tracks"]["audio"] == ["en"])
         a.j("/api/tv/addon/borrow", method="DELETE", body=body)
         check("borrowed tracks: removed (and offered again)", a.j("/api/tv/addon/borrow?kind=movie&item=tt0000048")["versions"] == {}
               and next(v for v in a.j("/api/tv/addon/streams/movie/tt0000048")["versions"] if v["height"] == 2160)["borrow"]["state"] == "can"
