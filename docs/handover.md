@@ -1,4 +1,26 @@
-# Handover for the next Claude session (2026-11-03, updated 2026-11-05 morning)
+# Handover for the next Claude session (2026-11-03, updated 2026-11-05 afternoon)
+
+## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.150, app 1.0.185)
+
+- 0.2.147 / app 1.0.185: hold-OK things reachable on a computer (a ⋮ on a version's row, right-click, the menu key or
+  Shift+F10; Continue watching's Remove in its click menu); Stats in a browser's player (`PlayStats`) and in the app's
+  More list (it hid behind the gear's dialog for movies and episodes).
+- 0.2.148: anime backdrops and logos (the Kitsu addon's are on fanart.tv, which a server's saved picture-site list,
+  copied from .env, left out): the usual sites now always count (`settings.img_hosts`); the Spotlight's logo falls back
+  to the name; the phone's big white dot fixed.
+- 0.2.149: the computer layout, from the owner's decisions page (https://claude.ai/artifact/JeXjYJMZ8syR1yuSVeCqxR, all
+  my picks, all five ideas): `Desk`, pop-up menus, the wide Versions… window with extras beside it, clicks that play,
+  `CardMore`, Ctrl/middle-click episodes. docs/encore-tv.md "Encore TV on a computer". The main page test runs as a
+  phone (`tv.desk` off); a computer has its own page in the test.
+- 0.2.150: "an option to change the audio language" on a PC: `server/webaudio.py` + `WebSound` (the server sends the
+  track picked, or borrowed English, as Opus or AAC from where you are; the page keeps it in step). Playwright's
+  Chromium has no AAC, hence Opus first. docs/encore-tv.md "Sound tracks in a browser".
+- **Still to do from the decisions page's ideas:** a bigger card after hovering a second; a wide screen's width (more
+  cards per row, the watch page's list beside the video); the keyboard's missing keys (C subtitles, ↑/↓ volume, ? the
+  list; Space/K/J/L/F/M/arrows/numbers exist already in `Controls`). Borrowed English in a browser and Ctrl-click: done.
+- Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
+  stand (delete the roadie profile, remove the ufw rule, the VPS front door).
+
 
 ## 2026-11-05 morning: the box test with a test profile (0.2.146, app 1.0.184)
 
