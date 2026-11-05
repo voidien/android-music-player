@@ -934,6 +934,15 @@ try {
     ok(true, "a version's hidden menu: Back goes back to Versions…");
     await waitFor(page, (v) => fetch("/api/tv/addon/borrow?kind=series&item=kitsu:9:1").then((r) => r.json()).then((d) => d.versions[v]?.state === "failed"), lendee.v, { timeout: 30000 });
     ok(true, "borrowed tracks: Add English audio from the 1080p version, asked for (and, with no English in these files, it says it couldn't)");
+    // which version's English (the owner: "some sound better than others"): each one as its text says it is
+    await page.waitForSelector(subItem, { timeout: 20000 });
+    await page.click(subItem, { button: "right" });
+    await page.click('#menu:not([hidden]) .menu-item:has-text("Pick which version\'s English")');
+    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("1080p · BluRay remux")', { timeout: 15000 });
+    ok(/FLAC · 2\.0/.test(await page.textContent('#menu:not([hidden]) .menu-item:has-text("1080p · BluRay remux")')),
+      "borrowed tracks: Pick which version's English: each with its sound, channels and source");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('#menu:not([hidden]) .menu-item[data-hold]:has-text("4K UHD")', { timeout: 20000 });
     await page.keyboard.press("Escape");
     await post("/api/me/settings", { anime_audio: "dub" });
     const dubPlan = await (await page.request.get(BASE + `/api/tv/addon/play/series/kitsu:9:1?v=${lendee.v}`)).json();

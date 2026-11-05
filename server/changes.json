@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.144",
+  "date": "2026-11-04",
+  "title": "Pick which version's English audio to borrow, and see how each one sounds",
+  "notes": [
+   "Hold OK on a version in Versions… and choose Pick which version's English… (or Use English from another version… once you have one). Every version with English sound is listed with what it is: its sound (FLAC, Dolby Digital, AAC…), channels (2.0, 5.1) and source (BluRay remux, WEB-DL). Picking one swaps the English audio for it.",
+   "A borrowed English track now says how it sounds: its kind, channels, bitrate and how loud it is (\"−24 LUFS, normal\", or loud or quiet). If one is too loud or too quiet, Sound → Even volume evens it out."
+  ]
+ },
+ {
   "version": "0.2.143",
   "date": "2026-11-04",
   "title": "What's new on your server, any time, and what an update brings before you install it",
@@ -415,18 +424,6 @@
    "On a TV, an anime's page opened on \"More like this\", at the bottom of its episode list: it now opens at the top,",
    "A movie's player no longer shows the YouTube quality button after it starts.",
    "Planned (not built): sound tools for dubs and odd mixes (even volume, clear dialogue, night mode, per-show EQ),"
-  ]
- },
- {
-  "version": "0.2.101",
-  "date": "2026-11-03",
-  "title": "Next plays the next episode in the same kind of version; Audio and Subtitles buttons; nothing cut off on TV",
-  "notes": [
-   "Next (the player's button, the remote's Next) now plays a show's or an anime's next episode, and the end of an",
-   "The next episode starts in the version most like the one you were watching: the same release where your addon",
-   "The next episode's versions are looked up 3 minutes before an episode ends, so it starts at once.",
-   "Movies and episodes in the TV app: separate Audio and Subtitles buttons (with their names on them in the big",
-   "On a TV, no button or card is cut off any more: rows have room for the focus ring, and no page can slide"
   ]
  }
 ]

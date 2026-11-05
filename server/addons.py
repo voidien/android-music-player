@@ -248,7 +248,12 @@ def describe(text):
                                    (r"\bvp9\b", "vp9")) if re.search(pat, low)), None)
     audio = next((a for pat, a in ((r"\batmos\b", "atmos"), (r"\btrue-?hd\b", "truehd"), (r"\bdts[- ]?(hd|x|ma)\b", "dts-hd"),
                                    (r"\bdts\b", "dts"), (r"\b(dd\+|ddp|e-?ac-?3)", "eac3"), (r"\b(dd|ac-?3|dolby digital)\b", "ac3"),
-                                   (r"\baac\b", "aac"), (r"\bopus\b", "opus")) if re.search(pat, low)), None)
+                                   (r"\bflac\b", "flac"), (r"\b(l?pcm)\b", "pcm"), (r"\baac\b", "aac"), (r"\bopus\b", "opus")) if re.search(pat, low)), None)
+    # its sound's channels ("🔊 2.0", "DDP5.1") and where it came from (a BluRay remux, a WEB-DL…): what a borrowed
+    # English track would be like, before it's read (borrow.py's list to pick from)
+    ch = re.search(r"(?<!\d)([1-9])\.([01])(?!\d)(?!\.\d)", text or "")
+    source = next((n for pat, n in ((r"\bremux\b", "BluRay remux"), (r"\b(blu-?ray|bdrip|bd)\b", "BluRay"), (r"\bweb-?dl\b", "WEB-DL"),
+                                    (r"\bweb-?rip\b", "WEBRip"), (r"\bhdtv\b", "HDTV"), (r"\bdvd", "DVD")) if re.search(pat, low)), None)
     size = None
     m = SIZE_RE.search(text or "")
     if m:
@@ -257,7 +262,8 @@ def describe(text):
     return {"height": h, "codec": codec, "audio": audio, "size": size, "length": length_of(text or ""), "seeders": seeders_of(text or ""),
             "dv": bool(re.search(r"\b(dv|dovi|dolby ?vision)\b", low)),
             "hdr": bool(re.search(r"\b(hdr10\+?|hdr|hlg)\b", low)), "lang": lang_of(text or ""),
-            "audio_langs": spoken(text or ""), "sub_langs": written(text or "")}
+            "audio_langs": spoken(text or ""), "sub_langs": written(text or ""),
+            "channels": f"{ch.group(1)}.{ch.group(2)}" if ch else None, "source": source}
 
 
 # AIOStreams and the like say whether the debrid service has a version already: "⚡ Ready (RD)" / "❌ Not Ready (RD)" (the

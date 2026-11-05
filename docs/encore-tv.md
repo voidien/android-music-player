@@ -582,7 +582,14 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
   see an option for English", "only 2 out of 8"):** a version that can get it says "English audio: hold OK" in the
   list; the app's own Audio menu offers "English from the 1080p version…" (`lend` in the play plan, `TracksMenu.lendOffer`,
   app 1.0.183); a version whose text doesn't say its languages is offered it too ("maybe": the job checks the file has
-  no English first); Back from a version's hidden menu, and getting it ready, go back to Versions…, not the episodes. **By itself** for an anime set to
+  no English first); Back from a version's hidden menu, and getting it ready, go back to Versions…, not the episodes.
+  **0.2.144 (the owner: "some of the English audio sounds better than others… an option to swap it"):** Pick which
+  version's English… (Use English from another version… once one's ready) lists every version with English sound,
+  each as its text says (codec, channels, source, size: `addons.describe` reads FLAC, PCM, "2.0"/"5.1", BluRay remux,
+  WEB-DL…; `GET /api/tv/addon/borrow/donors`); picking one replaces the track (`POST /api/tv/addon/borrow` with
+  `donor`). A ready track says how it sounds: codec, channels, bitrate, and its loudness measured start to end (EBU
+  R128 with ffmpeg's ebur128: "−24 LUFS, normal"; loud above −16, quiet below −27). Even volume (Sound) evens out a loud
+  or quiet one. **By itself** for an anime set to
   Dub when the version playing has no English (and for the next episode's version like it); while it plays, Encore
   asks every 20 s and offers Switch when it's ready (the same place, with the English).
 - **Playing:** the play plan's `borrowed: {audio, label, matched}` and the borrowed subtitles; the app merges the sound

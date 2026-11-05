@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.143";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.144";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3191,11 +3191,20 @@ const Titles = (() => {
     Menu.show(head, [...lend, it, { label: "Play this version", icon: "play", run: () => play(kind, item, show, v.v) }].filter(Boolean),
       { back: () => pick(kind, item, show) });   // (Back: Versions… again, not the episodes: the owner, 2026-11-04)
   }
+  // a borrowed track's sound in words: "FLAC 2.0 · 1,411 kbps · −24 LUFS, normal" (the owner: "some sound better than others")
+  const CODECS = { flac: "FLAC", aac: "AAC", eac3: "Dolby Digital Plus", ac3: "Dolby Digital", truehd: "TrueHD", "dts-hd": "DTS-HD", dts: "DTS",
+    opus: "Opus", atmos: "Dolby Atmos", pcm: "PCM", alac: "ALAC", mp3: "MP3", vorbis: "Vorbis" };
+  const codecName = (c) => (c ? CODECS[c] || (/^pcm/.test(c) ? "PCM" : String(c).toUpperCase()) : "");
+  const chName = (n) => (typeof n === "number" ? ({ 1: "mono", 2: "2.0", 6: "5.1", 8: "7.1" }[n] || `${n} ch`) : n || "");
+  const loudWords = (l) => (l == null ? "" : `${String(Math.round(l)).replace("-", "−")} LUFS, ${l > -16 ? "loud" : l > -20 ? "fairly loud" : l > -27 ? "normal" : "quiet"}`);
+  const soundLine = (x) => [codecName(x.codec || x.audio), chName(x.channels), x.kbps ? `${x.kbps.toLocaleString()} kbps` : "", loudWords(x.lufs)].filter(Boolean).join(" · ");
   // English audio (and subtitles) from another version, for one that has none (borrow.py; the owner's picks, 2026-11-04)
   function borrowItems(kind, item, show, v) {
     const b = v.borrow;
     if (!b) return [];
     const body = { kind, item, v: v.v };
+    const pickOne = { label: b.state === "ready" ? "Use English from another version…" : "Pick which version's English…", icon: "plList",
+      sub: "Each one as its file says: its sound (FLAC, Dolby Digital…), channels and where it's from", run: () => donorMenu(kind, item, show, v) };
     const ask = async () => {
       try {
         const r = await api("/api/tv/addon/borrow", { method: "POST", body, timeout: 45000 });
@@ -3206,13 +3215,14 @@ const Titles = (() => {
     };
     if (b.state === "can" || b.state === "maybe") return [{ label: `Add English audio from ${b.from}`, icon: "audio",
       sub: b.state === "maybe" ? "Its text doesn't say its languages: Encore checks it has no English, then lines the other's up with it (a few minutes)"
-        : "Encore takes its English sound and subtitles, lines them up with this version (a few minutes), then this one plays with them", run: ask }];
+        : "Encore takes its English sound and subtitles, lines them up with this version (a few minutes), then this one plays with them", run: ask }, pickOne];
     if (b.state === "ready") return [{ label: `English audio added (from ${b.from})`, icon: "check",
-      sub: b.matched === false ? "The two versions may not line up exactly: Audio & subtitles → Audio delay fixes it" : "In the Audio menu, and its subtitles in Subtitles", run: () => play(kind, item, show, v.v) },
+      sub: [b.sound ? soundLine(b.sound) : "", b.matched === false ? "may not line up exactly: Audio & subtitles → Audio delay" : "in the Audio menu"].filter(Boolean).join(" · "),
+      run: () => play(kind, item, show, v.v) }, pickOne,
       { label: "Remove the English audio", icon: "trash", run: async () => {
         try { await api("/api/tv/addon/borrow", { method: "DELETE", body }); toast("Removed"); } catch (e) { toast(e.message); }
         pick(kind, item, show); } }];
-    if (b.state === "failed") return [{ label: "Couldn't add English audio", icon: "info", sub: `${b.error || "It went wrong"}. Try again?`, run: ask }];
+    if (b.state === "failed") return [{ label: "Couldn't add English audio", icon: "info", sub: `${b.error || "It went wrong"}. Try again?`, run: ask }, pickOne];
     return [{ label: `Getting English audio ready: ${b.progress}%`, icon: "clock",
       sub: b.state === "waiting" ? `Waiting for Real-Debrid to get ${b.from} ready` : `From ${b.from}`, run: () => { Borrow.watch(kind, item, v.v); pick(kind, item, show); } }];
   }
@@ -3241,6 +3251,29 @@ const Titles = (() => {
     return { label: `Get ${what} ready on Real-Debrid`, icon: "download",
       sub: v.rd?.failed ? "Real-Debrid gave up on it last time: ask again" : "Real-Debrid fetches it (nothing plays); Encore tells you when it's done",
       run: () => askReady(kind, item, show, v) };
+  }
+  // which version's English to borrow: each as its text says (sound, channels, source, size), the one in use marked
+  async function donorMenu(kind, item, show, v) {
+    const head = (t) => `<div class="menu-head"><div><div class="t-title">English audio for ${esc(label(v))}</div><div class="t-sub">${esc(t)}</div></div></div>`;
+    const menu = Menu.show(head("Finding the versions with English sound…"), [{ label: "Cancel", icon: "close", run: () => pick(kind, item, show) }],
+      { back: () => pick(kind, item, show) });
+    let r;
+    try { r = await api(`/api/tv/addon/borrow/donors?kind=${enc(kind)}&item=${enc(item)}&v=${enc(v.v)}`, { timeout: 45000 }); }
+    catch (e) { if (Menu.isOpen(menu)) { Menu.close(); toast(e.message); } return; }
+    if (!Menu.isOpen(menu)) return;
+    if (!r.donors.length) { Menu.close(); return toast("No other version of this one has English sound"); }
+    Menu.update(menu, head("A better source (a BluRay remux, FLAC or Dolby) usually sounds better; Encore measures how loud it is once it's ready"),
+      r.donors.map((d) => ({ label: `${d.v === r.using ? "✓ " : ""}${d.height ? `${d.height}p` : "Another version"}${d.source ? ` · ${d.source}` : ""}`,
+        sub: [soundLine(d), d.size ? fmtBytes(d.size) : "", d.cached === true ? "⚡ Ready" : d.cached === false ? "not ready on Real-Debrid" : "", d.v === r.using ? "in use now" : ""].filter(Boolean).join(" · "),
+        icon: "audio", run: async () => {
+          if (d.v === r.using) return pick(kind, item, show);
+          try {
+            const x = await api("/api/tv/addon/borrow", { method: "POST", body: { kind, item, v: v.v, donor: d.v }, timeout: 45000 });
+            toast(`Getting English audio ready from ${x.borrow.from}: Encore tells you when it's done`, 6000);
+            Borrow.watch(kind, item, v.v);
+          } catch (e) { toast(e.message, 8000); }
+          pick(kind, item, show);
+        } })), { back: () => pick(kind, item, show) });
   }
   async function askReady(kind, item, show, v) {
     const what = v.pack ? (v.pack === "the whole season" ? "the whole season" : v.pack) : "it";

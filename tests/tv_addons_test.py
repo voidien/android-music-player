@@ -457,7 +457,11 @@ def main():
               and a.j("/api/tv/addon/similar/movie/tt0000777")["items"] == [] and a.req("/api/tv/addon/similar/book/tt0000001")[0] == 400)
         # --- borrowed tracks (borrow.py): English audio and subtitles for the Japanese-only 4K, from the dual-audio 1080p
         vs = a.j("/api/tv/addon/streams/movie/tt0000048")["versions"]
-        raw4k, dual = next(v for v in vs if v["height"] == 2160), next(v for v in vs if v["height"] == 1080)
+        raw4k, dual, web720 = next(v for v in vs if v["height"] == 2160), next(v for v in vs if v["height"] == 1080), next(v for v in vs if v["height"] == 720)
+        dn = a.j(f"/api/tv/addon/borrow/donors?kind=movie&item=tt0000048&v={raw4k['v']}")
+        check("borrowed tracks: the versions to take English from, best first, each as its text says (sound, channels, source)",
+              [(d["v"], d["audio"], d["channels"], d["source"]) for d in dn["donors"]] == [(dual["v"], "flac", "2.0", "BluRay remux"), (web720["v"], "aac", "2.0", "WEB-DL")]
+              and dn["using"] is None)
         check("borrowed tracks: the Japanese-only version can borrow English audio from the dual-audio one",
               raw4k.get("borrow") == {"state": "can", "from": "the 1080p version"} and "borrow" not in dual)
         check("borrowed tracks: the 4K's play plan offers it (the app's Audio menu: English from the 1080p version…)",
@@ -469,8 +473,10 @@ def main():
             if bst.get("state") in ("ready", "failed"):
                 break
             time.sleep(0.2)
-        check("borrowed tracks: ready, lined up with the 4K (the other version read once): " + json.dumps(bst),
-              bst.get("state") == "ready" and bst["matched"] is True and bst["audio"] and bst["subs"] == 1 and bst["progress"] == 100)
+        check("borrowed tracks: ready, lined up with the 4K (the other version read once), how it sounds measured: " + json.dumps(bst),
+              bst.get("state") == "ready" and bst["matched"] is True and bst["audio"] and bst["subs"] == 1 and bst["progress"] == 100
+              and bst["sound"]["codec"] == "aac" and bst["sound"]["channels"] == 2 and bst["sound"]["kbps"] > 0 and -70 < bst["sound"]["lufs"] < 0
+              and bst["donor"] == dual["v"])
         offer = a.j(f"/api/tv/addon/play/movie/tt0000048?v={dual['v']}")
         check("borrowed tracks: a version with English offers nothing; the 4K's plan offers it (the app's Audio menu) until it's ready",
               "lend" not in offer and "borrowed" not in offer)
@@ -493,6 +499,15 @@ def main():
               a.req(lent["audio"].split("?")[0])[0] == 403 and b.req(lent["audio"])[0] in (403, 404))
         check("borrowed tracks: none for a version that has English already",
               a.req("/api/tv/addon/borrow", "POST", {**body, "v": dual["v"]})[0] == 404)
+        a.j("/api/tv/addon/borrow", method="POST", body={**body, "donor": web720["v"]})   # (swapped: the 720p's English instead)
+        for _ in range(300):
+            bst = a.j("/api/tv/addon/borrow?kind=movie&item=tt0000048")["versions"].get(raw4k["v"]) or {}
+            if bst.get("state") in ("ready", "failed") and bst.get("donor") == web720["v"]:
+                break
+            time.sleep(0.2)
+        check("borrowed tracks: swapped for another version's English (the one picked)", bst.get("state") == "ready" and bst["from"] == "the 720p version"
+              and a.j(f"/api/tv/addon/borrow/donors?kind=movie&item=tt0000048&v={raw4k['v']}")["using"] == web720["v"]
+              and a.req("/api/tv/addon/borrow", "POST", {**body, "donor": raw4k["v"]})[0] == 404)
         a.j("/api/tv/addon/borrow", method="DELETE", body=body)
         check("borrowed tracks: removed (and offered again)", a.j("/api/tv/addon/borrow?kind=movie&item=tt0000048")["versions"] == {}
               and next(v for v in a.j("/api/tv/addon/streams/movie/tt0000048")["versions"] if v["height"] == 2160)["borrow"]["state"] == "can"

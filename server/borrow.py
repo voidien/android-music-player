@@ -102,9 +102,37 @@ def public(row):
     if not row:
         return None
     i = row["info"]
+    a = i.get("audio") or {}
     return {"id": row["id"], "state": row["status"], "progress": round(row["progress"]), "from": i.get("from") or "",
-            "matched": i.get("matched"), "audio": bool(i.get("audio")), "subs": len(i.get("subs") or []),
-            "error": row["error"] or None}
+            "donor": i.get("donor"), "matched": i.get("matched"), "audio": bool(a), "subs": len(i.get("subs") or []),
+            "sound": {k: a.get(k) for k in ("codec", "channels", "kbps", "lufs")} if a else None, "error": row["error"] or None}
+
+
+def donors(found, s):
+    """Every other version with English sound, the one Encore would pick first: what each is like, as its text says
+    (codec, channels, source, size), to pick from (the owner, 2026-11-04: "some sound better than others")."""
+    out = [x for x in found if x is not s and _has_english(x["public"])]
+    own = s["public"].get("audio_langs") or ["ja"]
+    h = s["public"].get("height") or 1080
+
+    def anchor(p):
+        said = p.get("audio_langs") or []
+        return any(x in said for x in own) if said else p.get("lang") == "dual"
+    out.sort(key=lambda x: (not anchor(x["public"]), x["public"].get("cached") is False, abs((x["public"].get("height") or 1080) - h)))
+    return out
+
+
+def loudness(path):
+    """How loud a sound file is, start to end (EBU R128): {lufs, lra, peak}, or {} when ffmpeg can't say."""
+    try:
+        r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", path, "-map", "0:a:0", "-af", "ebur128=peak=true", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=1200)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    tail = r.stderr[r.stderr.rfind("Summary:"):] if "Summary:" in r.stderr else ""
+    pick = lambda pat: (lambda m: float(m.group(1)) if m else None)(re.search(pat, tail))  # noqa: E731
+    out = {"lufs": pick(r"I:\s+(-?[\d.]+) LUFS"), "lra": pick(r"LRA:\s+(-?[\d.]+) LU"), "peak": pick(r"Peak:\s+(-?[\d.]+) dBFS")}
+    return {k: v for k, v in out.items() if v is not None}
 
 
 # ----------------------------------------------------------------- ffmpeg
@@ -321,18 +349,30 @@ def retime_vtt(text, a, b):
 
 
 # ----------------------------------------------------------------- the job
-def start(uid, a, kind, item, v, auto=False):
-    """Get English sound (and subtitles) ready for this version, from the best other one: its job's row (an existing
-    one as it is, unless it failed)."""
+def start(uid, a, kind, item, v, auto=False, donor=None):
+    """Get English sound (and subtitles) ready for this version, from the best other one, or the one asked for
+    (donor: a version's id; a track from another one is replaced): its job's row (an existing one as it is, unless it
+    failed)."""
     import tv
     found = tv.addon_streams_for(uid, a, kind, item)
     s = next((x for x in found if x["public"]["v"] == v), None)
     if not s:
         raise LookupError("that version is gone")
     row = app.store.borrow_get(uid, kind, item, v)
-    if row and row["status"] != "failed":
-        return row
-    d = donor_for(found, s, maybe=not auto)
+    if donor:
+        d = next((x for x in donors(found, s) if x["public"]["v"] == donor), None)
+        if not d:
+            raise LookupError("That version has no English audio to give")
+        if row and row["status"] != "failed" and (row["info"].get("donor") == donor or row["id"] in _BUSY):
+            if row["id"] in _BUSY and row["info"].get("donor") != donor:
+                raise BorrowError("English audio is being got ready right now: pick another when it's done")
+            return row
+        if row:
+            shutil.rmtree(_dir(uid, row["id"]), ignore_errors=True)   # (the one it replaces)
+    else:
+        if row and row["status"] != "failed":
+            return row
+        d = donor_for(found, s, maybe=not auto)
     if not d:
         raise LookupError("No other version of this one has English audio")
     info = {"from": label_of(d["public"]), "donor": d["public"]["v"], "auto": auto, "target_name": s["public"].get("name") or ""}
@@ -460,6 +500,8 @@ def _work(jid, uid, a, kind, item, v):
         ch = int(eng[1].get("channels") or 2)
         codec = ["-c:a", "eac3", "-b:a", "640k"] if ch > 2 else ["-c:a", "aac", "-b:a", "256k"]
         _ffmpeg(["-i", raw, "-map", "0:a:0", "-af", af, *codec, "-t", f"{tdur:.3f}", *meta, out])
+    sound = {"codec": eng[1].get("codec_name"), "channels": eng[1].get("channels"),
+             "kbps": round(os.path.getsize(raw) * 8 / ddur / 1000) if ddur else None, **loudness(raw)}   # (how it sounds: shown to pick by)
     os.remove(raw)
     got_subs = []
     for k, (f, st) in enumerate(sub_files):
@@ -481,7 +523,7 @@ def _work(jid, uid, a, kind, item, v):
         if f.endswith(".env"):
             os.remove(os.path.join(work, f))
     size = sum(os.path.getsize(os.path.join(work, f)) for f in os.listdir(work))
-    info.update({"audio": {"lang": "en", "label": title, "codec": eng[1].get("codec_name"), "channels": eng[1].get("channels")},
+    info.update({"audio": {"lang": "en", "label": title, **sound},
                  "subs": got_subs, "offset": off, "drift": drift, "matched": matched, "points": points, "duration": tdur})
     _set(jid, status="ready", progress=100, info=info, size=size, done=time.time())
     app.log(f"borrowed English audio ready for {kind}:{item} from {info['from']} (offset {off:+.2f} s{', drift %.4f' % drift if drift else ''}"
@@ -587,9 +629,27 @@ class BorrowRoutes:
         return kind, item, v
 
     def api_tv_addon_borrow(self, qs):
-        """{kind, item, v}: get English audio (and subtitles) ready for this version from another one."""
-        kind, item, v = self._borrow_args(self.read_body())
-        self.send_json({"borrow": public(start(self.uid, self.addon(), kind, item, v))})
+        """{kind, item, v, donor?}: get English audio (and subtitles) ready for this version from another one (donor:
+        that one, in place of the one there now)."""
+        import addons
+        body = self.read_body()
+        kind, item, v = self._borrow_args(body)
+        donor = body.get("donor") if isinstance(body.get("donor"), str) and addons.VERSION_RE.match(body.get("donor")) else None
+        self.send_json({"borrow": public(start(self.uid, self.addon(), kind, item, v, donor=donor))})
+
+    def api_tv_addon_borrow_donors(self, qs):
+        """?kind=&item=&v=: the versions this one can take English sound from, each as its text says it is, and which
+        one it's from now."""
+        import tv
+        kind, item, v = self._borrow_args({"kind": self.q1(qs, "kind"), "item": self.q1(qs, "item"), "v": self.q1(qs, "v")})
+        found = tv.addon_streams_for(self.uid, self.addon(), kind, item)
+        s = next((x for x in found if x["public"]["v"] == v), None)
+        if not s:
+            raise LookupError("that version is gone")
+        row = app.store.borrow_get(self.uid, kind, item, v)
+        keys = ("v", "name", "lines", "height", "audio", "channels", "source", "size", "cached", "audio_langs")
+        self.send_json({"donors": [{**{k: x["public"].get(k) for k in keys}, "from": label_of(x["public"])} for x in donors(found, s)],
+                        "using": row["info"].get("donor") if row and row["status"] != "failed" else None})
 
     def api_tv_addon_borrow_drop(self, qs):
         kind, item, v = self._borrow_args(self.read_body())
@@ -625,5 +685,6 @@ ROUTES = [
     ("POST", r"^/api/tv/addon/borrow$", BorrowRoutes.api_tv_addon_borrow, False),
     ("DELETE", r"^/api/tv/addon/borrow$", BorrowRoutes.api_tv_addon_borrow_drop, False),
     ("GET", r"^/api/tv/addon/borrow$", BorrowRoutes.api_tv_addon_borrow_status, False),
+    ("GET", r"^/api/tv/addon/borrow/donors$", BorrowRoutes.api_tv_addon_borrow_donors, False),
     ("GET", r"^/api/tv/addon/borrowed/(\d{1,12})/(audio\.mka|sub[0-2]\.vtt)$", BorrowRoutes.api_tv_addon_borrowed, False),
 ]

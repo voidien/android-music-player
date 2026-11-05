@@ -187,8 +187,10 @@ def addon(path, host):
         return ok({"streams": [
             {"name": "AIOStreams\n2160p", "description": "Borrow.Test.2160p.BluRay.RAW.mkv", "url": f"{base}/files/borrow-target.mkv",
              "behaviorHints": {"filename": "Borrow.Test.2160p.BluRay.RAW.mkv"}},
-            {"name": "AIOStreams\n1080p", "description": "Borrow.Test.1080p.Dual.Audio.mkv", "url": f"{base}/files/borrow-donor.mkv",
-             "behaviorHints": {"filename": "Borrow.Test.1080p.Dual.Audio.mkv"}}]})
+            {"name": "AIOStreams\n1080p", "description": "Borrow.Test.1080p.BluRay.REMUX.Dual.Audio.FLAC.2.0.mkv", "url": f"{base}/files/borrow-donor.mkv",
+             "behaviorHints": {"filename": "Borrow.Test.1080p.BluRay.REMUX.Dual.Audio.FLAC.2.0.mkv"}},
+            {"name": "AIOStreams\n720p", "description": "Borrow.Test.720p.WEB-DL.Dual.Audio.AAC.2.0.mkv", "url": f"{base}/files/borrow-donor.mkv",
+             "behaviorHints": {"filename": "Borrow.Test.720p.WEB-DL.Dual.Audio.AAC.2.0.mkv"}}]})
     if rest == "stream/movie/tt0000045":
         return ok({"streams": [
             {"name": "\U0001f525 4K UHD", "description": "\U0001f3ac Uncached Film (2020)\n\U0001f4e6 6.46 GB\n\u274c Not Ready (RD) \U0001f50d Comet\n\U0001f517 " + "c0ffee" * 6 + "abcd",
