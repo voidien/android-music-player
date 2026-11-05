@@ -80,9 +80,12 @@ class PlaybackService : MediaSessionService() {
         exo = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(
                 // .mpd items play as DASH (all qualities); the rest as one plain file
-                DefaultMediaSourceFactory(this)
-                    .setDataSourceFactory(Http.dataSourceFactory())
-                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6)),
+                // (and a version with English sound borrowed from another one: both merged, BorrowedAudio.kt)
+                BorrowingSourceFactory(
+                    DefaultMediaSourceFactory(this)
+                        .setDataSourceFactory(Http.dataSourceFactory())
+                        .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6)),
+                ),
             )
             .setLoadControl(
                 // a minute ahead is plenty for video, and keeps memory in check on TV boxes

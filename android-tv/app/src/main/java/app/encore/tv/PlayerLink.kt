@@ -118,6 +118,8 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
             .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
             .setIsPlayable(true)
             .setIsBrowsable(false)
+            // English sound borrowed from another version (the server's borrow.py), played next to this one's picture
+            .apply { borrowedAudio(o)?.let { setExtras(BorrowingSourceFactory.extras(it)) } }
             .build()
         val builder = MediaItem.Builder()
             .setMediaId(o.getString("id"))
@@ -125,6 +127,7 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
             .setMimeType(if (dash) MimeTypes.APPLICATION_MPD else if (kind == "hls") MimeTypes.APPLICATION_M3U8
                 else o.optString("mime").takeIf { it == MimeTypes.VIDEO_MATROSKA || it == MimeTypes.VIDEO_MP4 || it == MimeTypes.VIDEO_WEBM })
             .setMediaMetadata(meta)
+        borrowedAudio(o)?.let { builder.setRequestMetadata(MediaItem.RequestMetadata.Builder().setExtras(BorrowingSourceFactory.extras(it)).build()) }
         val subs = o.optJSONArray("subtitles")
         if (subs != null && subs.length() > 0) {   // the addon's subtitles, next to the file's own
             val list = mutableListOf<MediaItem.SubtitleConfiguration>()
@@ -152,6 +155,10 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         c.prepare()
         c.play()
     }
+
+    /** The play plan's borrowed sound file ({borrowed: {audio}}, made absolute by the page), or null. */
+    private fun borrowedAudio(o: JSONObject): String? =
+        o.optJSONObject("borrowed")?.optString("audio")?.takeIf { it.startsWith("http") }
 
     /** Which audio and subtitles a movie or an episode starts with (YouTube videos: as Media3 picks, no subtitles: the
      *  page draws YouTube's captions). "smart": English audio when there is one; otherwise the original with English

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.139";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.140";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1327,7 +1327,8 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000),
     sound: Sound.forItem(d),   // (Sound: what this show / movie / YouTube plays with; older apps leave it)
     // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
-    ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: Titles.langName(x.lang) || x.label, url: abs(x.url) })),
+    ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: /\(from /.test(x.label || "") ? x.label : Titles.langName(x.lang) || x.label, url: abs(x.url) })),
+      borrowed: p.borrowed ? { audio: abs(p.borrowed.audio), label: p.borrowed.label } : null,   // (English sound from another version: borrow.py)
       tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: (({ sound, ...r }) => r)(p.remember || {}) },   // eslint-disable-line no-unused-vars
       picture: p.remember?.picture || "fit", subShift: SubShift.get(p.version?.v) } : {}) });
   const took = (p, startAt, d) => {   // (this page's idea of what plays, and the app's time bar's chapters and pictures)
@@ -1642,6 +1643,7 @@ const Player = (() => {
     const s = a.show;
     addonPlan = plan;
     if (plan.version) plan.version.realdebrid = plan.realdebrid || null;   // (the playing page: straight from Real-Debrid, or its lighter copy)
+    if (plan.borrowing && plan.version) Borrow.watch(a.kind, a.item, plan.version.v);   // (an anime set to Dub: its English being got ready)
     Titles.noteVersion(a.kind, a.item, plan.version);   // (the next episodes start in the version most like it)
     cur = { type: "addon", id, title: s.title, name: s.name, show: s.show, season: s.season, episode: s.episode, episode_name: s.episode_name,
       poster: s.poster, thumb: s.thumb, duration: 0, channel: { name: s.season != null ? s.name : "" }, chapters: [], storyboards: [] };
@@ -3074,7 +3076,9 @@ const Titles = (() => {
   function sub(v) {
     let lines = v.lines.length ? v.lines : [v.name.trim() ? tags(v) : "", v.filename].filter(Boolean);
     if (v.rd?.ready) lines = lines.filter((x) => !/\bnot ready\b/i.test(x));   // (on Real-Debrid now: the addon's "Not Ready" is old news)
-    const rd = v.rd?.ready ? "⚡ On RD" : v.rd && !v.rd.failed && !v.rd.dead ? `⏳ RD ${v.rd.progress}%` : "";
+    const rd = [v.rd?.ready ? "⚡ On RD" : v.rd && !v.rd.failed && !v.rd.dead ? `⏳ RD ${v.rd.progress}%` : "",
+      v.borrow?.state === "ready" ? "＋ English audio" : /^(queued|waiting|reading|aligning)$/.test(v.borrow?.state || "") ? `⏳ English audio ${v.borrow.progress}%` : ""]
+      .filter(Boolean).join(" · ");
     const warn = webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), rd, warn].filter(Boolean).join("\n");   // (the RD mark next to a warning, not instead of it)
@@ -3145,7 +3149,7 @@ const Titles = (() => {
       // just wanting to watch tv")
       Menu.update(menu, head(line).replace(/<\/div><\/div>$/, `${chips}</div></div>`),
         list.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v),
-          hold: debrid ? () => rdMenu(kind, item, show, v, list) : null })));
+          hold: debrid || v.borrow ? () => rdMenu(kind, item, show, v, list, debrid) : null })));
       const vf = $("#vf");
       if (vf) vf.onclick = (e) => {
         const b = e.target.closest("[data-vf]"); if (!b) return;
@@ -3159,12 +3163,35 @@ const Titles = (() => {
     draw();
   }
   // holding a version in Versions… (with a Real-Debrid key): what Real-Debrid thinks of it, and what can be done there
-  function rdMenu(kind, item, show, v, all) {
-    if (v.rd?.ready) return rdFile(kind, item, show, v);
-    const it = readyItem(kind, item, show, v, all);
-    const head = `<div class="menu-head"><div><div class="t-title">${esc(label(v))}</div><div class="t-sub">${esc(
-      v.cached === false ? (v.hashed ? "Not on Real-Debrid yet" : "Not on Real-Debrid yet, and your addon doesn't say which torrent it is") : "Real-Debrid has it")}</div></div></div>`;
-    Menu.show(head, [it, { label: "Play this version", icon: "play", run: () => play(kind, item, show, v.v) }].filter(Boolean));
+  function rdMenu(kind, item, show, v, all, debrid = true) {
+    const lend = borrowItems(kind, item, show, v);
+    if (debrid && v.rd?.ready) return rdFile(kind, item, show, v, lend);
+    const it = debrid ? readyItem(kind, item, show, v, all) : null;
+    const head = `<div class="menu-head"><div><div class="t-title">${esc(label(v))}</div><div class="t-sub">${esc(!debrid ? "This version"
+      : v.cached === false ? (v.hashed ? "Not on Real-Debrid yet" : "Not on Real-Debrid yet, and your addon doesn't say which torrent it is") : "Real-Debrid has it")}</div></div></div>`;
+    Menu.show(head, [...lend, it, { label: "Play this version", icon: "play", run: () => play(kind, item, show, v.v) }].filter(Boolean));
+  }
+  // English audio (and subtitles) from another version, for one that has none (borrow.py; the owner's picks, 2026-11-04)
+  function borrowItems(kind, item, show, v) {
+    const b = v.borrow;
+    if (!b) return [];
+    const body = { kind, item, v: v.v };
+    const ask = async () => {
+      try {
+        const r = await api("/api/tv/addon/borrow", { method: "POST", body, timeout: 45000 });
+        toast(r.borrow.state === "ready" ? "English audio is ready: it plays with this version" : `Getting English audio ready from ${r.borrow.from}: Encore tells you when it's done`, 6000);
+        Borrow.watch(kind, item, v.v);
+      } catch (e) { toast(e.message, 8000); }
+    };
+    if (b.state === "can") return [{ label: `Add English audio from ${b.from}`, icon: "audio",
+      sub: "Encore takes its English sound and subtitles, lines them up with this version (a few minutes), then this one plays with them", run: ask }];
+    if (b.state === "ready") return [{ label: `English audio added (from ${b.from})`, icon: "check",
+      sub: b.matched === false ? "The two versions may not line up exactly: Audio & subtitles → Audio delay fixes it" : "In the Audio menu, and its subtitles in Subtitles", run: () => play(kind, item, show, v.v) },
+      { label: "Remove the English audio", icon: "trash", run: async () => {
+        try { await api("/api/tv/addon/borrow", { method: "DELETE", body }); toast("Removed"); } catch (e) { toast(e.message); } } }];
+    if (b.state === "failed") return [{ label: "Couldn't add English audio", icon: "info", sub: `${b.error || "It went wrong"}. Try again?`, run: ask }];
+    return [{ label: `Getting English audio ready: ${b.progress}%`, icon: "clock",
+      sub: b.state === "waiting" ? `Waiting for Real-Debrid to get ${b.from} ready` : `From ${b.from}`, run: () => Borrow.watch(kind, item, v.v) }];
   }
   // the hidden menu's line for a Not Ready version: get it ready, or how far Real-Debrid is (the owner's picks, 2026-11-04)
   const mins = (s) => s < 90 ? "under 2 min" : s < 5400 ? `about ${Math.round(s / 60)} min` : `about ${Math.round(s / 3600)} h`;
@@ -3202,7 +3229,7 @@ const Titles = (() => {
     } catch (e) { toast(e.message, 8000); }
   }
   // a version on the account: what Real-Debrid read from its file, then Play, or Play its lighter copy (where it has one)
-  async function rdFile(kind, item, show, v) {
+  async function rdFile(kind, item, show, v, lend = []) {
     const head = (t) => `<div class="menu-head"><div><div class="t-title">${esc(label(v))}</div><div class="t-sub">${esc(t)}</div></div></div>`;
     const menu = Menu.show(head("Asking Real-Debrid about the file…"), [{ label: "Cancel", icon: "close", run: () => {} }]);
     let r;
@@ -3216,6 +3243,7 @@ const Titles = (() => {
     Menu.update(menu, head(line), [
       { label: "Play", icon: "play", run: () => play(kind, item, show, v.v) },
       r.light ? { label: "Play the lighter copy", icon: "play", sub: "For a slow connection: smaller, and it may not seek", run: () => play(kind, item, show, v.v, true) } : null,
+      ...lend,
     ].filter(Boolean));
   }
   function play(kind, item, show, v, light = false) {
@@ -3247,6 +3275,32 @@ const Titles = (() => {
   }
   return { key, parse, pending, known, showOf, showFor, lastVersion, similar, best, after, noteVersion, pick, play, webOk, whyNot, label, tags, cast, picks, remember,
     langName, lang2, prefetch };
+})();
+
+// Borrowed tracks being got ready (borrow.py): asked about every 20 s for up to 2 hours; when the English is ready and
+// that movie or episode is playing, Switch starts it again from the same place with it
+const Borrow = (() => {
+  const watching = new Map();
+  function watch(kind, item, v) {
+    const k = `${kind}:${item}:${v}`;
+    if (watching.has(k)) return;
+    const until = Date.now() + 2 * 3600 * 1000;
+    const tick = async () => {
+      let b = null;
+      try { b = (await api(`/api/tv/addon/borrow?kind=${enc(kind)}&item=${enc(item)}`)).versions[v]; } catch { /* next time */ }
+      if (b?.state === "ready" || b?.state === "failed" || !b && Date.now() > until - 2 * 3600 * 1000 + 60000 || Date.now() > until) {
+        watching.delete(k);
+        if (b?.state !== "ready") return;
+        const id = Titles.key(kind, item);
+        if (Player.current?.id === id) toast("English audio is ready", 12000, { label: "Switch", run: () => Player.openAddon(id, null, { force: true, start: Player.engine.time }).catch((e) => toast(e.message)) });
+        else toast(`English audio is ready (from ${b.from})`, 6000);
+        return;
+      }
+      watching.set(k, setTimeout(tick, 20000));
+    };
+    watching.set(k, setTimeout(tick, 15000));
+  }
+  return { watch };
 })();
 
 // a catalog's name, saying movies or shows when it doesn't (AIOStreams has "Trending", "Year"… for both)
@@ -3374,8 +3428,13 @@ function continueMenu(a, held = false) {
     { label: at ? `Resume from ${fmtTime(at)}${v ? " (the same version)" : ""}` : `Play${ep ? ` ${ep}` : ""}`, icon: "play", run: () => Titles.play(p.kind, p.item, show, v) },
     { label: p.kind === "series" ? `Go to ${pageName}` : `Go to ${pageName}'s page`, icon: "film", run: () => { location.hash = page; } },
     { label: "Other versions…", icon: "plList", run: () => Titles.pick(p.kind, p.item, show) },
-    held && at && !a.next ? { label: "Remove from Continue watching", icon: "close", danger: true, run: async () => {
+    held && at && !a.next && !a.pickup ? { label: "Remove from Continue watching", icon: "close", danger: true, run: async () => {
       try { await Positions.forget(a.id); toast("Removed from Continue watching"); } catch (er) { toast(er.message); }
+      route();
+    } } : null,
+    // Pick back up?: Not now takes it off that row until it's played again (the owner's pick, 2026-11-04)
+    a.pickup ? { label: "Not now", icon: "close", sub: "Off Pick back up? until you play it again", run: async () => {
+      try { await api("/api/tv/addon/pickup/hide", { method: "POST", body: { id: a.id } }); toast("Off Pick back up?"); } catch (er) { toast(er.message); }
       route();
     } } : null,
   ]);

@@ -32,6 +32,7 @@ import alerts
 import anime
 import introdb
 import debrid
+import borrow
 import stats
 import kids
 import dash
@@ -1383,6 +1384,25 @@ def clean_item(v, user=None):
     return clean_video(v)
 
 
+def version_source(uid, a, kind, item, v):
+    """Where the server itself reads a version from (borrowed tracks, borrow.py): the profile's Real-Debrid link when
+    it's on the account, else the addon's link when the addon says it's ready; (stream, None) when it isn't (its link
+    would only bring the debrid service's "not cached yet" clip). Never handed to a device."""
+    s = next((x for x in addon_streams_for(uid, a, kind, item) if x["public"]["v"] == v), None)
+    if not s:
+        raise LookupError("that version is gone")
+    h = s.get("hash")
+    if h and app.store.get_debrid(uid) and h in debrid.on_account(uid):
+        d = debrid.direct(uid, h, kind, item)
+        if d and addons.url_ok(d["url"]):
+            return s, {"url": d["url"], "headers": {}}
+    if s["public"].get("cached") is False:
+        return s, None
+    if not addons.url_ok(s["url"]):
+        raise PermissionError("Encore can't fetch that version's address")
+    return s, {"url": s["url"], "headers": s["headers"]}
+
+
 def addon_sig(uid, kind, item, v):
     return hmac.new(ADDON_KEY, f"{uid}\n{kind}\n{item}\n{v}".encode(), hashlib.sha256).hexdigest()[:32]
 
@@ -2044,7 +2064,16 @@ class AddonRoutes:
         def rd(h):   # (what Real-Debrid is doing with it; on the account: Ready, whatever the addon's list says)
             j = debrid.public(mine.get(h)) if h and h in mine else None
             return {**(j or {"hash": h, "status": "downloaded", "progress": 100}), "ready": True, "on_account": True} if h and h in acct else j
-        self.send_json({"versions": [{**s["public"], **({"rd": rd(s.get("hash"))} if has else {})} for s in found], "debrid": bool(has)})
+        kid = bool(getattr(self, "kid", None))
+        lent = {} if kid else app.store.borrow_for_item(self.uid, type_, item)
+
+        def lend(s):   # (English audio from another version: what's got ready for it, or the one it'd come from)
+            row = lent.get(s["public"]["v"])
+            if row:
+                return {"borrow": borrow.public(row)}
+            d = None if kid else borrow.donor_for(found, s)
+            return {"borrow": {"state": "can", "from": borrow.label_of(d["public"])}} if d else {}
+        self.send_json({"versions": [{**s["public"], **({"rd": rd(s.get("hash"))} if has else {}), **lend(s)} for s in found], "debrid": bool(has)})
 
     def api_tv_addon_play(self, qs, type_, item):
         """How to play one version (?v=; the first one without it): always through the server, never the link itself
@@ -2075,6 +2104,15 @@ class AddonRoutes:
                 "codec": p["codec"], "hdr": p["hdr"] or p["dv"], "version": p, "addon": True,
                 "subtitles": [{k: x[k] for k in ("id", "lang", "label", "url")} for x in self.addon_subs(a, type_, item, s)],
                 "tracks": self.track_defaults(item)}
+        if not getattr(self, "kid", None):
+            lent, lent_subs = borrow.for_plan(self.uid, type_, item, p["v"], lambda what: addon_sig(self.uid, type_, item, what))
+            if lent:
+                plan["borrowed"] = lent   # (the app plays its sound next to this version's picture: borrow.py)
+            plan["subtitles"] += lent_subs
+            if not lent and item.startswith("kitsu:") and anime.on(self.user) and anime.order_pref(self.user, item) == "dub" \
+                    and borrow.wants_english(p):
+                borrow.auto(self.uid, a, type_, item, s, found)   # (the owner's pick: an anime set to Dub, by itself)
+                plan["borrowing"] = bool(borrow.donor_for(found, s))
         STATS.watching(self.uid, {"id": f"a:{type_}:{item}", "title": p["name"]}, plan)
         self.send_json(plan)
 
@@ -2086,6 +2124,11 @@ class AddonRoutes:
                 found += addon_cached(("addonsubs", a["key"], type_, item), 3600, addons.subtitles, a["base"], type_, item)
             except (app.UpstreamError, ValueError) as e:
                 app.log("addon subtitles skipped:", str(e)[:120])
+        if addons.OPENSUBS:   # (English from OpenSubtitles too: the owner's pick, 2026-11-04)
+            try:
+                found += addon_cached(("opensubs", type_, item), 6 * 3600, addons.opensubtitles, type_, item)
+            except (app.UpstreamError, ValueError) as e:
+                app.log("OpenSubtitles skipped:", str(e)[:120])
         out, seen = [], set()
         for x in found:
             if x["key"] in seen:
@@ -2162,6 +2205,20 @@ class AddonRoutes:
         finally:
             STATS.relay(self.uid, f"a:{type_}:{item}", -1)
 
+    def api_tv_addon_pickup_hide(self, qs):
+        """Not now, on a card in Pick back up? ({"id": "a:series:…" or "a:movie:…"}): off the row until it's played again
+        (the owner's pick, 2026-11-04). A show goes as a whole."""
+        m = ADDON_KEY_RE.match(str(self.read_body().get("id") or ""))
+        if not m or m.group(1) not in ("movie", "series"):
+            raise ValueError("a movie's or an episode's id")
+        key = f"series:{show_of(m.group(2))}" if m.group(1) == "series" else f"movie:{m.group(2)}"
+        hidden = dict(app.user_settings(self.user).get("tv_pickup_hidden") or {})
+        hidden[key] = time.time()
+        if len(hidden) > 300:   # (the oldest go)
+            hidden = dict(sorted(hidden.items(), key=lambda kv: -kv[1])[:300])
+        app.store.update_settings(self.uid, {"tv_pickup_hidden": hidden})
+        self.send_json({"ok": True})
+
     def api_tv_addon_continue(self, qs):
         self.send_json({"items": self.continue_titles(self.addon())})
 
@@ -2178,6 +2235,8 @@ class AddonRoutes:
             w = max(1, round((now - t) / (7 * 86400)))
             return "Stopped a week ago" if w == 1 else f"Stopped {w} weeks ago" if w < 9 else f"Stopped {round((now - t) / (30 * 86400))} months ago"
         out, shows = [], set()
+        hidden = app.user_settings(self.user).get("tv_pickup_hidden") or {}   # (Not now: until it's played again)
+        gone = lambda key, last: (hidden.get(key) or 0) >= last  # noqa: E731
         for c in app.store.continue_watching(self.uid, 200, titles=True):
             u, pos, dur = c.get("updated") or 0, c.get("pos") or 0, c.get("dur") or 0
             if not (too_old < u < old) or not dur or not (0.03 < pos / dur < 0.9):
@@ -2187,15 +2246,17 @@ class AddonRoutes:
                 if show in shows:
                     continue
                 shows.add(show)
-            out.append({**c, "why": ago(u)})
+            if gone(f"series:{show}" if show else f"movie:{c.get('item')}", u):
+                continue
+            out.append({**c, "why": ago(u), "pickup": True})
         rows = [w for w in app.store.title_watches(self.uid, 200) if w["kind"] == "series" and w.get("last_episode")
-                and too_old < (w.get("last") or 0) < old and w["key"].split(":", 1)[1] not in shows][:12]
+                and too_old < (w.get("last") or 0) < old and w["key"].split(":", 1)[1] not in shows and not gone(w["key"], w.get("last") or 0)][:12]
         jobs = {w["key"]: (w, FANOUT.submit(self.next_episode, a, w, today)) for w in rows}
         concurrent.futures.wait([j for _, j in jobs.values()], timeout=20)
         for w, j in jobs.values():
             hit = j.result() if j.done() and not j.exception() else None
             if hit:
-                out.append({**addon_episode(hit[0], hit[1], next=True), "updated": w["last"], "why": ago(w["last"])})
+                out.append({**addon_episode(hit[0], hit[1], next=True), "updated": w["last"], "why": ago(w["last"]), "pickup": True})
         out.sort(key=lambda x: -(x.get("updated") or 0))
         self.send_json({"items": anime.unify(self.user, out)[:20]})
 
@@ -3900,6 +3961,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/search$", TVRoutes.api_tv_addon_search, False),
     ("GET", r"^/api/tv/addon/continue$", TVRoutes.api_tv_addon_continue, False),
     ("GET", r"^/api/tv/addon/pickup$", TVRoutes.api_tv_addon_pickup, False),
+    ("POST", r"^/api/tv/addon/pickup/hide$", TVRoutes.api_tv_addon_pickup_hide, False),
     ("POST", r"^/api/tv/addon/follow$", TVRoutes.api_tv_addon_follow, False),
     ("GET", r"^/api/tv/addon/follows$", TVRoutes.api_tv_addon_follows, False),
     ("GET", r"^/api/tv/addon/new-episodes$", TVRoutes.api_tv_addon_new_episodes, False),

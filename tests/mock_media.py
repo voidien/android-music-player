@@ -183,6 +183,12 @@ def addon(path, host):
                             "behaviorHints": {"defaultVideoId": "tt0000001", "hasScheduledVideos": False}}})
     if rest == "meta/movie/tt0000045":   # a film whose first version the debrid service doesn't have yet (it plays a clip)
         return ok({"meta": {"id": "tt0000045", "type": "movie", "name": "Uncached Film", "releaseInfo": "2020", "poster": f"{base}/img/p1.jpg"}})
+    if rest == "stream/movie/tt0000048":   # borrowed tracks: a Japanese-only 4K, and a dual-audio 1080p with English sound and subtitles
+        return ok({"streams": [
+            {"name": "AIOStreams\n2160p", "description": "Borrow.Test.2160p.BluRay.RAW.mkv", "url": f"{base}/files/borrow-target.mkv",
+             "behaviorHints": {"filename": "Borrow.Test.2160p.BluRay.RAW.mkv"}},
+            {"name": "AIOStreams\n1080p", "description": "Borrow.Test.1080p.Dual.Audio.mkv", "url": f"{base}/files/borrow-donor.mkv",
+             "behaviorHints": {"filename": "Borrow.Test.1080p.Dual.Audio.mkv"}}]})
     if rest == "stream/movie/tt0000045":
         return ok({"streams": [
             {"name": "\U0001f525 4K UHD", "description": "\U0001f3ac Uncached Film (2020)\n\U0001f4e6 6.46 GB\n\u274c Not Ready (RD) \U0001f50d Comet\n\U0001f517 " + "c0ffee" * 6 + "abcd",
@@ -216,6 +222,14 @@ def addon(path, host):
                 {"id": "tt0000002:2:4", "season": 2, "episode": 4, "name": "Episode 4", "released": day(7)},   # coming next week
                 {"id": "tt0000002:0:1", "season": 0, "episode": 1, "name": "Special"}]
         return ok({"meta": d})
+    if re.match(r"^stream/series/kitsu:9:\d+$", rest):   # an anime in the owner's AIOStreams format: a Japanese-only 4K, a dual-audio remux
+        jp, gb, idn, es = "\U0001f1ef\U0001f1f5", "\U0001f1ec\U0001f1e7", "\U0001f1ee\U0001f1e9", "\U0001f1ea\U0001f1f8"
+        speak, write = "\U0001f5e3", "\U0001f4dd"
+        return ok({"streams": [
+            {"name": "\U0001f525 4K UHD", "description": f"\U0001f3ac Format Anime E01\nWEB-DL AVC\n\U0001f3a7 AAC 2.0 {speak} {jp}{write} {gb} / {idn}\n\u26a1Ready (RD)",
+             "url": f"{base}/videoplayback/addonshow01.136.mp4", "behaviorHints": {"filename": "Format.Anime.E01.2160p.WEB-DL.mkv"}},
+            {"name": "\U0001f680 FHD", "description": f"\U0001f3ac Format Anime S01 E01\nBluRay REMUX AVC\n\U0001f3a7 FLAC 2.0 {speak} {jp} / {gb}{write} {gb} / {es}\n\u26a1Ready (RD)",
+             "url": f"{base}/videoplayback/addonshow01.136.mp4", "behaviorHints": {"filename": "Format.Anime.S01E01.1080p.BluRay.REMUX.mkv"}}]})
     if re.match(r"^stream/(movie|series)/kitsu:\d+(:\d+)?$", rest):   # anime: subtitled, dual audio and dubbed versions
         return ok({"streams": [
             {"name": "AIOStreams\n1080p", "description": "[SubsPlease] Test Anime - 01 (1080p).mkv\n1.1 GB", "url": f"{base}/videoplayback/addonshow01.136.mp4",
@@ -766,6 +780,20 @@ class H(BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(self.path)
         if u.path.startswith("/rd/rest/1.0/"):
             return self.send(*rd_api("GET", u.path, {}, {k.lower(): v for k, v in self.headers.items()}))
+        if u.path.startswith("/files/"):   # real media files, read with ffmpeg (borrowed tracks), in pieces
+            d = os.environ.get("MOCK_FILES_DIR", "")
+            full = os.path.join(d, os.path.basename(u.path))
+            if not d or not os.path.isfile(full):
+                return self.send(404, b"")
+            with open(full, "rb") as f:
+                data = f.read()
+            rng = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+            if rng:
+                a, b = int(rng.group(1)), min(int(rng.group(2)), len(data) - 1) if rng.group(2) else len(data) - 1
+                if a >= len(data):
+                    return self.send(416, b"")
+                return self.send(206, data[a:b + 1], "video/x-matroska", {"Content-Range": f"bytes {a}-{b}/{len(data)}", "Accept-Ranges": "bytes"})
+            return self.send(200, data, "video/x-matroska", {"Accept-Ranges": "bytes"})
         if u.path.startswith("/img/"):
             if os.environ.get("MOCK_IMG_FILE"):
                 with open(os.environ["MOCK_IMG_FILE"], "rb") as f:
@@ -813,10 +841,17 @@ class H(BaseHTTPRequestHandler):
                  {"interval": {"startTime": 1300.0, "endTime": 1390.0}, "skipType": "ed", "skipId": "ed-tv", "episodeLength": 1420.0},
                  {"interval": {"startTime": 9.0, "endTime": 5.0}, "skipType": "ed", "skipId": "bad", "episodeLength": 0}]
             return self.send(200, json.dumps({"found": True, "results": r, "message": "Successfully found skip times"}).encode(), "application/json")
-        m = re.match(r"^/subs/(en|es|fr)\.(srt|srt\.gz|vtt)$", u.path)
+        if u.path.startswith("/opensubs/subtitles/"):   # OpenSubtitles' Stremio addon: by IMDb id, many languages
+            import json
+            host = self.headers.get("Host") or "127.0.0.1"
+            known = re.match(r"^/opensubs/subtitles/(movie|series)/(tt0000001|tt0000002:1:\d+)\.json$", u.path)
+            items = [{"id": "os9", "url": f"http://{host}/subs/fr.vtt?os=1", "lang": "fre"},
+                     {"id": "os1", "url": f"http://{host}/subs/os.srt", "lang": "eng"}] if known else []
+            return self.send(200, json.dumps({"subtitles": items}).encode(), "application/json")
+        m = re.match(r"^/subs/(en|es|fr|os)\.(srt|srt\.gz|vtt)$", u.path)
         if m:   # subtitle files (SRT, gzipped SRT, WebVTT)
             import gzip
-            words = {"en": "Hello there", "es": "Hola", "fr": "Bonjour"}[m.group(1)]
+            words = {"en": "Hello there", "es": "Hola", "fr": "Bonjour", "os": "From OpenSubtitles"}[m.group(1)]
             body = (f"1\r\n00:00:00,500 --> 00:00:02,000\r\n{words}\r\n" if m.group(2) != "vtt" else f"WEBVTT\n\n00:00:00.500 --> 00:00:02.000\n{words}\n").encode()
             return self.send(200, gzip.compress(body) if m.group(2).endswith("gz") else body, "text/plain")
         if u.path.startswith("/addon/"):   # a fake Stremio addon (Encore TV's movies and shows)

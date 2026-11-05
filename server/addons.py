@@ -33,6 +33,8 @@ JSON_MAX = 8_000_000
 ALLOW = ()   # hosts (host or host:port) on the home network or plain http the admin allows (Profiles & server)
 # details for titles when the addon has none (Stremio's own, public)
 META_FALLBACK = "https://v3-cinemeta.strem.io"   # Profiles & server ("" for none)
+# English subtitles for any movie or show by its IMDb id, from OpenSubtitles' free Stremio addon (Profiles & server)
+OPENSUBS = "https://opensubtitles-v3.strem.io"
 
 TYPE_RE = re.compile(r"^[a-z]{1,12}$")
 # a title's id as addons give it: "tt0111161", "tmdb:603", "kitsu:1"; an episode adds ":season:episode"
@@ -254,7 +256,8 @@ def describe(text):
         size = int(n * {"tb": 1e12, "tib": 2 ** 40, "gb": 1e9, "gib": 2 ** 30, "mb": 1e6, "mib": 2 ** 20}[unit])
     return {"height": h, "codec": codec, "audio": audio, "size": size, "length": length_of(text or ""), "seeders": seeders_of(text or ""),
             "dv": bool(re.search(r"\b(dv|dovi|dolby ?vision)\b", low)),
-            "hdr": bool(re.search(r"\b(hdr10\+?|hdr|hlg)\b", low)), "lang": lang_of(text or "")}
+            "hdr": bool(re.search(r"\b(hdr10\+?|hdr|hlg)\b", low)), "lang": lang_of(text or ""),
+            "audio_langs": spoken(text or ""), "sub_langs": written(text or "")}
 
 
 # AIOStreams and the like say whether the debrid service has a version already: "⚡ Ready (RD)" / "❌ Not Ready (RD)" (the
@@ -294,8 +297,56 @@ def seeders_of(text):
     return int(m.group(1)) if m else None
 
 
+# AIOStreams' formats (the owner's, 2026-11-04): "🎧 AAC 🔊 2.0 🗣 🇯🇵 / 🇬🇧 📝 🇬🇧 / 🇪🇸": the flags after 🗣 are its
+# sound tracks' languages, those after 📝 its subtitles' (a 4K with "🗣 🇯🇵📝 🇬🇧" has English subtitles, not English sound)
+SPEAK, WRITE = "\U0001f5e3", "\U0001f4dd"
+FLAG_LANG = {"JP": "ja", "GB": "en", "US": "en", "AU": "en", "CA": "en", "ES": "es", "MX": "es", "AR": "es", "PT": "pt", "BR": "pt",
+             "FR": "fr", "IT": "it", "DE": "de", "ID": "id", "MY": "ms", "TH": "th", "VN": "vi", "KR": "ko", "CN": "zh", "TW": "zh",
+             "HK": "zh", "RU": "ru", "IN": "hi", "SA": "ar", "AE": "ar", "PL": "pl", "TR": "tr", "NL": "nl", "SE": "sv", "NO": "no",
+             "DK": "da", "FI": "fi", "UA": "uk", "CZ": "cs", "HU": "hu", "GR": "el", "IL": "he", "RO": "ro", "PH": "tl", "BG": "bg"}
+_FLAG = re.compile("([\U0001f1e6-\U0001f1ff])([\U0001f1e6-\U0001f1ff])")
+
+
+def _flags(s):
+    out = []
+    for a, b in _FLAG.findall(s):
+        code = chr(ord(a) - 0x1F1E6 + 65) + chr(ord(b) - 0x1F1E6 + 65)
+        lang = FLAG_LANG.get(code)
+        if lang and lang not in out:
+            out.append(lang)
+    return out
+
+
+def spoken(text):
+    """The languages of a version's sound tracks, when its text says (the flags after 🗣): ["ja", "en"], or []."""
+    out = []
+    for line in (text or "").splitlines():
+        if SPEAK in line:
+            for x in _flags(line.split(SPEAK, 1)[1].split(WRITE, 1)[0]):
+                if x not in out:
+                    out.append(x)
+    return out
+
+
+def written(text):
+    """Its subtitles' languages (the flags after 📝), or []."""
+    out = []
+    for line in (text or "").splitlines():
+        if WRITE in line:
+            for x in _flags(line.split(WRITE, 1)[1]):
+                if x not in out:
+                    out.append(x)
+    return out
+
+
 def lang_of(text):
-    """Anime: is a version dubbed, subtitled, or both (dual audio)? None when it doesn't say."""
+    """Anime: is a version dubbed, subtitled, or both (dual audio)? None when it doesn't say. Its sound tracks'
+    languages decide when its text gives them (🗣); a subtitle's flag never counts as a sound track."""
+    said = spoken(text)
+    if said:
+        ja, en = "ja" in said, "en" in said
+        return "dual" if ja and en else "dub" if en else "sub" if ja else None
+    text = "\n".join(line.split(WRITE, 1)[0] for line in text.splitlines())   # (subtitles' flags aside)
     low = text.lower()
     jp, en = "\U0001f1ef\U0001f1f5" in text, ("\U0001f1ec\U0001f1e7" in text or "\U0001f1fa\U0001f1f8" in text)
     if re.search(r"\b(dual[ ._-]?audio|multi[ ._-]?audio|multi)\b", low) or (jp and en) or re.search(r"\b(jpn?|jap|japanese)[ ._/+-]+(eng?|english)\b", low):
@@ -409,6 +460,21 @@ def clean_subtitle(s):
 def subtitles(base, type_, id_):
     """The addon's subtitles for a movie or an episode (its "subtitles" resource)."""
     return [x for x in (clean_subtitle(y) for y in (_get(base, "subtitles", type_, id_).get("subtitles") or [])[:60]) if x]
+
+
+def opensubtitles(type_, id_, most=4):
+    """OpenSubtitles' English subtitles for a movie or an episode it knows by IMDb id ("tt…" or "tt…:season:episode"),
+    labelled so: [] without its address, or for ids it can't know (an anime's Kitsu id)."""
+    if not OPENSUBS or not re.match(r"^tt\d{5,10}(:\d{1,4}:\d{1,5})?$", id_ or ""):
+        return []
+    out = []
+    for y in (_get(OPENSUBS, "subtitles", type_, id_).get("subtitles") or [])[:200]:
+        x = clean_subtitle(y)
+        if x and x["lang"].lower() in ("eng", "en"):
+            out.append({**x, "lang": "eng", "label": "English (OpenSubtitles)"})
+        if len(out) >= most:
+            break
+    return out
 
 
 def to_vtt(text):

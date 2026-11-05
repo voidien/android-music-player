@@ -337,6 +337,13 @@ MIGRATIONS = [
      "strftime('%Y', played, 'unixepoch', 'localtime'), video_id, COUNT(*), MAX(track) FROM tv_history "
      "GROUP BY user_id, strftime('%Y', played, 'unixepoch', 'localtime'), video_id",
      "DELETE FROM play_year WHERE app='tv'"),
+    # borrowed tracks (borrow.py): English audio and subtitles for a version, taken from another version of the same
+    # movie or episode; its files under DATA_DIR/borrowed/<profile>/<id>/
+    ("CREATE TABLE IF NOT EXISTS tv_borrowed (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) "
+     "ON DELETE CASCADE, kind TEXT NOT NULL, item TEXT NOT NULL, v TEXT NOT NULL, status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0, "
+     "info TEXT NOT NULL DEFAULT '{}', size INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', created REAL NOT NULL, "
+     "done REAL, played REAL, UNIQUE (user_id, kind, item, v))",
+     "DROP TABLE IF EXISTS tv_borrowed"),
 ]
 
 
@@ -1812,6 +1819,47 @@ def plays_of_year(uid, year, app=""):
     """What this profile played in a year (the recap): [{track, plays}], most played first."""
     return [{"track": json.loads(r["track"]), "plays": r["plays"]} for r in conn().execute(
         "SELECT track, plays FROM play_year WHERE user_id=? AND app=? AND year=? ORDER BY plays DESC, video_id", (uid, app, str(year)))]
+
+
+# ----------------------------------------------------------------- borrowed tracks (borrow.py)
+def _borrow_row(r):
+    return {**dict(r), "info": json.loads(r["info"] or "{}")} if r else None
+
+
+def borrow_get(uid, kind, item, v):
+    return _borrow_row(conn().execute("SELECT * FROM tv_borrowed WHERE user_id=? AND kind=? AND item=? AND v=?", (uid, kind, item, v)).fetchone())
+
+
+def borrow_by_id(jid):
+    return _borrow_row(conn().execute("SELECT * FROM tv_borrowed WHERE id=?", (jid,)).fetchone())
+
+
+def borrow_for_item(uid, kind, item):
+    """{version: row} for one movie or episode."""
+    return {r["v"]: _borrow_row(r) for r in conn().execute("SELECT * FROM tv_borrowed WHERE user_id=? AND kind=? AND item=?", (uid, kind, item))}
+
+
+def borrow_put(uid, kind, item, v, status, progress=0, info=None, error=""):
+    """A new job for this version (an old one for it, failed, replaced): its row."""
+    _tx("INSERT INTO tv_borrowed (user_id, kind, item, v, status, progress, info, error, created) VALUES (?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(user_id, kind, item, v) DO UPDATE SET status=excluded.status, progress=excluded.progress, info=excluded.info, "
+        "error=excluded.error, created=excluded.created, done=NULL, played=NULL, size=0",
+        (uid, kind, item, v, status, progress, json.dumps(info or {}), error, time.time()))
+    return borrow_get(uid, kind, item, v)
+
+
+def borrow_update(jid, **kw):
+    cols = {k: (json.dumps(v) if k == "info" else v) for k, v in kw.items() if k in ("status", "progress", "info", "size", "error", "done", "played")}
+    if cols:
+        _tx(f"UPDATE tv_borrowed SET {', '.join(k + '=?' for k in cols)} WHERE id=?", (*cols.values(), jid))
+
+
+def borrow_drop(jid):
+    _tx("DELETE FROM tv_borrowed WHERE id=?", (jid,))
+
+
+def borrow_all():
+    return [_borrow_row(r) for r in conn().execute("SELECT * FROM tv_borrowed ORDER BY id")]
 
 
 def tv_history_rows(uid, before=None):

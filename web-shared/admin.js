@@ -69,7 +69,8 @@ window.AdminKit = (cfg) => {
       ${group("addons", "Movies &amp; shows: addresses", "Which addresses Encore TV may reach for each profile's addon.",
         text("addon_hosts", "Addons on your network", "Your AIOStreams if it's on the home network or plain http: host:port, comma-separated (e.g. 192.168.1.10:3000). Public https addons need nothing here.", "192.168.1.10:3000") +
         text("addon_img_hosts", "Where posters may come from", "Domains, comma-separated.") +
-        text("addon_meta_url", "Details for titles your addon has none for", "Stremio's Cinemeta; empty: none.", "https://v3-cinemeta.strem.io"))}
+        text("addon_meta_url", "Details for titles your addon has none for", "Stremio's Cinemeta; empty: none.", "https://v3-cinemeta.strem.io") +
+        text("opensubtitles_url", "English subtitles from OpenSubtitles", "Its free Stremio addon, for movies and shows (by IMDb id); empty: none.", "https://opensubtitles-v3.strem.io"))}
       ${group("tmdb", "Discover and For you: TMDB", 'A free key from themoviedb.org → Settings → API (the API key, or the longer read access token).',
         secret("tmdb_key", "TMDB key") + text("tmdb_region", "Country", `Whose streaming services Discover shows (two letters; empty: ${esc(c.region_default)}).`, c.region_default), "tmdb")}
       ${group("trakt", "Trakt (optional)", "An app at developer.trakt.tv (a Development app is fine). Each profile then connects its own Trakt with a code (on the Account page).",

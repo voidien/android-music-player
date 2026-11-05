@@ -63,6 +63,13 @@ addon.
   only (no HDR10 layer, most WEB-DL "DV") is marked "⚠ Dolby Vision only: wrong colours on this TV" on boxes without
   one (not moved). Browsers don't play HEVC/MKV ("plays in the Encore TV app").
 
+## English audio from another version, and OpenSubtitles
+
+A version with no English sound (a Japanese-only 4K anime release) can borrow it, with English subtitles, from another
+version of the same episode: hold OK on it in Versions… → Add English audio from the 1080p version (by itself for an
+anime set to Dub). The server lines the two up from their Japanese tracks and the app plays the borrowed sound with the
+version's picture. English subtitles also come from OpenSubtitles for movies and shows. Details: docs/encore-tv.md.
+
 ## Next episode
 
 - **Next** (the player's Next button, the remote's Next / Channel up, the page's Next episode in the big controls) and

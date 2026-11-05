@@ -59,7 +59,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   REAL_DEBRID_URL: `http://127.0.0.1:${MEDIA}/rd/rest/1.0`, DEBRID_CHECK_EVERY: "1",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons,tv_anime",
-  TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "",
+  TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "", TV_OPENSUBTITLES_URL: "",
   TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US",   // a fake TMDB and Trakt, on the media host
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
   ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000",   // a fake AniList
@@ -895,6 +895,27 @@ try {
     await page.keyboard.press("Escape");
     await post("/api/tv/debrid", null, "DELETE");
     await sleep(300);
+    // borrowed tracks (borrow.py; the owner's picks, 2026-11-04): holding a subtitled version offers English audio from
+    // the dual-audio one, and asks for it (here the made-up files have no English, so it says it couldn't)
+    // (the owner's AIOStreams format: the flags after 🗣 are its sound, after 📝 its subtitles: the 4K has English subtitles only)
+    const bv = (await (await page.request.get(BASE + "/api/tv/addon/streams/series/kitsu:9:1")).json()).versions;
+    const lendee = bv.find((v) => v.borrow?.state === "can");
+    ok(lendee && lendee.height === 2160 && lendee.borrow.from === "the 1080p version" && !bv.find((v) => v.height === 1080)?.borrow,
+      "borrowed tracks: the Japanese-only 4K (English only in its subtitles) can borrow English audio from the dual-audio remux");
+    await page.evaluate(() => Titles.pick("series", "kitsu:9:1", { title: "Format Anime", name: "Format Anime" }));
+    const subItem = '#menu:not([hidden]) .menu-item[data-hold]:has-text("4K UHD")';
+    await page.waitForSelector(subItem, { timeout: 20000 });
+    await page.click(subItem, { button: "right" });
+    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Add English audio from the 1080p version")', { timeout: 10000 });
+    await page.click('#menu:not([hidden]) .menu-item:has-text("Add English audio from the 1080p version")');
+    await page.waitForFunction(() => /English audio/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 15000 });
+    await waitFor(page, (v) => fetch("/api/tv/addon/borrow?kind=series&item=kitsu:9:1").then((r) => r.json()).then((d) => d.versions[v]?.state === "failed"), lendee.v, { timeout: 30000 });
+    ok(true, "borrowed tracks: Add English audio from the 1080p version, asked for (and, with no English in these files, it says it couldn't)");
+    await page.keyboard.press("Escape");
+    await post("/api/me/settings", { anime_audio: "dub" });
+    const dubPlan = await (await page.request.get(BASE + `/api/tv/addon/play/series/kitsu:9:1?v=${lendee.v}`)).json();
+    await post("/api/me/settings", { anime_audio: "sub" });
+    ok(dubPlan.borrowing === true && !dubPlan.borrowed, "borrowed tracks: an anime set to Dub, playing a version with no English: it's got ready by itself");
   }
   {   // Next on an episode: the episode after it, in the version most like the one playing (each episode has its own files)
     const vers = async (id) => (await (await page.request.get(BASE + `/api/tv/addon/streams/series/${id}`)).json()).versions;

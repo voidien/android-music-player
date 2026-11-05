@@ -534,6 +534,45 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## English audio and subtitles from another version, and OpenSubtitles (0.2.140, app 1.0.181; the owner's picks, 2026-11-04)
+
+- **The ask:** a Japanese-only 4K anime release with the English sound of the dual-audio 1080p one. There's no dub to
+  download on its own (a dub only comes inside a release), so Encore borrows it from another version (`server/borrow.py`).
+- **Which:** a version whose sound has no English lends from another that has it. Its sound tracks' languages come from
+  the flags after 🗣 in the owner's AIOStreams format (`addons.spoken`; the flags after 📝 are its subtitles,
+  `addons.written`): the owner's 4K "🗣 🇯🇵📝 🇬🇧 / 🇮🇩" has English subtitles, not English sound (before, any 🇬🇧 made it
+  "dual"). Without 🗣, marked subtitled or raw (`addons.lang_of` "sub"). Dual audio first (a track in its own language to
+  line up with), then English only, a ready one first, the closest in quality.
+- **How:** the server reads the donor once, whole (Real-Debrid's link when it's on the account, else the addon's when
+  it says Ready; never a "not cached yet" one; only ever from the server's address): its English sound copied as it is
+  (Matroska audio), its English text subtitles, and the loudness of its Japanese track every 10 ms (ffmpeg `astats`).
+  From the version itself only five 40 s stretches of its Japanese track. Where those fit best in the donor's (Pearson's
+  r on the loudness, 50 ms then 10 ms; the common speeds tried too: 25 against 23.976 frames a second, 25 against 24,
+  24 against 23.976) says the offset: one steady offset keeps the sound copied (its start pushed on, or cut), a steady
+  drift re-encodes it (atempo; E-AC-3 for surround, AAC for stereo). Trimmed to the version's length. Subtitles moved
+  the same way (WebVTT). Two versions that don't line up (other cuts) still get it, marked: the Audio delay steps fix
+  it (the owner's pick). No numpy: plain Python on the loudness, a second or two.
+- **Asked for:** hold OK on the version in Versions… → "Add English audio from the 1080p version" (a few minutes; ⏳
+  English audio 40% on it, then ＋ English audio); Remove the English audio there too. **By itself** for an anime set to
+  Dub when the version playing has no English (and for the next episode's version like it); while it plays, Encore
+  asks every 20 s and offers Switch when it's ready (the same place, with the English).
+- **Playing:** the play plan's `borrowed: {audio, label, matched}` and the borrowed subtitles; the app merges the sound
+  file with the version (`BorrowedAudio.kt`: `MergingMediaSource` with a `FilteringMediaSource`, its address in the
+  item's request extras), so the Audio menu lists "English (from the 1080p version)" next to the file's own. Browsers
+  get the subtitles only. Not for kids profiles.
+- **Kept** 2 weeks after it's watched (2 weeks after it's ready when it never is), 20 GB at most, oldest first
+  (`BORROW_CAP_GB`, `BORROW_KEEP_S`); a failed one goes after a day. Files under `DATA_DIR/borrowed/<profile>/<id>/`,
+  table `tv_borrowed`; `POST|DELETE|GET /api/tv/addon/borrow`, `GET /api/tv/addon/borrowed/<id>/audio.mka|sub<n>.vtt`
+  (signed per profile).
+- **Pick back up?: Not now** (the owner's idea, 2026-11-04): OK or holding OK on a card there has Not now, which takes it
+  (a show as a whole) off that row until it's played again (settings `tv_pickup_hidden`; `POST /api/tv/addon/pickup/hide`).
+- **OpenSubtitles:** English subtitles for any movie or show by its IMDb id from OpenSubtitles' free Stremio addon (no
+  key), up to 4, "English (OpenSubtitles)", through the server like the addon's. Profiles & server → Movies & shows:
+  addresses (`opensubtitles_url`; empty: none). Not for anime under Kitsu ids (it doesn't know them).
+- **Tests:** `tests/test_borrow.py` (finding a stretch, offset, drift, other cuts, moving subtitles, which lends);
+  `tv_addons_test.py` makes two real versions with ffmpeg (40 s; the dual-audio one's Japanese 1.5 s later) and checks
+  it end to end through the fake addon (`/files/` on the fake host); never the real Real-Debrid or OpenSubtitles.
+
 ## Phase 6: the yearly recap (0.2.139; the owner's picks, 2026-11-04)
 
 - **When:** from 1 December to the end of January (December's is this year's, January's looks back at last year;

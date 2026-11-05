@@ -43,13 +43,14 @@ import devices  # noqa: E402
 import debrid  # noqa: E402
 import stats  # noqa: E402
 import recap  # noqa: E402
+import borrow  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.139"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.140"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -121,7 +122,7 @@ def apply_settings():
     tmdb.KEY, tmdb.REGION = v["tmdb_key"], settings.region(v["tmdb_region"])
     trakt.CLIENT_ID, trakt.CLIENT_SECRET, trakt.REDIRECT = v["trakt_client_id"], v["trakt_client_secret"], v["trakt_redirect_url"]
     anilist.CLIENT_ID, anilist.CLIENT_SECRET, anilist.REDIRECT = v["anilist_client_id"], v["anilist_client_secret"], v["anilist_redirect_url"]
-    addons.ALLOW, addons.META_FALLBACK = tuple(v["addon_hosts"]), v["addon_meta_url"]
+    addons.ALLOW, addons.META_FALLBACK, addons.OPENSUBS = tuple(v["addon_hosts"]), v["addon_meta_url"], v["opensubtitles_url"]
     global TRUSTED_PROXIES
     TRUSTED_PROXIES = tuple(ipaddress.ip_network(x) for x in v["trusted_proxies"])
     return v
@@ -1165,7 +1166,7 @@ def build_changes(v):
     return out[:30]
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -2636,10 +2637,11 @@ devices.setup(sys.modules[__name__])
 debrid.setup(sys.modules[__name__])
 stats.setup(sys.modules[__name__])
 recap.setup(sys.modules[__name__])
+borrow.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
-           "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/",
+           "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/", "/api/tv/addon/borrowed/",
            "/api/tv/android/", "/api/tv/timings", "/api/admin/speed", "/api/admin/diagnostics")
 
 ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
@@ -2726,7 +2728,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

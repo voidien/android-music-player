@@ -38,13 +38,32 @@ def calls(which):
         return json.loads(r.read())
 
 
+def borrow_media():
+    """Two real versions for borrowed tracks (made with ffmpeg; 40 s, tiny pictures): a Japanese-only one, and a dual-
+    audio one whose Japanese track starts 1.5 s later, with English sound and English subtitles."""
+    d = tempfile.mkdtemp()
+    ff = lambda *a: subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *a], check=True, cwd=d)  # noqa: E731
+    ff("-f", "lavfi", "-i", "anoisesrc=d=42:c=pink:seed=7:a=0.5", "-af", "volume='0.03+0.97*gt(random(1),0.6)':eval=frame", "-ac", "2", "-ar", "48000", "ja.wav")
+    ff("-f", "lavfi", "-i", "anoisesrc=d=42:c=brown:seed=11:a=0.5", "-af", "volume='0.03+0.97*gt(random(2),0.5)':eval=frame", "-ac", "2", "-ar", "48000", "en.wav")
+    with open(os.path.join(d, "en.srt"), "w") as f:
+        f.write("1\n00:00:05,000 --> 00:00:07,000\nHello there\n\n2\n00:00:20,000 --> 00:00:22,500\nSecond line\n")
+    ff("-f", "lavfi", "-i", "testsrc=size=160x90:rate=5:duration=40", "-i", "ja.wav", "-map", "0:v", "-map", "1:a", "-t", "40",
+       "-c:v", "mpeg4", "-c:a", "aac", "-b:a", "96k", "-metadata:s:a:0", "language=jpn", "borrow-target.mkv")
+    ff("-f", "lavfi", "-i", "testsrc=size=160x90:rate=5:duration=41.5", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=1.5", "-i", "ja.wav",
+       "-i", "en.wav", "-i", "en.srt", "-filter_complex", "[1:a][2:a]concat=n=2:v=0:a=1[jp]", "-map", "0:v", "-map", "[jp]", "-map", "3:a", "-map", "4:s",
+       "-t", "41.5", "-c:v", "mpeg4", "-c:a", "aac", "-b:a", "96k", "-c:s", "srt", "-metadata:s:a:0", "language=jpn", "-metadata:s:a:1", "language=eng",
+       "-metadata:s:s:0", "language=eng", "borrow-donor.mkv")
+    return d
+
+
 def main():
     data = tempfile.mkdtemp()
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1", "TV_PICKUP_AFTER": "0", "RECAP_ALWAYS": time.strftime("%Y"),
+           "MOCK_FILES_DIR": borrow_media(), "BORROW_WINDOW_S": "4", "BORROW_SEARCH_S": "8",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
-           "ENCORE_FEATURES": "tv_addons", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "",
+           "ENCORE_FEATURES": "tv_addons", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "", "TV_OPENSUBTITLES_URL": f"http://127.0.0.1:{MEDIA}/opensubs",
            "TMDB_API_KEY": "testkey", "TMDB_URL": f"http://127.0.0.1:{MEDIA}/tmdb/3", "TMDB_REGION": "US",
            "THEINTRODB_URL": f"http://127.0.0.1:{MEDIA}/theintrodb", "INTRODB_URL": f"http://127.0.0.1:{MEDIA}/introdb",
            "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"http://127.0.0.1:{MEDIA}/trakt",
@@ -188,9 +207,11 @@ def main():
               and vs[1]["container"] == "mkv" and vs[1]["codec"] == "hevc" and vs[1]["dv"] and vs[1]["audio"] == "atmos")
         plan = a.j("/api/tv/addon/play/movie/tt0000001")
         subs = plan["subtitles"]
-        check("subtitles: the version's own and the addon's, each once, through this server (a bad address left out)",
-              [x["lang"] for x in subs] == ["eng", "spa", "fre"] and all(x["url"].startswith("/api/tv/addon/sub/movie/tt0000001/") for x in subs)
-              and "/subs/" not in json.dumps(subs))
+        check("subtitles: the version's own, the addon's and OpenSubtitles' English, each once, through this server (a bad address left out)",
+              [x["lang"] for x in subs] == ["eng", "spa", "fre", "eng"] and all(x["url"].startswith("/api/tv/addon/sub/movie/tt0000001/") for x in subs)
+              and "/subs/" not in json.dumps(subs) and subs[3]["label"] == "English (OpenSubtitles)")
+        check("OpenSubtitles: its file through the server as WebVTT; nothing for an id it can't know (an anime's)",
+              b"From OpenSubtitles" in a.req(subs[3]["url"])[2] and not any("OpenSubtitles" in x["label"] for x in a.j("/api/tv/addon/play/series/kitsu:1:1")["subtitles"]))
         vtt = a.req(subs[0]["url"])
         check("subtitles as WebVTT (from SRT)", vtt[0] == 200 and vtt[2].startswith(b"WEBVTT") and b"00:00:00.500 --> 00:00:02.000" in vtt[2] and b"Hello there" in vtt[2])
         check("gzipped SRT and WebVTT too", b"Hola" in a.req(subs[1]["url"])[2] and b"Bonjour" in a.req(subs[2]["url"])[2])
@@ -434,6 +455,43 @@ def main():
         check("More like this: a show's, by its TMDB id; a title TMDB doesn't know: none; movies and shows only",
               [x["id"] for x in a.j("/api/tv/addon/similar/series/tmdb:301")["items"]] == ["tmdb:302"]
               and a.j("/api/tv/addon/similar/movie/tt0000777")["items"] == [] and a.req("/api/tv/addon/similar/book/tt0000001")[0] == 400)
+        # --- borrowed tracks (borrow.py): English audio and subtitles for the Japanese-only 4K, from the dual-audio 1080p
+        vs = a.j("/api/tv/addon/streams/movie/tt0000048")["versions"]
+        raw4k, dual = next(v for v in vs if v["height"] == 2160), next(v for v in vs if v["height"] == 1080)
+        check("borrowed tracks: the Japanese-only version can borrow English audio from the dual-audio one",
+              raw4k.get("borrow") == {"state": "can", "from": "the 1080p version"} and "borrow" not in dual)
+        body = {"kind": "movie", "item": "tt0000048", "v": raw4k["v"]}
+        check("borrowed tracks: asked for (the job starts)", a.j("/api/tv/addon/borrow", method="POST", body=body)["borrow"]["state"] in ("queued", "reading", "aligning", "ready"))
+        for _ in range(300):
+            bst = a.j("/api/tv/addon/borrow?kind=movie&item=tt0000048")["versions"].get(raw4k["v"]) or {}
+            if bst.get("state") in ("ready", "failed"):
+                break
+            time.sleep(0.2)
+        check("borrowed tracks: ready, lined up with the 4K (the other version read once): " + json.dumps(bst),
+              bst.get("state") == "ready" and bst["matched"] is True and bst["audio"] and bst["subs"] == 1 and bst["progress"] == 100)
+        plan = a.j(f"/api/tv/addon/play/movie/tt0000048?v={raw4k['v']}")
+        lent = plan.get("borrowed") or {}
+        bsub = next((x for x in plan["subtitles"] if "(from the 1080p version)" in x["label"]), None)
+        check("borrowed tracks: the 4K's play plan has the English sound to play next to it, and the English subtitles",
+              lent.get("label") == "English (from the 1080p version)" and lent["matched"] and lent["audio"].startswith("/api/tv/addon/borrowed/") and bsub)
+        code, _, mka = a.req(lent["audio"], headers={"Range": "bytes=0-"})
+        with tempfile.NamedTemporaryFile(suffix=".mka", delete=False) as f:
+            f.write(mka)
+        pr = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", f.name], capture_output=True, text=True).stdout)
+        os.remove(f.name)
+        check("borrowed tracks: the sound file is the 4K's length, English, and says where it's from",
+              code in (200, 206) and abs(float(pr["format"]["duration"]) - 40) < 0.3 and pr["streams"][0]["tags"]["language"] == "eng"
+              and "from the 1080p version" in pr["streams"][0]["tags"].get("title", ""))
+        vtt = a.req(bsub["url"])[2].decode()
+        check("borrowed tracks: the subtitles moved onto the 4K's time (5.0 s there is 3.5 s here)", "00:00:03.50" in vtt and "Hello there" in vtt)
+        check("borrowed tracks: only with the link the server made, only for this profile",
+              a.req(lent["audio"].split("?")[0])[0] == 403 and b.req(lent["audio"])[0] in (403, 404))
+        check("borrowed tracks: none for a version that has English already",
+              a.req("/api/tv/addon/borrow", "POST", {**body, "v": dual["v"]})[0] == 404)
+        a.j("/api/tv/addon/borrow", method="DELETE", body=body)
+        check("borrowed tracks: removed (and offered again)", a.j("/api/tv/addon/borrow?kind=movie&item=tt0000048")["versions"] == {}
+              and next(v for v in a.j("/api/tv/addon/streams/movie/tt0000048")["versions"] if v["height"] == 2160)["borrow"]["state"] == "can"
+              and "borrowed" not in a.j(f"/api/tv/addon/play/movie/tt0000048?v={raw4k['v']}"))
         pp = a.j("/api/tv/addon/person/501")
         check("a person's page: who they are, their movies and shows newest first, saying their part (no talk shows, no 'Himself')",
               pp["name"] == "Test Actor" and pp["born"] == "1980-02-03" and pp["as"] == "acting" and "testing" in pp["bio"]
@@ -564,7 +622,10 @@ def main():
         pick = a.j("/api/tv/addon/pickup")["items"]   # (stopped over 0 s ago here: TV_PICKUP_AFTER)
         check("Pick back up?: a show stopped partway, where you stopped (not its next episode too), saying how long ago",
               [x["id"] for x in pick if x.get("show") == "tt0000002" or "tt0000002" in x["id"]] == ["a:series:tt0000002:1:3"]
-              and all(x["why"].startswith("Stopped") for x in pick))
+              and all(x["why"].startswith("Stopped") and x["pickup"] for x in pick))
+        a.j("/api/tv/addon/pickup/hide", method="POST", body={"id": "a:series:tt0000002:1:3"})
+        check("Pick back up?: Not now takes the show off the row (until it's played again)",
+              not [x for x in a.j("/api/tv/addon/pickup")["items"] if "tt0000002" in x["id"]] and a.req("/api/tv/addon/pickup/hide", "POST", {"id": "x"})[0] == 400)
         a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:2:3", "season": 2, "episode": 3}, "pos": 2395, "dur": 2400})
         check("a finished episode leaves New episodes", a.j("/api/tv/addon/new-episodes")["new"] == [])
         a.j("/api/tv/addon/follow", method="POST", body={"id": "tt0000002", "on": False})
@@ -869,6 +930,7 @@ def main():
         check("nor play it", tvbox.req("/api/tv/addon/streams/movie/tmdb:102")[0] == 403)
         check("one it may: its page (PG, asked by IMDb id)", tvbox.req("/api/tv/addon/meta/movie/tt0000001")[0] != 403)
         st_, _, body = tvbox.req("/api/tv/addon/similar/movie/tt0000001")
+        check("borrowed tracks: not for a kids profile", tvbox.req("/api/tv/addon/borrow", "POST", {"kind": "movie", "item": "tt0000048", "v": "0" * 16})[0] == 403)
         kr = tvbox.j("/api/tv/recap")
         check("a kids profile's own recap (no music year: kids profiles have no music)", kr["kid"] is True and kr["music"] is None and kr["name"] == "Kiddo"
               and tvbox.j("/api/tv/recap/seen", method="POST", body={})["ok"] and tvbox.req("/api/recap")[0] == 403)

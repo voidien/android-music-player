@@ -66,6 +66,13 @@ def test_sub_or_dub():
     assert addons.lang_of("Frieren 05 English Dub 1080p") == "dub" and addons.lang_of("[Erai-raws] Frieren - 05 [Dubbed]") == "dub"
     assert addons.lang_of("\U0001f1ef\U0001f1f5 Frieren") == "sub" and addons.lang_of("Frieren 05 Eng Subs") == "sub"
     assert addons.lang_of("[SubsPlease] Frieren - 05 (1080p).mkv") is None and addons.lang_of("Movie 1080p subtitles") is None
+    # AIOStreams' format (the owner's): the flags after 🗣 are the sound, after 📝 the subtitles (the 4K the owner sent)
+    four_k = "\U0001f3a7 AAC \U0001f50a 2.0 \U0001f5e3 \U0001f1ef\U0001f1f5\U0001f4dd \U0001f1ec\U0001f1e7 / \U0001f1ee\U0001f1e9 / \U0001f1f2\U0001f1fe"
+    remux = "\U0001f3a7 FLAC \U0001f50a 2.0 \U0001f5e3 \U0001f1ef\U0001f1f5 / \U0001f1ec\U0001f1e7\U0001f4dd \U0001f1ec\U0001f1e7 / \U0001f1ea\U0001f1f8"
+    assert addons.lang_of(four_k) == "sub" and addons.spoken(four_k) == ["ja"] and addons.written(four_k) == ["en", "id", "ms"]
+    assert addons.lang_of(remux) == "dual" and addons.spoken(remux) == ["ja", "en"] and addons.written(remux) == ["en", "es"]
+    assert addons.lang_of("Film.1080p \U0001f5e3 \U0001f1ec\U0001f1e7") == "dub" and addons.lang_of("Film \U0001f5e3 \U0001f1eb\U0001f1f7") is None
+    assert addons.lang_of("\U0001f1ef\U0001f1f5 Frieren \U0001f4dd \U0001f1ec\U0001f1e7") == "sub"   # (no 🗣: a subtitle's flag still isn't sound)
     vs = [{"v": 1, "lang": None}, {"v": 2, "lang": "dub"}, {"v": 3, "lang": "dual"}, {"v": 4, "lang": "sub"}]
     assert [v["v"] for v in animelist.order_versions(vs, "sub")] == [4, 3, 1, 2]
     assert [v["v"] for v in animelist.order_versions(vs, "dub")] == [2, 3, 1, 4]
