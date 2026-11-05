@@ -261,5 +261,9 @@ def record_live(master_url, height, out_base, progress=None, cancelled=None, max
     return path
 
 
+FEATURED = "UCfeatured00000000000001"
+
+
 def featured_channels(cid, cookiefile=None):
-    return []
+    """The fake channel features one other channel (its Channels tab)."""
+    return [{"type": "channel", "id": FEATURED, "title": "Featured Friend", "thumb": THUMB, "subtitle": ""}] if cid == CH else []

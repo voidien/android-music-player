@@ -87,7 +87,8 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
     }
 
     /** {id (the video now), label ("Next episode" or "Up next"; older pages send none), title, sub, art (the server's
-     *  picture link), seconds (0: no countdown)}, or null: gone. */
+     *  picture link), seconds (0: no countdown), button and dismiss (the buttons' words, when not Play now and Cancel:
+     *  after a show's last episode, More like this and Close)}, or null: gone. */
     fun set(o: JSONObject?) {
         main.removeCallbacks(tick)
         if (o == null) { hide(); return }
@@ -97,6 +98,8 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
         sub.text = o.optString("sub")
         sub.visibility = if (sub.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         left = o.optInt("seconds", 0).coerceIn(0, 60)
+        play.text = o.optString("button").ifEmpty { "Play now" }
+        cancel.text = o.optString("dismiss").ifEmpty { "Cancel" }
         drawLabel()
         val a = o.optString("art")
         if (a != art) { art = a; image.setImageDrawable(null); if (a.startsWith("http")) load(a) }

@@ -428,6 +428,12 @@ def main():
               and cr["crew"][0]["role"] == "Creator")
         check("cast: by TMDB id too; a title TMDB doesn't know: none", a.j("/api/tv/addon/credits/movie/tmdb:101")["cast"][0]["id"] == 501
               and a.j("/api/tv/addon/credits/movie/tt0000777")["cast"] == [])
+        sim = a.j("/api/tv/addon/similar/movie/tt0000001")["items"]
+        check("More like this: TMDB's recommendations, then Trakt's related ones TMDB didn't have (never the title itself)",
+              [x["id"] for x in sim] == ["tmdb:102", "tmdb:104", "tmdb:105"] and sim[2]["name"] == "Film 105" and sim[0]["type"] == "title")
+        check("More like this: a show's, by its TMDB id; a title TMDB doesn't know: none; movies and shows only",
+              [x["id"] for x in a.j("/api/tv/addon/similar/series/tmdb:301")["items"]] == ["tmdb:302"]
+              and a.j("/api/tv/addon/similar/movie/tt0000777")["items"] == [] and a.req("/api/tv/addon/similar/book/tt0000001")[0] == 400)
         pp = a.j("/api/tv/addon/person/501")
         check("a person's page: who they are, their movies and shows newest first, saying their part (no talk shows, no 'Himself')",
               pp["name"] == "Test Actor" and pp["born"] == "1980-02-03" and pp["as"] == "acting" and "testing" in pp["bio"]
@@ -547,6 +553,10 @@ def main():
         nxt = {c["id"]: c for c in cont if c.get("next")}
         check("Next Up: finished S1E2, so S1E3 is next", "a:series:tt0000002:1:3" in nxt and nxt["a:series:tt0000002:1:3"]["episode"] == 3)
         check("Next Up: the anime's next episode too", "a:series:kitsu:1:2" in nxt)
+        sr = a.j("/api/tv/addon/search?q=show")["rows"]
+        card = next(i for r in sr for i in r["items"] if i.get("id") == "tt0000002")
+        check('search: a show you\'re partway through says the episode you\'d watch next ("Next: S1 E3"); only for you (the cards are shared)',
+              card.get("next") == "S1 E3" and not any(i.get("next") for r in b.j("/api/tv/addon/search?q=show")["rows"] for i in r["items"]))
         a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:1:3", "episode": 3}, "pos": 100, "dur": 2400})
         cont = a.j("/api/tv/addon/continue")["items"]
         check("Next Up: once started, it's where you stopped instead", "a:series:tt0000002:1:3" not in {c["id"] for c in cont if c.get("next")}
@@ -854,6 +864,10 @@ def main():
         check("a title it may not see: not even its page (R)", tvbox.req("/api/tv/addon/meta/movie/tmdb:102")[0] == 403)
         check("nor play it", tvbox.req("/api/tv/addon/streams/movie/tmdb:102")[0] == 403)
         check("one it may: its page (PG, asked by IMDb id)", tvbox.req("/api/tv/addon/meta/movie/tt0000001")[0] != 403)
+        st_, _, body = tvbox.req("/api/tv/addon/similar/movie/tt0000001")
+        check("More like this: what it may see only (not the R one); related channels: not for kids (they could be any)",
+              st_ == 200 and "tmdb:102" not in [x["id"] for x in json.loads(body)["items"]]
+              and tvbox.req("/api/tv/channel/UCfakechannel00000000001/related")[0] == 403)
         check("an unrated one: hidden", tvbox.req("/api/tv/addon/meta/movie/tt0000044")[0] == 403)
         a.j(f"/api/kids/{kid['id']}", method="POST", body={"allow": {"key": "movie:tt0000044", "on": True}})
         check("Allow for kids: its adult allows that one", tvbox.req("/api/tv/addon/meta/movie/tt0000044")[0] != 403)

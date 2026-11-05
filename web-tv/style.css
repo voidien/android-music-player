@@ -889,7 +889,7 @@ body[data-layout="tv"] .tvc-cards { padding: 10px 14px 12px; }
 .episode.seen img { opacity: .6; }
 
 /* episode cards: "S2 E3" on the still (top left; Next up and dates keep their corner) */
-.thumb .ep-badge { position: absolute; left: 6px; top: 6px; padding: 1px 7px; border-radius: 6px; background: rgba(0, 0, 0, .72); color: #fff;
+.thumb .ep-badge, .poster .ep-badge, .backdrop .ep-badge { position: absolute; left: 6px; top: 6px; padding: 1px 7px; border-radius: 6px; background: rgba(0, 0, 0, .72); color: #fff;
   font-size: .74rem; font-weight: 700; letter-spacing: .02em; }
 
 /* backdrop cards (Account → Layout → Movies & shows in rows): 16:9, the title's logo over it (else its name) */

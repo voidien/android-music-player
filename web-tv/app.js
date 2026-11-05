@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.136";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.137";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2864,6 +2864,7 @@ function route() {
   if (path === "/movies/follows") return done(renderFollows(tok));
   if (path === "/movies/library") return done(renderTitleLibrary(tok, qs));
   if ((r = path.match(/^\/movies\/catalog\/([^/]+)\/([^/]+)$/))) return done(renderAddonCatalog(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.get("genre") || ""));
+  if ((r = path.match(/^\/movies\/like\/(movie|series)\/([^/]+)$/))) return done(renderLike(tok, r[1], decodeURIComponent(r[2]), qs.get("name") || "", qs.get("year") || ""));
   if ((r = path.match(/^\/title\/([^/]+)\/([^/]+)$/))) return done(renderTitle(tok, decodeURIComponent(r[1]), decodeURIComponent(r[2]), qs.has("s") ? +qs.get("s") : null));
   if ((r = path.match(/^\/play\/([^/]+)$/))) return done(renderPlay(tok, decodeURIComponent(r[1]), qs));
   if (path === "/search") return done(renderSearch(tok, qs.get("q") || "", qs.get("f") || "", qs.get("s") || ""));
@@ -3256,20 +3257,22 @@ const CardStyle = (() => {
   return { NAMES, get, set: (v) => store.set(KEY, NAMES[v] ? v : "posters"), get wide() { return get() === "backdrops"; } };
 })();
 const titleFp = (t) => FocusPane.note(`t:${t.kind}:${t.id}`, { art: t.background || t.poster, logo: t.logo, title: t.name,
-  meta: [t.year, t.kind === "series" ? "Show" : "Movie", (t.genres || []).slice(0, 3).join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · "), about: t.description || t.why || "" });
+  meta: [t.next ? `Next: ${t.next}` : "", t.year, t.kind === "series" ? "Show" : "Movie", (t.genres || []).slice(0, 3).join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · "), about: t.description || t.why || "" });
+// a show you're partway through (a search says): the episode you'd watch next, on its card (the owner's pick, 2026-11-04)
+const nextBadge = (t) => (t.next ? `<span class="ep-badge">Next: ${esc(t.next)}</span>` : "");
 function bcard(t) {
   const href = t.anilist && Features.has("tv_anime") ? `#/anime/${t.anilist}` : `#/title/${enc(t.kind)}/${enc(t.id)}`;
   const art = t.background || t.poster;
   return `<a class="tcard bcard" href="${href}" aria-label="${esc(t.name)}"${titleFp(t)}>
     <div class="backdrop"><img loading="lazy" src="${img(art, 544)}" alt="">${t.logo ? `<img class="b-logo" loading="lazy" src="${img(t.logo, 544)}" alt="">` : `<span class="b-name">${esc(t.name)}</span>`}
-      ${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
+      ${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}${nextBadge(t)}</div>
     <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}${t.anime ? " · Anime" : ""}</div></a>`;
 }
 function tcard(t) {
   if (t.type === "locked") return Kids.lockedCard(t);
   if (CardStyle.wide) return bcard(t);
   return `<a class="tcard" href="${t.anilist && Features.has("tv_anime") ? `#/anime/${t.anilist}` : `#/title/${enc(t.kind)}/${enc(t.id)}`}"${titleFp(t)}>
-    <div class="poster"><img loading="lazy" src="${img(t.poster, 544)}" alt="">${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}</div>
+    <div class="poster"><img loading="lazy" src="${img(t.poster, 544)}" alt="">${t.rating ? `<span class="badge">★ ${esc(t.rating)}</span>` : ""}${nextBadge(t)}</div>
     <div class="v-title">${esc(t.name)}</div><div class="v-sub">${esc(t.year || "")}${t.kind === "series" ? " · Show" : ""}${t.anime ? " · Anime" : ""}</div>
     ${t.why ? `<div class="v-sub why">${esc(t.why)}</div>` : ""}</a>`;
 }
@@ -3670,10 +3673,15 @@ const UpNext = (() => {
     let n = null;
     if (episode) {
       try { n = await Titles.after(cur); } catch { return; }
-      if (!n) return;
-      // the episode first, the show under it (the owner: "sometimes I think it is just a different show")
-      const s = n.show;
-      n = { label: "Next episode", title: `S${s.season} E${s.episode}${s.episode_name ? " · " + s.episode_name : ""}`, sub: s.name, thumb: s.thumb };
+      if (n) {
+        // the episode first, the show under it (the owner: "sometimes I think it is just a different show")
+        const s = n.show;
+        n = { label: "Next episode", title: `S${s.season} E${s.episode}${s.episode_name ? " · " + s.episode_name : ""}`, sub: s.name, thumb: s.thumb };
+      } else if (cur.show) {
+        // the last episode out: More like this instead, nothing counting down (the owner's pick, 2026-11-04)
+        n = { end: true, label: "The last episode out", title: cur.name || "", sub: "Find something like it", thumb: cur.thumb || cur.poster,
+          button: "More like this", dismiss: "Close" };
+      } else return;
     } else {
       const v = Player.upNext();
       if (!v || !Player.playsOn()) return;   // (YouTube: only when something would play on by itself)
@@ -3682,10 +3690,11 @@ const UpNext = (() => {
     if (my !== seq || Player.current?.id !== cur.id) return;
     next = n;
     const E = Player.engine;
-    left = episode ? (auto ? COUNT : 0) : Math.max(1, Math.min(COUNT, Math.round(E.duration - E.time)));
+    left = n.end ? 0 : episode ? (auto ? COUNT : 0) : Math.max(1, Math.min(COUNT, Math.round(E.duration - E.time)));
     native = !!(E.native && typeof B()?.upNext === "function");
     if (native) {
-      try { B().upNext(JSON.stringify({ id: cur.id, label: n.label, title: n.title, sub: n.sub, art: n.thumb ? new URL(img(n.thumb, 544), location.href).href : "", seconds: left })); return; }
+      try { B().upNext(JSON.stringify({ id: cur.id, label: n.label, title: n.title, sub: n.sub, art: n.thumb ? new URL(img(n.thumb, 544), location.href).href : "", seconds: left,
+        button: n.button || "", dismiss: n.dismiss || "" })); return; }
       catch { native = false; }
     }
     draw();
@@ -3699,7 +3708,7 @@ const UpNext = (() => {
       c.addEventListener("click", (e) => { const b = e.target.closest("[data-un]"); if (b && forId) answer({ id: forId, go: b.dataset.un }); }); }
     c.innerHTML = `<img alt="" src="${next.thumb ? img(next.thumb, 544) : "/logo.svg"}"><div><div class="muted small">${esc(left > 0 ? `${next.label} in ${left}` : next.label)}</div>
       <b>${esc(next.title)}</b>${next.sub ? `<div class="muted small">${esc(next.sub)}</div>` : ""}
-      <div class="upnext-btns"><button class="btn accent small" data-un="now">${svg("play")} Play now</button><button class="btn small" data-un="cancel">Cancel</button></div></div>`;
+      <div class="upnext-btns"><button class="btn accent small" data-un="now">${next.button ? esc(next.button) : `${svg("play")} Play now`}</button><button class="btn small" data-un="cancel">${esc(next.dismiss || "Cancel")}</button></div></div>`;
   }
   // Play now (a press: someone's there), the countdown (automatic, so "Still watching?" may ask first), or Cancel
   function answer(m) {
@@ -3709,7 +3718,12 @@ const UpNext = (() => {
     native = false;   // (the app's card has gone by itself)
     clearInterval(timer); timer = 0;
     const c = card(); if (c) c.hidden = true;
-    if (go === "cancel") { held = cur.id; toast("Nothing plays after this one"); return; }
+    if (go === "cancel") { held = cur.id; if (!next?.end) toast("Nothing plays after this one"); return; }
+    if (next?.end) {   // (after a show's last episode: its More like this page; the credits play on in the corner)
+      held = cur.id;
+      if (go === "now") { Still.mark(); location.hash = likeHref("series", cur.show, cur.name); }
+      return;
+    }
     if (go === "now") { Still.mark(); Player.advance(cur, true); }
     else if (go === "auto") Still.gate(cur, () => Player.advance(cur, true));
   }
@@ -4074,6 +4088,7 @@ async function renderTitle(tok, kind, id, season) {
         <div id="t-cast" class="t-cast"></div></div></div>
     ${movie ? "" : `<div class="chips" id="t-seasons">${seasons.map((x) => `<a class="chip ${x === sn ? "active" : ""}" data-season="${x}" href="#/title/${enc(kind)}/${enc(t.id)}?s=${x}">${x === 0 ? "Specials" : `Season ${x}`}</a>`).join("")}</div>
       <div class="episodes">${episodesOf(sn)}</div>`}
+    <div id="t-similar"></div>
   </div>`;
   // another season: just its episodes, here (no reload); the address keeps it for Back and a reload
   $("#t-seasons")?.addEventListener("click", (e) => {
@@ -4084,6 +4099,7 @@ async function renderTitle(tok, kind, id, season) {
     history.replaceState(history.state, "", a.getAttribute("href"));
   });
   castRow(tok, kind, t);
+  similarRow(tok, kind, t);
   // its versions, got ready while you look: the movie, or the episode you'd play next
   const upNext = movie ? null : lastEp || t.episodes.find((e) => e.season === sn && !(pos(Titles.key(kind, e.id)) > 0));
   Titles.prefetch([movie ? { kind, item: t.id } : upNext && { kind, item: upNext.id }]);
@@ -4376,6 +4392,26 @@ async function castRow(tok, kind, t) {
   if (!names || !t.cast.length) return;
   const to = (n) => c?.available ? `#/person?name=${enc(n)}` : `#/movies/search?q=${enc(n)}&cast=1`;
   names.innerHTML = t.cast.map((n) => `<a class="cast-link" href="${to(n)}">${esc(n)}</a>`).join(", ");
+}
+
+// More like this, under a title's page (the owner's pick, 2026-11-04): TMDB's recommendations, then Trakt's related
+// titles; nothing shown when neither has any (no TMDB key, or a title it doesn't know)
+async function similarRow(tok, kind, t) {
+  let r = null;
+  try { r = await api(similarUrl(kind, t.id, t.name, t.year), { timeout: 30000 }); } catch { return; }
+  if (stale(tok) || !r.items?.length || !$("#t-similar")) return;
+  $("#t-similar").innerHTML = `<div class="shelf-head"><h2>More like this</h2><a class="btn small" href="${likeHref(kind, t.id, t.name, t.year)}">See all</a></div>${posterRow(r.items.slice(0, 12))}`;
+}
+const similarUrl = (kind, id, name, year) => `/api/tv/addon/similar/${enc(kind)}/${enc(id)}?name=${enc(name || "")}&year=${enc(year || "")}`;
+const likeHref = (kind, id, name, year) => `#/movies/like/${enc(kind)}/${enc(id)}?${new URLSearchParams({ name: name || "", ...(year ? { year } : {}) })}`;
+// More like a title: a page of them (See all, and the Up next card after a show's last episode)
+async function renderLike(tok, kind, id, name, year) {
+  view.innerHTML = `<h1>More like ${esc(name || "this")}</h1>${loading()}`;
+  let r;
+  try { r = await api(similarUrl(kind, id, name, year), { timeout: 45000 }); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>More like ${esc(name || "this")}</h1>${failed(e)}`; return; }
+  if (stale(tok)) return;
+  view.innerHTML = `<div class="shelf-head"><h1>More like ${esc(name || "this")}</h1><a class="btn small" href="#/title/${enc(kind)}/${enc(id)}">${esc(name || "Its page")}</a></div>
+    ${r.items.length ? `<div class="grid ${CardStyle.wide ? "backdrops" : "posters"}">${r.items.map(tcard).join("")}</div>` : '<div class="empty">Nothing like it found. Discover has more to pick from.</div>'}`;
 }
 
 // a cast member's page (#/person/<TMDB id>, or ?name=): photo, who they are, what they're known for, then all their movies
@@ -5432,7 +5468,8 @@ async function renderChannel(tok, id, tab, sort = "newest", q = "") {
   try {
     const c = await api(url(1), { timeout: 60000 });
     if (stale(tok)) return;
-    const tabs = [["videos", "Videos"], ["shorts", "Shorts"], ["streams", "Live"], ["playlists", "Playlists"]];
+    const tabs = [["videos", "Videos"], ["shorts", "Shorts"], ["streams", "Live"], ["playlists", "Playlists"], ...(kidMode() ? [] : [["related", "Related"]])];   // (not for kids: they could be any channel)
+    const rel = tab === "related" && !q;   // (channels like it: what YouTube suggests next to its videos, its featured ones, and the other profiles here)
     const sorts = [["newest", "Newest"], ["popular", "Popular"], ["oldest", "Oldest"]];
     view.innerHTML = `
       ${c.banner ? `<div class="banner"><img src="${img(c.banner, 1080)}" alt=""></div>` : ""}
@@ -5451,8 +5488,9 @@ async function renderChannel(tok, id, tab, sort = "newest", q = "") {
       </div>
       ${q ? `<p class="muted small">Videos on this channel matching “${esc(q)}” · <a href="#/channel/${enc(id)}?tab=${enc(tab)}">clear</a></p>` : ""}
       ${c.partial ? '<p class="muted small">YouTube didn\'t give the full popular list: these are this page\'s videos, most viewed first.</p>' : ""}
-      <div id="ch-items">${grid(c.items, { empty: q ? "No videos match." : "Nothing here." })}</div>
-      ${c.more ? '<div class="more-row"><button class="btn" id="ch-more">Load more</button></div>' : ""}`;
+      <div id="ch-items">${rel ? loading() : grid(c.items, { empty: q ? "No videos match." : "Nothing here." })}</div>
+      ${c.more && !rel ? '<div class="more-row"><button class="btn" id="ch-more">Load more</button></div>' : ""}`;
+    if (rel) relatedChannels(tok, id);
     wireSub(view, { id: c.id, title: c.name, thumb: c.thumb, subtitle: c.subscribers != null ? n0(c.subscribers) + " subscribers" : "" });
     Alerts.wireBell(view, { id: c.id, title: c.name });
     $("#ch-record")?.addEventListener("click", async () => {
@@ -5475,6 +5513,14 @@ async function renderChannel(tok, id, tab, sort = "newest", q = "") {
       if (!next.more) $("#ch-more").parentNode.hidden = true;
     }, $("#ch-items"));
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+}
+
+// a channel's Related tab: channel cards, "Subscribed" on the ones this profile has
+async function relatedChannels(tok, id) {
+  let r;
+  try { r = await api(`/api/tv/channel/${enc(id)}/related`, { timeout: 60000 }); } catch (e) { if (!stale(tok) && $("#ch-items")) $("#ch-items").innerHTML = failed(e); return; }
+  if (stale(tok) || !$("#ch-items")) return;
+  $("#ch-items").innerHTML = grid(r.items.map((c) => ({ ...c, subtitle: c.mine ? "Subscribed" : "" })), { cls: "channels", empty: "No related channels found." });
 }
 
 async function renderPlaylist(tok, id) {

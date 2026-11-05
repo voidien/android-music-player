@@ -328,6 +328,19 @@ def main():
               [v["id"] for v in me.j("/api/tv/feed")["items"]] == ["yyyyyyyyyy1", "oooooooooo1"])
         me.j("/api/me/youtube", method="DELETE")
         check("signed out again: back to Encore's list", [c["id"] for c in me.j("/api/tv/subscriptions")["channels"]] == ["UCotherchannel0000000001"])
+        # a channel's Related tab: the channels it features, then what its other subscribers here also follow (counts, never who)
+        also = {"id": "UCalsofollowed0000000001", "title": "Also Followed"}
+        for c in ({"id": chan["id"], "title": "Fake Channel"}, also):
+            other.j("/api/tv/subscriptions", method="POST", body={"channel": c, "on": True})
+        me.j("/api/tv/subscriptions", method="POST", body={"channel": also, "on": True})
+        rel = me.j(f"/api/tv/channel/{chan['id']}/related")["items"]
+        check("related channels: featured first, then its other subscribers' (yours marked), never the channel itself",
+              [(c["id"], c["mine"]) for c in rel] == [("UCfeatured00000000000001", False), ("UCalsofollowed0000000001", True)]
+              and all(set(c) == {"type", "id", "title", "thumb", "mine"} for c in rel))
+        check("related channels: a channel id only", me.req("/api/tv/channel/not%20one/related")[0] == 400)
+        for c in ({"id": chan["id"], "title": "Fake Channel"}, also):
+            other.j("/api/tv/subscriptions", method="POST", body={"channel": c, "on": False})
+        me.j("/api/tv/subscriptions", method="POST", body={"channel": also, "on": False})
         check("someone else's subscriptions are theirs", other.j("/api/tv/subscriptions")["channels"] == [])
         check("library needs a session", anon.req("/api/tv/feed")[0] == 401)
         check("CSRF: JSON only", me.req("/api/tv/likes", method="POST", body={"video": v1, "liked": True}, headers={"Content-Type": "text/plain"})[0] == 415)

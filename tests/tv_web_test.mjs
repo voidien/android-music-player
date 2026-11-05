@@ -682,6 +682,12 @@ try {
   await page.click('[data-bell="UCfakechannel00000000001"]');
   await page.waitForSelector('[data-bell="UCfakechannel00000000001"][aria-pressed="false"]');
   ok((await (await page.request.get(BASE + "/api/me")).json()).settings.tv_bells.length === 0, "bell: and off again");
+  await page.click('#view .chip[href$="tab=related"]');
+  await page.waitForSelector('#ch-items .ccard[href="#/channel/UCfeatured00000000000001"]');
+  ok(/Featured Friend/.test(await page.textContent("#ch-items")) && !(await page.$("#ch-more")) && /active/.test(await page.getAttribute('#view .chip[href$="tab=related"]', "class")),
+    "a channel's Related tab: channels like it (the ones it features, here)");
+  await page.goto(BASE + "/#/channel/UCfakechannel00000000001");
+  await page.waitForSelector("#ch-items .vcard");
   await page.click("#ch-record");
   await page.waitForFunction(() => /will be recorded/.test(document.querySelector("#toast").textContent));
   await page.goto(BASE + "/#/admin/live");
@@ -934,6 +940,17 @@ try {
   ok(await page.$$eval("#t-cast .person", (x) => x.map((p) => p.innerText.replace(/\s+/g, " ").trim()).join("|")) === "T Test Director Director|Test Actor Hero|N No Photo Sidekick"
     && !(await page.$("#t-names")), "cast & crew: photos (a letter when there's none) and their parts, instead of the addon's names");
   ok(await page.$eval("#t-cast", (e) => !!e.closest(".t-info")), "cast & crew: under the description (the seasons and episodes right after)");
+  // More like this (the owner's pick, 2026-11-04): TMDB's recommendations, then Trakt's related titles; See all: a page of them
+  await page.waitForSelector('#t-similar .tcard[href="#/title/movie/tmdb%3A102"]');
+  ok(await page.$$eval("#t-similar .tcard .v-title", (c) => c.map((x) => x.textContent).join("|")) === "Recommended Film|Fourth Film|Film 105",
+    "a movie's page: More like this, from TMDB and Trakt (never itself)");
+  await page.click('#t-similar a[href^="#/movies/like/movie/tt0000001"]');
+  await page.waitForFunction(() => /^More like Test Movie/.test(document.querySelector("#view h1")?.textContent || "") && document.querySelectorAll("#view .grid .tcard").length === 3);
+  ok(await page.evaluate(() => document.querySelector(".side-nav a.active")?.dataset.nav === "watch"), "More like this: See all, a page of them (under Watch)");
+  await page.goBack();
+  await page.waitForFunction(() => /Test Movie \(web\)/.test(document.querySelector(".t-info h1")?.textContent || "") && !!document.querySelector("#t-cast .person"));
+  ok(await page.evaluate(() => { const d = document.createElement("div"); d.innerHTML = tcard({ type: "title", kind: "series", id: "tt0000002", name: "Test Show", next: "S1 E3" });
+    return d.querySelector(".ep-badge")?.textContent === "Next: S1 E3"; }), 'search: a show you\'re partway through says "Next: S1 E3" on its card');
   {   // a show's page on a TV: the cast under its description, and nothing pushes the page sideways (its left cut off)
     const cctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await page.context().storageState() });
     await cctx.addInitScript(FAKE);
@@ -2712,6 +2729,22 @@ try {
     await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).length >= 1, null, { timeout: 15000 });
     ok((await cards()).pop().seconds === 0, "Up next: with Autoplay off, the card with no countdown");
     await tvp.evaluate(() => store.set(ukey("autoplay"), true));
+    {   // the last episode out (S2 E3: E4 comes next week): More like this instead, nothing counting down (the owner's pick, 2026-11-04)
+      const E23 = "a:series:tt0000002:2:3", e23 = (await vers("tt0000002:2:3")).find((v) => /FHD/.test(v.name));
+      await tvp.goto(BASE + `/#/play/${encodeURIComponent(E23)}?v=${e23.v}`);
+      await tvp.waitForFunction((id) => window.__fake.P.id === id && Player.current?.id === id, E23, { timeout: 20000 });
+      await tvp.evaluate(() => { const P = window.__fake.P; P.hold = true; P.dur = 1400; P.pos = 600; P.playing = true; window.__fake.log.length = 0; });
+      await at(1380);
+      await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "upNext" && l[1]), null, { timeout: 15000 });
+      const ce = (await cards()).pop();
+      ok(ce.id === E23 && ce.label === "The last episode out" && ce.button === "More like this" && ce.dismiss === "Close" && ce.seconds === 0 && ce.title === "Test Show",
+        "Up next after a show's last episode out: More like this (and Close), nothing counting down " + JSON.stringify(ce));
+      await tvp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "now" })), E23);
+      await tvp.waitForFunction(() => location.hash.startsWith("#/movies/like/series/tt0000002") && /More like Test Show/.test(document.querySelector("#view h1")?.textContent || "")
+        && !!document.querySelector('#view .tcard[href="#/title/series/tmdb%3A302"]'), null, { timeout: 15000 });
+      ok(await tvp.evaluate(() => Player.current?.id === "a:series:tt0000002:2:3"), "its More like this: the show's page of titles like it (the credits play on, in the corner)");
+      await playEp();
+    }
     // a YouTube video: what plays next changes while the card is up (one found to be watched, Hide watched on): the card
     // follows, so it names what plays (the QA report: it named one, another played)
     await tvp.evaluate(() => Player.open("vvvvvvvvvv2", { force: true }));

@@ -1920,28 +1920,42 @@ class AddonRoutes:
         self.send_json({"rows": rows, "missed": missed, "catalogs": len(cats)})
 
     def mark_next(self, a, rows, most=6):
-        """A show you're partway through, in a search: "Next: S2 E3" on its card (the episode after the last one you
-        finished, out already; the owner's pick, 2026-11-04). Its episodes from the show's details (kept a day)."""
+        """A show you're partway through, in a search: "Next: S2 E3" on its card (the episode you'd watch next, as Home's
+        Next up works it out; the owner's pick, 2026-11-04). Up to `most` shows, asked at once (their details kept a day)."""
         watch = {w["key"]: w for w in app.store.title_watches(self.uid, 200) if w["kind"] == "series" and w.get("last_episode")}
-        done = 0
-        for r in rows:
-            for it in r.get("items") or []:
-                w = watch.get(f"series:{it.get('id')}") if it.get("type") == "title" and it.get("kind") == "series" else None
-                if not w or done >= most:
-                    continue
-                done += 1
-                try:
-                    meta = self.show_meta(a, "series", it["id"])
-                except Exception:   # (the addon slow or away: no label)
-                    continue
-                last = w["last_episode"]
-                at = (last.get("season") or 0, last.get("episode") or 0)
-                now = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
-                eps = sorted(((e.get("season") or 0, e.get("episode") or 0) for e in (meta or {}).get("episodes") or []
-                              if isinstance(e, dict) and e.get("season") and not (e.get("released") and e["released"] > now)))
-                nxt = next((e for e in eps if e > at), None)
-                if nxt:
-                    it["next"] = f"S{nxt[0]} E{nxt[1]}"
+        cards = [it for r in rows for it in r.get("items") or []
+                 if isinstance(it, dict) and it.get("type") == "title" and it.get("kind") == "series" and f"series:{it.get('id')}" in watch]
+        cards = list({it["id"]: it for it in cards}.values())[:most]
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        jobs = {it["id"]: FANOUT.submit(self.next_episode, a, watch[f"series:{it['id']}"], today) for it in cards}
+        concurrent.futures.wait(jobs.values(), timeout=8)
+        found = {i: j.result() for i, j in jobs.items() if j.done() and not j.exception() and j.result()}
+        if not found:
+            return
+        mark = lambda it: (isinstance(it, dict) and it.get("type") == "title" and it.get("kind") == "series" and found.get(it.get("id"))) or None  # noqa: E731
+        for r in rows:   # (copies: the cards are the addon's and TMDB's cached answers, every profile's)
+            r["items"] = [{**it, "next": f"S{h[1]['season']} E{h[1]['episode']}"} if (h := mark(it)) else it for it in r.get("items") or []]
+
+    def next_episode(self, a, w, today):
+        """The episode of a show you'd watch next (w: its title_watches row): the first after the last one you finished
+        that you haven't, if it's out. -> (the show's details, the episode) or None."""
+        try:
+            t = self.show_meta(a, "series", w["key"].split(":", 1)[1])
+        except (app.UpstreamError, ValueError, LookupError):
+            return None
+        eps = [e for e in t["episodes"] if e["season"] > 0]
+        ids = [e["id"] for e in eps]
+        last = w["last_episode"]["id"]
+        if last not in ids:
+            return None
+        done = app.store.episodes_done(self.uid, "series", t["id"])
+        for e in eps[ids.index(last) + 1:]:
+            if e["id"] in done:
+                continue
+            if not e["released"] or e["released"][:10] > today:
+                return None
+            return t, e
+        return None
 
     def api_tv_addon_catalog(self, qs, type_, cid):
         """One catalog, page by page (?skip=, ?genre=)."""
@@ -2163,23 +2177,8 @@ class AddonRoutes:
         today = time.strftime("%Y-%m-%d", time.gmtime())
 
         def next_of(w):
-            try:
-                t = self.show_meta(a, "series", w["key"].split(":", 1)[1])
-            except (app.UpstreamError, ValueError, LookupError):
-                return None
-            eps = [e for e in t["episodes"] if e["season"] > 0]
-            ids = [e["id"] for e in eps]
-            last = w["last_episode"]["id"]
-            if last not in ids:
-                return None
-            done = app.store.episodes_done(self.uid, "series", t["id"])
-            for e in eps[ids.index(last) + 1:]:
-                if e["id"] in done:
-                    continue
-                if not e["released"] or e["released"][:10] > today:
-                    return None
-                return {**addon_episode(t, e, next=True), "updated": w["last"]}
-            return None
+            hit = self.next_episode(a, w, today)
+            return hit and {**addon_episode(hit[0], hit[1], next=True), "updated": w["last"]}
         jobs = [FANOUT.submit(next_of, w) for w in shows]
         concurrent.futures.wait(jobs, timeout=30)
         nexts = [j.result() for j in jobs if j.done() and not j.exception() and j.result()]
@@ -2688,7 +2687,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         except Exception as e:   # (YouTube slow or away: the others still count)
             app.log("related channels: YouTube's part skipped:", str(e)[:120])
         try:   # (its featured channels, where its page still has them)
-            feat = cached(("tvchanfeat", cid), 86400, tvp.featured_channels, cid, cf)
+            feat = cached(("tvchanfeat", cid, ck == "kid"), 86400, tvp.featured_channels, cid, cf)
             for c in feat or []:
                 add(c, 5)
         except Exception as e:

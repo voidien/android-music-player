@@ -79,6 +79,12 @@ addon.
   and subtitles are the show's (`Titles.picks`).
 - 3 minutes before an episode ends, the next one's versions are looked up (Next starts it at once).
 
+## More like this
+
+A movie's or a show's page ends with More like this: TMDB's recommendations, then Trakt's related titles
+(`/api/tv/addon/similar/<kind>/<id>`). After a show's last episode out, the Up next card offers it instead of a next
+episode. A search marks a show you're partway through with the episode you'd watch next ("Next: S2 E3").
+
 ## Casting
 
 A movie's or an episode's playing page has **Play on your TV** (phones and computers): the TV, running Encore TV on

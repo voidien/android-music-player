@@ -573,6 +573,10 @@ def trakt_api(method, path, body, headers):
         return ok({"access_token": "acc1", "refresh_token": "ref1", "expires_in": 7776000, "created_at": int(time.time())})
     if p == "/oauth/token" and method == "POST":
         return ok({"access_token": "acc2", "refresh_token": "ref2", "expires_in": 7776000, "created_at": int(time.time())})
+    if p == "/movies/tt0000001/related":   # (Trakt's titles like it: the app's own, no sign-in; one TMDB didn't have)
+        return ok([{"title": "Test Movie (TMDB)", "year": 2020, "ids": {"imdb": "tt0000001", "tmdb": 101}},
+                   {"title": "Recommended Film", "year": 2020, "ids": {"imdb": "tt0000102", "tmdb": 102}},
+                   {"title": "Film 105", "year": 2011, "ids": {"imdb": "tt0000105", "tmdb": 105}}, {"title": "No Ids"}])
     if p.startswith("/movies/trending"):   # (the admin page's Test: the app's ID)
         return ok([{"watchers": 1, "movie": {"title": "Trending", "ids": {"imdb": "tt0000001"}}}])
     if p == "/oauth/revoke":

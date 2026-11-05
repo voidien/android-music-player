@@ -534,6 +534,26 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Phase 4: finding more to watch (0.2.137, app 1.0.180; the owner's picks, 2026-11-04)
+
+- **More like this on a movie's or a show's page** (under its episodes): TMDB's recommendations, then Trakt's related
+  titles TMDB didn't have (Trakt's are the server's app's, no sign-in), never the title itself; See all opens its own
+  page (`#/movies/like/<kind>/<id>`, under Watch). `GET /api/tv/addon/similar/<kind>/<id>?name=&year=` (24 at most,
+  TMDB's kept a day; a kids profile's scrubbed like every addon list). Nothing shows without a TMDB key.
+- **A channel's Related tab** (next to Playlists): channels like it, from all three: the ones YouTube suggests next to
+  its two newest videos (1 point a video, 2 a channel card), the channels it features on its own page (5; where YouTube
+  still lists them), and what this channel's other subscribers here also subscribe to (3; counts only, never who; not
+  for a kids profile, and kids profiles' subscriptions never count). The ones you subscribe to say so.
+  `GET /api/tv/channel/<id>/related`.
+- **"Next: S2 E3" on a show's card in a search** when you're partway through it: the episode you'd watch next, as
+  Home's Next up works it out (after the last one you finished, skipping ones you've seen, only if it's out). Up to six
+  shows a search, asked at once (their details are kept a day); marked on copies, as the cards are every profile's.
+- **After a show's last episode out**, at the credits, the Up next card says "The last episode out" with **More like
+  this** and Close instead of a next episode, and nothing counts down. More like this opens that page; the credits play
+  on in the corner. The app's card (`UpNextCard`) takes the buttons' words from the page (`button`, `dismiss`); an older
+  app shows Play now and Cancel, which do the same.
+- The star in a card's corner (its rating) was already there.
+
 ## Phase 3: remote and screen fixes from the box audit (0.2.136, app 1.0.179; the owner's picks, 2026-11-04)
 
 - **The mini-player on a TV is a chip at the top right** (what plays, play/pause, next, stop; OK opens the player): no

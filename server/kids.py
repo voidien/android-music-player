@@ -64,7 +64,7 @@ ALLOW = [
     # movies and shows (through its adult's addon; titles checked)
     _A("GET", r"^/api/tv/addon$"),
     _A("GET", r"^/api/tv/addon/(home|search|continue|spotlight|person|person/\d{1,9})$"),
-    _A("GET", r"^/api/tv/addon/(catalog|meta|streams|play|sub|credits|where)/"), _A("GET|HEAD", r"^/api/tv/addon/media/"),
+    _A("GET", r"^/api/tv/addon/(catalog|meta|streams|play|sub|credits|where|similar)/"), _A("GET|HEAD", r"^/api/tv/addon/media/"),
     _A("POST", r"^/api/tv/addon/prefetch$"),
     # anime (titles checked)
     _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8})$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
