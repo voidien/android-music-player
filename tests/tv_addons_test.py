@@ -527,6 +527,23 @@ def main():
         a.j("/api/tv/addon/borrow", method="POST", body={"kind": "series", "item": "tt0000049:1:1", "v": e1["v"], "donor": e1web["v"]})
         check("a show: English for episode 1 (from the 720p, picked)", ready(1, e1["v"], e1web["v"]).get("from") == "the 720p version")
         p1 = a.j(f"/api/tv/addon/play/series/tt0000049:1:1?v={e1['v']}")
+        # a browser's Audio menu (webaudio.py; the owner, 2026-11-05: "an option to change the audio language" on a PC)
+        snd = a.j(p1["sound"])["tracks"]
+        check("a browser's Audio menu: the version's own track, then its borrowed English " + json.dumps([(x["n"], x["lang"], x["label"]) for x in snd]),
+              [x["n"] for x in snd] == [0, "lent"] and snd[0]["lang"] == "ja" and snd[0]["browser"] and snd[0]["label"].startswith("Japanese · AAC")
+              and snd[1]["lang"] == "en" and snd[1]["label"] == "English (from the 720p version)" and not snd[1]["browser"])
+        pw = a.j(f"/api/tv/addon/play/series/tt0000049:1:1?v={e1web['v']}")
+        sw = a.j(pw["sound"])["tracks"]
+        code, hdrs, audio = a.req(sw[1]["url"] + "&t=3")
+        check("…a dual-audio version: Japanese, then English; the English as AAC from 3 s on, made on the server " + json.dumps([(x["n"], x["label"]) for x in sw]),
+              [(x["n"], x["lang"]) for x in sw] == [(0, "ja"), (1, "en")] and sw[0]["browser"] and not sw[1]["browser"]
+              and code == 200 and hdrs.get("Content-Type") == "audio/aac" and audio[:2] in (b"\xff\xf1", b"\xff\xf9") and len(audio) > 50_000)
+        code_o, hdrs_o, opus = a.req(sw[1]["opus"] + "&t=3")
+        check("…or as Opus (Ogg), for browsers that play it", code_o == 200 and hdrs_o.get("Content-Type") == "audio/ogg" and opus[:4] == b"OggS" and len(opus) > 50_000)
+        code_l, _, lent_audio = a.req(snd[1]["url"] + "&t=0")
+        check("…the borrowed English the same way", code_l == 200 and lent_audio[:2] in (b"\xff\xf1", b"\xff\xf9") and len(lent_audio) > 50_000)
+        check("…only with the link the server made, and only for its profile",
+              a.req(sw[1]["url"].replace("?s=", "?s=0"))[0] == 403 and b.req(sw[1]["url"])[0] in (403, 404))
         e2, e2web = ver(2, 2160), ver(2, 720)
         check("a show: the server doesn't guess episode 2's version by itself (the page names the one it will play)",
               not a.j("/api/tv/addon/borrow?kind=series&item=tt0000049:1:2")["versions"])

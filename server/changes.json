@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.150",
+  "date": "2026-11-05",
+  "title": "Pick the audio language in a browser, and borrowed English plays there too",
+  "notes": [
+   "A movie or an episode in a browser has Audio in the player's More (⋮) menu, listing every sound track in the file: Japanese, English and so on, with each one's sound format and channels. Browsers can only play a file's first track themselves, so your server sends the one you pick in a sound format the browser plays (Opus, or AAC on Safari), kept in step with the picture. After a skip it picks up from the new spot.",
+   "It starts in the show's remembered language, otherwise your profile's (English; an anime set to Sub keeps Japanese). So a dual-audio anime starts in English in a browser too.",
+   "English audio borrowed from another version now plays in a browser too, not only on the TV and in the app.",
+   "Versions whose sound browsers can't decode (DTS, TrueHD, Dolby Digital) play in a browser now, with the sound coming from your server, and no longer say \"plays in the Encore TV app\" for that reason.",
+   "Mute, volume and Sound effects apply to the server's track the same way. Real-Debrid and your addon are still reached only by your server."
+  ]
+ },
+ {
   "version": "0.2.149",
   "date": "2026-11-05",
   "title": "Encore TV on a computer, with pop-up menus, a wide Versions window, and clicks that play",
@@ -422,16 +434,6 @@
    "It never asks while you're only listening: the player's Screen off, or Sound only.",
    "Presses on the TV app's own player and commands from your phone count, so it doesn't ask while you're using it.",
    "Docs: the Sound tools as built, and these choices."
-  ]
- },
- {
-  "version": "0.2.107",
-  "date": "2026-11-03",
-  "title": "Sound tools in the browser player (even volume, clear dialogue, night, custom)",
-  "notes": [
-   "A Sound button on the player (movies, shows and YouTube): Even volume (quiet parts and quiet dubs come up, loud",
-   "Remembered per show or movie; YouTube videos have one setting of their own. Account → Sound sets the default",
-   "This round works in browsers. The TV app gets the same choices in its own player with its next update (the page"
   ]
  }
 ]

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.149";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.150";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1500,7 +1500,7 @@ const WebEngine = (() => {
       if (est) out.push(`Connection speed (the player's estimate): ${(est / 1e6).toFixed(1)} Mbps`);
       return out;
     },
-    async stop() { video.pause(); audio.pause(); audio.removeAttribute("src"); if (sp) await sp.unload().catch(() => {}); else video.removeAttribute("src"); plan = null; },
+    async stop() { WebSound.detach(); video.pause(); audio.pause(); audio.removeAttribute("src"); if (sp) await sp.unload().catch(() => {}); else video.removeAttribute("src"); plan = null; },
     showVideo() { /* the <video> is part of the page */ },
   };
 })();
@@ -1881,7 +1881,7 @@ const Player = (() => {
     Cover.step(id, "Starting…");
     Sound.start(cur);
     clipStart = opts.start ?? savedPos(id);   // (where it was: a version that turns out to be the debrid service's clip goes on from there)
-    try { await E.load(p, clipStart, cur); if (!E.native && my === loadSeq) { AddonSubs.attach(p); Picture.set(p.remember?.picture); } }
+    try { await E.load(p, clipStart, cur); if (!E.native && my === loadSeq) { AddonSubs.attach(p); Picture.set(p.remember?.picture); WebSound.attach(p, cur); } }
     catch (e) { if (my === loadSeq) failed(e.message); }
     finally { if (my === loadSeq) loading = false; }
     if (my === loadSeq) { shown = id; if (advanced === id) advanced = null; }
@@ -2461,6 +2461,131 @@ const PlayStats = (() => {
   return { show };
 })();
 
+// ------------------------------------------------------------ a movie's or an episode's sound tracks, in a browser
+// A browser plays a file's first sound track only (Chrome and Firefox can't pick another one, nor decode DTS, TrueHD or
+// Dolby Digital). So the server lists the version's tracks and sends the one picked as AAC from where you are
+// (webaudio.py: Opus, or AAC), and it plays here in step with the picture, the video's own sound off; a borrowed English track too.
+// It starts in the show's remembered language, else the profile's (English; an anime set to Sub: Japanese), else the
+// file's own. The owner, 2026-11-05: "Make sure on a PC there is an option to change the audio language". (The app's
+// player picks among a file's tracks itself.)
+const WebSound = (() => {
+  const video = $("#video"), el = new Audio();
+  el.preload = "auto";
+  // Opus where the browser plays it (Chrome, Firefox, Edge: better for its size), else AAC (Safari)
+  const FMT = (() => { try { return el.canPlayType('audio/ogg; codecs="opus"') ? "opus" : "aac"; } catch { return "aac"; } })();
+  let tracks = null, cur = null, active = false, base = 0, seq = 0, timer = 0, holding = false, restartAt = 0, seekT = 0, vid = null;
+  const name = (x) => x.label.split(" · ")[0];
+  function stop() {
+    clearInterval(timer); timer = 0; holding = false;
+    el.pause(); el.removeAttribute("src"); try { el.load(); } catch { /* nothing loaded */ }
+  }
+  // its sound from t on; the picture waits until the sound comes (so they start together)
+  function start(t) {
+    stop();
+    base = t; restartAt = Date.now();
+    const playing = !video.paused;
+    if (playing) { holding = true; video.pause(); }
+    el.src = `${FMT === "opus" && cur.opus ? cur.opus : cur.url}&t=${t.toFixed(2)}`;
+    el.volume = video.volume; el.playbackRate = video.playbackRate;
+    if (playing) el.play().catch(() => {});   // (paused: it waits for Play, loading meanwhile)
+    timer = setInterval(sync, 400);
+  }
+  el.addEventListener("playing", () => {
+    if (!active || !holding) return;
+    holding = false; base = video.currentTime - el.currentTime;
+    video.play().catch(() => {});
+  });
+  el.addEventListener("error", () => {
+    if (!active || !el.getAttribute("src")) return;
+    toast(`Couldn't play ${name(cur)} here: the file's own sound instead`, 6000);
+    use(tracks?.find((x) => x.browser) || null, { remember: false });
+  });
+  // the sound follows the picture: a little faster or slower for a small drift, from the right place again for a big one
+  function sync() {
+    if (!active || holding) return;
+    if (video.paused || video.ended) { if (!el.paused) el.pause(); return; }
+    if (el.paused) el.play().catch(() => {});
+    if (el.readyState < 3) return;
+    const want = video.currentTime - base, d = el.currentTime - want;
+    if (Math.abs(d) > 1.0 && Date.now() - restartAt > 3000) return start(video.currentTime);
+    el.playbackRate = video.playbackRate * (Math.abs(d) < 0.03 ? 1 : 1 - Math.max(-0.05, Math.min(0.05, d * 0.5)));
+  }
+  video.addEventListener("pause", () => { if (active && !holding) el.pause(); });
+  video.addEventListener("play", () => {   // (the sound not loaded yet: the picture waits for it)
+    if (!active || holding) return;
+    if (el.readyState < 3) { holding = true; video.pause(); }
+    el.play().catch(() => {});
+  });
+  video.addEventListener("waiting", () => { if (active && !holding) el.pause(); });
+  video.addEventListener("ratechange", () => { if (active && !holding) el.playbackRate = video.playbackRate; });
+  video.addEventListener("volumechange", () => { if (!active) return; el.volume = video.volume; if (!video.muted) { el.muted = false; video.muted = true; } });
+  video.addEventListener("seeked", () => {   // (the place moved: the sound from there; a run of seeks, once)
+    if (!active || holding) return;
+    clearTimeout(seekT); seekT = setTimeout(() => { if (active) start(video.currentTime); }, 250);
+  });
+  video.addEventListener("emptied", () => detach());   // (another video; stopping says so itself: WebEngine.stop)
+  function detach() {
+    if (active) { video.muted = el.muted; active = false; }
+    stop(); tracks = null; cur = null; vid = null; seq++;
+  }
+  // x: one of the version's tracks; null or the file's own first one: the video's own sound
+  function use(x, { remember = true } = {}) {
+    if (remember && x && Player.current) Titles.remember(Player.current, { audio: x.n === "lent" ? "en" : x.lang });
+    cur = x;
+    if (!x || x.browser) {
+      if (active) { video.muted = el.muted; active = false; }
+      stop();
+      Controls.tick?.();
+      return;
+    }
+    if (!active) { el.muted = video.muted; video.muted = true; active = true; }
+    start(video.currentTime);
+    Controls.tick?.();
+  }
+  // what to start in: the show's remembered language, else the profile's, else the file's own (the server's copy when a
+  // browser can't decode it)
+  function first(plan) {
+    const want = [Titles.picks(Player.current)?.audio, ...(plan.tracks?.audio || [])].filter(Boolean).map((l) => Titles.lang2(l));
+    const own = tracks.filter((x) => x.n !== "lent"), lent = tracks.find((x) => x.n === "lent");
+    for (const l of want) {
+      const hit = own.find((x) => Titles.lang2(x.lang) === l && x.browser) || own.find((x) => Titles.lang2(x.lang) === l);
+      if (hit) return hit;
+      if (l === "en" && lent) return lent;
+    }
+    return own.find((x) => x.default) || own[0] || null;
+  }
+  async function attach(plan, it) {
+    detach();
+    if (!plan?.sound || Player.engine.native) return;
+    const my = seq;
+    vid = it?.id;
+    let r;
+    try { r = await api(plan.sound, { timeout: 60000 }); } catch { return; }
+    if (my !== seq || Player.current?.id !== vid) return;
+    tracks = r.tracks || [];
+    if (!tracks.length) return;
+    const x = first(plan);
+    if (x && !x.browser) use(x, { remember: false });
+    else cur = x;
+  }
+  function menu() {
+    if (!tracks?.length) return toast("This version's sound tracks aren't known yet");
+    Menu.show('<div class="menu-title">Audio</div>', tracks.map((x) => ({
+      label: x.label, icon: (cur ? cur === x : x.browser) ? "check" : "blank",
+      sub: x.n === "lent" ? "Lined up with this version by your server" : x.browser ? "" : "From your server, as it plays",
+      run: () => { if (x !== cur) { use(x); toast(`Audio: ${name(x)}`); } },
+    })));
+  }
+  return {
+    attach, menu, use, el, detach,
+    get tracks() { return tracks; }, get active() { return active; }, get base() { return base; },
+    get label() { return cur ? name(cur) : tracks?.length ? name(tracks.find((x) => x.browser) || tracks[0]) : ""; },
+    get choices() { return tracks?.length ? tracks.length > 1 || !tracks[0].browser : false; },
+    toggleMute() { if (active) el.muted = !el.muted; else video.muted = !video.muted; },
+    get muted() { return active ? el.muted : video.muted; },
+  };
+})();
+
 // ------------------------------------------------------------ captions: how they look
 // Per device (Account → Captions): where they sit, size, font, colours, outline, background.
 // YouTube's caption files place each line (often at the left edge): by default they're put at
@@ -2874,7 +2999,7 @@ const Controls = (() => {
     $("#ctl-chapter").textContent = chapters.length > 1 ? `• ${chapterAt(t).title}` : "";
     setIcon($("#ctl-play"), E().paused ? "play" : "pause");
     $("#ctl-play").setAttribute("aria-label", E().paused ? "Play" : "Pause");
-    setIcon($("#ctl-mute"), video.muted || !video.volume ? "muted" : "volume");
+    setIcon($("#ctl-mute"), WebSound.muted || !video.volume ? "muted" : "volume");
     setIcon($("#ctl-full"), document.fullscreenElement ? "unfull" : "full");
     const addon = Player.current?.type === "addon", cc = E().captions?.() || [];
     $("#ctl-cc").hidden = addon ? !AddonSubs.count : !cc.length;
@@ -2973,6 +3098,7 @@ const Controls = (() => {
         v.season != null ? { k: "next", top: true, icon: "next", label: "Next episode", run: () => Player.next(), only: "big" } : null,
         Pop.can() || document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: Pop.active ? "Back into the page" : "Pop out the player", run: () => $("#ctl-pip").click() } : null,
         { k: "versions", icon: "film", label: "Other versions…", run: () => Titles.pick(p.kind, p.item, Titles.pending.get(v.id) || { title: v.title, name: v.name }) },
+        WebSound.choices ? { k: "audio", icon: "audio", label: `Audio: ${WebSound.label}`, run: () => WebSound.menu() } : null,
         AddonSubs.count ? { k: "cc", icon: "cc", on: AddonSubs.on, label: "Subtitles", run: () => AddonSubs.menu() } : null,
         { k: "picture", top: true, icon: "aspect", on: Picture.mode !== "fit", label: `Picture size: ${Picture.name}`, run: () => Picture.menu() },
         { k: "fx", top: true, icon: "eq", on: Sound.now.mode !== "off", label: `Sound: ${Sound.label(Sound.now)}`, run: () => Sound.menu() },
@@ -3057,8 +3183,8 @@ const Controls = (() => {
   // pop out: the whole player (Chrome, Edge), or the browser's own picture-in-picture (just the video)
   $("#ctl-pip").onclick = () => (Pop.can() ? Pop.toggle() : (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.()))?.catch?.((e) => toast(e.message || "Couldn't pop it out"));
   $("#ctl-pip").hidden = !Pop.can() && !document.pictureInPictureEnabled;
-  $("#ctl-mute").onclick = () => { video.muted = !video.muted; update(); };
-  vol.oninput = () => { video.volume = +vol.value; video.muted = false; store.set("tv.volume", video.volume); update(); };
+  $("#ctl-mute").onclick = () => { WebSound.toggleMute(); update(); };
+  vol.oninput = () => { video.volume = +vol.value; if (WebSound.active) WebSound.el.muted = false; else video.muted = false; store.set("tv.volume", video.volume); update(); };
   video.addEventListener("click", () => {
     if (!on()) { if (stage.closest("#dock")) $("#dock-open").click(); return; }   // the corner player: back to the video
     if (matchMedia("(pointer: coarse)").matches && ctl.hidden) show(); else toggle();
@@ -3080,7 +3206,7 @@ const Controls = (() => {
     const arrows = !tvMode || stage.contains(document.activeElement) || document.fullscreenElement;
     const acts = {
       " ": toggle, k: toggle, j: () => seekBy(-10), l: () => seekBy(10), f: fullscreen, t: () => theater(),
-      m: () => { video.muted = !video.muted; update(); }, N: () => chapter(1), P: () => chapter(-1),
+      m: () => { WebSound.toggleMute(); update(); }, N: () => chapter(1), P: () => chapter(-1),
     };
     if (arrows) { acts.ArrowLeft = () => seekBy(-5); acts.ArrowRight = () => seekBy(5); }
     if (/^[0-9]$/.test(k) && dur) acts[k] = () => { E().time = (dur * +k) / 10; flash(E().time); };
@@ -3331,9 +3457,7 @@ const Titles = (() => {
     const t = (type) => { try { return !!document.createElement("video").canPlayType(type); } catch { return false; } };
     if (["mkv", "avi", "ts", "m2ts"].includes(v.container) && !t("video/x-matroska")) return false;
     if (v.codec === "hevc" && !t('video/mp4; codecs="hvc1.1.6.L120.90"')) return false;
-    if (v.audio === "dts" || v.audio === "dts-hd" || v.audio === "truehd") return false;
-    if ((v.audio === "ac3" || v.audio === "eac3" || v.audio === "atmos") && !t('audio/mp4; codecs="ec-3"')) return false;
-    return true;
+    return true;   // (its sound a browser can't decode, DTS, TrueHD or Dolby Digital: the server sends it as AAC: WebSound)
   }
   // why a version may not play right here, in words (null: it should)
   function whyNot(v) {
@@ -4248,7 +4372,7 @@ const Sleep = (() => {
 // Routed only into a running AudioContext (a suspended one would be silence); Off after that is a bypass. Not in
 // sound-only (#audio): browsers stop audio graphs in the background
 const WebFx = (() => {
-  let ctx = null, src = null, nodes = null, want = null, timer = null, gain = 0;
+  let ctx = null, src = null, src2 = null, nodes = null, want = null, timer = null, gain = 0;
   const db = (x) => Math.pow(10, x / 20);
   const ok = () => typeof window.AudioContext === "function" || typeof window.webkitAudioContext === "function";
   function build() {
@@ -4256,6 +4380,7 @@ const WebFx = (() => {
     ctx = ctx || new C();
     if (ctx.state !== "running") { ctx.resume?.().catch(() => {}); return false; }
     if (!src) src = ctx.createMediaElementSource($("#video"));
+    if (!src2) src2 = ctx.createMediaElementSource(WebSound.el);   // (a sound track from the server: WebSound)
     if (!nodes) {
       const split = ctx.createChannelSplitter(6), merge = ctx.createChannelMerger(6);
       const g = [...Array(6)].map(() => ctx.createGain());
@@ -4271,8 +4396,11 @@ const WebFx = (() => {
     return true;
   }
   function route(on) {
-    try { src.disconnect(); } catch { /* not yet */ }
-    src.connect(on ? nodes.split : ctx.destination);
+    for (const x of [src, src2]) {
+      if (!x) continue;
+      try { x.disconnect(); } catch { /* not yet */ }
+      x.connect(on ? nodes.split : ctx.destination);
+    }
   }
   function setParams(p) {
     const t = ctx.currentTime, n = nodes, to = (param, v) => param.setTargetAtTime(v, t, 0.05);

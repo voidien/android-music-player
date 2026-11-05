@@ -564,6 +564,30 @@ for playing on the box only. Found and fixed:
   iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
   (docs/vps/).
 
+## Sound tracks in a browser (0.2.150; the owner, 2026-11-05)
+
+"Make sure on a PC there is an option to change the audio language. I am not seeing that option." A browser plays a
+file's first sound track only: Chrome and Firefox have no way to pick another one (`audioTracks` is Safari's), and don't
+decode DTS, TrueHD or (mostly) Dolby Digital. The app's player picks among a file's tracks itself.
+
+- **The server** (`server/webaudio.py`): `GET /api/tv/addon/sound/<kind>/<item>/<v>?s=` lists a version's tracks
+  (`borrow.probe`: ffprobe reads the start of the file; six hours in the cache), each `{n, lang, label, codec, channels,
+  default, browser, url}` (browser: the file's first track in a sound a browser decodes), and the borrowed English
+  (`n: "lent"`) when it has one ready. `…/<n|lent>.opus?s=&t=` (Ogg; or `.aac`, ADTS, for a browser without Opus: Safari, and Playwright's Chromium, which
+  has Opus but not AAC) sends that track in stereo from t on, made by
+  ffmpeg as it's listened to (`-ss` before `-i`: the file's index, a jump, not a read from the start). Real-Debrid and
+  the addon are only ever reached by the server (`tv.version_source`). One at a time per profile and version (a seek
+  asks again; the one before is stopped), `WEBAUDIO_MAX` (4) on the server; the same signed link as the relay; counted
+  on Bandwidth. Each plan has its address (`plan.sound`).
+- **The page** (`WebSound`): with the version, it asks for the tracks and starts in the show's remembered language
+  (`Titles.picks`), else the plan's (`plan.tracks.audio`: English; an anime on Sub, Japanese), else the file's own; a
+  track a browser can't play (another one, or a DTS first one) comes from the server: the video muted, an `Audio` beside
+  it. The picture waits for the sound to start, so they start together; then the sound follows the picture (a few
+  percent faster or slower for a small drift, from the right place again past a second); a pause, a seek, the speed and
+  the volume follow it. Mute and the M key mute the sound you hear. The Sound effects take it too (a second source into
+  `WebFx`'s chain). More → Audio lists them; a pick is remembered for the show. `webOk` no longer turns a version down
+  for its sound.
+
 ## Encore TV on a computer (0.2.149; the owner's picks, 2026-11-05)
 
 "Change the UI away from the card menus when browsing on a web browser that is on a PC, and keep those for all the phone

@@ -2103,6 +2103,8 @@ class AddonRoutes:
                 "mime": s["mime"], "container": p["container"], "heights": [p["height"]] if p["height"] else [], "audio": None,
                 "codec": p["codec"], "hdr": p["hdr"] or p["dv"], "version": p, "addon": True,
                 "subtitles": [{k: x[k] for k in ("id", "lang", "label", "url")} for x in self.addon_subs(a, type_, item, s)],
+                # (a browser's Audio menu: the version's sound tracks, and the one picked as AAC from the server: webaudio.py)
+                "sound": f"/api/tv/addon/sound/{type_}/{urllib.parse.quote(item, safe=':')}/{p['v']}?s={addon_sig(self.uid, type_, item, p['v'])}",
                 "tracks": self.track_defaults(item)}
         if not getattr(self, "kid", None):
             lent, lent_subs = borrow.for_plan(self.uid, type_, item, p["v"], lambda what: addon_sig(self.uid, type_, item, what))

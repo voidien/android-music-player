@@ -54,7 +54,13 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi
   "-c:v", av1, ...speed, "-g", "25", "-an", "-f", "hls", "-hls_time", "1", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
   "-hls_segment_filename", path.join(clips, "live", "seg%d.m4s"), path.join(clips, "live", "index.m3u8")]);
 
-const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
+// a film with two sound tracks, Japanese first (a browser's Audio menu): VP9 and two Opus tracks, served whole by mock_media.py
+const files = mkdtempSync(path.join(tmpdir(), "encore-files-"));
+execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:duration=20",
+  "-f", "lavfi", "-i", "sine=frequency=880:duration=20", "-map", "0:v", "-map", "1:a", "-map", "2:a", "-t", "20", "-c:v", "libvpx-vp9", "-deadline", "realtime",
+  "-cpu-used", "8", "-g", "25", "-ac", "2", "-c:a", "libopus", "-b:a", "48k", "-metadata:s:a:0", "language=jpn", "-metadata:s:a:1", "language=eng",
+  "-disposition:a:0", "default", "-disposition:a:1", "0", "-f", "webm", path.join(files, "dual-sound.webm")]);
+const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1", MOCK_FILES_DIR: files,
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6", TV_MIN_REAL_S: "0",
   REAL_DEBRID_URL: `http://127.0.0.1:${MEDIA}/rd/rest/1.0`, DEBRID_CHECK_EVERY: "1",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
@@ -1046,6 +1052,37 @@ try {
       return Titles.best(vs, like).v === "c" && Titles.best(vs.slice(0, 2), like).v === "a" && Titles.best(vs, null).v === "a";
     }), "the version match: the most alike that plays here; one that may not play only when nothing else does; the addon's first with nothing to go on");
     await page.evaluate(() => store.set(ukey("autoplay"), true));
+  }
+  {   // a browser's Audio menu (the owner, 2026-11-05: "Make sure on a PC there is an option to change the audio language"): the
+      // version's sound tracks; one the browser can't pick comes from the server as AAC, in step with the picture (WebSound)
+    await page.goto(BASE + `/#/play/${encodeURIComponent("a:movie:tt0000047")}`);
+    await page.waitForFunction(() => Player.current?.id === "a:movie:tt0000047" && WebSound.tracks?.length === 2, null, { timeout: 30000 });
+    await page.waitForFunction(() => WebSound.active && /\/1\.(aac|opus)\?s=[^&]+&t=/.test(WebSound.el.src) && WebSound.el.currentTime > 0.3 && !WebSound.el.paused
+      && document.querySelector("#video").muted && document.querySelector("#video").currentTime > 0.3, null, { timeout: 30000 });
+    ok(await page.evaluate(() => WebSound.label) === "English", "a browser: a film whose file starts in Japanese starts in English (the profile's language), from the server");
+    const apart = await page.evaluate(() => Math.abs(WebSound.el.currentTime + WebSound.base - document.querySelector("#video").currentTime));
+    ok(apart < 0.6, `…in step with the picture (${apart.toFixed(2)} s apart)`);
+    await page.evaluate(() => document.querySelector("#ctl-more").click());
+    await page.click('#menu:not([hidden]) .menu-item:has-text("Audio: English")');
+    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Japanese")');
+    const names = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
+    ok(names.length === 2 && /^Japanese · Opus · 2\.0/.test(names[0]) && /^English · Opus · 2\.0/.test(names[1]),
+      "the player's More → Audio: the version's sound tracks (" + names.join(" | ") + ")");
+    await page.click('#menu:not([hidden]) .menu-item:has-text("Japanese")');
+    await page.waitForFunction(() => !WebSound.active && !document.querySelector("#video").muted && !WebSound.el.getAttribute("src"));
+    ok(await page.evaluate(() => Titles.picks(Player.current)?.audio) === "ja", "Audio → Japanese: the file's own sound again, remembered for this title");
+    await page.evaluate(() => WebSound.use(WebSound.tracks[1]));
+    await page.waitForFunction(() => WebSound.active && WebSound.el.currentTime > 0.2, null, { timeout: 20000 });
+    await page.evaluate(() => { document.querySelector("#video").currentTime = 9; });
+    await page.waitForFunction(() => /&t=(8|9|10)\.\d+$/.test(WebSound.el.src) && WebSound.el.currentTime > 0.2 && !WebSound.el.paused, null, { timeout: 20000 });
+    ok(true, "a seek: the sound comes from the new place");
+    await page.click("#ctl-mute", { force: true });
+    const mute = await page.evaluate(() => ({ el: WebSound.el.muted, video: document.querySelector("#video").muted }));
+    await page.click("#ctl-mute", { force: true });
+    ok(mute.el && mute.video && await page.evaluate(() => !WebSound.el.muted && document.querySelector("#video").muted), "Mute mutes the sound you hear (the server's), and unmutes it");
+    await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
+    await page.waitForFunction(() => !WebSound.active && !WebSound.el.getAttribute("src"), null, { timeout: 10000 });
+    ok(true, "stopping: the server's sound stops with it");
   }
   await page.goto(BASE + "/#/title/movie/tmdb:777");   // (listed by its TMDB id, as AIOStreams' catalogs do)
   await page.waitForSelector("#t-versions");

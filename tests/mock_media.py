@@ -181,6 +181,11 @@ def addon(path, host):
     if rest == "meta/movie/tmdb:777":   # like AIOStreams' TMDB catalogs: a movie by its TMDB id, its versions under its IMDb id
         return ok({"meta": {"id": "tmdb:777", "type": "movie", "name": "Test Movie (TMDB id)", "releaseInfo": "2021", "imdb_id": "tt0000001",
                             "behaviorHints": {"defaultVideoId": "tt0000001", "hasScheduledVideos": False}}})
+    if rest == "meta/movie/tt0000047":   # a film with two sound tracks, Japanese first (a browser's Audio menu: webaudio.py)
+        return ok({"meta": {"id": "tt0000047", "type": "movie", "name": "Dual Sound Film", "releaseInfo": "2022", "poster": f"{base}/img/p1.jpg"}})
+    if rest == "stream/movie/tt0000047":
+        return ok({"streams": [{"name": "AIOStreams\n1080p", "description": "Dual.Sound.Film.2022.1080p.WEB.Dual.Audio.webm",
+                                "url": f"{base}/files/dual-sound.webm", "behaviorHints": {"filename": "Dual.Sound.Film.2022.1080p.WEB.Dual.Audio.webm"}}]})
     if rest == "meta/movie/tt0000045":   # a film whose first version the debrid service doesn't have yet (it plays a clip)
         return ok({"meta": {"id": "tt0000045", "type": "movie", "name": "Uncached Film", "releaseInfo": "2020", "poster": f"{base}/img/p1.jpg"}})
     if rest == "meta/series/tt0000049":   # borrowed tracks, a show: its next episode's English comes by itself
