@@ -156,7 +156,8 @@ class MainActivity : Activity() {
         if (server == null) showSetup(null) else showWeb(server)
     }
 
-    private var started = false
+    var started = false   // (on screen: FrameRate switches the TV's mode only then)
+        private set
 
     override fun onStart() {
         super.onStart()

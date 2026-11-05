@@ -624,8 +624,12 @@ Decided on the "What's next, in phases" page (the owner, 2026-11-04). The audit'
 - **Trakt's live progress goes in order:** each profile's scrobbles are sent one at a time from a queue
   (`trakt_queue`); two heartbeats a moment apart ("playing", then "stopped") used to go in two background tasks that
   could reach Trakt the wrong way round, leaving it thinking the episode still played.
-- **The second Play/Pause from the TV's home screen [m13]:** not reproduced off the box (the log doesn't show where
-  that key went).
+- **The second Play/Pause from the TV's home screen [m13] (app 1.0.178):** the audit's numbers (1.3 s played in the 2.6 s
+  after the press) say it did pause, and something played again a second later: Match the TV's frame rate. Leaving
+  Encore resets the TV's mode, but a track change just then still started a switch behind the home screen: it paused,
+  the TV couldn't switch (Encore not showing), and its 4-second fallback played again over the press. Now no switch
+  starts out of sight (`MainActivity.started`), and leaving drops one under way: what it paused plays on at once, and
+  its late "play" (numbered, `holdSeq`) never lands. Not yet tried on the box (the TV wasn't free).
 
 ## Who's watching?, a TV locked to a kids profile, and the adult's phone (0.2.132, app 1.0.177)
 

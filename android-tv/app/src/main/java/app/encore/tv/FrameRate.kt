@@ -21,12 +21,17 @@ class FrameRate(private val activity: MainActivity) {
     private val main = Handler(Looper.getMainLooper())
     private var doneFor: String? = null
     private var waiting: DisplayManager.DisplayListener? = null
+    // a switch under way: the player it paused (to start again once the TV has switched), and its number. A switch that's
+    // dropped (Encore left meanwhile) bumps the number, so its late "play" never lands: the QA report's m13, a second
+    // Play/Pause from the TV's home screen undone a second later by the 4-second fallback's play
+    private var held: Player? = null
+    private var holdSeq = 0
 
     private fun display(): Display = @Suppress("DEPRECATION") activity.windowManager.defaultDisplay
 
     /** The player's tracks changed: the video's frame rate may be known now. */
     fun onTracks(c: Player?) {
-        if (c == null || !activity.isTV) return
+        if (c == null || !activity.isTV || !activity.started) return   // (out of sight: the TV's mode is the home screen's)
         val id = c.currentMediaItem?.mediaId ?: return
         val setting = Prefs.frameRate(activity)
         if (setting == "off" || (setting == "movies" && !id.startsWith("a:"))) { reset(); return }
@@ -63,7 +68,8 @@ class FrameRate(private val activity: MainActivity) {
 
     private fun switchTo(target: Display.Mode, c: Player) {
         val hold = c.playWhenReady
-        if (hold) c.pause()
+        val seq = ++holdSeq
+        if (hold) { c.pause(); held = c }
         val lp = activity.window.attributes
         lp.preferredDisplayModeId = target.modeId
         activity.window.attributes = lp
@@ -75,7 +81,9 @@ class FrameRate(private val activity: MainActivity) {
                 finished = true
                 waiting?.let { dm.unregisterDisplayListener(it) }
                 waiting = null
-                if (hold) main.postDelayed({ if (activity.player.controller === c) c.play() }, 700)   // (a moment for the TV's picture to settle)
+                if (hold) main.postDelayed({   // (a moment for the TV's picture to settle; not if the switch was dropped)
+                    if (seq == holdSeq && held === c && activity.player.controller === c) { held = null; c.play() }
+                }, 700)
             }
         }
         val l = object : DisplayManager.DisplayListener {
@@ -88,9 +96,14 @@ class FrameRate(private val activity: MainActivity) {
         main.postDelayed({ go() }, 4000)   // (a TV that doesn't say: it plays on after 4 s)
     }
 
-    /** Back to the TV's own mode (leaving Encore, or the setting off). */
+    /** Back to the TV's own mode (leaving Encore, or the setting off). A switch still under way is dropped: what it paused
+     *  plays on at once (music behind the home screen), and its own late "play" won't come. */
     fun reset() {
         doneFor = null
+        holdSeq++
+        waiting?.let { activity.getSystemService(DisplayManager::class.java).unregisterDisplayListener(it) }
+        waiting = null
+        held?.let { h -> held = null; if (activity.player.controller === h && !h.playWhenReady) h.play() }
         val lp = activity.window.attributes
         if (lp.preferredDisplayModeId != 0) {
             lp.preferredDisplayModeId = 0
