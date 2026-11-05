@@ -2071,8 +2071,8 @@ class AddonRoutes:
             row = lent.get(s["public"]["v"])
             if row:
                 return {"borrow": borrow.public(row)}
-            d = None if kid else borrow.donor_for(found, s)
-            return {"borrow": {"state": "can", "from": borrow.label_of(d["public"])}} if d else {}
+            d = None if kid else borrow.donor_for(found, s, maybe=True)
+            return {"borrow": {"state": "can" if borrow.wants_english(s["public"]) else "maybe", "from": borrow.label_of(d["public"])}} if d else {}
         self.send_json({"versions": [{**s["public"], **({"rd": rd(s.get("hash"))} if has else {}), **lend(s)} for s in found], "debrid": bool(has)})
 
     def api_tv_addon_play(self, qs, type_, item):
@@ -2109,6 +2109,13 @@ class AddonRoutes:
             if lent:
                 plan["borrowed"] = lent   # (the app plays its sound next to this version's picture: borrow.py)
             plan["subtitles"] += lent_subs
+            if not lent:   # (the app's Audio menu offers it: English from another version, or how far it's got)
+                row = app.store.borrow_get(self.uid, type_, item, p["v"])
+                d = borrow.donor_for(found, s, maybe=True)
+                if row and row["status"] != "failed":
+                    plan["lend"] = borrow.public(row)
+                elif d:
+                    plan["lend"] = {"state": "can", "from": borrow.label_of(d["public"])}
             if not lent and item.startswith("kitsu:") and anime.on(self.user) and anime.order_pref(self.user, item) == "dub" \
                     and borrow.wants_english(p):
                 borrow.auto(self.uid, a, type_, item, s, found)   # (the owner's pick: an anime set to Dub, by itself)

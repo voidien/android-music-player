@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.142",
+  "date": "2026-11-04",
+  "title": "English audio from another version is easier to find, and Back goes back to Versions",
+  "notes": [
+   "While a version with no English plays, the player's Audio menu offers English from another version (for example, \"English from the 1080p version…\"). Pick it and Encore gets it ready, then offers to switch.",
+   "In Versions…, a version that can get English sound says \"English audio: hold OK\".",
+   "Versions whose text doesn't say their languages are offered it too: Encore checks the file has no English first.",
+   "Back from a version's hidden menu (holding OK on it) goes back to Versions…, not to the episodes. So does picking Add English audio."
+  ]
+ },
+ {
   "version": "0.2.141",
   "date": "2026-11-04",
   "title": "What's new when your server updates, movie collections, and your shows on the TV's home screen",
@@ -420,17 +431,6 @@
    "More on each card, kept short: whose it is, what it's for (a button that only",
    "Themes show their colours. A row's short introduction sits under its heading.",
    "A show's or movie's cast and crew is a compact row under its description, so"
-  ]
- },
- {
-  "version": "0.2.99",
-  "date": "2026-11-03",
-  "title": "On a TV, the settings pages are rows of cards",
-  "notes": [
-   "OK on a card with choices opens them as big buttons (the current one ticked);",
-   "OK on a switch flips it, on a button presses it;",
-   "OK on a text card asks for the text (the keyboard comes up only then);",
-   "numbers (Server stats) are cards to look at, and a topic that's more than"
   ]
  }
 ]

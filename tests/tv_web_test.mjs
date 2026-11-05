@@ -923,13 +923,21 @@ try {
     await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Add English audio from the 1080p version")', { timeout: 10000 });
     await page.click('#menu:not([hidden]) .menu-item:has-text("Add English audio from the 1080p version")');
     await page.waitForFunction(() => /English audio/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 15000 });
+    await page.waitForSelector('#menu:not([hidden]) .menu-item[data-hold]:has-text("4K UHD")', { timeout: 20000 });
+    ok(true, "borrowed tracks: then back on Versions… (not the episodes: the owner, 2026-11-04)");
+    await page.click(subItem, { button: "right" });
+    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Play this version")', { timeout: 10000 });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('#menu:not([hidden]) .menu-item[data-hold]:has-text("4K UHD")', { timeout: 20000 });
+    ok(true, "a version's hidden menu: Back goes back to Versions…");
     await waitFor(page, (v) => fetch("/api/tv/addon/borrow?kind=series&item=kitsu:9:1").then((r) => r.json()).then((d) => d.versions[v]?.state === "failed"), lendee.v, { timeout: 30000 });
     ok(true, "borrowed tracks: Add English audio from the 1080p version, asked for (and, with no English in these files, it says it couldn't)");
     await page.keyboard.press("Escape");
     await post("/api/me/settings", { anime_audio: "dub" });
     const dubPlan = await (await page.request.get(BASE + `/api/tv/addon/play/series/kitsu:9:1?v=${lendee.v}`)).json();
     await post("/api/me/settings", { anime_audio: "sub" });
-    ok(dubPlan.borrowing === true && !dubPlan.borrowed, "borrowed tracks: an anime set to Dub, playing a version with no English: it's got ready by itself");
+    ok(dubPlan.borrowing === true && !dubPlan.borrowed && dubPlan.lend?.from === "the 1080p version",
+      "borrowed tracks: an anime set to Dub, playing a version with no English: it's got ready by itself (and the app's Audio menu offers it)");
   }
   {   // Next on an episode: the episode after it, in the version most like the one playing (each episode has its own files)
     const vers = async (id) => (await (await page.request.get(BASE + `/api/tv/addon/streams/series/${id}`)).json()).versions;

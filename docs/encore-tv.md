@@ -573,7 +573,11 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
   the same way (WebVTT). Two versions that don't line up (other cuts) still get it, marked: the Audio delay steps fix
   it (the owner's pick). No numpy: plain Python on the loudness, a second or two.
 - **Asked for:** hold OK on the version in Versions… → "Add English audio from the 1080p version" (a few minutes; ⏳
-  English audio 40% on it, then ＋ English audio); Remove the English audio there too. **By itself** for an anime set to
+  English audio 40% on it, then ＋ English audio); Remove the English audio there too. **0.2.142 (the owner: "I don't
+  see an option for English", "only 2 out of 8"):** a version that can get it says "English audio: hold OK" in the
+  list; the app's own Audio menu offers "English from the 1080p version…" (`lend` in the play plan, `TracksMenu.lendOffer`,
+  app 1.0.183); a version whose text doesn't say its languages is offered it too ("maybe": the job checks the file has
+  no English first); Back from a version's hidden menu, and getting it ready, go back to Versions…, not the episodes. **By itself** for an anime set to
   Dub when the version playing has no English (and for the next episode's version like it); while it plays, Encore
   asks every 20 s and offers Switch when it's ready (the same place, with the English).
 - **Playing:** the play plan's `borrowed: {audio, label, matched}` and the borrowed subtitles; the app merges the sound

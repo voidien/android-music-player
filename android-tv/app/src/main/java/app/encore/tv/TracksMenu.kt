@@ -114,15 +114,26 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
     /** The player's Picture size button: each size with what it does. */
     fun openPicture() = pickPicture()
 
+    /** English sound from another version of this one, as the page offers it ("English from the 1080p version…"; the
+     *  server's borrow.py), or null. Picked: the page gets it ready ({type: "borrow", id}). */
+    var lendOffer: String? = null
+
     private fun pickAudio(list: List<Choice>) {
         if (list.none { it.playable }) Toast.makeText(activity, "This version has no sound track Encore can play here", Toast.LENGTH_SHORT).show()
         val checked = list.indexOfFirst { it.selected }
         val names = list.map { if (it.playable) it.name else "${it.name} · this box can't play it" }
+        val offer = lendOffer
+        val extra = listOfNotNull(offer, "Audio delay: ${Sync.audioLabel()}…")
         AlertDialog.Builder(activity)
             .setTitle("Audio")
-            .setSingleChoiceItems((names + "Audio delay: ${Sync.audioLabel()}…").toTypedArray(), checked) { d, which ->
+            .setSingleChoiceItems((names + extra).toTypedArray(), checked) { d, which ->
                 d.dismiss()
-                if (which == list.size) { sync(subs = false); return@setSingleChoiceItems }
+                if (offer != null && which == list.size) {
+                    val id = player()?.currentMediaItem?.mediaId ?: return@setSingleChoiceItems
+                    activity.toPage(org.json.JSONObject().put("type", "borrow").put("id", id))
+                    return@setSingleChoiceItems
+                }
+                if (which >= list.size) { sync(subs = false); return@setSingleChoiceItems }
                 val p = player() ?: return@setSingleChoiceItems
                 val c = list[which]
                 if (!c.playable) {   // (in the file, but neither the box nor the TV or receiver takes that kind of sound)

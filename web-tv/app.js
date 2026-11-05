@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.141";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.142";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -529,7 +529,7 @@ view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) ro
 // ------------------------------------------------------------- menu sheet (from web/app.js)
 const Menu = (() => {
   const el = $("#menu"), bd = $("#sheet-backdrop");
-  let actions = [], open = false, pending = null, back = null, closed = null;
+  let actions = [], open = false, pending = null, back = null, closed = null, backTo = null;
   function draw(head, items) {
     actions = items.filter(Boolean);
     el.innerHTML = head + actions.map((a, i) => a.title
@@ -538,9 +538,11 @@ const Menu = (() => {
   }
   let shown = 0;   // which menu is open (show() says, so a late update() doesn't land on another one)
   // opts.onClose: after it closes, once its history entry is gone (whichever way: an item, Back, the backdrop)
+  // opts.back: Back (or the backdrop) goes there instead of out (a version's hidden menu: back to Versions…)
   function show(head, items, opts = {}) {
     back = document.activeElement;   // the focus goes back there when the menu closes (TV remote)
     closed = opts.onClose || null;
+    backTo = opts.back || null;
     shown++;
     draw(head, items);
     const host = document.fullscreenElement || Pop.host() || document.body;   // (in full screen, or the pop-out, only that shows)
@@ -556,6 +558,8 @@ const Menu = (() => {
     const was = back; back = null;
     setTimeout(() => { if ((!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement)) && was?.isConnected) was.focus({ preventScroll: true }); }, 0);
     const c = closed; closed = null;
+    const bt = backTo; backTo = null;
+    if (!pending && bt) pending = bt;   // (left by Back, not by one of its items: a step back)
     if (c) { const a = pending; pending = a ? () => { c(); a(); } : c; }
     if (!fromPop && history.state?.menu) history.back();
     else if (pending) { const a = pending; pending = null; setTimeout(a, 0); }
@@ -582,8 +586,9 @@ const Menu = (() => {
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) close(); });
   // the open menu's contents, replaced (a menu that opened at once, while what it lists was on its way); false when it was closed
-  function update(id, head, items) {
+  function update(id, head, items, opts = null) {
     if (!open || id !== shown) return false;
+    if (opts) backTo = opts.back || null;
     draw(head, items);
     el.scrollTop = 0;
     el.querySelector(".menu-item")?.focus({ preventScroll: true });
@@ -1305,6 +1310,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     } else if (m.type === "ended" && m.id === cur) cb.ended?.();
     else if (m.type === "advanced" && m.from === cur) cb.advanced?.(m.from, m.to);   // out of sight, the app started the next one itself
     else if (m.type === "error" && m.id === cur) cb.error?.(m.message || "couldn't play this video");
+    else if (m.type === "borrow" && m.id === cur) cb.borrow?.();   // (the app's Audio menu: English from another version)
     else if (m.type === "command" && m.name === "leave") Player.leaving(m);   // (Back on Home, twice: the app is left)
     else if (m.type === "command") cb.command?.(m.name, m);
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
@@ -1330,6 +1336,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
     ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: /\(from /.test(x.label || "") ? x.label : Titles.langName(x.lang) || x.label, url: abs(x.url) })),
       borrowed: p.borrowed ? { audio: abs(p.borrowed.audio), label: p.borrowed.label } : null,   // (English sound from another version: borrow.py)
+      lend: p.lend ? { label: /^(queued|waiting|reading|aligning)$/.test(p.lend.state) ? `English from ${p.lend.from}: getting it ready…` : `English from ${p.lend.from}…` } : null,
       tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: (({ sound, ...r }) => r)(p.remember || {}) },   // eslint-disable-line no-unused-vars
       picture: p.remember?.picture || "fit", subShift: SubShift.get(p.version?.v) } : {}) });
   const took = (p, startAt, d) => {   // (this page's idea of what plays, and the app's time bar's chapters and pictures)
@@ -1955,6 +1962,16 @@ const Player = (() => {
   // a playback error (links YouTube replaced, a stream it stopped sending): look it up again once
   // and carry on from the same spot; only a second failure is shown
   E.on("error", (m) => { Cover.hide(); if (!loading) failed(m); });   // while loading, open() hears it
+  // the app's Audio menu: English from another version of the one playing (borrow.py); Switch when it's ready
+  E.on("borrow", async () => {
+    const p = cur?.type === "addon" && Titles.parse(cur.id), v = addonPlan?.version?.v;
+    if (!p || !v) return;
+    try {
+      const r = await api("/api/tv/addon/borrow", { method: "POST", body: { kind: p.kind, item: p.item, v }, timeout: 45000 });
+      toast(r.borrow.state === "ready" ? "English audio is ready" : `Getting English audio ready from ${r.borrow.from}: Encore offers to switch when it's done`, 7000);
+      Borrow.watch(p.kind, p.item, v);
+    } catch (e) { toast(e.message, 8000); }
+  });
   const report = (message, recovered) => cur && api("/api/tv/report", { method: "POST", body: { video: { id: cur.id, title: cur.title },
     message, engine: E.native ? "app" : "web", recovered } }).catch(() => {});
   E.on("stall", (why) => report(`Stalled (${why}); loading started again`, true));
@@ -3078,7 +3095,8 @@ const Titles = (() => {
     let lines = v.lines.length ? v.lines : [v.name.trim() ? tags(v) : "", v.filename].filter(Boolean);
     if (v.rd?.ready) lines = lines.filter((x) => !/\bnot ready\b/i.test(x));   // (on Real-Debrid now: the addon's "Not Ready" is old news)
     const rd = [v.rd?.ready ? "⚡ On RD" : v.rd && !v.rd.failed && !v.rd.dead ? `⏳ RD ${v.rd.progress}%` : "",
-      v.borrow?.state === "ready" ? "＋ English audio" : /^(queued|waiting|reading|aligning)$/.test(v.borrow?.state || "") ? `⏳ English audio ${v.borrow.progress}%` : ""]
+      v.borrow?.state === "ready" ? "＋ English audio" : /^(queued|waiting|reading|aligning)$/.test(v.borrow?.state || "") ? `⏳ English audio ${v.borrow.progress}%`
+        : v.borrow?.state === "can" ? "English audio: hold OK" : ""]
       .filter(Boolean).join(" · ");
     const warn = webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
@@ -3170,7 +3188,8 @@ const Titles = (() => {
     const it = debrid ? readyItem(kind, item, show, v, all) : null;
     const head = `<div class="menu-head"><div><div class="t-title">${esc(label(v))}</div><div class="t-sub">${esc(!debrid ? "This version"
       : v.cached === false ? (v.hashed ? "Not on Real-Debrid yet" : "Not on Real-Debrid yet, and your addon doesn't say which torrent it is") : "Real-Debrid has it")}</div></div></div>`;
-    Menu.show(head, [...lend, it, { label: "Play this version", icon: "play", run: () => play(kind, item, show, v.v) }].filter(Boolean));
+    Menu.show(head, [...lend, it, { label: "Play this version", icon: "play", run: () => play(kind, item, show, v.v) }].filter(Boolean),
+      { back: () => pick(kind, item, show) });   // (Back: Versions… again, not the episodes: the owner, 2026-11-04)
   }
   // English audio (and subtitles) from another version, for one that has none (borrow.py; the owner's picks, 2026-11-04)
   function borrowItems(kind, item, show, v) {
@@ -3183,16 +3202,19 @@ const Titles = (() => {
         toast(r.borrow.state === "ready" ? "English audio is ready: it plays with this version" : `Getting English audio ready from ${r.borrow.from}: Encore tells you when it's done`, 6000);
         Borrow.watch(kind, item, v.v);
       } catch (e) { toast(e.message, 8000); }
+      pick(kind, item, show);   // (back to Versions…, its mark saying how far it is)
     };
-    if (b.state === "can") return [{ label: `Add English audio from ${b.from}`, icon: "audio",
-      sub: "Encore takes its English sound and subtitles, lines them up with this version (a few minutes), then this one plays with them", run: ask }];
+    if (b.state === "can" || b.state === "maybe") return [{ label: `Add English audio from ${b.from}`, icon: "audio",
+      sub: b.state === "maybe" ? "Its text doesn't say its languages: Encore checks it has no English, then lines the other's up with it (a few minutes)"
+        : "Encore takes its English sound and subtitles, lines them up with this version (a few minutes), then this one plays with them", run: ask }];
     if (b.state === "ready") return [{ label: `English audio added (from ${b.from})`, icon: "check",
       sub: b.matched === false ? "The two versions may not line up exactly: Audio & subtitles → Audio delay fixes it" : "In the Audio menu, and its subtitles in Subtitles", run: () => play(kind, item, show, v.v) },
       { label: "Remove the English audio", icon: "trash", run: async () => {
-        try { await api("/api/tv/addon/borrow", { method: "DELETE", body }); toast("Removed"); } catch (e) { toast(e.message); } } }];
+        try { await api("/api/tv/addon/borrow", { method: "DELETE", body }); toast("Removed"); } catch (e) { toast(e.message); }
+        pick(kind, item, show); } }];
     if (b.state === "failed") return [{ label: "Couldn't add English audio", icon: "info", sub: `${b.error || "It went wrong"}. Try again?`, run: ask }];
     return [{ label: `Getting English audio ready: ${b.progress}%`, icon: "clock",
-      sub: b.state === "waiting" ? `Waiting for Real-Debrid to get ${b.from} ready` : `From ${b.from}`, run: () => Borrow.watch(kind, item, v.v) }];
+      sub: b.state === "waiting" ? `Waiting for Real-Debrid to get ${b.from} ready` : `From ${b.from}`, run: () => { Borrow.watch(kind, item, v.v); pick(kind, item, show); } }];
   }
   // the hidden menu's line for a Not Ready version: get it ready, or how far Real-Debrid is (the owner's picks, 2026-11-04)
   const mins = (s) => s < 90 ? "under 2 min" : s < 5400 ? `about ${Math.round(s / 60)} min` : `about ${Math.round(s / 3600)} h`;
@@ -3232,7 +3254,8 @@ const Titles = (() => {
   // a version on the account: what Real-Debrid read from its file, then Play, or Play its lighter copy (where it has one)
   async function rdFile(kind, item, show, v, lend = []) {
     const head = (t) => `<div class="menu-head"><div><div class="t-title">${esc(label(v))}</div><div class="t-sub">${esc(t)}</div></div></div>`;
-    const menu = Menu.show(head("Asking Real-Debrid about the file…"), [{ label: "Cancel", icon: "close", run: () => {} }]);
+    const menu = Menu.show(head("Asking Real-Debrid about the file…"), [{ label: "Cancel", icon: "close", run: () => pick(kind, item, show) }],
+      { back: () => pick(kind, item, show) });
     let r;
     try { r = await api(`/api/tv/debrid/details?kind=${enc(kind)}&item=${enc(item)}&v=${enc(v.v)}`, { timeout: 45000 }); }
     catch (e) { if (Menu.isOpen(menu)) { Menu.close(); toast(e.message); } return; }
@@ -3245,7 +3268,7 @@ const Titles = (() => {
       { label: "Play", icon: "play", run: () => play(kind, item, show, v.v) },
       r.light ? { label: "Play the lighter copy", icon: "play", sub: "For a slow connection: smaller, and it may not seek", run: () => play(kind, item, show, v.v, true) } : null,
       ...lend,
-    ].filter(Boolean));
+    ].filter(Boolean), { back: () => pick(kind, item, show) });
   }
   function play(kind, item, show, v, light = false) {
     const k = key(kind, item);

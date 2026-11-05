@@ -65,15 +65,21 @@ def wants_english(p):
     return "en" not in said if said else p.get("lang") == "sub"
 
 
+def unknown(p):
+    """A version whose text doesn't say its sound's languages at all (no 🗣, not marked sub, dub or dual)."""
+    return not (p.get("audio_langs") or []) and p.get("lang") is None
+
+
 def _has_english(p):
     said = p.get("audio_langs") or []
     return "en" in said if said else p.get("lang") in ("dual", "dub")
 
 
-def donor_for(found, s):
+def donor_for(found, s, maybe=False):
     """The version to borrow from for s: one with English sound and a track in s's own language to line up with (dual
-    audio) before an English-only one, ready before not, the closest in quality. None when there's none."""
-    if not wants_english(s["public"]):
+    audio) before an English-only one, ready before not, the closest in quality. None when there's none. maybe: s's own
+    languages may be unknown too (asked for by hand: the job checks it has no English first)."""
+    if not (wants_english(s["public"]) or (maybe and unknown(s["public"]))):
         return None
     own = s["public"].get("audio_langs") or ["ja"]
 
@@ -326,7 +332,7 @@ def start(uid, a, kind, item, v, auto=False):
     row = app.store.borrow_get(uid, kind, item, v)
     if row and row["status"] != "failed":
         return row
-    d = donor_for(found, s)
+    d = donor_for(found, s, maybe=not auto)
     if not d:
         raise LookupError("No other version of this one has English audio")
     info = {"from": label_of(d["public"]), "donor": d["public"]["v"], "auto": auto, "target_name": s["public"].get("name") or ""}

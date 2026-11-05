@@ -128,6 +128,8 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
                 else o.optString("mime").takeIf { it == MimeTypes.VIDEO_MATROSKA || it == MimeTypes.VIDEO_MP4 || it == MimeTypes.VIDEO_WEBM })
             .setMediaMetadata(meta)
         borrowedAudio(o)?.let { builder.setRequestMetadata(MediaItem.RequestMetadata.Builder().setExtras(BorrowingSourceFactory.extras(it)).build()) }
+        // the Audio menu's offer of English from another version (none once it's borrowed)
+        (context as? MainActivity)?.let { a -> runCatching { a.quality.tracks.lendOffer = o.optJSONObject("lend")?.optString("label")?.takeIf { it.isNotEmpty() } } }
         val subs = o.optJSONArray("subtitles")
         if (subs != null && subs.length() > 0) {   // the addon's subtitles, next to the file's own
             val list = mutableListOf<MediaItem.SubtitleConfiguration>()

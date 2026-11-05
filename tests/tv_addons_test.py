@@ -460,6 +460,8 @@ def main():
         raw4k, dual = next(v for v in vs if v["height"] == 2160), next(v for v in vs if v["height"] == 1080)
         check("borrowed tracks: the Japanese-only version can borrow English audio from the dual-audio one",
               raw4k.get("borrow") == {"state": "can", "from": "the 1080p version"} and "borrow" not in dual)
+        check("borrowed tracks: the 4K's play plan offers it (the app's Audio menu: English from the 1080p version…)",
+              a.j(f"/api/tv/addon/play/movie/tt0000048?v={raw4k['v']}").get("lend") == {"state": "can", "from": "the 1080p version"})
         body = {"kind": "movie", "item": "tt0000048", "v": raw4k["v"]}
         check("borrowed tracks: asked for (the job starts)", a.j("/api/tv/addon/borrow", method="POST", body=body)["borrow"]["state"] in ("queued", "reading", "aligning", "ready"))
         for _ in range(300):
@@ -469,6 +471,9 @@ def main():
             time.sleep(0.2)
         check("borrowed tracks: ready, lined up with the 4K (the other version read once): " + json.dumps(bst),
               bst.get("state") == "ready" and bst["matched"] is True and bst["audio"] and bst["subs"] == 1 and bst["progress"] == 100)
+        offer = a.j(f"/api/tv/addon/play/movie/tt0000048?v={dual['v']}")
+        check("borrowed tracks: a version with English offers nothing; the 4K's plan offers it (the app's Audio menu) until it's ready",
+              "lend" not in offer and "borrowed" not in offer)
         plan = a.j(f"/api/tv/addon/play/movie/tt0000048?v={raw4k['v']}")
         lent = plan.get("borrowed") or {}
         bsub = next((x for x in plan["subtitles"] if "(from the 1080p version)" in x["label"]), None)
