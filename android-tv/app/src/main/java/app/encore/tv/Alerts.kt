@@ -61,7 +61,8 @@ object Alerts {
         val since = Prefs.alertsSince(c)
         if (since <= 0.0) { Prefs.setAlertsSince(c, o.optDouble("now", 0.0)); return 0 }   // (the first check here: from now on)
         val items = o.optJSONArray("items") ?: return 0
-        val fresh = (0 until items.length()).map { items.getJSONObject(it) }.filter { it.optDouble("at", 0.0) > since }
+        val fresh = (0 until items.length()).map { items.getJSONObject(it) }
+            .filter { it.optDouble("at", 0.0) > since && it.optString("kind") != "kidask" }   // (a kid's ask: KidAsks, sooner)
         if (fresh.isEmpty()) return 0
         Prefs.setAlertsSince(c, fresh.maxOf { it.optDouble("at", 0.0) })
         val nm = NotificationManagerCompat.from(c)

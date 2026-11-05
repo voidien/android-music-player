@@ -39,6 +39,13 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
     private var attempts = 0
     private var endedSent: String? = null
 
+    /** The next one in a list or the queue (an album, a playlist), handed over by the page ahead of time: {after: the
+     *  video now, item: what play() takes}. With the app out of sight the page may not get to it (the QA report's B1: an
+     *  album behind the TV's home screen stopped after one track, and coming back played that one again), so the app
+     *  starts it itself and tells the page ({type: "advanced", from, to}); on screen the page does it, as before. */
+    private var nextUp: JSONObject? = null
+    fun setNext(o: JSONObject?) { nextUp = o }
+
     /** Called when the controller is ready (MainActivity attaches the video view to it). */
     var onReady: ((MediaController) -> Unit)? = null
 
@@ -104,6 +111,8 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         val meta = MediaMetadata.Builder()
             .setTitle(o.optString("title").takeUnless { o.isNull("title") })
             .setArtist(o.optString("channel").takeUnless { o.isNull("channel") || it.isEmpty() })   // (a JSON null is "null" to optString)
+            // (Android's now playing shows title, artist, album: none read "null" there, the QA report's m3)
+            .setAlbumTitle(o.optString("album").takeUnless { o.isNull("album") || it.isEmpty() } ?: "Encore TV")
             .setArtworkUri(o.optString("art").takeIf { it.isNotEmpty() && !o.isNull("art") }?.let { Uri.parse(it) })
             .setDurationMs(o.optLong("duration").takeIf { it > 0 }?.let { it * 1000 })
             .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
@@ -374,6 +383,13 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
         )
         if (c.playbackState == Player.STATE_ENDED && endedSent != item.mediaId) {
             endedSent = item.mediaId
+            val n = nextUp?.takeIf { hidden && it.optString("after") == item.mediaId }?.optJSONObject("item")
+            if (n != null && n.optString("id").isNotEmpty() && n.optString("url").isNotEmpty()) {
+                nextUp = null
+                play(n)
+                send(JSONObject().put("type", "advanced").put("from", item.mediaId).put("to", n.getString("id")))
+                return
+            }
             send(JSONObject().put("type", "ended").put("id", item.mediaId))
         }
         if (c.isPlaying || c.playbackState == Player.STATE_BUFFERING) main.postDelayed(ticker, if (hidden) 20_000 else 500)

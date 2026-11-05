@@ -181,6 +181,22 @@ def addon(path, host):
     if rest == "meta/movie/tmdb:777":   # like AIOStreams' TMDB catalogs: a movie by its TMDB id, its versions under its IMDb id
         return ok({"meta": {"id": "tmdb:777", "type": "movie", "name": "Test Movie (TMDB id)", "releaseInfo": "2021", "imdb_id": "tt0000001",
                             "behaviorHints": {"defaultVideoId": "tt0000001", "hasScheduledVideos": False}}})
+    if rest == "meta/movie/tt0000045":   # a film whose first version the debrid service doesn't have yet (it plays a clip)
+        return ok({"meta": {"id": "tt0000045", "type": "movie", "name": "Uncached Film", "releaseInfo": "2020", "poster": f"{base}/img/p1.jpg"}})
+    if rest == "stream/movie/tt0000045":
+        return ok({"streams": [
+            {"name": "\U0001f525 4K UHD", "description": "\U0001f3ac Uncached Film (2020)\n\U0001f4e6 6.46 GB\n\u274c Not Ready (RD) \U0001f50d Comet\n\U0001f517 " + "c0ffee" * 6 + "abcd",
+             "url": f"{base}/videoplayback/addonmovie2.136.mp4", "behaviorHints": {"filename": "Uncached.Film.2020.2160p.mkv", "videoSize": 6460000000}},
+            {"name": "\U0001f680FHD", "description": "\U0001f3ac Uncached Film (2020)\n\U0001f4e6 1.2 GB\n\u26a1Ready (RD) \U0001f50d Meteor",
+             "url": f"{base}/videoplayback/addonmovie1.136.mp4", "behaviorHints": {"filename": "Uncached.Film.2020.1080p.WEB.x264.mp4", "videoSize": 1200000000}}]})
+    if rest == "meta/movie/tt0000046":   # two versions Real-Debrid doesn't have: one nobody shares, one it can fetch
+        return ok({"meta": {"id": "tt0000046", "type": "movie", "name": "Two Torrents", "releaseInfo": "2021", "poster": f"{base}/img/p1.jpg"}})
+    if rest == "stream/movie/tt0000046":
+        return ok({"streams": [
+            {"name": "\U0001f525 4K UHD", "description": "\U0001f3ac Two Torrents (2021)\n\u274c Not Ready (RD)\n\U0001f517 " + "dead" + "0" * 36,
+             "url": f"{base}/videoplayback/addonmovie2.136.mp4", "behaviorHints": {"filename": "Two.Torrents.2021.2160p.mkv"}},
+            {"name": "\U0001f680FHD", "description": "\U0001f3ac Two Torrents (2021)\n\u274c Not Ready (RD)\n\U0001f517 " + "beef" * 10,
+             "url": f"{base}/videoplayback/addonmovie1.136.mp4", "behaviorHints": {"filename": "Two.Torrents.2021.1080p.mkv"}}]})
     if rest == "meta/movie/tt0000044":   # a film your addon has nothing to play for
         return ok({"meta": {"id": "tt0000044", "type": "movie", "name": "Nothing Film", "releaseInfo": "2020", "poster": f"{base}/img/p1.jpg"}})
     if rest == "stream/movie/tt0000044":
@@ -462,6 +478,80 @@ def tmdb(path, query, host):
     return 404, b'{"status_message": "not found"}', "application/json"
 
 
+RD_CALLS = []      # what Encore asked the fake Real-Debrid (method, path, form), for tests to check
+RD_TORRENTS = {}   # the fake account's torrents: id -> {id, hash, status, progress, files, looks, ...}
+RD_LIMIT = [25]    # how many it fetches at once (POST /rd-limit/<n> changes it)
+
+
+def rd_api(method, path, form, headers):
+    """A fake Real-Debrid at /rd/rest/1.0/...: key "rdgoodkey0123456789abcdef" works (any other: bad_token). A torrent
+    added waits for its files to be picked; picked, it's 40% (5 MB/s, 12 sharing) at the next looks, then downloaded,
+    with a link for each picked file; a link unrestricted is the media host's own test video. Hash "dead…": nobody shares it."""
+    import json
+    ok = lambda d, code=200: (code, json.dumps(d).encode() if d is not None else b"", "application/json")  # noqa: E731
+    base = f"http://{headers.get('host') or '127.0.0.1'}"
+    p = path[len("/rd/rest/1.0"):]
+    RD_CALLS.append({"method": method, "path": p, "form": form})
+    if headers.get("authorization") != "Bearer rdgoodkey0123456789abcdef":
+        return ok({"error": "bad_token", "error_code": 8}, 401)
+    if p == "/user":
+        return ok({"id": 1, "username": "voidtest", "type": "premium", "premium": 5 * 86400 + 3600, "expiration": "2026-11-09T00:00:00.000Z"})
+    if p == "/torrents" and method == "GET":
+        return ok([{"id": t["id"], "hash": t["hash"], "status": t["status"], "progress": t["progress"], "filename": t["filename"],
+                    "bytes": 2_000_000_000, "added": "2026-11-04T20:00:00.000Z"} for t in reversed(list(RD_TORRENTS.values()))])
+    if p == "/torrents/activeCount":
+        return ok({"nb": sum(1 for t in RD_TORRENTS.values() if t["status"] in ("queued", "downloading")), "limit": RD_LIMIT[0]})
+    if p == "/torrents/addMagnet" and method == "POST":
+        h = (form.get("magnet") or "").rsplit(":", 1)[-1].lower()
+        if len(h) != 40:
+            return ok({"error": "magnet_error", "error_code": 29}, 400)
+        tid = f"T{len(RD_TORRENTS) + 1}"
+        RD_TORRENTS[tid] = {"id": tid, "hash": h, "status": "waiting_files_selection", "progress": 0, "looks": 0, "filename": f"Torrent {tid}",
+                            "files": [{"id": 1, "path": "/Uncached.Film.2020.2160p.mkv", "bytes": 1500, "selected": 0},
+                                      {"id": 2, "path": "/Show.S01E02.mkv", "bytes": 1000, "selected": 0},
+                                      {"id": 3, "path": "/Show.nfo", "bytes": 1, "selected": 0}]}
+        return ok({"id": tid, "uri": f"https://api.real-debrid.com/rest/1.0/torrents/info/{tid}"}, 201)
+    m = re.match(r"^/torrents/selectFiles/(T\d+)$", p)
+    if m and method == "POST" and m.group(1) in RD_TORRENTS:
+        t = RD_TORRENTS[m.group(1)]
+        picked = set((form.get("files") or "").split(","))
+        for f in t["files"]:
+            f["selected"] = 1 if str(f["id"]) in picked or "all" in picked else 0
+        t["status"] = "queued"
+        return ok(None, 204)
+    m = re.match(r"^/torrents/info/(T\d+)$", p)
+    if m and m.group(1) in RD_TORRENTS:
+        t = RD_TORRENTS[m.group(1)]
+        dead = t["hash"].startswith("dead")
+        if t["status"] in ("queued", "downloading"):
+            t["looks"] += 1
+            t["status"], t["progress"] = ("downloading", 0 if dead else 40) if dead or t["looks"] < 3 else ("downloaded", 100)
+        out = {k: v for k, v in t.items() if k != "looks"}
+        out["bytes"] = 2_000_000_000
+        if t["status"] == "downloading":
+            out.update(speed=0 if dead else 5_000_000, seeders=0 if dead else 12)
+        if t["status"] == "downloaded":
+            out["links"] = [f"https://real-debrid.com/d/{t['id']}F{f['id']}" for f in t["files"] if f["selected"]]
+        return ok(out)
+    m = re.match(r"^/torrents/delete/(T\d+)$", p)
+    if m and method == "DELETE":
+        return ok(None, 204) if RD_TORRENTS.pop(m.group(1), None) else ok({"error": "unknown_ressource", "error_code": 7}, 404)
+    if p == "/unrestrict/link" and method == "POST":
+        link = form.get("link") or ""
+        return ok({"id": "U" + link.rsplit("/", 1)[-1], "filename": "file.mkv", "mimeType": "video/x-matroska", "filesize": 1500, "streamable": 1,
+                   "download": f"{base}/videoplayback/addonmovie1.136.mp4?rd={link.rsplit('/', 1)[-1]}"})
+    m = re.match(r"^/streaming/mediaInfos/(U\w+)$", p)
+    if m:
+        return ok({"filename": "file.mkv", "type": "movie", "duration": 1420.5,
+                   "details": {"video": {"und1": {"codec": "h264", "height": 1080, "colorspace": "bt709"}},
+                               "audio": {"jpn1": {"lang": "Japanese", "lang_iso": "jpn"}, "eng1": {"lang": "English", "lang_iso": "eng"}},
+                               "subtitles": {"eng1": {"lang": "English"}, "spa1": {"lang": "Spanish"}}}})
+    m = re.match(r"^/streaming/transcode/(U\w+)$", p)
+    if m:
+        return ok({"liveMP4": {"full": f"{base}/videoplayback/addonmovie1.136.mp4?light=1"}})
+    return ok({"error": "unknown_ressource", "error_code": 7}, 404)
+
+
 def trakt_api(method, path, body, headers):
     """A fake Trakt at /trakt/...: client id "tid", secret "tsecret"; device code "dev1" is approved on the second ask."""
     import json
@@ -584,6 +674,19 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/rd/rest/1.0/"):   # a fake Real-Debrid (form-encoded, as the real one)
+            n = int(self.headers.get("Content-Length") or 0)
+            form = dict(urllib.parse.parse_qsl((self.rfile.read(n) or b"").decode()))
+            return self.send(*rd_api("POST", path, form, {k.lower(): v for k, v in self.headers.items()}))
+        m = re.match(r"^/rd-limit/(\d+)$", path)
+        if m:
+            RD_LIMIT[0] = int(m.group(1))
+            return self.send(200, b"ok")
+        if path == "/rd-calls":
+            import json
+            body = json.dumps(RD_CALLS).encode()
+            RD_CALLS.clear()
+            return self.send(200, body, "application/json")
         if path.startswith("/trakt/"):
             import json
             n = int(self.headers.get("Content-Length") or 0)
@@ -649,12 +752,16 @@ class H(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/rd/rest/1.0/"):
+            return self.send(*rd_api("DELETE", path, {}, {k.lower(): v for k, v in self.headers.items()}))
         if path.startswith("/trakt/"):
             return self.send(*trakt_api("DELETE", path, {}, {k.lower(): v for k, v in self.headers.items()}))
         return self.send(404, b"{}", "application/json")
 
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
+        if u.path.startswith("/rd/rest/1.0/"):
+            return self.send(*rd_api("GET", u.path, {}, {k.lower(): v for k, v in self.headers.items()}))
         if u.path.startswith("/img/"):
             if os.environ.get("MOCK_IMG_FILE"):
                 with open(os.environ["MOCK_IMG_FILE"], "rb") as f:

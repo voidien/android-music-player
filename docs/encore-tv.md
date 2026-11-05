@@ -534,6 +534,106 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## The second box audit (app 1.0.176): playback fixes (the owner's phase 2, 2026-11-04; with the next release)
+
+Decided on the "What's next, in phases" page (the owner, 2026-11-04). The audit's IDs in brackets.
+
+- **A list you chose plays whole [B9].** A playlist or an album (its page, Play all), your own playlists, Watch later
+  and Liked play every video in order, watched or not (`WHOLE` lists in web-tv/app.js: `regList(items, WHOLE)` or
+  `grid(…, {meta: WHOLE})`; the player's `whole`). Hide watched thins out only Up next's suggestions and the feeds
+  (Home's rows, search, a channel). Before, an album skipped its tracks played the day before.
+- **Up next plays what its card names [B2].** At the end of a video two things asked for the next one at once (its
+  ending, and Up next's countdown or Play now); the second asked after the first had begun, when the card's video
+  counted as played, and picked the one after it, which won. Now a video moves on once (`Player.advance`), cleared
+  when it's shown again.
+- **Music behind the TV's home screen plays on [B1].** 20 s into a video of a list you started from or your queue,
+  the page hands the app the next one, its plan and details (`handNext`; `GET /api/tv/play/<id>?ahead=1` isn't counted
+  as playing). When a video ends with the app out of sight, the app starts that one itself (`PlayerLink.setNext`;
+  bridge `setNext`) and tells the page (`{type: "advanced", from, to}`), which follows it without loading it again
+  (`open(id, {adopted: true})`, `NativeEngine.adopt`). Not Autoplay's picks: out of sight, only a list or your
+  queue goes on (the owner's pick). Not after a Short (but your queue), not when the sleep timer ends with this one,
+  not after Up next's Cancel. On screen, the page starts the next one as before.
+- **Nothing plays after a Short** but your own queue (the owner's pick; the audit's Short went on into a 13-minute
+  video). The server marks a video as a Short when its details are 3 minutes or less and taller than wide (`ytv.norm_watch`).
+- **Holding left or right to seek [UX note]:** 10 s steps for the first 2 s held, then 30 s, then a minute, a step
+  every 150 ms whatever the remote's repeat rate (`SeekExtras.heldStep`), on the focused bar and with the controls
+  hidden; the time over the bar in bigger type on TVs. Before: flat 10 s steps at the remote's 20 a second, 9 minutes in
+  3 s.
+- **Long videos' time [P2]:** an hour or longer, the place has its hour too ("0:00:39 · 3:24:06"; `ControlsStyle.hourPlace`).
+- **Android's now playing [m3]:** the album field (shown as "null") says Encore TV. The empty session left after
+  leaving is still there (needs the box).
+- **Playback health on Server stats (the owner's pick).** The page counts, for the video playing, how long it played
+  and how long it waited to load once it had started (not its start, nor just after a seek), and how many times it
+  stopped to load (`healthTick`), and sends it with the heartbeat (`/api/tv/playing` `health`); Server stats lists the
+  last 30 plays with the share loading, the stops, the quality and the way the device reaches the server (Playback
+  health). Over 2% shows in the warning colour. In the diagnostics export too.
+- **Stalls [B3] and slower starts [m14]: being looked into.** The box's log shows the data arriving far too slowly in a
+  stall (0.3 s of video per 6 s), not a decoding problem. YouTube from the owner's home is fast and steady (70–110 Mbps
+  per 4 MB piece, no refusals), and the audit's video needs 1.5 Mbps (AV1 1080p50). The server (iota) is at another
+  site, 63 ms away; one connection to it from home carries about 14 Mbps. The box lost its 720p quality in the
+  reinstall for the new TV key (its settings weren't kept on the server yet), so it starts on Auto. The server's side
+  of the audit's session (Server stats → Speed → Export) is what's next; the owner picked "fix the cause only" (no
+  automatic quality changes), and the box's default quality waits for that.
+- **The debrid service's "not cached yet" clip (the owner, 2026-11-04).** A version Real-Debrid doesn't have yet ("❌ Not
+  Ready (RD)") plays a few seconds of "The media you tried to play is not cached yet… try again soon" (asking for its
+  link is what makes the addon add it to Real-Debrid); its end counted the episode as watched (Trakt, AniList) and the
+  next one started. Now: Encore reads Ready / Not Ready from a version's text (`addons.cached_of`: ⚡ Ready, ❌ Not Ready,
+  [RD+], [RD download], Cached / Uncached, ⏳; the version's `cached`); when it picks by itself (none picked, the next
+  episode, a version that fails) a Ready one comes first (`Titles.best`, `api_tv_addon_play`); a movie's or an
+  episode's file under a minute, or under 3 minutes when the version is big or says Not Ready, is that clip
+  (`isClip`): never saved or counted, and the next best version plays from where you were ("Not on your debrid
+  service yet: trying …"). The server never counts a movie's or an episode's place, nor tells Trakt, for a file under
+  90 s (`MIN_REAL_S`). How to get a version or a whole season pack Ready without the clip: the owner's page
+  "Getting versions Ready on Real-Debrid" (artifact HTciJorRaV8zZrwWpnrGQG).
+- **Getting a version ready on Real-Debrid (the owner's picks, 2026-11-04; `server/debrid.py`).** Each profile may add
+  its own Real-Debrid API key (Account → Movies & shows → Real-Debrid; checked with Real-Debrid's `/user`, kept like the
+  Trakt sign-in in `tv_debrid`, never sent to a page). Under a Not Ready version in Versions…, **Get it ready on
+  Real-Debrid** (a season pack: "Get E1–6 ready", from any of its episodes; `addons.pack_of`) adds its torrent to the
+  account by its hash (`addons.hash_of`: the stream's `infoHash`, or one its text carries: AIOStreams' format with
+  `{stream.infoHash}`; never one in its link; a hash in the lines isn't shown) and picks its video files. Nothing plays,
+  and the addon's links aren't asked. Encore looks every 10 minutes for an hour (`DEBRID_CHECK_EVERY`, `_FOR`), shows how
+  far along it is under the version, and a bell alert ("Ready on Real-Debrid", on the phone too) opens it. A version
+  done counts as Ready when Encore picks. The next episode ahead (the owner's idea): a minute into an episode, the server
+  looks at the next one's versions and, with none Ready, asks Real-Debrid for its first Not Ready one that says its
+  torrent (`/api/tv/debrid/ahead`, once a day per episode). Not in kids profiles. Tests: a fake Real-Debrid in
+  `tests/mock_media.py` (`rd_api`); nothing is ever sent to the real one.
+- **What else the key does (the owner's second page, 2026-11-04, every pick taken).** While it gets ready: how far, how
+  fast, how many share it, time left (`debrid.public`); nobody sharing it after 10 minutes: "Nobody is sharing this one",
+  with Get the next one ready; the account fetching all it can (`/torrents/activeCount`): the job waits and is added by
+  itself when there's room (a day at most), and Server stats says "3 of 25 downloading". A version whose torrent is on
+  the account (downloaded) is Ready whatever the addon's list says and **plays straight from Real-Debrid**: the file's
+  link (by its name for an episode in a pack: S01E03, 1x03, an anime's own number; a movie: its biggest video) is
+  unrestricted on the server (`debrid.direct`, kept 3 hours) and relayed as usual; any trouble there (a link that fails)
+  and the addon's own link plays. Under such a version, "On your Real-Debrid: the file's details" (Real-Debrid's
+  `/streaming/mediaInfos`: length, sound languages, subtitles in the file, HDR) with Play it and, where Real-Debrid has
+  one, its lighter copy (`/streaming/transcode`, `?light=1`). Two episodes before a season ends, the next season's first
+  episode is looked at too, a season pack first. Premium: looked at once a day; a bell alert 7 days before it ends and
+  the days left on Account. Tidy: a torrent Encore added goes from the account two weeks after it last played
+  (`DEBRID_TIDY_AFTER`); Your Real-Debrid (#/debrid, from Account) lists the account's torrents with Remove. Only the
+  next episode and season are ever asked for by themselves (nothing nightly: the owner's pick). The real Real-Debrid
+  answers these as its API documents; only the fake one has run them.
+- **Trakt's live progress goes in order:** each profile's scrobbles are sent one at a time from a queue
+  (`trakt_queue`); two heartbeats a moment apart ("playing", then "stopped") used to go in two background tasks that
+  could reach Trakt the wrong way round, leaving it thinking the episode still played.
+- **The second Play/Pause from the TV's home screen [m13]:** not reproduced off the box (the log doesn't show where
+  that key went).
+
+## Who's watching?, a TV locked to a kids profile, and the adult's phone (0.2.132, app 1.0.177)
+
+The rest of kids part 2 (`docs/kids-profile-plan.md`; the owner: "Go ahead with your best judgement").
+- **Who's watching?** (`server/devices.py`, the page's `Who`): each device gets its own cookie (`encore_device`) at a
+  sign-in, and the profiles signed in there stay on it until they sign out there. A TV box shows them, with their kids
+  profiles, as the app starts, when there's more than one (the owner: "Don't show a profile screen unless there are
+  more than 1 profile"). An adult's profile takes its PIN if it has one; leaving a kids profile always takes a PIN.
+  Account has Switch profile; Who's watching? has Add a profile (sign in here, the others stay).
+- **Locked TV:** Account → Kids profiles → Lock this TV to it. It goes into it now and starts in it every time (the
+  app starting, back after 15 minutes away, 30 minutes unused). The adult's PIN takes it out for now; Unlock is on the
+  kid's card, on any of the adult's devices.
+- **Taking over the kids' TV:** the adult's phone lists their kids' TVs (Cast, the remote) and drives them; the TV stays
+  in the kids profile, so its rules go on (a title over its level, or bedtime: refused, saying why).
+- **Asks on a closed phone:** the app checks every 15 minutes or so (`KidAsks.kt`), and the notification has Yes, No
+  (and Always for a title); open, the page's bar has them at once. No push service to run (the pick made for the owner).
+
 ## Kids profiles, part 1 (0.2.130)
 
 See `docs/kids-profile-plan.md` (the owner's answers and the design). A kids profile is attached to an adult; its

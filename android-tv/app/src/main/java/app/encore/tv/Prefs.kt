@@ -45,6 +45,16 @@ object Prefs {
 
     fun setAlertsSince(c: Context, at: Double) = sp(c).edit().putString("alertsSince", at.toString()).apply()
 
+    /** Their kids' asks as notifications here (KidAsks): this profile has kids profiles. */
+    fun kidAsks(c: Context): Boolean = sp(c).getBoolean("kidAsks", false)
+
+    fun setKidAsks(c: Context, on: Boolean) = sp(c).edit().putBoolean("kidAsks", on).apply()
+
+    /** The asks already told here (their ids). */
+    fun kidAsksTold(c: Context): Set<String> = sp(c).getStringSet("kidAsksTold", emptySet()) ?: emptySet()
+
+    fun setKidAsksTold(c: Context, ids: Set<String>) = sp(c).edit().putStringSet("kidAsksTold", ids).apply()
+
     fun server(c: Context): String? = sp(c).getString("server", null)
 
     fun setServer(c: Context, url: String?) = sp(c).edit().putString("server", url).apply()

@@ -11,6 +11,8 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new se
 - Speed (how long things take: server, addon/TMDB/Trakt/AniList/YouTube, each device; Server stats → Speed): `server/timings.py`
 - Encore TV alerts (new episodes, anime, bell channels, Remind me; phone notifications) and Home's Coming this week: `server/alerts.py` · app `android-tv/.../Alerts.kt` · page `Alerts`, `comingCard`, `Remind` in `web-tv/app.js`
 - PIN lock for browsers and phone apps (both sites): `server/pinlock.py` (enforced per session) · `web-shared/pinlock.js`
+- Encore TV Real-Debrid (a profile's own key: Get it ready, the next episode ahead, its checks and alert): `server/debrid.py` · page `debridPanel`, `readyItem`
+- Encore TV kids profiles: `server/kids.py` (the gate, ratings, bedtime, asks) · Who's watching? and TVs locked to a kids profile: `server/devices.py` · page `Kids`, `Who` · app `KidAsks.kt` · plan: `docs/kids-profile-plan.md`
 - Tests: `tests/` (fake providers `fake_provider.py`, `fake_tv.py`; fake media host `mock_media.py`)
 - Encore TV design, decisions and TODOs: `docs/encore-tv.md`; next features, planned: `docs/encore-tv-plan.md`
 - Encore TV Anime tab (flag `tv_anime`): `server/anime.py` (routes, sync) · `anilist.py` · `animemap.py` (AniList ↔ Kitsu ids) · `animelist.py` (list rules) · `aniskip.py` (Skip intro / recap / credits) · design: `docs/encore-tv-anime-plan.md`

@@ -46,6 +46,24 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
 
     private val controller: FrameLayout? = find(androidx.media3.ui.R.id.exo_controller)
     private val center: LinearLayout? = find(androidx.media3.ui.R.id.exo_center_controls)
+
+    // A video an hour or longer: the place in it with its hour too ("0:00:39 · 3:24:06", not "00:39 · 3:24:06"; the
+    // QA report's P2). Media3 writes each time on its own; this goes over the place after it, and while seeking.
+    private val positionText: TextView? = find(androidx.media3.ui.R.id.exo_position)
+    private fun hourPlace(ms: Long) {
+        val dur = view.player?.duration ?: return
+        if (dur == androidx.media3.common.C.TIME_UNSET || dur < 3_600_000L) return
+        val s = (ms.coerceAtLeast(0) + 500) / 1000
+        positionText?.text = String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+    }
+    init {
+        (controller as? androidx.media3.ui.PlayerControlView)?.setProgressUpdateListener { position, _ -> hourPlace(position) }
+        find<View>(androidx.media3.ui.R.id.exo_progress)?.let { it as? androidx.media3.ui.TimeBar }?.addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
+            override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) = hourPlace(position)
+            override fun onScrubMove(timeBar: androidx.media3.ui.TimeBar, position: Long) = hourPlace(position)
+            override fun onScrubStop(timeBar: androidx.media3.ui.TimeBar, position: Long, canceled: Boolean) = hourPlace(position)
+        })
+    }
     private val bottomBar: View? = find(androidx.media3.ui.R.id.exo_bottom_bar)
     private val time: View? = find(androidx.media3.ui.R.id.exo_time)
     private val basic: LinearLayout? = find(androidx.media3.ui.R.id.exo_basic_controls)

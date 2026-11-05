@@ -132,6 +132,17 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun takeTypeReply(): String = if (trusted()) TypeNotify.take() else ""
 
+    /** Their kids' asks as notifications on this phone (KidAsks, every 15 minutes or so): the page says whether the
+     *  profile has kids profiles. Switched on: the notification permission is asked for, if it's missing. */
+    @JavascriptInterface
+    fun setKidAsks(on: Boolean) = ui {
+        if (activity.isTV) return@ui
+        val was = Prefs.kidAsks(activity)
+        Prefs.setKidAsks(activity, on)
+        KidAsks.schedule(activity)
+        if (on && !was) activity.askNotificationsAgain()
+    }
+
     @JavascriptInterface
     fun setAlerts(on: Boolean) = ui {
         Prefs.setAlerts(activity, on)
@@ -183,6 +194,11 @@ class Bridge(private val activity: MainActivity) {
     /** The subtitle timing of what's playing (ms, positive: earlier), from the page's Audio & subtitles. */
     @JavascriptInterface
     fun setSubShift(ms: Int) { Sync.setSubsMs(ms) }
+
+    /** The next one in a list or the queue, ahead of time: {after: the video now, item: what play() takes}, or "null".
+     *  Out of sight, the app starts it itself when this one ends (PlayerLink.setNext). */
+    @JavascriptInterface
+    fun setNext(json: String) = ui { activity.player.setNext(if (json == "null") null else runCatching { JSONObject(json) }.getOrNull()) }
 
     /** Up next over the player: {id, title, sub, art, seconds}, or "null"; the answer comes back as {type: "upnext", id, go}. */
     @JavascriptInterface

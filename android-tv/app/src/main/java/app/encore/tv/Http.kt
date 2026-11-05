@@ -55,6 +55,28 @@ object Http {
         }
     }
 
+    /** A small JSON POST with the profile's cookie (a notification's Yes / No): the answer, or an IOException. */
+    fun postJson(context: Context, path: String, body: JSONObject): JSONObject {
+        val base = Prefs.server(context) ?: throw IOException("No server set")
+        val conn = URL(base + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("User-Agent", userAgent)
+            cookie(base)?.let { conn.setRequestProperty("Cookie", it) }
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException(if (code == 401) "sign in again" else "HTTP $code")
+            return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     /** A small file from the server (preview picture sheets), with the profile's cookie. */
     fun getBytes(context: Context, path: String, max: Int = 2_000_000): ByteArray {
         val base = Prefs.server(context) ?: throw IOException("No server set")

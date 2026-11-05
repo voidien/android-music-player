@@ -30,6 +30,8 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private const val STEP_MS = 150L   // a held seek's pace: about 7 steps a second
+
 /**
  * What Media3's time bar can't show by itself, drawn over it:
  *  - chapter gaps and SponsorBlock ranges on the bar,
@@ -166,7 +168,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
         }
     }
     private val label = TextView(activity).apply {
-        setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER; setShadowLayer(4f, 0f, 1f, Color.BLACK)
+        setTextColor(Color.WHITE); textSize = if (isTV) 22f else 13f; gravity = Gravity.CENTER; setShadowLayer(4f, 0f, 1f, Color.BLACK)
     }
     private val bubble = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -185,9 +187,15 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
         controller?.viewTreeObserver?.addOnPreDrawListener(follow)
         view.addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         timeBar?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> bars.invalidate() }
-        // left/right on the focused bar: a fixed 10 s a press (Media3's default is a twentieth of the video,
-        // minutes on a long one, which felt like jumping by chapters)
+        // left/right on the focused bar: 10 s a press (Media3's default is a twentieth of the video, minutes on a long
+        // one, which felt like jumping by chapters); held, faster the longer it's held, at a steady pace (heldStep)
         (timeBar as? androidx.media3.ui.DefaultTimeBar)?.setKeyTimeIncrement(10_000L)
+        timeBar?.setOnKeyListener { _, code, e ->
+            if ((code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT) || e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val step = heldStep(e) ?: return@setOnKeyListener true   // (a repeat too soon after the last step: let it go by)
+            (timeBar as? androidx.media3.ui.DefaultTimeBar)?.setKeyTimeIncrement(step)
+            false   // (the bar takes it from here: its own scrubbing, then one seek)
+        }
         (timeBar as? TimeBar)?.addListener(object : TimeBar.OnScrubListener {
             override fun onScrubStart(timeBar: TimeBar, position: Long) = show(position)
             override fun onScrubMove(timeBar: TimeBar, position: Long) = show(position)
@@ -266,6 +274,18 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
     private var target = -1L
     private var heldKey = 0
 
+    /** Holding left or right (the bar focused, or the controls hidden): how far this press moves, or null to skip a
+     *  repeat that came too soon. The owner's pick (2026-11-04): faster the longer it's held, 10 s steps, then 30 s,
+     *  then a minute, a step every STEP_MS whatever the remote's repeat rate (the QA report: at its 20 a second, flat
+     *  10 s steps were 9 minutes in 3 seconds). */
+    private var lastStep = 0L
+    private fun heldStep(e: KeyEvent): Long? {
+        if (e.repeatCount > 0 && e.eventTime - lastStep < STEP_MS) return null
+        lastStep = e.eventTime
+        val held = e.eventTime - e.downTime
+        return when { held < 2_000 -> 10_000L; held < 5_000 -> 30_000L; else -> 60_000L }
+    }
+
     /** True when the key was used. Called by MainActivity while the video fills the screen. */
     fun onKey(e: KeyEvent): Boolean {
         val p = player() ?: return false
@@ -277,8 +297,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
                 if (e.action == KeyEvent.ACTION_DOWN) {
                     if (target < 0 || heldKey != code) target = p.currentPosition
                     heldKey = code
-                    val r = e.repeatCount
-                    val step = when { r < 8 -> 10_000L; r < 20 -> 30_000L; else -> 60_000L }   // hold for faster
+                    val step = heldStep(e) ?: return true   // hold for faster
                     target = (target + if (code == KeyEvent.KEYCODE_DPAD_LEFT) -step else step).coerceIn(0, dur)
                     show(target)
                 } else if (e.action == KeyEvent.ACTION_UP && target >= 0) {

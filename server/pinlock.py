@@ -5,9 +5,9 @@ Enforced by the server, per session (a browser, a phone app): once a profile has
 goes out of sight (the tab hidden or closed, the app in the background) with nothing playing, or after its idle time
 (15 minutes by default; Account) without use. Playing counts as use: the page says so while something plays, and
 the server counts stream requests too. A locked session gets 423 from everything but unlocking (and the phone's
-alerts check and pictures, for its notifications). 5 wrong PINs in a row end the session (sign in again). TV boxes
-(the Encore TV app on a TV) don't lock. A fresh sign-in (10 minutes) can set or remove the PIN without the old one:
-that's what to do with a forgotten PIN.
+alerts check and pictures, for its notifications, and its Yes / No on a kid's ask there). 5 wrong PINs in a row end
+the session (sign in again). TV boxes (the Encore TV app on a TV) don't lock. A fresh sign-in (10 minutes) can set or
+remove the PIN without the old one: that's what to do with a forgotten PIN.
 """
 import re
 import threading
@@ -20,7 +20,9 @@ IDLE_CHOICES = (5, 15, 30, 60)
 TRIES = 5
 FRESH = 600   # a sign-in this recent may set or remove the PIN without the old one
 OPEN = ("/api/lock/state", "/api/lock/unlock", "/api/auth/logout")   # what a locked session still reaches
-OPEN_GET = ("/api/tv/alerts", "/api/img")   # (GET only: a phone's notifications)
+OPEN_GET = ("/api/tv/alerts", "/api/img", "/api/kids/asks")   # (GET only: a phone's notifications)
+# (the phone app's Yes / No on a kid's ask, in its notification: the phone itself unlocked for it, Android's lock)
+OPEN_APP_POST = re.compile(r"^/api/kids/asks/\d{1,9}$")
 PLAYING = ("/api/stream/", "/api/tv/media/", "/api/tv/addon/media/", "/api/tv/file/")   # streams: someone's watching or listening
 
 _pins = None   # {uid: {"hash", "idle"}}: profiles with a PIN (most have none: no lookups for them)
@@ -67,7 +69,8 @@ def gate(h, path, method):
         app.store.put_session_lock(th, locked=1)
     if not locked and path.startswith(PLAYING) and now - s["active"] > 30:
         app.store.put_session_lock(th, active=now)
-    if locked and path not in OPEN and not (method in ("GET", "HEAD") and path.startswith(OPEN_GET)):
+    if locked and path not in OPEN and not (method in ("GET", "HEAD") and path.startswith(OPEN_GET)) and not (
+            method == "POST" and OPEN_APP_POST.match(path) and "EncoreTVAndroid" in (h.headers.get("User-Agent") or "")):
         raise app.HTTPError(423, "locked: enter your PIN")
 
 
@@ -154,7 +157,9 @@ class PinRoutes:
         self.send_json({"ok": True, "idle": idle})
 
     def api_lock_pin_clear(self, qs):
-        """{current?}: no PIN any more."""
+        """{current?}: no PIN any more (not with kids profiles: it's what takes a TV out of them)."""
+        if app.store.kids_of(self.uid):
+            raise PermissionError("your kids profiles need your PIN (it's what takes a TV out of them): change it instead, or remove them first")
         self._may_change(self.read_body())
         app.store.set_pin(self.uid, None, None)
         reload()

@@ -39,13 +39,15 @@ import timings  # noqa: E402
 import tv  # noqa: E402
 import pinlock  # noqa: E402
 import kids  # noqa: E402
+import devices  # noqa: E402
+import debrid  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.131"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.132"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1100,7 +1102,7 @@ SECURITY_HEADERS = {
 }
 SESSION_COOKIE = "encore_session"
 PUBLIC_API = {"/api/auth/state", "/api/auth/login", "/api/auth/setup", "/api/auth/logout",
-              "/api/auth/tv-code", "/api/auth/tv-code/check", "/api/passkey/login/options", "/api/passkey/login/finish"}
+              "/api/auth/tv-code", "/api/auth/tv-code/check", "/api/passkey/login/options", "/api/passkey/login/finish"} | devices.PUBLIC
 APP_PACKAGES = ("app.encore.android", "app.encore.tv")   # the Android apps that may use this server's passkeys
 
 # Casting to a Chromecast: the Chromecast fetches the sound or picture from this server itself, with
@@ -1161,7 +1163,7 @@ def build_changes(v):
     return out[:30]
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -1491,14 +1493,19 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, BaseHTTPRequestHa
 
     def api_auth_state(self, qs):
         row = store.session_user(self.token())
+        d = devices.current(self) if self.site == "tv" else None
+        lock = devices.locked_kid(d)
         self.send_json({"setup_needed": store.user_count() == 0, "setup_code": bool(SETUP_CODE),
                         "user": self.me(row) if row else None, "version": APP_VERSION, "features": features_for(row),
+                        # (Encore TV: Who's watching? on this device, and the kids profile it's locked to)
+                        "device": {"profiles": len(devices.profiles(d, row)), "locked": lock and {"id": lock["id"], "name": lock["name"]}} if d else None,
                         **({"music_url": tv.music_url(self.headers.get("Host", ""))} if self.site == "tv"
                            else {"tv_url": tv.tv_url(self.headers.get("Host", ""))})})
 
     def _start_session(self, uid, status_obj):
         token = store.new_session(uid, self.headers.get("User-Agent", ""))
-        self.send_json(status_obj, extra={"Set-Cookie": self.session_cookie(token, store.SESSION_DAYS * 86400)})
+        # (Encore TV: this device, and the profile on its Who's watching?)
+        self.send_json(status_obj, extra={"Set-Cookie": [self.session_cookie(token, store.SESSION_DAYS * 86400), *devices.signed_in(self, uid)]})
 
     def api_auth_setup(self, qs):
         if LOGINS.is_locked(self.client_ip()):
@@ -1758,10 +1765,15 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, BaseHTTPRequestHa
         self.send_json({"device": entry["device"], "asked": round(now - entry["at"]), "confirmed": entry["uid"] == self.uid})
 
     def api_auth_logout(self, qs):
+        """{switch?: true}: "Add a profile" on Who's watching? (this profile stays on this TV's); else signed out here
+        for good."""
         tok = self.token()
+        b = self.read_body()
         row = store.session_user(tok) if tok else None
         if row and store.kid_parent(row["id"]):
             raise PermissionError("a kids profile is left with its adult's PIN (Account)")
+        if row:
+            devices.signed_out(self, row["id"], keep=b.get("switch") is True)
         if tok:
             store.end_session(tok)
         self.send_json({"ok": True}, extra={"Set-Cookie": self.session_cookie("", 0)})
@@ -1822,7 +1834,8 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, BaseHTTPRequestHa
             LOGINS.failed(self.client_ip())
             raise PermissionError("current password is wrong")
         store.set_password(self.uid, check_new_password(body.get("new")))
-        store.end_user_sessions(self.uid, keep_token=self.token())
+        d = devices.current(self) if self.site == "tv" else None
+        store.end_user_sessions(self.uid, keep_token=self.token(), keep_device=d and d["id"])
         self.send_json({"ok": True})
 
     def api_youtube_connect(self, qs):
@@ -2616,6 +2629,8 @@ load_settings()
 tv.setup(sys.modules[__name__])
 pinlock.setup(sys.modules[__name__])
 kids.setup(sys.modules[__name__])
+devices.setup(sys.modules[__name__])
+debrid.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
@@ -2706,7 +2721,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

@@ -48,6 +48,8 @@ def main():
            "TMDB_API_KEY": "testkey", "TMDB_URL": f"http://127.0.0.1:{MEDIA}/tmdb/3", "TMDB_REGION": "US",
            "THEINTRODB_URL": f"http://127.0.0.1:{MEDIA}/theintrodb", "INTRODB_URL": f"http://127.0.0.1:{MEDIA}/introdb",
            "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"http://127.0.0.1:{MEDIA}/trakt",
+           "REAL_DEBRID_URL": f"http://127.0.0.1:{MEDIA}/rd/rest/1.0", "DEBRID_CHECK_EVERY": "1", "DEBRID_CHECK_FOR": "120",
+           "DEBRID_DEAD_AFTER": "1", "DEBRID_TIDY_AFTER": "3", "DEBRID_TIDY_EVERY": "1",
            "TS_METRICS_URLS": f"encore=http://127.0.0.1:9/metrics,encore-tv=http://127.0.0.1:{MEDIA}/ts-metrics"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
@@ -297,6 +299,10 @@ def main():
         check("…other profiles: not theirs", all("pos" not in x for x in b.j("/api/tv/addon/spotlight")["items"]))
         check("YouTube's Continue watching leaves them out", all(not c["id"].startswith("a:") for c in a.j("/api/tv/continue")["items"]))
         check("resume: in the positions", a.j("/api/tv/positions")["positions"]["a:movie:tt0000001"]["pos"] == 1200)
+        # the debrid service's "not cached yet" clip (an uncached version, a few seconds long): never counted as watching it
+        r = a.j("/api/tv/positions", method="POST", body={"video": epi, "pos": 30, "dur": 30})
+        check("a 30-second 'not cached yet' clip: not counted (its end isn't the episode's)",
+              r.get("counted") is False and a.j("/api/tv/positions")["positions"]["a:series:tt0000002:1:2"]["pos"] == 300)
         check("other profiles don't see it", b.j("/api/tv/addon/continue")["items"] == [])
         for bad in ({"id": "a:movie:../x"}, {"id": "a:Movie:tt1"}, {"id": "a:movie:" + "x" * 50}):
             check(f"a bad title id is refused: {bad['id'][:20]}", a.req("/api/tv/positions", "POST", {"video": bad, "pos": 100, "dur": 200})[0] == 400)
@@ -547,6 +553,86 @@ def main():
         a.j("/api/tv/addon/follow", method="POST", body={"id": "tt0000002", "on": False})
         check("unfollow", a.j("/api/tv/addon/follows")["items"] == [])
 
+        # --- Real-Debrid (the profile's own key; after the alerts' first look): a Not Ready version got ready, straight on Real-Debrid (a fake one here)
+        rd = lambda: calls("rd")  # noqa: E731
+        rd()
+        check("Real-Debrid: none to start with", a.j("/api/tv/debrid")["connected"] is False)
+        st_, _, body = a.req("/api/tv/debrid", "POST", {"key": "rdwrongkey0123456789abc"})
+        check("Real-Debrid: a key it doesn't take is refused, in words", st_ == 400 and "real-debrid.com/apitoken" in body.decode())
+        added = a.j("/api/tv/debrid", method="POST", body={"key": "rdgoodkey0123456789abcdef"})
+        check("Real-Debrid: a good key, checked with Real-Debrid (whose, premium days)", added["username"] == "voidtest" and added["premium_days"] == 5)
+        raw = a.req("/api/tv/debrid")[2].decode()
+        check("Real-Debrid: the key itself is never sent back", "rdgoodkey" not in raw and json.loads(raw)["connected"] and json.loads(raw)["username"] == "voidtest")
+        vs = a.j("/api/tv/addon/streams/movie/tt0000045")
+        nr = next(v for v in vs["versions"] if v["cached"] is False)
+        rdy = next(v for v in vs["versions"] if v["cached"] is True)
+        check("versions: Not Ready / Ready, which says its torrent (the hash not in its lines), none asked for yet",
+              vs["debrid"] and nr["hashed"] and not rdy["hashed"] and nr["rd"] is None and not any("c0ffee" in ln for ln in nr["lines"]))
+        j = a.j("/api/tv/debrid/ready", method="POST", body={"kind": "movie", "item": "tt0000045", "v": nr["v"], "title": "Uncached Film", "link": "#/title/movie/tt0000045"})["job"]
+        c = rd()
+        adds = [x for x in c if x["path"] == "/torrents/addMagnet"]
+        sel = next((x for x in c if x["path"].startswith("/torrents/selectFiles/")), None)
+        check("Get it ready: the torrent added to Real-Debrid by its hash, its video files picked, on its way",
+              len(adds) == 1 and adds[0]["form"]["magnet"] == "magnet:?xt=urn:btih:" + "c0ffee" * 6 + "abcd" and sel and sel["form"]["files"] == "1,2"
+              and j["status"] == "downloading" and j["progress"] == 40 and j["checking"] and "rdgoodkey" not in json.dumps(j))
+        a.j("/api/tv/debrid/ready", method="POST", body={"kind": "movie", "item": "tt0000045", "v": nr["v"]})
+        check("Get it ready, pressed again: not added again", not [x for x in rd() if x["path"] == "/torrents/addMagnet"])
+        st_, _, body = a.req("/api/tv/debrid/ready", "POST", {"kind": "movie", "item": "tt0000045", "v": rdy["v"]})
+        check("a version whose list doesn't say its torrent: what to add to AIOStreams' format", st_ == 400 and "{stream.infoHash}" in body.decode())
+        st.wait(lambda: (a.j("/api/tv/debrid")["jobs"] or [{}])[0].get("ready"), timeout=20)
+        als = a.j("/api/tv/alerts")["items"]
+        al = [x for x in als if x["key"].startswith("debrid:")]
+        check("Real-Debrid's checks: done, and a bell alert says so (where to go)", al and al[0]["sub"] == "Uncached Film" and al[0]["link"] == "#/title/movie/tt0000045")
+        pa = [x for x in als if x["key"].startswith("rdpremium:")]
+        check("Real-Debrid premium: a bell alert 7 days before it ends (5 left here)", pa and "ends in 5 days" in pa[0]["title"])
+        check("…and the days left on Account", a.j("/api/tv/debrid")["premium_days"] == 5)
+        got = next(v for v in a.j("/api/tv/addon/streams/movie/tt0000045")["versions"] if v["v"] == nr["v"])
+        check("versions: the one asked for now says Ready on Real-Debrid (on the account, whatever the addon's list says)",
+              got["rd"]["ready"] and got["rd"]["on_account"] and got["cached"] is False)
+        # straight from Real-Debrid: its file's details, its lighter copy, and playing it (the addon's link not asked)
+        rd()
+        dt = a.j(f"/api/tv/debrid/details?kind=movie&item=tt0000045&v={nr['v']}")
+        check("the file's details, read by Real-Debrid", dt["details"] == {"length": 1420, "audio": ["Japanese", "English"], "subtitles": 2,
+                                                                          "height": 1080, "codec": "h264", "hdr": False} and dt["light"] is True)
+        plan = a.j(f"/api/tv/addon/play/movie/tt0000045?v={nr['v']}")
+        lplan = a.j(f"/api/tv/addon/play/movie/tt0000045?v={nr['v']}&light=1")
+        check("on the account: plays straight from Real-Debrid; its lighter copy on asking", plan["realdebrid"] == "direct" and lplan["realdebrid"] == "light"
+              and lplan["url"].endswith("&light=1"))
+        st_, _, body = a.req(plan["url"], headers={"Range": "bytes=0-99"})
+        un = [x for x in rd() if x["path"] == "/unrestrict/link"]
+        check("…the relay plays Real-Debrid's own link for the file (its first picked file, unrestricted once for all of it)",
+              st_ in (200, 206) and len(body) == 100 and len(un) == 1 and un[0]["form"]["link"] == "https://real-debrid.com/d/T1F1")
+        # nobody sharing a torrent: said so (after DEAD_AFTER); the account full: Get it ready waits, then asks once there's room
+        tv2 = a.j("/api/tv/addon/streams/movie/tt0000046")["versions"]
+        a.j("/api/tv/debrid/ready", method="POST", body={"kind": "movie", "item": "tt0000046", "v": tv2[0]["v"], "title": "Two Torrents"})
+        st.wait(lambda: any(j.get("dead") for j in a.j("/api/tv/debrid")["jobs"]), timeout=15)
+        dj = next(j for j in a.j("/api/tv/debrid")["jobs"] if j["hash"].startswith("dead"))
+        check("a torrent nobody shares: said so after a while (no speed, nobody sharing)", dj["dead"] and dj["seeders"] == 0 and dj["progress"] == 0)
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        op.open(urllib.request.Request(f"http://127.0.0.1:{MEDIA}/rd-limit/1", data=b"", method="POST"), timeout=10)
+        w = a.j("/api/tv/debrid/ready", method="POST", body={"kind": "movie", "item": "tt0000046", "v": tv2[1]["v"], "title": "Two Torrents"})["job"]
+        check("the account full (1 of 1 downloading): Get it ready waits for room", w["waiting"] and w["status"] == "waiting_slot")
+        act = a.j("/api/tv/debrid?active=1")["active"]
+        check("…Server stats' line: how many it's fetching of how many", act == {"nb": 1, "limit": 1})
+        op.open(urllib.request.Request(f"http://127.0.0.1:{MEDIA}/rd-limit/25", data=b"", method="POST"), timeout=10)
+        st.wait(lambda: any(j["hash"] == "beef" * 10 and not j["waiting"] for j in a.j("/api/tv/debrid")["jobs"]), timeout=15)
+        check("…room again: asked for by itself", True)
+        # Your Real-Debrid: the account's torrents; remove one by hand. And what Encore added goes two weeks after it played
+        mine = a.j("/api/tv/debrid/torrents")["torrents"]
+        check("Your Real-Debrid: the account's torrents, Encore's marked", len(mine) == 3 and all(t["ours"] for t in mine))
+        dead_id = next(t["id"] for t in mine if t["name"] and t["id"] != "T1" and t["status"] == "downloading" and t["progress"] == 0)
+        a.j(f"/api/tv/debrid/torrents/{dead_id}", method="DELETE")
+        check("Your Real-Debrid: Remove takes it off the account (and Encore's note of it)",
+              dead_id not in [t["id"] for t in a.j("/api/tv/debrid/torrents")["torrents"]] and not any(j["hash"].startswith("dead") for j in a.j("/api/tv/debrid")["jobs"]))
+        st.wait(lambda: "T1" not in [t["id"] for t in a.j("/api/tv/debrid/torrents")["torrents"]], timeout=15)
+        check("tidy: a torrent Encore added, played, goes from the account after a while (two weeks for real)", True)
+        ah = a.j("/api/tv/debrid/ahead", method="POST", body={"item": "tt0000002:1:3", "current": "tt0000002:1:2", "show": "tt0000002"})
+        check("ahead: the next episode, and two episodes before the season ends the next season too (nothing to ask for here)",
+              ah["asked"] == [] and ah["why"].count(";") == 1 and all(w in ("ready already", "none to ask for") for w in ah["why"].split("; ")))
+        check("…and once a day per episode", a.j("/api/tv/debrid/ahead", method="POST", body={"item": "tt0000002:1:3"})["why"] == "looked already")
+        check("other profiles: none of it", b.j("/api/tv/debrid")["connected"] is False and not [x for x in b.j("/api/tv/alerts")["items"] if x["kind"] == "debrid"])
+        a.j("/api/tv/debrid", method="DELETE")
+        check("Real-Debrid: the key removed (and its list)", a.j("/api/tv/debrid") == {"connected": False, "service": None, "username": "", "jobs": []})
         # --- Trakt (optional, per profile)
         check("Trakt: on the server, not connected", a.j("/api/tv/trakt") == {"available": True, "connected": False, "username": None, "imported": None})
         st_ = a.j("/api/tv/trakt", method="POST", body={"start": True})
@@ -821,6 +907,79 @@ def main():
         check("leaving: a wrong PIN", tvbox.req("/api/kids/leave", "POST", {"pin": "1111"})[0] == 403 and tvbox.j("/api/me")["username"] == "Kiddo")
         tvbox.j("/api/kids/leave", method="POST", body={"pin": "2468"})
         check("leaving: the adult's PIN takes the TV back to the adult", tvbox.j("/api/me")["username"] == "Alex" and "kid" not in tvbox.j("/api/me"))
+        # part 2: Who's watching? (devices.py): the profiles signed in on this TV, and their kids profiles
+        who = lambda c: [(p["name"], p["kid"], p["pin"], p["current"]) for p in c.j("/api/tv/profiles")["profiles"]]  # noqa: E731
+        check("Who's watching?: Alex (signed in here) and Kiddo; never Sam, who didn't sign in on this TV " + json.dumps(who(tvbox)),
+              who(tvbox) == [("Alex", False, False, True), ("Kiddo", True, False, False)] and tvbox.j("/api/auth/state")["device"]["profiles"] == 2)
+        check("the device's own cookie: HttpOnly, SameSite=Strict",
+              any(c.name == "encore_device" and c.has_nonstandard_attr("HttpOnly") for c in tvbox.jar))
+        tvbox.j("/api/auth/logout", method="POST", body={"switch": True})   # (Add a profile: Alex stays on this TV's list)
+        check("Add a profile: signed out, Alex still offered (signed out: Alex's PIN)", tvbox.req("/api/me")[0] == 401
+              and who(tvbox) == [("Alex", False, True, False), ("Kiddo", True, False, False)])
+        tvbox.j("/api/auth/login", method="POST", body={"username": "Sam", "password": "password99"})
+        check("Sam signs in here: on it too", [p[0] for p in who(tvbox)] == ["Alex", "Kiddo", "Sam"])
+        alex_id = next(p["id"] for p in tvbox.j("/api/tv/profiles")["profiles"] if p["name"] == "Alex")
+        sam_id = next(p["id"] for p in tvbox.j("/api/tv/profiles")["profiles"] if p["name"] == "Sam")
+        sw = lambda c, i, pin=None: c.req("/api/tv/profiles/switch", "POST", {"id": i, **({"pin": pin} if pin else {})})[0]  # noqa: E731
+        check("Sam picks Alex: Alex's PIN (Alex has one); a wrong one, no", sw(tvbox, alex_id) == 403 and sw(tvbox, alex_id, "1111") == 403
+              and tvbox.j("/api/me")["username"] == "Sam")
+        check("with it: Alex", sw(tvbox, alex_id, "2468") == 200 and tvbox.j("/api/me")["username"] == "Alex")
+        check("Alex picks Sam (no PIN): Sam", sw(tvbox, sam_id) == 200 and tvbox.j("/api/me")["username"] == "Sam")
+        check("Sam picks Kiddo: no PIN into a kids profile", sw(tvbox, kid["id"]) == 200 and tvbox.j("/api/me")["username"] == "Kiddo")
+        sam_row = next(p for p in tvbox.j("/api/tv/profiles")["profiles"] if p["name"] == "Sam")
+        check("from Kiddo, even Sam (no PIN) takes a PIN: Alex's", sam_row["pin"] and sam_row["whose"] == ["Alex"] and sw(tvbox, sam_id) == 403
+              and sw(tvbox, sam_id, "2468") == 200 and tvbox.j("/api/me")["username"] == "Sam")
+        tvbox.j("/api/auth/logout", method="POST")
+        check("Sam signs out here: off this TV's list", [p[0] for p in who(tvbox)] == ["Alex", "Kiddo"])
+        stranger = st.Client()
+        check("a device nobody signed in on: nobody to pick", stranger.j("/api/tv/profiles")["profiles"] == []
+              and stranger.req("/api/tv/profiles/switch", "POST", {"id": alex_id, "pin": "2468"})[0] == 403)
+        check("signed out here: Alex with Alex's PIN", sw(tvbox, alex_id, "2468") == 200 and tvbox.j("/api/me")["username"] == "Alex")
+        # a TV locked to a kids profile: it always starts in it; the PIN takes it out for now; unlocked from any device
+        tvbox.j(f"/api/kids/{kid['id']}/lock", method="POST", body={"on": True, "name": "Kids' room TV"})
+        locked = a.j("/api/kids")["kids"][0]["locked"]
+        check("locked: this TV goes into Kiddo's profile, and Alex's card says where", tvbox.j("/api/me")["username"] == "Kiddo"
+              and [(d["name"], d["here"]) for d in locked] == [("Kids' room TV", False)]
+              and tvbox.j("/api/auth/state")["device"]["locked"]["name"] == "Kiddo")
+        out = tvbox.j("/api/kids/leave", method="POST", body={"pin": "2468"})
+        check("Alex's PIN takes it out for now (it says it's locked)", out["locked"] and tvbox.j("/api/me")["username"] == "Alex")
+        check("and the app starting again: back in Kiddo's profile", tvbox.j("/api/tv/profiles/start", method="POST", body={})["switched"]
+              and tvbox.j("/api/me")["username"] == "Kiddo")
+        check("a locked TV's kid: Alex takes Alex's PIN", next(p for p in tvbox.j("/api/tv/profiles")["profiles"] if p["name"] == "Alex")["pin"]
+              and sw(tvbox, alex_id) == 403)
+        check("only its adult unlocks it", b.req(f"/api/kids/{kid['id']}/lock", "POST", {"on": False, "device": locked[0]["id"]})[0] == 404
+              and tvbox.req(f"/api/kids/{kid['id']}/lock", "POST", {"on": False})[0] == 403)
+        a.j(f"/api/kids/{kid['id']}/lock", method="POST", body={"on": False, "device": locked[0]["id"]})
+        tvbox.j("/api/kids/leave", method="POST", body={"pin": "2468"})
+        check("unlocked from Alex's other device: out stays out", a.j("/api/kids")["kids"][0]["locked"] == []
+              and not tvbox.j("/api/tv/profiles/start", method="POST", body={})["switched"] and tvbox.j("/api/me")["username"] == "Alex")
+        check("no removing the PIN while there are kids profiles", a.req("/api/lock/pin/remove", "POST", {"current": "2468"})[0] == 403)
+        # its adult takes over its TV from the phone; it stays in the kids profile and its rules go on
+        import queue as _q
+        import threading as _th
+
+        def listen(client, path, outq):
+            r = client.op.open(_ur.Request(st.BASE + path), timeout=30)
+            for line in r:
+                line = line.decode().strip()
+                if line.startswith("data: "):
+                    outq.put(json.loads(line[6:]))
+        tvbox.j(f"/api/kids/{kid['id']}/enter", method="POST")
+        kev = _q.Queue()
+        _th.Thread(target=listen, args=(tvbox, "/api/tv/screens/events?id=kidsroomtv01&name=Kids%20room", kev), daemon=True).start()
+        check("the kids' TV as a screen (its own profile)", kev.get(timeout=10)["type"] == "hello")
+        mine = a.j("/api/tv/screens")["screens"]
+        check("Alex's phone lists it, with whose it is " + json.dumps(mine), [(x["id"], x["name"], x.get("kid")) for x in mine] == [("kidsroomtv01", "Kids room (Kiddo)", "Kiddo")])
+        check("nobody else's does " + json.dumps(b.j("/api/tv/screens")), "kidsroomtv01" not in json.dumps(b.j("/api/tv/screens")))
+        a.j("/api/tv/screens/kidsroomtv01/command", method="POST", body={"cmd": "pause"})
+        check("Alex drives it", kev.get(timeout=10)["cmd"] == "pause")
+        ok_film = {"id": "a:movie:tt0000001", "name": "A Film"}
+        a.j("/api/tv/screens/kidsroomtv01/command", method="POST", body={"cmd": "play", "video": ok_film})
+        check("plays what Kiddo may watch", kev.get(timeout=10)["video"]["item"] == "tt0000001")
+        st_, _, body = a.req("/api/tv/screens/kidsroomtv01/command", "POST", {"cmd": "play", "video": {"id": "a:movie:tt0000003", "name": "Another Film"}})
+        check(f"not what Kiddo may not (its rules still apply) {st_} {body[:200]}", st_ == 403 and b"Kiddo" in body)
+        check("nobody else drives it", b.req("/api/tv/screens/kidsroomtv01/command", "POST", {"cmd": "pause"})[0] == 404)
+        tvbox.j("/api/kids/leave", method="POST", body={"pin": "2468"})
         a.j(f"/api/kids/{kid['id']}", method="DELETE")
         check("removed, its profile too", a.j("/api/kids")["kids"] == [] and not any(u["username"] == "Kiddo" for u in a.j("/api/admin/users")["users"]))
         a.j("/api/lock/pin/remove", method="POST", body={"current": "2468"})

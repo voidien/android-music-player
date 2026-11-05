@@ -42,6 +42,18 @@ def test_what_a_version_says():
     assert addons.describe("")["height"] is None
 
 
+def test_whether_the_debrid_service_has_it():
+    # the owner's AIOStreams format, Torrentio's and others' status marks; nothing said, or only a title's words: None
+    for text, want in (("⚡ Ready (RD) 🔍 Meteor", True), ("❌ Not Ready (RD) 🔍 Comet", False), ("[RD+] Torrentio 1080p", True),
+                       ("[RD download] Torrentio 1080p", False), ("4K (Uncached)", False), ("[RD⏳] 4K HDR", False), ("[RD⚡] 4K", True),
+                       ("Cached (RD)", True), ("WEB-DL AVC 1.68 GB", None), ("", None),
+                       ("🎬 Ready Player One (2018)", None), ("🎬 Uncached Film (2020)\n⚡Ready (RD)", True), ("🎬 Ready or Not\n❌ Not Ready (TB)", False)):
+        assert addons.cached_of(text) is want, text
+    c = addons.clean_stream({"name": "🔥4K UHD", "description": "❌ Not Ready (RD)", "url": "https://cdn.example/a.mkv",
+                             "behaviorHints": {"filename": "Ready.Player.One.mkv"}})
+    assert c["public"]["cached"] is False
+
+
 def test_streams_keep_links_with_a_url_only():
     good = {"name": "AIO\n4K", "description": "a.2160p.mkv", "url": "https://cdn.example/a.mkv",
             "behaviorHints": {"filename": "Movie.2160p.HEVC.mkv", "videoSize": 5, "bingeGroup": "g",

@@ -402,6 +402,21 @@ def main():
               stats["watching"] == 2 and stats["paused"] == 1 and len(kid["players"]) == 2 and all(x["playing"] for x in kid["players"]))
         health = json.loads(op.open(f"http://127.0.0.1:{APP}/healthz", timeout=10).read())
         check("someone watching: the server says it's no time to restart for an update", health.get("busy") in ("someone is watching Encore TV", "played in the last 5 minutes"))
+        # Playback health: each play's loading once it had started, its stops, quality and way in (Server stats)
+        other.j("/api/tv/playing", method="POST", headers={"User-Agent": "Mozilla/5.0 (Linux; Android 13; SM-X200) EncoreTV/1.0"}, body={
+            "device": "kidtablet0001", "video": {"id": "mmmmmmmmmm1", "title": "T mmmmmmmmmm1", "channel": {"name": "C"}}, "pos": 80, "playing": True,
+            "health": {"play": 60, "wait": 25.5, "stalls": 4}})
+        h = next((x for x in me.j("/api/tv/admin/stats")["health"] if x["video"]["id"] == "mmmmmmmmmm1"), None)
+        check("stats: a play's health (loading, stops, the way it connects)", h and h["user"] == "kid" and h["wait"] == 25.5 and h["stalls"] == 4
+              and h["play"] == 60 and h["path"] and h["device"])
+        other.j("/api/tv/playing", method="POST", body={"device": "kidtablet0001", "video": {"id": "mmmmmmmmmm1"}, "playing": True,
+                                                        "health": {"play": -1, "wait": "x", "stalls": True}})
+        h = next((x for x in me.j("/api/tv/admin/stats")["health"] if x["video"]["id"] == "mmmmmmmmmm1"), None)
+        check("stats: a health that isn't numbers is left out", h and h["wait"] == 25.5 and h["stalls"] == 4)
+        # the next one of a list, asked for ahead of time (the app plays it by itself out of sight): not playing yet
+        plays = me.j("/api/tv/admin/stats")["totals"].get("plays", 0)
+        check("play ahead: the plan, not counted as a play", other.j("/api/tv/play/vvvvvvvvvv2?ahead=1")["type"] in ("dash", "progressive")
+              and me.j("/api/tv/admin/stats")["totals"].get("plays", 0) == plays)
         other.j("/api/tv/playing", method="POST", body={"device": "kidtablet0001", "stopped": True})
         check("stats: a device that stops leaves at once", me.j("/api/tv/admin/stats")["watching"] == 1)
         check("playing: needs its device id", other.req("/api/tv/playing", method="POST", body={"video": {"id": "vvvvvvvvvv2"}})[0] == 400)

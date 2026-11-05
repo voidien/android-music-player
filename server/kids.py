@@ -13,6 +13,7 @@ import time
 import urllib.parse
 
 import animemap
+import devices
 import pinlock
 import tmdb
 
@@ -407,13 +408,14 @@ def clean_settings(old, change):
     return s
 
 
-def public(k):
+def public(k, here=None):
+    """here: this device's id (its row in the TVs locked to it)."""
     s = k["settings"]
     today = app.store.kids_time(k["id"], days(1)).get(days(1)[0], 0)
     return {"id": k["id"], "name": k["name"], "level": s.get("level"), "level_name": LEVELS.get(s.get("level"), LEVELS["little"])[0],
             "bed_school": s.get("bed_school"), "bed_weekend": s.get("bed_weekend"), "bedtime": bedtime(k),
             "channels": s.get("channels") or [], "allowed": [{"key": x, "name": (s.get("names") or {}).get(x) or x} for x in s.get("allowed") or []],
-            "today": round(today)}
+            "today": round(today), "locked": [{"id": d["id"], "name": d["name"], "here": d["id"] == here} for d in app.store.devices_locked_to(k["id"])]}
 
 
 class KidsRoutes:
@@ -430,7 +432,8 @@ class KidsRoutes:
     def api_kids(self, qs):
         """The adult's kids profiles, and whether they have a PIN (needed: it's what unlocks the kids profile)."""
         self.adult_only()
-        self.send_json({"kids": [public(k) for k in app.store.kids_of(self.uid)], "pin": self.uid in pinlock.pins(),
+        d = devices.current(self) if self.site == "tv" else None
+        self.send_json({"kids": [public(k, d and d["id"]) for k in app.store.kids_of(self.uid)], "pin": self.uid in pinlock.pins(),
                         "levels": [{"id": k, "name": v[0]} for k, v in LEVELS.items()]})
 
     def api_kids_create(self, qs):
@@ -487,10 +490,32 @@ class KidsRoutes:
         k = self.kid_of_mine(kid_id)
         if self.uid not in pinlock.pins():
             raise PermissionError("set a PIN first (Account → PIN lock): it's what lets you out of the kids profile")
-        app.store.end_session(self.token())
-        token = app.store.new_session(k["id"], self.headers.get("User-Agent", ""))
+        _, extra = devices.ensure(self, self.uid)
         app.log(f"{self.user['username']} put a TV in the kids profile ({k['name']})")
-        self.send_json({"ok": True}, extra={"Set-Cookie": self.session_cookie(token, app.store.SESSION_DAYS * 86400)})
+        self.send_json({"ok": True}, extra={"Set-Cookie": self.switch_to(k["id"], extra)})
+
+    def api_kids_lock(self, qs, kid_id):
+        """{on: true, name?: this TV's}: lock this TV to the kids profile (it always starts in it), and go into it now.
+        {on: false, device?: its id}: unlock this TV, or one of the TVs locked to it (from any of the adult's devices)."""
+        self.adult_only()
+        k = self.kid_of_mine(kid_id)
+        b = self.read_body()
+        if b.get("on") is True:
+            if self.uid not in pinlock.pins():
+                raise PermissionError("set a PIN first (Account → PIN lock): it's what lets you out of the kids profile")
+            d, extra = devices.ensure(self, self.uid, b.get("name"))
+            if not d:
+                raise LookupError("only on Encore TV")
+            app.store.device_lock(d["id"], k["id"])
+            app.log(f"{self.user['username']} locked a TV ({d['name']}) to the kids profile ({k['name']})")
+            return self.send_json({"ok": True}, extra={"Set-Cookie": self.switch_to(k["id"], extra)})
+        did = b.get("device")
+        d = app.store.device_by_id(did) if isinstance(did, int) and not isinstance(did, bool) else devices.current(self)
+        if not d or d.get("locked_kid") != k["id"]:
+            raise LookupError("that TV isn't locked to this profile")
+        app.store.device_lock(d["id"], None)
+        app.log(f"{self.user['username']} unlocked a TV ({d['name']}) from the kids profile ({k['name']})")
+        self.send_json({"ok": True})
 
     def api_kids_leave(self, qs):
         """{pin}: the adult's PIN takes this TV out of the kids profile, back to the adult. Five wrong ones: 15 minutes."""
@@ -512,10 +537,10 @@ class KidsRoutes:
         with _TRIES_LOCK:
             _TRIES.pop(th, None)
         parent = app.store.get_user(k["parent_id"])
-        app.store.end_session(self.token())
-        token = app.store.new_session(parent["id"], self.headers.get("User-Agent", ""))
-        app.log(f"{parent['username']} took a TV out of the kids profile ({k['name']})")
-        self.send_json({"ok": True}, extra={"Set-Cookie": self.session_cookie(token, app.store.SESSION_DAYS * 86400)})
+        d, extra = devices.ensure(self, parent["id"])   # (its adult was here: on this TV's Who's watching?)
+        locked = bool(d and d.get("locked_kid") == k["id"])
+        app.log(f"{parent['username']} took a TV out of the kids profile ({k['name']}){' for now (locked to it)' if locked else ''}")
+        self.send_json({"ok": True, "locked": locked}, extra={"Set-Cookie": self.switch_to(parent["id"], extra)})
 
     def api_kids_home(self, qs):
         """The kids profile's Home: its approved channels' newest videos, then movies and shows at or under its level."""
@@ -633,4 +658,5 @@ ROUTES = [
     ("DELETE", r"^/api/kids/(\d{1,9})$", KidsRoutes.api_kids_delete, False),
     ("GET", r"^/api/kids/(\d{1,9})/activity$", KidsRoutes.api_kids_activity, False),
     ("POST", r"^/api/kids/(\d{1,9})/enter$", KidsRoutes.api_kids_enter, False),
+    ("POST", r"^/api/kids/(\d{1,9})/lock$", KidsRoutes.api_kids_lock, False),
 ]

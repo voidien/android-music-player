@@ -340,6 +340,10 @@ def norm_watch(info):
                      for c in info.get("chapters") or [] if isinstance(c, dict)][:200],
         "upcoming": info.get("live_status") == "is_upcoming",
     }
+    # a Short (its page's details don't say so, as a list's /shorts/ link does): 3 minutes at most, taller than wide.
+    # After one, nothing plays by itself (the owner, 2026-11-04: the QA report's Short went on into a 13-minute video)
+    ar = info.get("aspect_ratio")
+    details["short"] = bool(v.get("short")) or (0 < (v.get("duration") or 0) <= 180 and isinstance(ar, (int, float)) and 0 < ar < 1)
     streams = pick_formats(info.get("formats"))
     streams["storyboards"] = storyboards(info.get("formats"))
     streams["captions"] = captions(info)

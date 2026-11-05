@@ -55,7 +55,8 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi
   "-hls_segment_filename", path.join(clips, "live", "seg%d.m4s"), path.join(clips, "live", "index.m3u8")]);
 
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1",
-  PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6",
+  PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6", TV_MIN_REAL_S: "0",
+  REAL_DEBRID_URL: `http://127.0.0.1:${MEDIA}/rd/rest/1.0`, DEBRID_CHECK_EVERY: "1",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons,tv_anime",
   TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "",
@@ -343,6 +344,8 @@ try {
   await page.evaluate(() => { delete navigator.share; });
   ok(await page.isHidden("#dock"), "no corner player on the watch page");
   ok(await page.$$eval("#cm-list .comment", (c) => c.length) === 0, "comments wait until you open them");
+  // (the 6-second clip goes round till the corner player has been tried: a busy machine's steps outlasted it, and it moved on)
+  await page.evaluate(() => { document.querySelector("#video").loop = true; });
   await page.click("#w-comments summary");
   await page.waitForFunction(() => document.querySelectorAll("#cm-list .comment").length === 40);
   ok(await page.isVisible("#cm-list .cm-tag >> text=Pinned"), "comments: 40 shown, pinned one marked");
@@ -364,13 +367,14 @@ try {
   ok(await page.evaluate(() => !document.body.classList.contains("theater") && localStorage.getItem("tv.theater") === "false"), "T toggles it back, remembered");
 
   // --- keep watching while browsing: the corner player
-  const t1 = await page.evaluate(() => document.querySelector("#video").currentTime);
+  const t1 = await page.evaluate(() => { const v = document.querySelector("#video"); v.currentTime = 0.5; return 0.5; });
   await page.click(".w-channel");
   await page.waitForSelector(".ch-head");
   ok(await page.isVisible("#dock #stage video"), "corner player while browsing the channel");
   await sleep(700);
   ok(await page.evaluate((t) => !document.querySelector("#video").paused && document.querySelector("#video").currentTime > t, t1), "the video kept playing when it moved");
   ok(await page.textContent("#dock-title") === "First Video", "corner player shows the title");
+  await page.evaluate(() => { document.querySelector("#video").loop = false; });
   await shot(page, "channel-dock");
   await page.click("#dock-open");
   await page.waitForSelector("#stage-slot #stage");
@@ -813,6 +817,30 @@ try {
     await page.waitForFunction(() => /Version: .*FHD/.test(document.querySelector("#w-ver")?.textContent || ""), null, { timeout: 10000 });
     ok(true, "the playing page then names the version that plays");
     await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
+  }
+  {   // a version the debrid service doesn't have yet ("❌ Not Ready (RD)") plays its "not cached yet" clip: not the film.
+    // The next best version plays instead, a Ready one, saying so; the clip isn't counted (the owner, 2026-11-04)
+    const nv = (await (await page.request.get(BASE + "/api/tv/addon/streams/movie/tt0000045")).json()).versions;
+    const nr = nv.find((v) => v.cached === false), rd = nv.find((v) => v.cached === true);
+    ok(nr && rd && nv.indexOf(nr) === 0, "Ready and Not Ready read from a version's text");
+    await page.goto(BASE + `/#/play/${encodeURIComponent("a:movie:tt0000045")}?v=${nr.v}`);
+    await page.waitForFunction(() => /Not on your debrid service yet: trying/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 30000 });
+    await page.waitForFunction((v) => Player.castable()?.version === v && document.querySelector("#video").currentTime > 0.3, rd.v, { timeout: 30000 });
+    ok(true, "a Not Ready version's clip: the Ready one plays instead, and Encore says why");
+    await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
+    // with a Real-Debrid key (a fake Real-Debrid): Versions… offers to get the Not Ready one ready, and asks for it
+    const post = (u, b, m = "POST") => page.evaluate(([x, y, z]) => fetch(x, { method: z, headers: { "Content-Type": "application/json" }, body: y && JSON.stringify(y) }).then((r) => r.status), [u, b, m]);
+    ok(await post("/api/tv/debrid", { key: "rdgoodkey0123456789abcdef" }) === 200, "Real-Debrid: a profile's key");
+    await page.evaluate(() => Titles.pick("movie", "tt0000045", { title: "Uncached Film", name: "Uncached Film" }));
+    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Get it ready on Real-Debrid")', { timeout: 20000 });
+    await page.click('#menu:not([hidden]) .menu-item:has-text("Get it ready on Real-Debrid")');
+    await page.waitForFunction(() => /Asked Real-Debrid for it/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 15000 });
+    ok(true, "Versions…: Get it ready on Real-Debrid under a Not Ready version, and it's asked for (nothing plays)");
+    await page.evaluate(() => Titles.pick("movie", "tt0000045", { title: "Uncached Film", name: "Uncached Film" }));
+    await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Getting it ready on Real-Debrid"), #menu:not([hidden]) .menu-item:has-text("On your Real-Debrid")', { timeout: 20000 });
+    ok(true, "Versions…: then it says how far Real-Debrid is, or that it's ready");
+    await page.keyboard.press("Escape");
+    await post("/api/tv/debrid", null, "DELETE");
     await sleep(300);
   }
   {   // Next on an episode: the episode after it, in the version most like the one playing (each episode has its own files)
@@ -2387,6 +2415,7 @@ try {
   ok(/Living room TV/.test(await phone.textContent(".remote")), "cast: the phone finds the TV (same profile) and opens the remote");
   await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 10000 });
   ok(await phone.evaluate(() => document.querySelector("#video").paused && document.querySelector("#dock").hidden), "cast: the TV plays it, the phone stops");
+  await tvp.evaluate(() => { window.__fake.P.hold = true; });   // (its 6-second clip mustn't end while the remote is tried: a slow run's Pause found it over)
   await phone.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Video", null, { timeout: 10000 });
   ok(true, "remote: shows what the TV is playing");
   await phone.waitForSelector("#r-marks i", { timeout: 10000 });
@@ -2413,6 +2442,7 @@ try {
   await phone.evaluate(() => window.dispatchEvent(new CustomEvent("encore-cast", { detail: { type: "cast", cmd: "pause" } })));   // (and its Pause)
   await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause", null, { timeout: 10000 });
   ok(await phone.evaluate(() => window.__cs.at(-1)?.playing === false), "the notification's Pause: the TV pauses, and the notification shows Play");
+  await tvp.evaluate(() => { window.__fake.P.hold = false; });
   await phone.evaluate(() => { delete document.hidden; delete window.EncoreTVAndroid; return fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "1357" }) }); });
   // Type with your phone: the remote's box. Nothing open on the TV: typing opens its Search, with the words, as you type
   const tvHash = await tvp.evaluate(() => location.hash);
@@ -2563,6 +2593,8 @@ try {
       B.idleMs = () => 3600000; B.screenIsOff = () => false; B.askStillWatching = (j) => asked.push(JSON.parse(j));
       const ep = { type: "addon", id: "a:series:tt0000002:1:1", season: 1, episode: 1, title: "Test Show · S1 E1" }, yt = { type: "video", id: "vvvvvvvvvv1" };
       let went = 0; const go = () => went++;
+      for (const t = Date.now(); Date.now() <= t + 1;) { /* (a press after whatever played by itself before: a new streak) */ }
+      Still.mark();
       Still.gate(ep, go); Still.gate(ep, go); Still.gate(ep, go);
       const r = { afterThree: went, asked: asked.length && asked[0].id };
       Still.answer({ type: "stillwatching", id: ep.id, go: true }); r.kept = went;
@@ -2687,6 +2719,68 @@ try {
     await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).at(-1)?.[1].title === "Second pick", null, { timeout: 10000 });
     ok(ytPick, "Up next: the card follows when what plays next changes (it names the one that plays)");
     await tvp.evaluate(() => { Player.upNext = window.__upNext; Player.playsOn = window.__playsOn; UpNext.clear(); });
+    {   // the second box audit (app 1.0.176): B2, B9, B1 and Shorts
+      const openV = async (id, opts = {}) => {
+        await tvp.evaluate(([v, o]) => Player.open(v, { force: true, ...o }), [id, opts]);
+        await tvp.waitForFunction((v) => window.__fake.P.id === v && Player.current?.id === v, id, { timeout: 20000 });
+        await tvp.evaluate(() => { const P = window.__fake.P; P.hold = true; P.dur = 1400; P.playing = true; });
+      };
+      const tell = (m) => tvp.evaluate((x) => window.__encoreTVNative(JSON.stringify({ ...x, id: x.id || window.__fake.P.id })), m);
+      await tvp.evaluate(() => Queue.clear());   // (what earlier parts queued: it would come first)
+      // B2: the ending and Up next's countdown at the same moment: one move on, to the video the card named (a page of its
+      // own: what a page has played is what Up next leaves out; Hide watched off, as every video here was watched)
+      {
+        const fp = await cctx.newPage();
+        await fp.goto(BASE + "/#/watch/vvvvvvvvvv1");
+        await fp.waitForFunction(() => window.__fake?.P.id === "vvvvvvvvvv1" && Player.current?.id === "vvvvvvvvvv1", null, { timeout: 20000 });
+        await fp.evaluate(() => { Player.setHideWatched(false); store.set(ukey("autoplay"), true); });
+        await fp.waitForFunction(() => !!Player.upNext()?.id, null, { timeout: 15000 });
+        await fp.evaluate(() => { const P = window.__fake.P; P.hold = true; P.dur = 1400; P.pos = 1392; P.playing = true;
+          window.__encoreTVNative(JSON.stringify({ type: "state", id: P.id, pos: 1392, dur: 1400, playing: true })); });
+        await fp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "upNext" && l[1]), null, { timeout: 10000 });
+        const named = await fp.evaluate(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).at(-1)[1].title);
+        await fp.evaluate(() => { const id = window.__fake.P.id; window.__fake.log.length = 0;
+          window.__encoreTVNative(JSON.stringify({ type: "ended", id })); setTimeout(() => window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "auto" })), 150); });
+        await fp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 20000 });
+        await sleep(2000);
+        const b2 = await fp.evaluate(() => ({ plays: window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].title), now: Player.current?.title }));
+        ok(b2.plays.length === 1 && b2.plays[0] === named && b2.now === named, "Up next: its ending and its countdown together move on once, to the video the card named " + JSON.stringify({ named, ...b2 }));
+        await fp.evaluate(() => Player.setHideWatched(true));
+        await fp.close();
+      }
+      // B9: a list you chose (an album, a playlist) plays whole; a feed leaves out what was watched
+      // (B and C only listed here, never played: B was watched elsewhere, C not at all)
+      const list = [{ type: "video", id: "vvvvvvvvvv1", title: "A" }, { type: "video", id: "bbbbbbbbbb1", title: "B", watched: true }, { type: "video", id: "cccccccccc1", title: "C" }];
+      await openV("vvvvvvvvvv1", { queue: list, whole: true });
+      const whole = await tvp.evaluate(() => Player.ahead().map((x) => x.id).join());
+      await openV("vvvvvvvvvv1", { queue: list });
+      const feed = await tvp.evaluate(() => Player.ahead().map((x) => x.id).join());
+      ok(whole === "bbbbbbbbbb1,cccccccccc1" && feed === "cccccccccc1", "Hide watched: a list you chose plays whole, a feed leaves the watched one out " + JSON.stringify({ whole, feed }));
+      ok(await tvp.evaluate(() => [...Lists.values()].length > 0 && Object.isFrozen(WHOLE) && WHOLE.whole === true), "a playlist's Play all is a list you chose");
+      // B1: 20 s into a list's video, the app gets the next one ahead of time; when it plays it by itself, the page follows
+      await tvp.evaluate(() => { window.EncoreTVAndroid.setNext = (j) => window.__fake.log.push(["setNext", j === "null" ? null : JSON.parse(j)]); window.__fake.log.length = 0; });
+      const album = [{ type: "video", id: "vvvvvvvvvv1", title: "A" }, { type: "video", id: "mmmmmmmmmm1", title: "M" }];
+      await openV("vvvvvvvvvv1", { queue: album, whole: true });
+      await tell({ type: "state", pos: 30, dur: 1400, playing: true });
+      await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "setNext" && l[1]), null, { timeout: 15000 });
+      const handed = await tvp.evaluate(() => window.__fake.log.find((l) => l[0] === "setNext" && l[1])[1]);
+      ok(handed.after === "vvvvvvvvvv1" && handed.item.id === "mmmmmmmmmm1" && /^http/.test(handed.item.url) && handed.item.title,
+        "out of sight: the app gets the list's next one ahead of time, ready to play " + JSON.stringify({ after: handed.after, id: handed.item.id }));
+      await tvp.evaluate(() => { const P = window.__fake.P; P.id = "mmmmmmmmmm1"; P.pos = 0; window.__fake.log.length = 0;
+        window.__encoreTVNative(JSON.stringify({ type: "advanced", from: "vvvvvvvvvv1", to: "mmmmmmmmmm1" })); });
+      await tvp.waitForFunction(() => Player.current?.id === "mmmmmmmmmm1", null, { timeout: 15000 });
+      await tell({ type: "state", pos: 2, dur: 1400, playing: true });
+      ok(await tvp.evaluate(() => !window.__fake.log.some((l) => l[0] === "play") && Player.queueInfo().qi === 1 && Player.queueInfo().queue.length === 2),
+        "and when the app has played it by itself, the page follows it (nothing loaded again), its place in the list kept");
+      await tvp.evaluate(() => { delete window.EncoreTVAndroid.setNext; });
+      // a Short: nothing plays after it (but your queue)
+      await openV("vvvvvvvvvv2");
+      await tvp.evaluate(() => { Player.current.short = true;   // (as the server marks one: 3 minutes at most, taller than wide)
+        window.__fake.log.length = 0; window.__encoreTVNative(JSON.stringify({ type: "ended", id: "vvvvvvvvvv2" })); });
+      await sleep(1500);
+      ok(await tvp.evaluate(() => !window.__fake.log.some((l) => l[0] === "play") && Player.current?.id === "vvvvvvvvvv2" && !Player.playsOn()),
+        "a Short: nothing plays after it by itself (Autoplay on)");
+    }
     // Back (the QA report: 14 presses through every tab): the app is told what kind of page this is
     const backOf = async (h) => { await tvp.evaluate((x) => { location.hash = x; }, h); await sleep(400); return tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1]); };
     const kinds = [await backOf("#/search"), await backOf("#/library"), await backOf("#/"), await backOf("#/channel/UCaaaaaaaaaaaaaaaaaaaaaa")];
@@ -2962,6 +3056,80 @@ try {
       await fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "2468" }) });
     });
     await kc.close();
+  }
+
+  {   // --- Who's watching? on a TV box (server/devices.py): the profiles signed in on it, and a TV locked to a kids profile
+    const wc = await browser.newContext({ viewport: { width: 960, height: 540 }, userAgent: "Mozilla/5.0 (Linux; Android 12) EncoreTVAndroid/1.0.999" });
+    await wc.addInitScript(FAKE);
+    await wc.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; window.EncoreTVAndroid.deviceName = () => "Kids room TV"; });
+    const opened = async () => {   // (the app starting: a new page, so a new run)
+      const p = await wc.newPage();
+      p.on("pageerror", (e) => console.log("PAGEERROR (who)", e.message));
+      await p.goto(BASE + "/#/");
+      return p;
+    };
+    const post = (p, path, body) => p.evaluate(([u, b]) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), [path, body]);
+    await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "robin", password: "password99" }) }));
+    let wp = await wc.newPage();
+    await wp.goto(BASE + "/");
+    await post(wp, "/api/auth/login", { username: "viewer", password: "long enough pw" });
+    await post(wp, "/api/auth/logout", { switch: true });   // (Add a profile)
+    await post(wp, "/api/auth/login", { username: "robin", password: "password99" });
+    await wp.close();
+    wp = await opened();
+    await wp.waitForSelector("#who .who-tile", { timeout: 15000 });
+    const names = await wp.$$eval("#who .who-name", (n) => n.map((x) => x.textContent));
+    ok(JSON.stringify(names) === JSON.stringify(["viewer", "robin", "Add a profile"]), "Who's watching? as the app starts on a TV box: the profiles signed in on it " + JSON.stringify(names));
+    ok(await wp.evaluate(() => document.activeElement?.closest(".who-tile.current") !== null), "Who's watching?: the remote starts on who's in now");
+    await wp.keyboard.press("ArrowLeft");
+    ok(await wp.evaluate(() => !!document.activeElement?.closest("#who")), "Who's watching?: the remote stays on it");
+    await wp.click('#who .who-tile:has-text("viewer")');
+    await wp.waitForFunction(() => /Hi, viewer/.test(document.querySelector("#view h1")?.textContent || "") && !document.querySelector("#who"), null, { timeout: 20000 });
+    ok(true, "Who's watching?: a profile with no PIN, straight in");
+    await wp.reload();
+    await wp.waitForSelector("#topbar:not([hidden])");
+    await wp.waitForTimeout(1000);
+    ok(!(await wp.$("#who")), "Who's watching?: only as the app starts, not on a reload");
+    // a TV locked to a kids profile
+    await post(wp, "/api/lock/pin", { pin: "2468" });
+    await post(wp, "/api/kids", { name: "Kiddo", level: "kids" });
+    await wp.evaluate(() => { location.hash = "#/account"; });
+    await wp.waitForSelector('.tvc-card:has-text("Lock this TV to it")', { timeout: 15000 });
+    await wp.click('.tvc-card:has-text("Lock this TV to it")');   // (a TV's Account: its controls as cards)
+    await wp.click('#menu:not([hidden]) .menu-item:has-text("Yes, lock it")');
+    await wp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector("#view h1")?.textContent || ""), null, { timeout: 20000 });
+    ok(true, "Lock this TV to a kids profile (Account): in it at once");
+    await wp.evaluate(() => { location.hash = "#/account"; });
+    await wp.waitForSelector("#kid-leave .kid-pad");
+    ok(/locked to Kiddo's profile/.test(await wp.textContent("#view")), "the kids profile's Account says the TV is locked to it");
+    for (const k of ["2", "4", "6", "8", "ok"]) await wp.click(`#kid-leave [data-k="${k}"]`);
+    await wp.waitForFunction(() => /Hi, viewer/.test(document.querySelector("#view h1")?.textContent || "") && /for now/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 20000 });
+    ok(true, "a locked TV: the adult's PIN takes it out for now, and says so");
+    await wp.close();
+    wp = await opened();
+    await wp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector("#view h1")?.textContent || ""), null, { timeout: 20000 });
+    ok(!(await wp.$("#who")), "a locked TV: the app starting again goes back into the kids profile (no Who's watching?)");
+    // (a page load, not just its address: a full run's page is often on Account already, drawn before the PIN and the lock)
+    await page.goto(BASE + `/?fresh=${Date.now()}#/account`);
+    try { await page.waitForSelector('#kids-panel [data-act="unlock"]', { timeout: 15000 }); }
+    catch (e) {   // (what the page showed instead: a full run once got here differently from a short one)
+      console.log("DIAG unlock", JSON.stringify(await page.evaluate(async () => ({ hash: location.hash, h1: document.querySelector("#view h1")?.textContent,
+        panel: document.querySelector("#kids-panel")?.innerText?.slice(0, 400), body: document.body.className, layout: document.body.dataset.layout,
+        lock: await (await fetch("/api/lock/state")).json(), me: (await (await fetch("/api/auth/state")).json()).user?.username,
+        kids: (await (await fetch("/api/kids")).json()).kids?.map((k) => ({ name: k.name, locked: k.locked })) }))));
+      throw e;
+    }
+    ok(/Kids room TV/.test(await page.textContent("#kids-panel")), "the adult's other devices: which TV is locked to it");
+    await page.click('#kids-panel [data-act="unlock"]');
+    await page.waitForFunction(() => /Unlocked/.test(document.querySelector("#toast")?.textContent || ""));
+    ok(true, "unlocked from another device");
+    await post(wp, "/api/kids/leave", { pin: "2468" });
+    await wp.evaluate(async () => {
+      for (const k of (await (await fetch("/api/kids")).json()).kids) await fetch(`/api/kids/${k.id}`, { method: "DELETE" });
+      await fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "2468" }) });
+    });
+    await wc.close();
+    await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => fetch(`/api/admin/users/${d.users.find((u) => u.username === "robin").id}`, { method: "DELETE" })));
   }
 
   // --- a TV box with no keyboard: it shows a code, a signed-in phone enters it under Account

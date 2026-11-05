@@ -256,6 +256,22 @@ def describe(text):
             "hdr": bool(re.search(r"\b(hdr10\+?|hdr|hlg)\b", low)), "lang": lang_of(text or "")}
 
 
+# AIOStreams and the like say whether the debrid service has a version already: "⚡ Ready (RD)" / "❌ Not Ready (RD)" (the
+# owner's format), "[RD+]" / "[RD download]" (Torrentio's), "[RD⚡]" / "[RD⏳]", "(Uncached)". Only these status marks
+# count, never a bare word: a title says "Ready Player One" or "Uncached Film", a file name anything.
+_SVC = r"(?:rd|ad|pm|tb|dl|en|oc|pp|ed|tr|dl|real-?debrid|alldebrid|premiumize|torbox|debrid-?link)"
+NOT_CACHED_RE = re.compile(r"\bnot[ _-]?(?:ready|cached)\s*[(\[]|\u23f3|\[" + _SVC + r"[ +]?download\]|[(\[]uncached[)\]]|\buncached\s*[(\[]", re.I)
+CACHED_RE = re.compile(r"\u26a1|(?<!not )(?<!not)\bready\s*[(\[]|\[" + _SVC + r"\+\]|[(\[]cached[)\]]|(?<!un)\bcached\s*[(\[]", re.I)
+
+
+def cached_of(text):
+    """Does the version's text (its name and description, not its file name) say the debrid service has it already?
+    True, False, or None (it doesn't say)."""
+    if NOT_CACHED_RE.search(text):
+        return False
+    return True if CACHED_RE.search(text) else None
+
+
 def lang_of(text):
     """Anime: is a version dubbed, subtitled, or both (dual audio)? None when it doesn't say."""
     low = text.lower()
@@ -272,6 +288,35 @@ def lang_of(text):
 CONTAINERS = {"mkv": "video/x-matroska", "mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "avi": "video/x-msvideo",
               "ts": "video/mp2t", "m2ts": "video/mp2t", "mov": "video/quicktime"}
 HEADER_OK = re.compile(r"^(user-agent|referer|origin)$", re.I)   # what app.upstream passes on anyway
+
+
+# a version's torrent (debrid.py gets it ready on Real-Debrid): the stream's infoHash, or one its text carries (AIOStreams'
+# format with {stream.infoHash}; its binge group). Never one in its link: that may be anything.
+HEX40 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])")
+B32_RE = re.compile(r"^[A-Za-z2-7]{32}$")
+PACK_RE = re.compile(r"\bE(?:P)?\s?(\d{1,3})\s*[-\u2013~]\s*E?(?:P)?\s?(\d{1,3})\b", re.I)
+SEASON_PACK_RE = re.compile(r"\b(complete|batch|full[ ._-]season|season[ ._-]pack)\b", re.I)
+
+
+def hash_of(s, text):
+    ih = s.get("infoHash")
+    if isinstance(ih, str):
+        if HEX40.fullmatch(ih):
+            return ih.lower()
+        if B32_RE.match(ih):
+            import base64
+            return base64.b32decode(ih.upper()).hex()
+    hints = s.get("behaviorHints") if isinstance(s.get("behaviorHints"), dict) else {}
+    m = HEX40.search(text + "\n" + str(hints.get("bingeGroup") or ""))
+    return m.group(0).lower() if m else None
+
+
+def pack_of(text):
+    """A season pack's episodes, as a version's text says ("E01-06": "E1–6"; "Complete", "Batch": "the whole season")."""
+    m = PACK_RE.search(text)
+    if m and int(m.group(2)) > int(m.group(1)):
+        return f"E{int(m.group(1))}\u2013{int(m.group(2))}"
+    return "the whole season" if SEASON_PACK_RE.search(text) else None
 
 
 def version_key(s):
@@ -297,12 +342,16 @@ def clean_stream(s):
     req = ((hints.get("proxyHeaders") or {}).get("request") or {}) if isinstance(hints.get("proxyHeaders"), dict) else {}
     headers = {k: str(v)[:500] for k, v in req.items() if isinstance(k, str) and HEADER_OK.match(k) and isinstance(v, (str, int))} if isinstance(req, dict) else {}
     subs = [x for x in (clean_subtitle(y) for y in (s.get("subtitles") if isinstance(s.get("subtitles"), list) else [])[:30]) if x]
-    public = {"v": version_key(s), "name": name, "lines": [ln for ln in (x.strip() for x in desc.splitlines()) if ln][:8],
+    shown = (HEX40.sub("", x).strip() for x in desc.splitlines())   # (a torrent's hash the format adds: not for reading)
+    public = {"v": version_key(s), "name": name, "lines": [ln for ln in shown if re.search(r"\w", ln)][:8],
               "filename": filename, **info, "size": vsize or info["size"], "container": ext if ext in CONTAINERS else "",
+              "cached": cached_of(name + "\n" + desc), "pack": pack_of(" ".join((name, desc, filename))),
               "binge": _s(hints.get("bingeGroup"), 200) or None,
               "subtitles": sum(1 for x in s.get("subtitles") or [] if isinstance(x, dict))}
+    h = hash_of(s, name + "\n" + desc)
+    public["hashed"] = bool(h)
     return {"public": public, "url": url, "headers": headers, "mime": CONTAINERS.get(ext, "video/mp4" if not ext else "application/octet-stream"),
-            "subs": subs}
+            "subs": subs, "hash": h}
 
 
 # ------------------------------------------------------------ subtitles (a stream's own, or the addon's subtitles resource)

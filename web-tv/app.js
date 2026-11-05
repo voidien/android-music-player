@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.131";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.132";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -90,6 +90,7 @@ const ICONS = {
   pip: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
   prevch: '<rect x="5" y="5" width="2.6" height="14" rx="1"/><path d="M19 6.2v11.6a1 1 0 0 1-1.55.83l-8.15-5.6a1.2 1.2 0 0 1 0-2.06l8.15-5.6A1 1 0 0 1 19 6.2z"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
   clock: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 7.5V12l3 2"/>',
   user: '<circle cx="12" cy="8.5" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
   up: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 15l6-6 6 6"/>',
@@ -373,6 +374,10 @@ function regList(items, meta = {}) {
   if (Lists.size > 80) Lists.delete(Lists.keys().next().value);
   return id;
 }
+
+// a list you chose (a playlist or an album, your own playlists, Watch later, Liked): it plays whole, in order, watched or
+// not; Hide watched thins out only what Up next suggests and the feeds (Home's rows, search, a channel) (the owner, 2026-11-04)
+const WHOLE = Object.freeze({ whole: true });
 
 // under an Up next list that left watched videos out: how many, and a button to bring them back
 const hiddenNote = (n, attr = "data-showw") => n ? `<p class="muted small up-hidden">${n} watched video${n === 1 ? "" : "s"} hidden <button class="chip small" ${attr}>Show</button></p>` : "";
@@ -820,8 +825,10 @@ const Gate = (() => {
       <div class="err" id="gate-err" role="alert"></div>
       ${setup ? "" : '<p class="muted small">No profile yet? Ask whoever runs this server to make you one.</p>'}
       ${setup || tvMode ? "" : '<button type="button" class="btn ghost small" id="gate-code-show">Sign in with a code from your phone</button>'}
+      ${!setup && Who.known() ? '<button type="button" class="btn" id="gate-who">Pick a profile on this device</button>' : ""}
     </form>`;
     const f = $("#gate-form");
+    $("#gate-who")?.addEventListener("click", () => Who.open());
     $("#gate-pk")?.addEventListener("click", async () => {
       $("#gate-err").textContent = "";
       try { const r = await Passkey.signIn(api); TvCode.stop(); start(r.user); } catch (er) { $("#gate-err").textContent = er.message; }
@@ -853,8 +860,10 @@ const Gate = (() => {
     }
     state.musicUrl = st.music_url || null;
     if (st.version && st.version !== APP_VERSION) navigator.serviceWorker?.getRegistration("/").then((r) => r?.update()).catch(() => {});
+    if (await Who.boot(st)) return;   // (a TV locked to a kids profile: back into it, and the page again)
     if (st.user) { window.SiteLock?.arm(api); start(st.user); }
     else form(st.setup_needed ? "setup" : "login", st.setup_code);
+    Who.after();   // (Who's watching?, on a TV box with more than one profile, as the app starts)
   }
   function signedOut() {
     if (!state.me) return;
@@ -975,10 +984,12 @@ async function start(user) {
   $("#top-cast").onclick = () => castFirst();
   Updates.load();   // a dot on the avatar when a new app (or, for admins, server) is ready
   if (!user.kid) registerAppCert(user);
+  Kids.phoneAsks();   // (the phone app: their kids' asks as notifications, with Yes and No)
   DeviceSettings.start();   // (the app: this device's settings back after a reinstall, and kept on the server)
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
+  if (Who.locked() && (await Who.again())) return;   // (a TV locked to a kids profile: back into it)
   Player.stop();
   Screen.stop();
   Cast.end();
@@ -1280,6 +1291,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
       s = { ...s, ...m, pos: keepPos ? s.pos : m.pos };
       cb.state?.(); cb.time?.();
     } else if (m.type === "ended" && m.id === cur) cb.ended?.();
+    else if (m.type === "advanced" && m.from === cur) cb.advanced?.(m.from, m.to);   // out of sight, the app started the next one itself
     else if (m.type === "error" && m.id === cur) cb.error?.(m.message || "couldn't play this video");
     else if (m.type === "command" && m.name === "leave") Player.leaving(m);   // (Back on Home, twice: the app is left)
     else if (m.type === "command") cb.command?.(m.name, m);
@@ -1298,24 +1310,40 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "ccpos" && typeof m.x === "number" && typeof m.y === "number") CC.fromApp(m.x, m.y);   // moved on the app's player
   };
   const call = (fn, ...a) => { try { return B[fn](...a); } catch (e) { console.warn("native", fn, e); return null; } };
+  // what the app's play() takes
+  const playJson = (p, startAt, d) => ({ id: d.id, kind: p.type, live: !!p.live, url: abs(p.url), audio: p.audio ? abs(p.audio) : "", mime: p.mime || "",
+    title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
+    duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000),
+    sound: Sound.forItem(d),   // (Sound: what this show / movie / YouTube plays with; older apps leave it)
+    // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
+    ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: Titles.langName(x.lang) || x.label, url: abs(x.url) })),
+      tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: (({ sound, ...r }) => r)(p.remember || {}) },   // eslint-disable-line no-unused-vars
+      picture: p.remember?.picture || "fit", subShift: SubShift.get(p.version?.v) } : {}) });
+  const took = (p, startAt, d) => {   // (this page's idea of what plays, and the app's time bar's chapters and pictures)
+    cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [], qualities: p.qualities || [], codec: p.codec || "", live: !!p.live };
+    if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
+      call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [],
+        hdr: { available: !!p.hdr_available, on: !!p.hdr } }));   // (the player's gear: an HDR switch)
+    }
+  };
   return {
     native: true,
     on: (name, f) => { cb[name] = f; },
     async load(p, startAt, d) {
-      cur = d.id; s = { pos: startAt || 0, dur: d.duration || 0, playing: true, heights: p.heights || [], qualities: p.qualities || [], codec: p.codec || "", live: !!p.live };
-      call("play", JSON.stringify({ id: d.id, kind: p.type, live: !!p.live, url: abs(p.url), audio: p.audio ? abs(p.audio) : "", mime: p.mime || "",
-        title: d.title, channel: d.channel?.name || "", art: d.thumb ? abs(img(d.thumb, 1080)) : "",
-        duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000),
-        sound: Sound.forItem(d),   // (Sound: what this show / movie / YouTube plays with; older apps leave it)
-        // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
-        ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: Titles.langName(x.lang) || x.label, url: abs(x.url) })),
-          tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart", remember: (({ sound, ...r }) => r)(p.remember || {}) },   // eslint-disable-line no-unused-vars
-          picture: p.remember?.picture || "fit", subShift: SubShift.get(p.version?.v) } : {}) }));
-      if (typeof B.setVideoInfo === "function") {   // newer apps: chapters and preview pictures on their time bar
-        call("setVideoInfo", JSON.stringify({ id: d.id, chapters: d.chapters || [], storyboards: d.storyboards || [],
-          hdr: { available: !!p.hdr_available, on: !!p.hdr } }));   // (the player's gear: an HDR switch)
-      }
+      const j = playJson(p, startAt, d);
+      cur = d.id;
+      call("play", JSON.stringify(j));
+      took(p, startAt, d);
     },
+    // the next one of a list or your queue, ahead of time (after: the video now; null: none): out of sight, the app
+    // starts it itself when this one ends (PlayerLink.setNext; the QA report's B1). False: an older app.
+    setNext(after, p, startAt, d) {
+      if (typeof B.setNext !== "function") return false;
+      call("setNext", after ? JSON.stringify({ after, item: playJson(p, startAt, d) }) : "null");
+      return true;
+    },
+    // ...and the app did: the page takes it over as it plays (nothing loaded again)
+    adopt: (p, startAt, d) => took(p, startAt, d),
     play: () => call("resume"),
     pause: () => call("pause"),
     get paused() { return !s.playing; },
@@ -1340,7 +1368,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
 const Player = (() => {
   const E = NativeEngine || WebEngine;
   const dock = $("#dock"), stage = $("#stage"), msg = $("#stage-msg");
-  let cur = null, queue = [], qi = -1, related = [], played = new Set(), loadSeq = 0;
+  let cur = null, queue = [], whole = false, qi = -1, related = [], played = new Set(), loadSeq = 0;
   // the video the player has really loaded: while the next one is looked up, `cur` is already the
   // new video but the old one is still playing, and its time mustn't be saved as the new one's
   let shown = null, pending = null;
@@ -1350,8 +1378,14 @@ const Player = (() => {
   // where you are: on this device every 10 s; to the server on pause, when leaving the video and
   // once a minute while playing (no more: fewer writes)
   let lastSync = 0;
+  // the debrid service's "not cached yet, try again soon" clip, played by a version it doesn't have yet (the owner, 2026-11-04:
+  // its end counted the episode as watched and the next one started): a version that says it isn't Ready ("❌ Not Ready
+  // (RD)") whose file is under 3 minutes. Never counted; the next best version plays, a Ready one first.
+  let clipFor = "", clipStart = 0, debridAheadFor = null;
+  const isClip = (v, dur) => dur > 0 && dur < 180 && v?.cached === false && !v?.rd?.ready;
+  const clipNow = () => cur?.type === "addon" && !!addonPlan?.version && clipFor === `${cur.id}|${addonPlan.version.v}`;
   function savePos(sync = true) {
-    if (!cur || shown !== cur.id || cur.live || E.live || (!E.time && !sync)) return;
+    if (!cur || shown !== cur.id || cur.live || E.live || (!E.time && !sync) || clipNow()) return;
     if (sync) lastSync = Date.now();
     Positions.save(cur, E.time, E.duration || cur.duration, sync);
   }
@@ -1420,13 +1454,13 @@ const Player = (() => {
   // play here), from where it was, saying so; up to 3 versions in a row, then the error and Versions…. One that played
   // and then failed is first tried once more as it is (a dropped connection), one that never started isn't
   const triedVs = new Map();   // id -> the versions tried since one last played
-  function otherVersion(m) {
+  function otherVersion(m, o = {}) {
     if (cur?.type !== "addon" || !addonPlan?.version) return false;
     const id = cur.id, now = addonPlan.version, p = Titles.parse(id), a = addonArgs.get(id);
     if (!p || !a) return false;
     const tried = triedVs.get(id) || new Set([now.v]); triedVs.set(id, tried);
     if (tried.size >= 3) { triedVs.delete(id); return false; }
-    const start = at();
+    const start = o.start ?? at();
     (async () => {
       let vs = [];
       try { vs = (await api(`/api/tv/addon/streams/${p.kind}/${enc(p.item)}`, { timeout: 60000 })).versions || []; } catch { /* the error below */ }
@@ -1436,8 +1470,8 @@ const Player = (() => {
       tried.add(next.v);
       api("/api/tv/report", { method: "POST", body: { video: { id, title: cur.title }, message: `This version wouldn't play (${String(m || "").slice(0, 200)}); trying another`,
         engine: E.native ? "app" : "web", recovered: true } }).catch(() => {});
-      toast(`That version wouldn't play: trying ${Titles.label(next)}`, 6000);
-      openAddon(id, { ...a, v: next.v }, { force: true, start })
+      toast(`${o.why || "That version wouldn't play"}: trying ${Titles.label(next)}`, 6000);
+      openAddon(id, { ...a, v: next.v, light: false }, { force: true, start })
         .then((plan) => { const el = $("#w-ver"); if (el && cur?.id === id && plan?.version) el.innerHTML = versionLine(plan.version); })
         .catch((e) => failed(e.message));
     })();
@@ -1494,19 +1528,21 @@ const Player = (() => {
     }
     savePos();
     const my = ++loadSeq;
-    const was = shown;
-    startClock(id, "a video");
+    const was = shown, adopted = !!opts.adopted && !!E.adopt;   // (adopted: the app already plays it, out of sight)
+    if (!adopted) startClock(id, "a video");
     pending = id; shown = null;
     if (Queue.items.some((x) => x.id === id)) Queue.remove(id);   // (picked from the queue, wherever: it's playing now)
-    if (opts.queue) { queue = opts.queue; queueOrder = null; qi = Math.max(0, queue.findIndex((v) => v.id === id)); if (shuffled) shuffleAhead(); }
-    else if (!queue.some((v) => v.id === id)) { queue = []; queueOrder = null; qi = -1; }
+    if (opts.queue) { queue = opts.queue; whole = !!opts.whole; queueOrder = null; qi = Math.max(0, queue.findIndex((v) => v.id === id)); if (shuffled) shuffleAhead(); }
+    else if (!queue.some((v) => v.id === id)) { queue = []; whole = false; queueOrder = null; qi = -1; }
     else qi = queue.findIndex((v) => v.id === id);
     played.add(id);
     message(null);
     place();
     const li = listed(id);
-    Cover.show(id, { title: li?.title, thumb: li?.thumb || `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }, "Looking it up…");
-    if (was !== id) fadeOld(was);
+    if (!adopted) {
+      Cover.show(id, { title: li?.title, thumb: li?.thumb || `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }, "Looking it up…");
+      if (was !== id) fadeOld(was);
+    }
     // the details and the play plan at the same time (both wait on the same YouTube lookup)
     const planP = Caps.get().then(({ caps }) => api(`/api/tv/play/${enc(id)}${caps ? `?caps=${enc(caps)}` : ""}`, { timeout: 45000 }));
     planP.catch(() => {});   // (its error is shown below, or the details' error is)
@@ -1540,8 +1576,8 @@ const Player = (() => {
       if (opts.start == null && d.duration > 0 && start > d.duration - 10) start = 0;
       Cover.step(id, "Starting…");
       Sound.start(d);
-      try { await E.load(plan, start, d); } finally { if (my === loadSeq) loading = false; }
-      if (my === loadSeq) shown = id;
+      try { if (adopted) E.adopt(plan, start, d); else await E.load(plan, start, d); } finally { if (my === loadSeq) loading = false; }
+      if (my === loadSeq) { shown = id; if (advanced === id) advanced = null; }
       place();
       Quality.draw();
       Sponsor.load(d);
@@ -1571,12 +1607,12 @@ const Player = (() => {
     a = a || addonArgs.get(id);
     if (!a) throw new Error("Open it from its page");
     addonArgs.set(id, a);
-    if (cur?.id === id && !opts.force && addonPlan && (!a.v || a.v === addonPlan.version?.v)) { pending = id; place(); return addonPlan; }
+    if (cur?.id === id && !opts.force && addonPlan && (!a.v || a.v === addonPlan.version?.v) && !!a.light === (addonPlan.realdebrid === "light")) { pending = id; place(); return addonPlan; }
     savePos();
     const my = ++loadSeq, was = shown;
     startClock(id, a.kind === "series" ? "an episode" : "a movie");
     pending = id; shown = null;
-    queue = []; queueOrder = null; qi = -1; related = [];
+    queue = []; whole = false; queueOrder = null; qi = -1; related = [];
     played.add(id);
     message(null);
     place();
@@ -1584,7 +1620,7 @@ const Player = (() => {
     if (was !== id) fadeOld(was);
     const posP = opts.start == null ? Positions.load().catch(() => {}) : null;
     let plan;
-    try { plan = await api(`/api/tv/addon/play/${a.kind}/${enc(a.item)}${a.v ? `?v=${enc(a.v)}` : ""}`, { timeout: 60000 }); }
+    try { plan = await api(`/api/tv/addon/play/${a.kind}/${enc(a.item)}${a.v ? `?v=${enc(a.v)}${a.light ? "&light=1" : ""}` : ""}`, { timeout: 60000 }); }
     catch (e) {
       if (my === loadSeq) { shown = was; Cover.hide(id); if (cur && cur.id !== id && !E.paused) E.pause(); }
       throw e;
@@ -1592,6 +1628,7 @@ const Player = (() => {
     if (my !== loadSeq) return plan;
     const s = a.show;
     addonPlan = plan;
+    if (plan.version) plan.version.realdebrid = plan.realdebrid || null;   // (the playing page: straight from Real-Debrid, or its lighter copy)
     Titles.noteVersion(a.kind, a.item, plan.version);   // (the next episodes start in the version most like it)
     cur = { type: "addon", id, title: s.title, name: s.name, show: s.show, season: s.season, episode: s.episode, episode_name: s.episode_name,
       poster: s.poster, thumb: s.thumb, duration: 0, channel: { name: s.season != null ? s.name : "" }, chapters: [], storyboards: [] };
@@ -1608,10 +1645,11 @@ const Player = (() => {
     const p = { ...(E.native && plan.direct ? { ...plan, url: plan.direct } : plan), remember: Titles.picks(cur) };
     Cover.step(id, "Starting…");
     Sound.start(cur);
-    try { await E.load(p, opts.start ?? savedPos(id), cur); if (!E.native && my === loadSeq) { AddonSubs.attach(p); Picture.set(p.remember?.picture); } }
+    clipStart = opts.start ?? savedPos(id);   // (where it was: a version that turns out to be the debrid service's clip goes on from there)
+    try { await E.load(p, clipStart, cur); if (!E.native && my === loadSeq) { AddonSubs.attach(p); Picture.set(p.remember?.picture); } }
     catch (e) { if (my === loadSeq) failed(e.message); }
     finally { if (my === loadSeq) loading = false; }
-    if (my === loadSeq) shown = id;
+    if (my === loadSeq) { shown = id; if (advanced === id) advanced = null; }
     place();
     Quality.draw();
     return plan;
@@ -1717,6 +1755,44 @@ const Player = (() => {
     if (r) return go(r.id);
     toast(hiddenCount() ? "Everything suggested has been watched (Up next has a switch to show those)" : "That's the end of the list");
   }
+  // does something play on by itself after this one? Autoplay, the list you started from, or your queue. After a Short only
+  // your queue: the Short ends and the player waits (the owner, 2026-11-04: one went on into a 13-minute video)
+  const isShort = (v) => !!v && v.type !== "addon" && !!(v.short || listed(v.id)?.short);
+  const playsOn = () => Queue.items.length > 0 || (!isShort(cur) && (autoplay() || qi < queue.length - 1));
+  // The next one of a list you started from (an album, a playlist) or your queue, handed to the app ahead of time: out of
+  // sight, the page can't be counted on to start it (the QA report's B1: an album behind the TV's home screen stopped after
+  // one track), so the app does, and tells the page ("advanced"). Not Autoplay's picks (the owner, 2026-11-04); nothing
+  // after a Short but your queue; not when the sleep timer ends with this one or Up next was cancelled.
+  let handed = "", handing = false, handFailed = 0;
+  async function handNext() {
+    if (handing || !cur || shown !== cur.id || cur.type === "addon" || Date.now() - handFailed < 60000) return;
+    const n = Queue.items.find((x) => x.id !== cur.id) || (qi >= 0 && !isShort(cur) ? ahead()[0] : null);
+    const ok = n && n.type === "video" && !n.live && !Sleep.ending(cur) && !UpNext.held(cur.id);
+    const key = ok ? `${cur.id}>${n.id}` : "";
+    if (key === handed) return;
+    const from = cur;
+    if (!key) { handed = ""; E.setNext?.(null); return; }
+    handing = true;
+    try {
+      const { caps } = await Caps.get();
+      const q = caps ? `?caps=${enc(caps)}&ahead=1` : "?ahead=1";
+      const [d, plan] = await Promise.all([api(`/api/tv/watch/${enc(n.id)}`, { timeout: 45000 }), api(`/api/tv/play/${enc(n.id)}${q}`, { timeout: 45000 })]);
+      if (cur?.id !== from.id || shown !== from.id) return;
+      let start = savedPos(n.id);
+      if (d.duration > 0 && start > d.duration - 10) start = 0;
+      if (E.setNext?.(from.id, plan, start, d)) handed = key;
+      else handFailed = Date.now();   // (an older app: not again for a while)
+    } catch { handFailed = Date.now(); } finally { handing = false; }
+  }
+  // moving on by itself at the end (the ending, Up next's countdown or Play now): once per video. Both can come at the same
+  // moment; the second used to pick again after the first had begun, and the one after the card's played (the QA report:
+  // the card named one video, another played). Cleared once the video is shown again (watched a second time).
+  let advanced = null;
+  function advance(from, ended) {
+    if (!from || advanced === from.id) return;
+    advanced = from.id;
+    next(ended);
+  }
   // follow the video: if the watch page is open, show the next one there too
   function go(id) {
     if (document.hidden) {   // (the app out of sight: play it now; the watch page shows it when you're back)
@@ -1778,9 +1854,10 @@ const Player = (() => {
   const seen = (v) => !!v.watched || played.has(v.id) || Seen.has(v.id) || (v.duration > 0 && Positions.get(v.id) >= 0.85 * v.duration);
   const seenHidden = (v) => hideWatched() && v.type === "video" && !v.live && seen(v);
   const visibleRelated = () => related.filter((x) => !seenHidden(x));
-  // the list you started from, after this video, without what you've seen (what you queued yourself is never left out: that's Queue)
-  const ahead = () => queue.slice(qi + 1).filter((x) => !seenHidden(x));
-  const hiddenCount = () => { const all = [...queue.slice(qi + 1), ...related]; return all.filter((x, i) => seenHidden(x) && all.findIndex((y) => y.id === x.id) === i).length; };
+  // the list you started from, after this video, without what you've seen (what you queued yourself is never left out: that's
+  // Queue; nor is anything in a list you chose: WHOLE)
+  const ahead = () => whole ? queue.slice(qi + 1) : queue.slice(qi + 1).filter((x) => !seenHidden(x));
+  const hiddenCount = () => { const all = [...(whole ? [] : queue.slice(qi + 1)), ...related]; return all.filter((x, i) => seenHidden(x) && all.findIndex((y) => y.id === x.id) === i).length; };
   function setHideWatched(on) { store.set(ukey("hideWatched"), on); if ($("#w-related")) drawRelatedHere(); }
   // what next() would play (for looking it up before this one ends)
   function upNext() {
@@ -1814,7 +1891,7 @@ const Player = (() => {
     loadSeq++;
     shown = null;   // (unloading it can sound like the video ended: that mustn't start the next one)
     await E.stop();
-    cur = null; queue = []; queueOrder = null; qi = -1;
+    cur = null; queue = []; whole = false; queueOrder = null; qi = -1;
     beat(true);
     dock.hidden = true; document.body.classList.remove("has-dock");
     $("#nav-now").hidden = true;
@@ -1823,15 +1900,27 @@ const Player = (() => {
   E.on("ended", () => {
     if (cur && shown !== cur.id && document.hidden) report("Out of sight: an ending was heard before its video counted as loaded", false);
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
+    if (clipNow()) return;   // (the debrid service's "not cached yet" clip ended: not the episode, see isClip)
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
     const it = cur;
     if (Sleep.atEnd(it)) return;   // (the sleep timer: at the end of this one)
     if (UpNext.held(it.id)) return;   // (Up next was cancelled: nothing plays after it)
-    if (cur.type === "addon") { if (autoplay()) Still.gate(it, () => next(true)); return; }
-    if (autoplay() || qi < queue.length - 1 || Queue.items.length) Still.gate(it, () => next());
+    if (cur.type === "addon") { if (autoplay()) Still.gate(it, () => advance(it, true)); return; }
+    // (out of sight: only a list you started from or your queue goes on, never Autoplay's picks: the owner, 2026-11-04)
+    if (document.hidden && !Queue.items.length && !(qi >= 0 && !isShort(it) && ahead().length)) return;
+    if (playsOn()) Still.gate(it, () => advance(it));
+  });
+  // out of sight, the app started the next one of the list itself (handNext): the page follows, nothing loaded again
+  E.on("advanced", (from, to) => {
+    if (!cur || cur.id !== from) return;
+    Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // (the one before: watched)
+    advanced = from; handed = "";
+    if ($("#stage-slot")) history.replaceState(history.state, "", `#/watch/${enc(to)}`);
+    open(to, { adopted: true }).catch((e) => report(`Out of sight: the app played the next one, the page didn't follow (${e.message})`, false));
   });
   let wasPlaying = false;
   E.on("state", () => {
+    healthTick();
     drawDock(); Controls.tick(); beat();
     if (wasPlaying && E.paused) savePos(true);   // paused: tell the server where
     wasPlaying = !E.paused;
@@ -1844,6 +1933,7 @@ const Player = (() => {
   E.on("stall", (why) => report(`Stalled (${why}); loading started again`, true));
   let stuck = null;   // the page's own player: loading for 15 s while it should be playing
   E.on("buffering", (on) => {
+    healthTick();
     clearTimeout(stuck);
     if (on) stuck = setTimeout(() => { if (E.buffering && !E.paused) report("Stalled: loading for 15 s", false); }, 15000);
   });
@@ -1888,13 +1978,38 @@ const Player = (() => {
   // what this device plays, for Server stats and (screens) the phones' list: every 30 s while a
   // video is open, and at once when it changes (another video, playing / paused)
   let beatAt = 0, beatKey = "";
+  // Playback health (Server stats): for the video playing, how long it played, how long it waited to load once it had
+  // started (not at its start, nor just after a seek: a jump in its time counts as one), and how many times it stopped to
+  // load. Each stretch counts as what the player was doing at its start.
+  let hp = { id: null };
+  function healthTick() {
+    const now = performance.now();
+    if (!cur || shown !== cur.id) { hp.at = now; hp.was = null; return; }
+    if (hp.id !== cur.id) hp = { id: cur.id, play: 0, wait: 0, stalls: 0, at: now, was: null, started: false, counting: false, seekAt: 0, t: null };
+    const dt = Math.min(30, (now - hp.at) / 1000), t = E.time || 0;
+    hp.at = now;
+    if (hp.t != null && Math.abs(t - (hp.t + (hp.was === "play" ? dt : 0))) > 3) hp.seekAt = now;   // (a seek)
+    hp.t = t;
+    if (hp.was === "play") hp.play += dt;
+    else if (hp.was === "wait" && hp.counting) hp.wait += dt;
+    const st = E.paused ? "paused" : E.buffering ? "wait" : "play";
+    if (st === "wait" && hp.was !== "wait") {
+      hp.counting = hp.started && now - hp.seekAt > 2000;
+      if (hp.counting && hp.was === "play") hp.stalls++;
+    }
+    if (st === "play") hp.started = true;
+    hp.was = st;
+  }
+  const healthNow = () => hp.id && hp.id === cur?.id ? { play: Math.round(hp.play), wait: Math.round(hp.wait * 10) / 10, stalls: hp.stalls } : undefined;
   function beat(stopped = false) {
+    healthTick();
     const key = stopped ? "stop" : `${cur?.id}|${E.paused}`;
     if (!stopped && (!cur || (key === beatKey && Date.now() - beatAt < 30000))) return;
     if (stopped && beatKey === "stop") return;
     beatAt = Date.now(); beatKey = key;
     api("/api/tv/playing", { method: "POST", keepalive: true, body: stopped ? { device: Screen.id(), stopped: true }
-      : { device: Screen.id(), video: castable(), pos: Math.floor(E.time || 0), dur: Math.floor(E.duration || 0) || undefined, playing: !E.paused } }).catch(() => {});
+      : { device: Screen.id(), video: castable(), pos: Math.floor(E.time || 0), dur: Math.floor(E.duration || 0) || undefined, playing: !E.paused,
+        health: healthNow() } }).catch(() => {});
   }
   // what's playing, as a phone sees it (the heartbeat, this screen's state): a movie or an episode with its version, so a
   // phone can take it over and carry it on
@@ -1908,6 +2023,8 @@ const Player = (() => {
   setInterval(() => beat(), 30000);
   let lastSave = 0;
   E.on("time", () => {
+    // (moved on from already, and playing again from earlier on: replayed, or nothing came after it; it may move on again)
+    if (advanced && cur?.id === advanced && shown === cur.id && !E.paused && E.duration > 0 && E.time < E.duration - 5) advanced = null;
     beat(); clockTick();
     // the page's own player: the cover goes once it plays. The app takes its own away at the first picture: its first
     // reports ("playing" at the start, before any picture) came too soon, and the cover went before the video showed
@@ -1920,6 +2037,23 @@ const Player = (() => {
       (Features.has("tv_anime") ? Sponsor.loadAnime(it, dur) : Promise.resolve(0)).then((n) => { if (!n && it.season != null && Player.current?.id === it.id) Sponsor.loadShow(it, dur); });
     }
     if (cur?.type === "addon" && shown === cur.id) Sponsor.watchHand();
+    // the next episode ahead on Real-Debrid (the owner's idea, 2026-11-04): a minute into an episode, once, the server asks
+    // Real-Debrid for its best Not Ready version when it has no Ready one (with a key; nothing otherwise)
+    if (cur?.type === "addon" && cur.season != null && shown === cur.id && E.time > 60 && !E.paused && debridAheadFor !== cur.id && !clipNow()) {
+      debridAheadFor = cur.id;
+      const it = cur;
+      Titles.after(it).then((n) => n && api("/api/tv/debrid/ahead", { method: "POST", timeout: 60000,
+        body: { item: n.item, title: n.show.title, link: `#/play/${enc(Titles.key("series", n.item))}`, current: Titles.parse(it.id)?.item, show: it.show || n.show.show } }))
+        .catch(() => {});
+    }
+    if (cur?.type === "addon" && shown === cur.id && addonPlan?.version && !clipNow() && isClip(addonPlan.version, E.duration)) {
+      clipFor = `${cur.id}|${addonPlan.version.v}`;
+      E.pause();
+      const why = "That version isn't on your debrid service yet (it's been asked for, so it's on its way)";
+      if (!otherVersion(why, { why: "Not on your debrid service yet", start: clipStart })) {
+        message(`${why}. Try it again in a few minutes, or pick another version: Versions… on its page.`);
+      }
+    }
     Sponsor.tick(); Controls.tick(); UpNext.tick();
     if (Date.now() - lastSave > 10000) { lastSave = Date.now(); savePos(Date.now() - lastSync > 60000); }
     // 30 s before the end: get the next video ready, so autoplay starts it at once
@@ -1927,6 +2061,7 @@ const Player = (() => {
     if (autoplay() && !E.live && E.duration > 60 && left > 0 && left < 30) { const n = upNext(); if (n) Prefetch.go(n.id); }
     // ...and 15 s into it (a list, an album): the next one ready for Next too (it took 4.5 to 8 s: the QA report)
     else if (!E.live && E.time > 15 && (qi >= 0 || Queue.items.length)) { const n = upNext(); if (n) Prefetch.go(n.id); }
+    if (E.native && !E.live && E.time > 20) handNext();
     // an episode, 3 minutes before its end: the next one's versions looked up (Next and its end start it at once)
     if (cur?.type === "addon" && cur.season != null && E.duration > 600 && left > 0 && left < 180 && aheadFor !== cur.id) {
       aheadFor = cur.id;
@@ -1954,8 +2089,8 @@ const Player = (() => {
     const music = !!m.soundOnly || E.audioOnly || /\s-\sTopic$/.test(cur.channel?.name || "");
     if (!music) stop();
   }
-  return { open, openAddon, next, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
-    upNext, playsOn: () => autoplay() || qi < queue.length - 1 || Queue.items.length > 0 };
+  return { open, openAddon, next, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+    upNext, playsOn };
 })();
 
 // Quality: the player's settings (gear) menu. Older Android apps without their own quality button
@@ -2715,6 +2850,7 @@ function route() {
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/later") return done(renderLater(tok));
+  if (path === "/debrid") return done(renderDebrid(tok));
   if (path === "/alerts") return done(renderAlerts(tok));
   if (path === "/admin") return done(Admin.renderAdmin(tok)).then(() => TvCards.start(tok));   // Profiles & server: the same page as Encore's (web-shared/admin.js)
   if (path === "/admin/live") return done(renderAdminLive(tok));
@@ -2834,12 +2970,12 @@ const Titles = (() => {
   // the addon's own order
   function best(vs, like) {
     if (!vs?.length) return null;
-    if (!like) return vs[0];
+    if (!like) return vs.find((v) => v.cached !== false || v.rd?.ready) || vs[0];   // (the addon's first, a Ready one before one that isn't)
     const exact = vs.find((v) => v.v === like.v);
     if (exact) return exact;
     let top = null, score = -Infinity;
-    vs.forEach((v, i) => {
-      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) + alike(v, like) - i * 0.5;
+    vs.forEach((v, i) => {   // (one the debrid service doesn't have yet plays its "not cached" clip: a Ready one first)
+      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) + alike(v, like) - i * 0.5;
       if (n > score) { score = n; top = v; }
     });
     return top;
@@ -2908,7 +3044,8 @@ const Titles = (() => {
   }
   function sub(v) {
     const lines = v.lines.length ? v.lines : [v.name.trim() ? tags(v) : "", v.filename].filter(Boolean);
-    const warn = webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
+    const rd = v.rd?.ready ? (v.rd.on_account ? "✓ On your Real-Debrid: plays straight from there" : "✓ Ready on Real-Debrid (asked from Encore)") : "";
+    const warn = webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : rd)
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), warn].filter(Boolean).join("\n");
   }
@@ -2946,8 +3083,8 @@ const Titles = (() => {
       <div class="t-sub">${esc(sub)}</div></div></div>`;
     const menu = Menu.show(head("Finding versions… your addon is asking its sources", true), [{ label: "Cancel", icon: "close", run: () => { pickSeq++; } }]);
     const mine = () => my === pickSeq && Menu.isOpen(menu);
-    let vs;
-    try { vs = (await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 })).versions; }
+    let vs, debrid = false;
+    try { const r = await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 }); vs = r.versions; debrid = !!r.debrid; }
     catch (e) { if (mine()) { Menu.close(); toast(e.message); } return; }
     if (!mine()) return;   // closed meanwhile (Back, Cancel), or another menu is open now
     if (!vs.length) {   // nothing from your addon: where else it streams
@@ -2974,8 +3111,12 @@ const Titles = (() => {
       const chips = groups.length ? `<div class="vf" id="vf">${groups.map((g) => `<div class="chips wrap vf-row"><span class="muted small vf-lab">${g.name}</span>${g.chips.map((c) =>
         `<button class="chip small ${want[g.k].includes(c.v) ? "active" : ""}" data-vf="${g.k}" data-vv="${c.v}" aria-pressed="${want[g.k].includes(c.v)}">${esc(c.name)} <span class="vf-n">${c.n}</span></button>`).join("")}</div>`).join("")}
         ${any ? '<div class="chips vf-row"><button class="chip small" data-vf="clear">Clear</button></div>' : ""}</div>` : "";
+      const noHash = debrid && list.some((v) => v.cached === false && !v.hashed);
       Menu.update(menu, head(line).replace(/<\/div><\/div>$/, `${chips}</div></div>`),
-        list.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v) })));
+        [...list.flatMap((v) => [{ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v) },
+          debrid ? readyItem(kind, item, show, v, list) : null].filter(Boolean)),
+        noHash ? { label: "Some Not Ready versions can't be got ready", sub: "Your addon's list doesn't say their torrent: in AIOStreams, add {stream.infoHash} to your format's description.", icon: "info", run: () => {} } : null]
+          .filter(Boolean));
       const vf = $("#vf");
       if (vf) vf.onclick = (e) => {
         const b = e.target.closest("[data-vf]"); if (!b) return;
@@ -2988,11 +3129,67 @@ const Titles = (() => {
     };
     draw();
   }
-  function play(kind, item, show, v) {
+  // under a Not Ready version (with a Real-Debrid key, and its torrent known): get it ready, or how far Real-Debrid is;
+  // under one on the account: its file's details and Real-Debrid's lighter copy (the owner's picks, 2026-11-04)
+  const mins = (s) => s < 90 ? "under 2 min" : s < 5400 ? `about ${Math.round(s / 60)} min` : `about ${Math.round(s / 3600)} h`;
+  const rdNow = (j) => [`${j.progress}%`, j.speed ? `${fmtBytes(j.speed)}/s` : "", j.seeders != null ? `${j.seeders} sharing` : "", j.left ? `${mins(j.left)} left` : ""]
+    .filter(Boolean).join(" · ");
+  function readyItem(kind, item, show, v, all) {
+    if (v.rd?.ready) {
+      return { label: "On your Real-Debrid: the file's details", icon: "info", sub: "What Real-Debrid read from it, and its lighter copy for a slow connection",
+        run: () => rdFile(kind, item, show, v) };
+    }
+    if (v.cached !== false || !v.hashed) return null;
+    const what = v.pack ? (v.pack === "the whole season" ? "the whole season" : v.pack) : "it";
+    if (v.rd?.dead) {   // (nobody sharing it: the next Not Ready one that says its torrent, not asked for yet)
+      const other = all.find((x) => x !== v && x.cached === false && x.hashed && !x.rd);
+      return { label: "Nobody is sharing this one", icon: "info", sub: other ? `Get the next one ready instead: ${label(other)}` : "Pick another version",
+        run: () => other && askReady(kind, item, show, other) };
+    }
+    if (v.rd?.waiting) {
+      return { label: `Waiting for room on Real-Debrid to get ${what} ready`, icon: "clock",
+        sub: "Your account is fetching as many as it can: Encore asks again by itself, and tells you when it's done", run: () => {} };
+    }
+    if (v.rd && !v.rd.failed) {
+      return { label: `Getting ${what} ready on Real-Debrid: ${rdNow(v.rd)}`, icon: "clock",
+        sub: v.rd.checking ? "Encore looks every 10 minutes for an hour, and tells you when it's done" : "Still not done after an hour: open Versions… again to look",
+        run: async () => { try { const r = await api("/api/tv/debrid/check", { method: "POST", body: {} }); const j = r.jobs.find((x) => x.hash === v.rd.hash); toast(j?.ready ? "Ready on Real-Debrid" : `Real-Debrid: ${j ? rdNow(j) : rdNow(v.rd)}`); } catch (e) { toast(e.message); } } };
+    }
+    return { label: `Get ${what} ready on Real-Debrid`, icon: "download",
+      sub: v.rd?.failed ? "Real-Debrid gave up on it last time: ask again" : "Real-Debrid fetches it (nothing plays); Encore tells you when it's done",
+      run: () => askReady(kind, item, show, v) };
+  }
+  async function askReady(kind, item, show, v) {
+    const what = v.pack ? (v.pack === "the whole season" ? "the whole season" : v.pack) : "it";
+    try {
+      const r = await api("/api/tv/debrid/ready", { method: "POST", timeout: 45000,
+        body: { kind, item, v: v.v, title: show.title || show.name || "", link: `#/play/${enc(key(kind, item))}?v=${enc(v.v)}` } });
+      toast(r.job.ready ? "Already ready on Real-Debrid: it plays now" : r.job.waiting ? "Your Real-Debrid is full right now: Encore asks again by itself when there's room"
+        : `Asked Real-Debrid for ${what}: Encore tells you when it's ready`, 6000);
+    } catch (e) { toast(e.message, 8000); }
+  }
+  // a version on the account: what Real-Debrid read from its file, then Play, or Play its lighter copy (where it has one)
+  async function rdFile(kind, item, show, v) {
+    const head = (t) => `<div class="menu-head"><div><div class="t-title">${esc(label(v))}</div><div class="t-sub">${esc(t)}</div></div></div>`;
+    const menu = Menu.show(head("Asking Real-Debrid about the file…"), [{ label: "Cancel", icon: "close", run: () => {} }]);
+    let r;
+    try { r = await api(`/api/tv/debrid/details?kind=${enc(kind)}&item=${enc(item)}&v=${enc(v.v)}`, { timeout: 45000 }); }
+    catch (e) { if (Menu.isOpen(menu)) { Menu.close(); toast(e.message); } return; }
+    if (!Menu.isOpen(menu)) return;
+    const d = r.details;
+    const line = d ? [d.length ? fmtTime(d.length) : "", d.height ? `${d.height}p` : "", d.codec ? d.codec.toUpperCase() : "", d.hdr ? "HDR" : "",
+      d.audio.length ? `Sound: ${d.audio.join(", ")}` : "", `${d.subtitles} subtitle${d.subtitles === 1 ? "" : "s"} in the file`].filter(Boolean).join(" · ")
+      : "Real-Debrid didn't say more about this file";
+    Menu.update(menu, head(line), [
+      { label: "Play it (straight from Real-Debrid)", icon: "play", run: () => play(kind, item, show, v.v) },
+      r.light ? { label: "Play Real-Debrid's lighter copy", icon: "play", sub: "For a slow connection: smaller, and it may not seek", run: () => play(kind, item, show, v.v, true) } : null,
+    ].filter(Boolean));
+  }
+  function play(kind, item, show, v, light = false) {
     const k = key(kind, item);
     pending.set(k, show);
     if (v) store.set(verKey(kind, item), kind === "series" ? { item, v } : v);
-    location.hash = `#/play/${enc(k)}${v ? `?v=${v}` : ""}`;
+    location.hash = `#/play/${enc(k)}${v ? `?v=${v}${light ? "&light=1" : ""}` : ""}`;
   }
   // a movie or an episode as a phone casts it (or the remote's Continue here): its page's details, the same version, from where it was
   function showFor(v) {
@@ -3486,8 +3683,8 @@ const UpNext = (() => {
     clearInterval(timer); timer = 0;
     const c = card(); if (c) c.hidden = true;
     if (go === "cancel") { held = cur.id; toast("Nothing plays after this one"); return; }
-    if (go === "now") { Still.mark(); Player.next(true); }
-    else if (go === "auto") Still.gate(cur, () => Player.next(true));
+    if (go === "now") { Still.mark(); Player.advance(cur, true); }
+    else if (go === "auto") Still.gate(cur, () => Player.advance(cur, true));
   }
   // the web card: Back is Cancel
   addEventListener("keydown", (e) => {
@@ -4344,7 +4541,7 @@ async function renderPlay(tok, k, qs) {
     }
   }
   let plan;
-  try { plan = await Player.openAddon(k, { kind: p.kind, item: p.item, v, show }); }
+  try { plan = await Player.openAddon(k, { kind: p.kind, item: p.item, v, show, light: qs.get("light") === "1" }); }
   catch (e) {
     if (stale(tok)) return;
     $("#w-info").innerHTML = failed(e);
@@ -4374,7 +4571,8 @@ async function renderPlay(tok, k, qs) {
 function versionLine(ver) {
   if (!ver) return "";
   const label = Titles.label(ver), tags = Titles.tags(ver);
-  return `<details class="w-version muted small"><summary>Version: <b>${esc(label)}</b>${tags && !label.includes(tags) ? ` · ${esc(tags)}` : ""}</summary>
+  const rd = ver.realdebrid === "light" ? " · Real-Debrid's lighter copy" : ver.realdebrid === "direct" ? " · straight from your Real-Debrid" : "";
+  return `<details class="w-version muted small"><summary>Version: <b>${esc(label)}</b>${tags && !label.includes(tags) ? ` · ${esc(tags)}` : ""}${esc(rd)}</summary>
       ${ver.lines.length ? `<div class="w-version-lines">${esc(ver.lines.map((x) => x.trim()).join("\n"))}</div>` : ""}${ver.filename ? `<div class="w-version-lines">${esc(ver.filename)}</div>` : ""}</details>
     ${Titles.whyNot(ver) ? `<div class="note">${esc(Titles.whyNot(ver))}</div>` : ""}`;
 }
@@ -5055,7 +5253,7 @@ async function renderWatch(tok, id, qs) {
   Player.place();
   let d;
   const start = Math.max(0, +qs.get("t") || 0);   // (a link with a time: youtu.be/…?t=90)
-  try { d = await Player.open(id, { ...(fromList ? { queue: fromList.items } : {}), ...(start ? { start } : {}) }); }
+  try { d = await Player.open(id, { ...(fromList ? { queue: fromList.items, whole: !!fromList.whole } : {}), ...(start ? { start } : {}) }); }
   catch (e) { if (!stale(tok)) { $("#w-info").innerHTML = failed(e); $("#w-related").innerHTML = ""; } return; }
   if (stale(tok)) return;
   const ch = d.channel || {};
@@ -5243,8 +5441,8 @@ async function renderPlaylist(tok, id) {
         <div><h1>${esc(p.title)}</h1>
           <div class="muted small">${[p.channel?.name, `${p.count} videos`].filter(Boolean).map(esc).join(" • ")}</div>
           ${p.description ? `<p class="small">${linkify(p.description, false)}</p>` : ""}
-          ${playable.length ? `<a class="btn accent" href="#/watch/${enc(playable[0].id)}?l=${regList(playable)}">${svg("play")} Play all</a>` : ""}</div></div>
-      ${grid(p.items, { cls: "list", empty: "This playlist is empty." })}`;
+          ${playable.length ? `<a class="btn accent" href="#/watch/${enc(playable[0].id)}?l=${regList(playable, WHOLE)}">${svg("play")} Play all</a>` : ""}</div></div>
+      ${grid(p.items, { cls: "list", empty: "This playlist is empty.", meta: WHOLE })}`;
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
@@ -5361,6 +5559,26 @@ async function renderAlerts(tok) {
   } catch (e) { if (!stale(tok)) view.innerHTML = head + failed(e); }
 }
 
+// Your Real-Debrid (Account → Movies & shows → Real-Debrid): the account's torrents, newest first, to remove by hand;
+// what Encore added says so (it goes by itself two weeks after it last played)
+async function renderDebrid(tok) {
+  view.innerHTML = `<h1>Your Real-Debrid</h1>${loading()}`;
+  let r;
+  try { r = await api("/api/tv/debrid/torrents", { timeout: 45000 }); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Your Real-Debrid</h1>${failed(e)}`; return; }
+  if (stale(tok)) return;
+  const row = (t) => `<div class="sb-row" data-rdt="${esc(t.id)}"><span>${esc(t.name || t.id)}<br><span class="muted small">${[t.size ? fmtBytes(t.size) : "",
+    t.status === "downloaded" ? "ready" : `${esc(t.status.replace(/_/g, " "))} ${Math.round(t.progress || 0)}%`, t.ours ? "added by Encore (goes two weeks after it last played)" : ""].filter(Boolean).join(" · ")}</span></span>
+    <button class="btn small danger" data-rdrm="${esc(t.id)}">Remove</button></div>`;
+  view.innerHTML = `<h1>Your Real-Debrid</h1><p class="muted small">What's on your Real-Debrid account, newest first (up to 100). Remove takes it off the account.</p>
+    <div class="panel" id="rd-list">${r.torrents.length ? r.torrents.map(row).join("") : '<p class="muted small">Nothing on your account.</p>'}</div>`;
+  $("#rd-list").onclick = async (e) => {
+    const b = e.target.closest("[data-rdrm]"); if (!b) return;
+    b.disabled = true;
+    try { await api(`/api/tv/debrid/torrents/${enc(b.dataset.rdrm)}`, { method: "DELETE" }); b.closest("[data-rdt]").remove(); toast("Removed from Real-Debrid"); }
+    catch (er) { b.disabled = false; toast(er.message); }
+  };
+}
+
 async function renderLater(tok) {
   view.innerHTML = `<h1>Watch later</h1>${loading()}`;
   try {
@@ -5368,8 +5586,8 @@ async function renderLater(tok) {
     if (stale(tok)) return;
     state.later = new Set(r.items.map((v) => v.id));
     view.innerHTML = `<h1>Watch later</h1>
-      ${grid(r.items, { empty: "Nothing saved yet. Use a video's menu (right-click, long-press, or hold OK) → Save to Watch later." })}
-      ${r.youtube.length ? `<h2>On YouTube</h2><p class="muted small">Your YouTube Watch later list (change it on YouTube).</p>${grid(r.youtube)}` : ""}
+      ${grid(r.items, { empty: "Nothing saved yet. Use a video's menu (right-click, long-press, or hold OK) → Save to Watch later.", meta: WHOLE })}
+      ${r.youtube.length ? `<h2>On YouTube</h2><p class="muted small">Your YouTube Watch later list (change it on YouTube).</p>${grid(r.youtube, { meta: WHOLE })}` : ""}
       ${r.youtube_error ? `<p class="muted small">YouTube's list couldn't be loaded: ${esc(r.youtube_error)}</p>` : ""}`;
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
@@ -5411,7 +5629,7 @@ async function renderSimple(tok, title, url, empty, isHistory = false) {
   try {
     const { items } = await api(url);
     if (stale(tok)) return;
-    view.lastElementChild.outerHTML = grid(items, { cls: "list", empty });
+    view.lastElementChild.outerHTML = grid(items, { cls: "list", empty, meta: isHistory ? undefined : WHOLE });   // (Liked: a list you chose)
   } catch (e) { if (!stale(tok)) view.lastElementChild.outerHTML = failed(e); }
 }
 
@@ -5625,7 +5843,7 @@ async function renderMine(tok, id) {
       <div class="grid list mine" id="mine-rows"></div>`;
     // drawn again in place after a change (no jump to the top); `focus`: the row to put the focus on
     const draw = (focus = -1) => {
-      const list = regList(items);
+      const list = regList(items, WHOLE);
       $("#m-playall").innerHTML = items.length ? `<a class="btn accent" href="#/watch/${enc(items[0].id)}?l=${list}">${svg("play")} Play all</a>` : "";
       $("#mine-rows").innerHTML = items.map((v, i) => `<div class="mine-row" data-i="${i}"><span class="grip" title="Drag to move" aria-hidden="true">${svg("grip")}</span>${vcard(v, list)}
         <button class="icon-btn" data-mmenu="${i}" aria-label="Move ${esc(v.title)}">${svg("more")}</button><button class="icon-btn" data-rm="${v.item}" aria-label="Remove ${esc(v.title)}">${svg("close")}</button></div>`).join("")
@@ -5700,6 +5918,7 @@ async function renderAdminStats(tok) {
   const ago = (t, now) => { const s = Math.max(0, Math.round(now - t)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
   const dur = (s) => (s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} days`);
   const KIND = { start: "Wouldn't start", stream: "Stream broke", player: "Player error" };
+  const WAYS = { home: "home network", tailscale: "Tailscale", funnel: "Funnel", internet: "internet", proxy: "your proxy", local: "this machine" };
   async function draw() {
     let st;
     try { st = await api("/api/tv/admin/stats"); } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); return; }
@@ -5720,6 +5939,14 @@ async function renderAdminStats(tok) {
           ${(o.players || []).map((x) => `<span class="small">${x.playing ? "▶" : "⏸"} ${esc(x.video.title || x.video.id)}${x.video.channel ? ` <span class="muted">· ${esc(x.video.channel)}</span>` : ""}${x.pos != null ? ` <span class="muted">· at ${fmtTime(x.pos)}</span>` : ""} <span class="muted">· ${esc(x.device)}</span></span><br>`).join("")}
           <span class="small">${(o.players || []).length ? "" : o.watching ? `▶ ${esc(o.watching.title || o.watching.id)}${o.watching.channel ? ` <span class="muted">· ${esc(o.watching.channel)}</span>` : ""}${o.pos != null ? ` <span class="muted">· at ${fmtTime(o.pos)}</span>` : ""}${o.quality ? ` <span class="muted">· ${esc(o.quality)}</span>` : ""}` : '<span class="muted">browsing</span>'}</span></span>
           <span class="muted small">${ago(o.seen, n)}</span></div>`).join("") : '<p class="muted small">Nobody right now.</p>'}</div>
+      <div class="panel"><h2 class="panel-h">Playback health</h2>
+        <p class="muted small" style="margin-top:0">Each play: how much of its time went on loading once it had started (not its start or a seek), how many times it stopped to load, its quality and the way the device reaches the server. More than 2% is worth a look.</p>
+        ${(st.health || []).length ? st.health.slice(0, 12).map((h) => {
+          const all = h.play + h.wait, pct = all > 0 ? Math.round((h.wait / all) * 1000) / 10 : 0;
+          return `<div class="sb-row"><span><b>${esc(h.user)}</b> <span class="muted small">· ${esc(h.device || "")}${h.path ? ` · ${esc(WAYS[h.path] || h.path)}` : ""}${h.quality ? ` · ${esc(h.quality)}` : ""}</span><br>
+            <span class="small"><a href="${h.video.id.startsWith("a:") ? "#/play/" : "#/watch/"}${enc(h.video.id)}">${esc(h.video.title || h.video.id)}</a></span></span>
+            <span class="small ${pct >= 2 ? "warn" : "muted"}">${pct}% loading${h.stalls ? ` · ${h.stalls} stop${h.stalls === 1 ? "" : "s"}` : ""} · ${fmtTime(Math.round(all))} · ${ago(h.at, n)}</span></div>`;
+        }).join("") : '<p class="muted small">No plays yet since the server started.</p>'}</div>
       <div class="panel"><h2 class="panel-h">Problems</h2>
         ${st.problems.length ? st.problems.map((p) => `<div class="sb-row"><span><b>${esc(KIND[p.kind] || p.kind)}</b>${p.recovered ? ' <span class="pill">came right by itself</span>' : ""}
           <span class="muted small">· ${esc(p.user)}${p.device ? ` · ${esc(p.device)}` : ""}${p.engine ? ` · ${p.engine === "app" ? "app player" : "page player"}` : ""}</span><br>
@@ -5741,7 +5968,15 @@ async function renderAdminStats(tok) {
   }
   // the live part (who's on, problems, video starts, the server) every 10 s; Health, Bandwidth, Speed (with Export) and the
   // server's errors below it, each refreshing itself (web-shared/admin.js)
-  view.innerHTML = `<h1>Server stats</h1><div id="st-live">${loading()}</div><div id="st-server"></div>`;
+  view.innerHTML = `<h1>Server stats</h1><div id="st-live">${loading()}</div><div id="st-rd"></div><div id="st-server"></div>`;
+  // your Real-Debrid account (with a key): how many it's fetching of how many (Get it ready waits when it's full)
+  api("/api/tv/debrid?active=1").then((d) => {
+    const el = $("#st-rd");
+    if (!el || !d.connected) return;
+    el.innerHTML = `<div class="panel"><h2 class="panel-h">Your Real-Debrid</h2><div class="sb-row" tabindex="0"><span>${d.active
+      ? `${d.active.nb} of ${d.active.limit} downloading at once${d.active.limit && d.active.nb >= d.active.limit ? " · full: Get it ready waits for room" : ""}`
+      : esc(d.active_error || "Real-Debrid didn't say")}</span><span class="muted small">${esc(d.username)}${d.premium_days != null ? ` · premium ${d.premium_days} days` : ""}</span></div></div>`;
+  }).catch(() => {});
   await draw();
   if (stale(tok)) return;
   Admin.serverStats($("#st-server"));
@@ -5897,7 +6132,7 @@ const Kids = (() => {
     try { Player.stop(); } catch { /* (nothing playing) */ }
     const p = state.me.kid.parent;
     // (a cover over the page, not the page itself: whatever was opening it carries on underneath)
-    document.body.insertAdjacentHTML("beforeend", `<div class="kid-bed-cover" id="kid-bed"><div class="kid-bed"><h1>${esc(msg)}</h1><p class="muted">See you tomorrow!</p>
+    document.body.insertAdjacentHTML("beforeend", `<div class="kid-bed-cover nav-trap" id="kid-bed"><div class="kid-bed"><h1>${esc(msg)}</h1><p class="muted">See you tomorrow!</p>
       <div class="actions">${[15, 30, 60].map((m) => `<button type="button" class="btn" data-more="${m}">Ask ${esc(p)} for ${m} more minutes</button>`).join("")}</div>
       <p class="small">Or ${esc(p)} types their PIN here for 30 more minutes:</p><div id="kid-bed-pad"></div></div></div>`);
     $("#kid-bed").addEventListener("click", (e) => { const b = e.target.closest("[data-more]"); if (b) ask({ kind: "time", minutes: +b.dataset.more }); });
@@ -5951,15 +6186,21 @@ const Kids = (() => {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) asksBar(); });
   // its Account: what it is, and Leave (its adult's PIN, on a pad the remote can use)
   function account() {
-    const k = state.me.kid;
+    const k = state.me.kid, locked = Who.locked()?.id === state.me.id;
     view.innerHTML = `<h1>Account</h1>
-      <div class="panel"><h2 class="panel-h">${esc(state.me.username)}</h2><p class="muted">A kids profile (${esc(k.level_name)}), set up by ${esc(k.parent)}.</p></div>
+      <div class="panel"><h2 class="panel-h">${esc(state.me.username)}</h2><p class="muted">A kids profile (${esc(k.level_name)}), set up by ${esc(k.parent)}.</p>
+        ${locked ? `<p class="small">This TV is locked to ${esc(state.me.username)}'s profile: it always starts here.</p>` : ""}</div>
       <div class="panel" id="kid-leave"><h2 class="panel-h">Leave the kids profile</h2>
-        <p class="muted small">${esc(k.parent)}'s PIN takes this TV back to ${esc(k.parent)}.</p><div id="kid-leave-pad"></div></div>
+        <p class="muted small">${esc(k.parent)}'s PIN takes this TV back to ${esc(k.parent)}${locked ? " for now (it comes back here when the app starts again, or after 30 minutes unused)" : ""}.</p><div id="kid-leave-pad"></div>
+        ${Who.known() ? `<div class="actions"><button type="button" class="btn small" id="kid-who">${svg("user")} Switch profile</button></div>` : ""}</div>
       <p class="muted small">Encore TV ${APP_VERSION}</p>`;
+    $("#kid-who")?.addEventListener("click", () => Who.open());
     pad($("#kid-leave-pad"), async (pin) => {
-      try { await api("/api/kids/leave", { method: "POST", body: { pin } }); location.hash = "#/"; location.reload(); return ""; }
-      catch (e) { return wrong(e); }
+      try {
+        const r = await api("/api/kids/leave", { method: "POST", body: { pin } });
+        if (r.locked) Who.say(`Out of ${state.me.username}'s profile for now: this TV is locked to it (Account → Kids profiles to unlock it)`);
+        location.hash = "#/"; location.reload(); return "";
+      } catch (e) { return wrong(e); }
     });
   }
   // the adult's panel (Account): their kids profiles, each one's level, channels, allowed titles and what it did
@@ -5967,6 +6208,7 @@ const Kids = (() => {
     let r;
     try { r = await api("/api/kids"); } catch { el.hidden = true; return; }
     if (state.me) state.me.kids = r.kids.map((k) => ({ id: k.id, name: k.name }));   // (Allow for kids on title pages, at once)
+    phoneAsks();
     const card = (k) => `<div class="kid-card" data-kid="${k.id}">
         <div class="kid-head"><b>${esc(k.name)}</b><span class="muted small">${k.today ? `${Math.round(k.today / 60)} min today` : "nothing watched today"}</span></div>
         <label class="sb-row"><span>Age level</span><select data-act="level" aria-label="Age level for ${esc(k.name)}">${r.levels.map((l) =>
@@ -5982,8 +6224,11 @@ const Kids = (() => {
         <div class="kid-found"></div>
         ${k.allowed.length ? `<div class="small"><b>Allowed for ${esc(k.name)}</b> <span class="muted">(unrated, or over the level)</span></div><div class="chips">${k.allowed.map((a) =>
           `<button type="button" class="chip" data-act="unallow" data-key="${esc(a.key)}" aria-label="Not allowed any more: ${esc(a.name)}">${esc(a.name)} ✕</button>`).join("")}</div>` : ""}
+        ${k.locked.length ? `<div class="small"><b>Locked to ${esc(k.name)}'s profile</b> <span class="muted">(they always start in it; your PIN takes one out for now)</span></div>
+          <div class="chips">${k.locked.map((d) => `<button type="button" class="chip" data-act="unlock" data-device="${d.id}" aria-label="Unlock ${esc(d.name)}">${esc(d.name)}${d.here ? " (this one)" : ""} · Unlock</button>`).join("")}</div>` : ""}
         <div class="actions"><button type="button" class="btn small" data-act="activity">What ${esc(k.name)} watched</button>
           <button type="button" class="btn small accent" data-act="enter">Put this ${tvMode ? "TV" : "device"} in ${esc(k.name)}'s profile</button>
+          ${k.locked.some((d) => d.here) ? "" : `<button type="button" class="btn small" data-act="lock">${svg("lock")} Lock this ${tvMode ? "TV" : "device"} to it</button>`}
           <button type="button" class="btn small" data-act="remove">Remove</button></div>
         <div class="kid-activity"></div></div>`;
     let asks = [];
@@ -5993,7 +6238,8 @@ const Kids = (() => {
       : `<span class="muted small">${a.status === "yes" ? "said yes" : "said no"}</span>`}</div>`;
     el.innerHTML = `<h2 class="panel-h">Kids profiles</h2>
       ${asks.length ? `<div class="kid-asklist">${asks.map(askRow).join("")}</div>` : ""}
-      <p class="muted small">A profile for a kid, attached to you: movies, shows and anime up to its age level (unrated ones only when you allow them on their page), YouTube through Restricted Mode and the channels you pick, no comments, downloads or casting. Your PIN takes a TV out of it.</p>
+      <p class="muted small">A profile for a kid, attached to you: movies, shows and anime up to its age level (unrated ones only when you allow them on their page), YouTube through Restricted Mode and the channels you pick, no comments, downloads or casting. Your PIN takes a TV out of it. Your phone's remote can take over their TV (Cast), and their rules still apply there.</p>
+      ${phoneNote()}
       ${r.pin ? "" : '<p class="note">Set a PIN first (PIN lock, on this page): it\'s what takes a TV out of the kids profile.</p>'}
       ${r.kids.map(card).join("")}
       ${r.pin && r.kids.length < 10 ? `<form class="actions" id="kid-add"><input class="field" name="name" maxlength="32" placeholder="Their name" aria-label="The kid's name">
@@ -6037,6 +6283,14 @@ const Kids = (() => {
         const b = e.target.closest("[data-act]"); if (!b || b.tagName === "FORM" || b.tagName === "SELECT") return;
         const act = b.dataset.act;
         if (act === "unchannel") set(id, { channel: { id: b.dataset.id, on: false } }, "Taken off");
+        else if (act === "unlock") {
+          try { await api(`/api/kids/${id}/lock`, { method: "POST", body: { on: false, device: +b.dataset.device } }); toast("Unlocked"); Who.refresh(); again(); }
+          catch (er) { toast(er.message); }
+        } else if (act === "lock") {
+          Menu.show(`<div class="menu-head"><div><div class="t-title">Lock this ${tvMode ? "TV" : "device"} to ${esc(k.name)}'s profile?</div><div class="t-sub">It goes into it now, and always starts in it. Your PIN takes it out for now; unlock it here, from any of your devices.</div></div></div>`,
+            [{ label: `Yes, lock it to ${k.name}`, icon: "lock", run: async () => { try { await api(`/api/kids/${id}/lock`, { method: "POST", body: { on: true, name: Who.deviceName() } }); location.hash = "#/"; location.reload(); } catch (er) { toast(er.message); } } },
+              { label: "Not now", icon: "close", run: () => {} }]);
+        }
         else if (act === "unallow") set(id, { allow: { key: b.dataset.key, on: false } }, "Not allowed any more");
         else if (act === "suggest") {
           const where = c.querySelector(".kid-found"); where.innerHTML = loading();
@@ -6070,7 +6324,123 @@ const Kids = (() => {
         try { await api(`/api/kids/${k.id}`, { method: "POST", body: { allow: { key, on: true, name } } }); toast(`${k.name} can watch it now`); } catch (e) { toast(e.message); }
       } }))));
   }
-  return { home, account, panel, allowButton, wireAllow, bedtime, lockedCard, asksBar };
+  // the phone app: its kids' asks come as notifications (a check every 15 minutes or so while it's closed; Yes / No there)
+  const phoneBridge = () => (!tvMode && window.EncoreTVAndroid?.setKidAsks ? window.EncoreTVAndroid : null);
+  function phoneAsks() {
+    try { phoneBridge()?.setKidAsks(!kidMode() && !!state.me?.kids?.length); } catch { /* older app */ }
+  }
+  const phoneNote = () => (phoneBridge() ? '<p class="muted small">Their asks come to this phone as notifications, with Yes and No: at once while Encore is open, else within about 15 minutes.</p>' : "");
+  return { home, account, panel, allowButton, wireAllow, bedtime, lockedCard, asksBar, pad, phoneAsks };
+})();
+
+// a cover over the page (Who's watching?, bedtime) keeps the remote in it, even when the page underneath focuses
+// something as it finishes loading
+{
+  let lastIn = null;
+  document.addEventListener("focusin", (e) => {
+    const trap = document.querySelector(".nav-trap");
+    if (!trap) return;
+    if (trap.contains(e.target)) { lastIn = e.target; return; }
+    const to = (lastIn && trap.contains(lastIn) ? lastIn : null) || trap.querySelector(".who-tile.current, button:not([disabled]), [tabindex='0']");
+    to?.focus({ preventScroll: true });
+  });
+}
+
+// ------------------------------------------------------------ Who's watching? (server/devices.py)
+// The profiles signed in on this device and their kids profiles; on a TV box, as the app starts, when there's more than
+// one (the owner: "Don't show a profile screen unless there are more than 1 profile"). A TV locked to a kids profile
+// starts in it instead, and goes back into it after 15 minutes away or 30 unused (nothing playing).
+const Who = (() => {
+  let dev = null, openAtStart = false, hiddenAt = 0, lastUse = Date.now();
+  const B = () => window.EncoreTVAndroid;
+  const deviceName = () => { try { return B()?.deviceName?.() || ""; } catch { return ""; } };
+  const ss = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* none here */ } return null; };
+  const reload = () => { location.hash = "#/"; location.reload(); };
+  async function startUp() {   // (the app starts, or is back after a while): -> true when it's reloading
+    let r;
+    try { r = await api("/api/tv/profiles/start", { method: "POST", body: { name: deviceName() }, timeout: 8000 }); } catch { return false; }
+    if (r.switched) { reload(); return true; }
+    dev = { profiles: r.profiles, locked: r.locked };
+    return false;
+  }
+  async function boot(st) {
+    dev = st.device || null;
+    if (st.setup_needed) return false;
+    const first = !ss("tv.run");
+    ss("tv.run", "1");
+    const said = ss("tv.say");
+    if (said) { ss("tv.say", null); setTimeout(() => toast(said, 6000), 1500); }
+    if (!first) return false;
+    if (await startUp()) return true;
+    openAtStart = tvMode && !dev?.locked && (dev?.profiles || 0) > 1;
+    return false;
+  }
+  function after() { if (openAtStart) { openAtStart = false; open(); } }
+  function close() { $("#who")?.remove(); try { B()?.backWanted?.(false); } catch { /* older app */ } }
+  async function open() {
+    let r;
+    try { r = await api("/api/tv/profiles"); } catch (e) { toast(e.message); return; }
+    dev = { ...(dev || {}), profiles: r.profiles.length, locked: r.locked };
+    close();
+    const tile = (p) => `<button type="button" class="who-tile${p.current ? " current" : ""}" data-who="${p.id}">
+        <span class="who-face${p.kid ? " kid" : ""}">${esc(p.name.slice(0, 1).toUpperCase())}</span><span class="who-name">${esc(p.name)}</span>
+        <span class="small muted">${[p.kid ? "Kids" : "", p.pin ? "PIN" : "", p.current ? "Now" : ""].filter(Boolean).join(" · ") || "&nbsp;"}</span></button>`;
+    document.body.insertAdjacentHTML("beforeend", `<div class="who-cover nav-trap" id="who" role="dialog" aria-modal="true" aria-labelledby="who-h"><div class="who">
+      <h1 id="who-h">Who's watching?</h1>
+      <div class="who-list">${r.profiles.map(tile).join("")}${r.add ? `<button type="button" class="who-tile" data-who="add"><span class="who-face add">${svg("plus")}</span>
+        <span class="who-name">Add a profile</span><span class="small muted">Sign in here</span></button>` : ""}</div>
+      <div class="who-pin" hidden><h2 class="panel-h" id="who-pin-h"></h2><div id="who-pad"></div><div class="actions"><button type="button" class="btn ghost" data-who="back">Back</button></div></div>
+      ${state.me ? '<div class="actions"><button type="button" class="btn ghost small" data-who="close">Not now</button></div>' : ""}</div></div>`);
+    const root = $("#who");
+    try { B()?.backWanted?.(true); } catch { /* older app */ }
+    const go = async (p, pin) => {
+      try { await api("/api/tv/profiles/switch", { method: "POST", body: pin ? { id: p.id, pin } : { id: p.id } }); }
+      catch (e) { return e.message === "wrong PIN" ? "Wrong PIN" : e.message; }
+      close(); reload(); return "";
+    };
+    root.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-who]"); if (!b) return;
+      const w = b.dataset.who;
+      if (w === "close") return close();
+      if (w === "back") { root.querySelector(".who-pin").hidden = true; root.querySelector(".who-list").hidden = false; root.querySelector(".who-tile")?.focus(); return; }
+      if (w === "add") {
+        try { await api("/api/auth/logout", { method: "POST", body: { switch: true } }); } catch (er) { toast(er.message); return; }
+        close(); location.reload(); return;
+      }
+      const p = r.profiles.find((x) => String(x.id) === w); if (!p) return;
+      if (p.current) return close();
+      if (!p.pin) { const err = await go(p); if (err) toast(err); return; }
+      root.querySelector(".who-list").hidden = true;
+      const box = root.querySelector(".who-pin"); box.hidden = false;
+      $("#who-pin-h").textContent = p.whose.length ? `${p.whose.join(" or ")}'s PIN for ${p.name}` : `A PIN for ${p.name}`;
+      Kids.pad($("#who-pad"), (pin) => go(p, pin));
+      $("#who-pad [data-k]")?.focus({ preventScroll: true });
+    });
+    root.addEventListener("keydown", (e) => {
+      if ((e.key === "Escape" || e.key === "GoBack" || e.key === "BrowserBack") && state.me) { e.preventDefault(); e.stopPropagation(); close(); }
+    });
+    (root.querySelector(".who-tile.current") || root.querySelector(".who-tile"))?.focus({ preventScroll: true });
+  }
+  // a TV locked to a kids profile, out of it for now (its adult's PIN): back into it after a while
+  for (const ev of ["keydown", "pointerdown", "wheel"]) document.addEventListener(ev, () => { lastUse = Date.now(); }, { passive: true, capture: true });
+  const idle = () => { let ms = Date.now() - lastUse; try { const n = B()?.idleMs?.(); if (typeof n === "number" && n >= 0) ms = Math.min(ms, n); } catch { /* older app */ } return ms; };
+  const playing = () => { try { return !!Player.current && !Player.engine.paused; } catch { return false; } };
+  const outOfLock = () => !!dev?.locked && state.me?.id !== dev.locked.id;
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    if (outOfLock() && away > 15 * 60e3) startUp();
+    else if (away > 4 * 3600e3 && !(await startUp()) && tvMode && state.me && !dev?.locked && dev?.profiles > 1 && !playing()) open();
+  });
+  setInterval(() => { if (outOfLock() && idle() > 30 * 60e3 && !playing()) startUp(); }, 60e3);
+  return {
+    boot, after, open, close, deviceName, again: startUp,
+    known: () => (dev?.profiles || 0) > 0,
+    locked: () => dev?.locked || null,
+    say: (t) => ss("tv.say", t),   // (a toast after the reload)
+    refresh: async () => { try { const r = await api("/api/tv/profiles"); dev = { ...(dev || {}), profiles: r.profiles.length, locked: r.locked }; } catch { /* next time */ } },
+  };
 })();
 const BED_TIMES = ["18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00"];
 const bedLabel = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
@@ -6086,7 +6456,7 @@ async function renderAccount(tok) {
       <div class="muted small">${me.youtube ? `Signed in to YouTube as ${esc(me.youtube.name || "")}` : "Not signed in to YouTube (optional: fewer \"are you a bot\" checks, age-restricted videos)."}</div>
       <p class="small">YouTube sign-in, password, profiles and server settings are shared with Encore's music app${tvMode ? " (its Account page, on your phone or computer)" : state.musicUrl ? `: <a href="${esc(state.musicUrl)}/#/account" target="_blank" rel="noopener">open them there</a>` : " (its Account page)"}.</p>
       <div class="actions">${me.is_admin ? `<a class="btn" href="#/admin">${svg("user")} Manage profiles &amp; server</a><a class="btn" href="#/admin/stats">${svg("server")} Server stats</a><a class="btn" href="#/admin/live">${svg("rec")} Live recording</a>` : ""}
-      <button class="btn" id="acc-out">Sign out</button></div></div>
+      <button class="btn" id="acc-who">${svg("user")} Switch profile</button><button class="btn" id="acc-out">Sign out</button></div></div>
     ${SpeedTest.panel()}
     ${tvMode ? "" : linkPanel()}
     ${tvMode ? "" : passkeyPanel()}
@@ -6152,6 +6522,7 @@ async function renderAccount(tok) {
   wirePasskeys();
   wireAppLock();
   $("#acc-out").onclick = signOut;
+  $("#acc-who").onclick = () => Who.open();
   SpeedTest.wire();
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
   $("#acc-cards").onchange = (e) => { CardStyle.set(e.target.value); toast("Saved on this device"); };
@@ -6197,9 +6568,10 @@ async function addonPanel(el) {
     ${st.configured && !st.locked ? `<label class="sb-row"><span>Versions play<br><span class="muted small">Through Encore: your server fetches them (your debrid service sees one address; uses your server's upload). Directly: the Encore TV app fetches them itself (a browser always goes through Encore).</span></span>
       <select id="addon-playback" aria-label="Versions play">${[["relay", "Through Encore"], ["direct", "Directly (app)"]].map(([k, n]) =>
         `<option value="${k}" ${st.playback === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}
-    <div id="addon-services"></div><div id="addon-trakt"></div>`;
+    <div id="addon-services"></div><div id="addon-trakt"></div><div id="addon-debrid"></div>`;
   myServicesPanel($("#addon-services"));
   traktPanel($("#addon-trakt"));
+  if (st.configured) debridPanel($("#addon-debrid"));
   if ($("#addon-form")) $("#addon-form").onsubmit = async (e) => {
     e.preventDefault();
     const url = new FormData(e.target).get("url").trim();
@@ -6216,6 +6588,41 @@ async function addonPanel(el) {
   $("#addon-playback")?.addEventListener("change", async (e) => {
     try { await api("/api/tv/addon", { method: "POST", body: { playback: e.target.value } }); toast("Saved (from the next video)"); } catch (er) { toast(er.message); }
   });
+}
+
+// Account → Movies & shows → Real-Debrid: this profile's own API key, so a version Real-Debrid doesn't have yet is got
+// ready from Versions… (server/debrid.py; the owner's pick, 2026-11-04: straight on Real-Debrid, not through the addon's
+// link). The key stays on the server: this page never sees it again.
+async function debridPanel(el) {
+  if (!el) return;
+  let d;
+  try { d = await api("/api/tv/debrid"); } catch { if (el.isConnected) el.innerHTML = ""; return; }
+  if (!el.isConnected) return;
+  const ready = d.jobs.filter((j) => j.ready).length;
+  el.innerHTML = d.connected
+    ? `<div class="sb-row"><span>Real-Debrid<br><span class="muted small">Connected as ${esc(d.username)}${d.premium_days != null ? ` · premium for ${d.premium_days} more day${d.premium_days === 1 ? "" : "s"}` : ""}:
+        a Not Ready version in Versions… can be got ready (a season pack: the whole season), what's on your account plays straight from there, and
+        Encore tells you when something's done.${d.jobs.length ? ` ${ready} of ${d.jobs.length} asked for lately ${ready === 1 ? "is" : "are"} ready.` : ""}</span></span>
+        <span><a class="btn small" href="#/debrid">Your Real-Debrid…</a> <button class="btn small" id="rd-off">Remove</button></span></div>`
+    : `<div class="sb-row"><span>Real-Debrid<br><span class="muted small">Optional: with your API key (real-debrid.com/apitoken), Encore gets a Not Ready version
+        ready on Real-Debrid without its "not cached yet" clip, and tells you when it's done. Your addon's format has to say each
+        version's torrent: in AIOStreams, add {stream.infoHash} to its description.</span></span></div>
+      <form class="row-form" id="rd-form" autocomplete="off"><input class="field" name="key" type="password" placeholder="Your Real-Debrid API key"
+        autocomplete="off" required><button class="btn">Add</button></form><div class="err" id="rd-err" role="alert"></div>`;
+  el.querySelector("#rd-off")?.addEventListener("click", async () => {
+    if (!confirm("Remove your Real-Debrid key from this profile?")) return;
+    try { await api("/api/tv/debrid", { method: "DELETE" }); toast("Real-Debrid key removed"); debridPanel(el); } catch (e) { toast(e.message); }
+  });
+  const f = el.querySelector("#rd-form");
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const key = new FormData(f).get("key").trim();
+    if (!key) return;
+    $("#rd-err").textContent = "";
+    f.querySelector("button").disabled = true;
+    try { const r = await api("/api/tv/debrid", { method: "POST", body: { key }, timeout: 30000 }); toast(`Real-Debrid connected (${r.username})`); debridPanel(el); }
+    catch (er) { $("#rd-err").textContent = er.message; f.querySelector("button").disabled = false; }
+  };
 }
 
 // Account → Movies & shows → My streaming services: Discover's "My services" (and nothing else: no account needed)
@@ -6344,7 +6751,7 @@ const TvCards = (() => {
   // a button that says only what it does ("Check now", "Save"): the card's title is what it's for (its row), the word is its action
   const VERB = /^(check( now)?|update( now| server)?|save|test|clear|reload|connect|disconnect|start again|refresh|export|read again|add|remove|sign out|change( server)?|show|open|reset|get the app|set up addon…|rename|reset password|delete|make admin|remove admin)$/i;
   let root = null, src = null, obs = null, timer = null, sheet = null, sheetHome = null, busy = false, opener = null;
-  const on = () => document.body.dataset.layout === "tv";
+  const on = () => document.body.dataset.layout === "tv" && !kidMode();   // (a kids profile's Account: its PIN pad as it is)
   const clean = (t) => String(t || "").replace(/\s+/g, " ").trim();
   // a row's own words, without its help line (what's after a <br> or a muted part) or its controls
   function lead(el) {
@@ -6618,8 +7025,8 @@ const SpatialNav = (() => {
     let best = null;
     // up/down stay on the page while it has something that way (left/right reach the side menu)
     // (and on the 10-foot layout's side rail: down from the menu reaches Account, at the rail's foot)
-    const area = anywhere ? null : from.closest("#menu, #tv-overlay") ||
-      (dy ? from.closest("#view") || (document.body.dataset.layout === "tv" ? from.closest("#topbar") : null) : null);
+    const area = from.closest(".nav-trap") || (anywhere ? null : from.closest("#menu, #tv-overlay") ||
+      (dy ? from.closest("#view") || (document.body.dataset.layout === "tv" ? from.closest("#topbar") : null) : null));
     const pool = area ? $$(SEL, area) : $$(SEL);
     // (fast on a big page: positions only, which are cheap; whether it's really shown, which isn't, only for the
     // nearest few, best first)

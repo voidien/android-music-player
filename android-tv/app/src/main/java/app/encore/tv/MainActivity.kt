@@ -1173,6 +1173,7 @@ class MainActivity : Activity() {
         if (isTV) w.requestFocus()
         Updater.maybeCheck(this)
         Alerts.schedule(this)   // (phones: new episodes and videos, about hourly)
+        KidAsks.schedule(this)   // (phones of profiles with kids profiles: their asks, every 15 minutes or so)
         appLock.restack()
         root.requestApplyInsets()
     }

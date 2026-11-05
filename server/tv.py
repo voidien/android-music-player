@@ -31,8 +31,10 @@ import addons
 import alerts
 import anime
 import introdb
+import debrid
 import kids
 import dash
+import devices
 import sponsorblock
 import titlerecs
 import tmdb
@@ -710,6 +712,23 @@ def note_use(uid=None, ua=""):
         STATS.seen(uid, device_of(ua))
 
 
+
+HEALTH_KEEP = 30
+
+
+def clean_health(h):
+    """A play's health from the page ({play, wait: seconds, stalls}), or None."""
+    if not isinstance(h, dict):
+        return None
+    out = {}
+    for k, top in (("play", 864000), ("wait", 864000), ("stalls", 100000)):
+        x = h.get(k)
+        if not isinstance(x, (int, float)) or isinstance(x, bool) or not 0 <= x < top:
+            return None
+        out[k] = round(x) if k == "stalls" else round(float(x), 1)
+    return out
+
+
 def device_of(ua):
     """A short name for what someone uses: "Encore TV app (Android)", "Chrome on Windows"..."""
     ua = ua or ""
@@ -736,10 +755,23 @@ class Stats:
         self.totals = collections.Counter()
         self.cpu_mark = (time.time(), _cpu_seconds())
         self.players = {}   # (profile, device id) -> {"device", "video", "pos", "playing", "at"}: what each device's player says
+        # Playback health (the owner's pick, 2026-11-04, after a box audit found a video 41% loading): for each play, how
+        # long it played and how long it waited to load after it had started (not the start, nor just after a seek), how
+        # many times it stopped to load, its quality and the way the device reaches the server. The last HEALTH_KEEP.
+        self.health = collections.OrderedDict()   # (profile, device id, video id) -> that
 
-    def heartbeat(self, uid, did, device, v, pos, playing, stopped=False):
-        """A device's player: what it plays, where, playing or paused (every 30 s, and on each change)."""
+    def heartbeat(self, uid, did, device, v, pos, playing, stopped=False, health=None, path=None):
+        """A device's player: what it plays, where, playing or paused (every 30 s, and on each change). health: this
+        play's {play, wait (seconds), stalls}, from the page."""
         with self.lock:
+            if v and health:
+                hk = (uid, did, v["id"])
+                h = self.health.pop(hk, None) or {"user": uid, "device": device, "video": {"id": v["id"], "title": v.get("title") or ""},
+                                                   "quality": self._p(uid).get("quality"), "since": time.time()}
+                h.update(health, at=time.time(), path=path or h.get("path"))
+                self.health[hk] = h
+                while len(self.health) > HEALTH_KEEP:
+                    self.health.popitem(last=False)
             key = (uid, did)
             if stopped or not v:
                 self.players.pop(key, None)
@@ -817,6 +849,7 @@ class Stats:
                                "watching": p["video"] if old else None, "pos": p["pos"] if old else None,
                                "quality": p.get("quality") if (old or players) else None, "streams": p["streams"]})
             starts = list(self.starts)
+            health = [{**x, "user": names.get(x["user"], f"#{x['user']}")} for x in reversed(self.health.values())]
             problems = [{**x, "user": names.get(x["user"], f"#{x['user']}")} for x in list(self.problems)[:60]]
             totals = dict(self.totals)
             t0, c0 = self.cpu_mark
@@ -829,7 +862,7 @@ class Stats:
                 "streams_open": sum(x["streams"] for x in online),
                 "starts": starts[:20], "start_median": {"lookup": med([x["lookup"] for x in recent]), "manifest": med([x["manifest"] for x in recent]),
                                                          "count": len(recent)},
-                "problems": problems, "problems_24h": sum(1 for x in problems if now - x["at"] < 86400), "totals": totals,
+                "problems": problems, "problems_24h": sum(1 for x in problems if now - x["at"] < 86400), "totals": totals, "health": health,
                 "server": {"uptime": round(now - self.since), "memory_mb": _rss_mb(), "cpu_percent": cpu, "threads": threading.active_count()}}
 
 
@@ -1033,6 +1066,12 @@ MAX_PROFILE_LISTENERS = 10   # of those, one profile's (its screens and remotes)
 SCREEN_GRACE = float(os.environ.get("TV_SCREEN_GRACE", "30"))   # s a remote waits for its screen to reconnect
 
 
+def may_drive(uid, owner):
+    """A screen of the profile's own, or one in one of its kids profiles: its adult can take that TV over from the
+    phone, and it stays in the kids profile (its rules still apply: the owner's pick, 2026-11-04)."""
+    return owner == uid or app.store.kid_parent(owner) == uid
+
+
 class Screens:
     def __init__(self):
         self.lock = threading.Condition()
@@ -1057,15 +1096,21 @@ class Screens:
 
     def get(self, uid, sid):
         sc = self.screens.get(sid)
-        if not sc or sc["uid"] != uid or not sc["conn"]:
+        if not sc or not sc["conn"] or not may_drive(uid, sc["uid"]):
             raise LookupError("that screen isn't open (open Encore TV on it)")
         return sc
 
-    def mine(self, uid, app="tv"):
-        """The profile's open screens of one app (Encore TV's, or the music app's)."""
+    def mine(self, uid, which="tv"):
+        """The profile's open screens of one app (Encore TV's, or the music app's), and its kids profiles' TVs."""
+        kids_here = {k["id"]: k["name"] for k in app.store.kids_of(uid)} if which == "tv" else {}
         with self.lock:
-            return [{"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now"), "text": v.get("text")}
-                    for k, v in self.screens.items() if v["uid"] == uid and v["conn"] and v.get("app", "tv") == app]
+            got = [(v["uid"], {"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now"), "text": v.get("text")})
+                   for k, v in self.screens.items() if v["conn"] and v.get("app", "tv") == which and (v["uid"] == uid or v["uid"] in kids_here)]
+        for owner, sc in got:
+            if owner != uid:   # (a kids profile's TV: its rules go on while the adult drives it)
+                sc["kid"] = kids_here[owner]
+                sc["name"] = f"{sc['name']} ({sc['kid']})"
+        return [sc for _, sc in got]
 
     def now_playing(self, uid, sid, now):
         """What a screen plays by itself (its heartbeat), for the phones' list of screens."""
@@ -1469,6 +1514,11 @@ SCROBBLES, SCROBBLES_LOCK = {}, threading.Lock()   # (profile, device) -> {"id",
 FINISHED = {}   # (profile, video id) -> when it was finished here (its last heartbeat doesn't leave a paused place)
 
 
+# A movie's or an episode's file under this is the debrid service's "not cached yet, try again soon" clip (the owner,
+# 2026-11-04: an uncached version played it, and its end counted the episode as watched): never counted, nor told to Trakt
+MIN_REAL_S = int(os.environ.get("TV_MIN_REAL_S", "90"))   # (the browser tests play 6-second files: 0 there)
+
+
 def trakt_beat(uid, did, v, pos, dur, playing, stopped):
     if not app.store.get_trakt(uid):
         return
@@ -1482,7 +1532,7 @@ def trakt_beat(uid, did, v, pos, dur, playing, stopped):
                 sends.append(("pause", last["what"], last["progress"]))
             SCROBBLES.pop((uid, did), None)
             last = None
-        if not stopped and vid and dur > 0 and isinstance(pos, (int, float)):
+        if not stopped and vid and dur >= MIN_REAL_S and isinstance(pos, (int, float)):
             what = last["what"] if last else trakt_what(v)
             if what:
                 progress, state = min(100.0, 100.0 * pos / dur), "playing" if playing else "paused"
@@ -1493,7 +1543,34 @@ def trakt_beat(uid, did, v, pos, dur, playing, stopped):
                         sends.append(("pause", what, progress))
                 SCROBBLES[(uid, did)] = {"id": vid, "what": what, "state": state, "progress": progress}
     if sends:
-        app.background(trakt_scrobbles, uid, sends)
+        trakt_queue(uid, sends)
+
+
+# a profile's live progress goes to Trakt in order, one at a time: two heartbeats a moment apart ("playing", then
+# "stopped") each in their own background task could arrive the wrong way round, and Trakt would think it still plays
+_SCROB_Q, _SCROB_Q_LOCK, _SCROB_BUSY = {}, threading.Lock(), set()
+
+
+def trakt_queue(uid, sends):
+    with _SCROB_Q_LOCK:
+        _SCROB_Q.setdefault(uid, []).extend(sends)
+        if uid in _SCROB_BUSY:
+            return   # (the one sending now takes these too, after what it has)
+        _SCROB_BUSY.add(uid)
+    app.background(_trakt_drain, uid)
+
+
+def _trakt_drain(uid):
+    while True:
+        with _SCROB_Q_LOCK:
+            batch = _SCROB_Q.pop(uid, None)
+            if not batch:
+                _SCROB_BUSY.discard(uid)
+                return
+        try:
+            trakt_scrobbles(uid, batch)
+        except Exception as e:   # (never stuck: the next heartbeat sends again)
+            app.log("Trakt live progress:", repr(e)[:160])
 
 
 def trakt_scrobbles(uid, sends):
@@ -1915,7 +1992,13 @@ class AddonRoutes:
         """The versions of a movie or an episode, best first (the addon's order)."""
         a = self.addon()
         found = anime.order_streams(self.user, item, self.addon_streams(a, type_, item, fresh=self.q1(qs, "fresh") == "1"))
-        self.send_json({"versions": [s["public"] for s in found]})
+        has = not getattr(self, "kid", None) and app.store.get_debrid(self.uid)
+        mine, acct = (debrid.ready_hashes(self.uid), debrid.on_account(self.uid)) if has else (None, {})
+
+        def rd(h):   # (what Real-Debrid is doing with it; on the account: Ready, whatever the addon's list says)
+            j = debrid.public(mine.get(h)) if h and h in mine else None
+            return {**(j or {"hash": h, "status": "downloaded", "progress": 100}), "ready": True, "on_account": True} if h and h in acct else j
+        self.send_json({"versions": [{**s["public"], **({"rd": rd(s.get("hash"))} if has else {})} for s in found], "debrid": bool(has)})
 
     def api_tv_addon_play(self, qs, type_, item):
         """How to play one version (?v=; the first one without it): through the server (the profile's default), and
@@ -1923,14 +2006,25 @@ class AddonRoutes:
         a = self.addon()
         found = anime.order_streams(self.user, item, self.addon_streams(a, type_, item))
         v = self.q1(qs, "v")
-        s = next((x for x in found if x["public"]["v"] == v), None) if v else (found[0] if found else None)
+        # (none picked: the addon's first, but one the debrid service has already before one it doesn't: that plays its
+        # "not cached yet" clip)
+        has = app.store.get_debrid(self.uid) and not getattr(self, "kid", None)
+        mine, acct = (debrid.ready_hashes(self.uid), debrid.on_account(self.uid)) if has else ({}, {})
+        s = next((x for x in found if x["public"]["v"] == v), None) if v else \
+            next((x for x in found if x["public"].get("cached") is not False or (mine.get(x.get("hash") or "") or {}).get("done")
+                  or (x.get("hash") or "") in acct), found[0] if found else None)
         if not s:
             if v and found:
                 raise LookupError("that version is gone: pick another")
             raise app.UpstreamError("Your addon found nothing to play for this title")
         p = s["public"]
-        relay = f"/api/tv/addon/media/{type_}/{urllib.parse.quote(item, safe=':')}/{p['v']}?s={addon_sig(self.uid, type_, item, p['v'])}"
-        plan = {"type": "progressive", "url": relay, "direct": s["url"] if a["playback"] == "direct" else None,
+        # on the profile's Real-Debrid account: straight from there (debrid.direct; the relay falls back to the addon's link);
+        # ?light=1: Real-Debrid's lighter copy (a slow connection)
+        rdl = debrid.direct(self.uid, s.get("hash"), type_, item) if has and (s.get("hash") or "") in acct else None
+        light = bool(rdl) and self.q1(qs, "light") == "1" and bool(debrid.light(self.uid, s.get("hash"), type_, item))
+        relay = f"/api/tv/addon/media/{type_}/{urllib.parse.quote(item, safe=':')}/{p['v']}?s={addon_sig(self.uid, type_, item, p['v'])}" + ("&light=1" if light else "")
+        plan = {"type": "progressive", "url": relay, "direct": (rdl["url"] if rdl and not light else s["url"]) if a["playback"] == "direct" else None,
+                "realdebrid": "light" if light else ("direct" if rdl else None),
                 "mime": s["mime"], "container": p["container"], "heights": [p["height"]] if p["height"] else [], "audio": None,
                 "codec": p["codec"], "hdr": p["hdr"] or p["dv"], "version": p, "addon": True,
                 "subtitles": [{k: x[k] for k in ("id", "lang", "label", "url")} for x in self.addon_subs(a, type_, item, s)],
@@ -1994,6 +2088,9 @@ class AddonRoutes:
         if not hmac.compare_digest(addon_sig(self.uid, type_, item, v), self.q1(qs, "s")):
             raise PermissionError("not a link this server made for you")
         a = self.addon()
+        light = self.q1(qs, "light") == "1"
+        uid = self.uid
+        rd_ok = not getattr(self, "kid", None) and bool(app.store.get_debrid(uid))
 
         def resolve(fresh=False):
             s = next((x for x in self.addon_streams(a, type_, item, fresh) if x["public"]["v"] == v), None)
@@ -2001,6 +2098,14 @@ class AddonRoutes:
                 s = next((x for x in self.addon_streams(a, type_, item, True) if x["public"]["v"] == v), None)
             if not s:
                 raise LookupError("that version is gone")
+            h = s.get("hash")
+            debrid.played(uid, h)   # (its two weeks to tidying away start again)
+            # on the profile's Real-Debrid account: straight from there; a link that fails (fresh) goes back to the addon's
+            if rd_ok and h and not fresh:
+                u = debrid.light(uid, h, type_, item) if light else None
+                d = None if u else debrid.direct(uid, h, type_, item)
+                if (u or d) and addons.url_ok(u or d["url"]):
+                    return {"url": u or d["url"], "headers": {}, "mime": "video/mp4" if u else s["mime"], "hosts": addons.url_ok, "piece": 0}
             if not addons.url_ok(s["url"]):
                 raise PermissionError("Encore can't fetch that version's address")
             return {"url": s["url"], "headers": s["headers"], "mime": s["mime"], "hosts": addons.url_ok, "piece": 0}
@@ -2583,13 +2688,18 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
             self.send_json({"items": [], "error": str(e)})
 
     def api_tv_play(self, qs, vid):
+        """How this device plays the video. ?ahead=1: the next one of a list, handed to the app ahead of time (it starts it
+        by itself out of sight): not counted as playing yet (the page asks again once it plays)."""
         app.need_video_id(vid)
+        ahead = self.q1(qs, "ahead") == "1"
         try:
             plan, s = self.play_for(qs, vid)
         except Exception as e:
-            STATS.problem("start", self.uid, vid, None, str(e))
+            if not ahead:
+                STATS.problem("start", self.uid, vid, None, str(e))
             raise
-        STATS.watching(self.uid, (s or {}).get("details") or {"id": vid}, plan)
+        if not ahead:
+            STATS.watching(self.uid, (s or {}).get("details") or {"id": vid}, plan)
         self.send_json(plan)
 
     def play_for(self, qs, vid):
@@ -2642,7 +2752,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
                  **({"type": "addon"} if item["type"] == "addon" else {})} if item else None
         pos = b.get("pos") if isinstance(b.get("pos"), (int, float)) and b.get("pos") >= 0 else None
         STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
-                        stopped=b.get("stopped") is True)
+                        stopped=b.get("stopped") is True, health=clean_health(b.get("health")), path=self.conn_path())
         dur = b.get("dur") if isinstance(b.get("dur"), (int, float)) and not isinstance(b.get("dur"), bool) and 0 < b.get("dur") < 864000 else 0
         if getattr(self, "kid", None):
             kids.beat(self.uid, did, b.get("playing") is True and b.get("stopped") is not True)   # (its adult sees how long)
@@ -3019,6 +3129,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         pos, dur = body.get("pos"), body.get("dur")
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
             raise ValueError("pos and dur are seconds")
+        if v.get("type") == "addon" and 0 < dur < MIN_REAL_S:   # (the debrid service's "not cached yet" clip: not the episode)
+            return self.send_json({"ok": True, "counted": False})
         app.store.set_position(self.uid, v, pos, dur)
         if v.get("type") == "addon":   # a movie or an episode: For you and Next Up learn from it; Trakt hears when it's finished
             done, changed = app.store.note_title_watch(self.uid, v, pos, dur)
@@ -3238,6 +3350,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         if not SCREEN_RE.match(sid):
             raise ValueError("bad screen id")
         uid = self.uid
+        d = devices.current(self) if self.site == "tv" else None
+        dev = d and d["id"]
         with SCREENS.lock:
             mine = [k for k, v in SCREENS.screens.items() if v["uid"] == uid and v["conn"] and k != sid]
             if len(mine) >= MAX_SCREENS:
@@ -3246,12 +3360,18 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
                 del SCREENS.screens[k]   # screens that left a day ago
             prev = SCREENS.screens.get(sid)
             if prev and prev["uid"] != uid:
-                raise PermissionError("that screen id belongs to another profile")
+                # (the same TV in another profile now: Who's watching?, a kids profile. Its old one goes, and what it had)
+                if prev["conn"] and not (dev and prev.get("device") == dev):
+                    raise PermissionError("that screen id belongs to another profile")
+                prev["conn"] = 0
+                SCREENS.lock.notify_all()
+                del SCREENS.screens[sid]
+                prev = None
             SCREENS.open_stream(uid)
             if prev:
                 prev["conn"] = 0   # its old connection (and any remote watching it) end and reconnect
             SCREENS.screens[sid] = sc = {"uid": uid, "name": name, "since": time.time(), "seen": time.time(), "commands": [],
-                                         "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1, "app": self.screens_app()}
+                                         "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1, "app": self.screens_app(), "device": dev}
             SCREENS.lock.notify_all()   # an older connection for this screen ends itself
         try:
             self.sse()
@@ -3284,7 +3404,17 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
                 SCREENS.lock.notify_all()
 
     def api_tv_screen_command(self, qs, sid):
-        SCREENS.command(self.uid, sid, clean_command(self.read_body(), self.screens_app(), self.user))
+        cmd = clean_command(self.read_body(), self.screens_app(), self.user)
+        with SCREENS.lock:
+            owner = (SCREENS.screens.get(sid) or {}).get("uid")
+        if owner and owner != self.uid and cmd["cmd"] == "play":   # (one of its kids' TVs: what the kid may watch, there)
+            k = app.store.kid(owner)
+            t = kids._title_of(cmd.get("video") or {})
+            if k and kids.bedtime(k)["now"]:
+                raise PermissionError(f"It's {k['name']}'s bedtime ({kids.bedtime(k)['at']})")
+            if k and t and not kids.title_ok(k, t[0], t[1], wait=True):
+                raise PermissionError(f"That's not for {k['name']}'s profile: allow it for them on its page first")
+        SCREENS.command(self.uid, sid, cmd)
         self.send_json({"ok": True})
 
     def api_tv_screen_text(self, qs, sid):
@@ -3316,7 +3446,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
             SCREENS.open_stream(uid)
         def back():   # the same screen, connected again (a new record replaces the old one)
             n = SCREENS.screens.get(sid)
-            return n if n is not None and n is not sc and n["uid"] == uid and n["conn"] else None
+            return n if n is not None and n is not sc and may_drive(uid, n["uid"]) and n["conn"] else None
         try:
             self.sse()
             gen, tgen, last = -1, -1, time.time()

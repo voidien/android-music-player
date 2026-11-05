@@ -59,8 +59,21 @@ profile's YouTube requests (to confirm against real YouTube on the owner's PC).
   `GET /api/kids/asks`, `POST /api/kids/asks/<id>` yes / no / always), Ask to watch (searches show a title it can't see as
   only its name, `{"type": "locked"}`; yes: a day, always: on the allowed list), the adult's alerts (`kids.alerts_for`:
   asks at once, outside the 10-minute cache; each kid's week), the adult's asks bar on any open page (every 20 s) and on
-  Account. Waiting on the owner's part 2 page (https://claude.ai/artifact/Dn7g9mSrSWcFjJeRqNTiQ9): which profiles
-  Who's watching? offers, PINs for adults there, how asks reach a closed phone (ntfy?), a locked TV, taking a TV over.
+  Account.
+- **Part 2, second half (0.2.132; the owner: "Go ahead with your best judgement", the part 2 page unanswered):**
+  the picks made: Who's watching? offers the profiles signed in on that device and their kids (never a guest's
+  elsewhere); an adult's profile there takes its PIN if it has one; a kid's asks reach a closed phone at its next
+  check (about 15 minutes; no push service to run); leaving a locked TV is for now (it starts in the kids profile
+  again); taking over the kids' TV from the phone keeps its rules. Built: `server/devices.py` (each device's own
+  cookie `encore_device`, `store.tv_devices` / `tv_device_users`; `GET /api/tv/profiles`, `POST /api/tv/profiles/start`
+  and `/switch`, public: the device's cookie is what counts; a kids profile is never left without a PIN: its adult's, or
+  the picked adult's own), `POST /api/kids/<id>/lock` (on: this TV, and into it now; off: any TV locked to it, from any
+  of the adult's devices), the page's `Who` (Who's watching? as the app starts on a TV box with more than one profile;
+  a locked TV back into its kid when the app starts, after 15 minutes away or 30 unused with nothing playing; Switch
+  profile on Account), the adult's phone remote listing their kids' TVs (`tv.may_drive`; a title the kid may not watch,
+  or bedtime, refused with a reason), the phone app's `KidAsks.kt` (every 15 minutes, Yes / No / Always in the
+  notification, the phone unlocked for it; `pinlock.OPEN_APP_POST` lets that through a locked session). A PIN can't be
+  removed while its profile has kids profiles. Tests: `tv_addons_test.py`, `tv_web_test.mjs`.
 - **Part 2**: Who's watching? (only with more than one profile), lock a TV to it (until explicitly signed out), the
   adult's phone approves (leave, more time, ask to watch), bedtime (school nights apart; finish what's playing), the
   weekly summary, the adult taking over that TV from the phone while it stays in the kids profile.

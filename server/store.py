@@ -297,6 +297,25 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_kids_asks (id INTEGER PRIMARY KEY AUTOINCREMENT, kid_id INTEGER NOT NULL REFERENCES users(id) "
      "ON DELETE CASCADE, kind TEXT NOT NULL, detail TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, answered REAL)",
      "DROP TABLE IF EXISTS tv_kids_asks"),
+    # Encore TV devices (devices.py): each one's own cookie (its hash), the profiles signed in there (Who's watching?),
+    # and the kids profile it's locked to
+    ("CREATE TABLE IF NOT EXISTS tv_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, key_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, "
+     "created REAL NOT NULL, seen REAL NOT NULL, locked_kid INTEGER REFERENCES users(id) ON DELETE SET NULL)",
+     "DROP TABLE IF EXISTS tv_devices"),
+    ("CREATE TABLE IF NOT EXISTS tv_device_users (device_id INTEGER NOT NULL REFERENCES tv_devices(id) ON DELETE CASCADE, "
+     "user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, added REAL NOT NULL, last REAL NOT NULL, PRIMARY KEY (device_id, user_id))",
+     "DROP TABLE IF EXISTS tv_device_users"),
+    # Real-Debrid (debrid.py): each profile's own API key (a secret like tv_trakt: never sent to a page, never logged), and
+    # the versions it asked Real-Debrid to get ready (a torrent each, by its hash)
+    ("CREATE TABLE IF NOT EXISTS tv_debrid (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "service TEXT NOT NULL, token TEXT NOT NULL, username TEXT NOT NULL DEFAULT '', updated REAL NOT NULL, "
+     "premium_until REAL NOT NULL DEFAULT 0, account_checked REAL NOT NULL DEFAULT 0)",
+     "DROP TABLE IF EXISTS tv_debrid"),
+    ("CREATE TABLE IF NOT EXISTS tv_debrid_jobs (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "hash TEXT NOT NULL, torrent TEXT NOT NULL, title TEXT NOT NULL, link TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, "
+     "progress REAL NOT NULL DEFAULT 0, started REAL NOT NULL, checked REAL NOT NULL, done REAL, "
+     "ours INTEGER NOT NULL DEFAULT 1, played REAL, PRIMARY KEY (user_id, hash))",
+     "DROP TABLE IF EXISTS tv_debrid_jobs"),
 ]
 
 
@@ -515,11 +534,14 @@ def end_session(token):
     _tx("DELETE FROM sessions WHERE token_hash=?", (_th(token),))
 
 
-def end_user_sessions(uid, keep_token=None):
+def end_user_sessions(uid, keep_token=None, keep_device=None):
+    """Signed out everywhere (a new password): its sessions, and the devices that offer it on Who's watching? (but
+    keep_token's, and keep_device's)."""
     if keep_token:
         _tx("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (uid, _th(keep_token)))
     else:
         _tx("DELETE FROM sessions WHERE user_id=?", (uid,))
+    _tx("DELETE FROM tv_device_users WHERE user_id=? AND device_id<>?", (uid, keep_device or 0))
 
 
 # Encore TV keeps the same lists in its own tables: app="" is the music app, app="tv" the video app
@@ -1755,3 +1777,148 @@ def kids_ask(ask_id):
 
 def kids_ask_answer(ask_id, status):
     _tx("UPDATE tv_kids_asks SET status=?, answered=? WHERE id=? AND status='waiting'", (status, time.time(), ask_id))
+
+
+# ------------------------------------------------------------- Encore TV devices (devices.py)
+DEVICE_KEEP = 400 * 86400   # a device not seen this long is forgotten (its cookie lasts as long)
+
+
+def device_get(key_hash):
+    """{"id", "name", "created", "seen", "locked_kid"} or None."""
+    r = conn().execute("SELECT * FROM tv_devices WHERE key_hash=?", (key_hash,)).fetchone()
+    return dict(r) if r else None
+
+
+def device_by_id(device_id):
+    r = conn().execute("SELECT * FROM tv_devices WHERE id=?", (device_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def device_add(key_hash, name):
+    now = time.time()
+    c = conn()
+    with c:
+        c.execute("DELETE FROM tv_devices WHERE seen < ?", (now - DEVICE_KEEP,))
+        cur = c.execute("INSERT INTO tv_devices (key_hash, name, created, seen) VALUES (?,?,?,?)", (key_hash, (name or "TV")[:60], now, now))
+    return cur.lastrowid
+
+
+def device_seen(device_id, name=None):
+    if name:
+        _tx("UPDATE tv_devices SET seen=?, name=? WHERE id=?", (time.time(), name[:60], device_id))
+    else:
+        _tx("UPDATE tv_devices SET seen=? WHERE id=?", (time.time(), device_id))
+
+
+def device_user_add(device_id, uid):
+    now = time.time()
+    _tx("INSERT INTO tv_device_users (device_id, user_id, added, last) VALUES (?,?,?,?) "
+        "ON CONFLICT (device_id, user_id) DO UPDATE SET last=excluded.last", (device_id, uid, now, now))
+
+
+def device_user_drop(device_id, uid):
+    _tx("DELETE FROM tv_device_users WHERE device_id=? AND user_id=?", (device_id, uid))
+
+
+def device_users(device_id):
+    """The profiles signed in on the device (not kids profiles), in the order they first came: [{"id", "name"}]."""
+    return [{"id": r["id"], "name": r["username"]} for r in conn().execute(
+        "SELECT u.id, u.username FROM tv_device_users d JOIN users u ON u.id = d.user_id "
+        "WHERE d.device_id=? AND u.id NOT IN (SELECT user_id FROM tv_kids) ORDER BY d.added", (device_id,))]
+
+
+def device_lock(device_id, kid_id):
+    _tx("UPDATE tv_devices SET locked_kid=? WHERE id=?", (kid_id, device_id))
+
+
+def devices_locked_to(kid_id):
+    return [dict(r) for r in conn().execute("SELECT id, name, seen FROM tv_devices WHERE locked_kid=? ORDER BY seen DESC", (kid_id,))]
+
+
+# ---------------------------------------------------------------- Real-Debrid (debrid.py)
+def get_debrid(uid):
+    """A profile's Real-Debrid key and account name, or None. A secret: never send the token to a page."""
+    r = conn().execute("SELECT user_id, service, token, username, updated, premium_until, account_checked FROM tv_debrid WHERE user_id=?",
+                       (uid,)).fetchone()
+    return dict(r) if r else None
+
+
+def set_debrid(uid, service, token, username, premium_until=0):
+    now = time.time()
+    _tx("INSERT OR REPLACE INTO tv_debrid (user_id, service, token, username, updated, premium_until, account_checked) VALUES (?,?,?,?,?,?,?)",
+        (uid, service, token, username or "", now, premium_until, now))
+
+
+def debrid_account_checked(uid, username, premium_until):
+    _tx("UPDATE tv_debrid SET username=?, premium_until=?, account_checked=? WHERE user_id=?", (username, premium_until, time.time(), uid))
+
+
+def debrid_keys():
+    """Every profile with a Real-Debrid key (the daily look at each account): [{user_id, token, account_checked, ...}]."""
+    return [dict(r) for r in conn().execute("SELECT * FROM tv_debrid")]
+
+
+def drop_debrid(uid):
+    _tx("DELETE FROM tv_debrid WHERE user_id=?", (uid,))
+    _tx("DELETE FROM tv_debrid_jobs WHERE user_id=?", (uid,))
+
+
+DEBRID_JOBS_KEEP = 14 * 86400
+
+
+def debrid_job(uid, h):
+    r = conn().execute("SELECT * FROM tv_debrid_jobs WHERE user_id=? AND hash=?", (uid, h)).fetchone()
+    return dict(r) if r else None
+
+
+def debrid_job_put(uid, h, torrent, title, link, status, progress, done=None, ours=True):
+    """Asked for (again): its torrent ("" while the account is full), what it is, and where Real-Debrid is with it. ours:
+    Encore added the torrent (one already on the account isn't ours to tidy away)."""
+    now = time.time()
+    _tx("DELETE FROM tv_debrid_jobs WHERE started < ? AND (played IS NULL OR played < ?)", (now - DEBRID_JOBS_KEEP, now - DEBRID_JOBS_KEEP))
+    _tx("INSERT OR REPLACE INTO tv_debrid_jobs (user_id, hash, torrent, title, link, status, progress, started, checked, done, ours, played) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,(SELECT played FROM tv_debrid_jobs WHERE user_id=? AND hash=?))",
+        (uid, h, torrent, title[:300], link[:500], status, progress, now, now, done, 1 if ours else 0, uid, h))
+
+
+def debrid_job_torrent(uid, h, torrent, status, progress):
+    """A job that waited for room on the account, now added."""
+    _tx("UPDATE tv_debrid_jobs SET torrent=?, status=?, progress=?, checked=?, started=? WHERE user_id=? AND hash=?",
+        (torrent, status, progress, time.time(), time.time(), uid, h))
+
+
+def debrid_job_played(uid, h):
+    """A version of this torrent played (from it the two weeks to tidying it away start)."""
+    _tx("UPDATE tv_debrid_jobs SET played=? WHERE user_id=? AND hash=?", (time.time(), uid, h))
+
+
+def debrid_job_drop(uid, h):
+    _tx("DELETE FROM tv_debrid_jobs WHERE user_id=? AND hash=?", (uid, h))
+
+
+def debrid_jobs_waiting(now, within):
+    """Jobs waiting for room on the account (asked for within `within` seconds)."""
+    return [dict(r) for r in conn().execute(
+        "SELECT * FROM tv_debrid_jobs WHERE torrent='' AND status='waiting_slot' AND started >= ?", (now - within,))]
+
+
+def debrid_jobs_to_tidy(before):
+    """Torrents Encore added whose last play was before `before`."""
+    return [dict(r) for r in conn().execute(
+        "SELECT * FROM tv_debrid_jobs WHERE ours=1 AND torrent!='' AND played IS NOT NULL AND played < ?", (before,))]
+
+
+def debrid_job_update(uid, h, status, progress, done=None):
+    _tx("UPDATE tv_debrid_jobs SET status=?, progress=?, checked=?, done=COALESCE(done, ?) WHERE user_id=? AND hash=?",
+        (status, progress, time.time(), done, uid, h))
+
+
+def debrid_jobs(uid, since=0):
+    return [dict(r) for r in conn().execute("SELECT * FROM tv_debrid_jobs WHERE user_id=? AND started >= ? ORDER BY started DESC",
+                                            (uid, since))]
+
+
+def debrid_jobs_due(now, every, within):
+    """Jobs not done yet, asked for within the last `within` seconds, not looked at for `every`."""
+    return [dict(r) for r in conn().execute(
+        "SELECT * FROM tv_debrid_jobs WHERE done IS NULL AND torrent!='' AND started >= ? AND checked <= ?", (now - within, now - every))]
