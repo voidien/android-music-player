@@ -1,4 +1,23 @@
-# Handover for the next Claude session (2026-11-03, updated 2026-11-04 evening)
+# Handover for the next Claude session (2026-11-03, updated 2026-11-05 morning)
+
+## 2026-11-05 morning: the box test with a test profile (0.2.146, app 1.0.184)
+
+- The owner made an admin test profile, **roadie**, for testing on the box (their history stays clean) and will delete
+  it afterwards. Its password was given in chat for that test only: never store it. They allowed their addon on the
+  box (roadie), never from this PC (memory feedback-server-only-streams, feedback-test-account). The box is back on
+  their profile (void), asleep.
+- **Speed** (their page: claude.ai/artifact/3q9k7bk4QWreiweJcNxpR9, updated): the box's Tailscale app stops at about 33
+  Mbps on one full core; the server sends about 100 Mbps to Omen over direct Tailscale; Real-Debrid isn't the limit
+  (the relay waited on it 9% of the time). Through Omen (a plain-HTTP forwarder, box on the home Wi-Fi) 48.6 Mbps; the
+  Wi-Fi between the box and Omen alone 58. Advice: the WireGuard + Caddy front door on their VPS (docs/vps/), not a
+  Tailscale peer relay. They're moving to the VPS later today. **Omen still has a ufw rule** for the test (port
+  18082 from the box): they were given `sudo ufw delete allow from 192.168.1.132 to any port 18082 proto tcp`.
+- **Fixed and released** (docs/encore-tv.md "The box test with a test profile"): the next episode's English for the
+  version actually played (`borrow.ahead`), English that's ready switches by itself, other titles' versions last and
+  never picked, the corner player's ✕ focus, the backdrop badge band, the overlay for episodes, karaoke subtitles
+  (`CueTidy.kt`), and smaller ones. On hardware the borrow flow worked: ready in 1 min 42 s, lined up within 0.1 s.
+- In zsh, `$sha:android-app` is a path modifier (`:a`): write `"${sha}:android-app"` when pushing.
+
 
 ## 2026-11-04 evening: phases 3 to 6, released one by one (0.2.136 – 0.2.139, apps 1.0.179 – 1.0.180)
 
