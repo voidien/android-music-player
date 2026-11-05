@@ -386,7 +386,8 @@ class PlayerLink(private val context: Context, private val send: (JSONObject) ->
                 .put("id", item.mediaId)
                 .put("pos", c.currentPosition / 1000.0)
                 .put("dur", if (c.duration > 0) c.duration / 1000.0 else 0.0)
-                .put("playing", c.playWhenReady && c.playbackState != Player.STATE_ENDED)
+                // (stopped, the remote's Stop key: still "wants to play", but nothing plays; the page's corner player said Pause)
+                .put("playing", c.playWhenReady && (c.playbackState == Player.STATE_READY || c.playbackState == Player.STATE_BUFFERING))
                 .put("buffering", c.playbackState == Player.STATE_BUFFERING)
                 .put("audioOnly", audioOnlyAsked),
         )

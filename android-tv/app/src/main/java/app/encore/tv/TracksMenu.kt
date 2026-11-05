@@ -51,13 +51,20 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
             MimeTypes.AUDIO_FLAC -> "FLAC"
             else -> ""
         }
-        return listOf(langName(lang(f)), f.label ?: "", listOf(codec, channels).filter { it.isNotEmpty() }.joinToString(" "))
+        return (named(f) + listOf(codec, channels).filter { it.isNotEmpty() }.joinToString(" "))
             .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    }
+
+    /** The language and the track's own label, once: "English (from the 1080p version)", not "English · English (from…)". */
+    private fun named(f: Format): List<String> {
+        val l = langName(lang(f))
+        val label = f.label ?: ""
+        return if (l.isNotEmpty() && label.startsWith(l, ignoreCase = true)) listOf(label) else listOf(l, label)
     }
 
     private fun textName(f: Format): String {
         val forced = (f.selectionFlags and C.SELECTION_FLAG_FORCED) != 0
-        return listOf(langName(lang(f)), f.label ?: "", if (forced) "forced" else "").filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        return (named(f) + (if (forced) "forced" else "")).filter { it.isNotBlank() }.distinct().joinToString(" · ")
     }
 
     /** [all]: the ones this device can't play too (marked), so a sound track in the file never just goes missing (the

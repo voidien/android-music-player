@@ -2086,8 +2086,8 @@ class AddonRoutes:
         has = app.store.get_debrid(self.uid) and not getattr(self, "kid", None)
         mine, acct = (debrid.ready_hashes(self.uid), debrid.on_account(self.uid)) if has else ({}, {})
         s = next((x for x in found if x["public"]["v"] == v), None) if v else \
-            next((x for x in found if x["public"].get("cached") is not False or (mine.get(x.get("hash") or "") or {}).get("done")
-                  or (x.get("hash") or "") in acct), found[0] if found else None)
+            next((x for x in found if not x["public"].get("other") and (x["public"].get("cached") is not False
+                  or (mine.get(x.get("hash") or "") or {}).get("done") or (x.get("hash") or "") in acct)), found[0] if found else None)
         if not s:
             if v and found:
                 raise LookupError("that version is gone: pick another")
@@ -2119,15 +2119,13 @@ class AddonRoutes:
                     plan["lend"] = borrow.public(row)
                 elif d:
                     plan["lend"] = {"state": "can", "from": borrow.label_of(d["public"])}
-            # by itself: an anime set to Dub (the owner's pick), or a show this profile got English for before (its
-            # next episodes: "it taking so long"): this one when it has none, and the next one ahead, while this plays
+            # by itself: an anime set to Dub (the owner's pick), or a show this profile got English for before: this
+            # one when it has none (the next one's: the page asks, naming the version it will play: borrow.ahead)
             dub = item.startswith("kitsu:") and anime.on(self.user) and anime.order_pref(self.user, item) == "dub"
             before = type_ == "series" and borrow.show_lent(self.uid, show_of(item))
-            if dub or before:
-                this = not lent and (borrow.wants_english(p) or (before and borrow.unknown(p)))
-                borrow.auto(self.uid, a, type_, item, s, found, this=this, maybe=bool(before))
-                if this:
-                    plan["borrowing"] = bool(borrow.donor_for(found, s, maybe=bool(before)))
+            if (dub or before) and not lent and (borrow.wants_english(p) or (before and borrow.unknown(p))):
+                borrow.auto(self.uid, a, type_, item, s, found, maybe=bool(before))
+                plan["borrowing"] = bool(borrow.donor_for(found, s, maybe=bool(before)))
         STATS.watching(self.uid, {"id": f"a:{type_}:{item}", "title": p["name"]}, plan)
         self.send_json(plan)
 

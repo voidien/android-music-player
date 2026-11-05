@@ -526,9 +526,16 @@ def main():
         check("a show: English for episode 1 (from the 720p, picked)", ready(1, e1["v"], e1web["v"]).get("from") == "the 720p version")
         p1 = a.j(f"/api/tv/addon/play/series/tt0000049:1:1?v={e1['v']}")
         e2, e2web = ver(2, 2160), ver(2, 720)
+        check("a show: the server doesn't guess episode 2's version by itself (the page names the one it will play)",
+              not a.j("/api/tv/addon/borrow?kind=series&item=tt0000049:1:2")["versions"])
+        ah = a.j("/api/tv/addon/borrow", method="POST", body={"kind": "series", "item": "tt0000049:1:2", "v": e2["v"], "ahead": True})
         b2 = ready(2, e2["v"])
-        check("a show: while episode 1 plays, episode 2's English is got ready by itself, from a version like the one picked " + json.dumps(b2),
-              p1.get("borrowed") and b2.get("state") == "ready" and b2.get("donor") == e2web["v"])
+        check("a show: while episode 1 plays, the page names episode 2's version and its English is got ready, from a version like the one picked " + json.dumps(b2),
+              p1.get("borrowed") and ah["why"] == "started" and b2.get("state") == "ready" and b2.get("donor") == e2web["v"])
+        check("…ahead, not for a version with English, nor a show nobody got English for",
+              a.j("/api/tv/addon/borrow", method="POST", body={"kind": "series", "item": "tt0000049:1:2", "v": e2web["v"], "ahead": True})["why"] == "it has English"
+              and a.j("/api/tv/addon/borrow", method="POST", body={"kind": "series", "item": "tt0000002:1:2", "v": "0" * 16, "ahead": True})
+              == {"borrow": None, "why": "not wanted"})
         p2 = a.j(f"/api/tv/addon/play/series/tt0000049:1:2?v={e2['v']}")
         check("a show: episode 2 then plays in English at once", p2.get("borrowed") and p2["tracks"]["audio"] == ["en"])
         a.j("/api/tv/addon/borrow", method="DELETE", body=body)

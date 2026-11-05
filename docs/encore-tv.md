@@ -534,6 +534,36 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## The box test with a test profile (0.2.146, app 1.0.184; 2026-11-05)
+
+The owner made a test profile (roadie) so the box could be tested without touching their history; their addon on it,
+for playing on the box only. Found and fixed:
+
+- **The next episode in Japanese** although its English was ready, and **Switch out of reach**: see "English audio and
+  subtitles from another version", 0.2.146.
+- **Another title's versions** (`addons.other_titles`): a movie's versions whose file says a year more than one off the
+  one most of them say ("The Dark Knight Rises (2012)" under The Dark Knight), or a show's episodes ("E01-50",
+  S01E02), are marked `other`, go last, say "⚠ maybe another title", and are never picked for you (the plan's first
+  Ready one, `Titles.best`, Real-Debrid's ahead). "COMPLETE" on a movie is its whole disc, not another title.
+- **The corner player's ✕** hid it without putting the remote back, and the WebView put the focus on the logo:
+  `Player.dockGone` puts it back where it was on the page.
+- **A dark band down every backdrop card**: the rating badge, pinned top and (from `.badge`) bottom.
+- **The overlay under the player** (Down while watching) was YouTube's for an episode too (Like, Watch later,
+  Comments, an empty Up next): a movie or an episode has Other versions…, More, About (its description), and an
+  episode's Up next is the show's next ones.
+- **Karaoke subtitles** (an anime's opening and ending in styled subtitles) drew as a pile of letters in the app:
+  `CueTidy.kt` keeps the three longest whole lines, once each, when six or more captions show at once.
+- **Smaller:** Versions' chip numbers count what the other rows' chips leave; Back from an episode lands on it (episode
+  rows are remembered: `data-ep`), not the season tabs; Back from a settings topic shown full screen closes it (on a tab
+  such as Account the app went Home); Watch's search box clear of the corner player; the Audio menu says "English (from
+  the 1080p version)", not "English · English (…)"; the app says it's not playing once Stop empties the player (the
+  corner player said Pause); Bandwidth's Tailscale numbers count from the server's start (`app.ts_counting`).
+- **Kept as it is:** the version chips stay picked from one title to the next (remembered on this device, by design;
+  Clear clears them).
+- **Measured** (the owner's speed plan): the box's Tailscale app stops at about 33 Mbps on one full core; the server,
+  iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
+  (docs/vps/).
+
 ## What's new on the server, collections, and the TV's Play Next row (0.2.141, app 1.0.182; the owner's asks, 2026-11-04)
 
 - **The server's What's new** (the owner: "show a change log for when I update the server"): `server/changes.json`,
@@ -600,6 +630,15 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
   such a show, is tried too (the job checks it first). **By itself** for an anime set to
   Dub when the version playing has no English (and for the next episode's version like it); while it plays, Encore
   asks every 20 s and offers Switch when it's ready (the same place, with the English).
+
+  **0.2.146 (the box test with a test profile, 2026-11-05):** the next episode's English was got ready for one version
+  and the player then opened another (the server guessed the version on its own; the page picks it with
+  `Titles.similar`), so it started in Japanese. Now the page names it: half a minute into an episode that plays with
+  borrowed English (or is getting it), it works out the next episode's version, keeps it for when that episode starts,
+  and asks `POST /api/tv/addon/borrow {kind, item, v, ahead: true}` (`borrow.ahead`: only for an anime set to Dub or a
+  show this profile got English for before, and only when that version has none: `{"borrow", "why"}`). The offer with
+  a Switch button, a page message, sat behind the app's full-screen player where the remote couldn't reach it: English
+  that's ready for the version playing now switches by itself, at the same place.
 - **Playing:** the play plan's `borrowed: {audio, label, matched}` and the borrowed subtitles; the app merges the sound
   file with the version (`BorrowedAudio.kt`: `MergingMediaSource` with a `FilteringMediaSource`, its address in the
   item's request extras), so the Audio menu lists "English (from the 1080p version)" next to the file's own. Browsers

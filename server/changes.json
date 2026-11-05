@@ -1,5 +1,20 @@
 [
  {
+  "version": "0.2.146",
+  "date": "2026-11-05",
+  "title": "The next episode really starts in English, and fixes from testing on your box",
+  "notes": [
+   "The next episode now starts in the English audio that was got ready for it. Encore was getting English ready for one version of the next episode and then playing a different one; now it gets it ready for the exact version it will play.",
+   "When English audio finishes getting ready for what you're watching, it switches to it by itself, at the same spot. The \"Switch\" offer was hidden behind the app's player, where the remote couldn't reach it.",
+   "Versions no longer offers another film at the top: ones for a different year (The Dark Knight Rises under The Dark Knight) or a show's episodes go to the end, say \"maybe another title\", and are never picked for you.",
+   "Closing the small player with its ✕ puts the remote back where you were, not on the logo.",
+   "No more dark band down the right side of every poster.",
+   "Pressing Down while an episode plays shows its next episodes, its description and Other versions, instead of YouTube's Like, Watch later and an empty Up next.",
+   "An anime's opening song subtitles no longer turn into a pile of letters in the app.",
+   "Smaller: the version chips' numbers count what your other chips leave; Back from an episode lands on that episode; Back from a full-screen settings topic goes back to it, not Home; Watch's search box no longer runs under the small player; the Audio menu says \"English (from the 1080p version)\" instead of \"English · English\"; the small player stops showing Pause after the remote's Stop; Server stats → Bandwidth counts Tailscale's direct and relayed traffic from the server's start."
+  ]
+ },
+ {
   "version": "0.2.145",
   "date": "2026-11-04",
   "title": "Borrowed English audio starts in English, Switch works, and the next episode's is ready before you get there",
@@ -413,15 +428,6 @@
    "Holding an arrow on the remote, or pressing quickly, no longer leaves the page trailing behind: it jumps along",
    "\"Watch on YouTube\" for a movie or show searches for it in Encore instead of opening YouTube's app.",
    "A test holds the remote on a 400-video page with the CPU slowed, to keep it that way."
-  ]
- },
- {
-  "version": "0.2.103",
-  "date": "2026-11-03",
-  "title": "Discover on a TV is one row of filter cards, with the results right under it",
-  "notes": [
-   "On a TV, Discover's filters are one row of cards (Sort, Genres, Years, Rating, Age rating, Language, Length,",
-   "Phones, tablets and computers keep the full rows."
   ]
  }
 ]

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.145";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.146";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1402,7 +1402,7 @@ const Player = (() => {
   // the debrid service's "not cached yet, try again soon" clip, played by a version it doesn't have yet (the owner, 2026-11-04:
   // its end counted the episode as watched and the next one started): a version that says it isn't Ready ("❌ Not Ready
   // (RD)") whose file is under 3 minutes. Never counted; the next best version plays, a Ready one first.
-  let clipFor = "", clipStart = 0, debridAheadFor = null;
+  let clipFor = "", clipStart = 0, debridAheadFor = null, englishAheadFor = null, aheadPick = null;
   // (or, when its text doesn't say Ready or Not Ready, one that gives its length, "⏱️ 23m:40s", playing a file under
   // 3 minutes and a fifth of that)
   const isClip = (v, dur) => dur > 0 && dur < 180 && !v?.rd?.ready && (v?.cached === false || (v?.cached == null && v?.length > 300 && dur < v.length * 0.2));
@@ -1686,7 +1686,7 @@ const Player = (() => {
   }
   // the video sits in the watch page's slot, or in the corner while you browse elsewhere
   function place() {
-    const slot = $("#stage-slot"), popped = Pop.active;
+    const slot = $("#stage-slot"), popped = Pop.active, inDock = dock.contains(document.activeElement);
     if (popped && !cur) return Pop.close();   // stopped: the pop-out closes (and calls this again)
     if (slot) { slot.classList.toggle("popped", popped); slot.onclick = popped ? () => Pop.close() : null; }
     if (popped) { /* the player stays in the pop-out window */ }
@@ -1698,11 +1698,17 @@ const Player = (() => {
     Controls.placed((!!slot || popped) && !!cur);
     const had = document.body.classList.contains("has-dock");
     document.body.classList.toggle("has-dock", !dock.hidden);
-    // the corner player gone (Stop on it): the remote back on the page, not nowhere (the QA report)
-    if (had && dock.hidden && SpatialNav.on && (!document.activeElement || document.activeElement === document.body || dock.contains(document.activeElement))) {
-      setTimeout(() => SpatialNav.settle(), 0);
-    }
+    if (had && dock.hidden) dockGone(inDock);
     corner();
+  }
+  // the corner player gone (its ✕, Stop): the remote back where it was on the page before it went up to the corner (the
+  // QA report; the box test of 2026-11-05: the ✕ hid it without this, and the WebView put the focus on the logo, which
+  // then counted as a move to the side menu)
+  function dockGone(inDock) {
+    if (!SpatialNav.on) return;
+    const a = document.activeElement;
+    if (inDock && a && a !== document.body) a.blur();
+    if (inDock || !a || a === document.body) setTimeout(() => SpatialNav.settle(), 0);
   }
   // the app (TV): its video keeps playing in the corner while you browse, drawn by the app where the page shows the
   // corner player's picture. The page says where (in its own pixels and size) or "null" (no corner: a menu is open,
@@ -1768,7 +1774,9 @@ const Player = (() => {
     let n, v;
     try {
       n = await Titles.after(from);
-      if (n) v = await Titles.similar("series", n.item).catch(() => null);
+      // (the version picked ahead, whose English is being got ready: the same one; else the one most like this one's)
+      if (n && aheadPick?.from === from.id && aheadPick.item === n.item) v = aheadPick.v;
+      else if (n) v = await Titles.similar("series", n.item).catch(() => null);
     } catch (e) { if (my === nextSeq) toast(e.message); return; }
     if (my !== nextSeq || cur?.id !== from.id) return;   // (something else started meanwhile)
     if (!n) { toast("That was the last episode out"); return; }
@@ -1928,7 +1936,9 @@ const Player = (() => {
     await E.stop();
     cur = null; queue = []; whole = false; queueOrder = null; qi = -1;
     beat(true);
+    const inDock = dock.contains(document.activeElement), had = !dock.hidden;
     dock.hidden = true; document.body.classList.remove("has-dock");
+    if (had) dockGone(inDock);
     nowItem(true);
     corner();
   }
@@ -2092,6 +2102,21 @@ const Player = (() => {
         body: { item: n.item, title: n.show.title, link: `#/play/${enc(Titles.key("series", n.item))}`, current: Titles.parse(it.id)?.item, show: it.show || n.show.show } }))
         .catch(() => {});
     }
+    // the next episode's English ahead (borrow.ahead): an episode playing with English from another version (or getting
+    // it), half a minute in, once: the version the next one will open in (Titles.similar, kept for nextEpisode: the
+    // server guessing on its own got another one ready, the box test of 2026-11-05), named to the server
+    if (cur?.type === "addon" && cur.season != null && shown === cur.id && E.time > 30 && !E.paused && englishAheadFor !== cur.id
+        && (addonPlan?.borrowed || addonPlan?.borrowing) && !clipNow()) {
+      englishAheadFor = cur.id;
+      const it = cur;
+      Titles.after(it).then(async (n) => {
+        if (!n || cur?.id !== it.id) return;
+        const v = await Titles.similar("series", n.item);
+        if (!v) return;
+        aheadPick = { from: it.id, item: n.item, v };
+        await api("/api/tv/addon/borrow", { method: "POST", timeout: 60000, body: { kind: "series", item: n.item, v, ahead: true } });
+      }).catch(() => {});
+    }
     if (cur?.type === "addon" && shown === cur.id && addonPlan?.version && !clipNow() && isClip(addonPlan.version, E.duration)) {
       clipFor = `${cur.id}|${addonPlan.version.v}`;
       E.pause();
@@ -2135,7 +2160,7 @@ const Player = (() => {
     const music = !!m.soundOnly || E.audioOnly || /\s-\sTopic$/.test(cur.channel?.name || "");
     if (!music) stop();
   }
-  return { open, openAddon, next, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+  return { open, openAddon, next, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
     upNext, playsOn };
 })();
 
@@ -3021,12 +3046,12 @@ const Titles = (() => {
   // the addon's own order
   function best(vs, like) {
     if (!vs?.length) return null;
-    if (!like) return vs.find((v) => v.cached !== false || v.rd?.ready) || vs[0];   // (the addon's first, a Ready one before one that isn't)
+    if (!like) return vs.find((v) => !v.other && (v.cached !== false || v.rd?.ready)) || vs[0];   // (the addon's first, a Ready one before one that isn't)
     const exact = vs.find((v) => v.v === like.v);
     if (exact) return exact;
     let top = null, score = -Infinity;
     vs.forEach((v, i) => {   // (one the debrid service doesn't have yet plays its "not cached" clip: a Ready one first)
-      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) + alike(v, like) - i * 0.5;
+      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) + alike(v, like) - i * 0.5;
       if (n > score) { score = n; top = v; }
     });
     return top;
@@ -3100,7 +3125,8 @@ const Titles = (() => {
       v.borrow?.state === "ready" ? "＋ English audio" : /^(queued|waiting|reading|aligning)$/.test(v.borrow?.state || "") ? `⏳ English audio ${v.borrow.progress}%`
         : v.borrow?.state === "can" ? "English audio: hold OK" : ""]
       .filter(Boolean).join(" · ");
-    const warn = webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
+    const warn = v.other ? "⚠ maybe another title"   // (addons.other_titles: another year, or a show's episodes)
+      : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), rd, warn].filter(Boolean).join("\n");   // (the RD mark next to a warning, not instead of it)
   }
@@ -3159,12 +3185,15 @@ const Titles = (() => {
     const draw = (focus) => {
       const want = Object.fromEntries(groups.map((g) => [g.k, (on[g.k] || []).filter((v) => g.chips.some((c) => c.v === v))]));
       const any = Object.values(want).some((x) => x.length);
+      // (a chip's number: those it adds to what the other rows' chips leave, not all of them: the box test, 2026-11-05)
+      const tagged = vs.map((v) => VF.of(v));
+      const count = (g, c) => tagged.filter((t) => t[g.k].includes(c.v) && groups.every((o) => o.k === g.k || !want[o.k].length || want[o.k].some((x) => t[o.k].includes(x)))).length;
       const hit = vs.filter((v) => { const t = VF.of(v); return groups.every((g) => !want[g.k].length || want[g.k].some((x) => t[g.k].includes(x))); });
       const list = hit.length ? hit : vs;
       const n = `${vs.length} version${vs.length === 1 ? "" : "s"}`;
       const line = !any ? n : hit.length ? `${hit.length} of ${n}` : `${n} · none match your chips, so here are all of them`;
       const chips = groups.length ? `<div class="vf" id="vf">${groups.map((g) => `<div class="chips wrap vf-row"><span class="muted small vf-lab">${g.name}</span>${g.chips.map((c) =>
-        `<button class="chip small ${want[g.k].includes(c.v) ? "active" : ""}" data-vf="${g.k}" data-vv="${c.v}" aria-pressed="${want[g.k].includes(c.v)}">${esc(c.name)} <span class="vf-n">${c.n}</span></button>`).join("")}</div>`).join("")}
+        `<button class="chip small ${want[g.k].includes(c.v) ? "active" : ""}" data-vf="${g.k}" data-vv="${c.v}" aria-pressed="${want[g.k].includes(c.v)}">${esc(c.name)} <span class="vf-n">${count(g, c)}</span></button>`).join("")}</div>`).join("")}
         ${any ? '<div class="chips vf-row"><button class="chip small" data-vf="clear">Clear</button></div>' : ""}</div>` : "";
       // (Real-Debrid: a short mark on the version, the rest behind holding it: the owner, "too much explanation for people
       // just wanting to watch tv")
@@ -3351,8 +3380,12 @@ const Borrow = (() => {
         watching.delete(k);
         if (b?.state !== "ready") return;
         const id = Titles.key(kind, item);
-        if (Player.current?.id === id) toast("English audio is ready", 12000, { label: "Switch", run: () => Player.openAddon(id, null, { force: true, start: Player.engine.time }).catch((e) => toast(e.message)) });
-        else toast(`English audio is ready (from ${b.from})`, 6000);
+        // playing it: switched at once (it was asked for, or the show wants English). An offer with a Switch button sat
+        // behind the app's player, out of sight and out of the remote's reach (the box test of 2026-11-05)
+        if (Player.current?.id === id && Player.version === v) {
+          toast("English audio is ready: switching to it", 5000);
+          Player.openAddon(id, null, { force: true, start: Player.engine.time }).catch((e) => toast(e.message));
+        } else toast(`English audio is ready (from ${b.from})`, 6000);
         return;
       }
       watching.set(k, setTimeout(tick, 20000));
@@ -7365,6 +7398,9 @@ const TvCards = (() => {
     sheet.hidden = false;
     document.body.classList.add("tvc-sheet-open");
     history.pushState({ tvcSheet: true }, "");
+    // (the app's Back to the page, which goes back a step and so closes this: on a tab such as Account the app went Home,
+    // the box test of 2026-11-05)
+    try { window.EncoreTVAndroid?.backWanted?.(true); } catch { /* older app */ }
     const first = $$("a[href], button:not([disabled]), input:not([type=hidden]), select, [tabindex='0']", sheet).find((e) => e.getClientRects().length);
     box.tabIndex = -1;
     (first || box).focus({ preventScroll: true });
@@ -7372,6 +7408,7 @@ const TvCards = (() => {
   }
   function close(quiet) {
     if (!sheet || sheet.hidden) return false;
+    try { window.EncoreTVAndroid?.backWanted?.(false); } catch { /* older app */ }
     const box = sheet.firstElementChild;
     if (box && sheetHome?.isConnected) sheetHome.replaceWith(box); else box?.remove();
     sheetHome = null;
@@ -7605,6 +7642,7 @@ const SpatialNav = (() => {
   const keyOf = (el) => {
     if (el.id) return `#${CSS.escape(el.id)}`;
     if (el.dataset?.sb) return `[data-sb="${CSS.escape(el.dataset.sb)}"]`;
+    if (el.dataset?.ep) return `[data-ep="${CSS.escape(el.dataset.ep)}"]`;   // (a show's episode: Back from it lands on it, not the season tabs)
     const href = el.getAttribute?.("href");
     return href ? `[href^=${JSON.stringify(href.replace(/[?&]l=\d+.*$/, ""))}]` : null;
   };
@@ -7652,9 +7690,34 @@ const Overlay = (() => {
   el.id = "tv-overlay"; el.className = "tv-ov"; el.hidden = true;
   el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "About this video");
   document.body.append(el);
-  let open = false, seq = 0, items = null, moved = false, mode = "upnext", cm = null;
+  let open = false, seq = 0, items = null, moved = false, mode = "upnext", cm = null, epInfo = null;
   const MODES = [["upnext", "Up next"], ["queue", "Queue"], ["info", "About"], ["comments", "Comments"]];
+  // a movie or an episode: nothing YouTube's (likes, comments, a queue); an episode's Up next is the show's next ones
+  // (the box test of 2026-11-05: "Nothing up next" during episode 9, under Like and Watch later)
+  const ADDON_MODES = [["upnext", "Up next"], ["info", "About"]];
+  const modes = (v) => (v?.type !== "addon" ? MODES : v.season != null ? ADDON_MODES : ADDON_MODES.slice(1));
+  function addonSection(v) {
+    if (mode === "info") {
+      const about = epInfo?.overview || "";
+      return `<div class="tv-ov-scroll"><p class="tv-ov-p" tabindex="0">${about ? esc(about) : "No description."}</p></div>`;
+    }
+    if (items == null) return loading();
+    return items.length ? grid(items, { cls: "tv-ov-row" }) : '<p class="tv-ov-note">That was the last episode out.</p>';
+  }
+  // the show's episodes after this one (released ones; specials only after a special), as Continue watching's cards
+  async function nextEpisodes(v) {
+    const p = Titles.parse(v.id);
+    const showId = v.show || Titles.showOf(p.item);
+    const t = await api(`/api/tv/addon/meta/series/${enc(showId)}`, { timeout: 60000 });
+    const eps = t.episodes || [], i = eps.findIndex((x) => x.id === p.item);
+    epInfo = i >= 0 ? eps[i] : null;
+    if (i < 0) return [];
+    return eps.slice(i + 1).filter((e) => (eps[i].season === 0 || e.season !== 0) && !(e.released && Date.parse(e.released) > Date.now())).slice(0, 12)
+      .map((e) => ({ type: "addon", id: Titles.key("series", e.id), name: t.name, show: t.id, season: e.season, episode: e.episode, episode_name: e.name,
+        thumb: e.thumb || t.background || t.poster, poster: t.poster, overview: e.overview || "" }));
+  }
   function section(v) {
+    if (v.type === "addon") return addonSection(v);
     if (mode === "queue") {
       const { queue, qi } = Player.queueInfo();
       const q = [...Queue.items, ...queue.slice(qi + 1)].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
@@ -7700,6 +7763,18 @@ const Overlay = (() => {
     const keep = moved && document.activeElement && el.contains(document.activeElement)
       ? document.activeElement.dataset.ov || (document.activeElement.dataset.sub ? "sub" : null) : null;
     const liked = state.likes.has(v.id), later = state.later.has(v.id), ch = v.channel || {};
+    if (v.type === "addon") {
+      el.innerHTML = `<div class="tv-ov-title">${esc(v.title)}</div>
+        <div class="tv-ov-sub">${esc(meta(v))}</div>
+        <div class="tv-ov-actions"><button class="btn" data-ov="versions">${svg("film")} Other versions…</button>
+          <button class="btn" data-ov="more">${svg("more")} More</button></div>
+        <div class="chips tv-ov-modes">${modes(v).map(([k, n]) => `<button class="chip ${k === mode ? "active" : ""}" data-ov="mode:${k}">${n}</button>`).join("")}</div>
+        <div class="tv-ov-sec">${section(v)}</div>`;
+      const back = keep && el.querySelector(`[data-ov="${keep}"]`);
+      const first = mode === "upnext" ? el.querySelector(".tv-ov-row a.vcard") : el.querySelector(".tv-ov-scroll [tabindex]");
+      (back || (moved ? null : first) || el.querySelector('[data-ov^="mode:"]'))?.focus({ preventScroll: true });
+      return;
+    }
     el.innerHTML = `<div class="tv-ov-title">${esc(v.title)}</div>
       <div class="tv-ov-sub">${esc([ch.name, meta(v)].filter(Boolean).join(" • "))}</div>
       <div class="tv-ov-actions">
@@ -7720,9 +7795,9 @@ const Overlay = (() => {
   }
   // switch what the panel shows (the app's buttons: Queue, About, Comments)
   function setMode(m) {
-    if (!MODES.some(([k]) => k === m)) return;
-    mode = m; moved = false;
     const v = Player.current;
+    if (!modes(v).some(([k]) => k === m)) return;
+    mode = m; moved = false;
     if (!open || !v) return;
     if (m === "comments" && !cm && !v.live) loadComments(v, false);
     draw(v);
@@ -7731,7 +7806,19 @@ const Overlay = (() => {
     const v = Player.current;
     if (!v) { try { window.EncoreTVAndroid?.closeOverlay?.(); } catch { /* old app */ } return; }
     if (open) return setMode(m);
-    open = true; moved = false; cm = null; mode = MODES.some(([k]) => k === m) ? m : "upnext";
+    open = true; moved = false; cm = null; epInfo = null;
+    mode = modes(v).some(([k]) => k === m) ? m : modes(v)[0][0];
+    if (v.type === "addon") {
+      const my = ++seq;
+      document.documentElement.classList.add("tv-overlay-on");
+      document.body.classList.add("tv-overlay");
+      items = v.season != null ? null : [];
+      el.hidden = false;
+      draw(v);
+      try { items = v.season != null ? await nextEpisodes(v) : []; } catch { items = []; }
+      if (my === seq && open && !moved) draw(v);
+      return;
+    }
     if (mode === "comments" && !v.live) loadComments(v, false);
     const my = ++seq;
     document.documentElement.classList.add("tv-overlay-on");
@@ -7776,7 +7863,11 @@ const Overlay = (() => {
     else if (what === "later") { await setLater(v, !state.later.has(v.id)); if (open) draw(v); }
     else if (what === "channel") { hide(); location.hash = `#/channel/${enc(v.channel.id)}`; }
     else if (what === "more") videoMenu(v);
-    else if (what.startsWith("mode:")) setMode(what.slice(5));
+    else if (what === "versions") {   // (a movie or an episode)
+      const p = Titles.parse(v.id);
+      hide();
+      Titles.pick(p.kind, p.item, Titles.pending.get(v.id) || { title: v.title, name: v.name });
+    } else if (what.startsWith("mode:")) setMode(what.slice(5));
     else if (what === "shuffle") { Player.shuffle(!Player.shuffled); redrawUpNext(); }
     else if (what === "hidew") { Player.setHideWatched(!Player.hideWatched); redrawUpNext(); }
     else if (what === "showw") { Player.setHideWatched(false); redrawUpNext(); }

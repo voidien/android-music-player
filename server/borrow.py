@@ -597,56 +597,55 @@ def _like(found, s, like):
     return best if score(best) else None
 
 
-def auto(uid, a, kind, item, s, found, this=True, maybe=False):
+def auto(uid, a, kind, item, s, found, maybe=False):
     """By itself (an anime set to Dub, or a show this profile got English for before): this episode's English got
-    ready when it has none (this), and the next episode's version like it, ahead, while this one plays; from a donor
-    like the one used before. In the background; never for one asked for already."""
+    ready when it has none, from a donor like the one used before. In the background; never for one asked for already.
+    (The next episode's comes from ahead(): the page names the version it will play next.)"""
     def go():
         try:
             prev = app.store.borrow_show_latest(uid, kind, tv_show(item)) if kind == "series" else None
-            like = (prev or {}).get("info", {}).get("donor_like")
             v = s["public"]["v"]
-            if this and not app.store.borrow_get(uid, kind, item, v) and donor_for(found, s, maybe=maybe):
-                d = _like(found, s, like)
+            if not app.store.borrow_get(uid, kind, item, v) and donor_for(found, s, maybe=maybe):
+                d = _like(found, s, (prev or {}).get("info", {}).get("donor_like"))
                 start(uid, a, kind, item, v, auto=not maybe, donor=d["public"]["v"] if d else None)
-            nxt = _next_like(uid, a, kind, item, s, maybe=maybe)
-            if nxt and not app.store.borrow_get(uid, kind, nxt[0], nxt[1]["public"]["v"]):
-                nfound = _found(uid, a, kind, nxt[0])
-                d = _like(nfound, nxt[1], like)
-                start(uid, a, kind, nxt[0], nxt[1]["public"]["v"], auto=not maybe, donor=d["public"]["v"] if d else None)
         except (LookupError, BorrowError, ValueError, app.UpstreamError) as e:
             app.log("borrowed tracks (by itself) skipped:", str(e)[:120])
     POOL.submit(go)
 
 
+def ahead(uid, a, user, kind, item, v):
+    """While an episode plays, the page names the version it will play next (Titles.similar: the same pick it then
+    plays; the server guessing on its own picked another one, the box test of 2026-11-05): its English got ready now,
+    when the show wants it (an anime set to Dub, or a show this profile got English for before) and that version has
+    none. -> (its row or None, why)."""
+    import anime
+    import tv
+    if kind != "series":
+        return None, "not an episode"
+    show = tv.show_of(item)
+    dub = item.startswith("kitsu:") and anime.on(user) and anime.order_pref(user, item) == "dub"
+    before = show_lent(uid, show)
+    if not (dub or before):
+        return None, "not wanted"
+    found = tv.addon_streams_for(uid, a, kind, item)
+    s = next((x for x in found if x["public"]["v"] == v), None)
+    if not s:
+        return None, "that version is gone"
+    if not (wants_english(s["public"]) or (before and unknown(s["public"]))):
+        return None, "it has English"
+    row = app.store.borrow_get(uid, kind, item, v)
+    if row and row["status"] != "failed":
+        return row, "asked already"
+    if not donor_for(found, s, maybe=bool(before)):
+        return None, "no other version has English"
+    prev = app.store.borrow_show_latest(uid, kind, show)
+    d = _like(found, s, (prev or {}).get("info", {}).get("donor_like"))
+    return start(uid, a, kind, item, v, auto=not before, donor=d["public"]["v"] if d else None), "started"
+
+
 def tv_show(item):
     import tv
     return tv.show_of(item)
-
-
-def _found(uid, a, kind, item):
-    import tv
-    return tv.addon_streams_for(uid, a, kind, item)
-
-
-def _next_like(uid, a, kind, item, s, maybe=False):
-    """The next episode's version most like this one (the same quality, container and kind of release), when it too
-    has no English (or, maybe: doesn't say): (episode id, stream) or None."""
-    import tv
-    if kind != "series":
-        return None
-    meta = tv.TVRoutes.show_meta(None, a, "series", tv.show_of(item))   # (kept a day; it doesn't use the request)
-    eps = [e for e in (meta or {}).get("episodes") or [] if isinstance(e, dict) and e.get("season") != 0]
-    ids = [e["id"] for e in eps]
-    if item not in ids or ids.index(item) + 1 >= len(ids):
-        return None
-    nid = ids[ids.index(item) + 1]
-    found = tv.addon_streams_for(uid, a, kind, nid)
-    p = s["public"]
-    words = set(re.findall(r"[a-z0-9]{3,}", (p.get("name") or "").lower()))
-    like = [x for x in found if x["public"].get("height") == p.get("height") and (wants_english(x["public"]) or (maybe and unknown(x["public"])))]
-    like.sort(key=lambda x: -len(words & set(re.findall(r"[a-z0-9]{3,}", (x["public"].get("name") or "").lower()))))
-    return (nid, like[0]) if like and donor_for(found, like[0], maybe=maybe) else None
 
 
 # ----------------------------------------------------------------- routes (mixed into app.Handler)
@@ -664,10 +663,17 @@ class BorrowRoutes:
 
     def api_tv_addon_borrow(self, qs):
         """{kind, item, v, donor?}: get English audio (and subtitles) ready for this version from another one (donor:
-        that one, in place of the one there now)."""
+        that one, in place of the one there now). {kind, item, v, ahead: true}: the next episode's version, by itself
+        when the show wants it (ahead()) -> {"borrow": its job or null, "why"}."""
         import addons
         body = self.read_body()
         kind, item, v = self._borrow_args(body)
+        if body.get("ahead") is True:
+            try:
+                row, why = ahead(self.uid, self.addon(), self.user, kind, item, v)
+            except (LookupError, BorrowError, app.UpstreamError) as e:
+                row, why = None, str(e)[:200]
+            return self.send_json({"borrow": public(row) if row else None, "why": why})
         donor = body.get("donor") if isinstance(body.get("donor"), str) and addons.VERSION_RE.match(body.get("donor")) else None
         self.send_json({"borrow": public(start(self.uid, self.addon(), kind, item, v, donor=donor))})
 

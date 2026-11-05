@@ -623,7 +623,7 @@ class DebridRoutes:
             if any(x["public"].get("cached") is True or (mine.get(x.get("hash") or "") or {}).get("done") or (x.get("hash") or "") in acct for x in found):
                 why.append("ready already")
                 continue
-            cands = [x for x in found if x["public"].get("cached") is False and x.get("hash")]
+            cands = [x for x in found if x["public"].get("cached") is False and x.get("hash") and not x["public"].get("other")]
             # (a season pack first for the next season; then the one most people share, as the version's text says:
             # "🌱 37"; one that says nobody does, last; the addon's order otherwise)
             cands.sort(key=lambda x: ((0 if x["public"].get("pack") else 1) if pack_first else 0,

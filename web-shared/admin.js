@@ -146,7 +146,7 @@ window.AdminKit = (cfg) => {
       const now = t.now_direct_mbps == null ? '<span class="muted">measuring…</span>'
         : `now: direct <b>${t.now_direct_mbps}</b>${t.since_own_relay || t.now_own_relay_mbps ? ` · your relay <b>${t.now_own_relay_mbps}</b>` : ""} · Tailscale's relays <b class="${t.now_relayed_mbps >= 1 ? "warn" : ""}">${t.now_relayed_mbps}</b> Mbps`;
       return `<div class="bw-row"><div>${name}<br><span class="small">${now}</span></div>
-        <div class="small bw-nums"><span class="${share >= 30 ? "warn" : ""}">${share}% through Tailscale's relays</span>${t.since_own_relay ? `<br>${Math.round(100 * t.since_own_relay / since)}% through your relay` : ""}<br><span class="muted">of ${fmtBytes(since)} since Encore started counting</span></div></div>`;
+        <div class="small bw-nums"><span class="${share >= 30 ? "warn" : ""}">${share}% through Tailscale's relays</span>${t.since_own_relay ? `<br>${Math.round(100 * t.since_own_relay / since)}% through your relay` : ""}<br><span class="muted">of ${fmtBytes(since)} since the server started</span></div></div>`;
     };
     return `<div class="panel"><h3>Tailscale: direct or relayed</h3>${list.map(row).join("")}
       <p class="muted small">Tailscale's relays carry the traffic when a device can't reach this server directly (often away from home): slower, and their speed comes and goes. Funnel's visitors can count there too. A relay of your own (a VPS, docs/bandwidth.md) takes over from them and is fast.</p></div>`;

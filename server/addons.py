@@ -15,6 +15,7 @@ TV_ADDON_HOSTS (an AIOStreams on the home network: TV_ADDON_HOSTS=192.168.1.10:3
 redirects included, is checked again, so a profile can't make the server reach other machines on its
 network.
 """
+import collections
 import hashlib
 import ipaddress
 import json
@@ -554,7 +555,7 @@ def meta(base, type_, id_, has_meta=True):
 
 
 def streams(base, type_, id_):
-    """[{"public", "url", "headers", "mime"}], in the addon's order (AIOStreams' best first)."""
+    """[{"public", "url", "headers", "mime"}], in the addon's order (AIOStreams' best first; another title's last)."""
     out, seen = [], set()
     for s in _get(base, "stream", type_, id_).get("streams") or []:
         c = clean_stream(s)
@@ -563,4 +564,36 @@ def streams(base, type_, id_):
             out.append(c)
         if len(out) >= 200:
             break
-    return out
+    return other_titles(out, type_)
+
+
+YEAR_RE = re.compile(r"(?<![\dx])(19[2-9]\d|20[0-4]\d)(?![\dpx])", re.I)
+EPISODE_RE = re.compile(r"\bS\d{1,2}[ ._-]?E\d{1,3}\b", re.I)
+
+
+def year_of(p):
+    """The year a version's file name (else its text) says, or None."""
+    for text in (p.get("filename") or "", " ".join([p.get("name") or ""] + list(p.get("lines") or []))):
+        m = YEAR_RE.search(text)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def other_titles(out, type_):
+    """A movie's versions that are of another title (the addon matched loosely: "The Dark Knight Rises (2012)" under
+    The Dark Knight, a show's "E01-50"; the box test of 2026-11-05): "other", after the rest, so never picked for you.
+    The movie's year is the one most of its versions say."""
+    if type_ != "movie" or len(out) < 3:
+        return out
+    years = [y for y in (year_of(c["public"]) for c in out) if y]
+    mode = None
+    if len(years) >= 3:
+        top, n = collections.Counter(years).most_common(1)[0]
+        mode = top if n * 2 >= len(years) else None
+    for c in out:
+        p, y = c["public"], year_of(c["public"])
+        episodes = p.get("pack") and p["pack"] != "the whole season"   # ("COMPLETE" on a movie: its whole disc)
+        if (mode and y and abs(y - mode) > 1) or episodes or EPISODE_RE.search(p.get("filename") or ""):
+            p["other"] = True
+    return [c for c in out if not c["public"].get("other")] + [c for c in out if c["public"].get("other")]

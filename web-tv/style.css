@@ -358,6 +358,8 @@ body[data-layout="tv"] .dock { top: 12px; bottom: auto; right: 24px; width: auto
 body[data-layout="tv"] .dock .stage, body[data-layout="tv"] #dock-thumb { display: none !important; }
 body[data-layout="tv"] .dock .dock-bar { padding: 2px 8px 2px 4px; }
 body[data-layout="tv"] .dock .dock-open { padding: 4px 10px; }
+/* Watch's search box, at the very top, clear of the corner player (it ran under it: the box test, 2026-11-05) */
+body[data-layout="tv"].has-dock #m-search { margin-right: min(444px, calc(40vw + 24px)); }
 body[data-layout="tv"].has-dock main { padding-bottom: 24px; }
 /* the side menu's Playing, nothing playing: in its place, dimmed (the rail keeps its length) */
 #nav-now.idle { opacity: .35; pointer-events: none; }
@@ -903,7 +905,7 @@ body[data-layout="tv"] .tvc-cards { padding: 10px 14px 12px; }
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .7)); }
 .bcard .b-name { position: absolute; left: 10px; right: 10px; bottom: 8px; z-index: 1; color: #fff; font-weight: 800; font-size: 1.05rem; line-height: 1.15;
   text-shadow: 0 2px 6px rgba(0, 0, 0, .8); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.bcard .badge { position: absolute; right: 6px; top: 6px; z-index: 1; }
+.bcard .badge { position: absolute; right: 6px; top: 6px; bottom: auto; z-index: 1; }   /* (not stretched down the card by .badge's bottom: the box test, 2026-11-05) */
 body[data-layout="tv"] .grid.grid.backdrops.row { grid-auto-columns: 232px; gap: 14px; }
 body[data-layout="compact"] .grid.grid.backdrops.row { grid-auto-columns: 200px; }
 @media (max-width: 599px) { .grid.grid.backdrops.row { grid-auto-columns: 220px; } }

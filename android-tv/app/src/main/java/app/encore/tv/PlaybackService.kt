@@ -71,10 +71,10 @@ class PlaybackService : MediaSessionService() {
                     .setAudioProcessors(arrayOf<AudioProcessor>(SoundProcessor()))
                     .build())
 
-            // subtitles earlier or later (Sync: Audio & subtitles → Subtitle timing)
+            // subtitles earlier or later (Sync: Audio & subtitles → Subtitle timing); karaoke effects tidied (CueTidy)
             override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int,
                                             out: java.util.ArrayList<Renderer>) {
-                out.add(ShiftedText(TextRenderer(output, outputLooper)))
+                out.add(ShiftedText(TextRenderer(CueTidy.output(output), outputLooper)))
             }
         }.setMediaCodecSelector(Decoders.hardwareFirst).setEnableDecoderFallback(true)
         exo = ExoPlayer.Builder(this, renderers)

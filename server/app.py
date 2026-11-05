@@ -50,7 +50,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.145"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.146"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -2819,6 +2819,17 @@ class TVSiteHandler(Handler):
     site = "tv"
 
 
+def ts_counting():
+    """Tailscale's counters read from the server's start, every 30 s: Bandwidth's "since" counts from then and its "now" is
+    recent (read only when the page was opened, a first look said 0 for everything: the box test of 2026-11-05)."""
+    while True:
+        try:
+            TS_PATHS.snapshot()
+        except Exception as e:   # (its numbers are extra: never the server's trouble)
+            log("Tailscale's counters:", str(e)[:120])
+        time.sleep(30)
+
+
 def main():
     global SETUP_CODE
     if store.user_count() == 0 and PUBLIC and not SETUP_CODE:
@@ -2826,6 +2837,7 @@ def main():
         # (made before either site starts answering)
         SETUP_CODE = "-".join(secrets.token_hex(2) for _ in range(3))
     threading.Thread(target=maintenance, daemon=True).start()
+    threading.Thread(target=ts_counting, daemon=True).start()
     bind = os.environ.get("BIND", "0.0.0.0")
     srv = SERVERS["music"] = BoundedServer((bind, PORT), Handler)
     ver = yt.ytdlp_version() if hasattr(yt, "ytdlp_version") else "?"

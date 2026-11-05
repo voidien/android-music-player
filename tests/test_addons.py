@@ -88,6 +88,21 @@ def test_streams_keep_links_with_a_url_only():
         assert addons.clean_stream(bad) is None
 
 
+def test_another_titles_versions_go_last():
+    """The box test of 2026-11-05: "The Dark Knight Rises (2012)" and an "E01-50" pack under The Dark Knight (2008)."""
+    def v(filename, desc=""):
+        return addons.clean_stream({"name": "AIO", "description": desc, "url": f"https://cdn.example/{abs(hash(filename + desc))}.mkv",
+                                    "behaviorHints": {"filename": filename}})
+    out = [v("The.Dark.Knight.Rises.2012.2160p.UHD.BluRay.REMUX.mkv"), v("The.Dark.Knight.2008.1080p.BluRay.x265.mkv"),
+           v("The Dark Knight 2008 2160p WEB-DL.mkv"), v("The.Dark.Knight.2008.IMAX.1920x1080.mkv"), v("", "The Dark Knight (2008) E01-50"),
+           v("The.Dark.Knight.2008.COMPLETE.UHD.BLURAY.iso"), v("Batman.S01E02.1080p.mkv")]
+    got = addons.other_titles(list(out), "movie")
+    assert [bool(c["public"].get("other")) for c in got] == [False] * 4 + [True] * 3
+    assert got[0]["public"]["filename"].startswith("The.Dark.Knight.2008.1080p"), "the rest keep the addon's order"
+    assert not any(c["public"].get("other") for c in addons.other_titles([v("Show.S01E02.mkv")] * 3, "series")), "a show's episodes"
+    assert addons.year_of({"filename": "Movie.1920x1080.mkv"}) is None
+
+
 def test_titles_and_episodes():
     t = addons.clean_title({"id": "tt0111161", "type": "movie", "name": "The Shawshank Redemption", "releaseInfo": "1994",
                             "imdbRating": "9.3", "poster": "https://images.metahub.space/poster/medium/tt0111161/img", "genres": ["Drama"]})

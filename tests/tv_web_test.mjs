@@ -1262,6 +1262,9 @@ try {
   await page.click('#vf [data-vf=res][data-vv="4k"]');
   ok(await page.$$eval("#menu .menu-item", (b) => b.length) === 1 && /1 of 3 versions/.test(await page.textContent("#menu .t-sub"))
     && await page.evaluate(() => document.activeElement?.dataset.vv === "4k"), "versions: 4K only (the remote stays on the chip)");
+  ok(await page.$$eval("#vf [data-vf=size] .vf-n", (n) => n.reduce((a, x) => a + Number(x.textContent), 0)) === 1
+    && await page.$$eval("#vf [data-vf=res]", (b) => b.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join()) === "4K 1,1080p 1,720p 1",
+    "versions: the other rows' numbers count what the 4K chip leaves (its own row's don't change)");
   await page.click('#vf [data-vf=res][data-vv="1080"]');
   ok(await page.$$eval("#menu .menu-item", (b) => b.length) === 2, "versions: two in a row: either of them");
   await page.click('#vf [data-vf=size][data-vv="s"]');
@@ -2362,6 +2365,17 @@ try {
   await tv.focus("#nav-now"); await tv.keyboard.press("Enter");
   await tv.waitForFunction((id) => location.hash.startsWith(`#/watch/${id}`) && window.__fake.P.shown === true, pick);
   ok(true, "Playing in the side menu: back to the video");
+  // the corner player's ✕ with the remote: the remote back on the card it was on (it went to the logo: the box test, 2026-11-05)
+  await tv.evaluate(() => { location.hash = "#/"; });
+  await tv.waitForSelector("#home-more .grid .vcard");
+  await tv.waitForFunction(() => !document.querySelector("#dock").hidden);
+  const onCard = await tv.evaluate(() => { const c = document.querySelector("#home-more .grid .vcard"); c.focus(); return c.getAttribute("href"); });
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "dock" })));
+  await tv.keyboard.press("ArrowRight"); await tv.keyboard.press("ArrowRight"); await tv.keyboard.press("ArrowRight");
+  await tv.keyboard.press("Enter");
+  await tv.waitForFunction(() => document.querySelector("#dock").hidden);
+  await tv.waitForFunction((h) => document.activeElement?.getAttribute("href") === h, onCard, { timeout: 3000 }).catch(() => {});
+  ok(await tv.evaluate((h) => document.activeElement?.getAttribute("href") === h, onCard), "the corner player's ✕: the remote back on the card it was on, not the logo");
 
   await tv.goto(BASE + "/#/");
   await tv.waitForSelector(".grid .vcard");

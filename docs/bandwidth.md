@@ -74,7 +74,8 @@ In order of how little it takes:
 Both Tailscale containers serve their own counters (`TS_ENABLE_METRICS: "true"` in `docker-compose.yml`, on
 127.0.0.1:41235 and :41236, this machine only). Encore reads them (`bandwidth.TailscalePaths`, `TS_METRICS_URLS`) and
 Bandwidth shows, per Tailscale name, how fast it's sending right now **directly** and through **Tailscale's relays**
-(DERP, peer relays), and the share relayed since Encore started counting. Relayed traffic is slower and its speed
+(DERP, peer relays), and the share relayed since the server started (read every 30 s from then: `app.ts_counting`; it
+used to count from the first time the page was opened, which showed 0 for everything on a first look). Relayed traffic is slower and its speed
 comes and goes: a device that is intermittently slow over Tailscale is usually being relayed. Funnel's visitors can
 count as relayed too.
 
