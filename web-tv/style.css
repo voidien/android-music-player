@@ -139,6 +139,32 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
 .menu-more svg { width: 22px; height: 22px; }
 .menu-stats { white-space: pre-line; font-size: .9rem; line-height: 1.55; padding: 4px 14px 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .ep-tip { margin: -6px 0 10px; }
+/* ------------------------------------------- a computer (body.desk: a mouse or a trackpad; Account → Menus and clicks) */
+/* a menu pops up by what you clicked (Menu.place sets where), no dimming; Esc, a click away or the wheel closes it */
+body.desk .menu-sheet.pop { left: 0; top: 0; bottom: auto; transform: none; width: max-content; min-width: 220px; max-width: min(420px, calc(100vw - 16px));
+  max-height: 70vh; border-radius: 12px; padding: 6px; border: 1px solid var(--line); box-shadow: 0 14px 40px var(--shadow); overflow-y: auto; }
+body.desk .menu-sheet.pop .menu-item { padding: 8px 12px; gap: 12px; }
+body.desk .menu-sheet.pop .menu-item svg { width: 18px; height: 18px; }
+body.desk .menu-sheet.pop .menu-head { padding: 8px 10px 10px; grid-template-columns: 40px 1fr; }
+body.desk .menu-sheet.pop .menu-head img { width: 40px; height: 40px; }
+body.desk .menu-sheet.pop .menu-more { width: 34px; height: 34px; }
+body.desk .sheet-backdrop.clear { background: transparent; }
+.menu-subpop { z-index: 83; }
+/* Versions… and which version's English: a wide window, its head and chips on the left, the versions on the right */
+body.desk .menu-sheet.wide { left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); width: min(1120px, calc(100vw - 48px)); height: min(84vh, 880px);
+  max-height: none; border-radius: 16px; padding: 0; display: grid; grid-template-columns: minmax(240px, 30%) minmax(0, 1fr); overflow: hidden; border: 1px solid var(--line); }
+body.desk .menu-sheet.wide > .menu-head { display: block; overflow-y: auto; margin: 0; padding: 20px; border-bottom: 0; border-right: 1px solid var(--line); }
+body.desk .menu-sheet.wide > .menu-head .t-title { font-size: 1.15rem; -webkit-line-clamp: 4; }
+body.desk .menu-sheet.wide > .menu-head .t-sub { white-space: normal; margin-top: 4px; }
+body.desk .menu-sheet.wide > .menu-head.busy .spinner { margin-bottom: 10px; }
+body.desk .menu-sheet.wide > .menu-head .vf { margin-top: 14px; }
+body.desk .menu-sheet.wide > .menu-list { overflow-y: auto; padding: 10px; }
+body.desk .menu-sheet.wide .menu-sub { white-space: normal; }
+/* the ⋮ on a card or an episode you point at (CardMore) */
+.card-more { position: fixed; z-index: 70; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: rgba(0, 0, 0, .72); color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+.card-more:hover { background: rgba(0, 0, 0, .9); }
+.card-more svg { width: 18px; height: 18px; }
 .menu-title { font-weight: 700; padding: 10px 14px; }
 
 .search-box { position: relative; display: flex; align-items: center; margin-bottom: 4px; }

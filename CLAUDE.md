@@ -23,5 +23,5 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new se
 - The server's What's new after an update (both apps): `server/changes.json` made by `tools/server_changes.py` at each release · `Updates.afterUpdate` in `web-shared/account.js`
 - Encore TV collections (`tmdb.collection`, `api_tv_addon_collection`, page `collectionRow`) and the TV home screen's Play Next row (app `WatchNext.kt`, page `playNextRow`)
 - Encore TV Skip intro for regular shows (TheIntroDB, IntroDB, learned hand skips): `server/introdb.py` · page `Sponsor.loadShow`
-- Encore TV on a computer (no hold OK: a menu row's ⋮, `menuKey`) and a browser player's Stats (`PlayStats`): docs/encore-tv.md "Hold OK on a computer"
+- Encore TV on a computer (`Desk`: pop-up menus, the wide Versions… window and its extras beside it in `Menu`, clicks that play, `CardMore`, `epNewTab`): docs/encore-tv.md "Encore TV on a computer"; no hold OK there (a menu row's ⋮, `menuKey`) and a browser player's Stats (`PlayStats`): "Hold OK on a computer"
 - Encore TV versions of another title (marked `other`, last, never picked): `addons.other_titles` · the app's karaoke subtitles tidied: `CueTidy.kt` · findings of the box test: docs/encore-tv.md "The box test with a test profile"

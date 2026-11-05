@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.149",
+  "date": "2026-11-05",
+  "title": "Encore TV on a computer, with pop-up menus, a wide Versions window, and clicks that play",
+  "notes": [
+   "Menus pop up right where you clicked, like a desktop app's, with no dark backdrop. Esc or a click elsewhere closes them. A right-click opens them at the pointer. The player's buttons open theirs above the button, over the video, in full screen too.",
+   "Versions… opens as a wide window: its chips on the left, the versions on the right, each on a line or two. A version's ⋮ (or a right-click on it) opens its English audio and Real-Debrid choices in a small pop-up beside it, and Versions… stays open behind it.",
+   "A click on a Continue watching card resumes it in the same version. A click on an episode, or an anime's Play, plays it straight away in the version most like the last one. Other versions…, Remove and marking how far you are are in its ⋮ and right-click menu.",
+   "Pointing at a video or Continue watching card, or at an episode, shows a ⋮ on it that opens its menu.",
+   "Ctrl-click, ⌘-click or middle-click an episode to open it in a new tab.",
+   "Account → Layout on this device → Menus and clicks: Automatic (a computer when there's a mouse or a trackpad), Computer or Phone."
+  ]
+ },
+ {
   "version": "0.2.148",
   "date": "2026-11-05",
   "title": "Anime pictures and logos show up, and no big white square under the Spotlight",
@@ -419,16 +432,6 @@
    "A Sound button on the player (movies, shows and YouTube): Even volume (quiet parts and quiet dubs come up, loud",
    "Remembered per show or movie; YouTube videos have one setting of their own. Account → Sound sets the default",
    "This round works in browsers. The TV app gets the same choices in its own player with its next update (the page"
-  ]
- },
- {
-  "version": "0.2.106",
-  "date": "2026-11-03",
-  "title": "Skip intro, recap and credits for anime",
-  "notes": [
-   "An anime episode or film now offers \"Skip intro\", \"Skip recap\" and \"Skip credits\" at the right moment, from",
-   "Account → Anime: for intros, recaps and credits, show a Skip button (the default), skip automatically, or do",
-   "It works with the TV app you have; nothing to update there."
   ]
  }
 ]

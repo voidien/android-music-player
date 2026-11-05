@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.148";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.149";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -532,37 +532,132 @@ view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) ro
 // the keyboard's menu key (or Shift+F10): what holding OK does on a TV
 const menuKey = (e) => e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
 
+// A computer (the owner's picks, 2026-11-05: "change the UI away from the card menus when browsing on a web browser that
+// is on a PC, and keep those for all the phone based browsing"): a mouse or a trackpad (it hovers, it points finely), not
+// a TV; Account → Layout on this device → Menus and clicks says otherwise. There a menu pops up where you clicked,
+// Versions… is a wide window, a click on Continue watching or an episode plays it, and a card shows a ⋮ when pointed at.
+const Desk = (() => {
+  const KEY = "tv.desk";
+  const NAMES = { auto: "Automatic", on: "Computer: pop-up menus, a click plays", off: "Phone: menus from the bottom" };
+  const mq = matchMedia("(hover: hover) and (pointer: fine)");
+  const chosen = () => { const v = store.get(KEY, "auto"); return NAMES[v] ? v : "auto"; };
+  let on = false;
+  function apply() {
+    const c = chosen();
+    on = !tvMode && document.body.dataset.layout !== "tv" && (c === "on" || (c === "auto" && mq.matches));
+    document.body.classList.toggle("desk", on);
+  }
+  try { mq.addEventListener("change", apply); } catch { /* an older browser: as it started */ }
+  return { NAMES, chosen, apply, set(v) { store.set(KEY, v); apply(); }, get on() { return on; }, get mouse() { return mq.matches; } };
+})();
+
 // ------------------------------------------------------------- menu sheet (from web/app.js)
+// A phone and the TV: a sheet from the bottom (the TV's down the right). A computer (Desk): a pop-up by what you clicked
+// (above it when there's more room there: the player's buttons), at the pointer for a right-click; opts.wide: a wide
+// window in the middle (Versions…: its chips on the left, the list on the right); and a version's extras (its ⋮, or a
+// right-click on it) in a second pop-up beside it, the window staying behind it.
 const Menu = (() => {
   const el = $("#menu"), bd = $("#sheet-backdrop");
+  const sub = document.createElement("div");
+  sub.id = "menu-sub"; sub.className = "menu-sheet pop menu-subpop"; sub.hidden = true; sub.setAttribute("role", "menu");
   let actions = [], open = false, pending = null, back = null, closed = null, backTo = null;
+  let mode = "sheet", anchor = null, overVideo = false;
+  let subActions = [], subOpen = false, subId = 0, subSeq = 0, subWant = null, subBack = null, subAt = null;
+  // the last click or right-click: a computer's pop-up opens there
+  let ptr = null;
+  document.addEventListener("pointerdown", (e) => { ptr = { x: e.clientX, y: e.clientY, el: e.target, t: Date.now(), ctx: e.button === 2 }; }, true);
+  document.addEventListener("contextmenu", (e) => { ptr = { x: e.clientX, y: e.clientY, el: e.target, t: Date.now(), ctx: true }; }, true);
+  // where a pop-up goes: by the button clicked (its box), at the pointer (a right-click, or something big), or by what has
+  // the keyboard's focus; null: the middle
+  function anchorNow() {
+    const recent = ptr && Date.now() - ptr.t < 1500 && ptr.el?.isConnected;
+    if (recent && !ptr.ctx) {
+      const b = ptr.el.closest?.("button, a, [role=button], select");
+      const r = b?.getBoundingClientRect();
+      if (r && r.width && r.width < innerWidth * 0.5 && r.height < innerHeight * 0.5) return r;
+    }
+    if (recent) return { x: ptr.x, y: ptr.y };
+    const f = document.activeElement;
+    return f && f !== document.body && !el.contains(f) ? f.getBoundingClientRect() : null;
+  }
+  function place(box, a, right = false, up0 = false) {
+    const st = box.style;
+    st.left = st.top = st.maxHeight = "";
+    if (!box.classList.contains("pop")) return;
+    const W = innerWidth, H = innerHeight, M = 8, w = box.offsetWidth;
+    let h = box.scrollHeight, x, y;
+    if (!a) { h = Math.min(h, H - 2 * M); x = (W - w) / 2; y = (H - h) / 2; }
+    else {
+      const el2 = a.width != null, top = el2 ? a.top - 4 : a.y, bottom = el2 ? a.bottom + 4 : a.y;
+      const below = H - bottom - M, above = top - M, up = up0 ? h <= above || above > below : h > below && above > below;
+      h = Math.min(h, up ? above : below);
+      y = up ? top - h : bottom;
+      x = el2 ? (right || a.left + w > W - M ? a.right - w : a.left) : a.x + w > W - M ? a.x - w : a.x;
+    }
+    x = Math.max(M, Math.min(x, W - M - w));
+    st.maxHeight = `${Math.max(140, Math.round(h))}px`; st.left = `${Math.round(x)}px`; st.top = `${Math.round(Math.max(M, y))}px`;
+  }
+  const itemHtml = (a, i, more) => {
+    if (a.title) return `<div class="menu-title">${esc(a.title)}</div>`;
+    const item = `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}"${a.hold ? " data-hold" : ""}>${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`;
+    // (a TV holds OK on it; a computer or a phone has this button too: right-click and long-press can't be seen)
+    return more && a.hold && !tvMode ? `<div class="menu-row">${item}<button class="menu-more" data-more="${i}" aria-label="More for this one" title="More (or right-click)">${svg("more")}</button></div>` : item;
+  };
   function draw(head, items) {
     actions = items.filter(Boolean);
-    el.innerHTML = head + actions.map((a, i) => {
-      if (a.title) return `<div class="menu-title">${esc(a.title)}</div>`;
-      const item = `<button class="menu-item ${a.danger ? "danger" : ""}" data-act="${i}"${a.hold ? " data-hold" : ""}>${svg(a.icon || "more")}<span>${esc(a.label)}${a.sub ? `<small class="menu-sub">${esc(a.sub)}</small>` : ""}</span></button>`;
-      // (a TV holds OK on it; a computer or a phone has this button too: right-click and long-press can't be seen)
-      return a.hold && !tvMode ? `<div class="menu-row">${item}<button class="menu-more" data-more="${i}" aria-label="More for this one" title="More (or right-click)">${svg("more")}</button></div>` : item;
-    }).join("");
+    el.innerHTML = head + `<div class="menu-list">${actions.map((a, i) => itemHtml(a, i, true)).join("")}</div>`;
   }
   let shown = 0;   // which menu is open (show() says, so a late update() doesn't land on another one)
   // opts.onClose: after it closes, once its history entry is gone (whichever way: an item, Back, the backdrop)
   // opts.back: Back (or the backdrop) goes there instead of out (a version's hidden menu: back to Versions…)
+  // opts.wide: on a computer, the wide window
   function show(head, items, opts = {}) {
+    if (subWant && open && Date.now() - subWant.t < 5000) return showSub(head, items);
+    subWant = null;
+    closeSub(false);
+    const host = document.fullscreenElement || Pop.host() || document.body;   // (in full screen, or the pop-out, only that shows)
+    // (a computer: by what was clicked; the pop-out window is small, and its clicks aren't this page's: the sheet there)
+    mode = !Desk.on || host !== (document.fullscreenElement || document.body) ? "sheet" : opts.wide ? "wide" : "pop";
+    anchor = mode === "pop" ? anchorNow() : null;
+    overVideo = mode === "pop" && !!(ptr && Date.now() - ptr.t < 1500 && ptr.el?.closest?.("#ctl"));   // (the player's buttons: above them)
     back = document.activeElement;   // the focus goes back there when the menu closes (TV remote)
     closed = opts.onClose || null;
     backTo = opts.back || null;
     shown++;
     draw(head, items);
-    const host = document.fullscreenElement || Pop.host() || document.body;   // (in full screen, or the pop-out, only that shows)
     if (bd.parentNode !== host) host.append(bd, el);
+    el.classList.toggle("pop", mode === "pop"); el.classList.toggle("wide", mode === "wide"); bd.classList.toggle("clear", mode === "pop");
     el.hidden = false; bd.hidden = false; open = true;
+    place(el, anchor, false, overVideo);
     history.pushState({ menu: true }, "");
     el.querySelector(".menu-item")?.focus({ preventScroll: true });
     return shown;
   }
+  // a version's extras, beside it (the window stays): its id is its own, so the window's update()s still land
+  function showSub(head, items) {
+    const w = subWant; subWant = null;
+    subActions = items.filter(Boolean);
+    subId = -(++subSeq);
+    if (!subOpen) subBack = document.activeElement;
+    subAt = w;
+    sub.innerHTML = head + `<div class="menu-list">${subActions.map((a, i) => itemHtml(a, i, false)).join("")}</div>`;
+    if (sub.parentNode !== el.parentNode) el.parentNode.append(sub);
+    sub.hidden = false; subOpen = true;
+    place(sub, w.anchor, w.right);
+    sub.querySelector(".menu-item")?.focus({ preventScroll: true });
+    return subId;
+  }
+  function closeSub(refocus = true) {
+    if (!subOpen) return;
+    subOpen = false; sub.hidden = true; subActions = []; subAt = null;
+    const was = subBack; subBack = null;
+    if (refocus && was?.isConnected) was.focus({ preventScroll: true });
+  }
+  // (Menu.beside(anchor, right): the next menu shown, if this one is still open, pops up there instead)
+  const beside = (a, right = false) => { subWant = { anchor: a, right, t: Date.now() }; };
   function close(fromPop = false) {
     if (!open) return;
+    closeSub(false);
     open = false; el.hidden = true; bd.hidden = true;
     const was = back; back = null;
     setTimeout(() => { if ((!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement)) && was?.isConnected) was.focus({ preventScroll: true }); }, 0);
@@ -574,18 +669,37 @@ const Menu = (() => {
     else if (pending) { const a = pending; pending = null; setTimeout(a, 0); }
   }
   el.addEventListener("click", (e) => {
+    if (subOpen) closeSub(false);   // (a click anywhere else in the window: the extras go)
     const m = e.target.closest("[data-more]"), ma = m && actions[+m.dataset.more];
-    if (ma?.hold) { pending = ma.hold; close(); return; }
+    if (ma?.hold) {
+      if (mode !== "sheet") { beside(m.getBoundingClientRect(), true); ma.hold(); return; }   // (a computer: beside it)
+      pending = ma.hold; close(); return;
+    }
     const b = e.target.closest("[data-act]"); if (!b) return;
     pending = actions[+b.dataset.act].run;   // actions may navigate: run them once the menu's history entry is gone
     close();
   });
+  sub.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    const a = subActions[+b.dataset.act];
+    pending = a.run;   // (as from the window: it closes too, then this runs)
+    close();
+  });
+  sub.addEventListener("contextmenu", (e) => e.preventDefault());
   bd.addEventListener("click", () => close());
+  bd.addEventListener("contextmenu", (e) => { e.preventDefault(); close(); });
+  bd.addEventListener("wheel", () => { if (mode === "pop") close(); }, { passive: true });   // (the page moving under a pop-up)
+  addEventListener("resize", () => { if (open && mode === "pop") close(); });
   // an item with a hidden menu of its own (a version's Real-Debrid details): hold OK on it, long-press it, or right-click
   const held = (e) => {
     const b = e.target.closest("[data-act]"), a = b && actions[+b.dataset.act];
     if (!a?.hold) return;
     e.preventDefault();
+    if (mode !== "sheet") {   // (a computer: beside it, at the pointer for a right-click)
+      beside(e.type === "contextmenu" && e.clientX ? { x: e.clientX, y: e.clientY } : b.getBoundingClientRect(), e.type !== "contextmenu");
+      a.hold();
+      return;
+    }
     pending = a.hold;
     close();
   };
@@ -596,17 +710,31 @@ const Menu = (() => {
     if (open && !history.state?.menu) close(true);
     else if (!open && pending) { const a = pending; pending = null; a(); }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) close(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (subOpen) { closeSub(); return; }   // (Esc: the extras first, then the window)
+    if (open) close();
+  });
   // the open menu's contents, replaced (a menu that opened at once, while what it lists was on its way); false when it was closed
   function update(id, head, items, opts = null) {
+    if (subOpen && id === subId) {
+      subActions = items.filter(Boolean);
+      sub.innerHTML = head + `<div class="menu-list">${subActions.map((a, i) => itemHtml(a, i, false)).join("")}</div>`;
+      place(sub, subAt?.anchor, subAt?.right);
+      sub.querySelector(".menu-item")?.focus({ preventScroll: true });
+      return true;
+    }
     if (!open || id !== shown) return false;
     if (opts) backTo = opts.back || null;
+    const keepSub = subOpen;
     draw(head, items);
-    el.scrollTop = 0;
-    el.querySelector(".menu-item")?.focus({ preventScroll: true });
+    if (!keepSub) { el.scrollTop = 0; el.querySelector(".menu-list")?.scrollTo?.(0, 0); }
+    place(el, anchor, false, overVideo);
+    if (!keepSub) el.querySelector(".menu-item")?.focus({ preventScroll: true });
     return true;
   }
-  return { show, update, close, isOpen: (id) => open && (id == null || id === shown) };
+  const isOpen = (id) => (id != null && id < 0 ? subOpen && id === subId : open && (id == null || id === shown));
+  return { show, update, close, isOpen, beside, get mode() { return open ? mode : null; } };
 })();
 
 // ------------------------------------------------------------ a video's menu
@@ -700,6 +828,52 @@ document.addEventListener("keydown", (e) => {   // the menu key on a video (hold
     if (v) { e.preventDefault(); if (!Menu.isOpen()) videoMenu(v); }
   }
 });
+
+// A computer: pointing at a card that has a menu (a video, Continue watching) or at an episode shows a ⋮ on its picture;
+// it opens that menu by it, as a right-click does where you clicked (the owner's pick, 2026-11-05)
+const CardMore = (() => {
+  const b = document.createElement("button");
+  b.className = "card-more"; b.hidden = true; b.tabIndex = -1; b.type = "button";
+  b.setAttribute("aria-label", "More"); b.title = "More (or right-click)";
+  let card = null;
+  const SEL = "#view a.vcard, #view .episodes [data-ep]";
+  const has = (a) => (a.matches("a.vcard[data-cw]") ? !!cwCard(a) : a.matches("a.vcard") ? !!cardVideo(a) : !a.disabled);
+  function at(a) {
+    card = a;
+    if (!b.isConnected) { b.innerHTML = svg("more"); document.body.append(b); }
+    const r = (a.querySelector(".thumb, img") || a).getBoundingClientRect();
+    b.style.left = `${Math.round(r.right - 38)}px`; b.style.top = `${Math.round(r.top + 6)}px`;
+    b.hidden = false;
+  }
+  function hide() { b.hidden = true; card = null; }
+  document.addEventListener("pointerover", (e) => {
+    if (!Desk.on || e.pointerType !== "mouse" || e.target === b || b.contains(e.target)) return;
+    const a = e.target.closest?.(SEL);
+    if (a && a === card) return;
+    if (a && !Menu.isOpen() && has(a)) at(a); else hide();
+  });
+  document.addEventListener("scroll", hide, true);
+  addEventListener("hashchange", hide);
+  b.addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const a = card, r = b.getBoundingClientRect();   // (where it is, before it hides)
+    hide();
+    if (!a?.isConnected) return;
+    a.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.right, clientY: r.bottom + 2 }));
+  });
+  return { hide };
+})();
+// an episode in a new tab: Ctrl or ⌘-click, or the middle button (a computer; an episode's a button, not a link)
+const epKey = (b) => { const id = b.dataset.epid || (String(b.dataset.ep || "").includes(":") ? b.dataset.ep : ""); return id ? Titles.key("series", id) : null; };
+function epNewTab(e) {
+  const b = e.target.closest?.("#view .episodes [data-ep]"); const k = b && !b.disabled && epKey(b);
+  if (!k) return;
+  e.preventDefault(); e.stopPropagation();
+  window.open(`${location.pathname}${location.search}#/play/${enc(k)}`, "_blank", "noopener");
+}
+document.addEventListener("click", (e) => { if (e.button === 0 && (e.ctrlKey || e.metaKey)) epNewTab(e); }, true);
+document.addEventListener("auxclick", (e) => { if (e.button === 1) epNewTab(e); }, true);
+document.addEventListener("mousedown", (e) => { if (e.button === 1 && e.target.closest?.("#view .episodes [data-ep]")) e.preventDefault(); }, true);   // (no autoscroll)
 
 // ------------------------------------------------------------ library actions
 async function setLike(v, liked) {
@@ -3227,7 +3401,7 @@ const Titles = (() => {
     const my = ++pickSeq;
     const head = (sub, busy) => `<div class="menu-head${busy ? " busy" : ""}">${busy ? '<span class="spinner"></span>' : ""}<div><div class="t-title">${esc(show.title)}</div>
       <div class="t-sub">${esc(sub)}</div></div></div>`;
-    const menu = Menu.show(head("Finding versions… your addon is asking its sources", true), [{ label: "Cancel", icon: "close", run: () => { pickSeq++; } }]);
+    const menu = Menu.show(head("Finding versions… your addon is asking its sources", true), [{ label: "Cancel", icon: "close", run: () => { pickSeq++; } }], { wide: true });
     const mine = () => my === pickSeq && Menu.isOpen(menu);
     let vs, debrid = false;
     try { const r = await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 }); vs = r.versions; debrid = !!r.debrid; }
@@ -3263,7 +3437,7 @@ const Titles = (() => {
       // (Real-Debrid: a short mark on the version, the rest behind holding it: the owner, "too much explanation for people
       // just wanting to watch tv")
       Menu.update(menu, head(line).replace(/<\/div><\/div>$/, `${chips}</div></div>`),
-        list.map((v) => ({ label: label(v), sub: sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v),
+        list.map((v) => ({ label: label(v), sub: Menu.mode === "wide" ? sub(v).split("\n").join("  ·  ") : sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v),
           hold: debrid || v.borrow ? () => rdMenu(kind, item, show, v, list, debrid) : null })));
       const vf = $("#vf");
       if (vf) vf.onclick = (e) => {
@@ -3353,7 +3527,7 @@ const Titles = (() => {
   async function donorMenu(kind, item, show, v) {
     const head = (t) => `<div class="menu-head"><div><div class="t-title">English audio for ${esc(label(v))}</div><div class="t-sub">${esc(t)}</div></div></div>`;
     const menu = Menu.show(head("Finding the versions with English sound…"), [{ label: "Cancel", icon: "close", run: () => pick(kind, item, show) }],
-      { back: () => pick(kind, item, show) });
+      { back: () => pick(kind, item, show), wide: true });
     let r;
     try { r = await api(`/api/tv/addon/borrow/donors?kind=${enc(kind)}&item=${enc(item)}&v=${enc(v.v)}`, { timeout: 45000 }); }
     catch (e) { if (Menu.isOpen(menu)) { Menu.close(); toast(e.message); } return; }
@@ -3563,8 +3737,14 @@ document.addEventListener("click", (e) => {
   const a = Titles.known.get(el.dataset.cw);
   if (!a) return;   // (not known here: it just plays)
   e.preventDefault();
+  if (Desk.on) return continueRun(a);   // (a computer: it plays at once; the rest on its ⋮ and right-click: the owner, 2026-11-05)
   continueMenu(a);
 });
+// what OK's menu does first: resume it (the same version), or play the next one
+function continueRun(a) {
+  const p = Titles.parse(a.id); if (!p) return;
+  Titles.play(p.kind, p.item, Titles.showFor({ ...a, kind: p.kind, item: p.item }), Titles.lastVersion(p.kind, p.item) || a.version || undefined);
+}
 // holding it (long-press, right-click, or holding OK on the remote): the same, and Remove from Continue watching
 const cwCard = (el) => { const c = el?.closest?.("a.vcard[data-cw]"); return c && Titles.known.get(c.dataset.cw); };
 document.addEventListener("contextmenu", (e) => { const a = cwCard(e.target); if (a) { e.preventDefault(); continueMenu(a, true); } });
@@ -4351,7 +4531,16 @@ async function renderTitle(tok, kind, id, season) {
   view.querySelector(".episodes")?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-ep]"); if (!b) return;
     const ep = t.episodes.find((x) => x.id === b.dataset.ep);
+    if (Desk.on) return Titles.play(kind, ep.id, show(ep), Titles.lastVersion(kind, ep.id) || undefined);   // (a computer: it plays)
     Titles.pick(kind, ep.id, show(ep));
+  });
+  view.querySelector(".episodes")?.addEventListener("contextmenu", (e) => {   // (a computer: right-click, or its ⋮)
+    const b = Desk.on && e.target.closest("[data-ep]"); if (!b) return;
+    const ep = t.episodes.find((x) => x.id === b.dataset.ep); if (!ep) return;
+    e.preventDefault();
+    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(t.name)}</div><div class="t-sub">S${ep.season} E${ep.episode}${ep.name ? ` · ${esc(ep.name)}` : ""}</div></div></div>`, [
+      { label: "Play", icon: "play", run: () => Titles.play(kind, ep.id, show(ep), Titles.lastVersion(kind, ep.id) || undefined) },
+      { label: "Other versions…", icon: "plList", run: () => Titles.pick(kind, ep.id, show(ep)) }]);
   });
 }
 
@@ -4920,6 +5109,14 @@ async function aboutPlay(tok, k, p, show) {
       <span class="ep-text"><b>${e.episode}. ${esc(e.name || `Episode ${e.episode}`)}</b><span class="muted small">${esc([e.released ? day(e.released) : "", seen ? "Watched" : at ? `stopped at ${fmtTime(at)}` : ""].filter(Boolean).join(" · "))}</span>
       <span class="small">${esc(e.overview)}</span></span></button>`;
   }).join("")}</div>`;
+  $("#w-season").oncontextmenu = (e) => {
+    const b = Desk.on && e.target.closest("[data-ep]"); if (!b) return;
+    const n = rest.find((x) => x.id === b.dataset.ep); if (!n) return;
+    e.preventDefault();
+    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(t.name)}</div><div class="t-sub">S${n.season} E${n.episode}</div></div></div>`, [
+      { label: "Play", icon: "play", run: () => b.click() },
+      { label: "Other versions…", icon: "plList", run: () => Titles.pick("series", n.id, showOf(n)) }]);
+  };
   $("#w-season").onclick = (e) => {
     const b = e.target.closest("[data-ep]"); if (!b) return;
     const n = rest.find((x) => x.id === b.dataset.ep); if (!n) return;
@@ -5109,7 +5306,7 @@ async function renderAnimeShow(tok, id) {
       ${p.show.seasons.length + p.show.extras.length > 1 ? `<div class="chips an-seasons" id="an-seasons">${[...p.show.seasons, ...p.show.extras].map((x) =>
         `<a class="chip an-tab ${x.id === a.id ? "active" : ""}" href="#/anime/${x.id}" data-keep-scroll aria-current="${x.id === a.id}"><b>${esc(x.label)}</b>
           <small>${esc(x.name)}${x.entry ? ` · ${esc(x.entry.status === "CURRENT" || x.entry.status === "REPEATING" ? `Ep ${x.entry.progress}` : Anime.STATUS[x.entry.status])}` : ""}</small></a>`).join("")}</div>` : ""}
-      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2>${tvMode ? "" : '<p class="muted small ep-tip">Right-click an episode (long-press on a phone) to mark how far you are.</p>'}<div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-hold ${p.playable && x.id ? "" : "disabled"}>
+      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2>${tvMode ? "" : `<p class="muted small ep-tip">${Desk.on ? "Click an episode to play it; right-click it (or its ⋮) for other versions, or to mark how far you are." : "Long-press an episode (right-click with a mouse) to mark how far you are."}</p>`}<div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-epid="${esc(x.id || "")}" data-hold ${p.playable && x.id ? "" : "disabled"}>
           <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
           <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
           <span class="small">${esc(x.overview || "")}</span></span></button>`).join("")}</div>`}
@@ -5120,7 +5317,12 @@ async function renderAnimeShow(tok, id) {
       try { e = await Anime.save(a.id, change); if (say) toast(say); draw(); }
       catch (er) { toast(er.message); }
     };
-    $("#an-play")?.addEventListener("click", () => movie ? Titles.pick("movie", p.item, movieShow()) : Titles.pick("series", nextEp.id, epShow(nextEp)));
+    $("#an-play")?.addEventListener("click", () => {
+      // (a computer: it plays at once, in the version most like the last one; Versions… is on the episode's ⋮)
+      if (Desk.on) return movie ? Titles.play("movie", p.item, movieShow(), Titles.lastVersion("movie", p.item) || undefined)
+        : Titles.play("series", nextEp.id, epShow(nextEp), Titles.lastVersion("series", nextEp.id) || undefined);
+      return movie ? Titles.pick("movie", p.item, movieShow()) : Titles.pick("series", nextEp.id, epShow(nextEp));
+    });
     $("#an-status").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">On my list as…</div></div></div>`,
       Anime.ORDER.map((s) => ({ label: Anime.STATUS[s], icon: e?.status === s ? "check" : "plus", run: () => set({ status: s }, Anime.STATUS[s]) }))
         .concat(e && !movie && prog > 0 ? [{ label: "Start over from episode 1", icon: "refresh", run: () => set({ status: "CURRENT", progress: 0, reset: true }, "Starting over from episode 1") }] : [])
@@ -5138,10 +5340,12 @@ async function renderAnimeShow(tok, id) {
     view.querySelector(".episodes")?.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-ep]"); if (!b) return;
       const x = p.episodes.find((y) => y.n === +b.dataset.ep);
+      if (x?.id && Desk.on) return Titles.play("series", x.id, epShow(x), Titles.lastVersion("series", x.id) || undefined);   // (a computer: it plays)
       if (x?.id) Titles.pick("series", x.id, epShow(x));
     });
     // an episode's menu (hold OK on the remote, long-press, right-click): where you are, set by hand
     const epMenu = (n) => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">Episode ${n}</div></div></div>`, [
+      ((x) => (Desk.on && x?.id ? { label: "Other versions…", icon: "plList", run: () => Titles.pick("series", x.id, epShow(x)) } : null))(p.episodes.find((y) => y.n === n)),
       { label: `Watched up to episode ${n}`, icon: "check", run: () => set({ progress: n, reset: true }, `Watched up to episode ${n}`) },
       ...(n <= prog ? [{ label: `Not watched from episode ${n}`, icon: "close", run: () => set({ progress: n - 1, reset: true }, `Episode ${n} is next`) }] : []),
     ]);
@@ -6973,6 +7177,9 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label>
+      ${tvMode ? "" : `<label class="sb-row"><span>Menus and clicks<br><span class="muted small">Computer: menus pop up where you click, Versions… opens wide, a click on Continue watching or an episode plays it, and a card you point at shows its ⋮. Phone: menus come up from the bottom. Automatic: a computer when there's a mouse or a trackpad.</span></span>
+        <select id="acc-desk" aria-label="Menus and clicks">${Object.entries(Desk.NAMES).map(([k, n]) =>
+          `<option value="${k}" ${Desk.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${Desk.mouse && document.body.dataset.layout !== "tv" ? "computer" : "phone"})` : ""}</option>`).join("")}</select></label>`}
       ${document.body.dataset.layout === "tv" ? `<label class="sb-row"><span>Big preview at the top<br><span class="muted small">The card you're on, shown big at the top of the screen (its picture, name, description and how far you got), like a TV's home screen. The page scrolls below it.</span></span>
         <input type="checkbox" id="acc-fp" ${FocusPane.enabled() ? "checked" : ""}></label>` : ""}
       <label class="sb-row"><span>Movies &amp; shows in rows</span><select id="acc-cards" aria-label="Movies and shows in rows">${Object.entries(CardStyle.NAMES).map(([k, n]) =>
@@ -7034,6 +7241,7 @@ async function renderAccount(tok) {
   $("#acc-who").onclick = () => Who.open();
   SpeedTest.wire();
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
+  $("#acc-desk")?.addEventListener("change", (e) => { Desk.set(e.target.value); toast(Desk.on ? "Menus and clicks: as on a computer" : "Menus and clicks: as on a phone"); });
   $("#acc-cards").onchange = (e) => { CardStyle.set(e.target.value); toast("Saved on this device"); };
   $("#acc-fp")?.addEventListener("change", (e) => { FocusPane.set(e.target.checked); toast(e.target.checked ? "Big preview at the top: on" : "Big preview at the top: off"); });
   $("#acc-typing")?.addEventListener("change", (e) => { try { window.EncoreTVAndroid.setTypeNotify(e.target.checked); } catch { /* older app */ } toast(e.target.checked ? "This phone offers to type when your TV opens a text box" : "No typing notifications on this phone"); });
@@ -8416,6 +8624,7 @@ const Layout = (() => {
     // 10-foot is drawn for 960 × 540 and scaled to the screen, so it looks the same on any TV
     zoom = l === "tv" ? Math.max(1, Math.min(4, innerHeight / 540)) : 1;
     document.documentElement.style.zoom = zoom === 1 ? "" : String(zoom);
+    Desk.apply();
   }
   addEventListener("resize", () => { if (resolve() === "tv") apply(); });
   return {

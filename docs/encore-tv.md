@@ -564,6 +564,27 @@ for playing on the box only. Found and fixed:
   iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
   (docs/vps/).
 
+## Encore TV on a computer (0.2.149; the owner's picks, 2026-11-05)
+
+"Change the UI away from the card menus when browsing on a web browser that is on a PC, and keep those for all the phone
+based browsing." Answered on a decisions page (my pick on each, and all five ideas; the ideas come after this).
+
+- **A computer** (`Desk`, `body.desk`): a mouse or a trackpad (`(hover: hover) and (pointer: fine)`), never a TV or the
+  10-foot layout. Account → Layout on this device → Menus and clicks: Automatic, Computer or Phone (`tv.desk`, per device).
+- **Menus** (`Menu`): on a computer a pop-up (`.pop`) by the button clicked, at the pointer for a right-click, by the
+  focus for the keyboard; no dimming; Esc, a click away, the wheel or a resize closes it. The player's buttons (`#ctl`):
+  above the button, over the video, in full screen too. The pop-out window keeps the sheet. Phones and the TV: the sheet.
+- **Versions…** and Pick which version's English: `opts.wide`, a window in the middle, its head and chips on the left,
+  the versions on the right, each one's lines joined into one or two. A version's ⋮ or a right-click on it: its extras
+  in a second pop-up beside it (`#menu-sub`, `Menu.beside`), Versions… staying; Esc closes the extras first. An item in
+  them closes both, then runs, as from the window. `Menu.update` and `isOpen` take the extras' own (negative) id.
+- **Clicks that play**: Continue watching (`continueRun`: resume, the same version), a show's or an anime's episode and
+  an anime's Play (`Titles.play` with the last version, else the one most like it). Their menus (right-click, or the ⋮
+  on the card you point at: `CardMore`) have the rest: Remove, Other versions…, how far you are.
+- **New tab**: Ctrl or ⌘-click, or the middle button, on an episode (`epNewTab`; episodes are buttons). Cards are links.
+- Tests: the main browser page runs as a phone (`tv.desk` off) so its checks stay as written; a computer's own page
+  checks the pop-ups' places, the wide window, the extras, the clicks, Ctrl-click and the Account switch.
+
 ## Hold OK on a computer, and Stats in a browser (0.2.147, app 1.0.185; the owner, 2026-11-05)
 
 - "Anywhere you have to hold down ok (English audio for anime) you cannot do that on the web browser via PC." Right-click

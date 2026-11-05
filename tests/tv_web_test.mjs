@@ -133,6 +133,8 @@ try {
   for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + "/api/auth/state")).ok) break; } catch { /* starting */ } await sleep(200); }
   browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--enable-features=DocumentPictureInPictureAPI"] });   // (the pop-out: on in Chrome itself)
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  // (Menus and clicks as on a phone on this page: the checks below were written for the sheet; a computer's have their own)
+  await ctx.addInitScript(() => { try { localStorage.setItem("tv.desk", JSON.stringify("off")); } catch { /* no storage */ } });
   const page = await ctx.newPage();
   const playUrls = [];
   page.on("request", (r) => { if (r.url().includes("/api/tv/play/")) playUrls.push(r.url()); });
@@ -1444,6 +1446,104 @@ try {
   const sw1 = await swipeSp(-300, 0, true), sw2 = await swipeSp(300, 0, false), sw3 = await swipeSp(20, 200, false);
   ok(sw1.at === (sp0 + 1) % spN && sw1.hash === "#/" && sw2.at === sp0 && sw3.at === sp0,
     `Spotlight: swipe left for the next, right for the one before, not up and down; the swipe doesn't press Play (${JSON.stringify([sp0, sw1, sw2, sw3])})`);
+  {   // a computer (the owner's picks, 2026-11-05): menus pop up by what you clicked, Versions… is a wide window with a
+      // version's extras beside it, a click on Continue watching or an episode plays it, a card shows its ⋮ when pointed at
+    const dctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, storageState: await ctx.storageState() });
+    await dctx.addInitScript(() => { try { localStorage.setItem("tv.desk", JSON.stringify("on")); } catch { /* no storage */ } });
+    const d = await dctx.newPage();
+    d.on("pageerror", (e) => problems.push("computer page error: " + e.message));
+    const near = (a, b) => Math.abs(a - b) < 4;
+    await d.goto(BASE + "/#/movies");
+    const cw = '#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]';
+    await d.waitForSelector(cw, { timeout: 30000 });
+    ok(await d.evaluate(() => Desk.on && document.body.classList.contains("desk")), "a computer: menus and clicks as on a computer");
+    await d.hover(cw);
+    await d.waitForSelector(".card-more:not([hidden])", { timeout: 5000 });
+    const mb = await d.evaluate(() => document.querySelector(".card-more").getBoundingClientRect().toJSON());
+    await d.click(".card-more");
+    await d.waitForSelector("#menu.pop:not([hidden]) .menu-item");
+    const pm = await d.evaluate(() => ({ r: document.querySelector("#menu").getBoundingClientRect().toJSON(), clear: document.querySelector("#sheet-backdrop").classList.contains("clear"),
+      items: [...document.querySelectorAll("#menu .menu-item")].map((b) => b.textContent.trim()) }));
+    ok(pm.clear && pm.items.includes("Remove from Continue watching") && (near(pm.r.left, mb.right) || near(pm.r.right, mb.right)) && (near(pm.r.top, mb.bottom + 2) || near(pm.r.bottom, mb.bottom + 2)),
+      "a computer: pointing at a Continue watching card shows its ⋮; that opens its menu as a pop-up by it, the page not dimmed (" + JSON.stringify({ mb, r: pm.r }) + ")");
+    await d.keyboard.press("Escape");
+    await d.waitForFunction(() => document.querySelector("#menu").hidden);
+    const cr = await d.evaluate((sel) => document.querySelector(sel).getBoundingClientRect().toJSON(), cw);
+    const px = Math.round(cr.left + 30), py = Math.round(cr.top + 30);
+    await d.mouse.click(px, py, { button: "right" });
+    await d.waitForSelector("#menu.pop:not([hidden]) .menu-item");
+    const rr = await d.evaluate(() => document.querySelector("#menu").getBoundingClientRect().toJSON());
+    ok((near(rr.left, px) || near(rr.right, px)) && (near(rr.top, py) || near(rr.bottom, py)), "a computer: right-click: the menu pops up at the pointer (" + JSON.stringify([px, py, rr]) + ")");
+    await d.mouse.click(5, 5);   // (a click away closes it)
+    await d.waitForFunction(() => document.querySelector("#menu").hidden);
+    ok(true, "a computer: a click away closes a pop-up");
+    // (what would play is noted, not played: the page's checks after these count on where the movie stopped)
+    await d.evaluate(() => { window.__played = []; Titles.play = (...a) => { window.__played.push(a.slice(0, 2).join(" ")); }; });
+    await d.click(cw);
+    await d.waitForFunction(() => window.__played.length === 1, null, { timeout: 15000 });
+    ok(await d.evaluate(() => window.__played[0] === "movie tt0000001" && document.querySelector("#menu").hidden), "a computer: a click on Continue watching plays it at once (no menu)");
+    await d.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await d.waitForFunction(() => Player.current?.id === "vvvvvvvvvv1" && document.querySelector("#video").currentTime > 0.3, null, { timeout: 30000 });
+    await d.mouse.move(640, 300);
+    await d.click("#ctl-more", { timeout: 10000 });
+    await d.waitForSelector("#menu.pop:not([hidden]) .menu-item");
+    const om = await d.evaluate(() => ({ m: document.querySelector("#menu").getBoundingClientRect().toJSON(), b: document.querySelector("#ctl-more").getBoundingClientRect().toJSON(),
+      stats: [...document.querySelectorAll("#menu .menu-item")].some((x) => x.textContent.trim() === "Stats") }));
+    ok(om.m.bottom <= om.b.top && om.stats, "a computer: the player's More: a pop-up above the button, over the video (" + JSON.stringify(om) + ")");
+    await d.keyboard.press("Escape");
+    await d.waitForFunction(() => document.querySelector("#menu").hidden);
+    await d.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
+    // Versions…: wide, its chips on the left; a version's ⋮: its extras beside it, the window staying
+    await d.evaluate(() => Titles.pick("series", "kitsu:9:1", { title: "Format Anime", name: "Format Anime" }));
+    const row4k = '#menu.wide:not([hidden]) .menu-row:has(.menu-item[data-hold]:has-text("4K UHD"))';
+    await d.waitForSelector(row4k, { timeout: 20000 });
+    const wv = await d.evaluate(() => { const m = document.querySelector("#menu"), h = m.querySelector(".menu-head").getBoundingClientRect(), l = m.querySelector(".menu-list").getBoundingClientRect();
+      return { w: Math.round(m.getBoundingClientRect().width), side: h.right <= l.left + 1, chips: !!m.querySelector(".menu-head .vf"), oneLine: !/\n/.test(m.querySelector(".menu-item[data-hold] .menu-sub")?.textContent || "\n") }; });
+    ok(wv.w > 900 && wv.side && wv.chips && wv.oneLine, "a computer: Versions… is a wide window: the chips on the left, the versions on the right, each on a line or two (" + JSON.stringify(wv) + ")");
+    await d.click(`${row4k} .menu-more`);
+    await d.waitForSelector("#menu-sub:not([hidden]) .menu-item", { timeout: 10000 });
+    const sb = await d.evaluate(() => ({ wide: !document.querySelector("#menu").hidden, items: [...document.querySelectorAll("#menu-sub .menu-item")].map((b) => b.textContent.trim()) }));
+    ok(sb.wide && sb.items.some((t) => /English/.test(t)) && sb.items.includes("Play this version"),
+      "a computer: a version's ⋮: its extras in a pop-up beside it, Versions… still open (" + sb.items.join(", ") + ")");
+    await d.keyboard.press("Escape");
+    await d.waitForFunction(() => document.querySelector("#menu-sub").hidden && !document.querySelector("#menu").hidden);
+    ok(true, "a computer: Esc closes the extras first, Versions… stays");
+    await d.click(`${row4k} .menu-item[data-hold]`, { button: "right" });
+    await d.waitForSelector("#menu-sub:not([hidden]) .menu-item", { timeout: 10000 });
+    await d.click('#menu-sub:not([hidden]) .menu-item:has-text("Pick which version")');
+    await d.waitForSelector('#menu.wide:not([hidden]) .menu-item:has-text("1080p · BluRay remux")', { timeout: 15000 });
+    ok(await d.evaluate(() => document.querySelector("#menu-sub").hidden), "a computer: right-click a version: its extras; Pick which version's English then opens in the wide window");
+    await d.keyboard.press("Escape");
+    await d.waitForSelector(row4k, { timeout: 20000 });
+    await d.keyboard.press("Escape");
+    await d.waitForFunction(() => document.querySelector("#menu").hidden);
+    // a show's episodes: a click plays; right-click: Play, Other versions…; Ctrl-click: a new tab
+    await d.goto(BASE + "/#/title/series/tt0000002");
+    const ep = '#view .episodes [data-ep="tt0000002:1:2"]';
+    await d.waitForSelector(ep, { timeout: 30000 });
+    const [tab] = await Promise.all([dctx.waitForEvent("page"), d.click(ep, { modifiers: ["Control"] })]);
+    const tabUrl = tab.url();
+    await tab.close();
+    ok(/#\/play\/a%3Aseries%3Att0000002%3A1%3A2$/.test(tabUrl) && /#\/title\//.test(d.url()), "a computer: Ctrl-click an episode: it opens in a new tab (" + tabUrl + ")");
+    await d.click(ep, { button: "right" });
+    await d.waitForSelector('#menu.pop:not([hidden]) .menu-item:has-text("Other versions…")');
+    ok(true, "a computer: right-click an episode: Play, Other versions…");
+    await d.keyboard.press("Escape");
+    await d.waitForFunction(() => document.querySelector("#menu").hidden);
+    await d.evaluate(() => { window.__played = []; Titles.play = (...a) => { window.__played.push(a.slice(0, 2).join(" ")); }; });
+    await d.click(ep);
+    await d.waitForFunction(() => window.__played.length === 1, null, { timeout: 15000 });
+    ok(await d.evaluate(() => window.__played[0] === "series tt0000002:1:2" && document.querySelector("#menu").hidden), "a computer: a click on an episode plays it at once (no Versions…)");
+    // Account → Menus and clicks
+    await d.goto(BASE + "/#/account");
+    await d.waitForSelector("#acc-desk");
+    const dOpts = await d.$$eval("#acc-desk option", (o) => o.map((x) => x.value));
+    await d.selectOption("#acc-desk", "off");
+    const offNow = await d.evaluate(() => !Desk.on && !document.body.classList.contains("desk"));
+    await d.selectOption("#acc-desk", "on");
+    ok(dOpts.join() === "auto,on,off" && offNow && await d.evaluate(() => Desk.on), "Account → Menus and clicks: Automatic, Computer or Phone, at once");
+    await dctx.close();
+  }
   await sleep(500);
   await page.click(".spotlight .sp-text .btn:not(.accent)");
   await page.waitForFunction(() => location.hash === "#/title/movie/tt0000001");
