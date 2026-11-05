@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.138";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.139";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1285,6 +1285,7 @@ function drawAvatar() {
 let routeTok = 0;
 function route() {
   if (!state.me) return;
+  if (!location.hash.startsWith("#/recap")) Recap.leave();
   const h = location.hash.replace(/^#/, "") || "/";
   const [path, query] = h.split("?");
   const qs = new URLSearchParams(query || "");
@@ -1308,6 +1309,7 @@ function route() {
   if (path === "/device") return renderDevice(tok);
   if ((r = m(/^\/remote\/([A-Za-z0-9_-]{8,40})$/))) return renderRemote(tok, r[1]);
   if (path === "/account") return renderAccount(tok);
+  if (path === "/recap") return Recap.show(tok);
   if (path === "/admin") return Admin.renderAdmin(tok);
   view.innerHTML = `<div class="empty">${/^\/(artist|album|playlist)\/?$/.test(path) ? "YouTube didn't give us a link for that one. Try searching for it again." : "Page not found."} <a href="#/">Go home</a></div>`;
 }
@@ -1359,7 +1361,7 @@ async function renderHome(tok) {
     const { sections } = await api("/api/home");
     if (stale(tok)) return;
     const hello = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
-    view.innerHTML = `<h1>${hello}, ${esc(state.me.username)}</h1>
+    view.innerHTML = `<h1>${hello}, ${esc(state.me.username)}</h1>${Recap.banner()}
       ${state.me.youtube ? "" : '<div class="muted small">Tip: sign in to YouTube on the <a href="#/account">Account page</a> for your own recommendations and library.</div>'}
       <div id="home-follow"></div>
       ${sections.map((s) => shelf(s.title, s.items)).join("") || '<div class="empty">Nothing here yet. Try searching for something.</div>'}`;
@@ -1370,6 +1372,51 @@ async function renderHome(tok) {
     }).catch(() => {});
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
+
+// The yearly recap (the owner's picks, 2026-11-04): your music year, from 1 December to the end of January
+// (state.me.recap: its year, and whether you've seen it); a banner on Home until you have. The page: minutes, songs and
+// artists, your top songs, artists and album; the top song plays quietly (Stop music), what was playing pauses.
+const Recap = (() => {
+  let audio = null;
+  const n = (k, one, many = one + "s") => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+  function banner() {
+    const r = state.me?.recap;
+    if (!r || r.seen) return "";
+    return `<a class="recap-banner" href="#/recap"><b>Your ${esc(r.year)} in music is ready</b><span class="muted small">Your top songs and artists, and how long you listened</span></a>`;
+  }
+  async function show(tok) {
+    view.innerHTML = loading();
+    let d;
+    try { d = await api("/api/recap"); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Your year in music</h1>${failed(e)}`; return; }
+    if (stale(tok)) return;
+    const m = d.music;
+    if (!m) { view.innerHTML = `<h1>Your ${esc(d.year)} in music</h1><div class="empty">Nothing played this year yet.</div>`; return; }
+    leave();
+    view.innerHTML = `<div class="recap-page"><h1>Your ${esc(d.year)} in music</h1>
+      <div class="rc-nums"><div><b>${m.minutes.toLocaleString()}</b><span class="muted small">${m.minutes === 1 ? "minute" : "minutes"}</span></div>
+        <div><b>${m.songs.toLocaleString()}</b><span class="muted small">${m.songs === 1 ? "song" : "songs"}</span></div>
+        <div><b>${m.artists_count.toLocaleString()}</b><span class="muted small">${m.artists_count === 1 ? "artist" : "artists"}</span></div></div>
+      <div class="rc-top"><img src="${img(m.top_song.thumb, 544)}" alt=""><div><div class="muted small">Your song of the year</div>
+        <b>${esc(m.top_song.title)}</b><div class="muted">${esc(m.top_song.artist)} · ${n(m.top_song.plays, "play")}</div>
+        <button class="btn small" id="rc-music" hidden></button></div></div>
+      <h2>Your top songs</h2><ol class="rc-list">${m.top_songs.map((x) => `<li><b>${esc(x.title)}</b> <span class="muted">${esc(x.artist)} · ${n(x.plays, "play")}</span></li>`).join("")}</ol>
+      <h2>Your top artists</h2><ol class="rc-list">${m.top_artists.map((a) => `<li>${a.id ? `<a href="#/artist/${enc(a.id)}">${esc(a.name)}</a>` : esc(a.name)} <span class="muted">${n(a.plays, "play")}</span></li>`).join("")}</ol>
+      ${m.top_album ? `<p class="muted">Your album: <b>${esc(m.top_album.name)}</b> (${n(m.top_album.plays, "play")})</p>` : ""}</div>`;
+    const b = $("#rc-music");
+    const label = () => { if (!audio || !b) return; b.hidden = false; b.innerHTML = audio.paused ? `${svg("play")} Play music` : `${svg("mute")} Stop music`; };
+    if (m.top_song.audio) {
+      Player.pause?.();
+      audio = new Audio(m.top_song.audio); audio.volume = 0.25; audio.loop = true;
+      audio.addEventListener("play", label); audio.addEventListener("pause", label);
+      audio.play().catch(label);
+      b.onclick = () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); };
+      label();
+    }
+    if (!d.seen) { state.me.recap = { ...state.me.recap, seen: true }; api("/api/recap/seen", { method: "POST", body: {} }).catch(() => {}); }
+  }
+  function leave() { if (audio) { audio.pause(); audio.src = ""; audio = null; } }
+  return { banner, show, leave };
+})();
 
 // --- search
 const FILTERS = [["", "All"], ["songs", "Songs"], ["videos", "Videos"], ["albums", "Albums"], ["artists", "Artists"], ["playlists", "Community playlists"], ["featured_playlists", "Featured playlists"]];

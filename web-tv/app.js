@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.138";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.139";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2834,6 +2834,7 @@ function route() {
   const tok = ++routeTok;
   TvCards.stop();   // (the settings pages' cards: only while one of them is on screen)
   TvCards.before(path);
+  if (path !== "/recap") Recap.leave();
   if (!path.startsWith("/remote/")) leaveRemote();   // the cast bar keeps listening while casting
   if (!path.startsWith("/remote/") && Cast.text) TypeNote.tell();   // (off the remote with a box open on the TV: the app's notification)
   const watching = path.startsWith("/watch/") || path.startsWith("/play/");
@@ -2875,6 +2876,7 @@ function route() {
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
   if (path === "/stats") return done(renderStats(tok, qs.get("range") || "year"));
+  if (path === "/recap") return done(Recap.show(tok));
   if (path === "/stats/household") return done(renderHousehold(tok));
   if (path === "/later") return done(renderLater(tok));
   if (path === "/debrid") return done(renderDebrid(tok));
@@ -5006,7 +5008,7 @@ const loadScript = (src) => new Promise((ok, no) => {
 async function renderHome(tok) {
   if (kidMode()) return Kids.home(tok);   // (a kids profile: its own, simpler Home)
   const recent = store.get(ukey("recentSearches"), []);
-  view.innerHTML = `<h1>Hi, ${esc(state.me.username)}</h1>
+  view.innerHTML = `<h1>Hi, ${esc(state.me.username)}</h1>${Recap.banner("home")}
     <form class="search-box big" id="home-search" role="search" autocomplete="off">
       <span class="ts-icon">${svg("search")}</span>
       <input id="home-q" type="search" placeholder="Search YouTube" aria-label="Search" enterkeyhint="search">
@@ -5742,6 +5744,7 @@ async function renderStats(tok, range) {
   const videos = r.videos.slice(0, 8).map((v) => ({ type: "video", id: v.id, title: v.title, thumb: v.thumb, channel: { name: v.channel }, why: hm(v.seconds) }));
   view.innerHTML = `<div class="stats-page">
     <div class="shelf-head"><h1>Your stats</h1>${state.me?.is_admin ? `<a class="btn small" href="#/stats/household">${svg("user")} Everyone's</a>` : ""}</div>
+    ${Recap.banner("stats")}
     <div class="st-tiles">${[["Today", t.today], ["This week", t.week], ["This month", t.month], ["This year", t.year]].map(([n, v]) =>
       `<div class="st-tile"><span class="muted small">${n}</span><b>${hm(v)}</b></div>`).join("")}
       <div class="st-tile"><span class="muted small">Streak</span><b>${r.streak.current} day${r.streak.current === 1 ? "" : "s"}</b>
@@ -5772,6 +5775,85 @@ async function renderStats(tok, range) {
     } catch (er) { toast(er.message); }
   });
 }
+// The yearly recap (the owner's picks, 2026-11-04): out from 1 December to the end of January (state.me.recap: its year,
+// and whether this profile watched it); a banner on Home until it's watched, then on Your stats. The year in about ten
+// cards (time, days, streak, top show, movie, channel, video, genres, biggest day, the music year), OK for the next
+// one; the top song of the year plays quietly under it (from the server: a signed link) with Stop music. Kids profiles
+// have their own (no music). Reaching the last card counts as watched.
+const Recap = (() => {
+  let data = null, cards = [], at = 0, audio = null;
+  const out = () => state.me?.recap || null;
+  function banner(where) {
+    const r = out();
+    if (!r || (where === "home" && r.seen)) return "";
+    return `<div class="recap-banner${where === "home" ? " big" : ""}"><div><b>${where === "home" ? `Your ${esc(r.year)} is ready` : `Your ${esc(r.year)}`}</b>
+      <span class="muted small">${where === "home" ? "Your year on Encore TV, in a few cards" : "Your year again, until the end of January"}</span></div>
+      <a class="btn ${where === "home" ? "accent" : ""}" href="#/recap" id="recap-open">${svg("play")} ${where === "home" ? "Watch it" : "Watch again"}</a></div>`;
+  }
+  const date = (d) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+  const month = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString([], { month: "long" });
+  const pic = (u, round = false) => (u ? `<img class="rc-pic${round ? " round" : ""}" src="${img(u, 544)}" alt="">` : "");
+  function build(d) {
+    const t = d.tv || {}, m = d.music, c = [];
+    const all = (t.seconds || 0) + (t.before || 0);
+    c.push({ big: `Your ${d.year}`, line: d.kid ? `${d.name}, here's your year` : `${d.name}, here's your year on Encore TV`, tone: 0 });
+    if (all >= 60) c.push({ lead: "You watched", big: hm(all), line: `on ${t.days} day${t.days === 1 ? "" : "s"}${t.before ? " (the months before Encore counted: estimated from your history)" : ""}`, tone: 1 });
+    if (t.streak >= 2) c.push({ lead: "Your longest streak", big: `${t.streak} days in a row`, line: "15 minutes or more each day", tone: 2 });
+    if (t.top_show) c.push({ lead: "Your show of the year", big: t.top_show.title, line: hm(t.top_show.seconds), art: pic(t.top_show.poster || t.top_show.thumb), tone: 3 });
+    if (t.top_movie) c.push({ lead: "Your most watched movie", big: t.top_movie.title, line: hm(t.top_movie.seconds), art: pic(t.top_movie.poster || t.top_movie.thumb), tone: 4 });
+    if (t.top_channel) c.push({ lead: "Your channel of the year", big: t.top_channel.name || "?", line: `${hm(t.top_channel.seconds)} · ${t.top_channel.videos} video${t.top_channel.videos === 1 ? "" : "s"}`, tone: 5 });
+    if (t.top_video) c.push({ lead: "Your most watched video", big: t.top_video.title, line: [t.top_video.channel, hm(t.top_video.seconds)].filter(Boolean).join(" · "), art: pic(t.top_video.thumb), tone: 1 });
+    if (t.genres?.length) c.push({ lead: "What you watched most", big: t.genres.map((g) => g.name).join(", "), line: hm(t.genres[0].seconds) + " of " + t.genres[0].name, tone: 2 });
+    if (t.best_day) c.push({ lead: "Your biggest day", big: date(t.best_day.day), line: `${hm(t.best_day.seconds)}${t.best_month ? ` · your biggest month: ${month(t.best_month.month)}` : ""}`, tone: 3 });
+    if (m) c.push({ lead: "Your music year", big: `${m.minutes.toLocaleString()} minute${m.minutes === 1 ? "" : "s"}`, line: [m.top_song && `Your song: ${m.top_song.title}${m.top_song.artist ? " by " + m.top_song.artist : ""}`,
+      m.top_artists?.[0] && `your artist: ${m.top_artists[0].name}`].filter(Boolean).join(" · "), art: pic(m.top_song?.thumb), tone: 4 });
+    c.push({ big: `That was ${d.year}`, line: "Your stats are under Library, all year", end: true, tone: 0 });
+    return c;
+  }
+  function draw() {
+    const box = $("#recap"); if (!box) return;
+    const k = cards[at];
+    box.className = `recap tone${k.tone}`;
+    box.innerHTML = `<div class="rc-card" aria-live="polite">${k.art || ""}<div class="rc-text">${k.lead ? `<div class="rc-lead">${esc(k.lead)}</div>` : ""}
+        <div class="rc-big">${esc(k.big)}</div>${k.line ? `<div class="rc-line">${esc(k.line)}</div>` : ""}</div></div>
+      <div class="rc-dots" aria-hidden="true">${cards.map((_, i) => `<span class="${i === at ? "on" : ""}"></span>`).join("")}</div>
+      <div class="actions rc-btns">
+        ${at ? `<button class="btn" data-rc="back">${svg("left")} Back</button>` : ""}
+        ${k.end ? `<a class="btn accent" href="#/stats" data-rc="stats">${svg("chart")} Your stats</a>` : `<button class="btn accent" data-rc="next">Next ${svg("right")}</button>`}
+        ${audio ? `<button class="btn" data-rc="music" aria-pressed="${!audio.paused}">${audio.paused ? `${svg("play")} Play music` : `${svg("muted")} Stop music`}</button>` : ""}
+        <a class="btn" href="#/" data-rc="close">${svg("close")} Close</a></div>`;
+    (box.querySelector('[data-rc="next"]') || box.querySelector('[data-rc="stats"]'))?.focus({ preventScroll: true });
+    if (k.end && out() && !out().seen) {   // (the last card: watched)
+      state.me.recap = { ...out(), seen: true };
+      api("/api/tv/recap/seen", { method: "POST", body: {} }).catch(() => {});
+    }
+  }
+  async function show(tok) {
+    view.innerHTML = `<div class="recap tone0" id="recap">${loading()}</div>`;
+    try { data = await api("/api/tv/recap", { timeout: 45000 }); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Your year</h1>${failed(e)}`; return; }
+    if (stale(tok)) return;
+    cards = build(data); at = 0;
+    leave();
+    const song = data.music?.top_song?.audio;
+    if (song) {   // (quietly, under the cards; the video playing, if any, waits)
+      if (Player.current && !Player.engine.paused) Player.engine.pause();
+      audio = new Audio(song); audio.volume = 0.25; audio.loop = true;
+      audio.addEventListener("play", draw); audio.addEventListener("pause", draw);
+      audio.play().catch(() => draw());   // (not allowed without a press: Play music)
+    }
+    $("#recap").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-rc]"); if (!b) return;
+      const w = b.dataset.rc;
+      if (w === "next" && at < cards.length - 1) { at++; draw(); }
+      else if (w === "back" && at > 0) { at--; draw(); }
+      else if (w === "music" && audio) { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); }
+    });
+    draw();
+  }
+  function leave() { if (audio) { audio.pause(); audio.src = ""; audio = null; } }
+  return { banner, show, leave, build };
+})();
+
 // Everyone's time (admins): each profile's week, month and year, its streak and what it watched most this year
 async function renderHousehold(tok) {
   view.innerHTML = `<h1>Everyone's stats</h1>${loading()}`;
@@ -6226,7 +6308,7 @@ const kidMode = () => !!state.me?.kid;
 const Kids = (() => {
   // its Home: where it stopped, its adult's channels' newest videos, then movies and shows for its level
   async function home(tok) {
-    view.innerHTML = `<h1>Hi, ${esc(state.me.username)}</h1><div id="kid-rows">${loading()}</div>`;
+    view.innerHTML = `<h1>Hi, ${esc(state.me.username)}</h1>${Recap.banner("home")}<div id="kid-rows">${loading()}</div>`;
     const get = (p) => api(p, { timeout: 60000 }).catch(() => null);
     const [yt, ti, feed, kh] = await Promise.all([get("/api/tv/continue"), Features.has("tv_addons") ? get("/api/tv/addon/continue") : null,
       get("/api/tv/feed"), get("/api/kids/home")]);

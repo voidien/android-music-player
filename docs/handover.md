@@ -1,4 +1,26 @@
-# Handover for the next Claude session (2026-11-03, updated 2026-11-04)
+# Handover for the next Claude session (2026-11-03, updated 2026-11-04 evening)
+
+## 2026-11-04 evening: phases 3 to 6, released one by one (0.2.136 – 0.2.139, apps 1.0.179 – 1.0.180)
+
+The owner asked for phases 3-6 "with no interruptions" (decision page LibyQrs8MLbLoZKTupVZst; memory
+decisions-phases-3-6-2026-11-05). Each went out when its full cycle was green:
+
+- **0.2.136 + app 1.0.179 (phase 3):** the box audit's remote and screen fixes (docs/encore-tv.md "Phase 3"). The TV
+  rail is a little tighter (Playing keeps its place, so six items, the bell and Account must fit 540 lines).
+- **0.2.137 + app 1.0.180 (phase 4):** More like this, a channel's Related tab, "Next: S2 E3" in search, More like this
+  on the Up next card after a show's last episode ("Phase 4").
+- **0.2.138 (phase 5):** Your stats, Everyone's, the Sunday "Your week" alert, the history CSV, Home's Pick back up?
+  (`server/stats.py`, "Phase 5"). Counting starts with this version.
+- **0.2.139 (phase 6):** the yearly recap in both apps (`server/recap.py`, "Phase 6"), out from 1 December.
+
+**How it was released:** a local commit, then the full cycle in a worktree of that commit (so the next phase could be
+written meanwhile), then push both branches, and `tools/publish_apk.sh tv` run from the worktree (it refuses a tree
+with changes). The cycle is a script: pyflakes, pytest, the seven Python suites, the four node tests, then
+tv_web_test.mjs (about 590 checks; under 10 minutes on an idle machine).
+
+**Not done:** the box check (the owner allows one when nothing plays on it: YouTube only, 15 min, back to sleep). The
+server was still on 0.2.135 when phases 3-6 went out (it takes pushes within the hour), and the box is on app
+1.0.176: it hasn't installed 1.0.177 to 1.0.180 (that needs someone at the TV to accept).
 
 ## 2026-11-04: Roadie, on the owner's PC (0.2.125, not on any server yet)
 

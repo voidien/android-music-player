@@ -40,7 +40,7 @@ def calls(which):
 
 def main():
     data = tempfile.mkdtemp()
-    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1", "TV_PICKUP_AFTER": "0",
+    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1", "TV_PICKUP_AFTER": "0", "RECAP_ALWAYS": time.strftime("%Y"),
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
@@ -869,6 +869,9 @@ def main():
         check("nor play it", tvbox.req("/api/tv/addon/streams/movie/tmdb:102")[0] == 403)
         check("one it may: its page (PG, asked by IMDb id)", tvbox.req("/api/tv/addon/meta/movie/tt0000001")[0] != 403)
         st_, _, body = tvbox.req("/api/tv/addon/similar/movie/tt0000001")
+        kr = tvbox.j("/api/tv/recap")
+        check("a kids profile's own recap (no music year: kids profiles have no music)", kr["kid"] is True and kr["music"] is None and kr["name"] == "Kiddo"
+              and tvbox.j("/api/tv/recap/seen", method="POST", body={})["ok"] and tvbox.req("/api/recap")[0] == 403)
         check("More like this: what it may see only (not the R one); related channels: not for kids (they could be any)",
               st_ == 200 and "tmdb:102" not in [x["id"] for x in json.loads(body)["items"]]
               and tvbox.req("/api/tv/channel/UCfakechannel00000000001/related")[0] == 403)

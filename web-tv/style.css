@@ -1024,3 +1024,27 @@ body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger ca
 .st-actions { margin-top: 22px; }
 .st-people { display: flex; flex-direction: column; gap: 10px; }
 .st-person { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+
+/* the yearly recap (#/recap): a card at a time, big words, a colour each; Home's banner (until it's watched) */
+.recap-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; margin: 6px 0 16px;
+  border-radius: var(--radius); background: var(--card); background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 38%, var(--card)), var(--card)); }
+.recap-banner > div { display: flex; flex-direction: column; gap: 2px; }
+.recap-banner.big b { font-size: 1.25rem; }
+.recap { min-height: calc(100vh - 120px); border-radius: calc(var(--radius) * 2); padding: 28px 32px; display: flex; flex-direction: column; gap: 18px; }
+.recap.tone0 { background: linear-gradient(140deg, #3b1d60, #12081f); }
+.recap.tone1 { background: linear-gradient(140deg, #0f4c5c, #071c22); }
+.recap.tone2 { background: linear-gradient(140deg, #6a2c12, #200c05); }
+.recap.tone3 { background: linear-gradient(140deg, #1e3a8a, #0a1230); }
+.recap.tone4 { background: linear-gradient(140deg, #14532d, #06190d); }
+.recap.tone5 { background: linear-gradient(140deg, #831843, #22060f); }
+.rc-card { flex: 1; display: flex; align-items: center; gap: 28px; color: #fff; }
+.rc-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rc-lead { font-size: 1.05rem; opacity: .8; }
+.rc-big { font-size: 2.4rem; font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; }
+.rc-line { font-size: 1.05rem; opacity: .85; }
+.rc-pic { width: 180px; max-height: 270px; object-fit: cover; border-radius: var(--radius); flex: none; box-shadow: 0 12px 30px rgba(0, 0, 0, .45); }
+.rc-dots { display: flex; gap: 6px; justify-content: center; }
+.rc-dots span { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .3); }
+.rc-dots span.on { background: #fff; }
+.rc-btns { justify-content: center; }
+@media (max-width: 600px) { .rc-card { flex-direction: column; align-items: flex-start; } .rc-big { font-size: 1.8rem; } .rc-pic { width: 130px; } .recap { padding: 20px; } }

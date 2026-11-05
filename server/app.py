@@ -42,13 +42,14 @@ import kids  # noqa: E402
 import devices  # noqa: E402
 import debrid  # noqa: E402
 import stats  # noqa: E402
+import recap  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.138"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.139"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1164,7 +1165,7 @@ def build_changes(v):
     return out[:30]
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -1490,6 +1491,7 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
                         "level_name": kids.LEVELS.get(k["settings"].get("level"), kids.LEVELS["little"])[0]}
         elif row["id"] and store.kids_of(row["id"]):
             u["kids"] = [{"id": x["id"], "name": x["name"]} for x in store.kids_of(row["id"])]   # (Allow for kids on a title's page)
+        u["recap"] = recap.state_for(row, getattr(self, "site", "music"))   # (1 Dec - 31 Jan: the year's recap, and whether it was watched)
         return u
 
     def api_auth_state(self, qs):
@@ -2633,6 +2635,7 @@ kids.setup(sys.modules[__name__])
 devices.setup(sys.modules[__name__])
 debrid.setup(sys.modules[__name__])
 stats.setup(sys.modules[__name__])
+recap.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
@@ -2723,7 +2726,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

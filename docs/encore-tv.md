@@ -534,6 +534,27 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Phase 6: the yearly recap (0.2.139; the owner's picks, 2026-11-04)
+
+- **When:** from 1 December to the end of January (December's is this year's, January's looks back at last year;
+  `recap.year_now`; `RECAP_ALWAYS=<year>` shows that year any day, for tests). `/api/me` says `recap: {year, seen}`
+  while one is out, for the site asking (each app has its own "seen": settings `recap_seen: {tv: [...], music: [...]}`).
+- **Encore TV:** a banner at the top of Home until it's watched (a kids profile's Home too), then on Your stats until
+  the end of January (Watch again). `#/recap`: the year a card at a time, OK on Next for the next one: the year, the
+  time watched (with the months before Encore counted, estimated, when counting began that year), the longest streak,
+  the show, movie, channel and video of the year, the genres, the biggest day and month, the music year, then That
+  was <year> and Your stats. Reaching the last card counts as watched. `GET /api/tv/recap`, `POST /api/tv/recap/seen`.
+- **The top song of the year plays quietly under it** (volume a quarter, looping) with Stop music / Play music; a
+  video that was playing pauses; leaving the page stops it. It comes from this server with casting's signed link
+  (`/api/cast/<profile>.<song>.<expires>.<signature>/audio.m4a`), so no cookie or YouTube link reaches the page.
+- **Kids profiles** get their own (their Home's banner, their own year; no music year: they have no music).
+- **Encore (music):** its Home has the banner until it's seen; `#/recap`: minutes, songs and artists, the song of the
+  year (playing quietly, the player paused, Stop music), top songs, artists and album. `GET /api/recap`,
+  `POST /api/recap/seen`.
+- **Every play counts for the year** (store `play_year`: each song or video per year, both apps), past the history's
+  last 500 plays; started from the plays the history still had. A play's minutes are its song's length (at most 15
+  minutes; 3 when not known).
+
 ## Phase 5: Your stats (0.2.138; the owner's picks, 2026-11-04)
 
 - **What counts:** time really playing, from the player's heartbeat (`POST /api/tv/playing`, every 30 s and on each

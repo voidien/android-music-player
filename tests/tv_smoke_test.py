@@ -33,7 +33,8 @@ def main():
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "SPONSORBLOCK_URL": f"http://127.0.0.1:{MEDIA}",
            # it asks quickly and often; the rate limit itself is checked in audit_test.py
            "RATE_PER_SEC": "1000", "RATE_BURST": "100000",
-           "TV_LIVE_CHECK": "0", "FAKE_TV_RECORD_TICKS": "15"}   # live checks run by hand here (admin "check now")
+           "TV_LIVE_CHECK": "0", "FAKE_TV_RECORD_TICKS": "15",   # live checks run by hand here (admin "check now")
+           "RECAP_ALWAYS": _time.strftime("%Y")}   # (the yearly recap any day: it's out 1 Dec - 31 Jan)
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
     try:
@@ -455,6 +456,26 @@ def main():
         check("the Sunday alert: off until turned on", me.j("/api/me/settings", method="POST", body={"tv_week_alert": True})["settings"]["tv_week_alert"] is True)
         me.j("/api/me/settings", method="POST", body={"tv_week_alert": False})
         me.j("/api/tv/playing", method="POST", body={"device": "statstv000001", "stopped": True})
+        # the yearly recap (recap.py): Encore TV's year, the music year, its top song playing from this server, "seen"
+        year = _time.strftime("%Y")
+        check("the recap: out (RECAP_ALWAYS here), not watched yet", me.j("/api/me")["recap"] == {"year": year, "seen": False})
+        for _ in range(3):
+            me.j("/api/history", method="POST", body={"track": {"id": "bbbbbbbbbbb", "title": "Second Song", "artists": [{"name": "Fake Band"}], "duration": 200}})
+            _time.sleep(0.05)
+            me.j("/api/history", method="POST", body={"track": {"id": "aaaaaaaaaaa", "title": "First Song", "artists": [{"name": "Fake Band"}], "duration": 200}})
+        rc = me.j("/api/tv/recap")
+        m = rc["music"]
+        check("the recap: the year's time and top video, the music year (each play counted, past the history's last 500)",
+              rc["year"] == year and rc["tv"]["seconds"] >= 1 and rc["tv"]["top_video"]["id"] == "vvvvvvvvvv1"
+              and m["plays"] >= 6 and m["minutes"] >= 20 and m["top_artists"][0]["name"] == "Fake Band" and m["top_song"]["audio"].startswith("/api/cast/"))
+        code, hdrs, body = anon.req(m["top_song"]["audio"], headers={"Range": "bytes=0-99"})
+        check("the recap's song: plays from this server with its signed link alone (no cookie)", code in (200, 206) and len(body) > 0)
+        check("the recap: a year that isn't out (only the one that is)", me.req("/api/tv/recap?year=1999")[0] == 404 or year == "1999")
+        me.j("/api/tv/recap/seen", method="POST", body={})
+        check("the recap: watched (Home's banner goes), the music app's apart", me.j("/api/me")["recap"]["seen"] is True
+              and me.j("/api/recap")["seen"] is False and me.j("/api/recap")["music"]["top_song"]["title"] in ("First Song", "Second Song"))
+        me.j("/api/recap/seen", method="POST", body={})
+        check("the music app's recap: watched too", me.j("/api/recap")["seen"] is True)
         me.j("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")
         check("removed from the server", me.j("/api/tv/server-library/ids")["ids"] == {} and me.req("/api/tv/file/vvvvvvvvvv1")[0] == 404)
         check("plays from YouTube again", me.j("/api/tv/play/vvvvvvvvvv1")["type"] == "dash")

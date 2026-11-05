@@ -66,7 +66,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   ANILIST_CLIENT_ID: "alid", ANILIST_CLIENT_SECRET: "alsecret", ANILIST_REDIRECT_URL: `http://127.0.0.1:${TV}/al/done`,
   ANIME_MAP_URL: `http://127.0.0.1:${MEDIA}/anime-map.json`, KITSU_URL: `http://127.0.0.1:${MEDIA}/kitsu`, ANISKIP_URL: `http://127.0.0.1:${MEDIA}/aniskip`,
   THEINTRODB_URL: `http://127.0.0.1:${MEDIA}/theintrodb`, INTRODB_URL: `http://127.0.0.1:${MEDIA}/introdb`,
-  RATE_PER_SEC: "1000", RATE_BURST: "100000" };   // a fast browser test; the rate limit is checked in audit_test.py
+  RATE_PER_SEC: "1000", RATE_BURST: "100000", RECAP_ALWAYS: String(new Date().getFullYear()) };   // (the yearly recap any day: it's out 1 Dec - 31 Jan)   // a fast browser test; the rate limit is checked in audit_test.py
 for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) delete env[k];
 const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(MEDIA)], { env, stdio: "inherit" }),
   spawn("python3", [path.join(ROOT, "server/app.py")], { env, stdio: "inherit" })];
@@ -152,6 +152,9 @@ try {
   await page.waitForSelector("#topbar:not([hidden])");
   await page.waitForSelector("text=Hi, viewer").catch((e) => { console.log("PROBLEMS:", problems); throw e; });
   ok(true, "signed in, home page");
+  // (the yearly recap is out here, RECAP_ALWAYS: counted as watched, so Home has no banner until its own test below)
+  await page.evaluate(() => fetch("/api/tv/recap/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+    .then(() => { state.me.recap = { ...state.me.recap, seen: true }; route(); }));
 
   // --- search with suggestions (YouTube's: once the Search page's pick is YouTube; nothing's assumed at first)
   await page.fill("#top-q", "ca");
@@ -581,6 +584,30 @@ try {
   await page.click('a[href="#/stats/household"]');
   await page.waitForSelector(".st-person");
   ok(/viewer/.test(await page.textContent(".st-people")), "Everyone's stats: each profile's time (admins)");
+  // the yearly recap (the owner's picks, 2026-11-04; RECAP_ALWAYS here, else 1 Dec - 31 Jan): Home's banner until it's
+  // watched, a card at a time, the year's top song quietly under it
+  await page.evaluate(() => fetch("/api/history", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ track: { id: "aaaaaaaaaaa", title: "First Song", artists: [{ name: "Fake Band" }], duration: 200 } }) }));
+  await page.goto(BASE + "/#/");
+  await page.waitForSelector("#home-search");
+  await page.evaluate(() => { state.me.recap = { ...state.me.recap, seen: false }; route(); });
+  await page.waitForSelector(".recap-banner #recap-open");
+  ok(/Your \d{4} is ready/.test(await page.textContent(".recap-banner")), "the yearly recap: a banner on Home until it's watched");
+  await page.click("#recap-open");
+  await page.waitForSelector("#recap .rc-big");
+  ok(/^Your \d{4}$/.test(await page.textContent("#recap .rc-big")) && !!(await page.$('#recap [data-rc="music"]')), "the recap: its first card, the year's top song under it (Stop music)");
+  let rcN = 0;
+  while (await page.$('#recap [data-rc="next"]') && rcN++ < 15) await page.click('#recap [data-rc="next"]');
+  ok(/^That was \d{4}$/.test(await page.textContent("#recap .rc-big")) && rcN >= 2 && !!(await page.$('#recap a[data-rc="stats"]')),
+    `the recap: ${rcN + 1} cards, then Your stats`);
+  await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.recap.seen === true));
+  ok(true, "the recap: watched to the end, counted (Home's banner goes)");
+  await page.click('#recap a[data-rc="close"]');
+  await page.waitForFunction(() => location.hash === "#/" && !!document.querySelector("#home-search") && !document.querySelector(".recap-banner"));
+  ok(true, "the recap: Close, Home without the banner");
+  await page.goto(BASE + "/#/stats");
+  await page.waitForSelector(".stats-page .recap-banner a[href='#/recap']");
+  ok(true, "the recap: on Your stats after it's watched (Watch again)");
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");

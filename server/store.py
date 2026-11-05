@@ -324,6 +324,19 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_watch_keys (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "key TEXT NOT NULL, info TEXT NOT NULL, first REAL NOT NULL, last REAL NOT NULL, PRIMARY KEY (user_id, key))",
      "DROP TABLE IF EXISTS tv_watch_keys"),
+    # the yearly recap (recap.py): how many times each song (app "") or video (app "tv") was played each year, kept past
+    # the history's last HISTORY_KEEP plays; started from the plays the history still has
+    ("CREATE TABLE IF NOT EXISTS play_year (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, app TEXT NOT NULL, "
+     "year TEXT NOT NULL, video_id TEXT NOT NULL, plays INTEGER NOT NULL, track TEXT NOT NULL, PRIMARY KEY (user_id, app, year, video_id))",
+     "DROP TABLE IF EXISTS play_year"),
+    ("INSERT OR IGNORE INTO play_year (user_id, app, year, video_id, plays, track) SELECT user_id, '', "
+     "strftime('%Y', played, 'unixepoch', 'localtime'), video_id, COUNT(*), MAX(track) FROM history "
+     "GROUP BY user_id, strftime('%Y', played, 'unixepoch', 'localtime'), video_id",
+     "DELETE FROM play_year WHERE app=''"),
+    ("INSERT OR IGNORE INTO play_year (user_id, app, year, video_id, plays, track) SELECT user_id, 'tv', "
+     "strftime('%Y', played, 'unixepoch', 'localtime'), video_id, COUNT(*), MAX(track) FROM tv_history "
+     "GROUP BY user_id, strftime('%Y', played, 'unixepoch', 'localtime'), video_id",
+     "DELETE FROM play_year WHERE app='tv'"),
 ]
 
 
@@ -671,6 +684,9 @@ def add_history(uid, track, app=""):
             return  # same song reported twice (reload, retry)
         c.execute(f"INSERT INTO {_t('history', app)} (user_id, video_id, track, played) VALUES (?,?,?,?)",
                   (uid, track["id"], json.dumps(track), time.time()))
+        c.execute("INSERT INTO play_year (user_id, app, year, video_id, plays, track) VALUES (?,?,?,?,1,?) "   # (the yearly recap's)
+                  "ON CONFLICT(user_id, app, year, video_id) DO UPDATE SET plays=plays+1, track=excluded.track",
+                  (uid, app, time.strftime("%Y"), track["id"], json.dumps(track)))
         c.execute(f"""DELETE FROM {_t('history', app)} WHERE user_id=? AND id NOT IN
                      (SELECT id FROM {_t('history', app)} WHERE user_id=? ORDER BY played DESC LIMIT ?)""", (uid, uid, HISTORY_KEEP))
 
@@ -1790,6 +1806,12 @@ def watch_rows(uid):
     return [{"day": r["day"], "key": r["key"], "seconds": r["seconds"], "info": json.loads(r["info"]) if r["info"] else {}} for r in conn().execute(
         "SELECT t.day AS day, t.key AS key, t.seconds AS seconds, k.info AS info FROM tv_watch_time t "
         "LEFT JOIN tv_watch_keys k ON k.user_id = t.user_id AND k.key = t.key WHERE t.user_id=? ORDER BY t.day, t.key", (uid,))]
+
+
+def plays_of_year(uid, year, app=""):
+    """What this profile played in a year (the recap): [{track, plays}], most played first."""
+    return [{"track": json.loads(r["track"]), "plays": r["plays"]} for r in conn().execute(
+        "SELECT track, plays FROM play_year WHERE user_id=? AND app=? AND year=? ORDER BY plays DESC, video_id", (uid, app, str(year)))]
 
 
 def tv_history_rows(uid, before=None):
