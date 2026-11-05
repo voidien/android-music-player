@@ -1882,22 +1882,21 @@ try {
   await tv.keyboard.press("Escape");
   await tv.waitForFunction((h) => document.querySelector("#menu").hidden && (document.activeElement.getAttribute("href") || "").startsWith(h), bare(firstVideo));
   ok(true, "closing the menu puts the focus back on the video");
-  // the corner player: the app draws the video there, live (the page says where); the remote gets to it
+  // the mini-player on a TV: a chip at the top right, no video drawn over the page (the owner's pick: the QA report's B5, m1)
+  await tv.waitForSelector("#dock:not([hidden])");
   const corners = () => tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "videoCorner").map((l) => l[1]));
-  await tv.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1]);
-  const cs = await corners(), c = cs.at(-1);
-  ok(c.w > 100 && c.h > 50 && Math.abs(c.w / c.h - 16 / 9) < 0.05 && c.x + c.w <= c.vw + 1 && c.y + c.h <= c.vh + 1 && c.x > c.vw / 2 && c.y > c.vh / 3,
-    `browsing: the app is told where the corner player is, to draw the video there live (${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.w)}×${Math.round(c.h)} of ${c.vw}×${c.vh})`);
-  ok(cs.slice(0, -1).includes(null), "while a menu was open over it, the video left the corner (and came back)");
+  const chip = await tv.evaluate(() => { const r = document.querySelector("#dock").getBoundingClientRect(); return { top: Math.round(r.top), right: Math.round(innerWidth - r.right), h: Math.round(r.height) }; });
+  ok((await corners()).every((c) => c === null) && chip.top < 40 && chip.right < 60 && chip.h < 90,
+    "browsing on a TV: a chip at the top right for what plays, no video drawn over the page " + JSON.stringify(chip));
   await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "dock" })));
   ok(await tv.evaluate(() => document.activeElement?.id === "dock-open"), "Play/Pause held (the app tells the page): the focus goes to the corner player");
   await tv.keyboard.press("ArrowRight"); await tv.keyboard.press("ArrowRight"); await tv.keyboard.press("ArrowRight");
   ok(await tv.evaluate(() => document.activeElement?.id === "dock-close"), "along the corner player's buttons with the remote: back to the video, pause, next, stop");
   await tv.focus(`a[href^=${JSON.stringify(bare(firstVideo))}]`);
-  for (let i = 0; i < 12 && !(await tv.evaluate(() => document.activeElement?.id === "dock-open")); i++) await tv.keyboard.press("ArrowRight");
-  ok(await tv.evaluate(() => document.activeElement?.id === "dock-open"), "Right past the end of a row also gets to the corner player");
+  for (let i = 0; i < 12; i++) await tv.keyboard.press("ArrowRight");
+  ok(await tv.evaluate(() => !!document.activeElement?.closest("#view")), "Right past the end of a row stays on the page (it no longer falls into the mini-player)");
   await tv.focus('.side-nav a[data-nav="library"]'); await tv.keyboard.press("ArrowLeft");
-  ok(await tv.evaluate(() => document.activeElement?.id === "dock-open"), "Left from the side menu gets to the corner player too");
+  ok(await tv.evaluate(() => !!document.activeElement?.closest(".side-nav")), "Left from the side menu stays there");
   await shot(tv, "tv-corner");
   await tv.goto(BASE + "/#/");
   await tv.waitForSelector("#home-q");
@@ -2181,8 +2180,9 @@ try {
   // video itself), and the side menu has a way back to it
   await tv.evaluate(() => { location.hash = "#/"; });
   await tv.waitForSelector("#home-more .grid .vcard");
-  await tv.waitForFunction(() => !document.querySelector("#nav-now").hidden && document.querySelector("#dock-thumb").offsetWidth > 0, null, { timeout: 5000 }).catch(() => {});
-  ok(await tv.evaluate(() => !document.querySelector("#nav-now").hidden && document.querySelector("#dock-thumb").offsetWidth > 0), "browsing while it plays: a picture of the video in the corner, and Playing in the side menu");
+  await tv.waitForFunction(() => !document.querySelector("#nav-now").classList.contains("idle") && !document.querySelector("#dock").hidden, null, { timeout: 5000 }).catch(() => {});
+  ok(await tv.evaluate(() => !document.querySelector("#nav-now").classList.contains("idle") && !!document.querySelector("#dock-title").textContent),
+    "browsing while it plays: the chip says what plays, and Playing in the side menu is lit");
   ok(await tv.evaluate(() => !document.querySelector('#home-more [data-row="spotlight"]')), "the TV with its focus pane: no Spotlight banner on Home (the pane does its job)");
   await tv.focus('.side-nav a[data-nav="home"]'); await tv.keyboard.press("ArrowRight");
   ok(await tv.evaluate(() => !!document.activeElement.closest("#view .grid") && ["live", "subs", "foryou", "later"].includes(document.activeElement.closest("[data-row]")?.dataset.row)),
@@ -2230,7 +2230,10 @@ try {
   await tv.keyboard.press("ArrowDown");
   ok(await tv.evaluate(() => document.activeElement?.id === "home-edit"), "down from Home's last row: Edit Home");
   await tv.keyboard.press("ArrowDown");
-  ok(await tv.evaluate(() => !!document.activeElement.closest("#dock")), "down past the bottom of the page reaches the corner player");
+  ok(await tv.evaluate(() => !document.activeElement.closest("#dock")), "down past the bottom of the page doesn't fall into the mini-player (the QA report's B5)");
+  await tv.evaluate(() => document.querySelector("#home-more .grid .vcard")?.focus());
+  for (let i = 0; i < 8 && !(await tv.evaluate(() => document.activeElement?.id === "dock-open")); i++) await tv.keyboard.press("ArrowUp");
+  ok(await tv.evaluate(() => document.activeElement?.id === "dock-open"), "up past the page's top row reaches the mini-player's chip");
   await shot(tv, "tv-browse-playing");
   await tv.focus("#nav-now"); await tv.keyboard.press("Enter");
   await tv.waitForFunction((id) => location.hash.startsWith(`#/watch/${id}`) && window.__fake.P.shown === true, pick);
@@ -2243,9 +2246,11 @@ try {
   await tv.waitForFunction(() => location.hash === "#/search?s=yt&q=lofi%20beats");
   ok(true, "voice search: the mic button, then the words are searched");
   // the server restarts (an update) while a video plays: the page keeps trying, then carries on
-  await tv.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv1"; });
-  await tv.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1").length > 0 && Player.current?.id === "vvvvvvvvvv1", null, { timeout: 15000 });
-  await tv.waitForFunction(() => Player.engine.time >= 2.2 && !Player.engine.paused, null, { timeout: 15000 });
+  // (the app itself playing it, 2 s in: tv.goto("/#/") was only a hash change, so the video before played on, and an
+  // older play of this one was in the log; its clock passed the wait while this one was still being looked up)
+  await tv.evaluate(() => { window.__fake.log.length = 0; location.hash = "#/watch/vvvvvvvvvv1"; });
+  await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1") && Player.current?.id === "vvvvvvvvvv1"
+    && window.__fake.P.id === "vvvvvvvvvv1" && window.__fake.P.pos >= 2.2 && Player.engine.time >= 2.2 && !Player.engine.paused, null, { timeout: 20000 });
   await tv.evaluate(() => { window.__fake.P.hold = true;
     window.__realFetch = window.fetch; window.fetch = (u, o) => (/\/api\/|\/healthz/.test(String(u)) ? Promise.reject(new TypeError("Failed to fetch")) : window.__realFetch(u, o));
     window.__fake.log.length = 0;
@@ -2892,7 +2897,8 @@ try {
     return auditPg.evaluate(async (hash) => {
       const SEL = "a[href], button:not([disabled]), input:not([type=hidden]), select, summary, [tabindex='0']";
       const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden]"); };
-      const all = () => [...document.querySelectorAll(SEL)].filter(vis);
+      // (tabindex -1: passed over on purpose, the side menu's Playing with nothing playing)
+      const all = () => [...document.querySelectorAll(SEL)].filter((el) => vis(el) && el.getAttribute("tabindex") !== "-1");
       const nodes = all(), idx = new Map(nodes.map((n, i) => [n, i])), edges = nodes.map(() => ({}));
       for (const [i, n] of nodes.entries()) for (const k of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
         n.focus({ preventScroll: true });

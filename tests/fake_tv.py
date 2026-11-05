@@ -54,7 +54,7 @@ def _auth_check(cookiefile):
         raise ProviderError("bad cookie file")
 
 
-def search(q, filter=None, cookiefile=None):
+def search(q, filter=None, cookiefile=None, end=40):
     _auth_check(cookiefile)
     if q == "boom":
         raise ProviderError("YouTube wants to confirm you're not a bot.")
@@ -259,3 +259,7 @@ def record_live(master_url, height, out_base, progress=None, cancelled=None, max
     if progress:
         progress(4012, 0)
     return path
+
+
+def featured_channels(cid, cookiefile=None):
+    return []

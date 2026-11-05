@@ -9,5 +9,12 @@
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:windowLightStatusBar">false</item>
+        <!-- the player's menus (Quality, CC, Sound, Audio and subtitles...): at once, where they belong. Android's slide-in
+             made them look late, and the quality one seemed to jump from the left (the QA report's m5) -->
+        <item name="android:alertDialogTheme">@style/Theme.EncoreTV.Dialog</item>
+    </style>
+    <style name="Theme.EncoreTV.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>

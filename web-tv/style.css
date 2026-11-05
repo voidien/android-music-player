@@ -329,8 +329,8 @@ body[data-layout="tv"] .topbar { position: fixed; inset: 0 auto 0 0; width: var(
   padding: 16px 8px; border-bottom: 0; border-right: 1px solid var(--line); backdrop-filter: none; background: var(--bg2); }
 body[data-layout="tv"] .brand span { display: none; }
 body[data-layout="tv"] .logo { width: 40px; height: 40px; }
-body[data-layout="tv"] .side-nav { flex-direction: column; gap: 4px; width: 100%; }   /* (seven items fit in 540 lines) */
-body[data-layout="tv"] .side-nav a { flex-direction: column; gap: 2px; padding: 6px 2px; border-radius: 14px; font-size: .72rem; font-weight: 650; }
+body[data-layout="tv"] .side-nav { flex-direction: column; gap: 3px; width: 100%; }   /* (six items, the bell and Account fit in 540 lines: Playing keeps its place) */
+body[data-layout="tv"] .side-nav a { flex-direction: column; gap: 2px; padding: 4px 2px; border-radius: 14px; font-size: .72rem; font-weight: 650; }
 body[data-layout="tv"] .side-nav .ni svg { width: 24px; height: 24px; }
 body[data-layout="tv"] .top-search { display: none; }
 body[data-layout="tv"] .avatar { margin-top: auto; width: 44px; height: 44px; }
@@ -352,7 +352,17 @@ body[data-layout="tv"] .vcard:focus .thumb, body[data-layout="tv"] .ccard:focus 
   transform: scale(1.06); box-shadow: 0 0 0 4px var(--accent), 0 12px 30px var(--shadow); }
 body[data-layout="tv"] :is(.btn, .chip, .ctl-btn, .menu-item, .side-nav a, .avatar, select, input):focus { outline: 3px solid var(--accent); outline-offset: 3px; }
 body[data-layout="tv"] .w-side { margin-top: 8px; }
-body[data-layout="tv"] .dock { bottom: 20px; right: 24px; }
+/* the mini-player on a TV: a chip at the top right (what plays, play/pause, next, stop), no video over the page (the
+   owner's pick: the QA report's B5 and m1, it covered the grid and Down fell into it) */
+body[data-layout="tv"] .dock { top: 12px; bottom: auto; right: 24px; width: auto; max-width: min(420px, 40vw); border-radius: 999px; }
+body[data-layout="tv"] .dock .stage, body[data-layout="tv"] #dock-thumb { display: none !important; }
+body[data-layout="tv"] .dock .dock-bar { padding: 2px 8px 2px 4px; }
+body[data-layout="tv"] .dock .dock-open { padding: 4px 10px; }
+body[data-layout="tv"].has-dock main { padding-bottom: 24px; }
+/* the side menu's Playing, nothing playing: in its place, dimmed (the rail keeps its length) */
+#nav-now.idle { opacity: .35; pointer-events: none; }
+/* a focused card's picture grows over the line under it: room for it (the QA report's m8) */
+body[data-layout="tv"] .vcard .v-title { margin-top: 12px; }
 body[data-layout="tv"] .menu-sheet { left: auto; right: 0; top: 0; bottom: 0; transform: none; width: min(420px, 45vw); max-height: none; border-radius: 0; }
 body[data-layout="tv"].watching main { padding-top: 18px; }
 

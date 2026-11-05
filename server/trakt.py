@@ -205,6 +205,19 @@ def recommendations(token, kind):
     return out
 
 
+def related(kind, imdb):
+    """Trakt's titles like this one (no sign-in needed: the server's app): [{kind, imdb, tmdb, name, year}]."""
+    if not IMDB_RE.match(imdb or ""):
+        return []
+    out = []
+    for r in _call("GET", f"/{'shows' if kind == 'series' else 'movies'}/{imdb}/related?limit=12") or []:
+        i, t = _ids(r)
+        if t:
+            out.append({"kind": kind, "imdb": i, "tmdb": t, "name": str((r or {}).get("title") or "")[:200],
+                        "year": r.get("year") if isinstance(r.get("year"), int) else None})
+    return out
+
+
 def target(kind, imdb, season=None, episode=None):
     """What Trakt calls a movie ({"movie": …}) or an episode ({"show": …, "episode": …}), by IMDb id; else None."""
     if not IMDB_RE.match(imdb or ""):

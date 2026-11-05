@@ -457,12 +457,13 @@ def _extract(url, opts):
         raise _friendly(e) from e
 
 
-def search(q, filter=None, cookiefile=None):
+def search(q, filter=None, cookiefile=None, end=40):
+    """end: how many (YouTube's first page is about 20: one request; 40 takes a second one)."""
     sp = SEARCH_FILTERS.get(filter)
     url = "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": q})
     if sp:
         url += "&sp=" + sp
-    return norm_entries(_extract(url, _opts(cookiefile, flat=True, end=40)).get("entries"))
+    return norm_entries(_extract(url, _opts(cookiefile, flat=True, end=end)).get("entries"))
 
 
 def suggestions(q):
@@ -532,6 +533,15 @@ def channel(cid, tab="videos", cookiefile=None, sort="newest", query="", page=1)
     _own(items, head["name"], head["id"])
     return {**head, "tab": tab, "sort": sort, "query": query, "items": items,
             "page": int(page or 1), "more": len(items) >= PAGE, "partial": partial}
+
+
+def featured_channels(cid, cookiefile=None):
+    """The channels a channel features (its page's Channels tab, where YouTube still has one): [channel cards], or []."""
+    try:
+        info = _extract(f"{_channel_base(cid)}/channels", _opts(cookiefile, flat=True, end=30))
+    except ProviderError:
+        return []
+    return [c for c in norm_entries(info.get("entries")) if c.get("type") == "channel"]
 
 
 def _own(items, name, cid):

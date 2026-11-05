@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.135";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.136";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1681,7 +1681,7 @@ const Player = (() => {
     else if (slot) { if (stage.parentNode !== slot) slot.appendChild(stage); }
     else if (stage.parentNode !== dock) dock.prepend(stage);
     dock.hidden = !!slot || !cur || popped;
-    $("#nav-now").hidden = !!slot || !cur;   // side menu: back to what's playing
+    nowItem(!cur);   // side menu: back to what's playing (its place kept: dimmed when nothing plays)
     E.showVideo?.(!!slot);
     Controls.placed((!!slot || popped) && !!cur);
     const had = document.body.classList.contains("has-dock");
@@ -1697,13 +1697,24 @@ const Player = (() => {
   // nothing plays, the watch page). Some WebViews measure a zoomed page (the 10-foot layout) in unzoomed units: f.
   let cornerSent = "";
   const cornerApp = () => (E.native && typeof window.EncoreTVAndroid?.videoCorner === "function" ? window.EncoreTVAndroid : null);
+  // the side menu's Playing: always there (the rail keeps its length, the owner's pick), dimmed and passed over when nothing plays
+  function nowItem(idle) {
+    const a = $("#nav-now");
+    if (!a) return;
+    a.hidden = false;
+    a.classList.toggle("idle", idle);
+    a.setAttribute("aria-disabled", String(idle));
+    a.tabIndex = idle ? -1 : 0;
+  }
   function corner() {
     const B = cornerApp();
     if (!B) return;
     document.body.classList.add("corner-live");
     const th = $("#dock-thumb");
     let msg = "null";
-    if (cur && !dock.hidden && th && !Menu.isOpen() && !document.hidden && !document.body.classList.contains("typing-now")) {
+    // (on a TV the mini-player is a chip at the top, no video drawn over the page: the owner's pick, 2026-11-04; the QA
+    // report's B5 and m1: it covered the grid, and Down got pulled into it)
+    if (cur && !dock.hidden && th && !Menu.isOpen() && !document.hidden && !document.body.classList.contains("typing-now") && document.body.dataset.layout !== "tv") {
       const r = th.getBoundingClientRect(), hw = document.documentElement.getBoundingClientRect().width;
       const f = hw > 0 ? innerWidth / hw : 1;
       if (r.width > 0 && r.height > 0) msg = JSON.stringify({ x: r.left * f, y: r.top * f, w: r.width * f, h: r.height * f, vw: innerWidth, vh: innerHeight });
@@ -1906,7 +1917,7 @@ const Player = (() => {
     cur = null; queue = []; whole = false; queueOrder = null; qi = -1;
     beat(true);
     dock.hidden = true; document.body.classList.remove("has-dock");
-    $("#nav-now").hidden = true;
+    nowItem(true);
     corner();
   }
   E.on("ended", () => {
@@ -2086,7 +2097,7 @@ const Player = (() => {
   $("#dock-close").onclick = stop;
   $("#dock-open").onclick = () => { if (cur) location.hash = `#/watch/${enc(cur.id)}`; };
   $("#dock-thumb").onclick = () => $("#dock-open").click();
-  $("#nav-now").onclick = (e) => { e.preventDefault(); $("#dock-open").click(); };
+  $("#nav-now").onclick = (e) => { e.preventDefault(); if (!cur) return toast("Nothing is playing"); if ($("#stage-slot")) return; $("#dock-open").click(); };
   window.addEventListener("pagehide", () => savePos(true));
   document.addEventListener("visibilitychange", () => { if (document.hidden) savePos(true); });
   // phones and tablets pause videos in the background: switch to sound only, and back
@@ -5233,6 +5244,12 @@ async function renderSearch(tok, q, f, s) {
     <div id="results">${!s ? '<div class="empty">What would you like to search? Pick YouTube, Movies &amp; shows or Anime above.</div>'
       : q ? loading() : `<div class="empty">${esc(SearchSrc.EMPTY[s])}</div>`}</div>`;
   Search.attach($("#page-q"), $("#page-sugg"), $("#page-search"), s || "");
+  // (up from the box: the section it searches, not whichever chip is nearest: the QA report landed on Anime)
+  $("#page-q").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" || !tvMode) return;
+    const c = $(".search-src .chip.active") || $(".search-src .chip");
+    if (c) { e.preventDefault(); e.stopPropagation(); c.focus({ preventScroll: true }); }
+  });
   $("#top-q").value = q;
   if (!q || !s) { if (window.innerWidth < 900 && s) $("#page-q").focus(); else if (!s) $(".search-src .chip")?.focus({ preventScroll: true }); return; }
   if (s === "titles") return titleResults(tok, q, $("#results"));
@@ -5240,12 +5257,26 @@ async function renderSearch(tok, q, f, s) {
   store.set(ukey("recentSearches"), [q, ...recent.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 12));
   // (still this search's page: its spinner is up for these words; a redraw meanwhile left it spinning for good)
   const mine = () => !stale(tok) || (location.hash.startsWith("#/search") && $("#page-q")?.value === q && !!$("#results .spinner"));
+  // the first page at once (one request to YouTube), the rest asked for meanwhile and shown as you near the end (the QA
+  // report's B7: searches took 5 to 10 s)
+  const base = `/api/tv/search?q=${enc(q)}${f ? "&f=" + enc(f) : ""}`;
+  const all = api(base, { timeout: 30000 });
+  all.catch(() => {});
   try {
-    const { results } = await api(`/api/tv/search?q=${enc(q)}${f ? "&f=" + enc(f) : ""}`, { timeout: 25000 });
+    const { results } = await api(base + "&first=1", { timeout: 25000 });
     if (!mine()) return;
     const chans = results.filter((c) => c.type === "channel");
     const rest = results.filter((c) => c.type !== "channel");
-    $("#results").innerHTML = (chans.length ? grid(chans, { cls: "channels" }) : "") + grid(rest, { empty: "Nothing found." });
+    $("#results").innerHTML = (chans.length ? grid(chans, { cls: "channels" }) : "") + grid(rest, { empty: "Nothing found." })
+      + (rest.length >= 15 ? '<div class="more-row" id="sr-more"><button class="btn">More results</button></div>' : "");
+    const shown = new Set(results.map((x) => x.id));
+    moreButton($("#sr-more button"), async () => {
+      const more = (await all).results.filter((x) => x.type !== "channel" && !shown.has(x.id));
+      const box = $("#results .grid:not(.channels)");
+      if (more.length && box) box.insertAdjacentHTML("beforeend", more.map((v) => v.type === "video" ? vcard(v, regList(more)) : pcard(v)).join(""));
+      more.forEach((x) => shown.add(x.id));
+      $("#sr-more")?.remove();   // (one more page: YouTube's second)
+    }, $("#results .grid:not(.channels)"));
   } catch (e) { if (mine()) $("#results").innerHTML = failed(e.name === "AbortError" ? new Error("YouTube took too long to answer") : e); }
 }
 
@@ -7043,7 +7074,7 @@ const SpatialNav = (() => {
     // nearest few, best first)
     const found = [];
     for (const el of pool) {
-      if (el === from) continue;
+      if (el === from || el.getAttribute("tabindex") === "-1") continue;   // (passed over: the side menu's Playing with nothing playing)
       const b = el.getBoundingClientRect();
       if (!b.width || !b.height) continue;
       if (band && (!(b.top < a.bottom && b.bottom > a.top) || !el.closest("#view"))) continue;
@@ -7058,10 +7089,12 @@ const SpatialNav = (() => {
     }
     found.sort((x, y) => x[0] - y[0]);
     for (const [, el] of found) if (getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden]")) { best = el; break; }
-    if (!best && band && dx < 0) {   // the side menu: the item nearest this row
+    if (!best && band && dx < 0) {   // the side menu: this page's own item (the QA report's m7), else the one nearest this row
+      const here = $(".side-nav a.active");
+      if (here && visible(here)) return here;
       let d = Infinity;
       for (const el of $$(SEL, $(".side-nav") || document.body)) {
-        if (!el.closest(".side-nav") || !visible(el)) continue;
+        if (!el.closest(".side-nav") || !visible(el) || el.getAttribute("tabindex") === "-1") continue;
         const r = el.getBoundingClientRect(), gap = Math.abs(r.top + r.height / 2 - ay);
         if (gap < d) { d = gap; best = el; }
       }
@@ -7103,6 +7136,15 @@ const SpatialNav = (() => {
   };
   function reveal(el, behavior = "auto") {
     const m = $("main");
+    // (within the page's first screen: the page at its very top, its header in view: the QA report's m8 had the Watch
+    // page's header half off the screen)
+    const sc = m && m.scrollHeight > m.clientHeight + 4 && m.contains(el) ? m : document.scrollingElement;
+    const er = el.getBoundingClientRect(), base = sc === m ? m.getBoundingClientRect().top : 0;
+    if (er.bottom - base + sc.scrollTop < (sc === m ? m.clientHeight : innerHeight) * 0.8 && sc.scrollTop > 0) {
+      sc.scrollTo({ top: 0, behavior });
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
     if (!document.body.classList.contains("fp-on") || !m?.contains(el)) return el.scrollIntoView({ block: "center", inline: "nearest", behavior });
     const mr = m.getBoundingClientRect(), h = headingOf(el);
     const top = (h || el).getBoundingClientRect().top - (h ? 6 : 12), bottom = el.getBoundingClientRect().bottom + 12;
@@ -7122,14 +7164,12 @@ const SpatialNav = (() => {
     }
     // past the top or the bottom of the page: on to the top bar, or the corner player
     let next = cur ? pick(cur, DIRS[key]) ?? (cur.closest("#view") && DIRS[key][1] ? pickOutside(cur, DIRS[key]) : null) : $$(SEL).find(visible);
-    // nothing further right in a row (or below the page): the corner player, while something plays
-    if ((!next || (key === "ArrowDown" && !next.closest("#view, #dock"))) && (key === "ArrowRight" || (key === "ArrowDown" && !held)) && cur?.closest("#view") && !$("#dock").hidden) {
-      next = $("#dock-open");
-    }
+    // (the mini-player is a chip at the top now: Up from the page's top row reaches it; Right at a row's end, Down past
+    // the page and Left from the side menu don't fall into it any more: the QA report's B5)
     // Down from the page never leaves it for the side menu (it went to Account, at the menu's foot, and the page stopped)
-    if (key === "ArrowDown" && next && cur?.closest("#view") && !next.closest("#view, #dock")) next = null;
-    // Left from the side menu (nothing further left): the corner player too
-    if (!next && key === "ArrowLeft" && cur?.closest(".side-nav, .brand, #topbar") && !$("#dock").hidden) next = $("#dock-open");
+    if (key === "ArrowDown" && next && cur?.closest("#view") && !next.closest("#view")) next = null;
+    // Up past the page's top, while something plays: the mini-player's chip, up there (the owner's pick)
+    if (key === "ArrowUp" && cur?.closest("#view") && (!next || !next.closest("#view")) && !$("#dock").hidden && visible($("#dock-open"))) next = $("#dock-open");
     if (!next) {
       if (key === "ArrowUp" && Overlay.isOpen() && !Menu.isOpen()) { Overlay.hide(true); return true; }   // above its top: back to the video
       return false;
@@ -7194,7 +7234,9 @@ const SpatialNav = (() => {
       try { atEnd = t.selectionStart === t.selectionEnd && (e.key === "ArrowLeft" ? t.selectionStart === 0 : t.selectionEnd === t.value.length); } catch { /* no caret */ }
       if (!atEnd) return;
     }
-    if (move(e.key, e.repeat) || t.matches?.("select")) e.preventDefault();
+    // (in the app, left and right with nowhere to go stay here: Android moved the focus to one of its own views, an
+    // unlabelled stop with no highlight: the QA report's m12)
+    if (move(e.key, e.repeat) || t.matches?.("select") || (window.EncoreTVAndroid && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) e.preventDefault();
   }
   // where the focus was on each page, so coming back (Back from a video) or a page that redraws
   // itself (a setting changed) puts you where you were. Videos are found by their id: the list
@@ -7313,7 +7355,7 @@ const Overlay = (() => {
     if (ch.id) wireSub(el, { id: ch.id, title: ch.name });
     const back = keep && (keep === "sub" ? el.querySelector("[data-sub]") : el.querySelector(`[data-ov="${keep}"]`));
     const first = mode === "upnext" || mode === "queue" ? el.querySelector(".tv-ov-row a.vcard") : el.querySelector(".tv-ov-scroll [tabindex], .tv-ov-scroll button");
-    (back || (moved ? null : first) || el.querySelector("[data-ov]"))?.focus({ preventScroll: true });
+    (back || (moved ? null : first) || el.querySelector('[data-ov^="mode:"]') || el.querySelector("[data-ov]"))?.focus({ preventScroll: true });   // (never Subscribe first: one stray OK would subscribe)
   }
   // switch what the panel shows (the app's buttons: Queue, About, Comments)
   function setMode(m) {

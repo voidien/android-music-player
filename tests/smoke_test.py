@@ -352,7 +352,8 @@ def main():
         assert admin.req("/api/tv/subscriptions/export")[0] == 404, "a feature that's off isn't there"
         assert admin.req("/api/admin/storage")[0] == 404
         assert admin.req("/api/tv/addon")[0] == 404 and admin.req("/api/tv/addon/home")[0] == 404, "movies and shows: off"
-        assert admin.req("/api/tv/subscriptions/import", "POST", {"channels": [{"id": "UCimport0000000000000001"}]})[0] == 404
+        r = admin.req("/api/tv/subscriptions/import", "POST", {"channels": [{"id": "UCimport0000000000000001"}]})
+        assert r[0] == 404, (r[0], r[2][:200])
         print("✓ features that are switched off answer 404")
 
         # --- static frontend

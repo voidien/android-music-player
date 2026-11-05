@@ -729,6 +729,11 @@ def clean_health(h):
     return out
 
 
+def ytv_channel_ok(cid):
+    """A YouTube channel id ("UC" and 22 more)."""
+    return bool(re.match(r"^UC[A-Za-z0-9_-]{22}$", cid or ""))
+
+
 def device_of(ua):
     """A short name for what someone uses: "Encore TV app (Android)", "Chrome on Windows"..."""
     ua = ua or ""
@@ -1911,7 +1916,32 @@ class AddonRoutes:
                     rows.append({"catalog": {"type": "all", "id": "tmdb", "name": "More from TMDB"}, "items": found})
             except app.UpstreamError as e:
                 app.log("TMDB search skipped:", str(e)[:120])
+        self.mark_next(a, rows)
         self.send_json({"rows": rows, "missed": missed, "catalogs": len(cats)})
+
+    def mark_next(self, a, rows, most=6):
+        """A show you're partway through, in a search: "Next: S2 E3" on its card (the episode after the last one you
+        finished, out already; the owner's pick, 2026-11-04). Its episodes from the show's details (kept a day)."""
+        watch = {w["key"]: w for w in app.store.title_watches(self.uid, 200) if w["kind"] == "series" and w.get("last_episode")}
+        done = 0
+        for r in rows:
+            for it in r.get("items") or []:
+                w = watch.get(f"series:{it.get('id')}") if it.get("type") == "title" and it.get("kind") == "series" else None
+                if not w or done >= most:
+                    continue
+                done += 1
+                try:
+                    meta = self.show_meta(a, "series", it["id"])
+                except Exception:   # (the addon slow or away: no label)
+                    continue
+                last = w["last_episode"]
+                at = (last.get("season") or 0, last.get("episode") or 0)
+                now = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+                eps = sorted(((e.get("season") or 0, e.get("episode") or 0) for e in (meta or {}).get("episodes") or []
+                              if isinstance(e, dict) and e.get("season") and not (e.get("released") and e["released"] > now)))
+                nxt = next((e for e in eps if e > at), None)
+                if nxt:
+                    it["next"] = f"S{nxt[0]} E{nxt[1]}"
 
     def api_tv_addon_catalog(self, qs, type_, cid):
         """One catalog, page by page (?skip=, ?genre=)."""
@@ -2424,6 +2454,50 @@ class AddonRoutes:
         self.send_json({"services": services, "region": tmdb.REGION, "tmdb": tmdb.available()})
 
     # -- cast and crew (TMDB): a title's, with photos and parts, and a person's page with their movies and shows
+    def tmdb_id_for(self, qs, type_, item):
+        """TMDB's id for a movie or a show (by its TMDB id, its IMDb id, or ?name=&year=), or None."""
+        m = re.match(r"^tmdb:(\d{1,9})$", item)
+        if m:
+            return int(m.group(1))
+        if re.match(r"^tt\d{5,10}$", item):
+            card = tmdb_cached(("tmdbfind", item, type_), 7 * 86400, tmdb.tmdb_of, item, type_)
+            return card and card["tmdb"]
+        if self.q1(qs, "name"):
+            year = self.q1(qs, "year")
+            card = tmdb_cached(("tmdbname", self.q1(qs, "name")[:100].lower(), int(year) if year.isdigit() else None, type_), 7 * 86400,
+                               tmdb.find_by_name, self.q1(qs, "name")[:100], int(year) if year.isdigit() else None, type_)
+            return card and card["tmdb"]
+        return None
+
+    def api_tv_addon_similar(self, qs, type_, item):
+        """More like this (a movie's or a show's page; the owner's pick, 2026-11-04): TMDB's recommendations, then Trakt's
+        related titles TMDB didn't have. ?name=&year= as for credits. A kids profile's: what it may see only (kids.scrub)."""
+        app.need_access(self.user, "tv_addons")
+        if type_ not in ("movie", "series"):
+            raise ValueError("type is movie or series")
+        if not tmdb.available():
+            return self.send_json({"items": []})
+        try:
+            n = self.tmdb_id_for(qs, type_, item)
+            items = list(tmdb_cached(("tmdbrecs", type_, n), 86400, tmdb.recommendations, type_, n) or []) if n else []
+        except app.UpstreamError as e:
+            app.log("More like this skipped (TMDB):", str(e)[:120])
+            return self.send_json({"items": []})
+        seen = {x.get("tmdb") for x in items} | {n}
+        imdb = item if re.match(r"^tt\d{5,10}$", item) else None
+        if imdb and trakt.available():
+            try:
+                for r in (tmdb_cached(("traktrel", type_, imdb), 86400, trakt.related, type_, imdb) or [])[:10]:
+                    if r["tmdb"] in seen or len(items) >= 24:
+                        continue
+                    seen.add(r["tmdb"])
+                    card = tmdb_cached(("tmdbdetails", type_, r["tmdb"]), 7 * 86400, tmdb.details, type_, r["tmdb"])
+                    if card:
+                        items.append(card)
+            except (trakt.TraktError, app.UpstreamError) as e:
+                app.log("More like this: Trakt's part skipped:", str(e)[:120])
+        self.send_json({"items": [x for x in items if x.get("tmdb") != n][:24]})
+
     def api_tv_addon_credits(self, qs, type_, item):
         """?name=&year= for titles TMDB can't look up by id (an anime by its Kitsu id). Without a TMDB key:
         {"available": false} (the page keeps the addon's names, as links to search)."""
@@ -2552,8 +2626,11 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         f = self.q1(qs, "f") or None
         if not q:
             return self.send_json({"results": []})
-        self.send_json({"results": cached(("tvsearch", self.tv_akey(), q.lower(), f), 600,
-                                          tvp.search, q, f, cookiefile=self.tv_cookie())})
+        # ?first=1: YouTube's first page only (one request, about half the wait: the QA report's B7, 5-10 s), the page
+        # shows it and asks for the rest meanwhile; kept 10 minutes each
+        first = self.q1(qs, "first") == "1"
+        self.send_json({"results": cached(("tvsearch", self.tv_akey(), q.lower(), f, first), 600,
+                                          tvp.search, q, f, cookiefile=self.tv_cookie(), end=20 if first else 40)})
 
     def api_tv_suggest(self, qs):
         q = self.q1(qs, "q").strip()[:100]
@@ -2583,6 +2660,45 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
                                    "more": len(oldest) > page * n, "partial": False})
         self.send_json(cached(("tvchan", ck, cid, tab, sort, q.lower(), page), 1800,
                               tvp.channel, cid, tab, cookiefile=cf, sort=sort, query=q, page=page))
+
+    def api_tv_channel_related(self, qs, cid):
+        """A channel's related channels (the owner's pick, 2026-11-04: from all three): what YouTube suggests next to its
+        newest videos, its own featured channels (where YouTube still lists them), and what the profiles that subscribe to
+        it here also subscribe to (never who). -> {"items": [channel cards], each "mine" when this profile subscribes}."""
+        need_channel(cid)
+        ck, cf = self.tv_akey(), self.tv_cookie()
+        score, cards = {}, {}
+
+        def add(c, pts):
+            i = (c or {}).get("id")
+            if not isinstance(i, str) or not ytv_channel_ok(i) or i == cid:
+                return
+            score[i] = score.get(i, 0) + pts
+            if i not in cards or (not cards[i].get("thumb") and c.get("thumb")):
+                cards[i] = {"type": "channel", "id": i, "title": c.get("title") or c.get("name") or "", "thumb": c.get("thumb") or ""}
+        try:   # (YouTube's suggestions next to its two newest videos: the channels that come up most)
+            head = cached(("tvchan", ck, cid, "videos", "newest", "", 1), 1800, tvp.channel, cid, "videos", cookiefile=cf)
+            for v in [x for x in head.get("items") or [] if x.get("type") == "video"][:2]:
+                for r in cached(("tvrel", v["id"], ck == "kid"), 3600, tvp.related, v["id"], cookiefile=cf) or []:
+                    ch = r.get("channel") or {}
+                    if r.get("type") == "video" and ch.get("id"):
+                        add({"id": ch["id"], "title": ch.get("name")}, 1)
+                    elif r.get("type") == "channel":
+                        add(r, 2)
+        except Exception as e:   # (YouTube slow or away: the others still count)
+            app.log("related channels: YouTube's part skipped:", str(e)[:120])
+        try:   # (its featured channels, where its page still has them)
+            feat = cached(("tvchanfeat", cid), 86400, tvp.featured_channels, cid, cf)
+            for c in feat or []:
+                add(c, 5)
+        except Exception as e:
+            app.log("related channels: featured skipped:", str(e)[:120])
+        if not getattr(self, "kid", None):   # (what this channel's other subscribers here follow: counts only, never who)
+            for c in app.store.co_subscribed(cid, self.uid):
+                add(c, 3)
+        mine = {c.get("id") for c in app.store.subscriptions(self.uid)}
+        ranked = sorted(score, key=lambda i: -score[i])[:20]
+        self.send_json({"items": [{**cards[i], "mine": i in mine} for i in ranked]})
 
     def api_tv_playlist(self, qs, pid):
         app.need_browse_id(pid)
@@ -3657,6 +3773,7 @@ ROUTES = [
     ("GET", r"^/api/tv/search$", TVRoutes.api_tv_search, False),
     ("GET", r"^/api/tv/suggest$", TVRoutes.api_tv_suggest, False),
     ("GET", r"^/api/tv/channel/([^/]+)$", TVRoutes.api_tv_channel, False),
+    ("GET", r"^/api/tv/channel/([^/]+)/related$", TVRoutes.api_tv_channel_related, False),
     ("GET", r"^/api/tv/playlist/([^/]+)$", TVRoutes.api_tv_playlist, False),
     ("GET", r"^/api/tv/watch/([^/]+)$", TVRoutes.api_tv_watch, False),
     ("POST", r"^/api/tv/prefetch/([^/]+)$", TVRoutes.api_tv_prefetch, False),
@@ -3757,6 +3874,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library, False),
     ("POST", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library_set, False),
     ("GET", r"^/api/tv/addon/credits/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_credits, False),
+    ("GET", r"^/api/tv/addon/similar/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_similar, False),
     ("GET", r"^/api/tv/addon/person$", TVRoutes.api_tv_addon_person, False),
     ("GET", r"^/api/tv/addon/where/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_where, False),
     ("GET", r"^/api/tv/addon/services$", TVRoutes.api_tv_addon_services, False),

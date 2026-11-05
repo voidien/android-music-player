@@ -534,6 +534,27 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Phase 3: remote and screen fixes from the box audit (0.2.136, app 1.0.179; the owner's picks, 2026-11-04)
+
+- **The mini-player on a TV is a chip at the top right** (what plays, play/pause, next, stop; OK opens the player): no
+  video drawn over the page any more (`corner()` sends the app no corner on the 10-foot layout), so it covers no posters
+  [m1]. The remote: Up past the page's top row reaches it; Right at a row's end, Down past the page and Left from the side
+  menu no longer fall into it [B5] (`SpatialNav.move`). Holding Play/Pause still goes to it.
+- **The side menu's Playing keeps its place**, dimmed and passed over when nothing plays (`nowItem`: `tabindex=-1`, which
+  the remote skips), so the rail is always the same length.
+- **Left into the side menu lands on this page's own item** (the Search page: Search), not the one nearest the row [m7].
+- **In the app, Left and Right with nowhere to go stay on the page** (Android moved the focus to one of its own views:
+  an unlabelled stop with no highlight [m12]); the corner video's views take no focus either.
+- **Search: Up from the box goes to the section it searches** (the QA report landed on Anime); the first page of
+  YouTube results shows at once (`?first=1`: one request), the rest is asked for meanwhile and shown as you near the end
+  [B7]. Search already starts on the section you used last (it asks only when nothing was ever picked on that device).
+- **A focused card's picture no longer covers its title** (room under it), and **a page's first screen keeps its
+  header in view** (focusing something there scrolls the page to its top) [m8].
+- **The player's panel never opens with its focus on Subscribe** (with no Up next row: its first view chip).
+- **The app's player:** its icon buttons show focus as a light disc with a white ring [m4]; its menus (Quality, CC,
+  Sound, Audio and subtitles) appear at once, in place: Android's dialog slide-in made them look late and the quality
+  one seem to jump [m5] (`Theme.EncoreTV.Dialog`, no window animation).
+
 ## The second box audit (app 1.0.176): playback fixes (the owner's phase 2, 2026-11-04; with the next release)
 
 Decided on the "What's next, in phases" page (the owner, 2026-11-04). The audit's IDs in brackets.

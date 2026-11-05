@@ -57,6 +57,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         positionText?.text = String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
     }
     init {
+        if (activity.isTV) lookAll(controller)   // (a TV: focus that shows from the couch; phones keep Media3's ripple)
         (controller as? androidx.media3.ui.PlayerControlView)?.setProgressUpdateListener { position, _ -> hourPlace(position) }
         find<View>(androidx.media3.ui.R.id.exo_progress)?.let { it as? androidx.media3.ui.TimeBar }?.addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
             override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) = hourPlace(position)
@@ -105,11 +106,30 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private var addon = false   // a movie or an episode (from the profile's addon), not a YouTube video
     private var metaId: String? = null
 
+    /** An icon button's look: on focus a light disc with a white ring, plain to see across the room (Media3's own was
+     *  a faint grey circle: the QA report's m4); pressed, the disc; otherwise nothing. */
+    private fun focusLook(): android.graphics.drawable.Drawable = android.graphics.drawable.StateListDrawable().apply {
+        fun disc(fill: Int, stroke: Int) = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(fill); if (stroke != 0) setStroke(dp(3), stroke)
+        }
+        addState(intArrayOf(android.R.attr.state_focused), disc(0x55FFFFFF, Color.WHITE))
+        addState(intArrayOf(android.R.attr.state_pressed), disc(0x40FFFFFF, 0))
+        addState(intArrayOf(), android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+    }
+
+    /** Media3's own icon buttons (play, previous, next, CC, the gear...) get the same look as ours. */
+    private fun lookAll(v: View?) {
+        when (v) {
+            is ImageButton -> v.background = focusLook()
+            is ViewGroup -> for (i in 0 until v.childCount) lookAll(v.getChildAt(i))
+        }
+    }
+
     private fun button(desc: String, path: String, what: String): ImageButton = ImageButton(activity).apply {
         contentDescription = desc
         setImageDrawable(PathIcon(path))
         scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-        background = gear?.background?.constantState?.newDrawable()?.mutate()
+        background = focusLook()
         setPadding(dp(12), dp(12), dp(12), dp(12))
         isFocusable = true
         visibility = View.GONE

@@ -807,6 +807,7 @@ class MainActivity : Activity() {
             (video.parent as? ViewGroup)?.removeView(video)
             root.addView(video, FrameLayout.LayoutParams(1, 1))
             video.isFocusable = false
+            video.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS   // (nothing in it either: the QA report's m12, an unlabelled stop)
             video.setControllerAutoShow(false)
             video.hideController()
             video.setOnTouchListener { _, e ->   // (a tap on it: back to the video, as on the page's corner player)
@@ -819,6 +820,7 @@ class MainActivity : Activity() {
             (video.parent as? ViewGroup)?.removeView(video)
             column.addView(video, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
             video.isFocusable = true
+            video.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
             video.setOnTouchListener(gestures)
             video.setControllerAutoShow(videoShown && !overlayShown)
             video.post { reattachVideo() }

@@ -863,6 +863,16 @@ def set_album_saved(uid, album, on):
 MAX_SUBSCRIPTIONS = 2000
 
 
+def co_subscribed(cid, uid, most=20):
+    """What the other profiles that subscribe to channel cid also subscribe to: [channel] by how many, never who
+    (kids profiles' left out)."""
+    rows = conn().execute(
+        "SELECT o.channel AS channel, COUNT(*) AS n FROM tv_subscriptions s JOIN tv_subscriptions o ON o.user_id = s.user_id "
+        "WHERE s.channel_id=? AND s.user_id != ? AND o.channel_id != ? "
+        "AND s.user_id NOT IN (SELECT user_id FROM tv_kids) GROUP BY o.channel_id ORDER BY n DESC LIMIT ?", (cid, uid, cid, most))
+    return [json.loads(r["channel"]) for r in rows]
+
+
 def subscriptions(uid):
     return [json.loads(r["channel"]) for r in conn().execute(
         "SELECT channel FROM tv_subscriptions WHERE user_id=? ORDER BY created DESC", (uid,))]
