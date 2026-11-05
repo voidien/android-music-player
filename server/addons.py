@@ -239,8 +239,9 @@ SIZE_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(TB|GB|MB|GiB|MiB|TiB)\b", re.I)
 def describe(text):
     """What a version's name and description say about it (AIOStreams and most addons put it there)."""
     low = (text or "").lower()
-    h = next((n for pat, n in ((r"\b(2160p|4k|uhd)\b", 2160), (r"\b1440p\b", 1440), (r"\b1080p\b", 1080), (r"\b720p\b", 720),
-                                (r"\b(576p|480p|sd)\b", 480)) if re.search(pat, low)), None)
+    # (AIOStreams' names say "4K UHD", "FHD", "HD": 1080p and 720p by their names; "HDR" and "UHD" aren't "HD")
+    h = next((n for pat, n in ((r"\b(2160p|4k|uhd)\b", 2160), (r"\b(1440p|qhd)\b", 1440), (r"\b(1080p|fhd|full ?hd)\b", 1080),
+                                (r"\b720p\b|(?<![-\w])hd(?![-\w])", 720), (r"\b(576p|480p|sd)\b", 480)) if re.search(pat, low)), None)
     codec = next((c for pat, c in ((r"\b(hevc|x265|h\.?265)\b", "hevc"), (r"\bav1\b", "av1"), (r"\b(avc|x264|h\.?264)\b", "h264"),
                                    (r"\bvp9\b", "vp9")) if re.search(pat, low)), None)
     audio = next((a for pat, a in ((r"\batmos\b", "atmos"), (r"\btrue-?hd\b", "truehd"), (r"\bdts[- ]?(hd|x|ma)\b", "dts-hd"),
@@ -251,7 +252,7 @@ def describe(text):
     if m:
         n, unit = float(m.group(1).replace(",", ".")), m.group(2).lower()
         size = int(n * {"tb": 1e12, "tib": 2 ** 40, "gb": 1e9, "gib": 2 ** 30, "mb": 1e6, "mib": 2 ** 20}[unit])
-    return {"height": h, "codec": codec, "audio": audio, "size": size,
+    return {"height": h, "codec": codec, "audio": audio, "size": size, "length": length_of(text or ""), "seeders": seeders_of(text or ""),
             "dv": bool(re.search(r"\b(dv|dovi|dolby ?vision)\b", low)),
             "hdr": bool(re.search(r"\b(hdr10\+?|hdr|hlg)\b", low)), "lang": lang_of(text or "")}
 
@@ -270,6 +271,27 @@ def cached_of(text):
     if NOT_CACHED_RE.search(text):
         return False
     return True if CACHED_RE.search(text) else None
+
+
+# what the owner's AIOStreams format also says: the file's length ("⏱️ 23m:40s", "⏱️ 1h:52m:10s") and, for a version the
+# debrid service doesn't have, how many share its torrent ("🌱 37")
+LENGTH_RE = re.compile(r"\u23f1\ufe0f?\s*(?:(\d{1,2})\s*h[:\s]*)?(?:(\d{1,3})\s*m[:\s]*)?(?:(\d{1,2})\s*s)?")
+SEEDERS_RE = re.compile(r"(?:\U0001f331|\U0001f464|\u2b06\ufe0f?)\s*(\d{1,6})\b")
+
+
+def length_of(text):
+    """The file's length in seconds, as the version's text says, or None."""
+    m = LENGTH_RE.search(text)
+    if not m or not any(m.groups()):
+        return None
+    sec = int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)
+    return sec or None
+
+
+def seeders_of(text):
+    """How many share its torrent, as the version's text says ("🌱 37", "👤 37", "⬆️ 37"), or None."""
+    m = SEEDERS_RE.search(text)
+    return int(m.group(1)) if m else None
 
 
 def lang_of(text):

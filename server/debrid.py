@@ -624,8 +624,10 @@ class DebridRoutes:
                 why.append("ready already")
                 continue
             cands = [x for x in found if x["public"].get("cached") is False and x.get("hash")]
-            if pack_first:
-                cands.sort(key=lambda x: 0 if x["public"].get("pack") else 1)
+            # (a season pack first for the next season; then the one most people share, as the version's text says:
+            # "🌱 37"; one that says nobody does, last; the addon's order otherwise)
+            cands.sort(key=lambda x: ((0 if x["public"].get("pack") else 1) if pack_first else 0,
+                                      -(x["public"].get("seeders") if x["public"].get("seeders") is not None else 0.5)))
             if not cands:
                 why.append("none to ask for")
                 continue

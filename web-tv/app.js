@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.132";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.133";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1382,7 +1382,9 @@ const Player = (() => {
   // its end counted the episode as watched and the next one started): a version that says it isn't Ready ("❌ Not Ready
   // (RD)") whose file is under 3 minutes. Never counted; the next best version plays, a Ready one first.
   let clipFor = "", clipStart = 0, debridAheadFor = null;
-  const isClip = (v, dur) => dur > 0 && dur < 180 && v?.cached === false && !v?.rd?.ready;
+  // (or, when its text doesn't say Ready or Not Ready, one that gives its length, "⏱️ 23m:40s", playing a file under
+  // 3 minutes and a fifth of that)
+  const isClip = (v, dur) => dur > 0 && dur < 180 && !v?.rd?.ready && (v?.cached === false || (v?.cached == null && v?.length > 300 && dur < v.length * 0.2));
   const clipNow = () => cur?.type === "addon" && !!addonPlan?.version && clipFor === `${cur.id}|${addonPlan.version.v}`;
   function savePos(sync = true) {
     if (!cur || shown !== cur.id || cur.live || E.live || (!E.time && !sync) || clipNow()) return;
@@ -3142,7 +3144,8 @@ const Titles = (() => {
     if (v.cached !== false || !v.hashed) return null;
     const what = v.pack ? (v.pack === "the whole season" ? "the whole season" : v.pack) : "it";
     if (v.rd?.dead) {   // (nobody sharing it: the next Not Ready one that says its torrent, not asked for yet)
-      const other = all.find((x) => x !== v && x.cached === false && x.hashed && !x.rd);
+      const other = all.filter((x) => x !== v && x.cached === false && x.hashed && !x.rd)   // (the one most people share, as its text says)
+        .sort((a, b) => (b.seeders ?? 0.5) - (a.seeders ?? 0.5))[0];
       return { label: "Nobody is sharing this one", icon: "info", sub: other ? `Get the next one ready instead: ${label(other)}` : "Pick another version",
         run: () => other && askReady(kind, item, show, other) };
     }

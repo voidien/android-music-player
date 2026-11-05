@@ -612,6 +612,11 @@ Decided on the "What's next, in phases" page (the owner, 2026-11-04). The audit'
   (`DEBRID_TIDY_AFTER`); Your Real-Debrid (#/debrid, from Account) lists the account's torrents with Remove. Only the
   next episode and season are ever asked for by themselves (nothing nightly: the owner's pick). The real Real-Debrid
   answers these as its API documents; only the fake one has run them.
+- **What the owner's AIOStreams format says, read (0.2.133).** Names "FHD" / "HD" / "QHD" are 1080p / 720p / 1440p ("HDR",
+  "UHD" and "DTS-HD" aren't "HD"); "⏱️ 23m:40s" is the file's length (`length`: a version that doesn't say Ready or Not
+  Ready, playing a file under 3 minutes and a fifth of that, is the "not cached yet" clip too); "🌱 37" is how many share
+  its torrent (`seeders`: the next episode or season ahead, and "Nobody is sharing this one", pick the one most share).
+  For Get it ready the format needs the torrent's hash: `{?🔗 {stream.infoHash}?}` as its last line (Encore hides it).
 - **Trakt's live progress goes in order:** each profile's scrobbles are sent one at a time from a queue
   (`trakt_queue`); two heartbeats a moment apart ("playing", then "stopped") used to go in two background tasks that
   could reach Trakt the wrong way round, leaving it thinking the episode still played.

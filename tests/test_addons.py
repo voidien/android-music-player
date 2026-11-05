@@ -36,10 +36,18 @@ def test_addresses_the_server_may_fetch(monkeypatch):
 
 def test_what_a_version_says():
     d = addons.describe("Movie.2160p.UHD.BluRay.REMUX.HDR.DV.HEVC.TrueHD.Atmos.7.1-GRP.mkv 58.3 GB")
-    assert d == {"height": 2160, "codec": "hevc", "audio": "atmos", "size": int(58.3e9), "dv": True, "hdr": True, "lang": None}
+    assert d == {"height": 2160, "codec": "hevc", "audio": "atmos", "size": int(58.3e9), "length": None, "seeders": None, "dv": True, "hdr": True, "lang": None}
     d = addons.describe("Movie 1080p WEB-DL DDP5.1 H.264 4.2GB")
     assert (d["height"], d["codec"], d["audio"], d["dv"], d["hdr"]) == (1080, "h264", "eac3", False, False)
     assert addons.describe("")["height"] is None
+
+
+def test_what_the_owners_format_says():
+    # names "🚀FHD" / "HD" / "🔥4K UHD"; "HDR" and "UHD" aren't "HD"; the length and the people sharing it
+    assert [addons.describe(t)["height"] for t in ("🚀FHD", "HD", "🔥4K UHD", "📺 HDR | DV", "QHD", "Full HD", "🎧 DTS-HD MA")] == [1080, 720, 2160, None, 1440, 1080, None]
+    d = addons.describe("🎥 WEB-DL 🎞️ AVC ⏱️ 23m:40s\n📦 1.68 GB 📊 9.49 Mbps 🌱 37\n❌ Not Ready (RD)")
+    assert (d["length"], d["seeders"], d["size"]) == (23 * 60 + 40, 37, int(1.68e9))
+    assert addons.describe("⏱️ 1h:52m:10s")["length"] == 6730 and addons.describe("no length here")["length"] is None
 
 
 def test_whether_the_debrid_service_has_it():
