@@ -534,6 +534,29 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## Phase 5: Your stats (0.2.138; the owner's picks, 2026-11-04)
+
+- **What counts:** time really playing, from the player's heartbeat (`POST /api/tv/playing`, every 30 s and on each
+  change): the time between two beats counts for what played at the first, when it was playing and they're at most
+  90 s apart (`stats.beat`). Kept a day at a time per video, movie or show (a show's episodes count as the show), with
+  what each one is (`tv_watch_time`, `tv_watch_keys`). Every profile, kids profiles too (their adult's own time limit
+  still uses `tv_kids_time`). Counting starts with this version; **before that, an estimate** from the history: each
+  YouTube play kept (its length, at most 2 hours; 10 minutes when not known), each finished movie (110 min) and each
+  finished episode (42 min, an anime's 24), Trakt's included. It's shown as "about".
+- **Your stats** (`#/stats`, from Library → Your stats; `GET /api/tv/stats?range=week|month|year|all`): today, this
+  week, month and year; the streak (days in a row with 15 minutes or more; today counts once it has them) and the
+  best one; the last 30 days as bars (a day with 15+ minutes lit); what you watched most in the range: shows and
+  movies, channels, videos, and genres (TMDB's, for titles Encore matched; Anime too), each with its time.
+- **Everyone's** (`#/stats/household`, admins; `GET /api/tv/stats/household`): each profile's week, month and year, its
+  streak and its top titles this year, kids profiles marked.
+- **Your week, on Sundays** (settings `tv_week_alert`, off until turned on from Your stats): an alert from Sunday to
+  Tuesday with last week's time, what most and the streak; the phone app notifies it like the others.
+- **Download your history** (not on a TV; `GET /api/tv/stats/export`): a CSV file with each YouTube play kept and the
+  time on each thing a day at a time. A cell that starts like a formula gets a ' in front (a spreadsheet never runs it).
+- **Pick back up?**, a Home row (after Coming this week; Edit Home has it): a movie or an episode left in the middle
+  over 3 weeks ago (and under two years), else that show's next episode once it's out, each saying how long ago
+  (`GET /api/tv/addon/pickup`; `TV_PICKUP_AFTER` seconds, 0 in tests).
+
 ## Phase 4: finding more to watch (0.2.137, app 1.0.180; the owner's picks, 2026-11-04)
 
 - **More like this on a movie's or a show's page** (under its episodes): TMDB's recommendations, then Trakt's related

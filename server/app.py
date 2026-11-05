@@ -41,13 +41,14 @@ import pinlock  # noqa: E402
 import kids  # noqa: E402
 import devices  # noqa: E402
 import debrid  # noqa: E402
+import stats  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.137"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.138"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -174,7 +175,7 @@ def features_for(user):
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 # Encore TV's Home rows (web-tv/app.js HOME_ROWS has their names and order)
-TV_HOME_ROWS = ("spotlight", "continue", "live", "subs", "foryou", "later", "alerts", "newEpisodes", "coming", "library", "animePlan")
+TV_HOME_ROWS = ("spotlight", "continue", "live", "subs", "foryou", "later", "alerts", "newEpisodes", "coming", "pickup", "library", "animePlan")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
                     "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS),
                     "anime_skip": dict(aniskip.DEFAULTS), "show_skip": dict(aniskip.DEFAULTS), "tv_sound": "off"}
@@ -1163,7 +1164,7 @@ def build_changes(v):
     return out[:30]
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -1789,7 +1790,7 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
             patch["stream_quality"] = body["stream_quality"]
         if body.get("download_fmt") in DOWNLOAD_FORMATS:
             patch["download_fmt"] = body["download_fmt"]
-        for k in ("cache_on_play", "sync_likes", "autoplay"):
+        for k in ("cache_on_play", "sync_likes", "autoplay", "tv_week_alert"):   # (tv_week_alert: Encore TV's Sunday "Your week", stats.py)
             if k in body:
                 patch[k] = bool(body[k])
         if "tv_services" in body:   # Encore TV movies and shows: the streaming services this profile has (TMDB ids)
@@ -2631,6 +2632,7 @@ pinlock.setup(sys.modules[__name__])
 kids.setup(sys.modules[__name__])
 devices.setup(sys.modules[__name__])
 debrid.setup(sys.modules[__name__])
+stats.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
@@ -2721,7 +2723,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

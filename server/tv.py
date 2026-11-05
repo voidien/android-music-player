@@ -32,6 +32,7 @@ import alerts
 import anime
 import introdb
 import debrid
+import stats
 import kids
 import dash
 import devices
@@ -1521,6 +1522,7 @@ FINISHED = {}   # (profile, video id) -> when it was finished here (its last hea
 
 # A movie's or an episode's file under this is the debrid service's "not cached yet, try again soon" clip (the owner,
 # 2026-11-04: an uncached version played it, and its end counted the episode as watched): never counted, nor told to Trakt
+PICKUP_AFTER = int(os.environ.get("TV_PICKUP_AFTER", str(21 * 86400)))   # Home's Pick back up?: stopped over 3 weeks ago
 MIN_REAL_S = int(os.environ.get("TV_MIN_REAL_S", "90"))   # (the browser tests play 6-second files: 0 there)
 
 
@@ -2162,6 +2164,40 @@ class AddonRoutes:
 
     def api_tv_addon_continue(self, qs):
         self.send_json({"items": self.continue_titles(self.addon())})
+
+    def api_tv_addon_pickup(self, qs):
+        """Home's Pick back up? (the owner's pick, 2026-11-04): what you stopped partway more than 3 weeks ago (and less
+        than two years): a movie or an episode left in the middle (where you stopped), else a show's next episode, once
+        it's out; the most recently stopped first, each saying how long ago."""
+        a = self.addon()
+        now = time.time()
+        old, too_old = now - PICKUP_AFTER, now - 2 * 365 * 86400
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+
+        def ago(t):
+            w = max(1, round((now - t) / (7 * 86400)))
+            return "Stopped a week ago" if w == 1 else f"Stopped {w} weeks ago" if w < 9 else f"Stopped {round((now - t) / (30 * 86400))} months ago"
+        out, shows = [], set()
+        for c in app.store.continue_watching(self.uid, 200, titles=True):
+            u, pos, dur = c.get("updated") or 0, c.get("pos") or 0, c.get("dur") or 0
+            if not (too_old < u < old) or not dur or not (0.03 < pos / dur < 0.9):
+                continue
+            show = c.get("show") or (anime.addon_show(c.get("item", "")) if c.get("kind") == "series" else None)
+            if show:
+                if show in shows:
+                    continue
+                shows.add(show)
+            out.append({**c, "why": ago(u)})
+        rows = [w for w in app.store.title_watches(self.uid, 200) if w["kind"] == "series" and w.get("last_episode")
+                and too_old < (w.get("last") or 0) < old and w["key"].split(":", 1)[1] not in shows][:12]
+        jobs = {w["key"]: (w, FANOUT.submit(self.next_episode, a, w, today)) for w in rows}
+        concurrent.futures.wait([j for _, j in jobs.values()], timeout=20)
+        for w, j in jobs.values():
+            hit = j.result() if j.done() and not j.exception() else None
+            if hit:
+                out.append({**addon_episode(hit[0], hit[1], next=True), "updated": w["last"], "why": ago(w["last"])})
+        out.sort(key=lambda x: -(x.get("updated") or 0))
+        self.send_json({"items": anime.unify(self.user, out)[:20]})
 
     # -- Next Up, shows you follow and their new episodes
     def continue_titles(self, a):
@@ -2869,6 +2905,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
                         stopped=b.get("stopped") is True, health=clean_health(b.get("health")), path=self.conn_path())
         dur = b.get("dur") if isinstance(b.get("dur"), (int, float)) and not isinstance(b.get("dur"), bool) and 0 < b.get("dur") < 864000 else 0
+        stats.beat(self.uid, did, item, b.get("playing") is True and b.get("stopped") is not True)   # (Stats: how long, on what)
         if getattr(self, "kid", None):
             kids.beat(self.uid, did, b.get("playing") is True and b.get("stopped") is not True)   # (its adult sees how long)
         else:
@@ -3862,6 +3899,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/home$", TVRoutes.api_tv_addon_home, False),
     ("GET", r"^/api/tv/addon/search$", TVRoutes.api_tv_addon_search, False),
     ("GET", r"^/api/tv/addon/continue$", TVRoutes.api_tv_addon_continue, False),
+    ("GET", r"^/api/tv/addon/pickup$", TVRoutes.api_tv_addon_pickup, False),
     ("POST", r"^/api/tv/addon/follow$", TVRoutes.api_tv_addon_follow, False),
     ("GET", r"^/api/tv/addon/follows$", TVRoutes.api_tv_addon_follows, False),
     ("GET", r"^/api/tv/addon/new-episodes$", TVRoutes.api_tv_addon_new_episodes, False),

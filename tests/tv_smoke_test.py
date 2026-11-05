@@ -435,6 +435,26 @@ def main():
         check("playing: needs its device id", other.req("/api/tv/playing", method="POST", body={"video": {"id": "vvvvvvvvvv2"}})[0] == 400)
         other.j("/api/tv/playing", method="POST", body={"device": "kidphone00001", "stopped": True})
         me.j("/api/tv/playing", method="POST", body={"device": "livingroomtv1", "stopped": True})
+        # Your stats (stats.py): the time between two heartbeats while playing counts, for what played
+        beat = lambda playing: me.j("/api/tv/playing", method="POST", body={"device": "statstv000001", "pos": 10, "playing": playing,  # noqa: E731
+                                                                            "video": {"id": "vvvvvvvvvv1", "title": "First Video", "channel": {"name": "Fake Channel"}}})
+        beat(True)
+        _time.sleep(1.2)
+        beat(True)
+        beat(False)
+        mine = me.j("/api/tv/stats?range=week")
+        check("Your stats: time really playing counts, for what played and its channel",
+              mine["totals"]["today"] >= 1 and mine["videos"][0]["id"] == "vvvvvvvvvv1" and mine["channels"][0]["name"] == "Fake Channel"
+              and mine["counted_from"] and len(mine["days"]) == 30 and mine["streak"]["goal"] == 900)
+        hh = me.j("/api/tv/stats/household")["profiles"]
+        check("everyone's stats: each profile, for admins only", {p["name"] for p in hh} >= {"kid"} and other.req("/api/tv/stats/household")[0] == 403)
+        code, hdrs, body = me.req("/api/tv/stats/export")
+        text = body.decode("utf-8-sig")
+        check("your history as a file (CSV)", code == 200 and text.startswith("date,time,what") and "watched that day" in text
+              and "attachment" in hdrs.get("Content-Disposition", ""))
+        check("the Sunday alert: off until turned on", me.j("/api/me/settings", method="POST", body={"tv_week_alert": True})["settings"]["tv_week_alert"] is True)
+        me.j("/api/me/settings", method="POST", body={"tv_week_alert": False})
+        me.j("/api/tv/playing", method="POST", body={"device": "statstv000001", "stopped": True})
         me.j("/api/tv/server-library/vvvvvvvvvv1", method="DELETE")
         check("removed from the server", me.j("/api/tv/server-library/ids")["ids"] == {} and me.req("/api/tv/file/vvvvvvvvvv1")[0] == 404)
         check("plays from YouTube again", me.j("/api/tv/play/vvvvvvvvvv1")["type"] == "dash")

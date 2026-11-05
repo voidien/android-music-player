@@ -316,6 +316,14 @@ MIGRATIONS = [
      "progress REAL NOT NULL DEFAULT 0, started REAL NOT NULL, checked REAL NOT NULL, done REAL, "
      "ours INTEGER NOT NULL DEFAULT 1, played REAL, PRIMARY KEY (user_id, hash))",
      "DROP TABLE IF EXISTS tv_debrid_jobs"),
+    # Stats (stats.py): how long each profile watched what, a day at a time (the player's heartbeat: really playing), and
+    # what each one was (its name, channel or show, picture, genres), kept apart so a day's rows stay small
+    ("CREATE TABLE IF NOT EXISTS tv_watch_time (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "day TEXT NOT NULL, key TEXT NOT NULL, seconds REAL NOT NULL, PRIMARY KEY (user_id, day, key))",
+     "DROP TABLE IF EXISTS tv_watch_time"),
+    ("CREATE TABLE IF NOT EXISTS tv_watch_keys (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "key TEXT NOT NULL, info TEXT NOT NULL, first REAL NOT NULL, last REAL NOT NULL, PRIMARY KEY (user_id, key))",
+     "DROP TABLE IF EXISTS tv_watch_keys"),
 ]
 
 
@@ -1743,6 +1751,54 @@ def kids_log(uid, kind, text):
 def kids_log_list(uid, kind, limit=100):
     return [{"text": r["text"], "at": r["at"]} for r in conn().execute(
         "SELECT text, at FROM tv_kids_log WHERE user_id=? AND kind=? ORDER BY at DESC LIMIT ?", (uid, kind, limit))]
+
+
+# ----------------------------------------------------------------- Stats (stats.py): time watched, a day at a time
+def watch_time_add(uid, day, key, seconds, info):
+    """seconds more of key (yt:<video>, movie:<id>, series:<show>) on day (local YYYY-MM-DD) for this profile; info:
+    what it is ({kind, title, channel: {id, name}, show, thumb, poster}), kept up to date."""
+    now = time.time()
+    with conn() as c:
+        c.execute("INSERT INTO tv_watch_time (user_id, day, key, seconds) VALUES (?,?,?,?) "
+                  "ON CONFLICT(user_id, day, key) DO UPDATE SET seconds=seconds+?", (uid, day, key, seconds, seconds))
+        c.execute("INSERT INTO tv_watch_keys (user_id, key, info, first, last) VALUES (?,?,?,?,?) "
+                  "ON CONFLICT(user_id, key) DO UPDATE SET info=?, last=?", (uid, key, json.dumps(info), now, now, json.dumps(info), now))
+
+
+def watch_days(uid, since="0000-00-00", until="9999-99-99"):
+    """{day: seconds} for this profile, days since..until (both counted)."""
+    return {r["day"]: r["s"] for r in conn().execute(
+        "SELECT day, SUM(seconds) AS s FROM tv_watch_time WHERE user_id=? AND day>=? AND day<=? GROUP BY day", (uid, since, until))}
+
+
+def watch_top(uid, since="0000-00-00", until="9999-99-99", limit=500):
+    """What this profile watched most, days since..until: [{key, seconds, days, info}], most first."""
+    return [{"key": r["key"], "seconds": r["s"], "days": r["n"], "info": json.loads(r["info"]) if r["info"] else {}} for r in conn().execute(
+        "SELECT t.key AS key, SUM(t.seconds) AS s, COUNT(*) AS n, k.info AS info FROM tv_watch_time t "
+        "LEFT JOIN tv_watch_keys k ON k.user_id = t.user_id AND k.key = t.key "
+        "WHERE t.user_id=? AND t.day>=? AND t.day<=? GROUP BY t.key ORDER BY s DESC LIMIT ?", (uid, since, until, limit))]
+
+
+def watch_first_day(uid):
+    """The first day this profile's time was counted, or None."""
+    r = conn().execute("SELECT MIN(day) AS d FROM tv_watch_time WHERE user_id=?", (uid,)).fetchone()
+    return r["d"] if r else None
+
+
+def watch_rows(uid):
+    """Every day's time on each thing, oldest first (the history download): [{day, key, seconds, info}]."""
+    return [{"day": r["day"], "key": r["key"], "seconds": r["seconds"], "info": json.loads(r["info"]) if r["info"] else {}} for r in conn().execute(
+        "SELECT t.day AS day, t.key AS key, t.seconds AS seconds, k.info AS info FROM tv_watch_time t "
+        "LEFT JOIN tv_watch_keys k ON k.user_id = t.user_id AND k.key = t.key WHERE t.user_id=? ORDER BY t.day, t.key", (uid,))]
+
+
+def tv_history_rows(uid, before=None):
+    """Every YouTube play kept (oldest first), or those before a time: [{played, video}] (the history download, and
+    Stats' estimate of the time before it counted)."""
+    q, args = "SELECT track, played FROM tv_history WHERE user_id=?", [uid]
+    if before is not None:
+        q, args = q + " AND played<?", args + [before]
+    return [{"played": r["played"], "video": json.loads(r["track"])} for r in conn().execute(q + " ORDER BY played", args)]
 
 
 def kids_time_add(uid, day, seconds):

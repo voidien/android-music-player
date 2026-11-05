@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.137";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.138";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -119,6 +119,7 @@ const ICONS = {
   heart: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
   heartOn: '<path d="M12 20s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
   plList: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h11M4 11h11M4 16h7"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 13v7M14.5 16.5h7"/>',
+  chart: '<path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/>',
   history: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 1 0 2.4-5.7M4 4.5v3.8h3.8M12 8v4.5l3 2"/>',
   trash: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   bell: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>',
@@ -459,7 +460,7 @@ function vcard(v, list) {
     <div class="thumb"><img loading="lazy" src="${img(v.thumb, 544)}" alt="">${badge}${bar}</div>
     <div class="v-title">${esc(v.title)}</div>
     <div class="v-sub">${esc(v.channel?.name || "")}</div>
-    <div class="v-sub">${esc(meta(v))}</div></a>`;
+    <div class="v-sub">${esc(v.why || meta(v))}</div></a>`;   // (why: Your stats' time on it)
 }
 function ccard(c) {
   const fp = FocusPane.note(`c:${c.id}`, { title: c.title, meta: c.subtitle || "" });   // (no picture: a channel's is a small round one)
@@ -2841,7 +2842,7 @@ function route() {
   // tab ever opened: the QA report)
   try { window.EncoreTVAndroid?.setBack?.(path === "/" || path === "" ? "home" : TOP_TABS.test(path) ? "tab" : ""); } catch { /* an older app */ }
   Player.park(watching);
-  const nav = /^\/(watch|movies|shows|title|play|anime)\b/.test(path) ? "watch" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later)/.test(path) ? "library" : "";
+  const nav = /^\/(watch|movies|shows|title|play|anime)\b/.test(path) ? "watch" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later|stats)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", watching);
   let r;
@@ -2873,6 +2874,8 @@ function route() {
   if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos", qs.get("sort") || "newest", qs.get("q") || ""));
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
+  if (path === "/stats") return done(renderStats(tok, qs.get("range") || "year"));
+  if (path === "/stats/household") return done(renderHousehold(tok));
   if (path === "/later") return done(renderLater(tok));
   if (path === "/debrid") return done(renderDebrid(tok));
   if (path === "/alerts") return done(renderAlerts(tok));
@@ -3288,7 +3291,7 @@ function acard(a) {
   const part = a.pos && a.dur && a.pos < a.dur;
   const bar = part ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * a.pos / a.dur))}%"></span>` : "";
   const se = a.season != null ? `<span class="ep-badge">S${a.season} E${a.episode}</span>` : "";
-  const sub = [a.season != null ? a.episode_name || `Episode ${a.episode}` : "", part ? timeLeft(a.pos, a.dur) : ""].filter(Boolean).join(" · ");
+  const sub = [a.season != null ? a.episode_name || `Episode ${a.episode}` : "", part ? timeLeft(a.pos, a.dur) : "", a.why || ""].filter(Boolean).join(" · ");
   const badge = a.next ? '<span class="badge">Next up</span>' : a.released && !a.pos ? `<span class="badge">${esc(a.released)}</span>` : "";
   const fp = FocusPane.note(`a:${a.id}`, { art: a.thumb || a.poster, title: a.name, about: a.overview || "",
     meta: [a.season != null ? `S${a.season} E${a.episode}${a.episode_name ? ` · ${a.episode_name}` : ""}` : "Movie", a.next ? "Next up" : part ? timeLeft(a.pos, a.dur) : ""].filter(Boolean).join(" · "),
@@ -5142,6 +5145,7 @@ const HomeRows = (() => {
     { id: "alerts", name: "New for you", what: "New episodes, anime and videos from channels with a bell" },
     { id: "newEpisodes", name: "New episodes", what: "Shows you follow", need: "tv_addons" },
     { id: "coming", name: "Coming this week", what: "New episodes of shows you follow, anime you're watching and reminders, the next 7 days", need: ["tv_addons", "tv_anime"] },
+    { id: "pickup", name: "Pick back up?", what: "Shows and movies you stopped partway, over 3 weeks ago", need: "tv_addons" },
     { id: "library", name: "Your library", what: "Movies and shows you want to watch or are watching", need: "tv_addons" },
     { id: "animePlan", name: "Anime: plan to watch", what: "From your anime list", need: "tv_anime" },
   ];
@@ -5204,6 +5208,11 @@ const HomeRows = (() => {
     if (id === "coming") {
       const r = await api("/api/tv/coming", { timeout: 60000 });
       return r.items?.length ? `<h2>Coming this week</h2><div class="grid shelf">${r.items.map(comingCard).join("")}</div>` : "";
+    }
+    if (id === "pickup") {
+      const r = await api("/api/tv/addon/pickup", { timeout: 60000 });
+      Positions.merge((r.items || []).filter((x) => x.pos));
+      return r.items?.length ? `<h2>Pick back up?</h2>${grid(r.items, sh)}` : "";
     }
     if (id === "library") {
       const lib = await api("/api/tv/addon/library");
@@ -5688,6 +5697,7 @@ async function renderLater(tok) {
 async function renderLibrary(tok) {
   view.innerHTML = `<h1>Library</h1>
     <div class="lib-links">
+      <a class="btn" href="#/stats">${svg("chart")} Your stats</a>
       <a class="btn" href="#/subscriptions">${svg("bell")} Subscriptions <span class="muted">${state.subs.size}</span></a>
       <a class="btn" href="#/later">${svg("clock")} Watch later <span class="muted">${state.later.size}</span></a>
       <a class="btn" href="#/liked">${svg("heart")} Liked videos</a>
@@ -5711,6 +5721,68 @@ async function renderLibrary(tok) {
           <div class="v-title">${esc(p.name)}</div></a>`).join("")}</div>`
       : '<div class="empty">No playlists yet. Use Save on a video, or New playlist.</div>';
   } catch (e) { if (!stale(tok)) $("#lib-pl").innerHTML = failed(e); }
+}
+
+// Your stats (the owner's picks, 2026-11-04): time really playing, from when Encore started counting (and about how long
+// before, from the history); today, this week, month and year; the last 30 days; the streak (a day counts at 15 minutes);
+// what you watched most (shows and movies, channels, videos, genres) this week, month, year or ever; the Sunday "Your
+// week" alert (off until turned on); the history as a file (not on a TV); admins: everyone's (#/stats/household)
+const hm = (sec) => { const m = Math.round((sec || 0) / 60), h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
+async function renderStats(tok, range) {
+  const ranges = [["week", "This week"], ["month", "This month"], ["year", "This year"], ["all", "All time"]];
+  if (!ranges.some(([k]) => k === range)) range = "year";
+  view.innerHTML = `<h1>Your stats</h1>${loading()}`;
+  let r;
+  try { r = await api(`/api/tv/stats?range=${enc(range)}`, { timeout: 45000 }); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Your stats</h1>${failed(e)}`; return; }
+  if (stale(tok)) return;
+  const t = r.totals, top = Math.max(...r.days.map((d) => d.seconds), r.streak.goal);
+  const since = r.counted_from ? new Date(`${r.counted_from}T12:00:00`).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }) : "";
+  const weekOn = state.me?.settings?.tv_week_alert === true;
+  const titles = r.titles.map((x) => ({ type: "title", kind: x.kind, id: x.key.split(":").slice(1).join(":"), name: x.title, poster: x.poster || x.thumb, why: hm(x.seconds) }));
+  const videos = r.videos.slice(0, 8).map((v) => ({ type: "video", id: v.id, title: v.title, thumb: v.thumb, channel: { name: v.channel }, why: hm(v.seconds) }));
+  view.innerHTML = `<div class="stats-page">
+    <div class="shelf-head"><h1>Your stats</h1>${state.me?.is_admin ? `<a class="btn small" href="#/stats/household">${svg("user")} Everyone's</a>` : ""}</div>
+    <div class="st-tiles">${[["Today", t.today], ["This week", t.week], ["This month", t.month], ["This year", t.year]].map(([n, v]) =>
+      `<div class="st-tile"><span class="muted small">${n}</span><b>${hm(v)}</b></div>`).join("")}
+      <div class="st-tile"><span class="muted small">Streak</span><b>${r.streak.current} day${r.streak.current === 1 ? "" : "s"}</b>
+        <span class="muted small">best ${r.streak.best} · 15 min a day counts</span></div></div>
+    <h2>The last 30 days</h2>
+    <div class="st-chart" role="img" aria-label="${esc(`The last 30 days: ${hm(r.days.reduce((a, d) => a + d.seconds, 0))} in all`)}">${r.days.map((d) =>
+      `<span class="st-bar${d.seconds >= r.streak.goal ? " goal" : ""}" style="height:${Math.max(2, Math.round(100 * d.seconds / top))}%" title="${esc(`${d.day}: ${hm(d.seconds)}`)}"></span>`).join("")}</div>
+    <div class="st-axis muted small"><span>30 days ago</span><span>Today</span></div>
+    <p class="muted small">${since ? `Counted since ${esc(since)}: ${hm(t.all)} in all.` : "Nothing counted yet: it starts the next time something plays."}${r.before.seconds >= 600 ? ` Before that, about ${hm(r.before.seconds)} more, from your history.` : ""}</p>
+    <div class="chips" id="st-range">${ranges.map(([k, n]) => `<a class="chip ${k === range ? "active" : ""}" href="#/stats?range=${k}">${n}</a>`).join("")}</div>
+    ${titles.length ? `<h2>Shows and movies</h2>${posterRow(titles)}` : ""}
+    ${r.channels.length ? `<h2>Channels</h2><div class="chips st-channels">${r.channels.map((c) => c.id
+      ? `<a class="chip" href="#/channel/${enc(c.id)}">${esc(c.name || c.id)} <span class="muted">${hm(c.seconds)}</span></a>`
+      : `<span class="chip">${esc(c.name || "?")} <span class="muted">${hm(c.seconds)}</span></span>`).join("")}</div>` : ""}
+    ${videos.length ? `<h2>Videos</h2>${grid(videos, { shelf: true })}` : ""}
+    ${r.genres.length ? `<h2>Genres</h2><div class="st-genres">${r.genres.map((g) => `<span class="st-genre">${esc(g.name)} <span class="muted">${hm(g.seconds)}</span></span>`).join("")}</div>` : ""}
+    ${!titles.length && !videos.length ? '<div class="empty">Nothing watched in this time yet.</div>' : ""}
+    <div class="actions st-actions">
+      ${kidMode() ? "" : `<button class="btn" id="st-week" aria-pressed="${weekOn}">${svg("bell")} Your week, on Sundays: ${weekOn ? "on" : "off"}</button>`}
+      ${tvMode || kidMode() ? "" : `<a class="btn" href="/api/tv/stats/export" download>${svg("download")} Download your history</a>`}
+    </div></div>`;
+  $("#st-week")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget, on = b.getAttribute("aria-pressed") !== "true";
+    try {
+      state.me = await api("/api/me/settings", { method: "POST", body: { tv_week_alert: on } });
+      b.setAttribute("aria-pressed", String(on)); b.innerHTML = `${svg("bell")} Your week, on Sundays: ${on ? "on" : "off"}`;
+      toast(on ? "On Sundays, an alert with your week" : "No Sunday alert");
+    } catch (er) { toast(er.message); }
+  });
+}
+// Everyone's time (admins): each profile's week, month and year, its streak and what it watched most this year
+async function renderHousehold(tok) {
+  view.innerHTML = `<h1>Everyone's stats</h1>${loading()}`;
+  let r;
+  try { r = await api("/api/tv/stats/household", { timeout: 45000 }); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Everyone's stats</h1>${failed(e)}`; return; }
+  if (stale(tok)) return;
+  view.innerHTML = `<h1>Everyone's stats</h1><p class="muted small">Time really playing, since Encore started counting. Kids profiles too.</p>
+    <div class="st-people">${r.profiles.map((p) => `<div class="job st-person" tabindex="0">
+      <span class="v-title">${esc(p.name)}${p.kid ? ' <span class="badge">Kids</span>' : ""}</span>
+      <span class="small">This week ${hm(p.week)} · this month ${hm(p.month)} · this year ${hm(p.year)}${p.streak >= 2 ? ` · ${p.streak} days in a row` : ""}</span>
+      <span class="muted small">${p.top.length ? esc(p.top.map((x) => `${x.title} (${hm(x.seconds)})`).join(", ")) : "Nothing this year yet"}</span></div>`).join("")}</div>`;
 }
 
 async function renderSimple(tok, title, url, empty, isHistory = false) {
@@ -7165,7 +7237,8 @@ const SpatialNav = (() => {
       }
     }
     const firsts = location.hash.startsWith("#/search") ? ["#view input[type=search]", "#view .grid a"]
-      : ["#view .title-page .actions .btn.accent", "#view .anime-page .actions .btn", "#view .d-cards .d-card", "#view .grid a", "#view .spotlight .btn", "#view .chip", "#view input[type=search]"];
+      : ["#view .title-page .actions .btn.accent", "#view .title-page .actions .btn", "#view .anime-page .actions .btn", "#view #st-range .chip.active",
+        "#view .d-cards .d-card", "#view .grid a", "#view .spotlight .btn", "#view .chip", "#view input[type=search]"];   // (a show's page: its buttons, not More like this under its episodes; Your stats: its range, the numbers above in view)
     for (const q of firsts) { const el = $$(q).find(visible); if (el) return el; }
     return $$(SEL, $("#view")).find((el) => visible(el) && !el.closest("[hidden]")) || null;   // else the first thing on it
   }

@@ -566,6 +566,21 @@ try {
   await page.goto(BASE + "/#/history");
   await page.waitForSelector(".grid .vcard");
   ok(await page.$$eval(".grid .vcard", (v) => v.length) >= 2, "history page");
+  // Your stats (the owner's picks, 2026-11-04): from Library; the numbers, the last 30 days, the streak, what most
+  await page.goto(BASE + "/#/library");
+  await page.click('.lib-links a[href="#/stats"]');
+  await page.waitForSelector(".stats-page .st-tile");
+  ok(await page.$$eval(".st-tile", (t) => t.length) === 5 && await page.$$eval(".st-chart .st-bar", (b) => b.length) === 30
+    && /active/.test(await page.getAttribute('#st-range a[href="#/stats?range=year"]', "class")), "Your stats: from Library, the numbers, the last 30 days, this year's");
+  ok(!!(await page.$('a[href="/api/tv/stats/export"][download]')) && !!(await page.$('a[href="#/stats/household"]')), "Your stats: Download your history, and Everyone's for an admin");
+  await page.click("#st-week");
+  await page.waitForSelector('#st-week[aria-pressed="true"]');
+  ok((await (await page.request.get(BASE + "/api/me")).json()).settings.tv_week_alert === true, 'Your stats: the Sunday "Your week" alert, turned on');
+  await page.click("#st-week");
+  await page.waitForSelector('#st-week[aria-pressed="false"]');
+  await page.click('a[href="#/stats/household"]');
+  await page.waitForSelector(".st-person");
+  ok(/viewer/.test(await page.textContent(".st-people")), "Everyone's stats: each profile's time (admins)");
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
@@ -958,6 +973,9 @@ try {
     const cp = await cctx.newPage();
     await cp.goto(BASE + "/#/title/series/tt0000002");
     await cp.waitForSelector("#t-cast .person");
+    await cp.waitForSelector("#t-similar .tcard");
+    ok(await cp.evaluate(() => !!document.activeElement?.closest(".title-page .actions")),
+      "TV: a show's page lands on its buttons (not More like this, under its episodes) " + await cp.evaluate(() => document.activeElement?.id || document.activeElement?.className));
     await cp.evaluate(() => { const p = [...document.querySelectorAll("#t-cast .person")].at(-1); p.focus(); p.scrollIntoView({ inline: "nearest", block: "center" }); });
     await sleep(300);
     ok(await cp.evaluate(() => document.body.dataset.layout === "tv" && document.querySelector("main").scrollLeft === 0
@@ -1002,7 +1020,7 @@ try {
       return out;
     });
     const pages = ["#/", "#/movies", "#/shows", "#/anime", "#/title/series/tt0000002", "#/title/movie/tt0000001", "#/movies/discover?type=movie",
-      "#/movies/library", "#/library", "#/search?s=yt&q=cats", "#/account", "#/admin", "#/admin/stats", "#/anime/1001", "#/person/501"];
+      "#/movies/library", "#/library", "#/search?s=yt&q=cats", "#/account", "#/admin", "#/admin/stats", "#/anime/1001", "#/person/501", "#/stats"];
     const clipped = [];
     for (const h of pages) {
       await fp.goto(BASE + "/" + h);

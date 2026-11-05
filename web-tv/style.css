@@ -1010,3 +1010,17 @@ body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger ca
   padding: 10px 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .4); max-width: calc(100% - 32px); }
 .kid-asklist { display: grid; gap: 6px; }
 .kid-ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Your stats (#/stats): the numbers, the last 30 days, what most; Everyone's (#/stats/household) */
+.st-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 8px 0 18px; }
+.st-tile { background: var(--card); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.st-tile b { font-size: 1.45rem; }
+.st-chart { display: flex; align-items: flex-end; gap: 3px; height: 110px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.st-bar { flex: 1; min-height: 2px; background: var(--line); border-radius: 3px 3px 0 0; }
+.st-bar.goal { background: var(--accent); }
+.st-axis { display: flex; justify-content: space-between; margin: 4px 0 10px; }
+.st-genres { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-genre { background: var(--card); border-radius: 999px; padding: 6px 12px; }
+.st-actions { margin-top: 22px; }
+.st-people { display: flex; flex-direction: column; gap: 10px; }
+.st-person { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }

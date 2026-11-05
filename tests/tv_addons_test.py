@@ -40,7 +40,7 @@ def calls(which):
 
 def main():
     data = tempfile.mkdtemp()
-    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
+    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1", "TV_PICKUP_AFTER": "0",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
@@ -561,6 +561,10 @@ def main():
         cont = a.j("/api/tv/addon/continue")["items"]
         check("Next Up: once started, it's where you stopped instead", "a:series:tt0000002:1:3" not in {c["id"] for c in cont if c.get("next")}
               and "a:series:tt0000002:1:3" in [c["id"] for c in cont])
+        pick = a.j("/api/tv/addon/pickup")["items"]   # (stopped over 0 s ago here: TV_PICKUP_AFTER)
+        check("Pick back up?: a show stopped partway, where you stopped (not its next episode too), saying how long ago",
+              [x["id"] for x in pick if x.get("show") == "tt0000002" or "tt0000002" in x["id"]] == ["a:series:tt0000002:1:3"]
+              and all(x["why"].startswith("Stopped") for x in pick))
         a.j("/api/tv/positions", method="POST", body={"video": {**ep2, "id": "a:series:tt0000002:2:3", "season": 2, "episode": 3}, "pos": 2395, "dur": 2400})
         check("a finished episode leaves New episodes", a.j("/api/tv/addon/new-episodes")["new"] == [])
         a.j("/api/tv/addon/follow", method="POST", body={"id": "tt0000002", "on": False})
