@@ -58,9 +58,11 @@ window.AdminKit = (cfg) => {
     const health = (x) => x.problem ? `<span class="err">⚠ ${esc(x.problem)}</span>`
       : x.failing_since ? `<span class="err">⚠ Not answering since ${new Date(x.failing_since * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${x.error ? `: ${esc(x.error)}` : ""}</span>`
       : x.ok ? `Answered ${ago(x.ok)}` : "Not asked since the server started";
-    const field = (f) => f.type === "select" ? `<label class="set-row"><span>${esc(f.label)}${f.help ? `<br><span class="muted small">${esc(f.help)}</span>` : ""}</span>
+    // (a field for some sources only: shown when the select named in f.by is one of f.for; "free" stands for any "free:…")
+    const only = (f) => (f.for ? ` data-by="s_${esc(f.by)}" data-for="${esc(f.for.join(" "))}"` : "");
+    const field = (f) => f.type === "select" ? `<label class="set-row"${only(f)}><span>${esc(f.label)}${f.help ? `<br><span class="muted small">${esc(f.help)}</span>` : ""}</span>
         <span class="set-field"><select class="field" name="s_${esc(f.name)}">${(f.options || []).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select></span></label>`
-      : `<label class="set-row"><span>${esc(f.label)}${f.help ? `<br><span class="muted small">${esc(f.help)}</span>` : ""}</span>
+      : `<label class="set-row"${only(f)}><span>${esc(f.label)}${f.help ? `<br><span class="muted small">${esc(f.help)}</span>` : ""}</span>
         <span class="set-field">${f.type === "textarea" ? `<textarea class="field" name="s_${esc(f.name)}" rows="3" placeholder="${esc(f.placeholder || "")}" spellcheck="false"></textarea>`
           : `<input class="field" name="s_${esc(f.name)}" type="${f.type === "password" ? "password" : f.type === "url" ? "url" : "text"}" placeholder="${esc(f.placeholder || "")}" autocomplete="${f.type === "password" ? "new-password" : "off"}" spellcheck="false">`}</span></label>`;
     const forms = ad.kinds.map((k) => `<div class="addon-kind" data-kind="${esc(k.kind)}" ${k.kind === "stremio" ? "" : "hidden"}>
@@ -90,7 +92,7 @@ window.AdminKit = (cfg) => {
   // Live TV (livetv.py): its channels, the ones that don't play, its guide, what's on now
   function liveStatus(x) {
     const t = x.status, st = x.settings || {};
-    const parts = [`${t.channels} channel${t.channels === 1 ? "" : "s"}${t.hidden ? `, ${t.hidden} not playing (hidden)` : ""}`, t.guide ? "with a guide" : "no guide",
+    const parts = [`${t.channels} channel${t.channels === 1 ? "" : "s"}${t.hidden ? `, ${t.hidden} not playing (hidden)` : ""}`, t.guide ? (t.guided != null ? `a guide for ${t.guided}` : "with a guide") : "no guide",
       st.source ? `${esc(st.source)}${st.host ? ` <span class="mono">${esc(st.host)}</span>` : ""}` : "", st.allowed ? `${st.allowed} at once` : "",
       `kids profiles see ${st.kids_groups?.length ? esc(st.kids_groups.join(", ")) : "nothing"}`, t.playing.length ? `on now: ${esc(t.playing.join(", "))}` : ""].filter(Boolean);
     return `<div class="muted small">${parts.join(" · ")}</div>${t.error || t.guide_error ? `<div class="err small">⚠ ${esc(t.error || `Guide: ${t.guide_error}`)}</div>` : ""}`;
@@ -100,12 +102,18 @@ window.AdminKit = (cfg) => {
     const box = $("#addons-panel"); if (!box) return;
     const f = $("#addon-add");
     const showKind = () => f.querySelectorAll(".addon-kind").forEach((k) => { k.hidden = k.dataset.kind !== f.kind.value; });
+    const showFor = (part) => part.querySelectorAll("[data-for]").forEach((row) => {
+      const v = part.querySelector(`[name="${CSS.escape(row.dataset.by)}"]`)?.value || "";
+      row.hidden = !row.dataset.for.split(" ").some((x) => x === v || v.startsWith(`${x}:`));
+    });
     f.kind.onchange = showKind;
+    f.querySelectorAll(".addon-kind").forEach(showFor);
+    f.addEventListener("change", (e) => { const part = e.target.closest(".addon-kind"); if (part && e.target.matches("select")) showFor(part); });
     f.onsubmit = async (e) => {
       e.preventDefault();
       const kind = f.kind.value, part = f.querySelector(`.addon-kind[data-kind="${CSS.escape(kind)}"]`);
       const settings = {};
-      part.querySelectorAll("[name^='s_']").forEach((i) => { settings[i.name.slice(2)] = i.value; });
+      part.querySelectorAll("[name^='s_']").forEach((i) => { if (!i.closest("[hidden]")) settings[i.name.slice(2)] = i.value; });   // (not the other sources' fields)
       const body = { kind, name: f.elements.namedItem("name").value.trim(), everyone: f.everyone.checked,   // (f.name: the form's own name)
         ...(kind === "stremio" ? { url: (settings.url || "").trim() } : { settings }) };
       f.querySelector(".err").textContent = "";

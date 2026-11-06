@@ -107,6 +107,8 @@ def main():
         names = [c["name"] for c in a.j("/api/tv/livetv")["channels"]]
         check("a channel that doesn't play: hidden after the check " + json.dumps(st_), "Broken Channel" not in names and st_["hidden"] == 1
               and st_["channels"] == 5 and st_["guide"])
+        check("a list naming two guides, the first missing: the other read, and the missing one said " + json.dumps(st_),
+              st_["guided"] == 4 and "1 of its guides not read" in (st_["guide_error"] or ""))
         check("only admins check", b.req(f"/api/admin/livetv/{lid}/check", "POST", {})[0] == 403)
 
         # --- favourites

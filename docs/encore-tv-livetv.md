@@ -14,9 +14,16 @@ side in `web-shared/admin.js` (`liveStatus`).
 
 - **An admin adds it**: Profiles & server → Addons for movies & shows → Live TV (IPTV). What it reads: an M3U
   playlist's link, a pasted playlist (8 MB at most), an Xtream Codes login (the service's address, username, password),
-  or one of the free lists (`iptv.FREE_LISTS`: Free-TV, and Pluto TV, Samsung TV Plus and Plex's US channels from
-  i.mjh.nz). The list is read once when it's saved, so a wrong link or login says so at once. The password is kept on
-  the server and never shown again; the page shows the host, the user and how many channels the service allows at once.
+  or one of the free lists. The form shows only the fields for what it reads (a free list needs none but the kids'
+  groups: `"by"`/`"for"` in `livetv.FORM`). The list is read once when it's saved, so a wrong link or login says so at
+  once. The password is kept on the server and never shown again; the page shows the host, the user and how many
+  channels the service allows at once.
+- **The free lists** (`iptv.FREE_LISTS`, 0.2.159): maintained public collections only. Free-TV (every country, the US,
+  the UK: channels their broadcasters give away; it names a guide per country) and iptv-org (the US, the UK,
+  English-language, news: publicly available channels; no guides). iptv-org's all-countries list is about 13,000
+  channels, over Encore's 5,000, so it isn't offered. 0.2.158 offered i.mjh.nz's Pluto TV, Samsung TV Plus and Plex
+  lists: those were taken down in August 2024 (a Warner Bros. complaint) and answer 404; unofficial copies weren't
+  added in their place (the same kind of list, likely to go the same way). A free list no longer offered says so.
 - **Each profile switches it on** like any added addon (Account → Movies & shows → More addons; "On for everyone"
   leaves kids profiles out). Switched on, Watch gets a **Live** tab; a profile with only Live TV opens Live instead of
   Movies.
@@ -43,10 +50,17 @@ side in `web-shared/admin.js` (`liveStatus`).
   keeping the last good one. Kept in memory and in `DATA_DIR/livetv/<id>.json`; changed settings read it all again.
 - **Parsing** (`iptv.py`): an M3U's `#EXTINF` attributes (`tvg-id`, `tvg-chno`, `tvg-logo`, `group-title`, or
   `#EXTGRP`), the name after the first unquoted comma, `#EXTVLCOPT`/`#EXTHTTP` headers (user agent, referrer) kept per
-  channel; at most 5000 channels. The guide's link from the list's `url-tvg`/`x-tvg-url`. XMLTV is read as a stream
-  (gzip or not, 400 MB unpacked at most), matched to channels by `tvg-id`, else by name. Xtream: `player_api.php`
+  channel; at most 5000 channels. XMLTV is read as a stream (gzip or not; past 400 MB unpacked it keeps what came
+  before), matched to channels by `tvg-id` (also without an iptv-org feed: `CNN.us@East` is `CNN.us`), else by name.
+  Xtream: `player_api.php`
   (login, `max_connections`, live categories and streams as HLS links) and `xmltv.php`. A channel's key is a hash of its
   name, `tvg-id` and group, so favourites survive the list being read again.
+- **Guides** (0.2.159): a list names one or several in `url-tvg`/`x-tvg-url` (Free-TV: 101, one per country, and an
+  all-countries one of 210 MB). `iptv.guide_order` picks up to 4 (`LIVETV_GUIDES_MAX`): when some are named for its
+  channels' countries (`tvg-country`, else the `tvg-id`'s ending; Free-TV's `epg_ripper_US1.xml.gz`), those, most
+  channels first; else the first ones in the list's order. Each keeps only the programmes of channels not found yet,
+  and reading stops once every channel has its guide. One that fails is passed over (Profiles & server: "1 of its
+  guides not read"); all failing is the guide's error.
 - **The tuner** (`Tuner`, the owner's "one connection, shared"): the first person to play a channel starts one ffmpeg
   that reads it from the service once and writes fragmented-MP4 HLS (4 s pieces, the last 8 kept) under
   `DATA_DIR/livetv/tune/`; everyone watching that channel fetches the pieces from Encore. The picture is copied as it
@@ -79,10 +93,10 @@ side in `web-shared/admin.js` (`liveStatus`).
 
 ## Tests
 
-- `tests/test_iptv.py`: M3U (names with commas, headers, groups), XMLTV times and parsing, guide matching, the address
-  rule, Xtream addresses.
+- `tests/test_iptv.py`: M3U (names with commas, headers, groups), XMLTV times and parsing (by name, cut short),
+  guide matching (feeds too), which guides a list reads, the free lists, the address rule, Xtream addresses.
 - `tests/livetv_test.py` (ports 9578/8578/8577): end to end against the fake IPTV service in `tests/mock_media.py`
-  (`iptv_mock`: an M3U naming its gzipped guide, an Xtream login allowing one channel, `/xtream/hits`): the admin's form,
+  (`iptv_mock`: an M3U naming a missing guide and then its gzipped one, an Xtream login allowing one channel, `/xtream/hits`): the admin's form,
   switching on, the tab and guide, favourites, a channel playing through the tuner (fMP4, AAC), shared between profiles,
   Bandwidth, kids groups and ratings, the Xtream limit, the nightly check leaving a busy service alone, the reaper,
   removal.

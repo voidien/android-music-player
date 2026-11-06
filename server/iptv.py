@@ -26,12 +26,20 @@ CHANNELS_MAX = 5000
 ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="([^"]*)"')
 EXTINF_RE = re.compile(r"^#EXTINF:\s*(-?\d+(?:\.\d+)?)?(.*)$")
 
-# the free lists an admin can add with one click (they change often; their guide comes from the list's own url-tvg)
+GUIDES_MAX = 4                 # guides read for one list (a list can name dozens: the ones for its channels' countries)
+
+# the free lists an admin can add with one click: maintained public collections only (checked 2026-11-06; the i.mjh.nz
+# Pluto / Samsung / Plex lists were taken down in 2024). Their guides come from the list's own url-tvg / x-tvg-url.
+_FREETV = "https://raw.githubusercontent.com/Free-TV/IPTV/master/"
+_IPTVORG = "https://iptv-org.github.io/iptv/"
 FREE_LISTS = {
-    "freetv": ("Free-TV (channels their broadcasters give away)", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"),
-    "pluto-us": ("Pluto TV (US, free with ads)", "https://i.mjh.nz/PlutoTV/us.m3u8"),
-    "samsung-us": ("Samsung TV Plus (US, free with ads)", "https://i.mjh.nz/SamsungTVPlus/us.m3u8"),
-    "plex-us": ("Plex live channels (US, free with ads)", "https://i.mjh.nz/Plex/us.m3u8"),
+    "freetv": ("Free-TV: every country (channels their broadcasters give away)", _FREETV + "playlist.m3u8"),
+    "freetv-us": ("Free-TV: the US", _FREETV + "playlists/playlist_usa.m3u8"),
+    "freetv-uk": ("Free-TV: the UK", _FREETV + "playlists/playlist_uk.m3u8"),
+    "iptvorg-us": ("iptv-org: the US (publicly available channels)", _IPTVORG + "countries/us.m3u"),
+    "iptvorg-uk": ("iptv-org: the UK", _IPTVORG + "countries/uk.m3u"),
+    "iptvorg-eng": ("iptv-org: English-language channels", _IPTVORG + "languages/eng.m3u"),
+    "iptvorg-news": ("iptv-org: news channels", _IPTVORG + "categories/news.m3u"),
 }
 
 
@@ -110,6 +118,7 @@ def parse_m3u(text):
         group = (a.get("group-title") or group_line or "").split(";")[0].strip()[:80]
         out.append({"key": channel_key(name, a.get("tvg-id"), group), "name": name, "url": url[:2000], "group": group,
                     "logo": a.get("tvg-logo") or None, "tvg_id": (a.get("tvg-id") or "").strip()[:200] or None,
+                    "country": re.split(r"[;,]", a.get("tvg-country") or "")[0].strip().lower()[:8] or None,
                     "number": _num(a.get("tvg-chno") or a.get("channel-number") or a.get("tvg-num")),
                     "catchup": (a.get("catchup") or a.get("catchup-type") or "").lower() or None,
                     "catchup_days": _num(a.get("catchup-days")), "catchup_source": a.get("catchup-source") or None,
@@ -126,11 +135,58 @@ def parse_m3u(text):
     return head, uniq
 
 
-def guide_url_of(head):
-    """The guide a playlist names in its header (url-tvg / x-tvg-url; the first of several)."""
-    v = head.get("url-tvg") or head.get("x-tvg-url") or ""
-    v = v.split(",")[0].strip()
-    return v if re.match(r"^https?://", v, re.I) else None
+def guide_urls_of(head):
+    """The guides a playlist names in its header (url-tvg / x-tvg-url: one, or several separated by commas)."""
+    out = []
+    for v in (head.get("url-tvg") or head.get("x-tvg-url") or "").split(","):
+        v = v.strip()
+        if re.match(r"^https?://", v, re.I) and v not in out:
+            out.append(v[:2000])
+    return out[:200]
+
+
+def norm_name(v):
+    """A channel's name for matching (case, spaces and signs aside)."""
+    return re.sub(r"\W+", "", v or "").lower()
+
+
+def tvg_ids(c):
+    """A channel's guide ids to look for: its tvg-id, and without a feed (iptv-org's "CNN.us@East" is "CNN.us" too)."""
+    t = c.get("tvg_id")
+    return [t, t.split("@")[0]] if t and "@" in t else [t] if t else []
+
+
+COUNTRY_ALIASES = {"gb": "uk", "uk": "gb"}
+
+
+def country_of(c):
+    """A channel's country code, lower case: its tvg-country, else its tvg-id's ending ("CNN.us" -> "us"), or None."""
+    if c.get("country"):
+        return c["country"]
+    t = (c.get("tvg_id") or "").split("@")[0]
+    m = re.search(r"\.([a-z]{2})$", t, re.I)
+    return m.group(1).lower() if m else None
+
+
+def guide_order(channels, urls, most=GUIDES_MAX):
+    """Which of a list's guides to read, best first: a guide whose file is named for a country (Free-TV's
+    "epg_ripper_US1.xml.gz") ranks by how many of the list's channels are from there. When some are named for its
+    countries, only those (never the all-countries one: hundreds of MB); else the first ones, in the list's order."""
+    counts = {}
+    for c in channels:
+        cc = country_of(c)
+        if cc:
+            for k in {cc, COUNTRY_ALIASES.get(cc, cc)}:
+                counts[k] = counts.get(k, 0) + 1
+    scored = []
+    for i, u in enumerate(urls):
+        file = urllib.parse.urlsplit(u).path.rsplit("/", 1)[-1].lower()
+        file = re.sub(r"\.(xml|gz|xz|zip)$", "", re.sub(r"\.(xml|gz|xz|zip)$", "", file))
+        tokens = {re.sub(r"\d+$", "", t) for t in re.split(r"[^a-z0-9]+", file) if t}
+        scored.append((sum(counts.get(t, 0) for t in tokens), i, u))
+    hits = [x for x in scored if x[0] > 0]
+    pick = sorted(hits, key=lambda x: (-x[0], x[1])) if hits else scored
+    return [u for _, _, u in pick[:most]]
 
 
 XMLTV_TIME = re.compile(r"^(\d{14})\s*([+-]\d{4})?")
@@ -152,22 +208,40 @@ def xmltv_time(v):
     return secs
 
 
-def parse_xmltv(stream, wanted=None, start=None, end=None, most=200000):
+def parse_xmltv(stream, wanted=None, start=None, end=None, most=200000, want_names=None):
     """{channel id: [programme]} from an XMLTV guide (a file-like; gzip or not), only channels in `wanted` (ids; None:
-    all) and programmes overlapping [start, end). A programme: {start, stop, title, sub, desc, rating, category,
-    episode}. Also {"names": {channel id: [display names]}} under the key None, to match channels without a tvg-id."""
+    all) or whose display name is in `want_names` (norm_name'd), and programmes overlapping [start, end). A programme:
+    {start, stop, title, sub, desc, rating, category, episode}. Also {channel id: [display names]} under the key None,
+    to match channels without a tvg-id. A guide bigger than GUIDE_MAX keeps what was read before it."""
     head = stream.read(2)
     rest = stream
     data = io.BufferedReader(_Prefixed(head, rest))
     if head == b"\x1f\x8b":
         data = gzip.GzipFile(fileobj=data)
-    out, names, n = {}, {}, 0
-    for _, el in ET.iterparse(_Capped(data, GUIDE_MAX), events=("end",)):
+    wanted = set(wanted) if wanted is not None else None
+    out, names = {}, {}
+    capped = _Capped(data, GUIDE_MAX)
+    try:
+        _read_xmltv(capped, wanted, want_names, start, end, most, out, names)
+    except ET.ParseError:
+        if capped.left > 0:   # (not cut short by the cap: a broken guide)
+            raise
+    for v in out.values():
+        v.sort(key=lambda p: p["start"])
+    out[None] = names
+    return out
+
+
+def _read_xmltv(capped, wanted, want_names, start, end, most, out, names):
+    n = 0
+    for _, el in ET.iterparse(capped, events=("end",)):
         tag = el.tag
         if tag == "channel":
             cid = el.get("id")
             if cid:
                 names[cid] = [(d.text or "").strip() for d in el.findall("display-name") if (d.text or "").strip()][:4]
+                if wanted is not None and want_names and any(norm_name(x) in want_names for x in names[cid]):
+                    wanted.add(cid)   # (a channel without a tvg-id, matched by its name)
             el.clear()
         elif tag == "programme":
             cid = el.get("channel")
@@ -193,10 +267,6 @@ def parse_xmltv(stream, wanted=None, start=None, end=None, most=200000):
             el.clear()
             if n >= most:
                 break
-    for v in out.values():
-        v.sort(key=lambda p: p["start"])
-    out[None] = names
-    return out
 
 
 def _xmltv_ns(v):
@@ -245,21 +315,18 @@ class _Capped(io.RawIOBase):
 
 
 def match_guide(channels, guide):
-    """Each channel's guide id: its tvg-id when the guide has it, else a guide channel whose display name is its name
-    (case and spaces aside)."""
+    """Each channel's guide id: its tvg-id when the guide has it (with or without its feed), else a guide channel whose
+    display name is its name (case and spaces aside)."""
     names = guide.get(None) or {}
     by_name = {}
     for cid, ns in names.items():
         for nm in ns:
-            by_name.setdefault(re.sub(r"\W+", "", nm).lower(), cid)
+            by_name.setdefault(norm_name(nm), cid)
     out = {}
     for c in channels:
-        if c["tvg_id"] and (c["tvg_id"] in guide or c["tvg_id"] in names):
-            out[c["key"]] = c["tvg_id"]
-        else:
-            g = by_name.get(re.sub(r"\W+", "", c["name"]).lower())
-            if g:
-                out[c["key"]] = g
+        gid = next((t for t in tvg_ids(c) if t in guide or t in names), None) or by_name.get(norm_name(c["name"]))
+        if gid:
+            out[c["key"]] = gid
     return out
 
 

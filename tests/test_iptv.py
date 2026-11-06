@@ -29,7 +29,7 @@ https://cdn.example/news/backup.m3u8
 
 def test_a_playlist():
     head, ch = iptv.parse_m3u(M3U)
-    assert iptv.guide_url_of(head) == "https://guide.example/epg.xml.gz"
+    assert iptv.guide_urls_of(head) == ["https://guide.example/epg.xml.gz", "https://other.example/x.xml"]   # (url-tvg first)
     assert [c["name"] for c in ch] == ["World News, Live", "Kids One", "No Group"]      # (a comma in a name; rtmp and a repeat left out)
     news, kids, misc = ch
     assert news["tvg_id"] == "news.us" and news["number"] == 5 and news["group"] == "News" and news["logo"] == "https://img.example/news.png"
@@ -72,6 +72,38 @@ def test_matching_channels_to_the_guide():
     g = iptv.parse_xmltv(io.BytesIO(GUIDE))
     m = iptv.match_guide(ch, g)
     assert m[ch[0]["key"]] == "news.us" and m[ch[1]["key"]] == "kids.one" and ch[2]["key"] not in m   # (by name when no tvg-id)
+    feed = {"key": "f", "name": "Something else", "tvg_id": "news.us@East"}   # (iptv-org: a channel's feed)
+    assert iptv.match_guide([feed], g) == {"f": "news.us"}
+
+
+def test_a_guide_keeps_channels_it_finds_by_name():
+    start = iptv.xmltv_time("20261106000000 +0000")
+    g = iptv.parse_xmltv(io.BytesIO(GUIDE), wanted=set(), want_names={iptv.norm_name("Kids One")}, start=start, end=start + 86400)
+    assert "kids.one" in g and "news.us" not in g
+
+
+def test_a_guide_too_big_keeps_what_came_before(monkeypatch):
+    monkeypatch.setattr(iptv, "GUIDE_MAX", GUIDE.index(b"<programme start=\"20261101"))   # (cut off in the middle)
+    g = iptv.parse_xmltv(io.BytesIO(GUIDE))
+    assert g["news.us"][0]["title"] == "Evening News" and g["kids.one"][0]["title"] == "Cartoons"
+    with pytest.raises(SyntaxError):   # (a broken one that isn't too big still fails)
+        iptv.parse_xmltv(io.BytesIO(b"<tv><programme channel='x'>"))
+
+
+def test_which_guides_a_list_reads():
+    # Free-TV's way: one guide per country, dozens of them, an all-countries one hundreds of MB
+    urls = [f"https://epg.example/epg_ripper_{c}.xml.gz" for c in ("AL1", "ALL_SOURCES1", "UK1", "US1", "US_SPORTS1", "US_LOCALS2", "CA1")]
+    ch = [{"country": "us"}] * 5 + [{"country": "gb"}] * 2 + [{"tvg_id": "cbc.ca"}] + [{"tvg_id": "x"}]
+    assert iptv.guide_order(ch, urls, 4) == [urls[3], urls[4], urls[5], urls[2]]   # (the US ones, then the UK's; never ALL_SOURCES)
+    assert iptv.guide_order(ch, urls, 9)[-1] == urls[6]
+    plain = ["https://a.example/guide.xml.gz", "https://b.example/more.xml"]   # (nothing named for a country: in the list's order)
+    assert iptv.guide_order(ch, plain, 4) == plain and iptv.guide_order(ch, [], 4) == []
+    assert iptv.country_of({"tvg_id": "00sReplay.us@SD"}) == "us" and iptv.country_of({"tvg_id": "news.test"}) is None
+
+
+def test_the_free_lists():
+    for key, (label, url) in iptv.FREE_LISTS.items():
+        assert url.startswith("https://") and "i.mjh.nz" not in url and label, key   # (taken down in 2024)
 
 
 def test_xtream_addresses():

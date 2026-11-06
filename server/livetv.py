@@ -34,13 +34,14 @@ ABOUT = ("Your IPTV lists as a Live tab: channels by group, favourites, numbers 
          "An M3U playlist (a link, or pasted), an IPTV service's Xtream Codes login, or one of the free lists.")
 SOURCES_ = [["m3u", "An M3U playlist (its link)"], ["paste", "An M3U playlist (pasted)"], ["xtream", "An Xtream Codes login"]] + \
     [[f"free:{k}", f"Free: {v[0]}"] for k, v in iptv.FREE_LISTS.items()]
+# ("for": the sources a field is shown for, by the select named in "by"; "free" is every free list)
 FORM = [
     {"name": "source", "label": "What it reads", "type": "select", "options": SOURCES_},
-    {"name": "url", "label": "The playlist's link", "type": "url", "help": "For an M3U playlist's link", "placeholder": "https://…/playlist.m3u"},
-    {"name": "text", "label": "The playlist", "type": "textarea", "help": "For a pasted one: the file's text, starting #EXTM3U", "placeholder": "#EXTM3U"},
-    {"name": "server", "label": "The service's address", "type": "text", "help": "For an Xtream Codes login", "placeholder": "http://iptv.example.com:8080"},
-    {"name": "username", "label": "Username", "type": "text", "help": "For an Xtream Codes login"},
-    {"name": "password", "label": "Password", "type": "password", "help": "For an Xtream Codes login (kept on this server, never shown again)"},
+    {"name": "url", "label": "The playlist's link", "type": "url", "placeholder": "https://…/playlist.m3u", "by": "source", "for": ["m3u"]},
+    {"name": "text", "label": "The playlist", "type": "textarea", "help": "The file's text, starting #EXTM3U", "placeholder": "#EXTM3U", "by": "source", "for": ["paste"]},
+    {"name": "server", "label": "The service's address", "type": "text", "placeholder": "http://iptv.example.com:8080", "by": "source", "for": ["xtream"]},
+    {"name": "username", "label": "Username", "type": "text", "by": "source", "for": ["xtream"]},
+    {"name": "password", "label": "Password", "type": "password", "help": "Kept on this server, never shown again", "by": "source", "for": ["xtream"]},
     {"name": "kids_groups", "label": "Groups kids profiles see", "type": "text",
      "help": "Group names, separated by commas. Empty: no Live TV for kids profiles"},
 ]
@@ -51,6 +52,7 @@ GUIDE_BEHIND = 3 * 3600
 IDLE_STOP = float(os.environ.get("LIVETV_IDLE_STOP", "60"))                 # a tuner nobody asks for, stopped
 TUNE_WAIT = float(os.environ.get("LIVETV_TUNE_WAIT", "25"))                 # first pieces ready, at most
 CHECK_HOUR = int(os.environ.get("LIVETV_CHECK_HOUR", "4"))                  # dead channels checked at this hour (local)
+GUIDES_MAX = int(os.environ.get("LIVETV_GUIDES_MAX", str(iptv.GUIDES_MAX)))  # guides read for one list
 SEG_RE = re.compile(r"^(s\d{1,9}\.m4s|init\.mp4)$")
 KEY_RE = re.compile(r"^[0-9a-f]{12}$")
 SECRET = secrets.token_bytes(32)   # signs the pieces' links (new on restart)
@@ -154,17 +156,19 @@ def part(row, uid=None):
 
 # ------------------------------------------------------------ reading a list and its guide
 def read_list(s):
-    """(channels, the guide's link or None, the service's login info or None) for a settings dict."""
+    """(channels, [the guides' links], the service's login info or None) for a settings dict."""
     src = s["source"]
     if src == "xtream":
         info = iptv.xtream_login(s["server"], s["username"], s["password"])
-        return iptv.xtream_channels(s["server"], s["username"], s["password"]), iptv.xtream_guide_url(s["server"], s["username"], s["password"]), info
+        return iptv.xtream_channels(s["server"], s["username"], s["password"]), [iptv.xtream_guide_url(s["server"], s["username"], s["password"])], info
     if src == "paste":
         head, ch = iptv.parse_m3u(s["text"])
     else:
+        if src.startswith("free:") and src[5:] not in iptv.FREE_LISTS:
+            raise iptv.IptvError("that free list isn't offered any more: pick another on Profiles & server")
         url = iptv.FREE_LISTS[src[5:]][1] if src.startswith("free:") else s["url"]
         head, ch = iptv.parse_m3u(iptv.text_of(iptv.fetch(url)))
-    return ch, iptv.guide_url_of(head), None
+    return ch, iptv.guide_urls_of(head), None
 
 
 class Source:
@@ -178,7 +182,8 @@ class Source:
         self.error = self.guide_error = None
         self.sig = None        # its settings when read (changed: read again)
         self.service = None
-        self.guide_url = None
+        self.guide_urls = []
+        self.guides_read = 0   # (of the ones picked: how many answered)
         self._load_file()
 
     def path(self):
@@ -189,7 +194,8 @@ class Source:
             with open(self.path(), encoding="utf-8") as f:
                 d = json.load(f)
             self.channels, self.guide, self.gmap, self.dead = d["channels"], d["guide"], d["gmap"], d.get("dead") or {}
-            self.list_at, self.guide_at, self.sig, self.guide_url = d["list_at"], d["guide_at"], d["sig"], d.get("guide_url")
+            self.list_at, self.guide_at, self.sig = d["list_at"], d["guide_at"], d["sig"]
+            self.guide_urls = d.get("guide_urls") or ([d["guide_url"]] if d.get("guide_url") else [])   # (0.2.158 kept one)
         except (OSError, ValueError, KeyError):
             pass
 
@@ -197,7 +203,7 @@ class Source:
         tmp = self.path() + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"channels": self.channels, "guide": self.guide, "gmap": self.gmap, "dead": self.dead, "list_at": self.list_at,
-                       "guide_at": self.guide_at, "sig": self.sig, "guide_url": self.guide_url}, f)
+                       "guide_at": self.guide_at, "sig": self.sig, "guide_urls": self.guide_urls}, f)
         os.replace(tmp, self.path())
 
     def refresh(self, row, force=False):
@@ -210,9 +216,9 @@ class Source:
             now, changed = time.time(), sig != self.sig
             if force or changed or now - self.list_at > LIST_EVERY:
                 try:
-                    ch, gurl, info = read_list(row["settings"])
+                    ch, gurls, info = read_list(row["settings"])
                     with self.lock:
-                        self.channels, self.guide_url, self.service, self.list_at, self.error = ch, gurl, info, now, None
+                        self.channels, self.guide_urls, self.service, self.list_at, self.error = ch, gurls, info, now, None
                         if changed:
                             self.sig, self.guide_at, self.dead, self.guide, self.gmap = sig, 0, {}, {}, {}
                 except iptv.IptvError as e:
@@ -221,28 +227,44 @@ class Source:
                     app.log(f"Live TV list {row['name']} not read:", self.error)
                     if not self.channels or changed:
                         return
-            if self.guide_url and (force or now - self.guide_at > GUIDE_EVERY):
+            if self.guide_urls and (force or now - self.guide_at > GUIDE_EVERY):
                 self.read_guide(row)
             self._save()
         finally:
             self.busy.release()
 
     def read_guide(self, row):
-        wanted = {c["tvg_id"] for c in self.channels if c["tvg_id"]}
+        """The list's guides, best first (iptv.guide_order: a list can name dozens, one per country), each keeping only
+        its channels' programmes, until every channel has its guide. One that fails is passed over."""
         now = time.time()
-        try:
-            with iptv.fetch_stream(self.guide_url) as r:
-                g = iptv.parse_xmltv(r, wanted=None, start=now - GUIDE_BEHIND, end=now + GUIDE_AHEAD)
-        except (iptv.IptvError, OSError, ValueError, SyntaxError) as e:   # (ET.ParseError: a SyntaxError)
-            self.guide_error = str(e)[:200]
-            self.guide_at = now - GUIDE_EVERY + 1800
-            app.log(f"Live TV guide for {row['name']} not read:", self.guide_error)
-            return
-        gmap = iptv.match_guide(self.channels, g)
-        keep = set(gmap.values()) | wanted
+        left = list(self.channels)
+        guide, gmap, errors, read = {}, {}, [], 0
+        for url in iptv.guide_order(self.channels, self.guide_urls, GUIDES_MAX):
+            if not left:
+                break
+            ids = {t for c in left for t in iptv.tvg_ids(c)}
+            names = {iptv.norm_name(c["name"]) for c in left}
+            try:
+                with iptv.fetch_stream(url) as r:
+                    g = iptv.parse_xmltv(r, wanted=ids, start=now - GUIDE_BEHIND, end=now + GUIDE_AHEAD, want_names=names)
+            except (iptv.IptvError, OSError, ValueError, SyntaxError, EOFError) as e:   # (ET.ParseError: a SyntaxError)
+                errors.append(str(e)[:120])
+                continue
+            read += 1
+            found = {k: gid for k, gid in iptv.match_guide(left, g).items() if g.get(gid)}   # (with programmes now)
+            for k, gid in found.items():
+                gmap[k] = gid
+                guide.setdefault(gid, g[gid])
+            left = [c for c in left if c["key"] not in found]
         with self.lock:
-            self.guide = {k: v for k, v in g.items() if k is not None and k in keep}
-            self.gmap, self.guide_at, self.guide_error = gmap, now, None
+            self.guides_read = read
+            if not read:
+                self.guide_error = errors[0] if errors else "no guide"
+                self.guide_at = now - GUIDE_EVERY + 1800
+                app.log(f"Live TV guide for {row['name']} not read:", self.guide_error)
+                return
+            self.guide, self.gmap, self.guide_at = guide, gmap, now
+            self.guide_error = f"{len(errors)} of its guides not read ({errors[0]})" if errors else None
 
     def programmes(self, key, start, end):
         gid = self.gmap.get(key)
@@ -315,7 +337,7 @@ def status(aid):
     s = source(aid)
     with TUNERS_LOCK:
         on = [t.name for (a, _), t in TUNERS.items() if a == aid]
-    return {"channels": len(s.channels), "hidden": len(s.dead), "guide": bool(s.guide), "read": s.list_at or None,
+    return {"channels": len(s.channels), "hidden": len(s.dead), "guide": bool(s.guide), "guided": len(s.gmap), "read": s.list_at or None,
             "error": s.error, "guide_error": s.guide_error, "playing": on}
 
 

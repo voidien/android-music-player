@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.159",
+  "date": "2026-11-06",
+  "title": "Live TV's free lists that work",
+  "notes": [
+   "The free Pluto TV, Samsung TV Plus and Plex lists are gone: their site was taken down in 2024 and they only answered \"not found\". In their place: Free-TV (every country, the US or the UK: channels their broadcasters give away) and iptv-org (the US, the UK, English-language or news channels: publicly available ones).",
+   "A list that names several guides now uses them. Free-TV names one for each country: Encore reads the ones for your list's channels (up to four), instead of only the first (Albania's). A guide that's missing is passed over.",
+   "Adding Live TV shows only the fields for what it reads. A free list needs nothing else (the kids' groups if you want them).",
+   "Profiles & server says how many channels have a guide."
+  ]
+ },
+ {
   "version": "0.2.158",
   "date": "2026-11-06",
   "title": "Live TV",
@@ -420,18 +431,6 @@
    "Names: English, with the romaji in small type underneath where there's room.",
    "Opening an anime from Shows, search, Home or Continue watching always goes to the Anime tab's page (your list status, episodes, Sub/Dub, airing). There's no second Shows page for it anymore.",
    "Anime stay in the Shows rows and search, each appearing once."
-  ]
- },
- {
-  "version": "0.2.116",
-  "date": "2026-11-03",
-  "title": "Skip intro, recap and credits for regular shows",
-  "notes": [
-   "Shows now get Skip intro, Skip recap and Skip credits buttons, like anime. The times come from TheIntroDB, then IntroDB (two free community databases), asked by your TV, phone or browser itself.",
-   "When an episode isn't in either, Encore uses what it has learned: skip an intro by hand (one jump, or a few presses forward, early in an episode) and it remembers it for that show's season, for everyone on your server.",
-   "Known credits are also when the Up next card comes.",
-   "Always a button unless you choose otherwise: Account → Shows has Show a Skip button / Skip automatically / Do nothing for intros, recaps and credits.",
-   "Optional: add your own TheIntroDB key in Account → Shows (it stays on your server). After you skip an intro by hand that TheIntroDB doesn't have, Encore offers to send it, and you say yes each time."
   ]
  }
 ]

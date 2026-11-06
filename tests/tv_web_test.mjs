@@ -1990,6 +1990,17 @@ try {
   ok(!(await music.innerHTML("#addons-panel")).includes("/free/") && await music.$('.user-row:has(.pill) [data-extra]'),
     "Profiles & server: an admin adds a Stremio addon for everyone, off until switched on (its link isn't shown; a switch on each profile)");
   await shot(music, "admin-addons");
+  // Live TV's form: only the fields for what it reads (a free list needs none of the others)
+  await music.selectOption('#addon-add select[name="kind"]', "iptv");
+  const shownFields = () => music.$$eval('#addon-add .addon-kind[data-kind="iptv"] .set-row:not([hidden]) [name]', (els) => els.map((e) => e.name.slice(2)).join(","));
+  const forM3u = await shownFields();
+  await music.selectOption('#addon-add select[name="s_source"]', "free:freetv");
+  const forFree = await shownFields();
+  await music.selectOption('#addon-add select[name="s_source"]', "xtream");
+  const forXtream = await shownFields();
+  ok(forM3u === "source,url,kids_groups" && forFree === "source,kids_groups" && forXtream === "source,server,username,password,kids_groups",
+    `Live TV's form: only the fields for the source picked (${forM3u} | ${forFree} | ${forXtream})`);
+  await music.selectOption('#addon-add select[name="kind"]', "stremio");
   await page.goto(BASE + "/#/account");
   await page.waitForSelector("#addon-extras [data-extra]");
   await page.check("#addon-extras [data-extra]");
