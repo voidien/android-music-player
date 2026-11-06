@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.160",
+  "date": "2026-11-06",
+  "title": "Live TV's guide, and one of each list",
+  "notes": [
+   "The guide: Free-TV's list still names US guides that have moved (US1 is now US2, the local channels' US_LOCALS2 is US_LOCALS1), so most US channels had none. A guide that's gone is now looked for under its new number, and remembered.",
+   "Guides are read in the background, so the Live tab and Read again no longer wait on a big one (the local channels' guide is 60 MB). Until it's in, the Guide says \"The guide is still being read…\" and Profiles & server says \"reading its guides…\".",
+   "Lists added before this update read their guides again when the server starts (they'd kept only the first one).",
+   "The same list can't be added twice: it says which one already has it. A list with no name given is named after where it's from (\"Free-TV: the US\"), not \"Live TV (IPTV)\".",
+   "Two lists with the same channel show it once.",
+   "The Guide asks only for the channels it shows, so a list of thousands stays quick."
+  ]
+ },
+ {
   "version": "0.2.159",
   "date": "2026-11-06",
   "title": "Live TV's free lists that work",
@@ -419,18 +432,6 @@
    "Unlock with the number pad (a finger or a TV remote) or by typing. Playing something counts as use, so a film or playlist never locks partway.",
    "5 wrong PINs sign that browser out. Forgot it? Sign out and back in with your password, and set a new one.",
    "TV boxes don't lock. A phone's new-episode notifications still arrive while it's locked."
-  ]
- },
- {
-  "version": "0.2.117",
-  "date": "2026-11-03",
-  "title": "One anime, one name, one page",
-  "notes": [
-   "An anime could show up twice: under its Japanese (romaji) name from an anime catalog, and its English name from the Anime tab. Continue watching then listed it twice, and Next up offered the episode you were partway through. Now each anime is one show everywhere, matched by its AniList id whether it came from an anime catalog, a regular show catalog or the Anime tab.",
-   "Continue watching lists each anime once (the most recent of where you stopped and Next up). A Next up no longer appears for an anime episode you're in the middle of.",
-   "Names: English, with the romaji in small type underneath where there's room.",
-   "Opening an anime from Shows, search, Home or Continue watching always goes to the Anime tab's page (your list status, episodes, Sub/Dub, airing). There's no second Shows page for it anymore.",
-   "Anime stay in the Shows rows and search, each appearing once."
   ]
  }
 ]

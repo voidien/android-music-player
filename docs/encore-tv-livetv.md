@@ -16,7 +16,8 @@ side in `web-shared/admin.js` (`liveStatus`).
   playlist's link, a pasted playlist (8 MB at most), an Xtream Codes login (the service's address, username, password),
   or one of the free lists. The form shows only the fields for what it reads (a free list needs none but the kids'
   groups: `"by"`/`"for"` in `livetv.FORM`). The list is read once when it's saved, so a wrong link or login says so at
-  once. The password is kept on the server and never shown again; the page shows the host, the user and how many
+  once; the same list twice is refused, naming the one added (`list_key`), and a list given no name is named after
+  where it's from ("Free-TV: the US", "Live TV: iptv.example.com": `default_name`; 0.2.160). The password is kept on the server and never shown again; the page shows the host, the user and how many
   channels the service allows at once.
 - **The free lists** (`iptv.FREE_LISTS`, 0.2.159): maintained public collections only. Free-TV (every country, the US,
   the UK: channels their broadcasters give away; it names a guide per country) and iptv-org (the US, the UK,
@@ -55,12 +56,22 @@ side in `web-shared/admin.js` (`liveStatus`).
   Xtream: `player_api.php`
   (login, `max_connections`, live categories and streams as HLS links) and `xmltv.php`. A channel's key is a hash of its
   name, `tvg-id` and group, so favourites survive the list being read again.
+- **Two lists with the same channel** (0.2.160): shown once, from the list first on Profiles & server (`visible`,
+  `iptv.same_channel`: its `tvg-id` without a feed, else its name without "(720p)" and the like).
 - **Guides** (0.2.159): a list names one or several in `url-tvg`/`x-tvg-url` (Free-TV: 101, one per country, and an
   all-countries one of 210 MB). `iptv.guide_order` picks up to 4 (`LIVETV_GUIDES_MAX`): when some are named for its
   channels' countries (`tvg-country`, else the `tvg-id`'s ending; Free-TV's `epg_ripper_US1.xml.gz`), those, most
   channels first; else the first ones in the list's order. Each keeps only the programmes of channels not found yet,
   and reading stops once every channel has its guide. One that fails is passed over (Profiles & server: "1 of its
-  guides not read"); all failing is the guide's error.
+  guides not read"); all failing is the guide's error. A numbered guide that answers 404 is looked for under the same
+  name with another number, and remembered (`iptv.guide_siblings`, `Source.moved`): guide sites renumber their files
+  and lists lag behind (0.2.160: Free-TV still names epgshare01's `US1` and `US_LOCALS2`, now `US2` and `US_LOCALS1`).
+- **Guides are read in the background** (0.2.160; `Source.refresh`, `guide_busy`): a page never waits on one (the US
+  locals guide is 60 MB). A list's first read waits up to 5 s for its guide (a small one is there at once); after
+  that the Live tab and the Guide say "The guide is still being read…" and Profiles & server "reading its guides…".
+  Read again reads the list now and its guides in the background (the admin route's `?wait=1` waits: tests). A list
+  saved before 0.2.160 (only its first guide kept) is read again at the first start (`FILE_V`).
+- **The Guide page** asks only for the channels it shows (200 at most: `?ids=`).
 - **The tuner** (`Tuner`, the owner's "one connection, shared"): the first person to play a channel starts one ffmpeg
   that reads it from the service once and writes fragmented-MP4 HLS (4 s pieces, the last 8 kept) under
   `DATA_DIR/livetv/tune/`; everyone watching that channel fetches the pieces from Encore. The picture is copied as it
@@ -96,7 +107,7 @@ side in `web-shared/admin.js` (`liveStatus`).
 - `tests/test_iptv.py`: M3U (names with commas, headers, groups), XMLTV times and parsing (by name, cut short),
   guide matching (feeds too), which guides a list reads, the free lists, the address rule, Xtream addresses.
 - `tests/livetv_test.py` (ports 9578/8578/8577): end to end against the fake IPTV service in `tests/mock_media.py`
-  (`iptv_mock`: an M3U naming a missing guide and then its gzipped one, an Xtream login allowing one channel, `/xtream/hits`): the admin's form,
+  (`iptv_mock`: an M3U naming a missing guide and one that has moved to the next number, an Xtream login allowing one channel, `/xtream/hits`): the admin's form,
   switching on, the tab and guide, favourites, a channel playing through the tuner (fMP4, AAC), shared between profiles,
   Bandwidth, kids groups and ratings, the Xtream limit, the nightly check leaving a busy service alone, the reaper,
   removal.

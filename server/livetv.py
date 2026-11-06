@@ -59,6 +59,7 @@ SECRET = secrets.token_bytes(32)   # signs the pieces' links (new on restart)
 FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
 INPUT_ARGS = os.environ.get("LIVETV_INPUT_ARGS", "").split()   # (tests: "-re", a file read as if it were live)
 
+FILE_V = 2         # what DATA_DIR/livetv/<id>.json holds (older: read again)
 SOURCES = {}       # addon id -> Source
 SOURCES_LOCK = threading.Lock()
 TUNERS = {}        # (addon id, channel key) -> Tuner
@@ -113,6 +114,11 @@ def clean_settings(new, old):
         out["password"] = (new.get("password") or old.get("password") or "")[:200]
         if not out["username"] or not out["password"]:
             raise ValueError("Type the service's username and password")
+    k = list_key(out)
+    if not old or list_key(old) != k:
+        twin = next((r for r in rows() if list_key(r["settings"]) == k), None)
+        if twin:
+            raise ValueError(f"That list is already added, as {twin['name']}")
     try:
         channels, _, info = read_list(out)
     except iptv.IptvError as e:
@@ -122,6 +128,27 @@ def clean_settings(new, old):
     if info:
         out["service"] = info
     return out
+
+
+def list_key(s):
+    """Which list a settings dict reads (the same one twice is refused)."""
+    src = s.get("source", "")
+    if src == "m3u":
+        return f"m3u:{s.get('url', '').strip().lower()}"
+    if src == "paste":
+        return "paste:" + hashlib.sha256((s.get("text") or "").encode()).hexdigest()
+    if src == "xtream":
+        return f"xtream:{s.get('server', '').lower()}:{s.get('username', '').lower()}"
+    return src
+
+
+def default_name(s):
+    """An added list's name when the admin gives none: the free list's, the service's or the link's host."""
+    src = s.get("source", "")
+    if src.startswith("free:"):
+        return iptv.FREE_LISTS.get(src[5:], (NAME,))[0].split(" (")[0]
+    host = re.sub(r"^https?://([^/:]+).*$", r"\1", s.get("url") or s.get("server") or "")
+    return f"Live TV: {host}" if host else "Live TV: a pasted list" if src == "paste" else NAME
 
 
 def public_settings(s):
@@ -176,14 +203,14 @@ class Source:
 
     def __init__(self, aid):
         self.aid = aid
-        self.lock, self.busy = threading.Lock(), threading.Lock()
+        self.lock, self.busy, self.guide_busy, self.save_lock = threading.Lock(), threading.Lock(), threading.Lock(), threading.Lock()
         self.channels, self.guide, self.gmap, self.dead = [], {}, {}, {}
         self.list_at = self.guide_at = 0
         self.error = self.guide_error = None
         self.sig = None        # its settings when read (changed: read again)
         self.service = None
         self.guide_urls = []
-        self.guides_read = 0   # (of the ones picked: how many answered)
+        self.moved = {}        # a guide that answered 404 -> where it was found (iptv.guide_siblings)
         self._load_file()
 
     def path(self):
@@ -195,20 +222,26 @@ class Source:
                 d = json.load(f)
             self.channels, self.guide, self.gmap, self.dead = d["channels"], d["guide"], d["gmap"], d.get("dead") or {}
             self.list_at, self.guide_at, self.sig = d["list_at"], d["guide_at"], d["sig"]
-            self.guide_urls = d.get("guide_urls") or ([d["guide_url"]] if d.get("guide_url") else [])   # (0.2.158 kept one)
+            self.guide_urls, self.moved = d.get("guide_urls") or [], d.get("moved") or {}
+            if d.get("v") != FILE_V:   # (0.2.158 and 0.2.159 kept only a list's first guide: read it all again now)
+                self.list_at = self.guide_at = 0
         except (OSError, ValueError, KeyError):
             pass
 
     def _save(self):
-        tmp = self.path() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"channels": self.channels, "guide": self.guide, "gmap": self.gmap, "dead": self.dead, "list_at": self.list_at,
-                       "guide_at": self.guide_at, "sig": self.sig, "guide_urls": self.guide_urls}, f)
-        os.replace(tmp, self.path())
+        if SOURCES.get(self.aid) is not self:   # (removed while a guide was being read: nothing kept)
+            return
+        with self.save_lock:
+            tmp = self.path() + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"v": FILE_V, "channels": self.channels, "guide": self.guide, "gmap": self.gmap, "dead": self.dead, "list_at": self.list_at,
+                           "guide_at": self.guide_at, "sig": self.sig, "guide_urls": self.guide_urls, "moved": self.moved}, f)
+            os.replace(tmp, self.path())
 
-    def refresh(self, row, force=False):
-        """Read the list (and then the guide) again when it's due, or its settings changed. One at a time; a list or
-        guide that fails is tried again in 15 or 30 minutes."""
+    def refresh(self, row, force=False, wait=False):
+        """Read the list again when it's due, or its settings changed, then its guides when they're due: in the
+        background (a guide can be tens of MB: a page never waits on it) unless `wait`. One at a time; a list or guide
+        that fails is tried again in 15 or 30 minutes."""
         if not self.busy.acquire(blocking=False):
             return
         try:
@@ -220,22 +253,71 @@ class Source:
                     with self.lock:
                         self.channels, self.guide_urls, self.service, self.list_at, self.error = ch, gurls, info, now, None
                         if changed:
-                            self.sig, self.guide_at, self.dead, self.guide, self.gmap = sig, 0, {}, {}, {}
+                            self.sig, self.guide_at, self.dead, self.guide, self.gmap, self.moved = sig, 0, {}, {}, {}, {}
                 except iptv.IptvError as e:
                     self.error = str(e)[:200]
                     self.list_at = now - LIST_EVERY + 900
                     app.log(f"Live TV list {row['name']} not read:", self.error)
                     if not self.channels or changed:
                         return
-            if self.guide_urls and (force or now - self.guide_at > GUIDE_EVERY):
-                self.read_guide(row)
-            self._save()
+                self._save()
         finally:
             self.busy.release()
+        if self.guide_urls and (force or time.time() - self.guide_at > GUIDE_EVERY):
+            if wait:
+                self.read_guide(row, force, block=True)
+            elif self.guide_busy.acquire(blocking=False):   # (taken here, so settle() can wait for it from now)
+                threading.Thread(target=self._guide_held, args=(row, force), daemon=True, name=f"livetv-guide-{self.aid}").start()
 
-    def read_guide(self, row):
+    def settle(self, secs):
+        """Wait up to `secs` for a guide being read (a small one is ready by then; a big one carries on)."""
+        if self.guide_busy.acquire(timeout=secs):
+            self.guide_busy.release()
+
+    def reading(self):
+        return self.guide_busy.locked()
+
+    def _open_guide(self, url):
+        """A guide's response; one that's gone (404) and numbered: the same name with another number (remembered)."""
+        try:
+            return iptv.fetch_stream(self.moved.get(url, url))
+        except iptv.IptvError as e:
+            if e.code != 404:
+                raise
+            for alt in iptv.guide_siblings(url):
+                if alt == self.moved.get(url):
+                    continue
+                try:
+                    r = iptv.fetch_stream(alt)
+                except iptv.IptvError:
+                    continue
+                self.moved[url] = alt
+                app.log(f"Live TV guide {url} has moved: reading {alt}")
+                return r
+            raise
+
+    def read_guide(self, row, force=False, block=False):
         """The list's guides, best first (iptv.guide_order: a list can name dozens, one per country), each keeping only
-        its channels' programmes, until every channel has its guide. One that fails is passed over."""
+        its channels' programmes, until every channel has its guide. One that fails is passed over. One read at a time:
+        `block` waits for one under way (then reads only if still due, or `force`)."""
+        if not self.guide_busy.acquire(blocking=block, timeout=900 if block else -1):
+            return
+        self._guide_held(row, force)
+
+    def _guide_held(self, row, force):
+        """(read_guide with guide_busy held: released at the end)"""
+        try:
+            if not force and time.time() - self.guide_at <= GUIDE_EVERY:
+                return
+            self._read_guide(row)
+            self._save()
+        except Exception as e:   # (a guide thread never takes the server down; said on Profiles & server)
+            self.guide_error = repr(e)[:200]
+            app.log(f"Live TV guide for {row['name']}:", self.guide_error)
+        finally:
+            self.guide_busy.release()
+
+    def _read_guide(self, row):
         now = time.time()
         left = list(self.channels)
         guide, gmap, errors, read = {}, {}, [], 0
@@ -245,7 +327,7 @@ class Source:
             ids = {t for c in left for t in iptv.tvg_ids(c)}
             names = {iptv.norm_name(c["name"]) for c in left}
             try:
-                with iptv.fetch_stream(url) as r:
+                with self._open_guide(url) as r:
                     g = iptv.parse_xmltv(r, wanted=ids, start=now - GUIDE_BEHIND, end=now + GUIDE_AHEAD, want_names=names)
             except (iptv.IptvError, OSError, ValueError, SyntaxError, EOFError) as e:   # (ET.ParseError: a SyntaxError)
                 errors.append(str(e)[:120])
@@ -257,7 +339,6 @@ class Source:
                 guide.setdefault(gid, g[gid])
             left = [c for c in left if c["key"] not in found]
         with self.lock:
-            self.guides_read = read
             if not read:
                 self.guide_error = errors[0] if errors else "no guide"
                 self.guide_at = now - GUIDE_EVERY + 1800
@@ -296,7 +377,7 @@ def _loop():
     while True:
         try:
             for r in rows():
-                source(r["id"]).refresh(r)
+                source(r["id"]).refresh(r, wait=True)
             today = time.strftime("%Y-%m-%d")
             if time.localtime().tm_hour == CHECK_HOUR and checked != today:
                 checked = today
@@ -338,7 +419,7 @@ def status(aid):
     with TUNERS_LOCK:
         on = [t.name for (a, _), t in TUNERS.items() if a == aid]
     return {"channels": len(s.channels), "hidden": len(s.dead), "guide": bool(s.guide), "guided": len(s.gmap), "read": s.list_at or None,
-            "error": s.error, "guide_error": s.guide_error, "playing": on}
+            "error": s.error, "guide_error": s.guide_error, "playing": on, "reading": s.reading()}
 
 
 # ------------------------------------------------------------ channels that don't play (the owner's pick: hidden)
@@ -387,17 +468,21 @@ def visible(uid):
     profile: only the admin's groups for kids)."""
     on = app.store.addons_on(uid)
     kid = kid_level(uid)
-    out = []
+    out, seen = [], set()
     for r in rows():
         if r["id"] not in on:
             continue
         s = source(r["id"])
         if not s.channels and not s.list_at:
             s.refresh(r)
+            s.settle(5)   # (the first read: what's on, when its guide is quick)
         ch = [c for c in s.channels if c["key"] not in s.dead]
         if kid:
             allowed = {g.lower() for g in r["settings"].get("kids_groups") or []}
             ch = [c for c in ch if c["group"].lower() in allowed]
+        mine = {iptv.same_channel(c) for c in ch}
+        ch = [c for c in ch if iptv.same_channel(c) not in seen]   # (a channel an earlier list has: shown once, from that one)
+        seen |= mine
         out.append((r, s, ch))
     return out
 
@@ -581,7 +666,8 @@ class LiveRoutes:
         favs = app.store.live_favs(self.uid)
         out, groups, sources = {}, [], []
         for r, s, ch in visible(self.uid):
-            sources.append({"name": r["name"], "channels": len(ch), "guide": bool(s.guide), "error": s.error if self.user["is_admin"] else None})
+            sources.append({"name": r["name"], "channels": len(ch), "guide": bool(s.guide), "reading": s.reading(),
+                            "error": s.error if self.user["is_admin"] else None})
             for c in ch:
                 p = public_channel(r, s, c, now, self.uid)
                 out[p["id"]] = p
@@ -595,7 +681,7 @@ class LiveRoutes:
         row = app.store.extra_addon(aid)
         if not row or row["kind"] != KIND:
             raise LookupError("no such Live TV addon")
-        source(row["id"]).refresh(row, force=True)
+        source(row["id"]).refresh(row, force=True, wait=self.q1(qs, "wait") == "1")   # (else its guides in the background)
         if self.q1(qs, "dead") == "1":
             check_dead(row)
         self.send_json(status(row["id"]))

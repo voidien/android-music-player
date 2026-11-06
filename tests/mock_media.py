@@ -361,7 +361,7 @@ XTREAM_HITS = {}   # a channel's stream id -> how often the fake Xtream service 
 
 
 def iptv_mock(u, host):
-    """A fake IPTV service for Live TV (livetv.py): an M3U playlist naming two guides (the first one missing), the guide (made around now, so
+    """A fake IPTV service for Live TV (livetv.py): an M3U playlist naming two guides (one missing, one moved to the next number), the guide (made around now, so
     there's always something on), and an Xtream Codes login that allows one channel at once. Every channel plays the
     test's live.ts (MOCK_FILES_DIR: real H.264 with MP2 sound, which the tuner makes AAC)."""
     import gzip
@@ -371,7 +371,7 @@ def iptv_mock(u, host):
     q = dict(urllib.parse.parse_qsl(u.query))
     ok = lambda d, ct="application/json": (200, d if isinstance(d, bytes) else json.dumps(d).encode(), ct)  # noqa: E731
     if u.path == "/iptv/list.m3u":
-        return ok(f"""#EXTM3U url-tvg="{base}/iptv/missing.xml.gz, {base}/iptv/guide.xml.gz"
+        return ok(f"""#EXTM3U url-tvg="{base}/iptv/missing.xml.gz, {base}/iptv/guide1.xml.gz"
 #EXTINF:-1 tvg-id="news.test" tvg-chno="1" tvg-logo="{base}/img/p1.jpg" group-title="News",Test News
 {base}/files/live.ts
 #EXTINF:-1 tvg-id="kids.test" tvg-chno="2" group-title="Kids",Kids Fun
@@ -383,7 +383,7 @@ def iptv_mock(u, host):
 #EXTINF:-1 tvg-chno="5" group-title="News",Broken Channel
 {base}/iptv/gone.ts
 """.encode(), "audio/x-mpegurl")
-    if u.path in ("/iptv/guide.xml.gz", "/xtream/xmltv.php"):
+    if u.path in ("/iptv/guide2.xml.gz", "/xtream/xmltv.php"):   # (the list names guide1: it has moved, as guide sites' do)
         now = int(_t.time()) // 1800 * 1800
         t = lambda x: _t.strftime("%Y%m%d%H%M%S +0000", _t.gmtime(x))  # noqa: E731
         progs = [("news.test", now - 1800, now + 1800, "Morning News", None), ("news.test", now + 1800, now + 3600, "Weather", None),

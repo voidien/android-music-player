@@ -2044,7 +2044,7 @@ class AddonRoutes:
         elif kind in addonset.BUILTINS:
             mod = addonset.BUILTINS[kind]
             settings = mod.clean_settings(body.get("settings") or {}, None)
-            name = clean_name(body.get("name")) or mod.NAME
+            name = clean_name(body.get("name")) or (mod.default_name(settings) if hasattr(mod, "default_name") else mod.NAME)
             aid = app.store.add_extra_addon(kind, name, "", {}, settings, by=self.user["username"])
         else:
             raise ValueError("Encore has no addon of that kind")

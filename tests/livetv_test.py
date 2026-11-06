@@ -86,6 +86,7 @@ def main():
         a.j(f"/api/tv/addon/extra/{lid}", method="POST", body={"on": True})
         st1 = a.j("/api/tv/addon")
         check("switched on: the Live tab, and Movies doesn't open for Live TV alone", st1["live"] is True and st1["any"] is False)
+        a.j(f"/api/admin/livetv/{lid}/check?wait=1", method="POST")   # (its guides are read in the background: here, waited for)
 
         # --- the Live tab: channels by group, with what's on
         lv = a.j("/api/tv/livetv")
@@ -107,8 +108,17 @@ def main():
         names = [c["name"] for c in a.j("/api/tv/livetv")["channels"]]
         check("a channel that doesn't play: hidden after the check " + json.dumps(st_), "Broken Channel" not in names and st_["hidden"] == 1
               and st_["channels"] == 5 and st_["guide"])
-        check("a list naming two guides, the first missing: the other read, and the missing one said " + json.dumps(st_),
+        check("a list naming two guides, one missing and one moved (guide1 is guide2 now): read, and the missing one said " + json.dumps(st_),
               st_["guided"] == 4 and "1 of its guides not read" in (st_["guide_error"] or ""))
+        code, _, body = a.req("/api/admin/tv/addons", "POST", {"kind": "iptv", "settings": {"source": "m3u", "url": m3u}})
+        check(f"the same list twice: refused, naming the one added ({code} {body[:100]!r})", code == 400 and b"Home IPTV" in body)
+        r2 = a.j("/api/admin/tv/addons", method="POST", body={"kind": "iptv", "settings": {"source": "m3u", "url": m3u + "?again=1"}})
+        a.j(f"/api/tv/addon/extra/{r2['added']}", method="POST", body={"on": True})
+        twin = next(x for x in r2["addons"] if x["id"] == r2["added"])
+        names2 = [c["name"] for c in a.j("/api/tv/livetv")["channels"]]
+        check(f"another list, no name given: named after where it's from ({twin['name']}); a channel both lists have shown once {names2}",
+              twin["name"] == "Live TV: 127.0.0.1" and names2.count("Test News") == 1 and len(names2) == len(set(names2)))
+        a.j(f"/api/admin/tv/addons/{r2['added']}", method="DELETE")
         check("only admins check", b.req(f"/api/admin/livetv/{lid}/check", "POST", {})[0] == 403)
 
         # --- favourites
@@ -168,6 +178,7 @@ def main():
         x = next(y for y in r["addons"] if y["id"] == xid)
         check("an Xtream login: its address and user, never its password " + json.dumps(x["settings"]),
               x["settings"]["host"] == f"127.0.0.1:{MEDIA}" and x["settings"]["user"] == "u" and x["settings"]["allowed"] == 1 and '"p"' not in json.dumps(r))
+        a.j(f"/api/admin/livetv/{xid}/check?wait=1", method="POST")   # (its guide: read in the background, waited for)
         lv = a.j("/api/tv/livetv")
         one = next(c for c in lv["channels"] if c["name"] == "Sport One")
         two = next(c for c in lv["channels"] if c["name"] == "Sport Two")

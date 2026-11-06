@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.159";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.160";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -4823,13 +4823,17 @@ const Live = (() => {
     const start = +qs.get("start") || Math.floor(now / half) * half, hours = 3, end = start + hours * 3600;
     const only = qs.get("g") || "";
     view.innerHTML = `${watchTabs("live")}<div id="l-guide">${loading()}</div>`;
-    let d, g;
-    try { [d, g] = await Promise.all([load(), api(`/api/tv/livetv/guide?start=${start}&hours=${hours}`, { timeout: 60000 })]); }
-    catch (e) { if (!stale(tok)) $("#l-guide").innerHTML = failed(e); return; }
+    let d, g, shown = [];
+    try {
+      d = await load();
+      const favs = new Set(d.favourites);
+      shown = (only === "fav" ? d.channels.filter((c) => favs.has(c.id)) : only ? d.channels.filter((c) => c.group === only) : d.channels).slice(0, 200);
+      // (only the channels shown: a list can have thousands)
+      g = shown.length ? await api(`/api/tv/livetv/guide?start=${start}&hours=${hours}&ids=${enc(shown.map((c) => c.id).join(","))}`, { timeout: 60000 }) : { programmes: {} };
+    } catch (e) { if (!stale(tok)) $("#l-guide").innerHTML = failed(e); return; }
     if (stale(tok)) return;
     if (!d.channels.length) { $("#l-guide").innerHTML = empty(); return; }
-    const favs = new Set(d.favourites);
-    const shown = (only === "fav" ? d.channels.filter((c) => favs.has(c.id)) : only ? d.channels.filter((c) => c.group === only) : d.channels).slice(0, 200);
+    const reading = d.sources.some((x) => x.reading);   // (a guide still being read: a big one takes a minute or two)
     const x = (t) => `${(100 * (Math.max(start, Math.min(end, t)) - start)) / (end - start)}%`;
     const link = (q) => `#/live/guide?${new URLSearchParams({ ...(only ? { g: only } : {}), ...q })}`;
     const ticks = Array.from({ length: hours * 2 }, (_, i) => start + i * half);
@@ -4839,7 +4843,7 @@ const Live = (() => {
           style="left:${x(p.start)};width:calc(${x(p.stop)} - ${x(p.start)})" title="${esc(`${p.title} · ${hm(p.start)}–${hm(p.stop)}`)}">
           <b>${esc(p.title)}</b><span>${hm(p.start)}–${hm(p.stop)}${p.episode ? ` · ${esc(p.episode)}` : ""}</span></a>`).join("");
       return `<div class="g-row"><a class="g-ch" href="#/play/${enc(c.id)}">${c.number != null ? `<span class="g-num">${c.number}</span>` : ""}${esc(c.name)}</a>
-        <div class="g-line">${cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" style="left:0;width:100%"><span>No guide for this channel</span></a>`}</div></div>`;
+        <div class="g-line">${cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" style="left:0;width:100%"><span>${reading ? "The guide is still being read…" : "No guide for this channel"}</span></a>`}</div></div>`;
     }).join("");
     $("#l-guide").innerHTML = `<h1>Guide</h1>
       <div class="chips"><a class="chip ${!only ? "active" : ""}" href="${link({ start })}">All</a>${d.favourites.length ? `<a class="chip ${only === "fav" ? "active" : ""}" href="#/live/guide?g=fav&start=${start}">Favourites</a>` : ""}

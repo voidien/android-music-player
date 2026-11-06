@@ -127,3 +127,29 @@ def test_which_addresses_the_server_fetches(monkeypatch):
     assert iptv.address_ok("http://127.0.0.1:9578/iptv/list.m3u") and not iptv.address_ok("http://127.0.0.1:9579/")
     with pytest.raises(iptv.IptvError):
         iptv.open_url("http://169.254.169.254/latest/meta-data/")
+
+
+def test_where_a_guide_that_is_gone_may_be():
+    assert iptv.guide_siblings("https://epg.example/epgshare01/epg_ripper_US1.xml.gz", 3) == [
+        "https://epg.example/epgshare01/epg_ripper_US2.xml.gz", "https://epg.example/epgshare01/epg_ripper_US3.xml.gz"]
+    assert iptv.guide_siblings("https://epg.example/x/epg_ripper_US_LOCALS2.xml.gz", 2) == ["https://epg.example/x/epg_ripper_US_LOCALS1.xml.gz"]
+    assert iptv.guide_siblings("https://epg.example/guide.xml") == [] and iptv.guide_siblings("https://epg.example/epg.php?id=1") == []
+
+
+def test_the_same_channel_in_two_lists():
+    a = {"tvg_id": "CNN.us", "name": "CNN"}
+    b = {"tvg_id": "cnn.us@East", "name": "CNN East (720p)"}
+    c = {"tvg_id": None, "name": "Local News (1080p) [Geo-blocked]"}
+    d = {"tvg_id": "", "name": "local news"}
+    assert iptv.same_channel(a) == iptv.same_channel(b) and iptv.same_channel(c) == iptv.same_channel(d) != iptv.same_channel(a)
+
+
+def test_an_http_error_keeps_its_status(monkeypatch):
+    import urllib.error
+
+    def gone(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+    monkeypatch.setattr(iptv._OPENER, "open", gone)
+    with pytest.raises(iptv.IptvError) as e:
+        iptv.open_url("https://8.8.8.8/guide.xml")
+    assert e.value.code == 404

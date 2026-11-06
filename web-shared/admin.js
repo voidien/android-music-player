@@ -92,7 +92,7 @@ window.AdminKit = (cfg) => {
   // Live TV (livetv.py): its channels, the ones that don't play, its guide, what's on now
   function liveStatus(x) {
     const t = x.status, st = x.settings || {};
-    const parts = [`${t.channels} channel${t.channels === 1 ? "" : "s"}${t.hidden ? `, ${t.hidden} not playing (hidden)` : ""}`, t.guide ? (t.guided != null ? `a guide for ${t.guided}` : "with a guide") : "no guide",
+    const parts = [`${t.channels} channel${t.channels === 1 ? "" : "s"}${t.hidden ? `, ${t.hidden} not playing (hidden)` : ""}`, t.reading ? "reading its guides…" : t.guide ? (t.guided != null ? `a guide for ${t.guided}` : "with a guide") : "no guide",
       st.source ? `${esc(st.source)}${st.host ? ` <span class="mono">${esc(st.host)}</span>` : ""}` : "", st.allowed ? `${st.allowed} at once` : "",
       `kids profiles see ${st.kids_groups?.length ? esc(st.kids_groups.join(", ")) : "nothing"}`, t.playing.length ? `on now: ${esc(t.playing.join(", "))}` : ""].filter(Boolean);
     return `<div class="muted small">${parts.join(" · ")}</div>${t.error || t.guide_error ? `<div class="err small">⚠ ${esc(t.error || `Guide: ${t.guide_error}`)}</div>` : ""}`;

@@ -44,7 +44,9 @@ FREE_LISTS = {
 
 
 class IptvError(Exception):
-    pass
+    def __init__(self, msg, code=None):
+        super().__init__(msg)
+        self.code = code   # (an HTTP error's status: 404 and so on)
 
 
 def channel_key(name, tvg_id, group):
@@ -374,7 +376,32 @@ def open_url(url, timeout=60, headers=None):
     try:
         return _OPENER.open(req, timeout=timeout)
     except Exception as e:   # (HTTP errors, timeouts, refused)
-        raise IptvError(f"{type(e).__name__}: {str(e)[:160]}")
+        raise IptvError(f"{type(e).__name__}: {str(e)[:160]}", getattr(e, "code", None))
+
+
+def guide_siblings(url, most=5):
+    """Where a numbered guide that's gone (404) may have moved: the same name with another number. Guide sites renumber
+    their files (epgshare01's US1 became US2, US_LOCALS2 US_LOCALS1) and lists naming them lag behind (Free-TV's)."""
+    head, _, file = url.rpartition("/")
+    m = re.match(r"^(.*?)(\d{1,2})(\.xml(?:\.gz)?)$", file, re.I)
+    if not m:
+        return []
+    return [f"{head}/{m.group(1)}{n}{m.group(3)}" for n in range(1, most + 1) if str(n) != m.group(2)]
+
+
+def same_channel(c):
+    """A channel's identity across lists (two lists with the same channel: shown once): its tvg-id without a feed, else
+    its name without "(720p)", "[Geo-blocked]" and the like."""
+    t = (c.get("tvg_id") or "").split("@")[0].lower()
+    if t:
+        return "id:" + t
+    name = c.get("name") or ""
+    while True:
+        cut = re.sub(r"\s*[\(\[][^()\[\]]*[\)\]]\s*$", "", name)
+        if cut == name:
+            break
+        name = cut
+    return "name:" + norm_name(name)
 
 
 def fetch(url, timeout=60, top=LIST_MAX, headers=None):
