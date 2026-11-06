@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-05 afternoon)
 
-## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.151, app 1.0.185)
+## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.152, app 1.0.185)
 
 - 0.2.147 / app 1.0.185: hold-OK things reachable on a computer (a ⋮ on a version's row, right-click, the menu key or
   Shift+F10; Continue watching's Remove in its click menu); Stats in a browser's player (`PlayStats`) and in the app's
@@ -19,6 +19,16 @@
   wide screen's width (`body.desk-wide`; a show's next episodes beside its video, a movie's video alone), and the
   keyboard's missing keys (↑/↓ volume, C subtitles, < > speed, I, Home/End, ? the list). docs/encore-tv.md "A computer:
   the bigger card, a wide screen, the keyboard". All five ideas from that page are now built.
+  Its Esc fix: `Menu.close` gives the focus back at once off a TV (a key right after Esc went to the closed menu's
+  hidden item: Chrome ran the restore's `setTimeout(0)` 10 ms late, after the test's ↓).
+- 0.2.152, the owner on the TV that evening ("layout and remote navigation is worse than this morning... skips halfway
+  down... items too big... home is a mess", a photo): nothing from 0.2.147 – 0.2.151 reaches the TV (0.2.146 and
+  0.2.151 drawn side by side at 960 × 540 as the box: the same). The photo is Home with **Big preview at the top off**
+  (`tv.focusPane`, kept on the box, not the profile): the Spotlight shows (it doesn't with the preview), and Right from
+  the side menu goes to the first YouTube row's first card (`SpatialNav.landing`, since 0.2.124), under the search box,
+  8 recent searches, the Spotlight and Continue watching. Fixed: a long recent search ran off the screen (a wrapping
+  row's chip is the row's width at most, "…"). Asked the owner to check the switch; Home without the preview (where
+  Right lands, the Spotlight's size, recent searches, rows that load late above where the remote landed) waits for them.
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 

@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.152",
+  "date": "2026-11-05",
+  "title": "A long search no longer runs off the TV's screen",
+  "notes": [
+   "On Home, a long recent search now stops at the edge of the screen and ends in \"…\" instead of running off it. The same goes for any long chip in a row that wraps, on the TV, a phone or a computer."
+  ]
+ },
+ {
   "version": "0.2.151",
   "date": "2026-11-05",
   "title": "A bigger card when you point at one, room on a wide screen, and the player's keyboard keys",
@@ -426,15 +434,6 @@
    "Edit Home, at the bottom of Home: move each row up or down and show or hide it, with big buttons for the remote. It's saved to your profile, so every TV and phone gets the same Home. \"Back to the usual rows\" undoes it.",
    "New rows on Home: one Continue watching for YouTube, movies, shows and anime together (newest first), New episodes of shows you follow, Anime airing this week, Your library, Anime: plan to watch, and Watch later. YouTube's rows still come first unless you move them.",
    "Each row loads by itself, so a slow one no longer holds up the rest."
-  ]
- },
- {
-  "version": "0.2.109",
-  "date": "2026-11-03",
-  "title": "Posters in a row are all the same size on phones",
-  "notes": [
-   "On a phone, the first poster in a row (Continue watching, Plan to watch, …) came out squeezed in a long row or",
-   "Planned next, in order (docs/encore-tv-plan.md §I): a Home you arrange plus new-episode alerts; an Up next card"
   ]
  }
 ]

@@ -2282,8 +2282,15 @@ try {
   await tv.focus('.side-nav a[data-nav="library"]'); await tv.keyboard.press("ArrowLeft");
   ok(await tv.evaluate(() => !!document.activeElement?.closest(".side-nav")), "Left from the side menu stays there");
   await shot(tv, "tv-corner");
+  // a long recent search: its chip as wide as the row at most, its end cut short (it ran off the TV's screen: the owner, 2026-11-05)
+  const recentWas = await tv.evaluate(() => { const was = store.get(ukey("recentSearches"), []);
+    store.set(ukey("recentSearches"), ["how to fix a squeaky door hinge without any tools at home quickly and cheaply ".repeat(3).trim(), ...was]); return was; });
   await tv.goto(BASE + "/#/");
   await tv.waitForSelector("#home-q");
+  const longChip = await tv.evaluate(() => { const c = document.querySelector("#view .chips.wrap .chip"), r = c?.getBoundingClientRect();
+    return c && { right: Math.round(r.right), w: innerWidth, page: document.documentElement.scrollWidth, cut: c.scrollWidth > c.clientWidth }; });
+  ok(longChip && longChip.right <= longChip.w && longChip.page <= longChip.w && longChip.cut, "10-foot: a long recent search fits the screen, its end cut short (" + JSON.stringify(longChip) + ")");
+  await tv.evaluate((was) => store.set(ukey("recentSearches"), was), recentWas);
   await tv.focus("#home-q"); await tv.keyboard.press("ArrowLeft");
   ok(await tv.evaluate(() => !!document.activeElement.closest(".side-nav")), "left from an empty search box goes to the side menu");
   await tv.focus('.side-nav a[data-nav="library"]'); await tv.keyboard.press("ArrowDown");

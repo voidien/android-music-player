@@ -225,6 +225,8 @@ body.desk aside#w-season .ep-text .small:last-child { display: -webkit-box; -web
 .brand .tv { color: var(--accent); font-weight: 800; }
 .btn svg { width: 18px; height: 18px; }
 .chips.wrap { flex-wrap: wrap; }
+/* (a long one, a recent search say: as wide as the row at most, its end "…"; it ran off the TV's screen: the owner, 2026-11-05) */
+.chips.wrap .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sugg.static { position: static; margin-top: 6px; box-shadow: none; }
 .search-box.big { max-width: 640px; margin: 18px 0 8px; }
 .search-box.big input { padding: 14px 14px 14px 44px; font-size: 1.05rem; }
