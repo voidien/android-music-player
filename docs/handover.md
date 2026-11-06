@@ -43,6 +43,9 @@
   (any commit restarts the owner's server): each request's own key (`m.seq`), and `roku_package.sh install` reading
   ~/.config/encore/roku.env. The Roku test and phase 4 wait on the owner's decisions page
   (https://claude.ai/artifact/GoHM8kTMjnd6bNm22eV4vf, db collection `picks`; memory roku-page-2026-11-06).
+- 2026-11-06 afternoon: the owner shelved the Roku. Next: Encore's own addon system and a Live TV (IPTV) addon, on
+  the decisions page https://claude.ai/artifact/FTqLjermaN2jiiHrNqm8yn (db collection `picks`; memory
+  addons-page-2026-11-06). Nothing built until it's answered.
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 
