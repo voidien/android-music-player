@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-05 afternoon)
 
-## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.152, app 1.0.185)
+## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.153, app 1.0.185)
 
 - 0.2.147 / app 1.0.185: hold-OK things reachable on a computer (a ⋮ on a version's row, right-click, the menu key or
   Shift+F10; Continue watching's Remove in its click menu); Stats in a browser's player (`PlayStats`) and in the app's
@@ -29,6 +29,9 @@
   8 recent searches, the Spotlight and Continue watching. Fixed: a long recent search ran off the screen (a wrapping
   row's chip is the row's width at most, "…"). Asked the owner to check the switch; Home without the preview (where
   Right lands, the Spotlight's size, recent searches, rows that load late above where the remote landed) waits for them.
+- 0.2.153: the owner keeps the preview off ("I dont like the big preview at all") and asked for "a UI size slider in the
+  settings under the layout": Account → Size, 70% – 130% of the 10-foot layout (docs/encore-tv.md "Layouts, per
+  device"). Still open with them: where Right from Home lands without the preview, and the Spotlight's size there.
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 

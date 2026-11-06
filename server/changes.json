@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.153",
+  "date": "2026-11-05",
+  "title": "A Size setting for the TV's layout",
+  "notes": [
+   "Account → Layout on this device now has Size, right under Layout: everything on the TV's screen from 70% to 130% of how it's drawn, in 5% steps. On the TV, press OK on its card, then ← and → to make it smaller or bigger; the screen changes as you go, and Back keeps it. It's kept on that TV only."
+  ]
+ },
+ {
   "version": "0.2.152",
   "date": "2026-11-05",
   "title": "A long search no longer runs off the TV's screen",
@@ -424,16 +432,6 @@
    "On phones, the Encore TV app (this update) tells you with a notification, about once an hour, never between 10 pm and 8 am: what came at night comes at the first check after 8. Tap it to open the episode, anime or video. Turn it off for a phone in Account → Alerts. TV boxes don't notify.",
    "Turning alerts on doesn't bring a pile of old ones: only what comes out after that.",
    "Also in this version: Home you arrange (Edit Home, at the bottom of Home), from 0.2.110, which wasn't released on its own."
-  ]
- },
- {
-  "version": "0.2.110",
-  "date": "2026-11-03",
-  "title": "Arrange your own Home",
-  "notes": [
-   "Edit Home, at the bottom of Home: move each row up or down and show or hide it, with big buttons for the remote. It's saved to your profile, so every TV and phone gets the same Home. \"Back to the usual rows\" undoes it.",
-   "New rows on Home: one Continue watching for YouTube, movies, shows and anime together (newest first), New episodes of shows you follow, Anime airing this week, Your library, Anime: plan to watch, and Watch later. YouTube's rows still come first unless you move them.",
-   "Each row loads by itself, so a slow one no longer holds up the rest."
   ]
  }
 ]

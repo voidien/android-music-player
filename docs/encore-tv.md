@@ -384,7 +384,11 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   cache), fetched only while pointing at or dragging the bar; one seek on release.
 - **Layouts, per device** (`Layout` in app.js, `data-layout` on `<body>`, localStorage): Automatic, Desktop, App,
   10-foot. 10-foot is drawn for 960 × 540 (what a 1080p TV box's WebView reports) and zoomed to the screen, with a
-  side rail, four tiles a row and a big focus ring; TV boxes get it automatically. The phone rules in style.css
+  side rail, four tiles a row and a big focus ring; TV boxes get it automatically. **Size** (0.2.153; the owner,
+  2026-11-05: "the items look too big", with the big preview off): Account → Layout, under Layout, 70% to 130% in 5%
+  steps, this device only (`tv.uiSize`, `Layout.size`), times that zoom (a 4K box's 2 × 0.85, say); 10-foot only (a
+  browser has its own zoom). On the TV's settings cards it's a slider card (`TvCards.slide`): OK opens it in a small
+  window, ← and → change it as you go (`SpatialNav`: a `.sb-slider`'s left and right), Back or Done closes it. The phone rules in style.css
   exist twice (by width, and for "App" at any width). Also (step 7): **Compact list** (small-thumbnail rows),
   **Rows** (Home's sections and library shelves
   as horizontal rows, `grid(…, {shelf: true})`, plus a For you row; images load as a row scrolls) and **Text only**

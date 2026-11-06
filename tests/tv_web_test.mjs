@@ -2349,8 +2349,10 @@ try {
     if (!(await tv.evaluate(() => !!document.activeElement.closest(".tvc-root, .side-nav, #topbar, #dock")))) strayed = await tv.evaluate(() => document.activeElement.outerHTML.slice(0, 160));   // (past the last row: the corner player)
     await tv.keyboard.press("ArrowDown");
   }
-  ok(seenRows.size >= 8 && !strayed && await tv.evaluate(() => [...document.querySelectorAll("#view input:not([type=checkbox])")].every((i) => i.readOnly)),
-    "TV Account: Down goes row to row on the cards (never onto the page's own controls, no keyboard)");
+  // (no keyboard: the text boxes are read-only until OK, as TextLock has them; a slider, Size, brings none up)
+  const typeable = await tv.evaluate(() => [...document.querySelectorAll("#view input:not([type=checkbox]):not([type=range])")].filter((i) => !i.readOnly).map((i) => i.id || i.name || i.type));
+  ok(seenRows.size >= 8 && !strayed && !typeable.length,
+    "TV Account: Down goes row to row on the cards (never onto the page's own controls, no keyboard) (" + JSON.stringify({ rows: seenRows.size, strayed, typeable }) + ")");
   const card = (ctl) => `.tvc-card[data-ctl="${ctl}"]`;
   // a card in the row of that topic (focused): sel inside it
   const inRow = (title, sel) => tv.evaluate(([t, q]) => !![...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t)?.querySelector(q), [title, sel]);
@@ -3252,6 +3254,21 @@ try {
     ok(await tvp.inputValue("#acc-fps") === "all", "Account: Match the TV's frame rate, for everything by default (the app)");
     await tvp.evaluate(() => { const el = document.querySelector("#acc-fps"); el.value = "movies"; el.dispatchEvent(new Event("change")); });   // (a TV: inside its card)
     ok(await tvp.evaluate(() => window.__fake.log.some((l) => l[0] === "setFrameRate" && l[1] === "movies")), "Account: frame rate for movies & shows only, saved on that TV");
+    // Account → Size (the owner, 2026-11-05: "the items look too big"): its card; OK, then ← and → as you go; Back: the card says so
+    await tvp.waitForSelector(".tvc-card", { timeout: 15000 });
+    ok(await tvp.evaluate(() => { const c = [...document.querySelectorAll(".tvc-card")].find((b) => (b.getAttribute("aria-label") || "").startsWith("Size · 100%"));
+      c?.focus(); return !!c && document.activeElement === c; }), "Account: Size on the TV, at 100% to start");
+    await tvp.keyboard.press("Enter");
+    await tvp.waitForSelector("#menu:not([hidden]) .tvc-slide input:focus", { timeout: 5000 });
+    for (let i = 0; i < 3; i++) await tvp.keyboard.press("ArrowLeft");
+    const sz = await tvp.evaluate(() => ({ out: document.querySelector("#menu .tvc-slide output").textContent, size: Layout.size(), zoom: +document.documentElement.style.zoom,
+      want: Math.max(1, Math.min(4, innerHeight / 540)) * 0.85, open: Menu.isOpen() }));
+    ok(sz.open && sz.out === "85%" && sz.size === 0.85 && Math.abs(sz.zoom - sz.want) < 0.001, "Account → Size: ← three times, 85%, the screen smaller at once (" + JSON.stringify(sz) + ")");
+    await tvp.keyboard.press("Escape");
+    await tvp.waitForFunction(() => !Menu.isOpen() && (document.activeElement?.getAttribute("aria-label") || "").startsWith("Size · 85%"), null, { timeout: 5000 });
+    ok(true, "Account → Size: Back closes it, on its card, which says 85%");
+    await tvp.evaluate(() => Layout.setSize(1));
+    ok(await tvp.evaluate(() => !document.documentElement.style.zoom && Layout.size() === 1), "Account → Size: back at 100%, as drawn");
   }
   await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
   await cctx.close(); await pctx.close();

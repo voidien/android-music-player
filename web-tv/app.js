@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.152";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.153";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -7484,6 +7484,9 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Layout on this device</h2>
       <label class="sb-row"><span>Layout</span><select id="acc-layout" aria-label="Layout">${Object.entries(Layout.NAMES).map(([k, n]) =>
         `<option value="${k}" ${Layout.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${esc(Layout.NAMES[Layout.current()] || "")})` : ""}</option>`).join("")}</select></label>
+      ${document.body.dataset.layout === "tv" ? `<label class="sb-row"><span>Size<br><span class="muted small">Everything on the screen smaller or bigger (100%: as it's drawn). ← and → on the remote.</span></span>
+        <span class="sb-range"><input type="range" class="sb-slider" id="acc-size" min="${Math.round(Layout.SIZE_MIN * 100)}" max="${Math.round(Layout.SIZE_MAX * 100)}" step="5" value="${Math.round(Layout.size() * 100)}" aria-label="Size">
+        <output id="acc-size-v">${Math.round(Layout.size() * 100)}%</output></span></label>` : ""}
       ${tvMode ? "" : `<label class="sb-row"><span>Menus and clicks<br><span class="muted small">Computer: menus pop up where you click, Versions… opens wide, a click on Continue watching or an episode plays it, and a card you point at shows its ⋮. Phone: menus come up from the bottom. Automatic: a computer when there's a mouse or a trackpad.</span></span>
         <select id="acc-desk" aria-label="Menus and clicks">${Object.entries(Desk.NAMES).map(([k, n]) =>
           `<option value="${k}" ${Desk.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${Desk.mouse && document.body.dataset.layout !== "tv" ? "computer" : "phone"})` : ""}</option>`).join("")}</select></label>`}
@@ -7548,6 +7551,11 @@ async function renderAccount(tok) {
   $("#acc-who").onclick = () => Who.open();
   SpeedTest.wire();
   $("#acc-layout").onchange = (e) => { Layout.set(e.target.value); drawAvatar(); route(); };
+  $("#acc-size")?.addEventListener("input", (e) => {   // (at once, as it moves: the slider stays where the remote is)
+    Layout.setSize(+e.target.value / 100);
+    $("#acc-size-v").textContent = `${Math.round(Layout.size() * 100)}%`;
+    if (document.activeElement === e.target) e.target.scrollIntoView({ block: "nearest" });
+  });
   $("#acc-desk")?.addEventListener("change", (e) => { Desk.set(e.target.value); toast(Desk.on ? "Menus and clicks: as on a computer" : "Menus and clicks: as on a phone"); });
   $("#acc-cards").onchange = (e) => { CardStyle.set(e.target.value); toast("Saved on this device"); };
   $("#acc-fp")?.addEventListener("change", (e) => { FocusPane.set(e.target.checked); toast(e.target.checked ? "Big preview at the top: on" : "Big preview at the top: off"); });
@@ -7799,7 +7807,7 @@ const TvCards = (() => {
   // and for a button what pressing it does
   function describe(c) {
     const user = c.closest(".user-row"), eye = user ? clean(user.querySelector("b")?.textContent) : "";
-    const kd = c.matches("select") ? "choice" : c.type === "checkbox" || c.type === "radio" ? "switch" : c.matches("input, textarea") ? "text" : "action";
+    const kd = c.matches("select") ? "choice" : c.type === "checkbox" || c.type === "radio" ? "switch" : c.type === "range" ? "slider" : c.matches("input, textarea") ? "text" : "action";
     const row = c.closest(ROW);
     const d = { eye, kind: kd, title: "", value: "", faint: false, sub: "", act: "", swatch: "" };
     if (kd === "action") {
@@ -7830,13 +7838,14 @@ const TvCards = (() => {
       const others = [...c.options].filter((o) => !o.selected && !o.disabled).map((o) => clean(o.textContent));
       if (!d.sub && others.length) d.sub = `Also: ${others.slice(0, 4).join(", ")}${others.length > 4 ? "…" : ""}`;   // (what else it can be)
     } else if (kd === "switch") d.value = c.checked ? "On" : "Off";
+    else if (kd === "slider") d.value = clean(c.closest(".sb-range")?.querySelector("output")?.textContent) || clean(c.value);   // (what it says it's at: "85%")
     else if (c.type === "password") { d.value = c.value ? "••••••" : ph && ph !== d.title ? ph : "Not set"; d.faint = !c.value; }
     else { d.value = clean(c.value) || (ph && ph !== d.title ? ph : "Not set"); d.faint = !clean(c.value); }
     if (d.sub === d.title) d.sub = "";
     return d;
   }
   const badge = (d, c) => d.kind === "switch" ? `<span class="tvc-sw ${c.checked ? "on" : ""}" aria-hidden="true"></span>`
-    : d.kind === "choice" ? svg("more") : d.kind === "text" ? `<span class="tvc-pen">Edit</span>` : "";
+    : d.kind === "choice" ? svg("more") : d.kind === "text" ? `<span class="tvc-pen">Edit</span>` : d.kind === "slider" ? `<span class="tvc-pen">Change</span>` : "";
   function cardHtml(d, c) {
     return `${d.swatch.length ? `<span class="tvc-swatch">${d.swatch.map((x) => `<i style="background:${esc(x)}"></i>`).join("")}</span>` : ""}
       <span class="tvc-top"><span class="tvc-eye">${esc(d.eye)}</span>${badge(d, c)}</span>
@@ -7951,6 +7960,7 @@ const TvCards = (() => {
   // OK on a card: what it does to the page's own control
   function act(c, d) {
     if (d.kind === "choice") return pick(c, d.title);
+    if (d.kind === "slider") return slide(c, d.title);
     if (d.kind === "switch" || d.kind === "action") { c.click(); return soon(); }
     const v = prompt(d.title, c.type === "password" ? "" : c.value);
     if (v === null) return;
@@ -7969,6 +7979,18 @@ const TvCards = (() => {
         sel.dispatchEvent(new Event("change", { bubbles: true }));
         soon();
       } })));
+  }
+  // a slider (Account → Size): itself in a small window, ← and → changing it as you go (the page behind it too); Done or
+  // Back closes it, the card saying where it's at
+  function slide(input, name) {
+    const h = help(input), at = () => clean(input.closest(".sb-range")?.querySelector("output")?.textContent) || clean(input.value);
+    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(name)}</div>${h ? `<div class="t-sub tvc-help">${esc(h)}</div>` : ""}</div></div>
+      <div class="sb-range tvc-slide"><input type="range" class="sb-slider" min="${esc(input.min)}" max="${esc(input.max)}" step="${esc(input.step)}" value="${esc(input.value)}" aria-label="${esc(name)}"><output>${esc(at())}</output></div>`,
+      [{ label: "Done", icon: "check", run: () => {} }], { onClose: soon });
+    const r = $("#menu .tvc-slide input"), o = $("#menu .tvc-slide output");
+    if (!r) return;
+    r.addEventListener("input", () => { input.value = r.value; input.dispatchEvent(new Event("input", { bubbles: true })); o.textContent = at(); });
+    r.focus({ preventScroll: true });
   }
   // a topic full screen: the page's own part, moved into a sheet over the cards (Back puts it back)
   function open(box, from) {
@@ -8210,6 +8232,14 @@ const SpatialNav = (() => {
       if (t.matches?.("input[type=checkbox], input[type=radio]")) { e.preventDefault(); t.click(); return; }
     }
     if (!DIRS[e.key]) return;
+    // a settings slider (Account → Size): left and right move it, up and down move on
+    if (t.matches?.("input[type=range].sb-slider") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      if (e.key === "ArrowLeft") t.stepDown(); else t.stepUp();
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+      t.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
     // in a text box, left/right move the cursor (and leave it at either end); up/down leave it
     if (t.matches?.("input:not([type=checkbox]):not([type=radio]), textarea") && !locked(t) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       let atEnd = true;
@@ -8924,19 +8954,23 @@ const Layout = (() => {
   let zoom = 1;
   const chosen = () => { const v = store.get(KEY, "auto"); return NAMES[v] ? v : "auto"; };
   const resolve = (v = chosen()) => (v === "auto" ? (tvMode ? "tv" : "") : v);
+  // Size (Account, under Layout; the owner, 2026-11-05: "the items look too big"): 70% to 130% of 10-foot's own, on this device
+  const SIZE = "tv.uiSize", SIZE_MIN = 0.7, SIZE_MAX = 1.3;
+  const size = () => { const v = Number(store.get(SIZE, 1)); return v >= SIZE_MIN && v <= SIZE_MAX ? Math.round(v * 20) / 20 : 1; };
   function apply() {
     const l = resolve();
     if (l) document.body.dataset.layout = l; else delete document.body.dataset.layout;
     document.documentElement.classList.toggle("tv-layout", l === "tv");
-    // 10-foot is drawn for 960 × 540 and scaled to the screen, so it looks the same on any TV
-    zoom = l === "tv" ? Math.max(1, Math.min(4, innerHeight / 540)) : 1;
+    // 10-foot is drawn for 960 × 540 and scaled to the screen, so it looks the same on any TV; then the size picked
+    zoom = l === "tv" ? Math.max(1, Math.min(4, innerHeight / 540)) * size() : 1;
     document.documentElement.style.zoom = zoom === 1 ? "" : String(zoom);
     Desk.apply();
   }
   addEventListener("resize", () => { if (resolve() === "tv") apply(); });
   return {
-    apply, NAMES, chosen, get zoom() { return zoom; },
+    apply, NAMES, chosen, get zoom() { return zoom; }, size, SIZE_MIN, SIZE_MAX,
     set(v) { store.set(KEY, v); apply(); },
+    setSize(v) { store.set(SIZE, Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX, v)) * 20) / 20); apply(); },
     current: () => resolve() || (matchMedia("(max-width: 899px)").matches ? "app" : "desktop"),
   };
 })();
