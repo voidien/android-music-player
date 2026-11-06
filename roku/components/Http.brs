@@ -1,6 +1,6 @@
 ' A request with the sign-in cookie; the cookies a sign-in sets come back as one "name=value; name=value" string.
 function fetch(req as Object) as Object
-    out = { id: req.id, code: 0, body: invalid, cookies: "" }
+    out = { id: req.id, key: req.key, code: 0, body: invalid, cookies: "" }
     xfer = CreateObject("roUrlTransfer")
     port = CreateObject("roMessagePort")
     xfer.SetMessagePort(port)

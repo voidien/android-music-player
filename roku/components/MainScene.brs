@@ -22,6 +22,8 @@ sub init()
     m.server = m.reg.Read("server")
     m.cookie = m.reg.Read("cookie")
     m.tasks = {}
+    m.seq = 0
+    m.checking = false
     m.current = invalid
     m.beats = 0
     m.captionsWas = invalid
@@ -40,16 +42,18 @@ end sub
 
 ' ------------------------------------------------------------------ talking to the server
 sub request(id as String, method as String, path as String, body = invalid as Dynamic, timeout = 30000 as Integer)
+    m.seq = m.seq + 1
+    key = id + "#" + m.seq.ToStr()
     t = CreateObject("roSGNode", "Api")
     t.observeField("response", "onResponse")
-    t.request = { id: id, method: method, url: m.server + path, body: body, cookie: m.cookie, timeout: timeout }
-    m.tasks[id] = t   ' (kept until it answers)
+    t.request = { id: id, key: key, method: method, url: m.server + path, body: body, cookie: m.cookie, timeout: timeout }
+    m.tasks[key] = t   ' (kept until it answers: a task nothing holds can go while it runs)
     t.control = "RUN"
 end sub
 
 sub onResponse(e as Object)
     r = e.getData()
-    m.tasks.Delete(r.id)
+    m.tasks.Delete(r.key)
     if r.id = "state" then
         onServerChecked(r)
     else if r.id = "code" then
@@ -127,10 +131,14 @@ sub onCode(r as Object)
 end sub
 
 sub onCodeTick()
-    if m.state = "code" and not m.tasks.DoesExist("check") then request("check", "POST", "/api/auth/tv-code/check", { poll: m.poll }, 10000)
+    if m.state = "code" and not m.checking then
+        m.checking = true
+        request("check", "POST", "/api/auth/tv-code/check", { poll: m.poll }, 10000)
+    end if
 end sub
 
 sub onCheck(r as Object)
+    m.checking = false
     if m.state <> "code" then return
     if r.code = 410 then
         m.codeTick.control = "stop"
