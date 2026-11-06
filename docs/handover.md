@@ -77,6 +77,14 @@
   shows only the fields for its source (`"by"`/`"for"` in `livetv.FORM`); admin status "a guide for N". What I fetched:
   status codes, Free-TV's scripts and guide list through GitHub's API, and the first 60 bytes of the Free-TV and
   iptv-org US lists through Encore's opener (their headers; no channel links, no streams).
+- Then: "There were two live TV add-ons installed after updating messing things up. Also the guide doesn't.." (cut
+  off). Nothing adds an addon by itself: both came from Add (both named "Live TV (IPTV)"). Free-TV's epglist names
+  epgshare01 files that moved (US1 -> US2, US_LOCALS2 -> US_LOCALS1, CA1 -> CA2: 404). **0.2.160** (green; pushed): a
+  numbered guide that 404s is tried under other numbers and remembered; guides read in the background
+  (`guide_busy`, `settle(5)` on a list's first read; `?wait=1` on the admin check for tests); save files versioned
+  (`FILE_V`: 0.2.158/0.2.159 ones read again); the same list twice refused; default names from the source; a channel
+  two lists share shown once (`iptv.same_channel`); the Guide asks only for its channels. Still to ask the owner:
+  what the guide didn't do, and to remove the extra addon.
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 
