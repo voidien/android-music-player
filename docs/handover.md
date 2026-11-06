@@ -39,6 +39,10 @@
   OpenSubtitles timing check and its automatic pick); phase 3 0.2.156 (the server's polling screens, the Roku app in
   roku/, untried on a Roku); next the Roku app started from the phone, then the full Roku front end (it needs
   the owner's Roku in developer mode: its address and password). No rex, no intro detection.
+- 2026-11-06 midday: 0.2.156 released (green, 656 page checks). Two Roku-only commits wait for the next release
+  (any commit restarts the owner's server): each request's own key (`m.seq`), and `roku_package.sh install` reading
+  ~/.config/encore/roku.env. The Roku test and phase 4 wait on the owner's decisions page
+  (https://claude.ai/artifact/GoHM8kTMjnd6bNm22eV4vf, db collection `picks`; memory roku-page-2026-11-06).
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 
