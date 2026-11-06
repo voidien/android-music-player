@@ -564,6 +564,37 @@ for playing on the box only. Found and fixed:
   iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
   (docs/vps/).
 
+## A computer: the bigger card, a wide screen, the keyboard (0.2.151; the ideas from the decisions page, 2026-11-05)
+
+The three ideas left from the computer layout's decisions page (the owner ticked all five; borrowed English in a browser
+and Ctrl-click went out in 0.2.149 and 0.2.150). Phones, the TV and the app are as they were.
+
+- **The bigger card** (`HoverCard`): point at a card (a video, a playlist, Continue watching, a movie or a show) for a
+  second and a bigger one comes up over its middle, as a streaming site's does: the picture (the title's logo on it),
+  the name, what it is, the description in four lines, how far you got. It's what the 10-foot layout's focus pane shows
+  (`FocusPane.get`, the cards' notes), so every card that has a note has one. A click on it opens the card (Ctrl, ⌘ or
+  the middle button: a new tab); a right-click is the card's own (its menu, else the browser's); the card's ⋮
+  (`CardMore`) moves onto its picture. The pointer moving off it, a click elsewhere, the wheel, a key, a new page or the
+  window losing focus puts it away. A mouse only (`pointerType`), and only with Desk on.
+- **A wide screen** (`body.desk-wide`: Desk on and a layout of cards, not App, Compact or Text): from 1440 px across
+  the page is up to 2400 px wide (it was 1200), so rows hold more cards; a title's description stays a readable width.
+  The watch page's list beside the video is a little wider (`clamp(380px, 24vw, 480px)`), and the whole page is held to
+  what lets the video fit in the window with its title under it ((100vh − 200px) × 16/9 for the video). On a computer a
+  show's next episodes go beside its video (`aside#w-season`, smaller stills), with "That's the last episode out in
+  this season" and the way to the show when there are none; a movie's video is alone (no empty column beside it, which
+  every browser had before), held to the window's height.
+- **The keyboard** (`Controls`; the YouTube player's keys, not a TV's): ↑ ↓ the volume by 5% (on arriving, after a click on
+  the player, or in full screen; after a click on the page below it, or with a button there in hand, they scroll), C subtitles or captions on and off (`AddonSubs.toggle`,
+  `CC.toggle`: back in the language picked before, else English, else the first), < > a speed step (`Quality.speedBy`,
+  where the speed can be picked), I pop out, Home and End, ? the list of keys (`.menu-keys`). The volume, the speed and
+  the subtitles say what they did over the picture for a moment (`.ctl-bezel`). With a menu open these keys are the
+  menu's. A menu that closes gives the keyboard back at once (`Menu.close`: to what had it, else nowhere), not a moment
+  later: a key pressed right after Esc went to its hidden first item before (Chrome can take the key ahead of a
+  `setTimeout(0)`: the page test's ↓ after the player's More, 10 ms); the TV's remote is as it was (a moment later). Space, K, J, L, F, T, M, Shift+N and P (the chapters), the arrows and the numbers were there already.
+- Tests: the computer's page checks the bigger card (not before a second, over the card, its name, gone off it, a click
+  opens it) and the keys; a 1920 × 1000 page checks the width, the watch page, an episode's list beside its video and a
+  movie alone (`Player.openAddon` stood in for: laid out, not played, so later checks' resume points stay).
+
 ## Sound tracks in a browser (0.2.150; the owner, 2026-11-05)
 
 "Make sure on a PC there is an option to change the audio language. I am not seeing that option." A browser plays a

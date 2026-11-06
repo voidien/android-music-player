@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.151",
+  "date": "2026-11-05",
+  "title": "A bigger card when you point at one, room on a wide screen, and the player's keyboard keys",
+  "notes": [
+   "Point at a card (a video, Continue watching, a movie or a show) for a second and a bigger one comes up over it, like a streaming site's: its picture with the title's logo, its name, what it is, its description and how far you got. A click on it opens it, and its ⋮ and right-click work as on the card. It goes when the pointer moves off.",
+   "A wide screen gets used: from 1440 pixels across the page is up to 2400 wide instead of 1200, so rows hold more cards. On the watch page the video grows but always fits the window with its title under it, and Up next beside it is a little wider.",
+   "A show's next episodes now sit beside its video, as Up next does beside a YouTube video, with a note and a way to the show after the season's last one. A movie's video plays alone, with no empty column beside it.",
+   "Keyboard keys while something plays: ↑ and ↓ for the volume, C for subtitles or captions on and off (back in the language you picked before), < and > for slower or faster, I to pop out the player, Home and End, and ? for the list of keys. The volume, speed and subtitles say what changed over the picture for a moment.",
+   "Fixed: after closing a menu with Esc, Space and the arrow keys sometimes went to the closed menu instead of the player or the page."
+  ]
+ },
+ {
   "version": "0.2.150",
   "date": "2026-11-05",
   "title": "Pick the audio language in a browser, and borrowed English plays there too",
@@ -423,17 +435,6 @@
   "notes": [
    "On a phone, the first poster in a row (Continue watching, Plan to watch, …) came out squeezed in a long row or",
    "Planned next, in order (docs/encore-tv-plan.md §I): a Home you arrange plus new-episode alerts; an Up next card"
-  ]
- },
- {
-  "version": "0.2.108",
-  "date": "2026-11-03",
-  "title": "\"Still watching?\" before episodes play on and on",
-  "notes": [
-   "When episodes play on by themselves, the third one in a row that starts with nothing pressed (or after 3 hours)",
-   "It never asks while you're only listening: the player's Screen off, or Sound only.",
-   "Presses on the TV app's own player and commands from your phone count, so it doesn't ask while you're using it.",
-   "Docs: the Sound tools as built, and these choices."
   ]
  }
 ]

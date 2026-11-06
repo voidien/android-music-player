@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-05 afternoon)
 
-## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.150, app 1.0.185)
+## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.151, app 1.0.185)
 
 - 0.2.147 / app 1.0.185: hold-OK things reachable on a computer (a ⋮ on a version's row, right-click, the menu key or
   Shift+F10; Continue watching's Remove in its click menu); Stats in a browser's player (`PlayStats`) and in the app's
@@ -15,9 +15,10 @@
 - 0.2.150: "an option to change the audio language" on a PC: `server/webaudio.py` + `WebSound` (the server sends the
   track picked, or borrowed English, as Opus or AAC from where you are; the page keeps it in step). Playwright's
   Chromium has no AAC, hence Opus first. docs/encore-tv.md "Sound tracks in a browser".
-- **Still to do from the decisions page's ideas:** a bigger card after hovering a second; a wide screen's width (more
-  cards per row, the watch page's list beside the video); the keyboard's missing keys (C subtitles, ↑/↓ volume, ? the
-  list; Space/K/J/L/F/M/arrows/numbers exist already in `Controls`). Borrowed English in a browser and Ctrl-click: done.
+- 0.2.151: the decisions page's last three ideas: the bigger card after pointing at one for a second (`HoverCard`), a
+  wide screen's width (`body.desk-wide`; a show's next episodes beside its video, a movie's video alone), and the
+  keyboard's missing keys (↑/↓ volume, C subtitles, < > speed, I, Home/End, ? the list). docs/encore-tv.md "A computer:
+  the bigger card, a wide screen, the keyboard". All five ideas from that page are now built.
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 

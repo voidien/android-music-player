@@ -1496,6 +1496,7 @@ try {
     ok(await d.evaluate(() => Desk.on && document.body.classList.contains("desk")), "a computer: menus and clicks as on a computer");
     await d.hover(cw);
     await d.waitForSelector(".card-more:not([hidden])", { timeout: 5000 });
+    await d.evaluate(() => HoverCard.hide());   // (the bigger card comes after a second: not these checks', below)
     const mb = await d.evaluate(() => document.querySelector(".card-more").getBoundingClientRect().toJSON());
     await d.click(".card-more");
     await d.waitForSelector("#menu.pop:not([hidden]) .menu-item");
@@ -1519,6 +1520,29 @@ try {
     await d.click(cw);
     await d.waitForFunction(() => window.__played.length === 1, null, { timeout: 15000 });
     ok(await d.evaluate(() => window.__played[0] === "movie tt0000001" && document.querySelector("#menu").hidden), "a computer: a click on Continue watching plays it at once (no menu)");
+    // a bigger card after pointing at one for a second (its picture, its name, what it is); off it, it goes; a click opens it
+    await d.mouse.move(5, 5);
+    const thref = await d.evaluate(() => { const a = [...document.querySelectorAll("#view a.tcard[data-fp]")].find((x) => { const r = x.getBoundingClientRect(); return r.left > 0 && r.right < innerWidth; });
+      if (!a) return null; a.scrollIntoView({ block: "center" }); a.dataset.hc = "1"; return a.getAttribute("href"); });
+    await sleep(300);
+    const tcard = '#view a.tcard[data-hc="1"]';
+    await d.hover(tcard);
+    await sleep(400);
+    const early = await d.evaluate(() => document.querySelector(".hover-card")?.hidden !== false);
+    await d.waitForSelector(".hover-card:not([hidden])", { timeout: 5000 });
+    const hc = await d.evaluate((sel) => { const h = document.querySelector(".hover-card"), a = document.querySelector(sel), hr = h.getBoundingClientRect(), ar = a.getBoundingClientRect();
+      return { title: h.querySelector(".hc-title").textContent, meta: h.querySelector(".hc-meta").textContent, name: a.querySelector(".v-title").textContent, w: Math.round(hr.width), cw: Math.round(ar.width),
+        over: hr.left < ar.right && hr.right > ar.left && hr.top < ar.bottom && hr.bottom > ar.top }; }, tcard);
+    ok(thref && early && hc.title === hc.name && /Movie|Show/.test(hc.meta) && hc.w > hc.cw && hc.over,
+      "a computer: pointing at a card for a second brings up a bigger one over it: its name and what it is (" + JSON.stringify(hc) + ")");
+    await d.mouse.move(5, 5);
+    await d.waitForFunction(() => document.querySelector(".hover-card").hidden, null, { timeout: 5000 });
+    ok(true, "a computer: the bigger card goes when the pointer moves off it");
+    await d.hover(tcard);
+    await d.waitForSelector(".hover-card:not([hidden])", { timeout: 5000 });
+    await d.click(".hover-card");
+    await d.waitForFunction((h) => location.hash === h, thref, { timeout: 10000 });
+    ok(await d.evaluate(() => document.querySelector(".hover-card").hidden), "a computer: a click on the bigger card opens it (" + thref + ")");
     await d.goto(BASE + "/#/watch/vvvvvvvvvv1");
     await d.waitForFunction(() => Player.current?.id === "vvvvvvvvvv1" && document.querySelector("#video").currentTime > 0.3, null, { timeout: 30000 });
     await d.mouse.move(640, 300);
@@ -1527,6 +1551,34 @@ try {
     const om = await d.evaluate(() => ({ m: document.querySelector("#menu").getBoundingClientRect().toJSON(), b: document.querySelector("#ctl-more").getBoundingClientRect().toJSON(),
       stats: [...document.querySelectorAll("#menu .menu-item")].some((x) => x.textContent.trim() === "Stats") }));
     ok(om.m.bottom <= om.b.top && om.stats, "a computer: the player's More: a pop-up above the button, over the video (" + JSON.stringify(om) + ")");
+    await d.keyboard.press("Escape");
+    await d.waitForFunction(() => document.querySelector("#menu").hidden);
+    // the keyboard, as YouTube's: ↑ ↓ the volume, C the captions, > < the speed, ? the keys
+    const v0 = await d.evaluate(() => document.querySelector("#video").volume);
+    await d.keyboard.press("ArrowDown");
+    const k1 = await d.evaluate(() => ({ v: document.querySelector("#video").volume, b: document.querySelector(".ctl-bezel").textContent, shown: !document.querySelector(".ctl-bezel").hidden }));
+    await d.keyboard.press("ArrowUp");
+    const v2 = await d.evaluate(() => document.querySelector("#video").volume), vdown = Math.round((v0 - 0.05) * 20) / 20;
+    ok(Math.abs(k1.v - vdown) < 0.001 && k1.shown && k1.b === `Volume ${Math.round(vdown * 100)}%` && Math.abs(v2 - Math.round(v0 * 20) / 20) < 0.001,
+      "keys: ↓ and ↑ turn the volume down and up, saying how loud over the picture (" + JSON.stringify({ v0, k1, v2 }) + ")");
+    const ccOn = () => d.evaluate(() => Player.engine.captions().some((c) => c.active));
+    const cc0 = await ccOn();
+    await d.keyboard.press("c");
+    await d.waitForFunction((was) => Player.engine.captions().some((c) => c.active) !== was, cc0, { timeout: 5000 });
+    const cb = await d.evaluate(() => document.querySelector(".ctl-bezel").textContent);
+    await d.keyboard.press("c");
+    await d.waitForFunction((was) => Player.engine.captions().some((c) => c.active) === was, cc0, { timeout: 5000 });
+    ok(cb === (cc0 ? "Captions off" : "Captions: English"), "keys: C turns the captions on (English, the language before) and off again (" + cb + ")");
+    const r0 = await d.evaluate(() => document.querySelector("#video").playbackRate);
+    await d.keyboard.press(">");
+    const sp1 = await d.evaluate(() => ({ r: document.querySelector("#video").playbackRate, b: document.querySelector(".ctl-bezel").textContent }));
+    await d.keyboard.press("<");
+    const sp2 = await d.evaluate(() => document.querySelector("#video").playbackRate);
+    ok(sp1.r > r0 && sp1.b === `Speed: ${sp1.r}×` && sp2 === r0, "keys: > a step faster, < back (" + JSON.stringify({ r0, sp1, sp2 }) + ")");
+    await d.keyboard.press("?");
+    await d.waitForSelector("#menu:not([hidden]) .menu-keys", { timeout: 5000 });
+    const keys = await d.$$eval("#menu .menu-keys kbd", (k) => k.map((x) => x.textContent));
+    ok(["Space or K", "↑ / ↓", "C", "< / >", "?"].every((k) => keys.includes(k)), "keys: ? lists them (" + keys.join(", ") + ")");
     await d.keyboard.press("Escape");
     await d.waitForFunction(() => document.querySelector("#menu").hidden);
     await d.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
@@ -1580,6 +1632,34 @@ try {
     await d.selectOption("#acc-desk", "on");
     ok(dOpts.join() === "auto,on,off" && offNow && await d.evaluate(() => Desk.on), "Account → Menus and clicks: Automatic, Computer or Phone, at once");
     await dctx.close();
+    // a wide screen (1920 across): the page takes its width (more cards in a row); the watch page's video fits the window,
+    // its list beside it; a show's next episodes beside its video; a movie's video alone, no empty column
+    const wctx = await browser.newContext({ viewport: { width: 1920, height: 1000 }, storageState: await ctx.storageState() });
+    await wctx.addInitScript(() => { try { localStorage.setItem("tv.desk", JSON.stringify("on")); } catch { /* no storage */ } });
+    const w = await wctx.newPage();
+    w.on("pageerror", (e) => problems.push("wide page error: " + e.message));
+    await w.goto(BASE + "/#/movies");
+    await w.waitForSelector("#view a.tcard", { timeout: 30000 });
+    const mw = await w.evaluate(() => { const on = Math.round(document.querySelector("main").getBoundingClientRect().width); Desk.set("off");
+      const off = Math.round(document.querySelector("main").getBoundingClientRect().width); Desk.set("on"); return { on, off }; });
+    ok(mw.on >= 1900 && mw.off <= 1200, "a wide screen: the page takes its width on a computer (as a phone: as before) (" + JSON.stringify(mw) + ")");
+    await w.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await w.waitForSelector("#w-related a.vcard", { timeout: 30000 });
+    const ww = await w.evaluate(() => { const s = document.querySelector("#stage-slot").getBoundingClientRect(), a = document.querySelector(".w-side").getBoundingClientRect();
+      return { sw: Math.round(s.width), bottom: Math.round(s.bottom), side: Math.round(a.left), right: Math.round(s.right), H: innerHeight }; });
+    ok(ww.sw > 1100 && ww.bottom <= ww.H - 100 && ww.side >= ww.right, "a wide screen: a video bigger, inside the window, Up next beside it (" + JSON.stringify(ww) + ")");
+    await w.evaluate(() => { Player.stop(); Player.openAddon = async () => ({ version: null }); });   // (laid out, not played: later checks count on where they stopped)
+    await w.evaluate(() => { location.hash = "#/play/a%3Aseries%3Att0000002%3A1%3A1?v=x"; });
+    await w.waitForSelector("aside#w-season .episode", { timeout: 30000 });
+    const we = await w.evaluate(() => { const s = document.querySelector("#stage-slot").getBoundingClientRect(), a = document.querySelector("aside#w-season").getBoundingClientRect();
+      return { side: Math.round(a.left), right: Math.round(s.right), top: Math.round(a.top - s.top), eps: document.querySelectorAll("aside#w-season .episode").length, inInfo: !!document.querySelector("#w-info #w-season") }; });
+    ok(we.side >= we.right && Math.abs(we.top) < 30 && we.eps >= 1 && !we.inInfo, "a wide screen: an episode's next ones beside the video (" + JSON.stringify(we) + ")");
+    await w.evaluate(() => { location.hash = "#/play/a%3Amovie%3Att0000001?v=x"; });
+    await w.waitForSelector(".watch.addon-watch.alone #w-info .w-title", { timeout: 30000 });
+    const wm = await w.evaluate(() => { const s = document.querySelector("#stage-slot").getBoundingClientRect(), m = document.querySelector(".watch").getBoundingClientRect();
+      return { sw: Math.round(s.width), mw: Math.round(m.width), bottom: Math.round(s.bottom), H: innerHeight, side: !!document.querySelector(".watch aside") }; });
+    ok(!wm.side && Math.abs(wm.sw - wm.mw) < 2 && wm.bottom <= wm.H - 100, "a wide screen: a movie's video alone, inside the window, no empty column beside it (" + JSON.stringify(wm) + ")");
+    await wctx.close();
   }
   await sleep(500);
   await page.click(".spotlight .sp-text .btn:not(.accent)");

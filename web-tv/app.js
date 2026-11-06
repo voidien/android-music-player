@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.150";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.151";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -447,7 +447,7 @@ const FocusPane = (() => {
     clearTimeout(timer);
     timer = setTimeout(() => draw(d || plain()), 90);
   });
-  return { note, route, enabled, set: (on) => store.set(KEY, !!on) };
+  return { note, route, enabled, set: (on) => store.set(KEY, !!on), get: (key) => data.get(key) };
 })();
 
 function vcard(v, list) {
@@ -546,6 +546,8 @@ const Desk = (() => {
     const c = chosen();
     on = !tvMode && document.body.dataset.layout !== "tv" && (c === "on" || (c === "auto" && mq.matches));
     document.body.classList.toggle("desk", on);
+    // (a wide screen's width, for the layouts of cards: not App, Compact or Text, which keep their own)
+    document.body.classList.toggle("desk-wide", on && !/^(app|compact|text)$/.test(document.body.dataset.layout || ""));
   }
   try { mq.addEventListener("change", apply); } catch { /* an older browser: as it started */ }
   return { NAMES, chosen, apply, set(v) { store.set(KEY, v); apply(); }, get on() { return on; }, get mouse() { return mq.matches; } };
@@ -652,6 +654,7 @@ const Menu = (() => {
     subOpen = false; sub.hidden = true; subActions = []; subAt = null;
     const was = subBack; subBack = null;
     if (refocus && was?.isConnected) was.focus({ preventScroll: true });
+    if (!tvMode && sub.contains(document.activeElement)) document.activeElement.blur();   // (not left on a hidden item: the keys would go to it)
   }
   // (Menu.beside(anchor, right): the next menu shown, if this one is still open, pops up there instead)
   const beside = (a, right = false) => { subWant = { anchor: a, right, t: Date.now() }; };
@@ -660,7 +663,18 @@ const Menu = (() => {
     closeSub(false);
     open = false; el.hidden = true; bd.hidden = true;
     const was = back; back = null;
-    setTimeout(() => { if ((!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement)) && was?.isConnected) was.focus({ preventScroll: true }); }, 0);
+    const refocus = () => {
+      const f = document.activeElement;
+      if (f && f !== document.body && !el.contains(f) && !sub.contains(f)) return;   // (it moved on by itself)
+      if (was?.isConnected) was.focus({ preventScroll: true });
+      // nothing to go back to (or it's hidden now): a computer's or a phone's keyboard isn't left on a hidden menu item,
+      // where Space and the arrows would go to it and not the page or the player (the TV's remote: as it was)
+      const g = document.activeElement;
+      if (!tvMode && g && (el.contains(g) || sub.contains(g))) g.blur();
+    };
+    // (a computer or a phone: at once, so a key pressed right after Esc goes to the player or the page, not the closed
+    // menu: a moment later, the browser can take the key first; the TV's remote: a moment later, as it was)
+    if (tvMode) setTimeout(refocus, 0); else refocus();
     const c = closed; closed = null;
     const bt = backTo; backTo = null;
     if (!pending && bt) pending = bt;   // (left by Back, not by one of its items: a step back)
@@ -846,8 +860,14 @@ const CardMore = (() => {
     b.hidden = false;
   }
   function hide() { b.hidden = true; card = null; }
+  // (the bigger card over it, HoverCard: the ⋮ goes on its picture)
+  function over(a, r) {
+    if (!a || card !== a || b.hidden) return;
+    if (!r) { at(a); return; }   // (it went: back on the card)
+    b.style.left = `${Math.round(r.right - 40)}px`; b.style.top = `${Math.round(r.top + 8)}px`;
+  }
   document.addEventListener("pointerover", (e) => {
-    if (!Desk.on || e.pointerType !== "mouse" || e.target === b || b.contains(e.target)) return;
+    if (!Desk.on || e.pointerType !== "mouse" || e.target === b || b.contains(e.target) || e.target.closest?.(".hover-card")) return;
     const a = e.target.closest?.(SEL);
     if (a && a === card) return;
     if (a && !Menu.isOpen() && has(a)) at(a); else hide();
@@ -857,11 +877,92 @@ const CardMore = (() => {
   b.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation();
     const a = card, r = b.getBoundingClientRect();   // (where it is, before it hides)
-    hide();
+    hide(); HoverCard.hide();
     if (!a?.isConnected) return;
     a.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.right, clientY: r.bottom + 2 }));
   });
-  return { hide };
+  return { hide, over };
+})();
+// A computer: point at a card for a second and a bigger one comes up over it, as a streaming site's does: its picture
+// (the title's logo on it), its name, what it is, its description and how far you got (what the 10-foot layout's focus
+// pane shows: FocusPane's notes). A click on it opens the card, a right-click (or its ⋮) the card's menu; the pointer
+// moving off it, the wheel or a key puts it away (the owner's pick, 2026-11-05)
+const HoverCard = (() => {
+  const SEL = "#view a.vcard[data-fp], #view a.tcard[data-fp]", WAIT = 1000;
+  const el = document.createElement("div");
+  el.className = "hover-card"; el.hidden = true; el.setAttribute("aria-hidden", "true");   // (the card under it is the link that's read out)
+  el.innerHTML = `<div class="hc-art"><img class="hc-img" alt=""><img class="hc-logo" alt="" hidden><div class="hc-prog" hidden><span></span></div></div>
+    <div class="hc-text"><div class="hc-title"></div><div class="hc-meta"></div><p class="hc-about"></p></div>`;
+  let card = null, timer = 0, shownFor = null;
+  const wanted = (a) => { const d = a && FocusPane.get(a.dataset.fp); return d?.art ? d : null; };
+  function show(a) {
+    const d = wanted(a);
+    if (!d || !a.isConnected || Menu.isOpen() || !Desk.on) return;
+    const pic = el.querySelector(".hc-img");
+    pic.src = img(d.art, 544); pic.srcset = `${img(d.art, 1080)} 2x`;
+    const logo = el.querySelector(".hc-logo");
+    logo.hidden = !d.logo; if (d.logo) logo.src = img(d.logo, 544); else logo.removeAttribute("src");
+    el.querySelector(".hc-title").textContent = d.title || "";
+    el.querySelector(".hc-meta").textContent = d.meta || "";
+    const ab = el.querySelector(".hc-about");
+    ab.textContent = d.about || ""; ab.hidden = !d.about;
+    const prog = el.querySelector(".hc-prog");
+    prog.hidden = !(d.pos && d.dur);
+    if (d.pos && d.dur) prog.firstElementChild.style.width = `${Math.min(100, Math.round(100 * d.pos / d.dur))}%`;
+    if (!el.isConnected) document.body.append(el);
+    // as wide as one and a half cards (a poster's: a picture's width), over the card's middle, inside the window
+    const r = a.getBoundingClientRect(), pr = (a.querySelector(".thumb, .poster, .backdrop") || a).getBoundingClientRect();
+    const w = Math.round(Math.min(440, innerWidth - 16, Math.max(300, r.width * 1.5)));
+    el.style.width = `${w}px`; el.hidden = false;
+    const h = el.offsetHeight, M = 8;
+    const x = Math.max(M, Math.min(innerWidth - M - w, r.left + r.width / 2 - w / 2));
+    const y = Math.max(M, Math.min(innerHeight - M - h, pr.top + pr.height / 2 - (w * 9 / 16) / 2));
+    el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`;
+    el.style.transformOrigin = `${Math.round(r.left + r.width / 2 - x)}px ${Math.round(pr.top + pr.height / 2 - y)}px`;
+    el.classList.remove("in"); void el.offsetWidth; el.classList.add("in");
+    shownFor = a;
+    CardMore.over(a, el.querySelector(".hc-art").getBoundingClientRect());
+  }
+  function hide() {
+    clearTimeout(timer); timer = 0; card = null;
+    if (el.hidden) return;
+    el.hidden = true;
+    const a = shownFor; shownFor = null;
+    if (a?.isConnected && a.matches(":hover")) CardMore.over(a, null);
+  }
+  document.addEventListener("pointerover", (e) => {
+    if (!Desk.on || e.pointerType !== "mouse") return;
+    if (el.contains(e.target) || e.target.closest?.(".card-more")) return;   // (on it, or on its ⋮: it stays)
+    const a = e.target.closest?.(SEL);
+    if (a && a === card) return;
+    hide();
+    if (a && wanted(a)) { card = a; timer = setTimeout(() => { timer = 0; if (card === a && a.matches(":hover")) show(a); }, WAIT); }
+  });
+  // (off the page: it goes)
+  document.addEventListener("pointerout", (e) => { if (!e.relatedTarget && (card || shownFor)) hide(); });
+  el.addEventListener("click", (e) => {
+    const a = shownFor; hide();
+    if (!a?.isConnected) return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey) { window.open(a.href, "_blank", "noopener"); return; }
+    a.click();
+  });
+  el.addEventListener("auxclick", (e) => { if (e.button !== 1) return; const a = shownFor; hide(); if (a?.isConnected) window.open(a.href, "_blank", "noopener"); });
+  el.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });   // (no autoscroll)
+  el.addEventListener("contextmenu", (e) => {
+    const a = shownFor; hide();
+    if (!a?.isConnected) return;
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY });
+    a.dispatchEvent(ev);
+    if (ev.defaultPrevented) e.preventDefault();   // (a card with a menu: that; else the browser's own)
+  });
+  document.addEventListener("pointerdown", (e) => { if (!el.contains(e.target) && !e.target.closest?.(".card-more")) hide(); }, true);
+  document.addEventListener("wheel", hide, { capture: true, passive: true });
+  document.addEventListener("scroll", hide, true);
+  document.addEventListener("keydown", (e) => { if (!/^(Shift|Control|Meta|Alt)$/.test(e.key)) hide(); }, true);   // (Ctrl or ⌘ held for a new tab: it stays)
+  addEventListener("hashchange", hide);
+  addEventListener("resize", hide);
+  addEventListener("blur", hide);
+  return { hide, get card() { return shownFor; } };
 })();
 // an episode in a new tab: Ctrl or ⌘-click, or the middle button (a computer; an episode's a button, not a link)
 const epKey = (b) => { const id = b.dataset.epid || (String(b.dataset.ep || "").includes(":") ? b.dataset.ep : ""); return id ? Titles.key("series", id) : null; };
@@ -2434,7 +2535,14 @@ const Quality = (() => {
   document.addEventListener("click", (e) => { if (!$("#ctl-menu").hidden && !e.target.closest("#ctl-menu, #ctl-settings")) toggle(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#ctl-menu").hidden) toggle(false); });
   document.addEventListener("change", (e) => { if (e.target.id === "quality") set(+e.target.value); });
-  return { draw, toggle, set, setSpeed, isOpen: () => !$("#ctl-menu").hidden };
+  // < and > (the keyboard): a step slower or faster; the new speed, or null where there's no speed to pick
+  function speedBy(dir) {
+    if (!speedOk()) return null;
+    const i = SPEEDS.indexOf(speed()), r = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 1 : i) + dir))];
+    setSpeed(r); draw();
+    return r;
+  }
+  return { draw, toggle, set, setSpeed, speedBy, speedOk, isOpen: () => !$("#ctl-menu").hidden };
 })();
 
 // ------------------------------------------------------------ Stats (a browser's player)
@@ -2745,7 +2853,17 @@ const CC = (() => {
       if (box.closest("#menu")) Menu.close(); else route();
     };
   }
-  return { apply, panel, wire, get, menu, styleSheet, move, fromApp, draw };
+  // the C key (a browser's player): captions off, or back on (the ones on before, else English, else the first)
+  let lastCc = null;
+  function toggle() {
+    const E = Player.engine, list = E.captions?.() || [], on = list.find((c) => c.active);
+    if (E.native || !list.length) return null;
+    if (on) { lastCc = on.label; E.setCaptions(-1); return ""; }
+    const c = list.find((x) => x.label === lastCc) || list.find((x) => /^en\b|english/i.test(x.label || "")) || list[0];
+    E.setCaptions(c.id);
+    return c.label || "on";
+  }
+  return { apply, panel, wire, get, menu, toggle, styleSheet, move, fromApp, draw };
 })();
 
 // ------------------------------------------------------------ SponsorBlock
@@ -3184,7 +3302,40 @@ const Controls = (() => {
   $("#ctl-pip").onclick = () => (Pop.can() ? Pop.toggle() : (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.()))?.catch?.((e) => toast(e.message || "Couldn't pop it out"));
   $("#ctl-pip").hidden = !Pop.can() && !document.pictureInPictureEnabled;
   $("#ctl-mute").onclick = () => { WebSound.toggleMute(); update(); };
-  vol.oninput = () => { video.volume = +vol.value; if (WebSound.active) WebSound.el.muted = false; else video.muted = false; store.set("tv.volume", video.volume); update(); };
+  const setVol = (x) => { video.volume = x; vol.value = x; if (WebSound.active) WebSound.el.muted = false; else video.muted = false; store.set("tv.volume", video.volume); update(); };
+  vol.oninput = () => setVol(+vol.value);
+  // (the last click: on the player, or on the page; a new page starts on the player)
+  let onPlayer = true;
+  document.addEventListener("pointerdown", (e) => { onPlayer = !!e.target.closest?.("#stage"); }, true);
+  addEventListener("hashchange", () => { onPlayer = true; });
+  // a moment's word over the picture for a key pressed (the volume, the speed, the subtitles), as YouTube shows it
+  const bez = document.createElement("div");
+  bez.className = "ctl-bezel"; bez.hidden = true; bez.setAttribute("role", "status");
+  stage.append(bez);
+  function bezel(text) { bez.textContent = text; bez.hidden = false; clearTimeout(bezel.t); bezel.t = setTimeout(() => { bez.hidden = true; }, 900); }
+  function volBy(d) { setVol(Math.max(0, Math.min(1, Math.round((video.volume + d) * 20) / 20))); show(); bezel(`Volume ${Math.round(video.volume * 100)}%`); }
+  // C: subtitles (captions) on or off, in the language picked before
+  function ccKey() {
+    const addon = Player.current?.type === "addon", r = addon ? AddonSubs.toggle() : CC.toggle(), word = addon ? "Subtitles" : "Captions";
+    bezel(r == null ? `No ${word.toLowerCase()} for this one` : r ? `${word}: ${r}` : `${word} off`);
+    setTimeout(update, 50);
+  }
+  function speedKey(dir) {
+    const r = Quality.speedBy(dir);
+    if (r) bezel(r === 1 ? "Speed: normal" : `Speed: ${r}×`);
+  }
+  // ?: the keys (a computer's, or a phone's keyboard)
+  function keysMenu() {
+    const addon = Player.current?.type === "addon";
+    const rows = [["Space or K", "Play or pause"], ["J / L", "Back or ahead 10 seconds"], ["← / →", "Back or ahead 5 seconds"],
+      ["↑ / ↓", "Volume up or down"], ["M", "Sound off or on"], ["C", addon ? "Subtitles on or off" : "Captions on or off"],
+      ["F", "Full screen"], innerWidth >= 900 && !document.body.classList.contains("native") ? ["T", "Theater mode"] : null,
+      Pop.can() || document.pictureInPictureEnabled ? ["I", "Pop out the player"] : null,
+      Quality.speedOk() ? ["< / >", "Slower or faster"] : null, chapters.length > 1 ? ["Shift+P / Shift+N", "The chapter before or the next"] : null,
+      E().live ? null : ["0 to 9", "Jump to 0% to 90% of the way"], E().live ? null : ["Home / End", "The start, or the end"], ["?", "These keys"]].filter(Boolean);
+    Menu.show(`<div class="menu-head"><div><div class="t-title">Keyboard keys</div><div class="t-sub">While a video or a movie plays</div></div></div>
+      <dl class="menu-keys">${rows.map(([k, w]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(w)}</dd>`).join("")}</dl>`, [{ label: "OK", icon: "check", run: () => {} }]);
+  }
   video.addEventListener("click", () => {
     if (!on()) { if (stage.closest("#dock")) $("#dock-open").click(); return; }   // the corner player: back to the video
     if (matchMedia("(pointer: coarse)").matches && ctl.hidden) show(); else toggle();
@@ -3209,6 +3360,14 @@ const Controls = (() => {
       m: () => { WebSound.toggleMute(); update(); }, N: () => chapter(1), P: () => chapter(-1),
     };
     if (arrows) { acts.ArrowLeft = () => seekBy(-5); acts.ArrowRight = () => seekBy(5); }
+    if (!tvMode && !Menu.isOpen()) {   // (a TV's remote: OK, the arrows and Back move about; these are a keyboard's, YouTube's; a menu open: its own)
+      Object.assign(acts, { c: ccKey, C: ccKey, "?": keysMenu, "<": () => speedKey(-1), ">": () => speedKey(1), i: () => $("#ctl-pip").hidden || $("#ctl-pip").click() });
+      if (dur && !E().live) { acts.Home = () => { E().time = 0; flash(0); }; acts.End = () => { E().time = Math.max(0, dur - 1); flash(E().time); }; }
+      // ↑ and ↓: the volume while you're on the player (as on arriving, or after clicking it); after a click on the page
+      // below it, or with a list or a button there in hand, they scroll the page as before
+      const f = document.activeElement;
+      if (document.fullscreenElement || stage.contains(f) || ((!f || f === document.body) && onPlayer)) { acts.ArrowUp = () => volBy(0.05); acts.ArrowDown = () => volBy(-0.05); }
+    }
     if (/^[0-9]$/.test(k) && dur) acts[k] = () => { E().time = (dur * +k) / 10; flash(E().time); };
     if (acts[k]) { acts[k](); e.preventDefault(); }
   });
@@ -3984,7 +4143,20 @@ const AddonSubs = (() => {
     $("#menu").querySelectorAll("[data-ts]").forEach((b) => { b.onclick = () => set(shiftMs + Number(b.dataset.ts) * 250); });
     $("#menu [data-ts='1']")?.focus({ preventScroll: true });
   }
-  return { attach, clear, menu, timing, get count() { return list.length; }, get on() { return current() >= 0; }, get shiftMs() { return shiftMs; } };
+  // the C key: off, or back on in the language picked before (else English, else the first); the language's name, "" for
+  // off, null when there are none
+  let lastOn = null;
+  function toggle() {
+    if (!list.length) return null;
+    const now = current();
+    if (now >= 0) { lastOn = Titles.lang2(list[now].lang) || "und"; select(-1); Titles.remember(Player.current, { text: "off" }); return ""; }
+    const by = (l) => list.findIndex((x) => Titles.lang2(x.lang) === l);
+    let i = [lastOn, "en"].map((l) => (l ? by(l) : -1)).find((x) => x >= 0);
+    if (i == null) i = 0;
+    select(i); Titles.remember(Player.current, { text: Titles.lang2(list[i].lang) || "und" });
+    return Titles.langName(list[i].lang) || list[i].label || `Subtitles ${i + 1}`;
+  }
+  return { attach, clear, menu, timing, toggle, get count() { return list.length; }, get on() { return current() >= 0; }, get shiftMs() { return shiftMs; } };
 })();
 
 // A movie's picture size in a browser (the app does it itself, PictureSize.kt): fit, fill (crop to fill), bars (also zoom
@@ -5140,7 +5312,9 @@ async function renderPlay(tok, k, qs) {
   const p = Titles.parse(k);
   if (!p) { view.innerHTML = '<div class="empty">That isn\'t a movie or an episode.</div>'; return; }
   let show = Titles.pending.get(k);
-  view.innerHTML = `<div class="watch addon-watch"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
+  // (a computer: the rest of the season beside the video, as Up next is beside a YouTube video; a movie: the video alone)
+  const side = Desk.on && p.kind === "series";
+  view.innerHTML = `<div class="watch addon-watch ${side ? "with-side" : "alone"}"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div>${side ? '<aside class="w-side" id="w-season"></aside>' : ""}</div>`;
   Player.place();
   if (!show) {   // opened from Continue watching, or reloaded: what it is, from its page
     const knownItem = Titles.known.get(k);
@@ -5187,7 +5361,7 @@ async function renderPlay(tok, k, qs) {
     <div id="w-ver">${versionLine(ver)}</div>
     <div class="actions"><a class="btn" href="${show.back}">Back to ${esc(show.name)}</a><button class="btn" id="w-versions">Other versions…</button>
       ${tvMode ? "" : `<button class="btn" id="w-cast" aria-label="Play on your TV">${svg("cast")} Play on your TV</button>`}</div>
-    <div id="w-season"></div>`;
+    ${$("aside#w-season") ? "" : '<div id="w-season"></div>'}`;
   aboutPlay(tok, k, p, show);
   $("#w-versions").onclick = () => Titles.pick(p.kind, p.item, show);
   $("#w-cast")?.addEventListener("click", () => castMenu({ type: "addon", id: k, kind: p.kind, item: p.item, title: show.title, name: show.name, show: show.show,
@@ -5228,7 +5402,12 @@ async function aboutPlay(tok, k, p, show) {
   if (!ep) return;
   // the rest of the season: what's out after this one (watched ones marked)
   const rest = t.episodes.filter((e) => e.season === ep.season && e.episode > ep.episode && !(e.released && Date.parse(e.released) > Date.now())).slice(0, 40);
-  if (!rest.length) return;
+  if (!rest.length) {   // (beside the video on a computer: say so, and the way to the rest)
+    const box = $("aside#w-season");
+    if (box) box.innerHTML = `<h2>${ep.season === 0 ? "Specials" : `Season ${ep.season}`}</h2><p class="muted">That's the last episode out in this season.</p>
+      <a class="btn" href="${esc(show.back || `#/title/series/${enc(t.id)}`)}">All of ${esc(t.name)}</a>`;
+    return;
+  }
   const showOf = (e) => ({ title: `${t.name} · S${e.season} E${e.episode}${e.name ? ` · ${e.name}` : ""}`, name: t.name, show: t.id, season: e.season,
     episode: e.episode, episode_name: e.name, poster: t.poster, thumb: e.thumb || t.background || t.poster, back: show.back || `#/title/series/${enc(t.id)}` });
   $("#w-season").innerHTML = `<h2>${ep.season === 0 ? "More specials" : `More in season ${ep.season}`}</h2><div class="episodes">${rest.map((e) => {

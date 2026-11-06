@@ -137,6 +137,13 @@ img.fallback { object-fit: contain !important; padding: 18%; background: var(--c
 .menu-more { flex: none; width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; border-radius: 50%; color: var(--muted); cursor: pointer; }
 .menu-more:hover, .menu-more:focus-visible { background: var(--card); color: var(--text); outline: none; }
 .menu-more svg { width: 22px; height: 22px; }
+/* ? (the player's keys): each key and what it does */
+.menu-keys { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 14px; margin: 2px 0 10px; padding: 4px 14px; font-size: .9rem; align-items: baseline; }
+.menu-keys dt, .menu-keys dd { margin: 0; }
+.menu-keys kbd { font: inherit; font-weight: 650; font-size: .82rem; padding: 2px 7px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--bg2); white-space: nowrap; }
+/* a key pressed while it plays (the volume, the speed, the subtitles): a moment's word over the picture */
+.ctl-bezel { position: absolute; left: 50%; top: 14%; transform: translateX(-50%); z-index: 6; pointer-events: none; padding: 8px 16px; border-radius: 10px;
+  background: rgba(0, 0, 0, .66); color: #fff; font-weight: 650; font-size: 1rem; white-space: nowrap; }
 .menu-stats { white-space: pre-line; font-size: .9rem; line-height: 1.55; padding: 4px 14px 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .ep-tip { margin: -6px 0 10px; }
 /* ------------------------------------------- a computer (body.desk: a mouse or a trackpad; Account → Menus and clicks) */
@@ -164,6 +171,40 @@ body.desk .menu-sheet.wide .menu-sub { white-space: normal; }
 .card-more { position: fixed; z-index: 70; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%;
   background: rgba(0, 0, 0, .72); color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
 .card-more:hover { background: rgba(0, 0, 0, .9); }
+/* a computer's wide screen (body.desk-wide; the owner's pick, 2026-11-05): the page takes its width, so more cards fit
+   in a row; on the watch page the video stays inside the window, its list beside it (Up next, or a show's next episodes) */
+@media (min-width: 1440px) {
+  body.desk-wide main { max-width: 2400px; padding-left: 32px; padding-right: 32px; }
+  body.desk-wide .t-info p, body.desk-wide .w-about { max-width: 980px; }
+  body.desk-wide:not(.theater) .watch { --side: clamp(380px, 24vw, 480px); grid-template-columns: minmax(0, 1fr) var(--side);
+    max-width: calc((100vh - 200px) * 16 / 9 + 24px + var(--side)); margin: 0 auto; }
+}
+@media (min-width: 1001px) {   /* (the watch page has a side from here: a movie has nothing for it) */
+  body.desk:not(.theater) .watch.addon-watch.alone { grid-template-columns: minmax(0, 1fr); max-width: max(640px, calc((100vh - 200px) * 16 / 9)); margin: 0 auto; }
+}
+/* a show's next episodes beside the video: smaller stills, a line of each one's story */
+body.desk aside#w-season h2:first-child { margin-top: 0; }
+body.desk aside#w-season .episode { grid-template-columns: 140px minmax(0, 1fr); gap: 10px; padding: 8px; }
+body.desk aside#w-season .ep-text .small:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* the bigger card after pointing at one for a second (HoverCard): over the card's middle, its picture and what it is */
+.hover-card { position: fixed; z-index: 66; background: var(--bg2); border-radius: 12px; overflow: hidden; cursor: pointer;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 0 0 1px var(--line); }
+.hover-card.in { animation: hc-in .18s ease-out; }
+@keyframes hc-in { from { transform: scale(.7); opacity: .3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .hover-card.in { animation: none; } }
+.hc-art { position: relative; aspect-ratio: 16 / 9; background: var(--card); }
+.hc-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hc-logo { position: absolute; left: 14px; bottom: 14px; max-width: 55%; max-height: 38%; object-fit: contain; object-position: left bottom;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .8)); }
+.hc-art:has(.hc-logo:not([hidden]))::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 50%, rgba(0, 0, 0, .55)); }
+.hc-logo:not([hidden]) { z-index: 1; }
+.hc-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .3); z-index: 1; }
+.hc-prog span { display: block; height: 100%; background: var(--accent); }
+.hc-text { padding: 10px 14px 14px; display: grid; gap: 4px; }
+.hc-title { font-weight: 700; font-size: 1.02rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hc-meta { color: var(--muted); font-size: .85rem; }
+.hc-meta:empty { display: none; }
+.hc-about { margin: 2px 0 0; font-size: .86rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .card-more svg { width: 18px; height: 18px; }
 .menu-title { font-weight: 700; padding: 10px 14px; }
 
