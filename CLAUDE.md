@@ -1,5 +1,16 @@
 See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new session carrying on the work: read `docs/handover.md` first.
 
+## Unattended stretches (/solo)
+
+A stretch (`/solo 3h`, "go autonomous for 3 hours") opens with a briefing: interview the owner then, as usual, on a decisions page if there are three or more questions. After that they are away:
+- **What to do:** what the briefing agreed, then `docs/encore-tv-plan.md` §I in its order. Nothing the owner hasn't decided gets built.
+- **Questions:** never in chat. Write each one in `.claude/solo-questions.md` with the default you took (the safest, easiest to undo), and move to work that doesn't depend on it. At the end, put them all on one decisions page and link it in the report.
+- **Checks:** while fixing, only the tests the change touches. Before each push, all of "Local checks before a push" in `docs/handover.md`.
+- **Releases** stay pre-approved: green CI on your branch → fast-forward the release branches. One release at a time, so a bad one is easy to find.
+- **Each step:** commit with a message for the owner, and keep `docs/handover.md` current. Solo starts a fresh conversation near the context limit, and the next one picks up from the handoff and that file.
+- **The standing rules still hold**, above all the security ones: never fetch a stream link, never print a secret.
+- **The report:** the first line is a one-line summary (it goes to the phone). Then what was released, what's waiting on the owner, and the decisions page link.
+
 ## Map (two apps, one server, one deploy)
 
 - `server/app.py` HTTP server, auth, relay, downloads (shared) · `store.py` SQLite (`app=""` music, `app="tv"` Encore TV)
