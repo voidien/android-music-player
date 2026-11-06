@@ -100,7 +100,7 @@ def main():
               and "tv_addons" in b.j("/api/auth/state")["features"] and b.j("/api/tv/addon")["configured"] is False)
 
         # --- each profile's own link
-        check("nothing set up yet", a.j("/api/tv/addon") == {"configured": False, "playback": "relay", "locked": False})
+        check("nothing set up yet", a.j("/api/tv/addon") == {"configured": False, "playback": "relay", "locked": False, "extras": [], "any": False, "kid": False})
         check("rows need a link first", a.req("/api/tv/addon/home")[0] == 400)
         for bad in ("https://example.com/configure", f"http://127.0.0.1:{MEDIA + 1}/addon/x/manifest.json",
                     "http://127.0.0.2/addon/x/manifest.json", "http://10.0.0.1/manifest.json", "file:///etc/passwd"):
@@ -1220,6 +1220,87 @@ def main():
         a.j(f"/api/kids/{kid['id']}", method="DELETE")
         check("removed, its profile too", a.j("/api/kids")["kids"] == [] and not any(u["username"] == "Kiddo" for u in a.j("/api/admin/users")["users"]))
         a.j("/api/lock/pin/remove", method="POST", body={"current": "2468"})
+
+        # --- addons an admin adds for everyone, beside each profile's own (addonset.py; the owner's picks, 2026-11-06)
+        free, broken = f"http://127.0.0.1:{MEDIA}/free/manifest.json", f"http://127.0.0.1:{MEDIA}/freebroken/manifest.json"
+        check("only admins add addons, or see the list", b.req("/api/admin/tv/addons", "POST", {"kind": "stremio", "url": free})[0] == 403
+              and b.req("/api/admin/tv/addons")[0] == 403)
+        check("an added addon's link Encore mustn't use is refused", a.req("/api/admin/tv/addons", "POST", {"kind": "stremio", "url": "http://10.0.0.1/manifest.json"})[0] == 400
+              and a.req("/api/admin/tv/addons", "POST", {"kind": "stremio", "url": ""})[0] == 400)
+        check("a kind Encore doesn't have is refused", a.req("/api/admin/tv/addons", "POST", {"kind": "nope"})[0] == 400)
+        r = a.j("/api/admin/tv/addons", method="POST", body={"kind": "stremio", "url": free})
+        fid = r["added"]
+        x = next(y for y in r["addons"] if y["id"] == fid)
+        check("added: its name, host and what it brings, never its link " + json.dumps(x), x["name"] == "Free Films" and x["host"] == f"127.0.0.1:{MEDIA}"
+              and x["on"] == [] and x["brings"] == "Rows, versions, subtitles, details" and "/free/" not in json.dumps(r)
+              and any(k["kind"] == "stremio" for k in r["kinds"]))
+        s0 = a.j("/api/tv/addon")
+        check("off until switched on: Alex's Account lists it, off", [(e["id"], e["name"], e["on"]) for e in s0["extras"]] == [(fid, "Free Films", False)]
+              and s0["any"] and "/free/" not in json.dumps(s0))
+        calls("free")
+        rows = a.j("/api/tv/addon/home")["rows"]
+        check("off: nothing from it, and it isn't asked", not any(r["catalog"].get("from") for r in rows) and calls("free") == [])
+        check("a profile switches an unknown addon: refused", a.req("/api/tv/addon/extra/99999", "POST", {"on": True})[0] == 404)
+        a.j(f"/api/tv/addon/extra/{fid}", method="POST", body={"on": True})
+        rows = a.j("/api/tv/addon/home")["rows"]
+        ff = [r for r in rows if r["catalog"].get("from") == "Free Films"]
+        check("on for Alex: its row on Home, after his own addon's, saying where it's from " + json.dumps([r["catalog"] for r in rows]),
+              len(ff) == 1 and ff[0]["catalog"]["id"] == f"extra.{fid}:top" and rows.index(ff[0]) > 0 and ff[0]["items"][0]["id"] == "ff:1"
+              and not rows[0]["catalog"].get("from"))
+        check("catalog pages: the same id at two addons, each its own", a.j(f"/api/tv/addon/catalog/movie/extra.{fid}:top")["items"][0]["id"] == "ff:1"
+              and a.j("/api/tv/addon/catalog/movie/top")["items"][0]["id"] == "tt0000001"
+              and a.req(f"/api/tv/addon/catalog/movie/extra.{fid + 50}:top")[0] == 404)
+        found = a.j("/api/tv/addon/search?q=free%20classic")["rows"]
+        check("search: its catalog searched too", any(r["catalog"].get("from") == "Free Films" and r["items"][0]["id"] == "ff:1" for r in found))
+        calls("free")
+        t = a.j("/api/tv/addon/meta/movie/ff:1")
+        vs = a.j("/api/tv/addon/streams/movie/ff:1")["versions"]
+        check("its own title (it claims ff: ids): details and versions from it alone " + json.dumps([v.get("from") for v in vs]),
+              t["name"] == "Free Classic" and len(vs) == 1 and vs[0]["from"] == "Free Films" and "meta/movie/ff:1" in calls("free"))
+        vs = a.j("/api/tv/addon/streams/movie/tt0000001?fresh=1")["versions"]
+        mine = [v for v in vs if not v.get("from")]
+        theirs = [v for v in vs if v.get("from") == "Free Films"]
+        check("a title both know: Alex's own addon's versions first, then the added one's, marked " + json.dumps([(v["name"], v.get("from")) for v in vs]),
+              len(theirs) == 1 and mine and vs.index(theirs[0]) >= len([v for v in mine if not v.get("other")]))
+        plan = a.j(f"/api/tv/addon/play/movie/tt0000001?v={theirs[0]['v']}")
+        code, _, body = a.req(plan["url"])
+        check("its version plays through the server, like the others", code in (200, 206) and len(body) > 1000 and "127.0.0.1" not in plan["url"].split("?")[0][:8])
+        check("its subtitles join the version's own and the first addon's " + json.dumps([x.get("lang") for x in plan["subtitles"]]),
+              any(x.get("lang") in ("it", "ita") for x in plan["subtitles"]) and any(x.get("lang") in ("en", "eng") for x in plan["subtitles"]))
+        bv = b.j("/api/tv/addon/streams/movie/tt0000001?fresh=1")["versions"]
+        check("Sam hasn't switched it on: nothing from it", not any(v.get("from") for v in bv) and [e["on"] for e in b.j("/api/tv/addon")["extras"]] == [False])
+        r = a.j(f"/api/admin/users/{sam['id']}/addons/{fid}", method="POST", body={"on": True})
+        check("an admin switches it on for Sam", fid in next(u for u in r["users"] if u["id"] == sam["id"])["tv"]["extras_on"]
+              and any(v.get("from") for v in b.j("/api/tv/addon/streams/movie/tt0000001?fresh=1")["versions"]))
+        check("only admins switch it for someone else", b.req(f"/api/admin/users/{sam['id']}/addons/{fid}", "POST", {"on": False})[0] == 403)
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"locked": True})
+        check("locked: Sam can't switch it himself", b.req(f"/api/tv/addon/extra/{fid}", "POST", {"on": False})[0] == 403)
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"locked": False})
+        b.j(f"/api/tv/addon/extra/{fid}", method="POST", body={"on": False})
+        # one that fails: the others still answer, and Profiles & server says so
+        r = a.j("/api/admin/tv/addons", method="POST", body={"kind": "stremio", "url": broken, "name": "Broken films", "everyone": True})
+        bid = r["added"]
+        check("added on for every profile, its own name", next(y for y in r["addons"] if y["id"] == bid)["on"] == ["Alex", "Sam"]
+              and next(y for y in r["addons"] if y["id"] == bid)["name"] == "Broken films")
+        vs = a.j("/api/tv/addon/streams/movie/tt0000001?fresh=1")["versions"]
+        check("an addon that fails: its versions left out, the others' still there", any(v.get("from") == "Free Films" for v in vs) and any(not v.get("from") for v in vs)
+              and not any(v.get("from") == "Broken films" for v in vs))
+        y = next(z for z in a.j("/api/admin/tv/addons")["addons"] if z["id"] == bid)
+        check("Profiles & server: it's not answering " + json.dumps(y), y["failing_since"] and y["error"]
+              and next(z for z in a.j("/api/admin/tv/addons")["addons"] if z["id"] == fid)["ok"])
+        speed = json.dumps(a.j("/api/admin/speed"))
+        check("Server stats → Speed: each addon under its name", "Addon: Free Films" in speed and "Addon: Broken films" in speed)
+        a.j(f"/api/admin/tv/addons/{bid}", method="POST", body={"move": -1, "name": "Broken"})
+        order = [z["name"] for z in a.j("/api/admin/tv/addons")["addons"]]
+        check("moved up, renamed " + json.dumps(order), order == ["Broken", "Free Films"])
+        a.j(f"/api/admin/tv/addons/{bid}", method="POST", body={"everyone": False})
+        check("off for everyone", next(z for z in a.j("/api/admin/tv/addons")["addons"] if z["id"] == bid)["on"] == [])
+        check("only admins remove one", b.req(f"/api/admin/tv/addons/{fid}", "DELETE")[0] == 403)
+        for i in (bid, fid):
+            a.j(f"/api/admin/tv/addons/{i}", method="DELETE")
+        check("removed: gone from Profiles & server and Alex's Account, nothing from them on Home",
+              a.j("/api/admin/tv/addons")["addons"] == [] and a.j("/api/tv/addon")["extras"] == []
+              and not any(r["catalog"].get("from") for r in a.j("/api/tv/addon/home")["rows"]))
 
         # --- removing it
         check("remove the link", a.j("/api/tv/addon", method="DELETE")["configured"] is False)

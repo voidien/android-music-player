@@ -1975,6 +1975,26 @@ try {
   await music.reload(); await music.waitForSelector(`${kidRow} .tv-access`); await shot(music, "admin-tv-access");
   await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), kid.id);
 
+  // --- Profiles & server → Addons for movies & shows (addonset.py; the owner's picks, 2026-11-06): an admin adds a Stremio
+  // addon for everyone; a profile switches it on on its Account page, and its row joins Movies
+  await music.goto(MUSIC + "/#/admin");
+  await music.waitForSelector("#addon-add");
+  await music.fill('#addon-add input[name="s_url"]', `http://127.0.0.1:${MEDIA}/free/manifest.json`);
+  await music.click("#addon-add button.accent");
+  await music.waitForFunction(() => /Free Films/.test(document.querySelector("#addons-panel")?.textContent || "")
+    && /Off for everyone/.test(document.querySelector("#addons-panel").textContent), null, { timeout: 20000 });
+  ok(!(await music.innerHTML("#addons-panel")).includes("/free/") && await music.$('.user-row:has(.pill) [data-extra]'),
+    "Profiles & server: an admin adds a Stremio addon for everyone, off until switched on (its link isn't shown; a switch on each profile)");
+  await shot(music, "admin-addons");
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector("#addon-extras [data-extra]");
+  await page.check("#addon-extras [data-extra]");
+  await waitFor(page, () => fetch("/api/tv/addon").then((r) => r.json()).then((d) => d.extras.some((x) => x.name === "Free Films" && x.on)));
+  await page.goto(BASE + "/#/movies");
+  await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].some((h) => /Free classics.*Free Films/.test(h.textContent)), null, { timeout: 20000 });
+  ok(true, "Account: switched on; its row joins Movies, saying which addon it's from");
+  await page.evaluate(() => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => Promise.all(d.addons.map((x) => fetch(`/api/admin/tv/addons/${x.id}`, { method: "DELETE" })))));
+
   // --- Profiles & server → Server settings (they used to be .env lines): a country for Discover, a Test, the keys never shown
   await music.goto(MUSIC + "/#/admin");
   await music.waitForSelector("#set-tmdb");

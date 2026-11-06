@@ -162,14 +162,31 @@ def clean_manifest(m):
                      "search": "search" in names or "search" in (c.get("extraSupported") or []),
                      "search_only": "search" in required, "genre_required": "genre" in required,
                      "genres": [_s(g, 60) for g in genres if isinstance(g, str)][:80]})
-    res = set()
+    res, scope = set(), {}
+    words = lambda v, n: [_s(x, 40) for x in v if isinstance(x, str) and x][:n] if isinstance(v, list) else None  # noqa: E731
+    top_types, top_ids = words(m.get("types"), 10), words(m.get("idPrefixes"), 40)
     for r in m.get("resources") or []:
         name = r if isinstance(r, str) else r.get("name") if isinstance(r, dict) else None
         if isinstance(name, str):
             res.add(name)
+            # which titles it answers for (Stremio's idPrefixes and types, the resource's own over the manifest's)
+            own = r if isinstance(r, dict) else {}
+            scope[name] = {"types": words(own.get("types"), 10) or top_types, "ids": words(own.get("idPrefixes"), 40) or top_ids}
     return {"name": _s(m.get("name"), 80) or "Addon", "version": _s(m.get("version"), 30), "catalogs": cats[:60],
             "meta": "meta" in res, "streams": "stream" in res, "subtitles": "subtitles" in res,
-            "types": [t for t in (m.get("types") or []) if isinstance(t, str) and TYPE_RE.match(t)][:10]}
+            "types": [t for t in (m.get("types") or []) if isinstance(t, str) and TYPE_RE.match(t)][:10], "scope": scope}
+
+
+def handles(m, resource, type_, id_):
+    """Whether an addon (its cleaned manifest) answers `resource` ("meta", "stream", "subtitles") for this title, as
+    Stremio decides it: it has the resource, the title's type is one it lists, its id starts with a prefix it lists
+    (none listed: any). A manifest kept from before 0.2.157 has no scope: any."""
+    if not m.get({"meta": "meta", "stream": "streams", "subtitles": "subtitles"}[resource]):
+        return False
+    sc = (m.get("scope") or {}).get(resource) or {}
+    if sc.get("types") and type_ not in sc["types"]:
+        return False
+    return not sc.get("ids") or any(id_.startswith(x) for x in sc["ids"])
 
 
 def _year(v):

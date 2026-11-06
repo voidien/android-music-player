@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.156";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.157";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3666,7 +3666,7 @@ const Titles = (() => {
     const warn = v.other ? "⚠ maybe another title"   // (addons.other_titles: another year, or a show's episodes)
       : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
-    return [...lines.map((x) => x.trim()), inside(v.probe), rd, warn].filter(Boolean).join("\n");   // (the RD mark next to a warning, not instead of it)
+    return [...lines.map((x) => x.trim()), inside(v.probe), v.from ? `From ${v.from}` : "", rd, warn].filter(Boolean).join("\n");   // (from: an added addon's)   // (the RD mark next to a warning, not instead of it)
   }
   // what's really in it, once read (probe.py): "✓ Japanese 2.0, English 5.1 · Subtitles: English"
   function inside(p) {
@@ -3948,7 +3948,8 @@ const Borrow = (() => {
 // a catalog's name, saying movies or shows when it doesn't (AIOStreams has "Trending", "Year"… for both)
 function catalogName(c) {
   const n = c.name || c.id, t = { movie: "Movies", series: "Shows", anime: "Anime" }[c.type];
-  return !t || /movie|film|show|series|\btv\b|anime/i.test(n) ? n : `${n} · ${t}`;
+  const name = !t || /movie|film|show|series|\btv\b|anime/i.test(n) ? n : `${n} · ${t}`;
+  return c.from ? `${name} · ${c.from}` : name;   // (an added addon's: which one)
 }
 // How movies and shows look in rows, on this device (Account → Layout): posters, or wide backdrops with the title's own
 // logo over them (where the addon has a logo; else its name), like a streaming app's
@@ -4690,7 +4691,7 @@ async function renderMovies(tok, kind = "movie") {
   let st;
   try { st = await api("/api/tv/addon"); } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); return; }
   if (stale(tok)) return;
-  if (!st.configured) { $("#m-rows").innerHTML = addonMissing(); return; }
+  if (!(st.any ?? st.configured)) { $("#m-rows").innerHTML = addonMissing(); return; }   // (any: its own addon, or an added one it has on)
   try {
     const fyP = api("/api/tv/addon/foryou", { timeout: 60000 }).catch(() => null);
     const neP = shows ? api("/api/tv/addon/new-episodes", { timeout: 60000 }).catch(() => null) : Promise.resolve(null);
@@ -4718,7 +4719,7 @@ async function renderMovies(tok, kind = "movie") {
       (libRow.length ? `<div class="shelf-head"><h2>Your library</h2><a class="chip small" href="#/movies/library?kind=${kind}">See all</a></div><div class="grid posters row">${libRow.slice(0, 20).map(Library.card).join("")}</div>` : "") +
       (picks.length ? `<div class="shelf-head"><h2>For you</h2><a class="chip small" href="#/movies/foryou">See all</a></div>${posterRow(picks.slice(0, 20))}` : "") +
       (shows && fy?.anime?.length ? `<h2>Anime for you</h2>${posterRow(fy.anime)}` : "") + soon +
-      (rows.map((r) => `<div class="shelf-head"><h2>${esc(r.catalog.name || r.catalog.id)}</h2><a class="chip small" href="#/movies/catalog/${enc(r.catalog.type)}/${enc(r.catalog.id)}">See all</a></div>${posterRow(r.items)}`).join("")
+      (rows.map((r) => `<div class="shelf-head"><h2>${esc(r.catalog.name || r.catalog.id)}${r.catalog.from ? ` <span class="muted small">· ${esc(r.catalog.from)}</span>` : ""}</h2><a class="chip small" href="#/movies/catalog/${enc(r.catalog.type)}/${enc(r.catalog.id)}">See all</a></div>${posterRow(r.items)}`).join("")
        || `<div class="empty">Your addon has no ${word} catalogs to show. Add catalogs to it (in AIOStreams: Addons → Catalogs), or search.</div>`);
   } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); }
 }
@@ -7625,6 +7626,10 @@ async function addonPanel(el) {
       <button class="btn accent">${st.configured ? "Replace" : "Add"}</button></form>`}
     <div class="err" id="addon-err" role="alert"></div>
     ${st.configured ? '<p class="muted small" id="addon-playback">Versions play through your server: your debrid service and your addon only see its address.</p>' : ""}
+    ${st.extras?.length ? `<div id="addon-extras"><h3>More addons</h3>
+      <p class="muted small">Added on this server for everyone. ${st.kid ? "An adult switches them on for this profile." : st.locked ? "Your admin switches them on for this profile." : "Switch on the ones you want: their rows, versions and subtitles join your own addon's."}</p>
+      ${st.extras.map((x) => `<label class="sb-row"><span><b>${esc(x.name)}</b>${x.brings ? ` <span class="muted small">· ${esc(x.brings)}</span>` : ""}</span>
+        <input type="checkbox" data-extra="${x.id}" aria-label="${esc(x.name)}" ${x.on ? "checked" : ""} ${st.locked || st.kid ? "disabled" : ""}></label>`).join("")}</div>` : ""}
     <div id="addon-services"></div><div id="addon-trakt"></div><div id="addon-debrid"></div>`;
   myServicesPanel($("#addon-services"));
   traktPanel($("#addon-trakt"));
@@ -7638,6 +7643,12 @@ async function addonPanel(el) {
     try { const r = await api("/api/tv/addon", { method: "POST", body: { url }, timeout: 45000 }); toast(`Added ${r.name}`); addonPanel(el); }
     catch (er) { $("#addon-err").textContent = er.message; e.target.querySelector("button").disabled = false; }
   };
+  el.querySelectorAll("[data-extra]").forEach((box) => box.addEventListener("change", async () => {
+    box.disabled = true;
+    try { await api(`/api/tv/addon/extra/${box.dataset.extra}`, { method: "POST", body: { on: box.checked } }); toast(box.checked ? "On" : "Off"); }
+    catch (er) { box.checked = !box.checked; toast(er.message); }
+    box.disabled = false;
+  }));
   $("#addon-remove")?.addEventListener("click", async () => {
     if (!confirm("Remove this addon from your profile? Where you stopped in its movies and shows is kept.")) return;
     try { await api("/api/tv/addon", { method: "DELETE" }); toast("Removed"); addonPanel(el); } catch (er) { toast(er.message); }

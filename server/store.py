@@ -357,6 +357,16 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_subsync (kind TEXT NOT NULL, item TEXT NOT NULL, v TEXT NOT NULL, info TEXT NOT NULL, "
      "checked REAL NOT NULL, PRIMARY KEY (kind, item, v))",
      "DROP TABLE IF EXISTS tv_subsync"),
+    # addons for movies and shows an admin adds for the whole server (the owner's picks, 2026-11-06): a Stremio addon by
+    # its link (a secret, like tv_addon's), or one of Encore's own (kind: its name; settings: its form, secrets too)
+    ("CREATE TABLE IF NOT EXISTS tv_addons (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, "
+     "url TEXT NOT NULL DEFAULT '', manifest TEXT NOT NULL DEFAULT '{}', settings TEXT NOT NULL DEFAULT '{}', "
+     "position INTEGER NOT NULL DEFAULT 0, added REAL NOT NULL, added_by TEXT NOT NULL DEFAULT '')",
+     "DROP TABLE IF EXISTS tv_addons"),
+    # ...and which of them each profile has switched on (off until it does, or an admin does it for the profile)
+    ("CREATE TABLE IF NOT EXISTS tv_addon_on (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "addon_id INTEGER NOT NULL REFERENCES tv_addons(id) ON DELETE CASCADE, updated REAL NOT NULL, PRIMARY KEY (user_id, addon_id))",
+     "DROP TABLE IF EXISTS tv_addon_on"),
 ]
 
 
@@ -1059,6 +1069,71 @@ def set_addon_playback(uid, playback):
 
 def clear_addon(uid):
     _tx("DELETE FROM tv_addon WHERE user_id=?", (uid,))
+
+
+# ------------------------------------------------- Encore TV: addons an admin adds for everyone (tv_addons)
+def _extra(r):
+    return {"id": r["id"], "kind": r["kind"], "name": r["name"], "url": r["url"], "manifest": json.loads(r["manifest"] or "{}"),
+            "settings": json.loads(r["settings"] or "{}"), "position": r["position"], "added": r["added"], "added_by": r["added_by"]}
+
+
+def extra_addons():
+    """Every added addon, in the admin's order. Their url and settings can hold secrets: never sent to a page as they are."""
+    return [_extra(r) for r in conn().execute("SELECT * FROM tv_addons ORDER BY position, id")]
+
+
+def extra_addon(aid):
+    r = conn().execute("SELECT * FROM tv_addons WHERE id=?", (int(aid),)).fetchone()
+    return _extra(r) if r else None
+
+
+def add_extra_addon(kind, name, url="", manifest=None, settings=None, by=""):
+    top = conn().execute("SELECT COALESCE(MAX(position), 0) FROM tv_addons").fetchone()[0]
+    return _tx("INSERT INTO tv_addons (kind, name, url, manifest, settings, position, added, added_by) VALUES (?,?,?,?,?,?,?,?)",
+               (kind, name, url, json.dumps(manifest or {}), json.dumps(settings or {}), top + 1, time.time(), by)).lastrowid
+
+
+def update_extra_addon(aid, **fields):
+    """name, url, manifest (dict), settings (dict), position."""
+    cols = {k: json.dumps(v) if k in ("manifest", "settings") else v for k, v in fields.items()
+            if k in ("name", "url", "manifest", "settings", "position")}
+    if cols:
+        _tx(f"UPDATE tv_addons SET {', '.join(k + '=?' for k in cols)} WHERE id=?", (*cols.values(), int(aid)))
+
+
+def move_extra_addon(aid, step):
+    """One place up (step -1) or down (+1) in the admin's order."""
+    ids = [x["id"] for x in extra_addons()]
+    if int(aid) not in ids:
+        return
+    i = ids.index(int(aid))
+    j = max(0, min(len(ids) - 1, i + step))
+    ids[i], ids[j] = ids[j], ids[i]
+    c = conn()
+    with c:
+        c.executemany("UPDATE tv_addons SET position=? WHERE id=?", [(n + 1, x) for n, x in enumerate(ids)])
+
+
+def remove_extra_addon(aid):
+    _tx("DELETE FROM tv_addons WHERE id=?", (int(aid),))
+
+
+def addons_on(uid):
+    """The added addons' ids this profile has switched on (a kids profile: its own switches, an admin's to make)."""
+    return {r[0] for r in conn().execute("SELECT addon_id FROM tv_addon_on WHERE user_id=?", (uid,))}
+
+
+def set_addon_on(uid, aid, on):
+    if on:
+        _tx("INSERT OR REPLACE INTO tv_addon_on (user_id, addon_id, updated) VALUES (?,?,?)", (uid, int(aid), time.time()))
+    else:
+        _tx("DELETE FROM tv_addon_on WHERE user_id=? AND addon_id=?", (uid, int(aid)))
+
+
+def extra_addons_for(uid):
+    """The added addons this profile has switched on, in the admin's order."""
+    on = addons_on(uid)
+    return [x for x in extra_addons() if x["id"] in on]
 
 
 # ------------------------------------------------- Encore TV: what was watched of movies and shows

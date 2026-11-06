@@ -28,6 +28,7 @@ import urllib.parse
 import urllib.request
 
 import addons
+import addonset
 import alerts
 import anime
 import introdb
@@ -95,6 +96,7 @@ def setup(app_module):
     global app, tvp, TV_LIB_DIR, EXPORT_DIR
     app = app_module
     alerts.setup(app_module)
+    addonset.setup(app_module)
     introdb.setup(app_module)
     tvp = importlib.import_module(os.environ.get("TV_PROVIDER_MODULE", "ytv"))
     TV_LIB_DIR = os.path.join(app.DATA_DIR, "videos")
@@ -380,7 +382,7 @@ def _addon_streams(uid, a, type_, item, fresh=False):
                 return busy.result(timeout=90)
             except Exception:
                 pass   # (it failed: ask now)
-    return app.CACHE.put(key, addon_call(addons.streams, a["base"], type_, item), 1800)
+    return app.CACHE.put(key, addonset.streams(a, type_, item, lambda p: part_call(p, "streams", type_, item)), 1800)
 ROWS_FRESH, ROWS_KEEP = 1800, 6 * 3600   # an addon's rows: asked again after 30 min, in the background; shown up to 6 h old meanwhile
 SEARCH_POOL = concurrent.futures.ThreadPoolExecutor(12, "tv-search")   # movies & shows search: its own, so it never waits behind the rest
 SEARCH_GEN = {}                    # profile -> its latest search (older ones' catalogs not started yet are skipped)
@@ -1340,11 +1342,24 @@ def mark_watched(uid, items):
 ADDON_KEY_RE = re.compile(r"^a:([a-z]{1,12}):([A-Za-z0-9._-]{1,40}(?::[A-Za-z0-9._-]{1,40}){0,3})$")
 ADDON_KEY = secrets.token_bytes(32)   # signs the relay links (new on restart, like LIVE_KEY)
 ADDON_HOME_ROWS = int(os.environ.get("TV_ADDON_HOME_ROWS", "12"))
+ADDON_EXTRA_ROWS = 6      # Home's rows from each added addon (after the profile's own addon's)
+SEARCH_OWN, SEARCH_EXTRA = 8, 4   # catalogs searched: the profile's own addon's, and each added one's
 
 
 def addon_call(fn, *a, **kw):
     with timings.timed("Your addon", getattr(fn, "__name__", "call") + (" (search)" if kw.get("search") else "")):
         return _addon_call(fn, *a, **kw)
+
+
+def part_call(p, fn, *args, **kw):
+    """addonset.call (one of the profile's addons: timed under its name, its health kept), its errors as addon_call's."""
+    try:
+        return addonset.call(p, fn, *args, **kw)
+    except addons.AddonError as e:
+        raise app.UpstreamError(f"{'Your addon' if p['id'] == addonset.OWN else p['name']}: {e}")
+    except (KeyError, IndexError, TypeError, AttributeError) as e:
+        app.log(f"addon answer not understood in {fn} ({p['name']}):", repr(e)[:300])
+        raise app.UpstreamError(f"{'Your addon' if p['id'] == addonset.OWN else p['name']}'s answer didn't look right")
 
 
 def _addon_call(fn, *a, **kw):
@@ -1363,6 +1378,14 @@ def addon_cached(key, ttl, fn, *a, **kw):
     if hit is not None:
         return hit
     return app.CACHE.put(key, addon_call(fn, *a, **kw), ttl)
+
+
+def part_cached(key, ttl, p, fn, *args, **kw):
+    """Like addon_cached(), for one of the profile's addons (part_call)."""
+    hit = app.CACHE.get(key)
+    if hit is not None:
+        return hit
+    return app.CACHE.put(key, part_call(p, fn, *args, **kw), ttl)
 
 
 def clean_addon_item(v):
@@ -1844,6 +1867,16 @@ def library_last(cats):
     return sorted(cats, key=lambda c: c["type"] == "other" or bool(LIBRARY_RE.search(f"{c['id']} {c.get('name') or ''}")))
 
 
+def per_addon(a, want, own_most, extra_most, order=None):
+    """The catalogs `want` keeps, each addon's in its own order (`order` sorting them), the profile's own addon's up to
+    own_most and each added one's up to extra_most, so one big addon doesn't crowd the others out."""
+    out = []
+    for n, p in enumerate(a["parts"]):
+        cats = [c for c in a["manifest"]["catalogs"] if c["part"] == n and want(c)]
+        out += (order(cats) if order else cats)[:own_most if p["id"] == addonset.OWN else extra_most]
+    return out
+
+
 def addon_public(a):
     """A profile's addon as pages see it (never the link: it holds the configuration's password)."""
     if not a:
@@ -1879,26 +1912,175 @@ def set_addon(uid, body, who):
 
 
 def admin_view(row):
-    """What Profiles & server shows of a profile's Encore TV: who may use what, and its addon (not the link)."""
+    """What Profiles & server shows of a profile's Encore TV: who may use what, its addon (not the link), and the
+    added addons it has on."""
     acc = app.store.tv_access(row)
     a = addon_public(app.store.get_addon(row["id"]))
-    return {**acc, "addon": {k: a.get(k) for k in ("configured", "name", "host", "playback")}}
+    return {**acc, "addon": {k: a.get(k) for k in ("configured", "name", "host", "playback")},
+            "extras_on": sorted(app.store.addons_on(row["id"]))}
+
+
+def clean_name(v):
+    return re.sub(r"\s+", " ", v).strip()[:60] if isinstance(v, str) else ""
+
+
+def stremio_manifest(link):
+    """(its manifest link, its cleaned manifest) for a Stremio addon an admin adds, or ValueError saying why not."""
+    if not isinstance(link, str) or not link.strip():
+        raise ValueError("Paste the addon's link (its manifest.json)")
+    url, _ = addons.base_of(link.strip())
+    try:
+        m = addons.manifest(url)
+    except addons.AddonError as e:
+        raise ValueError(f"Couldn't use that link: {e}")
+    if not m["streams"] and not m["catalogs"] and not m["subtitles"] and not m["meta"]:
+        raise ValueError("That addon has nothing Encore TV can use (no catalogs, versions or subtitles)")
+    return url, m
+
+
+def addon_brings(m):
+    """What an addon brings, in a few words, from its manifest."""
+    got = [w for w, on in (("rows", bool(m.get("catalogs"))), ("versions", m.get("streams")), ("subtitles", m.get("subtitles")),
+                            ("details", m.get("meta"))) if on]
+    return ", ".join(got).capitalize() if got else ""
+
+
+def extras_view(uid):
+    """The added addons as a profile's Account page shows them: each one's name, what it brings, and whether it's on."""
+    on = app.store.addons_on(uid)
+    out = []
+    for x in app.store.extra_addons():
+        m = x["manifest"]
+        if x["kind"] in addonset.BUILTINS:
+            try:
+                m = addonset.extra_part(x, uid)["manifest"]
+            except Exception:   # (its own problem: shown, and said on Profiles & server)
+                m = {}
+        out.append({"id": x["id"], "name": x["name"], "kind": x["kind"], "on": x["id"] in on, "brings": addon_brings(m)})
+    return out
+
+
+def admin_addons():
+    """Profiles & server → Addons: every added addon (never its link or secrets), how it's doing, who has it on; and
+    the kinds of Encore's own an admin can add."""
+    users = {u["id"]: u["username"] for u in app.store.list_users()}
+    out = []
+    for x in app.store.extra_addons():
+        part, problem = None, None
+        try:
+            part = addonset.extra_part(x)
+        except Exception as e:
+            problem = str(e)[:200]
+        m = part["manifest"] if part else x["manifest"]
+        h = addonset.health(part["key"]) if part else {}
+        on = [users[u] for u in users if x["id"] in app.store.addons_on(u)]
+        out.append({"id": x["id"], "kind": x["kind"], "name": x["name"], "host": addons.masked(x["url"]) if x["url"] else None,
+                    "brings": addon_brings(m), "catalogs": len(m.get("catalogs") or []), "added": x["added"],
+                    "added_by": x["added_by"], "problem": problem or (None if part else "Encore no longer has this kind of addon"),
+                    "ok": h.get("ok"), "failing_since": h.get("fail"), "error": h.get("error"), "on": on,
+                    "settings": addonset.BUILTINS[x["kind"]].public_settings(x["settings"]) if x["kind"] in addonset.BUILTINS else None})
+    kinds = [{"kind": "stremio", "name": "A Stremio addon", "about": "By its link (manifest.json): rows, versions and subtitles from it."}]
+    kinds += [{"kind": k, "name": mod.NAME, "about": mod.ABOUT, "form": mod.FORM} for k, mod in addonset.BUILTINS.items()]
+    return {"addons": out, "kinds": kinds}
 
 
 class AddonRoutes:
     """Mixed into TVRoutes."""
 
     def addon(self):
+        """The profile's addons as one (addonset.combined): its own link first, then the added ones it switched on."""
         app.need_access(self.user, "tv_addons")
-        a = app.store.get_addon(self.uid)
+        a = addonset.combined(self.uid)
         if not a:
             raise ValueError("Add your addon (AIOStreams) link on the Account page first")
-        a["base"] = addons.base_of(a["url"])[1]
-        a["key"] = hashlib.sha256(a["base"].encode()).hexdigest()[:16]   # caches: per configuration, not per link
         return a
 
     def addon_state(self):
-        return {**addon_public(app.store.get_addon(self.uid)), "locked": app.store.tv_access(self.user)["locked"] and not self.user["is_admin"]}
+        own = app.store.get_addon(self.uid)
+        extras = extras_view(self.uid)
+        return {**addon_public(own), "locked": app.store.tv_access(self.user)["locked"] and not self.user["is_admin"],
+                "extras": extras, "any": bool(own) or any(x["on"] for x in extras), "kid": bool(app.store.kid_parent(self.uid))}
+
+    def api_tv_addon_extra(self, qs, aid):
+        """{"on": true|false}: this profile switches an added addon on or off (an adult's; not while locked)."""
+        app.need_access(self.user, "tv_addons")
+        self.need_unlocked()
+        if app.store.kid_parent(self.uid):
+            raise PermissionError("An admin switches addons on for a kids profile")
+        if not app.store.extra_addon(aid):
+            raise LookupError("no such addon")
+        app.store.set_addon_on(self.uid, aid, bool(self.read_body().get("on")))
+        self.send_json(self.addon_state())
+
+    # --- the admin's side: addons for everyone (Profiles & server → Addons)
+    def api_admin_tv_addons(self, qs):
+        if "tv_addons" not in app.FEATURES:
+            raise LookupError("not found")
+        self.send_json(admin_addons())
+
+    def api_admin_tv_addon_add(self, qs):
+        """{"kind": "stremio", "url": its manifest link, "name"?}: add an addon (off for every profile until switched on)."""
+        if "tv_addons" not in app.FEATURES:
+            raise LookupError("not found")
+        body = self.read_body()
+        kind = body.get("kind") or "stremio"
+        if kind == "stremio":
+            url, m = stremio_manifest(body.get("url"))
+            name = clean_name(body.get("name")) or m["name"]
+            aid = app.store.add_extra_addon("stremio", name, url, m, by=self.user["username"])
+        elif kind in addonset.BUILTINS:
+            mod = addonset.BUILTINS[kind]
+            settings = mod.clean_settings(body.get("settings") or {}, None)
+            name = clean_name(body.get("name")) or mod.NAME
+            aid = app.store.add_extra_addon(kind, name, "", {}, settings, by=self.user["username"])
+        else:
+            raise ValueError("Encore has no addon of that kind")
+        app.log(f"{self.user['username']} added the addon {name}")
+        if body.get("everyone"):
+            for u in app.store.list_users():
+                if not app.store.kid_parent(u["id"]):
+                    app.store.set_addon_on(u["id"], aid, True)
+        self.send_json({**admin_addons(), "added": aid})
+
+    def api_admin_tv_addon_edit(self, qs, aid):
+        """{"name"?, "url"?, "settings"?, "move": -1|1?, "everyone": true|false?}."""
+        row = app.store.extra_addon(aid)
+        if not row:
+            raise LookupError("no such addon")
+        body = self.read_body()
+        fields = {}
+        if body.get("name") is not None:
+            fields["name"] = clean_name(body.get("name")) or row["name"]
+        if body.get("url") and row["kind"] == "stremio":
+            fields["url"], fields["manifest"] = stremio_manifest(body.get("url"))
+        if isinstance(body.get("settings"), dict) and row["kind"] in addonset.BUILTINS:
+            fields["settings"] = addonset.BUILTINS[row["kind"]].clean_settings(body["settings"], row["settings"])
+        app.store.update_extra_addon(row["id"], **fields)
+        if body.get("move") in (-1, 1):
+            app.store.move_extra_addon(row["id"], body["move"])
+        if isinstance(body.get("everyone"), bool):
+            for u in app.store.list_users():
+                if not app.store.kid_parent(u["id"]):
+                    app.store.set_addon_on(u["id"], row["id"], body["everyone"])
+        if fields:
+            app.log(f"{self.user['username']} changed the addon {fields.get('name') or row['name']}")
+        self.send_json(admin_addons())
+
+    def api_admin_tv_addon_remove(self, qs, aid):
+        row = app.store.extra_addon(aid)
+        if not row:
+            raise LookupError("no such addon")
+        app.store.remove_extra_addon(row["id"])
+        app.log(f"{self.user['username']} removed the addon {row['name']}")
+        self.send_json(admin_addons())
+
+    def api_admin_tv_addon_profile(self, qs, uid, aid):
+        """{"on": true|false}: an admin switches an added addon on or off for a profile (a kids profile too)."""
+        row = self.admin_profile(uid)
+        if not app.store.extra_addon(aid):
+            raise LookupError("no such addon")
+        app.store.set_addon_on(row["id"], aid, bool(self.read_body().get("on")))
+        self.send_json(self.admin_users())
 
     def api_tv_addon(self, qs):
         app.need_access(self.user, "tv_addons")
@@ -1954,9 +2136,10 @@ class AddonRoutes:
         def one(c):
             if live and not live():
                 return None
-            key = ("addoncat", a["key"], c["type"], c["id"], tuple(sorted((k, v.lower() if k == "search" else v) for k, v in kw.items())))
+            p = addonset.part_of(a, c)
+            key = ("addoncat", p["key"], c["type"], c["cid"], tuple(sorted((k, v.lower() if k == "search" else v) for k, v in kw.items())))
             try:
-                out = swr(key, ROWS_FRESH, ROWS_KEEP, addon_call, addons.catalog, a["base"], c["type"], c["id"], **kw)
+                out = swr(key, ROWS_FRESH, ROWS_KEEP, part_call, p, "catalog", c["type"], c["cid"], **kw)
             except (app.UpstreamError, ValueError) as e:
                 app.log("addon catalog skipped:", c["id"], str(e)[:120])
                 return None
@@ -1971,12 +2154,13 @@ class AddonRoutes:
             if r is None:
                 missed += 1
             elif r:
-                rows.append({"catalog": {k: c[k] for k in ("type", "id", "name")}, "items": r[:40]})
+                rows.append({"catalog": {**{k: c[k] for k in ("type", "id", "name")}, **({"from": c["from"]} if c["id"] != c["cid"] else {})},
+                             "items": r[:40]})
         return rows, missed
 
     def api_tv_addon_home(self, qs):
         a = self.addon()
-        cats = library_last([c for c in a["manifest"].get("catalogs", []) if not c["search_only"] and not c["genre_required"]])[:ADDON_HOME_ROWS]
+        cats = per_addon(a, lambda c: not c["search_only"] and not c["genre_required"], ADDON_HOME_ROWS, ADDON_EXTRA_ROWS, library_last)
         seen = set()   # (an anime: once in all the rows, by its English name, opening the Anime tab's page; new rows: these are cached)
         rows = [{**r, "items": anime.unify(self.user, r.get("items") or [], seen=seen)} for r in self.addon_rows(a, cats)]
         self.send_json({"name": a["manifest"].get("name"), "rows": rows, "continue": self.continue_titles(a),
@@ -1988,7 +2172,7 @@ class AddonRoutes:
         if not q:
             return self.send_json({"rows": []})
         q = re.sub(r"\s+", " ", q)
-        cats = [c for c in a["manifest"].get("catalogs", []) if c["search"]][:8]
+        cats = per_addon(a, lambda c: c["search"], SEARCH_OWN, SEARCH_EXTRA)
         uid = self.uid
         with SEARCH_LOCK:   # (a newer search from this profile: the older one's catalogs not started yet are skipped)
             gen = SEARCH_GEN[uid] = SEARCH_GEN.get(uid, 0) + 1
@@ -2056,7 +2240,8 @@ class AddonRoutes:
             raise ValueError("no such genre")
         if c["genre_required"] and not genre:
             genre = (c["genres"] or [None])[0]
-        items = swr(("addoncatpage", a["key"], type_, cid, skip, genre), ROWS_FRESH, ROWS_KEEP, addon_call, addons.catalog, a["base"], type_, cid, skip=skip, genre=genre)
+        p = addonset.part_of(a, c)
+        items = swr(("addoncatpage", p["key"], type_, c["cid"], skip, genre), ROWS_FRESH, ROWS_KEEP, part_call, p, "catalog", type_, c["cid"], skip=skip, genre=genre)
         self.send_json({"catalog": {k: c[k] for k in ("type", "id", "name", "genres")}, "genre": genre, "items": anime.unify(self.user, items), "skip": skip,
                         "more": len(items) >= 20})
 
@@ -2083,7 +2268,8 @@ class AddonRoutes:
 
     def show_meta(self, a, type_, item):
         """A title's details: at once when Encore has them (up to a day old; over an hour, asked again in the background)."""
-        return swr(("addonmeta", a["key"], type_, item), 3600, 86400, addon_call, addons.meta, a["base"], type_, item, a["manifest"].get("meta", True))
+        p = addonset.meta_part(a, type_, item)
+        return swr(("addonmeta", p["key"], type_, item), 3600, 86400, part_call, p, "meta", type_, item, p["manifest"].get("meta", True))
 
     def addon_streams(self, a, type_, item, fresh=False):
         return addon_streams_for(self.uid, a, type_, item, fresh)
@@ -2152,8 +2338,9 @@ class AddonRoutes:
 
     def runtime_of(self, a, type_, item):
         """A movie's or a show's runtime in seconds, as its details say (kept ones only: nothing waits on it), or None."""
+        it = show_of(item) if type_ == "series" else item
         with _SWR_LOCK:
-            hit = _SWR.get(("addonmeta", a["key"], type_, show_of(item) if type_ == "series" else item))
+            hit = _SWR.get(("addonmeta", addonset.meta_part(a, type_, it)["key"], type_, it))
         t = hit[1] if hit and isinstance(hit[1], dict) else {}
         return runtime_s(t.get("runtime"))
 
@@ -2246,11 +2433,11 @@ class AddonRoutes:
     def addon_subs(self, a, type_, item, s=None):
         """A version's own subtitles and the addon's (its subtitles resource), each with a link through this server."""
         found = list(s["subs"]) if s else [x for st in self.addon_streams(a, type_, item) for x in st.get("subs") or []]
-        if a["manifest"].get("subtitles"):
+        for p in addonset.asked(a, "subtitles", type_, item):
             try:
-                found += addon_cached(("addonsubs", a["key"], type_, item), 3600, addons.subtitles, a["base"], type_, item)
+                found += part_cached(("addonsubs", p["key"], type_, item), 3600, p, "subtitles", type_, item)
             except (app.UpstreamError, ValueError) as e:
-                app.log("addon subtitles skipped:", str(e)[:120])
+                app.log(f"subtitles from {p['name']} skipped:", str(e)[:120])
         if addons.OPENSUBS:   # (English from OpenSubtitles too: the owner's pick, 2026-11-04)
             try:
                 found += addon_cached(("opensubs", type_, item), 6 * 3600, addons.opensubtitles, type_, item)
@@ -4149,6 +4336,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon$", TVRoutes.api_tv_addon, False),
     ("POST", r"^/api/tv/addon$", TVRoutes.api_tv_addon_set, False),
     ("DELETE", r"^/api/tv/addon$", TVRoutes.api_tv_addon_clear, False),
+    ("POST", r"^/api/tv/addon/extra/(\d{1,9})$", TVRoutes.api_tv_addon_extra, False),
     ("GET", r"^/api/tv/addon/home$", TVRoutes.api_tv_addon_home, False),
     ("GET", r"^/api/tv/addon/search$", TVRoutes.api_tv_addon_search, False),
     ("GET", r"^/api/tv/addon/continue$", TVRoutes.api_tv_addon_continue, False),
@@ -4175,7 +4363,7 @@ ROUTES = [
     ("GET", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt, False),
     ("POST", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt_set, False),
     ("DELETE", r"^/api/tv/trakt$", TVRoutes.api_tv_trakt_clear, False),
-    ("GET", r"^/api/tv/addon/catalog/([a-z]{1,12})/([A-Za-z0-9._:-]{1,120})$", TVRoutes.api_tv_addon_catalog, False),
+    ("GET", r"^/api/tv/addon/catalog/([a-z]{1,12})/([A-Za-z0-9._:-]{1,140})$", TVRoutes.api_tv_addon_catalog, False),
     ("GET", r"^/api/tv/addon/meta/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_meta, False),
     ("GET", r"^/api/tv/addon/streams/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_streams, False),
     ("GET", r"^/api/tv/addon/play/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_play, False),
@@ -4184,5 +4372,10 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/sub/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_sub, False),
     ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
+    ("POST", r"^/api/admin/users/(\d{1,9})/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_profile, True),
+    ("GET", r"^/api/admin/tv/addons$", TVRoutes.api_admin_tv_addons, True),
+    ("POST", r"^/api/admin/tv/addons$", TVRoutes.api_admin_tv_addon_add, True),
+    ("POST", r"^/api/admin/tv/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_edit, True),
+    ("DELETE", r"^/api/admin/tv/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_remove, True),
 ] + anime.ROUTES + alerts.ROUTES + introdb.ROUTES
 

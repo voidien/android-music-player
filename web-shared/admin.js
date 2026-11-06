@@ -35,7 +35,7 @@ window.AdminKit = (cfg) => {
 
   // Profiles & server → a profile's Encore TV (flags tv_addons / tv_anime): switch movies and shows / Anime on for them, lock their
   // addon so only admins change it, and set up their addon (the link is never shown again, here either)
-  function tvAccess(u, tvf) {
+  function tvAccess(u, tvf, extras) {
     const t = u.tv, a = t.addon || {};
     const box = (k, label) => `<label class="toggle"><input type="checkbox" data-access="${k}" ${t[k] ? "checked" : ""}> ${label}</label>`;
     const has = (f) => tvf.includes(f);   // (switched on for the server)
@@ -47,7 +47,74 @@ window.AdminKit = (cfg) => {
       ${a.configured ? '<button class="btn small" data-act="tv-addon-remove">Remove addon</button>' : ""}
       <form class="row-form tv-addon-form" hidden autocomplete="off">
         <input class="field" name="url" type="url" inputmode="url" placeholder="${a.configured ? "New install link (empty: keep the current one)" : "AIOStreams install link …/manifest.json"}" ${a.configured ? "" : "required"}>
-        <button class="btn accent small">Save</button><div class="err" role="alert"></div></form>` : ""}</div>`;
+        <button class="btn accent small">Save</button><div class="err" role="alert"></div></form>
+      ${extras?.length ? `<span class="muted small">More addons:</span>${extras.map((x) => `<label class="toggle"><input type="checkbox" data-extra="${x.id}" ${(t.extras_on || []).includes(x.id) ? "checked" : ""}> ${esc(x.name)}</label>`).join("")}` : ""}` : ""}</div>`;
+  }
+
+  // Profiles & server → Addons for movies & shows (the owner's picks, 2026-11-06): addons an admin adds for everyone, a
+  // Stremio addon by its link or one of Encore's own (its form from the server), each switched on per profile
+  function addonsSection(ad) {
+    const ago = (t) => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t * 1000).toLocaleDateString(); };
+    const health = (x) => x.problem ? `<span class="err">⚠ ${esc(x.problem)}</span>`
+      : x.failing_since ? `<span class="err">⚠ Not answering since ${new Date(x.failing_since * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${x.error ? `: ${esc(x.error)}` : ""}</span>`
+      : x.ok ? `Answered ${ago(x.ok)}` : "Not asked since the server started";
+    const field = (f) => f.type === "select" ? `<label class="set-row"><span>${esc(f.label)}${f.help ? `<br><span class="muted small">${esc(f.help)}</span>` : ""}</span>
+        <span class="set-field"><select class="field" name="s_${esc(f.name)}">${(f.options || []).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select></span></label>`
+      : `<label class="set-row"><span>${esc(f.label)}${f.help ? `<br><span class="muted small">${esc(f.help)}</span>` : ""}</span>
+        <span class="set-field">${f.type === "textarea" ? `<textarea class="field" name="s_${esc(f.name)}" rows="3" placeholder="${esc(f.placeholder || "")}" spellcheck="false"></textarea>`
+          : `<input class="field" name="s_${esc(f.name)}" type="${f.type === "password" ? "password" : f.type === "url" ? "url" : "text"}" placeholder="${esc(f.placeholder || "")}" autocomplete="${f.type === "password" ? "new-password" : "off"}" spellcheck="false">`}</span></label>`;
+    const forms = ad.kinds.map((k) => `<div class="addon-kind" data-kind="${esc(k.kind)}" ${k.kind === "stremio" ? "" : "hidden"}>
+        <p class="muted small">${esc(k.about)}</p>${k.kind === "stremio" ? field({ name: "url", label: "Its link", type: "url", placeholder: "https://…/manifest.json" }) : (k.form || []).map(field).join("")}</div>`).join("");
+    return `<h2>Addons for movies &amp; shows</h2>
+      <p class="muted small">For everyone on this server, beside each profile's own addon (its AIOStreams). Off for every profile until it's switched on: on the profile's Account page, or here.
+        Their rows, versions and subtitles join the profile's own; everything still plays through this server. Addons by other people are only ever Stremio addons, reached by their link.</p>
+      <div class="panel" id="addons-panel">
+        ${ad.addons.map((x, i) => `<div class="user-row" data-aid="${x.id}">
+          <div><b>${esc(x.name)}</b> <span class="muted small">${x.kind === "stremio" ? `Stremio addon <span class="mono">${esc(x.host || "")}</span>` : "Encore's own"}${x.brings ? ` · ${esc(x.brings)}` : ""}</span>
+            <div class="muted small">${health(x)}</div>
+            <div class="muted small">${x.on.length ? `On for ${esc(x.on.join(", "))}` : "Off for everyone"}</div></div>
+          <div class="actions" style="margin:0">
+            <button class="btn small" data-aact="up" ${i ? "" : "disabled"} aria-label="Move up">↑</button><button class="btn small" data-aact="down" ${i < ad.addons.length - 1 ? "" : "disabled"} aria-label="Move down">↓</button>
+            <button class="btn small" data-aact="rename">Rename</button>
+            <button class="btn small" data-aact="on">On for everyone</button><button class="btn small" data-aact="off">Off for everyone</button>
+            <button class="btn small danger" data-aact="remove">Remove</button></div></div>`).join("") || '<p class="muted small">None yet.</p>'}
+        <form id="addon-add" autocomplete="off"><h3>Add an addon</h3>
+          <label class="set-row"><span>Kind</span><span class="set-field"><select class="field" name="kind">${ad.kinds.map((k) => `<option value="${esc(k.kind)}">${esc(k.name)}</option>`).join("")}</select></span></label>
+          ${forms}
+          <label class="set-row"><span>Its name here <span class="muted small">(empty: its own)</span></span><span class="set-field"><input class="field" name="name" maxlength="60" autocomplete="off"></span></label>
+          <label class="toggle"><input type="checkbox" name="everyone"> On for every profile (not kids profiles)</label>
+          <div class="actions"><button class="btn accent small">Add</button><span class="err" role="alert"></span></div></form></div>`;
+  }
+
+  function wireAddons(ad) {
+    const box = $("#addons-panel"); if (!box) return;
+    const f = $("#addon-add");
+    const showKind = () => f.querySelectorAll(".addon-kind").forEach((k) => { k.hidden = k.dataset.kind !== f.kind.value; });
+    f.kind.onchange = showKind;
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const kind = f.kind.value, part = f.querySelector(`.addon-kind[data-kind="${CSS.escape(kind)}"]`);
+      const settings = {};
+      part.querySelectorAll("[name^='s_']").forEach((i) => { settings[i.name.slice(2)] = i.value; });
+      const body = { kind, name: f.elements.namedItem("name").value.trim(), everyone: f.everyone.checked,   // (f.name: the form's own name)
+        ...(kind === "stremio" ? { url: (settings.url || "").trim() } : { settings }) };
+      f.querySelector(".err").textContent = "";
+      f.querySelector("button.accent").disabled = true;
+      try { await api("/api/admin/tv/addons", { method: "POST", body, timeout: 60000 }); toast("Added"); cfg.route(); }
+      catch (er) { f.querySelector(".err").textContent = er.message; f.querySelector("button.accent").disabled = false; }
+    };
+    box.onclick = async (e) => {
+      const b = e.target.closest("[data-aact]"); if (!b) return;
+      const aid = +b.closest("[data-aid]").dataset.aid, x = ad.addons.find((y) => y.id === aid);
+      try {
+        const act = b.dataset.aact, url = `/api/admin/tv/addons/${aid}`;
+        if (act === "up" || act === "down") await api(url, { method: "POST", body: { move: act === "up" ? -1 : 1 } });
+        else if (act === "rename") { const n = prompt("Its name here", x.name); if (!n?.trim()) return; await api(url, { method: "POST", body: { name: n.trim() } }); }
+        else if (act === "on" || act === "off") await api(url, { method: "POST", body: { everyone: act === "on" } });
+        else if (act === "remove") { if (!confirm(`Remove ${x.name} for everyone? Where people stopped in its titles is kept.`)) return; await api(url, { method: "DELETE" }); }
+        toast("Saved"); cfg.route();
+      } catch (er) { toast(er.message); }
+    };
   }
 
   // Profiles & server → Server settings: new features, and the keys and addresses Encore TV's movies and shows / Anime use
@@ -269,8 +336,9 @@ window.AdminKit = (cfg) => {
     if (!again) view.innerHTML = loading();
     const y = again ? (view.scrollTop || window.scrollY) : 0;
     try {
-      const [{ users, tv_features: tvf = [] }, st, used, conf] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"),
-        Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null, api("/api/admin/settings").catch(() => null)]);
+      const [{ users, tv_features: tvf = [] }, st, used, conf, ad] = await Promise.all([api("/api/admin/users"), api("/api/admin/status"),
+        Features.has("admin_storage") ? api("/api/admin/storage").catch(() => null) : null, api("/api/admin/settings").catch(() => null),
+        api("/api/admin/tv/addons").catch(() => null)]);
       const usage = (id) => {   // flag admin_storage: what this profile downloaded to the server
         const u = used?.profiles?.[id]; if (!used) return "";
         const parts = u ? [u.songs && `${u.songs} song${u.songs === 1 ? "" : "s"}, ${fmtBytes(u.songs_bytes)}`, u.videos && `${u.videos} video${u.videos === 1 ? "" : "s"}, ${fmtBytes(u.videos_bytes)}`].filter(Boolean) : [];
@@ -288,7 +356,7 @@ window.AdminKit = (cfg) => {
               <button class="btn small" data-act="rename">Rename</button>
               ${u.id === state.me.id ? "" : `<button class="btn small" data-act="admin">${u.is_admin ? "Remove admin" : "Make admin"}</button>
                 <button class="btn small danger" data-act="del">Delete</button>`}
-            </div>${tvf.length && u.tv ? tvAccess(u, tvf) : ""}</div>`).join("")}</div>
+            </div>${tvf.length && u.tv ? tvAccess(u, tvf, ad?.addons) : ""}</div>`).join("")}</div>
         <h2>Add a profile</h2>
         <form class="panel row-form" id="new-user" autocomplete="off">
           <input class="field" name="username" placeholder="Profile name" required maxlength="32" autocapitalize="none">
@@ -297,6 +365,7 @@ window.AdminKit = (cfg) => {
           <button class="btn accent">Add profile</button>
         </form>
         <p class="muted small">There's no sign-up page: only admins can add profiles. Tell the person their profile name and password.</p>
+        ${ad && tvf.includes("tv_addons") ? addonsSection(ad) : ""}
         ${conf ? serverSettings(conf) : ""}
         <h2>Server</h2>
         <div class="stat-row">
@@ -321,8 +390,15 @@ window.AdminKit = (cfg) => {
         try { await api("/api/admin/users", { method: "POST", body: { ...d, is_admin: !!d.is_admin } }); toast(`Profile "${d.username}" added`); cfg.route(); } catch (er) { toast(er.message); }
       };
       if (conf) wireServerSettings();
+      if (ad && tvf.includes("tv_addons")) wireAddons(ad);
       // Encore TV's movies and shows / Anime, per profile: who may use them, the lock, and the profile's addon
       view.querySelector(".panel").onchange = async (e) => {
+        const x = e.target.closest("[data-extra]");
+        if (x) {   // an added addon, on or off for this profile
+          try { await api(`/api/admin/users/${+x.closest("[data-uid]").dataset.uid}/addons/${x.dataset.extra}`, { method: "POST", body: { on: x.checked } }); toast("Saved"); }
+          catch (er) { toast(er.message); x.checked = !x.checked; }
+          return;
+        }
         const c = e.target.closest("[data-access]"); if (!c) return;
         const uid = +c.closest("[data-uid]").dataset.uid;
         try { await api(`/api/admin/users/${uid}`, { method: "POST", body: { [c.dataset.access]: c.checked } }); toast("Saved"); }

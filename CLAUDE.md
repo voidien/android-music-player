@@ -6,6 +6,7 @@ See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new se
 - Music: `server/yt.py` (ytmusicapi + yt-dlp) · `web/` · `android/`
 - Encore TV: `server/tv.py` (routes; its site on port 8082 = Tailscale name `encore-tv`) · `server/ytv.py` (all YouTube video code, yt-dlp) · `server/dash.py` · `web-tv/` · `android-tv/`
 - Encore TV movies and shows (flag `tv_addons`): `server/addons.py` (Stremio addon client: each profile's own AIOStreams) · routes in `tv.py` (`AddonRoutes`) · `tmdb.py`, `trakt.py`, `watchsites.py` (Watch on other services) · design: `docs/encore-tv-addons.md`
+- Encore TV several addons per profile (its own link and ones an admin adds for everyone; rows, versions and subtitles from all): `server/addonset.py` · `tv_addons`/`tv_addon_on` in `store.py` · page `addonsSection` (web-shared/admin.js), `addonPanel` → More addons · docs/encore-tv-addons.md "Several addons"
 - Server-wide settings (features, TMDB/Trakt/AniList keys, addon addresses; were .env): `server/settings.py`, the admin page Profiles & server (`web-shared/admin.js`, `admin.css`: the same page in Encore and Encore TV at #/admin); its Health, Bandwidth, Speed and errors are on Encore TV's Server stats (#/admin/stats, `Admin.serverStats`)
 - Bandwidth (every relayed stream, speed tests, per day; Server stats → Bandwidth): `server/bandwidth.py` · getting off Funnel: `docs/bandwidth.md`
 - Speed (how long things take: server, addon/TMDB/Trakt/AniList/YouTube, each device; Server stats → Speed): `server/timings.py`

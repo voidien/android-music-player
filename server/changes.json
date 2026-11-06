@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.157",
+  "date": "2026-11-06",
+  "title": "More than one addon for movies and shows",
+  "notes": [
+   "Admins can add addons for everyone on Profiles & server → Addons for movies & shows: a Stremio addon by its link (and, later, Encore's own, such as Live TV). Each one is off until a profile switches it on.",
+   "Each profile switches them on under Account → Movies & shows → More addons. Admins can do it for any profile there or on Profiles & server, kids profiles too. \"On for everyone\" leaves kids profiles out.",
+   "Rows, search, versions and subtitles come from your own addon and the ones you've switched on, together. Rows from an added addon say which one they're from, and so does a version in Versions… (\"From Free Films\").",
+   "Your own addon (your AIOStreams) stays first and is asked as before. An addon with titles of its own (its own kind of id) answers for those alone.",
+   "One addon failing doesn't stop the others' versions. Profiles & server says when each addon last answered, or since when it's been failing, and Server stats → Speed times each one under its own name.",
+   "Everything still plays only through your server."
+  ]
+ },
+ {
   "version": "0.2.156",
   "date": "2026-11-06",
   "title": "Encore TV for Roku, first part (your server's side, and the app)",
@@ -417,17 +430,6 @@
    "Match the TV's frame rate (TV app): a film at 24 frames a second switches your TV to 24 Hz, so slow pans don't judder. Playback waits while the TV switches, and the TV goes back to its own rate when you leave Encore. Account → Match the TV's frame rate: everything (YouTube too), movies & shows only, or off.",
    "Subtitle timing: earlier or later in quarter-second steps, from Audio & subtitles (or the Subtitles list). Remembered for that version, on the TV app and in a browser.",
    "Audio delay (TV app): the sound earlier or later than the picture in 50 ms steps, for a receiver or Bluetooth that lags. Remembered on that device. It's in Audio & subtitles and the Audio list."
-  ]
- },
- {
-  "version": "0.2.114",
-  "date": "2026-11-03",
-  "title": "A movie version that won't play moves on to the next one by itself",
-  "notes": [
-   "When a version of a movie or episode won't start, Encore now tries the next best one by itself: the most like it, of the versions that play on this device, from the same spot. A message says which one it's trying. Up to 3 versions in a row, then it tells you and points you to Versions….",
-   "A version that was playing and then dropped is tried once more first, as before (usually a dropped connection).",
-   "In a browser, a version whose file won't load used to sit on a black screen with no message; it now counts as a failed start and moves on.",
-   "The next episodes start in the version that worked."
   ]
  }
 ]

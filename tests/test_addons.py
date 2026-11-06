@@ -140,6 +140,29 @@ import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
 
+def test_which_titles_an_addon_answers_for():
+    """Stremio's idPrefixes and types (addons.handles), and an added addon's own ids (addonset.claims): a shared kind of
+    id like IMDb's never takes a title away from the profile's own addon; one only that addon has does."""
+    import addonset
+    m = addons.clean_manifest({"name": "Free Films", "types": ["movie"], "idPrefixes": ["tt", "ff:"],
+                               "resources": ["catalog", {"name": "meta", "types": ["movie"], "idPrefixes": ["ff:"]}, "stream",
+                                             {"name": "subtitles", "idPrefixes": ["tt"]}]})
+    assert addons.handles(m, "stream", "movie", "tt0000001") and addons.handles(m, "stream", "movie", "ff:1")
+    assert not addons.handles(m, "stream", "series", "tt0000002:1:1")          # (its types: movies only)
+    assert not addons.handles(m, "stream", "movie", "kitsu:1")                 # (not an id kind it lists)
+    assert addons.handles(m, "meta", "movie", "ff:1") and not addons.handles(m, "meta", "movie", "tt0000001")
+    assert not addons.handles({**m, "subtitles": False}, "subtitles", "movie", "tt0000001")
+    old = {"name": "AIOStreams", "streams": True, "meta": True, "catalogs": []}   # (kept from before 0.2.157: no scope)
+    assert addons.handles(old, "stream", "series", "kitsu:1:2")
+    part = {"id": 3, "manifest": m}
+    assert addonset.claims(part, "stream", "movie", "ff:1") and not addonset.claims(part, "stream", "movie", "tt0000001")
+    assert not addonset.claims({**part, "id": addonset.OWN}, "stream", "movie", "ff:1")
+    both = {"parts": [{"id": addonset.OWN, "manifest": old}, part]}
+    assert [p["id"] for p in addonset.asked(both, "stream", "movie", "tt0000001")] == [addonset.OWN, 3]
+    assert [p["id"] for p in addonset.asked(both, "stream", "movie", "ff:1")] == [3]       # (its own title: the others aren't asked)
+    assert addonset.meta_part(both, "movie", "ff:1")["id"] == 3 and addonset.meta_part(both, "movie", "tt0000001")["id"] == addonset.OWN
+
+
 def test_tmdb_cards():
     c = tmdb.clean_tmdb_title({"id": 1399, "name": "Game of Thrones", "first_air_date": "2011-04-17", "poster_path": "/u3b.jpg",
                                "vote_average": 8.4, "vote_count": 20000, "genre_ids": [18, 10765], "original_language": "en"}, tv=True)

@@ -201,6 +201,38 @@ The other services open outside Encore as before.
   history imported once on connecting, recommendations, and each movie or episode you finish in Encore sent to
   Trakt's history once. Disconnecting revokes the token.
 
+## Several addons: the profile's own and ones an admin adds (0.2.157; the owner's picks, 2026-11-06)
+
+Decisions page https://claude.ai/artifact/FTqLjermaN2jiiHrNqm8yn: "Stremio addons and Encore's own, side by side";
+others' addons only as Stremio addons in their own container (never code inside the server); admins add them, each
+profile switches on the ones it wants.
+
+- **Two places addons come from**: the profile's own link (`tv_addon`, its AIOStreams, as before: nothing moved) and
+  the ones an admin adds for everyone (`tv_addons`: a Stremio addon by its link, or one of Encore's own, registered in
+  `addonset.BUILTINS` with a settings form), each off until a profile switches it on (`tv_addon_on`: the profile's
+  Account → Movies & shows → More addons, unless locked; an admin for any profile, kids profiles too, on Profiles &
+  server; "On for everyone" leaves kids profiles out).
+- **Together** (`server/addonset.py`): `self.addon()` is the profile's set (`combined`): its own first, then the added
+  ones in the admin's order. Home takes up to 12 rows from its own addon and 6 from each added one, search 8 and 4
+  catalogs (`per_addon`), so one big addon doesn't crowd out the rest. An added addon's catalog ids, as pages see them,
+  are `extra.<n>:<its id>` (the page needs no change; its rows say `from`); the profile's own keep theirs.
+- **Which addons are asked about a title** (`addonset.asked`): Stremio's `idPrefixes` and `types` (kept by
+  `addons.clean_manifest` as `scope`; `addons.handles`). An added addon whose own kind of id it is (a prefix other than
+  the shared ones: `tt`, `tmdb`, `tvdb`, `kitsu`, `mal`, `anilist`, `anidb`) answers alone, details included: a channel,
+  `iptv:…`, isn't asked of AIOStreams. Otherwise every addon that handles it is asked, the profile's own always (as
+  before, whatever its manifest lists). Details come from the profile's own (Cinemeta behind it) unless an added addon
+  claims the title.
+- **Versions** from every addon asked, at once (`addonset.PARTS`), the profile's own first, an added one's marked
+  `from` (Versions… says "From Free Films"); another title's last whichever addon. One that fails is left out; all
+  failing: the first error. They still play only through the server (the same relay, signatures and address checks).
+- **Subtitles** from every addon asked, then OpenSubtitles, one of each link.
+- **Health** (e_health: yes): each addon timed under its own name on Server stats → Speed ("Your addon", "Addon: Free
+  Films"); Profiles & server → Addons for movies & shows says when each last answered, or since when it's been failing
+  and why (`addonset.HEALTH`, since the server started).
+- Tests: `tv_addons_test.py` ("addons an admin adds for everyone": the fake "Free Films" addon in `mock_media.py`, and a
+  twin that fails), `test_addons.py` (`test_which_titles_an_addon_answers_for`), `tv_web_test.mjs` (the admin's form,
+  the Account switch, its row on Movies).
+
 ## How it works
 
 - `server/addons.py` is the Stremio addon client (like `ytv.py` for YouTube): `manifest`, `catalog`, `meta`,

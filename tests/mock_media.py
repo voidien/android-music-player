@@ -315,6 +315,48 @@ def addon(path, host):
     return 404, b"", "text/plain"
 
 
+FREE_CALLS = []   # what Encore asked the "Free Films" addon (its paths), for tests to check
+
+
+def free_addon(path, host):
+    """A second Stremio addon, "Free Films", which an admin adds for everyone (addonset.py; the owner's picks, 2026-11-06):
+    a catalog whose id is the same as the first addon's ("top"), its own titles ("ff:1": details and a version from it
+    alone, as it claims the "ff:" ids), one more version and a subtitle for the first addon's Test Movie. Under
+    /freebroken/ its versions fail (one addon failing leaves the others' versions)."""
+    import json
+    ok = lambda d: (200, json.dumps(d).encode(), "application/json")  # noqa: E731
+    broken = path.startswith("/freebroken/")
+    rest = re.sub(r"^/free(?:broken)?/", "", urllib.parse.unquote(path)).removesuffix(".json")
+    FREE_CALLS.append(rest)
+    base = f"http://{host}"
+    if rest == "manifest":
+        return ok({"id": "test.freefilms" + (".broken" if broken else ""), "version": "1.0.0", "name": "Free Films" + (" (broken)" if broken else ""),
+                   "types": ["movie"], "idPrefixes": ["tt", "ff:"],
+                   "resources": ["catalog", {"name": "meta", "types": ["movie"], "idPrefixes": ["ff:"]},
+                                 {"name": "stream", "types": ["movie"], "idPrefixes": ["tt", "ff:"]},
+                                 {"name": "subtitles", "types": ["movie"], "idPrefixes": ["tt"]}],
+                   "catalogs": [{"type": "movie", "id": "top", "name": "Free classics", "extra": [{"name": "search"}]}]})
+    if rest.startswith("catalog/movie/top"):
+        items = [{"id": "ff:1", "type": "movie", "name": "Free Classic", "poster": f"{base}/img/p3.jpg", "releaseInfo": "1950"}]
+        if "search=" in rest:
+            q = urllib.parse.parse_qs(rest.split("/", 3)[3]).get("search", [""])[0].lower()
+            items = [x for x in items if q in x["name"].lower()]
+        return ok({"metas": items})
+    if rest == "meta/movie/ff:1":
+        return ok({"meta": {"id": "ff:1", "type": "movie", "name": "Free Classic", "releaseInfo": "1950", "description": "A film free to watch."}})
+    if rest.startswith("stream/") and broken:
+        return 500, b"", "text/plain"
+    if rest == "stream/movie/ff:1":
+        return ok({"streams": [{"name": "Free Films\n480p", "description": "Free.Classic.1950.480p.mp4", "url": f"{base}/videoplayback/addonmovie1.136.mp4",
+                                "behaviorHints": {"filename": "Free.Classic.1950.480p.mp4"}}]})
+    if rest == "stream/movie/tt0000001":
+        return ok({"streams": [{"name": "Free Films\n720p", "description": "Test.Movie.2021.720p.Free.mp4", "url": f"{base}/videoplayback/addonmovie1.136.mp4",
+                                "behaviorHints": {"filename": "Test.Movie.2021.720p.Free.mp4"}}]})
+    if rest == "subtitles/movie/tt0000001":
+        return ok({"subtitles": [{"id": "free-it", "url": f"{base}/subs/os.vtt", "lang": "ita"}]})
+    return 404, b"", "text/plain"
+
+
 ANISKIP_CALLS = []   # what Encore asked the fake AniSkip (mal, episode, query)
 INTRODB_SUBMITS = []   # what Encore sent the fake TheIntroDB (its key, the body)
 CORS = {"Access-Control-Allow-Origin": "*"}   # (the fake intro databases are asked from the page, like the real ones)
@@ -792,9 +834,9 @@ class H(BaseHTTPRequestHandler):
             body = json.dumps(INTRODB_SUBMITS).encode()
             INTRODB_SUBMITS.clear()
             return self.send(200, body, "application/json")
-        if path in ("/tmdb-calls", "/trakt-calls", "/anilist-calls"):   # what Encore asked them (and forget it)
+        if path in ("/tmdb-calls", "/trakt-calls", "/anilist-calls", "/free-calls"):   # what Encore asked them (and forget it)
             import json
-            calls = TMDB_CALLS if path == "/tmdb-calls" else TRAKT_CALLS if path == "/trakt-calls" else ANILIST_CALLS
+            calls = {"/tmdb-calls": TMDB_CALLS, "/trakt-calls": TRAKT_CALLS, "/anilist-calls": ANILIST_CALLS, "/free-calls": FREE_CALLS}[path]
             body = json.dumps(calls).encode()
             calls.clear()
             return self.send(200, body, "application/json")
@@ -936,6 +978,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, gzip.compress(body) if m.group(2).endswith("gz") else body, "text/plain")
         if u.path.startswith("/addon/"):   # a fake Stremio addon (Encore TV's movies and shows)
             return self.send(*addon(u.path, self.headers.get("Host") or "127.0.0.1"))
+        if u.path.startswith(("/free/", "/freebroken/")):   # a second one an admin adds for everyone (addonset.py)
+            return self.send(*free_addon(u.path, self.headers.get("Host") or "127.0.0.1"))
         if u.path == "/big/film.mkv":
             return self.big()
         if u.path == "/ts-metrics":
