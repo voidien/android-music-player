@@ -576,7 +576,8 @@ channels in 2022, so a home-made app goes on in developer mode (one per Roku) or
 
 - **The app** (`roku/`, BrightScript and SceneGraph): `tools/roku_package.sh` checks it (BrighterScript 0.73.5 in
   ~/.local/share/encore-roku-tools), zips it, and with ROKU_IP and ROKU_PASS installs it (the Roku's developer mode:
-  Home ×3, Up ×2, Right, Left, Right, Left, Right).
+  Home ×3, Up ×2, Right, Left, Right, Left, Right); `sh tools/roku_package.sh install` reads both from ~/.config/encore/roku.env
+  (read, never run), and the password reaches curl on stdin, never its command line.
 - **Joining**: the server's address on the home network, typed once (a Roku can't run Tailscale); signing in with a
   code confirmed on a phone (Account → Link a TV: the TV code flow, `/api/auth/tv-code`); the session cookie kept.
 - **A screen that asks** (`api_tv_screen_poll`): a Roku's HTTP can't hold an event stream open, so it asks for its
