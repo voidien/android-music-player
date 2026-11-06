@@ -45,6 +45,7 @@ import stats  # noqa: E402
 import recap  # noqa: E402
 import borrow  # noqa: E402
 import probe  # noqa: E402
+import subsync  # noqa: E402
 import webaudio  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
@@ -52,7 +53,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.154"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.155"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -2680,6 +2681,7 @@ stats.setup(sys.modules[__name__])
 recap.setup(sys.modules[__name__])
 borrow.setup(sys.modules[__name__])
 probe.setup(sys.modules[__name__])
+subsync.setup(sys.modules[__name__])
 webaudio.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)

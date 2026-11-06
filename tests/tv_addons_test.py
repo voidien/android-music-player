@@ -4,6 +4,7 @@ you stopped, and the checks that keep one profile's link to itself.
 python3 tests/tv_addons_test.py     (ports: music 8378, Encore TV 8377, media + fake addon 9378)"""
 import json
 import os
+import re
 import time
 import subprocess
 import sys
@@ -53,13 +54,19 @@ def borrow_media():
        "-i", "en.wav", "-i", "en.srt", "-filter_complex", "[1:a][2:a]concat=n=2:v=0:a=1[jp]", "-map", "0:v", "-map", "[jp]", "-map", "3:a", "-map", "4:s",
        "-t", "41.5", "-c:v", "mpeg4", "-c:a", "aac", "-b:a", "96k", "-c:s", "srt", "-metadata:s:a:0", "language=jpn", "-metadata:s:a:1", "language=eng",
        "-metadata:s:s:0", "language=eng", "borrow-donor.mkv")
+    # the Subtitle Test film (subsync.py): a minute whose sound is loud exactly in its lines (mock_media.SYNC_CUES), Japanese
+    from mock_media import SYNC_CUES
+    gate = "+".join(f"between(t,{a},{b})" for a, b in SYNC_CUES)
+    ff("-f", "lavfi", "-i", "testsrc=size=160x90:rate=5:duration=60", "-f", "lavfi", "-i", "anoisesrc=d=60:c=pink:seed=5:a=0.6",
+       "-af", f"volume='0.01+0.99*({gate})':eval=frame", "-map", "0:v", "-map", "1:a", "-t", "60", "-c:v", "mpeg4", "-c:a", "aac",
+       "-b:a", "96k", "-ac", "2", "-metadata:s:a:0", "language=jpn", "subs-target.mkv")
     return d
 
 
 def main():
     data = tempfile.mkdtemp()
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1", "TV_PICKUP_AFTER": "0", "RECAP_ALWAYS": time.strftime("%Y"),
-           "MOCK_FILES_DIR": borrow_media(), "BORROW_WINDOW_S": "4", "BORROW_SEARCH_S": "8", "TV_PROBE_ITEMS": "^movie:tt0000058$",
+           "MOCK_FILES_DIR": borrow_media(), "BORROW_WINDOW_S": "4", "BORROW_SEARCH_S": "8", "TV_PROBE_ITEMS": "^movie:tt00000(58|59)$", "SUBSYNC_WINDOW_S": "10", "SUBSYNC_SEARCH_S": "6",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
@@ -602,6 +609,33 @@ def main():
               and a.j("/api/tv/addon/probe", method="POST", body={"kind": "movie", "item": "tt0000048", "v": raw4k["v"]})["state"] == "later")
         check("probe: the play plan's version carries it",
               (a.j(f"/api/tv/addon/play/movie/tt0000058?v={pv[2160]['v']}")["version"].get("probe") or {}).get("audio", [{}])[0].get("lang") == "ja")
+        # --- OpenSubtitles checked against the version (subsync.py): the Subtitle Test film, Japanese sound, no subtitles
+        a.j("/api/tv/addon/meta/movie/tt0000059")
+        a.j("/api/tv/addon/play/movie/tt0000059")   # (played: read, its sound is Japanese)
+        end = time.time() + 30
+        while time.time() < end and "probe" not in a.j("/api/tv/addon/streams/movie/tt0000059")["versions"][0]:
+            time.sleep(0.5)
+        end, subs = time.time() + 120, []
+        while time.time() < end:   # (English subtitles come on by themselves now: its OpenSubtitles are checked)
+            subs = a.j("/api/tv/addon/play/movie/tt0000059")["subtitles"]
+            if any("fits" in (x.get("label") or "") for x in subs):
+                break
+            time.sleep(1)
+        timed = [x for x in subs if x.get("label") == "English (OpenSubtitles, timed to this version)"]
+        check("subtitles: OpenSubtitles asked by the version's fingerprint (hash, size, file name), each measured against its voices: "
+              "the one in sync first (the player turns it on), the late one and the 25 fps one timed to this version " + json.dumps([x["label"] for x in subs]),
+              subs and subs[0]["label"] == "English (OpenSubtitles, fits)" and len(timed) == 2 and "?v=" in subs[0]["url"]
+              and not any(x.get("label") == "French" for x in subs[:1]))
+
+        def first_line(url):
+            code, _, body = a.req(url)
+            m = re.search(r"^(\d+):(\d+):(\d+)\.(\d+) -->", body.decode(), re.M) if code == 200 else None
+            return round(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4)) / 1000, 2) if m else None
+        starts = [first_line(x["url"]) for x in timed] + [first_line(subs[0]["url"])]
+        check("subtitles: served on the version's time: every one's first line where the voice starts (1.5 s) " + json.dumps(starts),
+              all(x is not None and abs(x - 1.5) < 0.3 for x in starts))
+        check("subtitles: only with the link the server made for this version",
+              a.req(subs[0]["url"].replace("?v=", "?v=0"))[0] in (400, 403) and a.req(subs[0]["url"] + "x")[0] in (400, 403))
         col = a.j("/api/tv/addon/collection/movie/tt0000001")["collection"]
         check("collection: a movie's, in release order (not dated yet: left out), the story order where the titles give one, "
               "this one marked, seen ticked, the next one to watch " + json.dumps([(x["id"], x["seen"]) for x in col["items"]] + [col["next"]]),

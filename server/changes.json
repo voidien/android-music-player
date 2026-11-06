@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.155",
+  "date": "2026-11-06",
+  "title": "Subtitles from OpenSubtitles that fit the version you're watching",
+  "notes": [
+   "Encore now asks OpenSubtitles with the version's own fingerprint (its hash, size and file name), so subtitles made for that exact release come first.",
+   "Then it checks the first few against the version's sound: where people speak against where each subtitle's lines are. One that's late or early, or made for another frame rate (25 against 23.976), is moved and stretched to fit this version.",
+   "When English subtitles come on by themselves (sound in another language, or an anime on Sub) and the version has none of its own, the one that fits is the one that comes on. The subtitles menu says \"English (OpenSubtitles, fits)\" or \"timed to this version\".",
+   "The check takes a minute or two and runs when a version starts and for the next episode ahead, so from the next episode on (and the next time you play a movie) the right one is ready."
+  ]
+ },
+ {
   "version": "0.2.154",
   "date": "2026-11-06",
   "title": "Encore reads what's really in a version, and picks ones your connection keeps up with",
@@ -417,19 +428,6 @@
    "On a phone, a movie or show with a long cast made its page wider than the screen: it scrolled sideways, the description didn't wrap, and the phone zoomed out so far that Versions… opened off the screen (the page just went dim). The details now keep to the screen's width and the cast row scrolls by itself.",
    "Every main page was checked at phone width, and a test now covers a long cast.",
    "Planned next, in your order: try the next version by itself when one won't start, match the TV's frame rate for movies, subtitle and audio sync nudges, then Skip intro for regular shows, typing on the TV from your phone, and a Coming this week row on Home."
-  ]
- },
- {
-  "version": "0.2.112",
-  "date": "2026-11-03",
-  "title": "An Up next card at the credits, and a sleep timer",
-  "notes": [
-   "Up next: at an episode's credits (where the anime's credits start, otherwise 30 seconds before the end), a card with the next episode's picture and title, Play now and Cancel, counting down from 10 when Autoplay is on. With Autoplay off it still shows, with no countdown: nothing starts unless you press Play now.",
-   "On YouTube it comes in the last 10 seconds, when something would play on by itself.",
-   "Cancel (or Back) means nothing plays after this one. Rewind to before the credits and it comes again there.",
-   "Sleep timer, in the player's More list and on your phone's remote: at the end of this episode or video, or after 15, 30, 60 or 90 minutes. The sound fades over the last 30 seconds, the video pauses and the screen goes fully black, so your TV's backlight goes off. Any button brings the picture back, paused where it was. Press anything during the fade and you keep watching (the timer turns off).",
-   "Your phone's remote shows the time left.",
-   "The card on the TV app's own player, and the fade there, need this app update."
   ]
  }
 ]

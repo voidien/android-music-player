@@ -353,6 +353,10 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_device_speed (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "device TEXT NOT NULL, path TEXT NOT NULL, mbps TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY (user_id, device, path))",
      "DROP TABLE IF EXISTS tv_device_speed"),
+    # OpenSubtitles' English subtitles checked against a version (subsync.py): each one's fit, and the one picked
+    ("CREATE TABLE IF NOT EXISTS tv_subsync (kind TEXT NOT NULL, item TEXT NOT NULL, v TEXT NOT NULL, info TEXT NOT NULL, "
+     "checked REAL NOT NULL, PRIMARY KEY (kind, item, v))",
+     "DROP TABLE IF EXISTS tv_subsync"),
 ]
 
 
@@ -1896,6 +1900,20 @@ def probe_put(kind, item, v, info):
 def probe_tidy(before):
     """Readings older than that go (a version's link and its file change with time)."""
     _tx("DELETE FROM tv_probes WHERE probed<?", (before,))
+
+
+def subsync_get(kind, item, v):
+    r = conn().execute("SELECT info FROM tv_subsync WHERE kind=? AND item=? AND v=?", (kind, item, v)).fetchone()
+    return json.loads(r["info"]) if r else None
+
+
+def subsync_put(kind, item, v, info):
+    _tx("INSERT INTO tv_subsync (kind, item, v, info, checked) VALUES (?,?,?,?,?) ON CONFLICT(kind, item, v) DO UPDATE SET "
+        "info=excluded.info, checked=excluded.checked", (kind, item, v, json.dumps(info), time.time()))
+
+
+def subsync_tidy(before):
+    _tx("DELETE FROM tv_subsync WHERE checked<?", (before,))
 
 
 def device_speed_get(uid, device, path):

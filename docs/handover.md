@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-05 afternoon)
 
-## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.154, app 1.0.186)
+## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.155, app 1.0.186)
 
 - 0.2.147 / app 1.0.185: hold-OK things reachable on a computer (a ⋮ on a version's row, right-click, the menu key or
   Shift+F10; Continue watching's Remove in its click menu); Stats in a browser's player (`PlayStats`) and in the app's
@@ -35,8 +35,8 @@
 - App 1.0.186: a jump back plays from memory (`KeepBehind.kt`; docs/encore-tv.md "A jump back from memory"), the
   owner's yes to the first of three ideas (the others: the VPS front door, a short server-side cache of what was relayed).
 - 2026-11-06: the rex ideas page (https://claude.ai/artifact/4QVgDSYwgvXyJ4DPXL11DX; memory rex-ideas-page-2026-11-06),
-  answered: phase 1 is 0.2.154 (what's really in a version, picks that fit the device's speed); next the OpenSubtitles
-  timing check and its automatic pick, then the Roku app started from the phone, then the full Roku front end (it needs
+  answered: phase 1 is 0.2.154 (what's really in a version, picks that fit the device's speed); phase 2 0.2.155 (the
+  OpenSubtitles timing check and its automatic pick); next the Roku app started from the phone, then the full Roku front end (it needs
   the owner's Roku in developer mode: its address and password). No rex, no intro detection.
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).

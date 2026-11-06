@@ -164,10 +164,10 @@ def _tidy():
             pass
 
 
-def start(uid, a, kind, item, v):
+def start(uid, a, kind, item, v, then=None):
     """Read this version in the background, once: "known", "started", "busy" or "later" (couldn't lately, or this
     profile asked a lot). One not on the debrid service yet isn't read (its link would only bring the "not cached yet"
-    clip): it's tried again after RETRY_S."""
+    clip): it's tried again after RETRY_S. then(): run once it's read (started here; "known": the caller's to run)."""
     key = (kind, item, v)
     _tidy()
     if ONLY and not ONLY.search(f"{kind}:{item}"):
@@ -183,11 +183,11 @@ def start(uid, a, kind, item, v):
         return "later"
     with LOCK:
         BUSY.add(key)
-    POOL.submit(_run, uid, a, kind, item, v)
+    POOL.submit(_run, uid, a, kind, item, v, then)
     return "started"
 
 
-def _run(uid, a, kind, item, v):
+def _run(uid, a, kind, item, v, then=None):
     import borrow
     import tv
     key = (kind, item, v)
@@ -201,6 +201,8 @@ def _run(uid, a, kind, item, v):
         if r.returncode:
             raise RuntimeError((r.stderr or "ffprobe failed").strip()[-200:])
         app.store.probe_put(kind, item, v, summary(json.loads(r.stdout or "{}")))
+        if then:
+            then()
     except Exception as e:   # (a link that went, the addon's or Real-Debrid's trouble: the version plays as before)
         import timings
         TRIED[key] = time.time()

@@ -281,33 +281,35 @@ def stretch(win, s):
     return out
 
 
-def locate(windows, ref):
+def locate(windows, ref, search=None, settled=0.8):
     """[(target time, stretch)] found in the donor's loudness, trying each common speed: the points of the speed that
-    fits best [(target time, offset, r)]."""
+    fits best [(target time, offset, r)]. (Subtitles, subsync.py: a speech mask against their lines, its own search and
+    how well the same speed has to fit for the others not to be tried.)"""
     best, best_r = [], -2.0
     for s in SPEEDS:
         pts = []
         for t, win in windows:
-            j, r = find(stretch(win, s) if s != 1.0 else win, ref, int(t * s * 100))
+            j, r = find(stretch(win, s) if s != 1.0 else win, ref, int(t * s * 100), search)
             if j is not None:
                 pts.append((round(t, 3), round(t - j / 100, 3), round(r, 3)))
         score = statistics.median([r for _, _, r in pts]) if pts else -2.0
         if score > best_r + 0.05 or (s == 1.0 and pts):   # (the same speed unless another is clearly better)
             best, best_r = pts, score
-        if s == 1.0 and score >= 0.8:
+        if s == 1.0 and score >= settled:
             break   # (lined up already: no other speed is tried)
     return best
 
 
-def fit(points):
+def fit(points, r_min=R_MIN, steady=STEADY_S):
     """From [(target time, offset, r)], how the donor maps onto the target: (a, b, matched). target = (donor + a)/(1 - b):
-    a steady offset a (b = 0), or a steady drift; matched is False when they don't agree (other cuts)."""
-    good = [(t, d) for t, d, r in points if r >= R_MIN]
+    a steady offset a (b = 0), or a steady drift; matched is False when they don't agree (other cuts). (Subtitles: lines
+    start a little before or after the voice, so their own looser r_min and steady.)"""
+    good = [(t, d) for t, d, r in points if r >= r_min]
     if len(good) < 2:
         return (good[0][1] if good else 0.0), 0.0, False
     ds = [d for _, d in good]
     med = statistics.median(ds)
-    if max(abs(d - med) for d in ds) <= STEADY_S:
+    if max(abs(d - med) for d in ds) <= steady:
         return round(med, 3), 0.0, len(good) >= 3 or len(points) < 3
     # a steady drift: offset = a + b*t, all of them close to the line
     n = len(good)
@@ -317,7 +319,7 @@ def fit(points):
         return round(med, 3), 0.0, False
     b = sum((t - mt) * (d - md) for t, d in good) / var
     a = md - b * mt
-    if max(abs(d - (a + b * t)) for t, d in good) <= STEADY_S and abs(b) < 0.06 and n >= 3:
+    if max(abs(d - (a + b * t)) for t, d in good) <= steady and abs(b) < 0.06 and n >= 3:
         # d(T) = a + b*T, donor time = T - d(T) = (1 - b)*T - a
         return round(a, 3), round(b, 6), True
     return round(med, 3), 0.0, False

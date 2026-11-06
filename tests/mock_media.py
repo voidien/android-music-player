@@ -13,6 +13,25 @@ EXPIRED = set()
 QUIET = set()   # /quiet/<id>: its next stream request sends a part, then goes silent (like googlevideo sometimes does)
 EXPIRE_AFTER = {}  # id -> requests to allow before answering 403 once (a link expiring mid-song)
 RANGES = []  # every Range header seen, so tests can check chunking
+# the Subtitle Test film's lines (subsync.py): its sound is loud exactly then (tv_addons_test's subs-target.mkv), and
+# OpenSubtitles offers them in sync, 2 s late, and timed for 25 frames a second (each line at its time / 1.04271)
+SYNC_CUES = [(1.5, 3.0), (5.0, 7.5), (9.0, 9.8), (12.0, 15.0), (17.5, 18.5), (21.0, 24.0), (26.5, 27.2), (29.0, 31.5),
+             (34.0, 36.5), (38.0, 38.8), (41.0, 44.0), (46.5, 47.5), (49.0, 52.0), (54.0, 55.0), (57.0, 59.0)]
+SYNC_TIMES = {"good": lambda t: t, "late": lambda t: t + 2.0, "pal": lambda t: t / 1.04271}
+
+
+def os_hash_file(path):
+    """OpenSubtitles' hash of a file (its size plus its first and last 64 KB as little-endian 64-bit numbers)."""
+    import struct
+    with open(path, "rb") as f:
+        data = f.read()
+    h = len(data)
+    for buf in (data[:65536], data[-65536:]):
+        for (x,) in struct.iter_unpack("<Q", buf[:len(buf) // 8 * 8]):
+            h = (h + x) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}", len(data)
+
+
 BIG_SIZE = 5_000_000_123   # /big/film.mkv: bigger than 32 bits and than 9 digits
 BIG_DROP = [0]             # /drop-big/<n>: the next response stops (connection cut) after n bytes
 BIG_RANGES = []
@@ -186,6 +205,12 @@ def addon(path, host):
     if rest == "stream/movie/tt0000047":
         return ok({"streams": [{"name": "AIOStreams\n1080p", "description": "Dual.Sound.Film.2022.1080p.WEB.Dual.Audio.webm",
                                 "url": f"{base}/files/dual-sound.webm", "behaviorHints": {"filename": "Dual.Sound.Film.2022.1080p.WEB.Dual.Audio.webm"}}]})
+    if rest == "meta/movie/tt0000059":   # OpenSubtitles checked against the version (subsync.py): Japanese sound
+        return ok({"meta": {"id": "tt0000059", "type": "movie", "name": "Subtitle Test", "releaseInfo": "2022", "runtime": "1 min",
+                            "poster": f"{base}/img/p1.jpg"}})
+    if rest == "stream/movie/tt0000059":
+        return ok({"streams": [{"name": "AIOStreams\n1080p", "description": "Sub.Test.2022.1080p.WEB.mkv", "url": f"{base}/files/subs-target.mkv",
+                                "behaviorHints": {"filename": "Sub.Test.2022.1080p.WEB.mkv"}}]})
     if rest == "meta/movie/tt0000058":   # what's really in a version (probe.py): names that don't say their languages
         return ok({"meta": {"id": "tt0000058", "type": "movie", "name": "Probe Test", "releaseInfo": "2023", "runtime": "120 min",
                             "poster": f"{base}/img/p1.jpg"}})
@@ -874,6 +899,28 @@ class H(BaseHTTPRequestHandler):
                  {"interval": {"startTime": 1300.0, "endTime": 1390.0}, "skipType": "ed", "skipId": "ed-tv", "episodeLength": 1420.0},
                  {"interval": {"startTime": 9.0, "endTime": 5.0}, "skipType": "ed", "skipId": "bad", "episodeLength": 0}]
             return self.send(200, json.dumps({"found": True, "results": r, "message": "Successfully found skip times"}).encode(), "application/json")
+        if u.path.startswith("/opensubs/subtitles/movie/tt0000059"):   # the Subtitle Test film: only by its file's fingerprint
+            import json
+            host = self.headers.get("Host") or "127.0.0.1"
+            m = re.match(r"^/opensubs/subtitles/movie/tt0000059/(.+)\.json$", u.path)
+            extra = urllib.parse.parse_qs(urllib.parse.unquote(m.group(1))) if m else {}
+            full = os.path.join(os.environ.get("MOCK_FILES_DIR", ""), "subs-target.mkv")
+            h, size = os_hash_file(full) if os.path.isfile(full) else ("", 0)
+            ok_ = extra.get("videoHash") == [h] and extra.get("videoSize") == [str(size)] and extra.get("filename") == ["Sub.Test.2022.1080p.WEB.mkv"]
+            items = [{"id": "late", "url": f"http://{host}/subs/sync-late.srt", "lang": "eng"},
+                     {"id": "fr", "url": f"http://{host}/subs/fr.vtt?sync=1", "lang": "fre"},
+                     {"id": "pal", "url": f"http://{host}/subs/sync-pal.srt", "lang": "eng"},
+                     {"id": "good", "url": f"http://{host}/subs/sync-good.srt", "lang": "eng"}] if ok_ else []
+            return self.send(200, json.dumps({"subtitles": items}).encode(), "application/json")
+        m = re.match(r"^/subs/sync-(good|late|pal)\.srt$", u.path)
+        if m:   # its subtitles: the same lines, on their own times
+            f = SYNC_TIMES[m.group(1)]
+
+            def ts(x):
+                ms = round(x * 1000)
+                return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+            body = "".join(f"{i}\r\n{ts(f(a))} --> {ts(f(b))}\r\nLine {i}\r\n\r\n" for i, (a, b) in enumerate(SYNC_CUES, 1))
+            return self.send(200, body.encode(), "text/plain")
         if u.path.startswith("/opensubs/subtitles/"):   # OpenSubtitles' Stremio addon: by IMDb id, many languages
             import json
             host = self.headers.get("Host") or "127.0.0.1"

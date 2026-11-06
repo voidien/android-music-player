@@ -469,13 +469,14 @@ def subtitles(base, type_, id_):
     return [x for x in (clean_subtitle(y) for y in (_get(base, "subtitles", type_, id_).get("subtitles") or [])[:60]) if x]
 
 
-def opensubtitles(type_, id_, most=4):
+def opensubtitles(type_, id_, most=4, extra=None):
     """OpenSubtitles' English subtitles for a movie or an episode it knows by IMDb id ("tt…" or "tt…:season:episode"),
-    labelled so: [] without its address, or for ids it can't know (an anime's Kitsu id)."""
+    labelled so: [] without its address, or for ids it can't know (an anime's Kitsu id). extra: what a version says of
+    itself, so the ones made for it come first ({videoHash, videoSize, filename}: subsync.py)."""
     if not OPENSUBS or not re.match(r"^tt\d{5,10}(:\d{1,4}:\d{1,5})?$", id_ or ""):
         return []
     out = []
-    for y in (_get(OPENSUBS, "subtitles", type_, id_).get("subtitles") or [])[:200]:
+    for y in (_get(OPENSUBS, "subtitles", type_, id_, extra).get("subtitles") or [])[:200]:
         x = clean_subtitle(y)
         if x and x["lang"].lower() in ("eng", "en"):
             out.append({**x, "lang": "eng", "label": "English (OpenSubtitles)"})

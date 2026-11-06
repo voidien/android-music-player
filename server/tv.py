@@ -34,6 +34,7 @@ import introdb
 import debrid
 import borrow
 import probe
+import subsync
 import stats
 import kids
 import dash
@@ -1440,6 +1441,23 @@ def fits(kbps, mbps):
     return None if not (kbps and mbps) else kbps / 1000 <= mbps * 0.8
 
 
+def check_subs(uid, user, a, kind, item, v):
+    """-> a call that checks this version's OpenSubtitles (subsync.py) when English subtitles will come on by themselves
+    for it, as now known (what's read of it, else its name): after it's read (probe.start's then), or at once."""
+    def go():
+        try:
+            if not addons.OPENSUBS or kind not in ("movie", "series"):
+                return
+            if app.store.borrow_get(uid, kind, item, v):   # (English sound borrowed for it: no subtitles needed)
+                return
+            s = next((x for x in addon_streams_for(uid, a, kind, item) if x["public"]["v"] == v), None)
+            if s and subsync.wanted(user, item, s["public"]):
+                subsync.start(uid, a, kind, item, v)
+        except Exception as e:
+            app.log("subtitle check not started:", str(e)[:120])
+    return go
+
+
 def addon_sig(uid, kind, item, v):
     return hmac.new(ADDON_KEY, f"{uid}\n{kind}\n{item}\n{v}".encode(), hashlib.sha256).hexdigest()[:32]
 
@@ -2139,8 +2157,12 @@ class AddonRoutes:
         if kind not in ("movie", "series") or not isinstance(item, str) or not addons.ITEM_ID_RE.match(item) \
                 or not isinstance(v, str) or not addons.VERSION_RE.match(v):
             raise ValueError("kind, item and v please")
-        state = probe.start(self.uid, self.addon(), kind, item, v)
-        self.send_json({"state": state, "probe": probe.get(kind, item, v)})
+        a = self.addon()
+        then = check_subs(self.uid, self.user, a, kind, item, v)   # (and its OpenSubtitles, once it's read: subsync.py)
+        state = probe.start(self.uid, a, kind, item, v, then=then)
+        if state in ("known", "later"):   # (read before, or not to be read now: what its name says decides)
+            then()
+        self.send_json({"state": state, "probe": probe.get(kind, item, v), "subtitles": subsync.get(kind, item, v) is not None})
 
     def api_tv_addon_play(self, qs, type_, item):
         """How to play one version (?v=; the first one without it): always through the server, never the link itself
@@ -2163,7 +2185,9 @@ class AddonRoutes:
                 raise LookupError("that version is gone: pick another")
             raise app.UpstreamError("Your addon found nothing to play for this title")
         p = s["public"]
-        probe.start(self.uid, a, type_, item, p["v"])   # (what's really in it, read once in the background: probe.py)
+        # (what's really in it, read once in the background: probe.py; then its OpenSubtitles checked when English subtitles
+        # will come on by themselves, which may only be known once it's read: subsync.py)
+        probe.start(self.uid, a, type_, item, p["v"], then=check_subs(self.uid, self.user, a, type_, item, p["v"]))
         # on the profile's Real-Debrid account: straight from there (debrid.direct; the relay falls back to the addon's link);
         # ?light=1: Real-Debrid's lighter copy (a slow connection)
         rdl = debrid.direct(self.uid, s.get("hash"), type_, item) if has and (s.get("hash") or "") in acct else None
@@ -2199,6 +2223,14 @@ class AddonRoutes:
             if (dub or before) and not lent and (borrow.wants_english(p) or (before and borrow.unknown(p))):
                 borrow.auto(self.uid, a, type_, item, s, found, maybe=bool(before))
                 plan["borrowing"] = bool(borrow.donor_for(found, s, maybe=bool(before)))
+        else:
+            lent = None
+        # OpenSubtitles checked against this version (subsync.py): onto its time, and the one that fits first when English
+        # subtitles come on by themselves; not checked yet: checked now, for next time (the next episode's: ahead)
+        want = not lent and subsync.wanted(self.user, item, p)
+        plan["subtitles"] = subsync.plan_subs(type_, item, p["v"], plan["subtitles"], want, lambda what: addon_sig(self.uid, type_, item, what))
+        if want and addons.OPENSUBS and not lent:
+            subsync.start(self.uid, a, type_, item, p["v"])
         STATS.watching(self.uid, {"id": f"a:{type_}:{item}", "title": p["name"]}, plan)
         self.send_json(plan)
 
@@ -2238,9 +2270,18 @@ class AddonRoutes:
         app.need_access(self.user, "tv_addons")
         if not addons.TYPE_RE.match(type_) or not addons.ITEM_ID_RE.match(item) or not re.match(r"^[0-9a-f]{16}$", key):
             raise ValueError("bad link")
-        if not hmac.compare_digest(addon_sig(self.uid, type_, item, "sub" + key), self.q1(qs, "s")):
+        v = self.q1(qs, "v")
+        if v and not addons.VERSION_RE.match(v):
+            raise ValueError("bad link")
+        if not hmac.compare_digest(addon_sig(self.uid, type_, item, "sub" + key + (":" + v if v else "")), self.q1(qs, "s")):
             raise PermissionError("not a link this server made for you")
-        hit = app.CACHE.get(("addonsubfile", key))
+        hit = app.CACHE.get(("addonsubfile", key, v)) if v else None
+        if v and hit is None:   # (checked against this version: on its time, subsync.py)
+            text = addon_call(subsync.served, type_, item, v, key)
+            if text is not None:
+                hit = app.CACHE.put(("addonsubfile", key, v), text.encode(), 3600)
+        if hit is None:
+            hit = app.CACHE.get(("addonsubfile", key))
         if hit is None:
             a = self.addon()
             x = next((x for x in self.addon_subs(a, type_, item) if x["key"] == key), None)

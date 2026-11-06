@@ -568,6 +568,33 @@ for playing on the box only. Found and fixed:
   iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
   (docs/vps/).
 
+## OpenSubtitles that fit the version (0.2.155; the owner's picks, 2026-11-06)
+
+"Measure it, then fix a delay or a frame-rate mismatch" and "pick the one that fits by itself" (the rex ideas page).
+rex's method (its docs/findings.md, "Subtitle search and automatic subtitles"; it measured 125 releases: the first
+result fits about half the time, checking each about three in four), on borrow.py's lining up (`subsync.py`):
+
+- **Asked by its fingerprint**: OpenSubtitles' hash of the version's file (its size plus its first and last 64 KB,
+  two small reads through the server: `subsync.os_hash`), its size and its file name go to OpenSubtitles' addon
+  (`addons.opensubtitles(extra=)`), so the ones made for that release come first.
+- **Measured**: the version's voices (its default sound track band-passed to 300 Hz - 3.4 kHz, a minute at five places,
+  `SUBSYNC_WINDOW_S`), as speech or not (louder than halfway between its 20th and 80th percentile loudness: a stretch of
+  mostly talk still has its pauses) against each of the first 4 English subtitles' lines (1 inside a line, every 10 ms).
+  `borrow.locate` (every common speed unless the same one fits almost exactly: a 25 fps subtitle matches well at the
+  same speed over a minute, but on each place's middle) and `borrow.fit` (looser for lines: r 0.2, places within
+  0.35 s) give "fits" (under 0.25 s off), "fixed" (moved and stretched: `borrow.retime_vtt`) or "unsure".
+- **Picked**: rex's rule, the first that fits, else the first a shift or a speed puts right. When English subtitles come
+  on by themselves (`subsync.wanted`: an anime on Sub, or no English sound, as read or as named, and no English
+  subtitles of its own; not with borrowed English sound) it comes first in the play plan, so the app's "smart" and a
+  browser turn it on. Each checked one is served on the version's time (`?v=` on its link, signed with the version).
+  Menus show "English (OpenSubtitles, fits)" / "(…, timed to this version)" (`Titles.subLabel`).
+- **When**: where a version is read anyway (0.2.154): at play (for next time: a check is a minute or two) and the
+  next episode's, named 40 s in. It needs the version's languages, so it runs once the version's been read (probe.py's
+  `then`). Kept per version (`tv_subsync`).
+- Tests: `test_subsync.py` (in sync, late, early, 25 fps, another film's lines, no voices; the hash; the plan's order);
+  tv_addons_test's Subtitle Test film (noise loud exactly in its lines; OpenSubtitles answers only to its hash, with
+  one 2 s late, one for 25 fps and one in sync, in that order: the one in sync first, all three served starting at 1.5 s).
+
 ## What's really in a version, and versions that fit (0.2.154; the owner's picks, 2026-11-06)
 
 From the rex ideas page (https://claude.ai/artifact/4QVgDSYwgvXyJ4DPXL11DX; rex-stremio checks each stream once with

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.154";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.155";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1646,7 +1646,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     duration: d.duration || 0, startMs: p.live ? -1 : Math.round((startAt || 0) * 1000),
     sound: Sound.forItem(d),   // (Sound: what this show / movie / YouTube plays with; older apps leave it)
     // a movie or an episode: its subtitles (through the server, WebVTT), and which audio and subtitles to start with
-    ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: /\(from /.test(x.label || "") ? x.label : Titles.langName(x.lang) || x.label, url: abs(x.url) })),
+    ...(p.addon ? { subtitles: (p.subtitles || []).map((x) => ({ id: x.id, lang: x.lang, label: Titles.subLabel(x), url: abs(x.url) })),
       borrowed: p.borrowed ? { audio: abs(p.borrowed.audio), label: p.borrowed.label } : null,   // (English sound from another version: borrow.py)
       lend: p.lend ? { label: /^(queued|waiting|reading|aligning)$/.test(p.lend.state) ? `English from ${p.lend.from}: getting it ready…` : `English from ${p.lend.from}…` } : null,
       tracks: { audio: p.tracks?.audio || ["en"], subs: p.tracks?.subs || "smart",
@@ -3697,6 +3697,9 @@ const Titles = (() => {
   const LANG3 = { eng: "en", spa: "es", fre: "fr", fra: "fr", ger: "de", deu: "de", ita: "it", por: "pt", jpn: "ja", rus: "ru", chi: "zh", zho: "zh",
     kor: "ko", dut: "nl", nld: "nl", swe: "sv", nor: "no", dan: "da", fin: "fi", pol: "pl", tur: "tr", ara: "ar", hin: "hi", gre: "el", ell: "el", heb: "he" };
   const lang2 = (c) => { const x = String(c || "").toLowerCase().split(/[-_]/)[0]; return LANG3[x] || x; };
+  // a subtitle's name in a menu: its language, but the server's own words when they say where it's from (English from
+  // another version, OpenSubtitles' checked against this one: "English (OpenSubtitles, fits)", subsync.py)
+  const subLabel = (x) => (/\((from |OpenSubtitles)/.test(x.label || "") ? x.label : langName(x.lang) || x.label);
   function langName(c) {
     if (!c) return "";
     try { return new Intl.DisplayNames(["en"], { type: "language" }).of(lang2(c)) || c; } catch { return c; }
@@ -3909,7 +3912,7 @@ const Titles = (() => {
     api("/api/tv/addon/prefetch", { method: "POST", body: { items: items.map((x) => ({ kind: x.kind, item: x.item })) } }).catch(() => {});
   }
   return { key, parse, pending, known, showOf, showFor, lastVersion, similar, best, after, noteVersion, pick, play, webOk, whyNot, label, tags, cast, picks, remember,
-    langName, lang2, prefetch };
+    langName, lang2, prefetch, subLabel };
 })();
 
 // Borrowed tracks being got ready (borrow.py): asked about every 20 s for up to 2 hours; when the English is ready and
@@ -4134,7 +4137,7 @@ const AddonSubs = (() => {
     list = plan.subtitles || [];
     list.forEach((x, i) => {
       const t = document.createElement("track");
-      t.kind = "subtitles"; t.src = x.url; t.srclang = Titles.lang2(x.lang) || "und"; t.label = Titles.langName(x.lang) || x.label || `Subtitles ${i + 1}`;
+      t.kind = "subtitles"; t.src = x.url; t.srclang = Titles.lang2(x.lang) || "und"; t.label = Titles.subLabel(x) || `Subtitles ${i + 1}`;
       t.dataset.addon = String(i);
       t.addEventListener("load", () => { if (shiftMs) shiftAll(); });
       video.append(t);
@@ -4146,7 +4149,7 @@ const AddonSubs = (() => {
   function menu() {
     const now = current();
     Menu.show('<div class="menu-title">Subtitles</div>', [{ label: "Off", icon: now < 0 ? "check" : "blank", run: () => { select(-1); Titles.remember(Player.current, { text: "off" }); } },
-      ...list.map((x, i) => ({ label: Titles.langName(x.lang) || x.label || `Subtitles ${i + 1}`, icon: now === i ? "check" : "blank",
+      ...list.map((x, i) => ({ label: Titles.subLabel(x) || `Subtitles ${i + 1}`, icon: now === i ? "check" : "blank",
         run: () => { select(i); Titles.remember(Player.current, { text: Titles.lang2(x.lang) || "und" }); } })),
       { label: `Subtitle timing: ${SubShift.label(shiftMs)}…`, icon: "clock", run: () => setTimeout(timing, 0) }]);
   }
@@ -4178,7 +4181,7 @@ const AddonSubs = (() => {
     let i = [lastOn, "en"].map((l) => (l ? by(l) : -1)).find((x) => x >= 0);
     if (i == null) i = 0;
     select(i); Titles.remember(Player.current, { text: Titles.lang2(list[i].lang) || "und" });
-    return Titles.langName(list[i].lang) || list[i].label || `Subtitles ${i + 1}`;
+    return Titles.subLabel(list[i]) || `Subtitles ${i + 1}`;
   }
   return { attach, clear, menu, timing, toggle, get count() { return list.length; }, get on() { return current() >= 0; }, get shiftMs() { return shiftMs; } };
 })();
