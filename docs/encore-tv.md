@@ -568,6 +568,33 @@ for playing on the box only. Found and fixed:
   iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
   (docs/vps/).
 
+## What's really in a version, and versions that fit (0.2.154; the owner's picks, 2026-11-06)
+
+From the rex ideas page (https://claude.ai/artifact/4QVgDSYwgvXyJ4DPXL11DX; rex-stremio checks each stream once with
+ffprobe). Asked of every idea there: the subtitle timing check (next), the Roku app (after), these two now.
+
+- **Read once** (`probe.py`): the version about to play (the play plan starts it) and the next episode's (the page names
+  it 40 s into an episode: `Titles.similar`, else the pick it would make; `POST /api/tv/addon/probe`), never a whole list
+  (each asks Real-Debrid for a link). ffprobe on the server only (`tv.version_source`), the start of the file, in the
+  background (2 at a time; 12 a profile in 10 minutes; one that fails waits an hour; not one the debrid service doesn't
+  have yet). Kept per version (`tv_probes`, 60 days): sound tracks (language, codec, channels), subtitles inside it (text
+  or pictures, forced, SDH), the picture (codec, size, frame rate, bits, HDR10 or HLG, Dolby Vision's profile and whether
+  it's DV only: profile 5, or a base layer that says none), length and bitrate.
+- **Stands in for the name** (`probe.overlay`, in `tv.addon_streams_for`, so every choice on the server and the page
+  sees it): the sound's languages (and so dub, sub or dual), the subtitles' languages, the codec, HDR and Dolby Vision,
+  the first track's sound. Not the height: a 4K film is often 3840 × 1600, and its name's 4K is what it is. So borrowed
+  English knows a version has none when its name never said, and "Dolby Vision only" is the file's own profile.
+- **Versions…** shows it: "✓ Japanese 2.0, English 5.1 · Subtitles: English".
+- **Fits** (`tv.version_kbps`, `tv.fits`): a version's bitrate is the read one, else its size over its length (its text's,
+  else the title's runtime from its details, kept ones only). How fast video reaches this kind of device this way in
+  (Bandwidth's `speed`: the middle of its last 7 measures, each its fastest 5 s of a stream of 8 MB or more, or a speed
+  test; kept in `tv_device_speed`). A version fits when its average is under 80% of that. Automatic picks put the ones
+  that don't after the ones that do (the server's own pick with none named; `Titles.best`: −400, more than "alike" adds
+  up to), and Versions… marks one "⚠ may stall on this connection (N Mbps)". Picking one by hand still plays it.
+- Tests: `test_probe.py`; tv_addons_test's Probe Test film (two versions whose names don't say their languages:
+  `TV_PROBE_ITEMS` limits probing in tests to titles whose files are what their names say); the page test's Dual Sound
+  Film in Versions….
+
 ## A jump back from memory (app 1.0.186; the owner, 2026-11-05)
 
 "When I seek, or go backwards, does it have to build the cache and buffering back up?" It did, going back: the app kept

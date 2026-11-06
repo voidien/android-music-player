@@ -50,7 +50,7 @@ def main():
     data = tempfile.mkdtemp()
     m = f"http://127.0.0.1:{MEDIA}"
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1",
-           "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": m,
+           "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": m, "TV_PROBE_ITEMS": "^$no",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
            "ENCORE_FEATURES": "tv_addons,tv_anime", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "", "TV_OPENSUBTITLES_URL": "",

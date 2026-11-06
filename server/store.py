@@ -344,6 +344,15 @@ MIGRATIONS = [
      "info TEXT NOT NULL DEFAULT '{}', size INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', created REAL NOT NULL, "
      "done REAL, played REAL, UNIQUE (user_id, kind, item, v))",
      "DROP TABLE IF EXISTS tv_borrowed"),
+    # what's really in a version (probe.py: ffprobe, once): its sound and subtitle tracks, picture, length, bitrate
+    ("CREATE TABLE IF NOT EXISTS tv_probes (kind TEXT NOT NULL, item TEXT NOT NULL, v TEXT NOT NULL, info TEXT NOT NULL, "
+     "probed REAL NOT NULL, PRIMARY KEY (kind, item, v))",
+     "DROP TABLE IF EXISTS tv_probes"),
+    # how fast video reaches each kind of device, on each way in (bandwidth.py: its fastest streams and speed tests), so
+    # versions picked for it fit (the owner's pick, 2026-11-06)
+    ("CREATE TABLE IF NOT EXISTS tv_device_speed (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "device TEXT NOT NULL, path TEXT NOT NULL, mbps TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY (user_id, device, path))",
+     "DROP TABLE IF EXISTS tv_device_speed"),
 ]
 
 
@@ -1867,6 +1876,37 @@ def borrow_drop(jid):
 
 def borrow_all():
     return [_borrow_row(r) for r in conn().execute("SELECT * FROM tv_borrowed ORDER BY id")]
+
+
+def probe_get(kind, item, v):
+    r = conn().execute("SELECT info FROM tv_probes WHERE kind=? AND item=? AND v=?", (kind, item, v)).fetchone()
+    return json.loads(r["info"]) if r else None
+
+
+def probe_for_item(kind, item):
+    """{version: summary} for one movie or episode."""
+    return {r["v"]: json.loads(r["info"]) for r in conn().execute("SELECT v, info FROM tv_probes WHERE kind=? AND item=?", (kind, item))}
+
+
+def probe_put(kind, item, v, info):
+    _tx("INSERT INTO tv_probes (kind, item, v, info, probed) VALUES (?,?,?,?,?) ON CONFLICT(kind, item, v) DO UPDATE SET "
+        "info=excluded.info, probed=excluded.probed", (kind, item, v, json.dumps(info), time.time()))
+
+
+def probe_tidy(before):
+    """Readings older than that go (a version's link and its file change with time)."""
+    _tx("DELETE FROM tv_probes WHERE probed<?", (before,))
+
+
+def device_speed_get(uid, device, path):
+    """The latest measurements (Mbps, newest last) of how fast video reaches this kind of device this way, or []."""
+    r = conn().execute("SELECT mbps FROM tv_device_speed WHERE user_id=? AND device=? AND path=?", (uid, device, path)).fetchone()
+    return json.loads(r["mbps"]) if r else []
+
+
+def device_speed_put(uid, device, path, mbps_list):
+    _tx("INSERT INTO tv_device_speed (user_id, device, path, mbps, updated) VALUES (?,?,?,?,?) ON CONFLICT(user_id, device, path) "
+        "DO UPDATE SET mbps=excluded.mbps, updated=excluded.updated", (uid, device, path, json.dumps(mbps_list), time.time()))
 
 
 def tv_history_rows(uid, before=None):

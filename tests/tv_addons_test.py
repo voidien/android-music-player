@@ -59,7 +59,7 @@ def borrow_media():
 def main():
     data = tempfile.mkdtemp()
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1", "TV_PICKUP_AFTER": "0", "RECAP_ALWAYS": time.strftime("%Y"),
-           "MOCK_FILES_DIR": borrow_media(), "BORROW_WINDOW_S": "4", "BORROW_SEARCH_S": "8",
+           "MOCK_FILES_DIR": borrow_media(), "BORROW_WINDOW_S": "4", "BORROW_SEARCH_S": "8", "TV_PROBE_ITEMS": "^movie:tt0000058$",
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
@@ -561,6 +561,47 @@ def main():
         check("borrowed tracks: removed (and offered again)", a.j("/api/tv/addon/borrow?kind=movie&item=tt0000048")["versions"] == {}
               and next(v for v in a.j("/api/tv/addon/streams/movie/tt0000048")["versions"] if v["height"] == 2160)["borrow"]["state"] == "can"
               and "borrowed" not in a.j(f"/api/tv/addon/play/movie/tt0000048?v={raw4k['v']}"))
+        # --- what's really in a version (probe.py), and versions this device keeps up with (the owner's picks, 2026-11-06)
+        a.j("/api/tv/addon/meta/movie/tt0000058")   # (its page: its runtime, 120 min)
+
+        def probe_versions():
+            r = a.j("/api/tv/addon/streams/movie/tt0000058")
+            return r, {v["height"]: v for v in r["versions"]}
+        for _ in range(7):   # (this device measured at 10 Mbps)
+            a.j("/api/speedtest/result", method="POST", body={"mbps": 10})
+        r0, pv = probe_versions()
+        check("fits: each version's bitrate from its size over the film's runtime, and whether this device (10 Mbps) keeps up with it "
+              + json.dumps({h: (v["kbps"], v["fits"]) for h, v in pv.items()}),
+              r0["speed"] == 10.0 and (pv[2160]["kbps"], pv[2160]["fits"]) == (13333, False) and (pv[1080]["kbps"], pv[1080]["fits"]) == (3333, True)
+              and "probe" not in pv[2160] and pv[2160]["audio_langs"] == [] and "borrow" not in pv[2160])
+        check("fits: with none picked, the server plays the first version this device keeps up with (the 1080p, not the 4K)",
+              a.j("/api/tv/addon/play/movie/tt0000058")["version"]["v"] == pv[1080]["v"])
+        for _ in range(7):   # (fast again: the other tests' picks as they were)
+            a.j("/api/speedtest/result", method="POST", body={"mbps": 1000})
+        pr = a.j("/api/tv/addon/probe", method="POST", body={"kind": "movie", "item": "tt0000058", "v": pv[2160]["v"]})
+        end = time.time() + 30
+        while time.time() < end:
+            _, pv2 = probe_versions()
+            if "probe" in pv2[2160] and "probe" in pv2[1080]:
+                break
+            time.sleep(0.5)
+        p4, p1 = pv2[2160], pv2[1080]
+        check("probe: the version played and the one named are read once, in the background: their real tracks "
+              + json.dumps({h: [(x["lang"], x["codec"]) for x in v.get("probe", {}).get("audio", [])] for h, v in pv2.items()}),
+              pr["state"] in ("started", "busy", "known") and p4.get("probe") and p1.get("probe")
+              and [x["lang"] for x in p4["probe"]["audio"]] == ["ja"] and [x["lang"] for x in p1["probe"]["audio"]] == ["ja", "en"]
+              and [(x["lang"], x["text"]) for x in p1["probe"]["subs"]] == [("en", True)] and p4["probe"]["video"]["codec"] == "mpeg4")
+        check("probe: what's in them stands in for what their names didn't say: the 4K is Japanese only, the 1080p dual audio with English subtitles",
+              (p4["audio_langs"], p4["lang"], p1["audio_langs"], p1["lang"], p1["sub_langs"]) == (["ja"], "sub", ["ja", "en"], "dual", ["en"]))
+        check("probe: so the 4K can borrow English from the 1080p now (its name never said it had none)",
+              p4.get("borrow") == {"state": "can", "from": "the 1080p version"})
+        again = a.j("/api/tv/addon/probe", method="POST", body={"kind": "movie", "item": "tt0000058", "v": pv[2160]["v"]})
+        check("probe: once (asked again: known, with its tracks); a movie's or a show's own versions only",
+              again["state"] == "known" and again["probe"]["audio"][0]["lang"] == "ja"
+              and a.req("/api/tv/addon/probe", "POST", {"kind": "book", "item": "tt0000058", "v": pv[2160]["v"]})[0] == 400
+              and a.j("/api/tv/addon/probe", method="POST", body={"kind": "movie", "item": "tt0000048", "v": raw4k["v"]})["state"] == "later")
+        check("probe: the play plan's version carries it",
+              (a.j(f"/api/tv/addon/play/movie/tt0000058?v={pv[2160]['v']}")["version"].get("probe") or {}).get("audio", [{}])[0].get("lang") == "ja")
         col = a.j("/api/tv/addon/collection/movie/tt0000001")["collection"]
         check("collection: a movie's, in release order (not dated yet: left out), the story order where the titles give one, "
               "this one marked, seen ticked, the next one to watch " + json.dumps([(x["id"], x["seen"]) for x in col["items"]] + [col["next"]]),

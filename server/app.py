@@ -44,6 +44,7 @@ import debrid  # noqa: E402
 import stats  # noqa: E402
 import recap  # noqa: E402
 import borrow  # noqa: E402
+import probe  # noqa: E402
 import webaudio  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
@@ -51,7 +52,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.153"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.154"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1106,7 +1107,8 @@ LOGINS = LoginGuard(AUTH_MAX_FAILS, "address")
 # a second guard per profile, so guessing from many addresses can't brute-force one password
 ACCOUNTS = LoginGuard(ACCOUNT_MAX_FAILS, "profile")
 PROXY_SLOTS = threading.BoundedSemaphore(MAX_PROXY_STREAMS)
-BW = bandwidth.Bandwidth(save_day=lambda *a: store.add_bw_day(*a))   # Server stats → Bandwidth
+BW = bandwidth.Bandwidth(save_day=lambda *a: store.add_bw_day(*a),   # Server stats → Bandwidth
+                         speed_store=(lambda *a: store.device_speed_get(*a), lambda *a: store.device_speed_put(*a)))   # (versions that fit: tv.fits)
 # Tailscale's own counters (direct or relayed), from its containers on this machine: "name=url,..." ("" turns it off)
 TS_PATHS = bandwidth.TailscalePaths([tuple(x.split("=", 1)) for x in os.environ.get(
     "TS_METRICS_URLS", "encore=http://127.0.0.1:41235/metrics,encore-tv=http://127.0.0.1:41236/metrics").split(",") if "=" in x])
@@ -2677,6 +2679,7 @@ debrid.setup(sys.modules[__name__])
 stats.setup(sys.modules[__name__])
 recap.setup(sys.modules[__name__])
 borrow.setup(sys.modules[__name__])
+probe.setup(sys.modules[__name__])
 webaudio.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)

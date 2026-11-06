@@ -65,7 +65,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   REAL_DEBRID_URL: `http://127.0.0.1:${MEDIA}/rd/rest/1.0`, DEBRID_CHECK_EVERY: "1",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons,tv_anime",
-  TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "", TV_OPENSUBTITLES_URL: "",
+  TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "", TV_PROBE_ITEMS: "^movie:tt0000047$", TV_OPENSUBTITLES_URL: "",
   TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US",   // a fake TMDB and Trakt, on the media host
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
   ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000",   // a fake AniList
@@ -1051,6 +1051,12 @@ try {
         { v: "c", height: 2160, dv: true, hdr: true, codec: "h264", audio: "aac", container: "mp4", filename: "Show.S01E02.2160p.WEB.DV-GRP.mp4", name: "", lines: [] }];
       return Titles.best(vs, like).v === "c" && Titles.best(vs.slice(0, 2), like).v === "a" && Titles.best(vs, null).v === "a";
     }), "the version match: the most alike that plays here; one that may not play only when nothing else does; the addon's first with nothing to go on");
+    ok(await page.evaluate(() => {   // (the owner's pick, 2026-11-06: automatic picks fit the device's measured speed)
+      const vs = [{ v: "big", height: 2160, codec: "h264", audio: "aac", container: "mp4", fits: false, name: "", lines: [] },
+        { v: "fit", height: 1080, codec: "h264", audio: "aac", container: "mp4", fits: true, name: "", lines: [] }];
+      const like = { v: "x", height: 2160, codec: "h264", audio: "aac", container: "mp4" };
+      return Titles.best(vs, null).v === "fit" && Titles.best(vs, like).v === "fit" && Titles.best([vs[0]], like).v === "big";
+    }), "a version too big for this connection: one that fits comes first, picked by itself or like the last one; alone, it still plays");
     await page.evaluate(() => store.set(ukey("autoplay"), true));
   }
   {   // a browser's Audio menu (the owner, 2026-11-05: "Make sure on a PC there is an option to change the audio language"): the
@@ -1083,6 +1089,16 @@ try {
     await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
     await page.waitForFunction(() => !WebSound.active && !WebSound.el.getAttribute("src"), null, { timeout: 10000 });
     ok(true, "stopping: the server's sound stops with it");
+    // what's really in it (probe.py): read on the server once it played; Versions… says so
+    await waitFor(page, async () => !!(await (await fetch("/api/tv/addon/streams/movie/tt0000047")).json()).versions[0].probe, null, { timeout: 30000, polling: 500 });
+    await page.goto(BASE + "/#/title/movie/tt0000047");
+    await page.waitForSelector("#t-versions");
+    await page.click("#t-versions");
+    await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
+    const inside = await page.$eval("#menu .menu-item .menu-sub", (e) => e.textContent);
+    ok(/✓ Japanese 2\.0, English 2\.0/.test(inside), "Versions…: what's really in a version once it's been read: its sound tracks (" + inside.replace(/\n/g, " | ") + ")");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelector("#menu").hidden);
   }
   await page.goto(BASE + "/#/title/movie/tmdb:777");   // (listed by its TMDB id, as AIOStreams' catalogs do)
   await page.waitForSelector("#t-versions");

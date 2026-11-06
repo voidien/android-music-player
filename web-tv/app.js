@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.153";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.154";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1714,7 +1714,7 @@ const Player = (() => {
   // the debrid service's "not cached yet, try again soon" clip, played by a version it doesn't have yet (the owner, 2026-11-04:
   // its end counted the episode as watched and the next one started): a version that says it isn't Ready ("❌ Not Ready
   // (RD)") whose file is under 3 minutes. Never counted; the next best version plays, a Ready one first.
-  let clipFor = "", clipStart = 0, debridAheadFor = null, englishAheadFor = null, aheadPick = null;
+  let clipFor = "", clipStart = 0, debridAheadFor = null, englishAheadFor = null, aheadPick = null, probeAheadFor = null;
   // (or, when its text doesn't say Ready or Not Ready, one that gives its length, "⏱️ 23m:40s", playing a file under
   // 3 minutes and a fifth of that)
   const isClip = (v, dur) => dur > 0 && dur < 180 && !v?.rd?.ready && (v?.cached === false || (v?.cached == null && v?.length > 300 && dur < v.length * 0.2));
@@ -2427,6 +2427,18 @@ const Player = (() => {
         if (!v) return;
         aheadPick = { from: it.id, item: n.item, v };
         await api("/api/tv/addon/borrow", { method: "POST", timeout: 60000, body: { kind: "series", item: n.item, v, ahead: true } });
+      }).catch(() => {});
+    }
+    // what's really in the next episode's version (probe.py: its sound's languages, its picture), read on the server ahead:
+    // 40 s in, once; the version it will open in (Titles.similar), else the one picked for you (the owner's pick, 2026-11-06)
+    if (cur?.type === "addon" && cur.season != null && shown === cur.id && E.time > 40 && !E.paused && probeAheadFor !== cur.id && !clipNow()) {
+      probeAheadFor = cur.id;
+      const it = cur;
+      Titles.after(it).then(async (n) => {
+        if (!n || cur?.id !== it.id) return;
+        const v = await Titles.similar("series", n.item)
+          || Titles.best((await api(`/api/tv/addon/streams/series/${enc(n.item)}`, { timeout: 90000 })).versions, null)?.v;
+        if (v) await api("/api/tv/addon/probe", { method: "POST", timeout: 20000, body: { kind: "series", item: n.item, v } });
       }).catch(() => {});
     }
     if (cur?.type === "addon" && shown === cur.id && addonPlan?.version && !clipNow() && isClip(addonPlan.version, E.duration)) {
@@ -3570,12 +3582,16 @@ const Titles = (() => {
   // the addon's own order
   function best(vs, like) {
     if (!vs?.length) return null;
-    if (!like) return vs.find((v) => !v.other && (v.cached !== false || v.rd?.ready)) || vs[0];   // (the addon's first, a Ready one before one that isn't)
+    // (the addon's first, a Ready one before one that isn't, one this device keeps up with before one it doesn't: v.fits, the
+    // server's measure of how fast video reaches it; the owner's pick, 2026-11-06)
+    const ready = (v) => !v.other && (v.cached !== false || v.rd?.ready);
+    if (!like) return vs.find((v) => ready(v) && v.fits !== false) || vs.find(ready) || vs[0];
     const exact = vs.find((v) => v.v === like.v);
     if (exact) return exact;
     let top = null, score = -Infinity;
     vs.forEach((v, i) => {   // (one the debrid service doesn't have yet plays its "not cached" clip: a Ready one first)
-      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) + alike(v, like) - i * 0.5;
+      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0)
+        - (v.fits === false ? 400 : 0) + alike(v, like) - i * 0.5;   // (too big for this connection: one that fits first)
       if (n > score) { score = n; top = v; }
     });
     return top;
@@ -3648,9 +3664,17 @@ const Titles = (() => {
         : v.borrow?.state === "can" ? (tvMode ? "English audio: hold OK" : "English audio: ⋮") : ""]
       .filter(Boolean).join(" · ");
     const warn = v.other ? "⚠ maybe another title"   // (addons.other_titles: another year, or a show's episodes)
-      : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : "")
+      : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
-    return [...lines.map((x) => x.trim()), rd, warn].filter(Boolean).join("\n");   // (the RD mark next to a warning, not instead of it)
+    return [...lines.map((x) => x.trim()), inside(v.probe), rd, warn].filter(Boolean).join("\n");   // (the RD mark next to a warning, not instead of it)
+  }
+  // what's really in it, once read (probe.py): "✓ Japanese 2.0, English 5.1 · Subtitles: English"
+  function inside(p) {
+    if (!p) return "";
+    const ch = (n) => ({ 1: " mono", 2: " 2.0", 6: " 5.1", 8: " 7.1" })[n] || "";
+    const sound = p.audio.map((a) => `${(a.lang && langName(a.lang)) || "Unknown"}${ch(a.channels)}`).join(", ");
+    const subs = [...new Set(p.subs.map((x) => x.lang && langName(x.lang)).filter(Boolean))].join(", ");
+    return [sound ? `✓ ${sound}` : "", subs ? `Subtitles: ${subs}` : ""].filter(Boolean).join(" · ");
   }
   // Dolby Vision without an HDR10 layer (most WEB-DL "DV" files): only boxes with a Dolby Vision decoder show its colours right
   function dvOnlyHere(v) {

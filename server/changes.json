@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.154",
+  "date": "2026-11-06",
+  "title": "Encore reads what's really in a version, and picks ones your connection keeps up with",
+  "notes": [
+   "When a movie or an episode starts, and 40 seconds into an episode for the next one, your server reads the start of that version's file once: its real sound tracks and their languages, the subtitles inside it, and the picture (HDR, and which kind of Dolby Vision). Versions… then shows them (\"✓ Japanese 2.0, English 5.1 · Subtitles: English\").",
+   "What it finds counts over what the version's name says: English audio from another version is offered when a version turns out to have none, and \"Dolby Vision only\" comes from the file itself.",
+   "When Encore picks a version for you (Play, or the next episode), it puts ones too big for your connection after ones that fit, from how fast video has really reached that kind of device (its streams and its speed tests). Versions… marks those \"may stall on this connection\". Picking one yourself still plays it."
+  ]
+ },
+ {
   "version": "0.2.153",
   "date": "2026-11-05",
   "title": "A Size setting for the TV's layout",
@@ -420,18 +430,6 @@
    "Sleep timer, in the player's More list and on your phone's remote: at the end of this episode or video, or after 15, 30, 60 or 90 minutes. The sound fades over the last 30 seconds, the video pauses and the screen goes fully black, so your TV's backlight goes off. Any button brings the picture back, paused where it was. Press anything during the fade and you keep watching (the timer turns off).",
    "Your phone's remote shows the time left.",
    "The card on the TV app's own player, and the fade there, need this app update."
-  ]
- },
- {
-  "version": "0.2.111",
-  "date": "2026-11-03",
-  "title": "Alerts for new episodes, anime and channels you put a bell on",
-  "notes": [
-   "A bell at the top of every page (on a TV, at the bottom of the left menu) counts what's new since you last looked: new episodes of shows you follow, new episodes of anime you're watching, and new videos from YouTube channels you put a bell on (the new Bell button next to Subscribe on a channel's page).",
-   "New for you lists them, newest first, and clears the count. Home has a New for you row too (after YouTube's rows; move or hide it with Edit Home).",
-   "On phones, the Encore TV app (this update) tells you with a notification, about once an hour, never between 10 pm and 8 am: what came at night comes at the first check after 8. Tap it to open the episode, anime or video. Turn it off for a phone in Account → Alerts. TV boxes don't notify.",
-   "Turning alerts on doesn't bring a pile of old ones: only what comes out after that.",
-   "Also in this version: Home you arrange (Edit Home, at the bottom of Home), from 0.2.110, which wasn't released on its own."
   ]
  }
 ]

@@ -186,6 +186,15 @@ def addon(path, host):
     if rest == "stream/movie/tt0000047":
         return ok({"streams": [{"name": "AIOStreams\n1080p", "description": "Dual.Sound.Film.2022.1080p.WEB.Dual.Audio.webm",
                                 "url": f"{base}/files/dual-sound.webm", "behaviorHints": {"filename": "Dual.Sound.Film.2022.1080p.WEB.Dual.Audio.webm"}}]})
+    if rest == "meta/movie/tt0000058":   # what's really in a version (probe.py): names that don't say their languages
+        return ok({"meta": {"id": "tt0000058", "type": "movie", "name": "Probe Test", "releaseInfo": "2023", "runtime": "120 min",
+                            "poster": f"{base}/img/p1.jpg"}})
+    if rest == "stream/movie/tt0000058":   # a Japanese-only file, and a dual-audio one with English subtitles; 12 GB and 3 GB
+        return ok({"streams": [
+            {"name": "AIOStreams\n2160p", "description": "Probe.Test.2023.2160p.WEB-DL.mkv\n12 GB", "url": f"{base}/files/borrow-target.mkv",
+             "behaviorHints": {"filename": "Probe.Test.2023.2160p.WEB-DL.mkv"}},
+            {"name": "AIOStreams\n1080p", "description": "Probe.Test.2023.1080p.WEB-DL.mkv\n3 GB", "url": f"{base}/files/borrow-donor.mkv",
+             "behaviorHints": {"filename": "Probe.Test.2023.1080p.WEB-DL.mkv"}}]})
     if rest == "meta/movie/tt0000045":   # a film whose first version the debrid service doesn't have yet (it plays a clip)
         return ok({"meta": {"id": "tt0000045", "type": "movie", "name": "Uncached Film", "releaseInfo": "2020", "poster": f"{base}/img/p1.jpg"}})
     if rest == "meta/series/tt0000049":   # borrowed tracks, a show: its next episode's English comes by itself

@@ -33,6 +33,7 @@ import anime
 import introdb
 import debrid
 import borrow
+import probe
 import stats
 import kids
 import dash
@@ -354,7 +355,18 @@ def _prefetch_done(key, fut):
 
 
 def addon_streams_for(uid, a, type_, item, fresh=False):
-    """A movie's or an episode's versions, kept 30 min per profile; one being got ready early is waited for."""
+    """A movie's or an episode's versions, kept 30 min per profile; one being got ready early is waited for. A version
+    read once (probe.py) says what's really in it (its sound's languages, its picture) over what its name says, for the
+    page and for every choice made here (borrowed English, the default pick)."""
+    found = _addon_streams(uid, a, type_, item, fresh)
+    known = probe.many(type_, item) if found else {}
+    if not known:
+        return found
+    return [{**s, "public": probe.overlay(type_, item, s["public"], known[s["public"]["v"]])} if s["public"]["v"] in known else s
+            for s in found]
+
+
+def _addon_streams(uid, a, type_, item, fresh=False):
     key = ("addonstreams", uid, a["key"], type_, item)
     if not fresh:
         hit = app.CACHE.get(key)
@@ -1403,6 +1415,31 @@ def version_source(uid, a, kind, item, v):
     return s, {"url": s["url"], "headers": s["headers"]}
 
 
+def runtime_s(text):
+    """A title's runtime as its details give it ("142 min", "2h 22min", "45m") in seconds, or None."""
+    m = re.match(r"^\s*(?:(\d{1,2})\s*h(?:ours?|rs?)?)?\s*(?:(\d{1,3})\s*m(?:in(?:utes?|s)?)?)?\s*$", text or "", re.I)
+    if not m or not any(m.groups()):
+        return None
+    return ((int(m.group(1) or 0) * 60 + int(m.group(2) or 0)) * 60) or None
+
+
+def version_kbps(p, runtime=None):
+    """A version's bitrate (kbps): as read (probe.py), else its size over its length (its own text's, else the title's
+    runtime); None when that isn't known."""
+    info = p.get("probe") or {}
+    if info.get("kbps"):
+        return info["kbps"]
+    dur = info.get("duration") or p.get("length") or runtime
+    return round(p["size"] * 8 / dur / 1000) if p.get("size") and dur else None
+
+
+def fits(kbps, mbps):
+    """Does this device keep up with a version (the owner's pick, 2026-11-06)? Its average bitrate under 80% of how fast
+    video has reached this kind of device this way (Bandwidth: its fastest streams and speed tests): peaks run above the
+    average. None when either isn't known."""
+    return None if not (kbps and mbps) else kbps / 1000 <= mbps * 0.8
+
+
 def addon_sig(uid, kind, item, v):
     return hmac.new(ADDON_KEY, f"{uid}\n{kind}\n{item}\n{v}".encode(), hashlib.sha256).hexdigest()[:32]
 
@@ -2073,7 +2110,37 @@ class AddonRoutes:
                 return {"borrow": borrow.public(row)}
             d = None if kid else borrow.donor_for(found, s, maybe=True)
             return {"borrow": {"state": "can" if borrow.wants_english(s["public"]) else "maybe", "from": borrow.label_of(d["public"])}} if d else {}
-        self.send_json({"versions": [{**s["public"], **({"rd": rd(s.get("hash"))} if has else {}), **lend(s)} for s in found], "debrid": bool(has)})
+        # its bitrate, and whether this device keeps up with it (automatic picks leave out what doesn't fit: Titles.best)
+        speed, runtime = self.device_speed(), self.runtime_of(a, type_, item)
+
+        def fit(p):
+            kbps = version_kbps(p, runtime)
+            return {"kbps": kbps, "fits": fits(kbps, speed)}
+        self.send_json({"versions": [{**s["public"], **fit(s["public"]), **({"rd": rd(s.get("hash"))} if has else {}), **lend(s)} for s in found],
+                        "debrid": bool(has), "speed": speed})
+
+    def device_speed(self):
+        """How fast video reaches this kind of device this way, in Mbps (Bandwidth), or None."""
+        return app.BW.speed(self.uid, device_of(self.headers.get("User-Agent", "")), self.conn_path())
+
+    def runtime_of(self, a, type_, item):
+        """A movie's or a show's runtime in seconds, as its details say (kept ones only: nothing waits on it), or None."""
+        with _SWR_LOCK:
+            hit = _SWR.get(("addonmeta", a["key"], type_, show_of(item) if type_ == "series" else item))
+        t = hit[1] if hit and isinstance(hit[1], dict) else {}
+        return runtime_s(t.get("runtime"))
+
+    def api_tv_addon_probe(self, qs):
+        """{kind, item, v}: read what's in this version (the next episode's, the page names it), in the background, once
+        -> {"state": known, started, busy, later or skipped, "probe": what's known}."""
+        app.need_access(self.user, "tv_addons")
+        body = self.read_body()
+        kind, item, v = body.get("kind"), body.get("item"), body.get("v")
+        if kind not in ("movie", "series") or not isinstance(item, str) or not addons.ITEM_ID_RE.match(item) \
+                or not isinstance(v, str) or not addons.VERSION_RE.match(v):
+            raise ValueError("kind, item and v please")
+        state = probe.start(self.uid, self.addon(), kind, item, v)
+        self.send_json({"state": state, "probe": probe.get(kind, item, v)})
 
     def api_tv_addon_play(self, qs, type_, item):
         """How to play one version (?v=; the first one without it): always through the server, never the link itself
@@ -2085,14 +2152,18 @@ class AddonRoutes:
         # "not cached yet" clip)
         has = app.store.get_debrid(self.uid) and not getattr(self, "kid", None)
         mine, acct = (debrid.ready_hashes(self.uid), debrid.on_account(self.uid)) if has else ({}, {})
-        s = next((x for x in found if x["public"]["v"] == v), None) if v else \
-            next((x for x in found if not x["public"].get("other") and (x["public"].get("cached") is not False
-                  or (mine.get(x.get("hash") or "") or {}).get("done") or (x.get("hash") or "") in acct)), found[0] if found else None)
+        ready = [x for x in found if not x["public"].get("other") and (x["public"].get("cached") is not False
+                 or (mine.get(x.get("hash") or "") or {}).get("done") or (x.get("hash") or "") in acct)]
+        if not v and ready:   # (and one this device keeps up with before one it doesn't, when that's known: the owner's pick)
+            speed, runtime = self.device_speed(), self.runtime_of(a, type_, item)
+            ready = [x for x in ready if fits(version_kbps(x["public"], runtime), speed) is not False] or ready
+        s = next((x for x in found if x["public"]["v"] == v), None) if v else (ready[0] if ready else found[0] if found else None)
         if not s:
             if v and found:
                 raise LookupError("that version is gone: pick another")
             raise app.UpstreamError("Your addon found nothing to play for this title")
         p = s["public"]
+        probe.start(self.uid, a, type_, item, p["v"])   # (what's really in it, read once in the background: probe.py)
         # on the profile's Real-Debrid account: straight from there (debrid.direct; the relay falls back to the addon's link);
         # ?light=1: Real-Debrid's lighter copy (a slow connection)
         rdl = debrid.direct(self.uid, s.get("hash"), type_, item) if has and (s.get("hash") or "") in acct else None
@@ -4010,6 +4081,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/discover$", TVRoutes.api_tv_addon_discover, False),
     ("GET", r"^/api/tv/addon/foryou$", TVRoutes.api_tv_addon_foryou, False),
     ("POST", r"^/api/tv/addon/prefetch$", TVRoutes.api_tv_addon_prefetch, False),
+    ("POST", r"^/api/tv/addon/probe$", TVRoutes.api_tv_addon_probe, False),
     ("GET", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library, False),
     ("POST", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library_set, False),
     ("GET", r"^/api/tv/addon/credits/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_credits, False),

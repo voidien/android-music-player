@@ -29,6 +29,8 @@ WINDOW = 5          # seconds: "now" and "fastest" are over this long
 KEEP_SECONDS = 60   # per-second counts kept per meter
 SESSION_GAP = 120   # a new request for the same thing from the same device within this: the same session
 RECENT = 60         # sessions kept
+SPEED_MIN_BYTES = 8 << 20   # a stream this big or more says how fast this device can be sent video (its fastest WINDOW)
+SPEED_KEEP = 7              # measures kept per device and way in (the middle one counts: one odd one doesn't swing it)
 _TS4 = ipaddress.ip_network("100.64.0.0/10")
 _TS6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
@@ -124,8 +126,10 @@ class Meter:
 
 
 class Bandwidth:
-    def __init__(self, save_day=None, clock=time.monotonic):
+    def __init__(self, save_day=None, clock=time.monotonic, speed_store=None):
         self.lock = threading.Lock()
+        self.speed_store = speed_store              # (get(uid, device, path) -> [Mbps], put(uid, device, path, [Mbps])): kept
+        self.speeds = {}                            # (uid, device, path) -> [Mbps], newest last
         self.live = set()
         self.sessions = collections.OrderedDict()   # (uid, device, path, kind, what) -> session dict
         self.save_day = save_day                    # (day, uid, path, bytes, seconds) -> None (the database)
@@ -171,12 +175,48 @@ class Bandwidth:
                 self.save_day(time.strftime("%Y-%m-%d", time.localtime(m.started)), m.uid, m.path, m.bytes, el)
             except Exception:
                 pass
+        if m.bytes >= SPEED_MIN_BYTES and m.best:
+            self._speed_add(m.uid, m.device, m.path, m.best * 8 / 1e6)
 
     def test_result(self, uid, device, path, mbps):
         """A device's own measure of a speed test: what really arrived. (The server's side of a test through
         Tailscale or Funnel is how fast it went into Tailscale on this machine, which holds a lot back.)"""
         with self.lock:
             self.tests.appendleft({"user": uid, "device": device, "path": path, "mbps": round(mbps, 1), "at": time.time()})
+        self._speed_add(uid, device, path, mbps)
+
+    def _known(self, key):
+        with self.lock:
+            got = self.speeds.get(key)
+        if got is None:
+            got = []
+            if self.speed_store and key[0]:
+                try:
+                    got = [float(x) for x in self.speed_store[0](*key) if isinstance(x, (int, float))]
+                except Exception:
+                    got = []
+            with self.lock:
+                self.speeds[key] = got
+        return got
+
+    def _speed_add(self, uid, device, path, mbps_now):
+        if not uid or not device or mbps_now <= 0:
+            return
+        key = (uid, device, path)
+        got = (self._known(key) + [round(mbps_now, 1)])[-SPEED_KEEP:]
+        with self.lock:
+            self.speeds[key] = got
+        if self.speed_store:
+            try:
+                self.speed_store[1](uid, device, path, got)
+            except Exception:
+                pass
+
+    def speed(self, uid, device, path):
+        """How fast video reaches this kind of device this way in (Mbps): the middle of its last few measures (its
+        fastest stretch of each big stream, and its speed tests), or None before any."""
+        got = sorted(self._known((uid, device, path))) if uid and device else []
+        return got[len(got) // 2] if got else None
 
     def snapshot(self):
         with self.lock:
