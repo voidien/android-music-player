@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.161";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.162";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -559,6 +559,17 @@ const Desk = (() => {
 // (above it when there's more room there: the player's buttons), at the pointer for a right-click; opts.wide: a wide
 // window in the middle (Versions…: its chips on the left, the list on the right); and a version's extras (its ⋮, or a
 // right-click on it) in a second pop-up beside it, the window staying behind it.
+// What on the page wants the app's Back now (an open menu, search suggestions, Who's watching?, an Account sheet): the
+// app is told while any of them does, so its Back comes to the page, which closes that, instead of going Home from a
+// tab or leaving the app from Home (the UI audit, 2026-11-06: a menu never asked, so Back left the app)
+const BackWant = (() => {
+  const on = new Set();
+  const tell = () => { try { window.EncoreTVAndroid?.backWanted?.(on.size > 0); } catch { /* an older app */ } };
+  return {
+    set(key, yes) { if (yes ? on.has(key) : !on.has(key)) return; if (yes) on.add(key); else on.delete(key); tell(); },
+    clear() { on.clear(); tell(); },
+  };
+})();
 const Menu = (() => {
   const el = $("#menu"), bd = $("#sheet-backdrop");
   const sub = document.createElement("div");
@@ -633,6 +644,7 @@ const Menu = (() => {
     el.hidden = false; bd.hidden = false; open = true;
     place(el, anchor, false, overVideo);
     history.pushState({ menu: true }, "");
+    BackWant.set("menu", true);
     el.querySelector(".menu-item")?.focus({ preventScroll: true });
     return shown;
   }
@@ -663,6 +675,7 @@ const Menu = (() => {
     if (!open) return;
     closeSub(false);
     open = false; el.hidden = true; bd.hidden = true;
+    BackWant.set("menu", false);
     const was = back; back = null;
     const refocus = () => {
       const f = document.activeElement;
@@ -1313,7 +1326,7 @@ const Search = (() => {
   // the suggestion lists that are open: the app is told, so its Back button comes to the page (to close
   // the list) instead of leaving the app
   const open = new Set();
-  const tell = () => { try { window.EncoreTVAndroid?.backWanted?.(open.size > 0); } catch { /* older app */ } };
+  const tell = () => BackWant.set("search", open.size > 0);
   function attach(input, list, formEl, src = null) {
     let t = null, seq = 0;
     const yt = () => (src || SearchSrc.now()) === "yt";   // (suggestions are YouTube's: only for a YouTube search)
@@ -2354,7 +2367,9 @@ const Player = (() => {
     else if (name === "previous") { if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }
     else if (name === "back") {   // TV remote's Back while the video fills the screen (or its panel shows)
       if (Search.back()) return;   // (suggestions open: just close them)
-      if (!Overlay.isOpen()) { try { window.EncoreTVAndroid?.backWanted?.(false); } catch { /* older app */ } }
+      if (Who.back()) return;   // (over everything)
+      if (Menu.isOpen() && !Overlay.isOpen()) { Menu.close(); return; }   // (a menu: closed, the page stays)
+      if (!Overlay.isOpen()) BackWant.clear();
       if (Overlay.isOpen()) { if (Menu.isOpen()) Menu.close(); else Overlay.hide(true); }
       else history.back();
     }
@@ -7702,7 +7717,16 @@ const Who = (() => {
     return false;
   }
   function after() { if (openAtStart) { openAtStart = false; open(); } }
-  function close() { $("#who")?.remove(); try { B()?.backWanted?.(false); } catch { /* older app */ } }
+  function close() { $("#who")?.remove(); BackWant.set("who", false); }
+  // the app's Back on it (it asked for Back while open): from a PIN, back to the profiles; else Not now, when someone's
+  // signed in (the UI audit: it asked, then did nothing with it)
+  function back() {
+    const root = $("#who");
+    if (!root) return false;
+    if (!root.querySelector(".who-pin")?.hidden) root.querySelector('[data-who="back"]')?.click();
+    else if (state.me) close();
+    return true;
+  }
   async function open() {
     let r;
     try { r = await api("/api/tv/profiles"); } catch (e) { toast(e.message); return; }
@@ -7718,7 +7742,7 @@ const Who = (() => {
       <div class="who-pin" hidden><h2 class="panel-h" id="who-pin-h"></h2><div id="who-pad"></div><div class="actions"><button type="button" class="btn ghost" data-who="back">Back</button></div></div>
       ${state.me ? '<div class="actions"><button type="button" class="btn ghost small" data-who="close">Not now</button></div>' : ""}</div></div>`);
     const root = $("#who");
-    try { B()?.backWanted?.(true); } catch { /* older app */ }
+    BackWant.set("who", true);
     const go = async (p, pin) => {
       try { await api("/api/tv/profiles/switch", { method: "POST", body: pin ? { id: p.id, pin } : { id: p.id } }); }
       catch (e) { return e.message === "wrong PIN" ? "Wrong PIN" : e.message; }
@@ -7761,7 +7785,7 @@ const Who = (() => {
   });
   setInterval(() => { if (outOfLock() && idle() > 30 * 60e3 && !playing()) startUp(); }, 60e3);
   return {
-    boot, after, open, close, deviceName, again: startUp,
+    boot, after, open, close, back, deviceName, again: startUp,
     known: () => (dev?.profiles || 0) > 0,
     locked: () => dev?.locked || null,
     say: (t) => ss("tv.say", t),   // (a toast after the reload)
@@ -8322,7 +8346,7 @@ const TvCards = (() => {
     history.pushState({ tvcSheet: true }, "");
     // (the app's Back to the page, which goes back a step and so closes this: on a tab such as Account the app went Home,
     // the box test of 2026-11-05)
-    try { window.EncoreTVAndroid?.backWanted?.(true); } catch { /* older app */ }
+    BackWant.set("sheet", true);
     const first = $$("a[href], button:not([disabled]), input:not([type=hidden]), select, [tabindex='0']", sheet).find((e) => e.getClientRects().length);
     box.tabIndex = -1;
     (first || box).focus({ preventScroll: true });
@@ -8330,7 +8354,7 @@ const TvCards = (() => {
   }
   function close(quiet) {
     if (!sheet || sheet.hidden) return false;
-    try { window.EncoreTVAndroid?.backWanted?.(false); } catch { /* older app */ }
+    BackWant.set("sheet", false);
     const box = sheet.firstElementChild;
     if (box && sheetHome?.isConnected) sheetHome.replaceWith(box); else box?.remove();
     sheetHome = null;

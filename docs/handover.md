@@ -14,6 +14,11 @@
   Found with Free-TV's lists and the epgshare01 guides they name (fetched: the lists' ids and the guide files only).
 - **The audit:** four reports (TV, phone and computer, music, shared) and a page; its ranked list marks each change
   "fix now" (a plain bug) or "your call" (a question on the decisions page at the end).
+- **Forgejo Actions are off on the repo** (`has_actions: false`; `/actions/tasks` answers 404): the gate is the full local
+  cycle, as for 0.2.158 – 0.2.160. 0.2.161 released at 17:37 (pytest 168, every suite, 667 page checks).
+- **The audit page:** https://claude.ai/artifact/9kRPaaND4od9RLfKtRoc2a (Mermaid maps, 59 screenshots from the page test).
+- **0.2.162:** Back with a menu open closes it, and Back on Who's watching? works (audit changes 1 and 8). `BackWant` in
+  `web-tv/app.js` (before `Menu`) holds what wants the app's Back now (menu, search, who, sheet) and tells the app once.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

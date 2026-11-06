@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.162",
+  "date": "2026-11-06",
+  "title": "Back closes an open menu, and Who's watching?",
+  "notes": [
+   "In the TV app, Back with a menu open (holding OK on a card, Continue watching's choices, Edit Home, an Account card's choices) now closes the menu. It used to fall through: on a tab it went to Home, and on Home it asked to press Back again to leave.",
+   "Back on Who's watching? goes back from the PIN to the profiles, and otherwise is Not now (who's watching stays). It used to do nothing."
+  ]
+ },
+ {
   "version": "0.2.161",
   "date": "2026-11-06",
   "title": "Live TV's guide finds your channels, and fills in by itself",
@@ -421,16 +430,6 @@
    "Episode cards: \"S2 E3\" on the still, and \"Episode name · 18 min left\" under it.",
    "Spotlight on Home: a big banner for what you're watching and new episodes of",
    "Edit Home: a new row (like Spotlight) now shows in its usual place, not at the end."
-  ]
- },
- {
-  "version": "0.2.119",
-  "date": "2026-11-03",
-  "title": "Search asks what to search, and three new themes",
-  "notes": [
-   "The Search page (the bottom menu's Search and the top bar's box) now has a switch: YouTube, Movies & shows, or Anime. The first time it asks instead of assuming YouTube; after that it starts on what you picked last. Switching keeps your words.",
-   "Each tab still searches its own kind: Home's box and the mic search YouTube, Movies & Shows share their box, and Anime has its own.",
-   "New themes in Account: OLED Black (true black, so an OLED or your TV's backlight goes fully dark around the picture), Sakura Night (cherry-blossom pink on a night sky), and Retro CRT (phosphor amber and terminal green)."
   ]
  }
 ]

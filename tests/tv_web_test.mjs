@@ -2460,8 +2460,14 @@ try {
   ok(/10-foot/.test(await tv.textContent("#menu")) && await tv.$$eval("#menu .menu-item", (b) => b.filter((x) => x.querySelector("svg")?.children.length).length) === 1,
     "TV Account: OK on a card with choices opens them as big buttons (the current one ticked)");
   await shot(tv, "tv-account-picker");
-  await tv.keyboard.press("Escape");
+  // the app's Back with a menu open closes the menu (the UI audit: the menu never asked for Back, so on a tab the app
+  // went Home, and on Home it left)
+  ok(await lastWanted() === true, "a menu open: the app is told Back is the page's");
+  const hashMenu = await tv.evaluate(() => location.hash);
+  await tv.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
   await tv.waitForFunction(() => document.querySelector("#menu").hidden);
+  ok(await lastWanted() === false && await tv.evaluate((h) => location.hash === h && !!document.activeElement?.closest?.(".tvc-card"), hashMenu),
+    "and Back closes it: the same page, the remote back on its card");
   await tv.focus(card("theme:ocean")); await tv.keyboard.press("Enter");
   await tv.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() === "#0b1418");
   await tv.waitForFunction(() => document.activeElement?.dataset?.ctl === "theme:ocean");
@@ -3627,6 +3633,14 @@ try {
     ok(await wp.evaluate(() => document.activeElement?.closest(".who-tile.current") !== null), "Who's watching?: the remote starts on who's in now");
     await wp.keyboard.press("ArrowLeft");
     ok(await wp.evaluate(() => !!document.activeElement?.closest("#who")), "Who's watching?: the remote stays on it");
+    // the app's Back on it: Not now (it asked for Back, then did nothing with it: the UI audit)
+    const wanted = () => wp.evaluate(() => window.__fake.log.filter((l) => l[0] === "backWanted").at(-1)?.[1]);
+    ok(await wanted() === true, "Who's watching?: the app is told Back is the page's");
+    await wp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+    await wp.waitForFunction(() => !document.querySelector("#who"));
+    ok(await wanted() === false && /Hi, robin/.test(await wp.textContent("#view h1")), "Who's watching?: Back is Not now (who's in stays in)");
+    await wp.evaluate(() => Who.open());
+    await wp.waitForSelector("#who .who-tile.current");
     await wp.click('#who .who-tile:has-text("viewer")');
     await wp.waitForFunction(() => /Hi, viewer/.test(document.querySelector("#view h1")?.textContent || "") && !document.querySelector("#who"), null, { timeout: 20000 });
     ok(true, "Who's watching?: a profile with no PIN, straight in");
