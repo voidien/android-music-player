@@ -32,6 +32,8 @@
 - 0.2.153: the owner keeps the preview off ("I dont like the big preview at all") and asked for "a UI size slider in the
   settings under the layout": Account → Size, 70% – 130% of the 10-foot layout (docs/encore-tv.md "Layouts, per
   device"). Still open with them: where Right from Home lands without the preview, and the Spotlight's size there.
+- App 1.0.186: a jump back plays from memory (`KeepBehind.kt`; docs/encore-tv.md "A jump back from memory"), the
+  owner's yes to the first of three ideas (the others: the VPS front door, a short server-side cache of what was relayed).
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 

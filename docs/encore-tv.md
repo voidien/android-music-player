@@ -568,6 +568,23 @@ for playing on the box only. Found and fixed:
   iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
   (docs/vps/).
 
+## A jump back from memory (app 1.0.186; the owner, 2026-11-05)
+
+"When I seek, or go backwards, does it have to build the cache and buffering back up?" It did, going back: the app kept
+nothing behind where you are (Media3's back buffer, 0 by default, never set), and the server keeps no copy of what it
+relays (`relay` in app.py: each seek is a fresh range request to YouTube or Real-Debrid; only what follows a SponsorBlock
+skip is fetched ahead, `WARM`). Forward inside what's loaded (30 – 60 s ahead, `setBufferDurationsMs`; Media3 also stops
+at about 144 MB for a video and its sound, about 15 s of a 4K remux) was instant, and after any reload it plays once
+1.5 s is in. A browser's Shaka keeps 30 s behind (its default) and 40 ahead (`bufferingGoal`).
+
+Now the app keeps up to 20 s behind (`setBackBuffer(20 s, from a keyframe)`), so ⏪ 10 s plays from memory. Media3
+counts what's behind against that same memory and reads the back buffer's length once, when the player is made, so
+`KeepBehind.kt` wraps every source's period and decides at each `discardBuffer` how much to keep (`KeepBehind.behindUs`):
+memory under 90% of the 144 MB, or 30 s or more ahead: all 20 s; nearly full with 15 – 30 s ahead: 5 s; less: none, as
+before. What's ahead always comes first, and no more memory is used than before. Media3's own last resort (no more
+loading allowed and under half a second ahead: everything behind goes, `discardBuffer(position, false)`) passes
+through as it is. Unit tests: `KeepBehindTest`. Not tried on the box yet.
+
 ## A computer: the bigger card, a wide screen, the keyboard (0.2.151; the ideas from the decisions page, 2026-11-05)
 
 The three ideas left from the computer layout's decisions page (the owner ticked all five; borrowed English in a browser

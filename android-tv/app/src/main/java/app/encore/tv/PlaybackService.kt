@@ -81,15 +81,20 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(
                 // .mpd items play as DASH (all qualities); the rest as one plain file
                 // (and a version with English sound borrowed from another one: both merged, BorrowedAudio.kt)
-                BorrowingSourceFactory(
-                    DefaultMediaSourceFactory(this)
-                        .setDataSourceFactory(Http.dataSourceFactory())
-                        .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6)),
+                // (and what's just played kept a while, for a jump back: KeepBehind.kt)
+                KeepBehind.Factory(
+                    BorrowingSourceFactory(
+                        DefaultMediaSourceFactory(this)
+                            .setDataSourceFactory(Http.dataSourceFactory())
+                            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6)),
+                    ),
                 ),
             )
             .setLoadControl(
-                // a minute ahead is plenty for video, and keeps memory in check on TV boxes
-                DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_500, 3_000).build(),
+                // a minute ahead is plenty for video, and keeps memory in check on TV boxes; up to 20 s behind, so ⏪ plays
+                // from memory (KeepBehind: what's ahead comes first; always to a keyframe, so a jump back can start there)
+                DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_500, 3_000)
+                    .setBackBuffer(KeepBehind.BACK_MS, true).build(),
             )
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
