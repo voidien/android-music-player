@@ -121,6 +121,26 @@ def main():
         a.j(f"/api/admin/tv/addons/{r2['added']}", method="DELETE")
         check("only admins check", b.req(f"/api/admin/livetv/{lid}/check", "POST", {})[0] == 403)
 
+        # --- an every-country list (Free-TV's): the guides read by channel count leave out the US one, until a US channel is looked at
+        rw = a.j("/api/admin/tv/addons", method="POST", body={"kind": "iptv", "name": "World", "settings": {"source": "m3u", "url": f"http://127.0.0.1:{MEDIA}/iptv/world.m3u"}})
+        wid = rw["added"]
+        a.j(f"/api/tv/addon/extra/{wid}", method="POST", body={"on": True})
+        a.j(f"/api/admin/livetv/{wid}/check?wait=1", method="POST")
+        buzzr = next(c for c in a.j("/api/tv/livetv")["channels"] if c["name"].startswith("Buzzr"))
+        g1 = a.j(f"/api/tv/livetv/guide?ids={buzzr['id']}")
+        check("the US channel: no guide yet (Italy's, Hungary's, the UK's and Greece's were read), and its guide asked for " + json.dumps(g1),
+              g1["programmes"][buzzr["id"]] == [] and buzzr["now"] is None)
+        for _ in range(40):
+            g2 = a.j(f"/api/tv/livetv/guide?ids={buzzr['id']}")
+            if g2["programmes"][buzzr["id"]] or not g2["reading"]:
+                break
+            time.sleep(0.25)
+        check("then read (US1 moved to US2) and found though the guide spells it its own way (BUZZR.Stream.us2) " + json.dumps(g2),
+              [p["title"] for p in g2["programmes"][buzzr["id"]]] == ["Family Feud"] and g2["reading"] is False)
+        stw = a.j(f"/api/admin/livetv/{wid}/check?wait=1", method="POST")
+        check("and kept: read with the others from now on " + json.dumps(stw), stw["guided"] == 1)
+        a.j(f"/api/admin/tv/addons/{wid}", method="DELETE")
+
         # --- favourites
         kids_fun = next(c for c in lv["channels"] if c["name"] == "Kids Fun")
         a.j("/api/tv/livetv/fav", method="POST", body={"id": news["id"], "on": True})

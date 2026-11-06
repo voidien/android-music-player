@@ -2041,6 +2041,17 @@ try {
   await page.click("#l-last");
   await page.waitForFunction(() => /Test News/.test(document.querySelector("#w-info .w-title")?.textContent || ""), null, { timeout: 40000 });
   ok(true, "Last channel: back to the one before");
+  // an every-country list (Free-TV's): the US guide isn't one read at first; the Guide for its channel asks for it, says
+  // so, and fills in by itself (found though the guide spells it its own way), the page settled meanwhile
+  await page.evaluate((m) => fetch("/api/admin/tv/addons", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "iptv", name: "World", everyone: true, settings: { source: "m3u", url: `http://127.0.0.1:${m}/iptv/world.m3u` } }) }), MEDIA);
+  await waitFor(page, () => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels.some((c) => /^Buzzr/.test(c.name))));
+  await page.goto(BASE + "/#/live/guide?g=US");
+  await page.reload();   // (the Live tab keeps its channel list for a minute)
+  await page.waitForSelector(".guide .g-row[data-ch]");
+  ok(/still being read/.test(await page.textContent(".guide")) && !(await page.$("#view.busy")), "the Guide: a channel whose country's guide isn't read yet says it's being read (the page ready meanwhile)");
+  await page.waitForFunction(() => /Family Feud/.test(document.querySelector(".guide")?.textContent || ""), null, { timeout: 40000 });
+  ok(!/still being read/.test(await page.textContent(".guide")), "and fills in by itself once it's read (BUZZR.Stream.us2 for Buzzr.us)");
   await page.evaluate(() => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => Promise.all(d.addons.map((x) => fetch(`/api/admin/tv/addons/${x.id}`, { method: "DELETE" })))));
   await page.goto(BASE + "/#/");
 

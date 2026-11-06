@@ -152,6 +152,41 @@ def norm_name(v):
     return re.sub(r"\W+", "", v or "").lower()
 
 
+LOOSE_WORDS = {"hd", "sd", "uhd", "fhd", "4k", "720p", "1080p", "2160p", "hq", "tv", "channel", "network", "stream",
+               "streaming", "live", "feed", "national", "east", "west", "the"}
+
+
+def loose_key(v, is_id=False):
+    """A channel's name or guide id, loosely, for a guide that spells channels its own way (epgshare01's
+    "BUZZR.Stream.us2" and "Newsmax.TV.HD.us2" are Free-TV's "Buzzr.us" and "Newsmax TV"): case, signs, "(720p)"-like
+    tags, an id's country ending and its feed, and words like HD, TV, Stream or Channel aside. "" when what's left is too
+    short to go by."""
+    v = v or ""
+    if is_id:
+        v = re.sub(r"\.[A-Za-z]{2}\d?$", "", v.split("@")[0])
+    v = re.sub(r"[\(\[][^()\[\]]*[\)\]]", " ", v)
+    v = re.sub(r"([a-z])([A-Z])", r"\1 \2", v)   # ("NewsmaxTV": its words)
+    k = "".join(t for t in re.split(r"[\W_]+", v.lower()) if t and t not in LOOSE_WORDS)
+    return k if len(k) >= 3 else ""
+
+
+def loose_keys(c):
+    """A channel's loose keys: its tvg-id's and its name's."""
+    return {k for k in [loose_key(c.get("tvg_id"), True), loose_key(c.get("name"))] if k}
+
+
+def id_country(gid):
+    """A guide id's country ending ("Newsmax.TV.HD.us2" -> "us"), or None."""
+    m = re.search(r"\.([A-Za-z]{2})\d?$", gid or "")
+    return m.group(1).lower() if m else None
+
+
+def country_fits(c, gid):
+    """Whether a guide channel can be this channel by country: either one's unknown, or they're the same."""
+    a, b = country_of(c), id_country(gid)
+    return not a or not b or a == b or COUNTRY_ALIASES.get(a) == b
+
+
 def tvg_ids(c):
     """A channel's guide ids to look for: its tvg-id, and without a feed (iptv-org's "CNN.us@East" is "CNN.us" too)."""
     t = c.get("tvg_id")
@@ -170,25 +205,37 @@ def country_of(c):
     return m.group(1).lower() if m else None
 
 
-def guide_order(channels, urls, most=GUIDES_MAX):
+FIRST_MAX = 6                  # guides read for the countries someone looked at, on top of GUIDES_MAX
+
+
+def _guide_tokens(u):
+    file = urllib.parse.urlsplit(u).path.rsplit("/", 1)[-1].lower()
+    file = re.sub(r"\.(xml|gz|xz|zip)$", "", re.sub(r"\.(xml|gz|xz|zip)$", "", file))
+    return {re.sub(r"\d+$", "", t) for t in re.split(r"[^a-z0-9]+", file) if t}
+
+
+def guide_order(channels, urls, most=GUIDES_MAX, first=()):
     """Which of a list's guides to read, best first: a guide whose file is named for a country (Free-TV's
     "epg_ripper_US1.xml.gz") ranks by how many of the list's channels are from there. When some are named for its
-    countries, only those (never the all-countries one: hundreds of MB); else the first ones, in the list's order."""
+    countries, only those (never the all-countries one: hundreds of MB); else the first ones, in the list's order.
+    The guides for the countries in `first` (someone looked at their channels: Free-TV's every-country list has dozens)
+    come before those, up to FIRST_MAX of them."""
     counts = {}
     for c in channels:
         cc = country_of(c)
         if cc:
             for k in {cc, COUNTRY_ALIASES.get(cc, cc)}:
                 counts[k] = counts.get(k, 0) + 1
-    scored = []
-    for i, u in enumerate(urls):
-        file = urllib.parse.urlsplit(u).path.rsplit("/", 1)[-1].lower()
-        file = re.sub(r"\.(xml|gz|xz|zip)$", "", re.sub(r"\.(xml|gz|xz|zip)$", "", file))
-        tokens = {re.sub(r"\d+$", "", t) for t in re.split(r"[^a-z0-9]+", file) if t}
-        scored.append((sum(counts.get(t, 0) for t in tokens), i, u))
+    scored = [(sum(counts.get(t, 0) for t in _guide_tokens(u)), i, u) for i, u in enumerate(urls)]
     hits = [x for x in scored if x[0] > 0]
-    pick = sorted(hits, key=lambda x: (-x[0], x[1])) if hits else scored
-    return [u for _, _, u in pick[:most]]
+    pick = [u for _, _, u in (sorted(hits, key=lambda x: (-x[0], x[1])) if hits else scored)]
+    asked = []
+    for cc in first:
+        for u in pick:
+            if u not in asked and {cc, COUNTRY_ALIASES.get(cc, cc)} & _guide_tokens(u):
+                asked.append(u)
+    asked = asked[:FIRST_MAX]
+    return asked + [u for u in pick if u not in asked][:most]
 
 
 XMLTV_TIME = re.compile(r"^(\d{14})\s*([+-]\d{4})?")
@@ -210,9 +257,10 @@ def xmltv_time(v):
     return secs
 
 
-def parse_xmltv(stream, wanted=None, start=None, end=None, most=200000, want_names=None):
+def parse_xmltv(stream, wanted=None, start=None, end=None, most=200000, want_names=None, want_loose=None):
     """{channel id: [programme]} from an XMLTV guide (a file-like; gzip or not), only channels in `wanted` (ids; None:
-    all) or whose display name is in `want_names` (norm_name'd), and programmes overlapping [start, end). A programme:
+    all) or whose display name is in `want_names` (norm_name'd) or whose id or name's loose_key is in `want_loose`, and
+    programmes overlapping [start, end). A programme:
     {start, stop, title, sub, desc, rating, category, episode}. Also {channel id: [display names]} under the key None,
     to match channels without a tvg-id. A guide bigger than GUIDE_MAX keeps what was read before it."""
     head = stream.read(2)
@@ -224,7 +272,7 @@ def parse_xmltv(stream, wanted=None, start=None, end=None, most=200000, want_nam
     out, names = {}, {}
     capped = _Capped(data, GUIDE_MAX)
     try:
-        _read_xmltv(capped, wanted, want_names, start, end, most, out, names)
+        _read_xmltv(capped, wanted, want_names, start, end, most, out, names, want_loose)
     except ET.ParseError:
         if capped.left > 0:   # (not cut short by the cap: a broken guide)
             raise
@@ -234,17 +282,25 @@ def parse_xmltv(stream, wanted=None, start=None, end=None, most=200000, want_nam
     return out
 
 
-def _read_xmltv(capped, wanted, want_names, start, end, most, out, names):
+def _read_xmltv(capped, wanted, want_names, start, end, most, out, names, want_loose=None):
     n = 0
-    for _, el in ET.iterparse(capped, events=("end",)):
+    root = None
+    for ev, el in ET.iterparse(capped, events=("start", "end")):
+        if root is None:
+            root = el   # (cleared as it goes: a big guide's elements aren't all kept)
+        if ev == "start":
+            continue
         tag = el.tag
         if tag == "channel":
             cid = el.get("id")
             if cid:
                 names[cid] = [(d.text or "").strip() for d in el.findall("display-name") if (d.text or "").strip()][:4]
-                if wanted is not None and want_names and any(norm_name(x) in want_names for x in names[cid]):
-                    wanted.add(cid)   # (a channel without a tvg-id, matched by its name)
+                if wanted is not None and cid not in wanted and (
+                        (want_names and any(norm_name(x) in want_names for x in names[cid]))   # (a channel without a tvg-id, by its name)
+                        or (want_loose and ({loose_key(cid, True)} | {loose_key(x) for x in names[cid]}) & want_loose)):
+                    wanted.add(cid)
             el.clear()
+            root.clear()
         elif tag == "programme":
             cid = el.get("channel")
             if cid and (wanted is None or cid in wanted):
@@ -267,6 +323,7 @@ def _read_xmltv(capped, wanted, want_names, start, end, most, out, names):
                         "episode": ep_text})
                     n += 1
             el.clear()
+            root.clear()
             if n >= most:
                 break
 
@@ -318,15 +375,25 @@ class _Capped(io.RawIOBase):
 
 def match_guide(channels, guide):
     """Each channel's guide id: its tvg-id when the guide has it (with or without its feed), else a guide channel whose
-    display name is its name (case and spaces aside)."""
+    display name is its name (case and spaces aside), else one whose id or name is the same loosely (loose_key: the
+    guide spells it its own way) and from the same country; one with programmes first."""
     names = guide.get(None) or {}
-    by_name = {}
+    by_name, by_loose = {}, {}
     for cid, ns in names.items():
         for nm in ns:
             by_name.setdefault(norm_name(nm), cid)
+        for k in {loose_key(cid, True)} | {loose_key(x) for x in ns}:
+            if k:
+                by_loose.setdefault(k, []).append(cid)
     out = {}
     for c in channels:
         gid = next((t for t in tvg_ids(c) if t in guide or t in names), None) or by_name.get(norm_name(c["name"]))
+        if not gid:
+            for k in [loose_key(c.get("tvg_id"), True), loose_key(c.get("name"))]:
+                fits = [g for g in by_loose.get(k, []) if country_fits(c, g)] if k else []
+                gid = next((g for g in fits if guide.get(g)), None) or (fits[0] if fits else None)
+                if gid:
+                    break
         if gid:
             out[c["key"]] = gid
     return out

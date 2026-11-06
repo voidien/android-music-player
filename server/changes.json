@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.161",
+  "date": "2026-11-06",
+  "title": "Live TV's guide finds your channels, and fills in by itself",
+  "notes": [
+   "Channels with no programmes: guides spell channels their own way (\"BUZZR.Stream.us2\" for \"Buzzr\"), so most didn't match. They're now matched loosely (case, signs, HD, TV, Stream and the like set aside), only within the same country: Free-TV's US list goes from 4 of 28 channels with a guide to 12.",
+   "A list with every country (Free-TV's has 2053 channels in 97) read the guides of its biggest countries only, never the US one. Now the Guide, and playing a channel, asks for the guides of the countries you're looking at: read at once, and kept for two weeks.",
+   "The Guide no longer waits: it draws the first rows at once and the rest just after, says \"The guide is still being read…\" on channels whose guide is on its way, and fills them in by itself. The Live tab shows its first groups at once too.",
+   "Reading a big guide takes half the memory it did."
+  ]
+ },
+ {
   "version": "0.2.160",
   "date": "2026-11-06",
   "title": "Live TV's guide, and one of each list",
@@ -420,18 +431,6 @@
    "The Search page (the bottom menu's Search and the top bar's box) now has a switch: YouTube, Movies & shows, or Anime. The first time it asks instead of assuming YouTube; after that it starts on what you picked last. Switching keeps your words.",
    "Each tab still searches its own kind: Home's box and the mic search YouTube, Movies & Shows share their box, and Anime has its own.",
    "New themes in Account: OLED Black (true black, so an OLED or your TV's backlight goes fully dark around the picture), Sakura Night (cherry-blossom pink on a night sky), and Retro CRT (phosphor amber and terminal green)."
-  ]
- },
- {
-  "version": "0.2.118",
-  "date": "2026-11-03",
-  "title": "Encore and Encore TV 0.2.118: a PIN lock for browsers and the phone apps",
-  "notes": [
-   "Set a PIN (4 to 8 digits) in Account → PIN lock. Your browsers and phone apps then lock the moment you switch away (another tab, closing it, the app in the background) when nothing is playing, and after 15 minutes without use (5, 30 or 60 if you prefer).",
-   "Your server enforces it: a locked browser gets nothing from the server until the right PIN, so it can't be got around from the page.",
-   "Unlock with the number pad (a finger or a TV remote) or by typing. Playing something counts as use, so a film or playlist never locks partway.",
-   "5 wrong PINs sign that browser out. Forgot it? Sign out and back in with your password, and set a new one.",
-   "TV boxes don't lock. A phone's new-episode notifications still arrive while it's locked."
   ]
  }
 ]

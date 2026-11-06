@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.160";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.161";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -4813,9 +4813,16 @@ const Live = (() => {
     }
     if (!d.channels.length) { $("#l-rows").innerHTML = empty(); return; }
     const favs = d.favourites.map((id) => d.channels.find((c) => c.id === id)).filter(Boolean);
+    const by = new Map(d.groups.map((g) => [g, []]));
+    for (const c of d.channels) by.get(c.group)?.push(c);
+    const group = (g) => (by.get(g).length ? `<h2>${esc(g || "Channels")}</h2>${row(by.get(g))}` : "");
     $("#l-rows").innerHTML = `<div class="actions"><a class="btn" href="#/live/guide">${svg("calendar")} Guide</a></div>` +
-      (favs.length ? `<h2>Favourites</h2>${row(favs)}` : "") +
-      d.groups.map((g) => { const cs = d.channels.filter((c) => c.group === g); return cs.length ? `<h2>${esc(g || "Channels")}</h2>${row(cs)}` : ""; }).join("");
+      (favs.length ? `<h2>Favourites</h2>${row(favs)}` : "") + d.groups.slice(0, 6).map(group).join("");
+    for (let i = 6; i < d.groups.length; i += 6) {   // (a list with dozens of groups: the first ones show at once)
+      await new Promise((ok) => setTimeout(ok, 0));
+      if (stale(tok)) return;
+      $("#l-rows")?.insertAdjacentHTML("beforeend", d.groups.slice(i, i + 6).map(group).join(""));
+    }
   }
   // the Guide: channels down, time across, three hours at a time (OK on a programme plays its channel)
   async function guide(tok, qs) {
@@ -4833,24 +4840,57 @@ const Live = (() => {
     } catch (e) { if (!stale(tok)) $("#l-guide").innerHTML = failed(e); return; }
     if (stale(tok)) return;
     if (!d.channels.length) { $("#l-guide").innerHTML = empty(); return; }
-    const reading = d.sources.some((x) => x.reading);   // (a guide still being read: a big one takes a minute or two)
+    // (a guide still being read: a big one takes a minute or two, and one for the countries shown here is read now)
+    let reading = g.reading ?? d.sources.some((x) => x.reading);
     const x = (t) => `${(100 * (Math.max(start, Math.min(end, t)) - start)) / (end - start)}%`;
     const link = (q) => `#/live/guide?${new URLSearchParams({ ...(only ? { g: only } : {}), ...q })}`;
     const ticks = Array.from({ length: hours * 2 }, (_, i) => start + i * half);
-    const rows = shown.map((c) => {
+    const line = (c) => {
       const ps = (g.programmes[c.id] || []).filter((p) => p.stop > start && p.start < end);
       const cells = ps.map((p) => `<a class="g-prog${p.start <= now && now < p.stop ? " on" : ""}${p.ok === false ? " not" : ""}" href="#/play/${enc(c.id)}"
           style="left:${x(p.start)};width:calc(${x(p.stop)} - ${x(p.start)})" title="${esc(`${p.title} · ${hm(p.start)}–${hm(p.stop)}`)}">
           <b>${esc(p.title)}</b><span>${hm(p.start)}–${hm(p.stop)}${p.episode ? ` · ${esc(p.episode)}` : ""}</span></a>`).join("");
-      return `<div class="g-row"><a class="g-ch" href="#/play/${enc(c.id)}">${c.number != null ? `<span class="g-num">${c.number}</span>` : ""}${esc(c.name)}</a>
-        <div class="g-line">${cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" style="left:0;width:100%"><span>${reading ? "The guide is still being read…" : "No guide for this channel"}</span></a>`}</div></div>`;
-    }).join("");
+      return cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" style="left:0;width:100%"><span>${reading ? "The guide is still being read…" : "No guide for this channel"}</span></a>`;
+    };
+    const rowOf = (c) => `<div class="g-row" data-ch="${esc(c.id)}"><a class="g-ch" href="#/play/${enc(c.id)}">${c.number != null ? `<span class="g-num">${c.number}</span>` : ""}${esc(c.name)}</a>
+        <div class="g-line">${line(c)}</div></div>`;
+    const FIRST = 30;   // (drawn at once; the rest just after, so a long list shows quickly on a TV box)
+    const rows = shown.slice(0, FIRST).map(rowOf).join("");
     $("#l-guide").innerHTML = `<h1>Guide</h1>
       <div class="chips"><a class="chip ${!only ? "active" : ""}" href="${link({ start })}">All</a>${d.favourites.length ? `<a class="chip ${only === "fav" ? "active" : ""}" href="#/live/guide?g=fav&start=${start}">Favourites</a>` : ""}
         ${d.groups.map((n) => `<a class="chip ${only === n ? "active" : ""}" href="#/live/guide?${new URLSearchParams({ g: n, start })}">${esc(n || "Channels")}</a>`).join("")}</div>
       <div class="actions"><a class="btn" href="${link({ start: start - hours * 3600 })}">← Earlier</a><a class="btn" href="${link({})}">Now</a><a class="btn" href="${link({ start: end })}">Later →</a></div>
       <div class="guide"><div class="g-row g-head"><span class="g-ch"></span><div class="g-line">${ticks.map((t) => `<span class="g-tick" style="left:${x(t)}">${hm(t)}</span>`).join("")}
         ${now >= start && now < end ? `<i class="g-now" style="left:${x(now)}"></i>` : ""}</div></div>${rows}</div>`;
+    for (let i = FIRST; i < shown.length; i += 40) {
+      await new Promise((ok) => setTimeout(ok, 0));
+      if (stale(tok)) return;
+      $("#l-guide .guide")?.insertAdjacentHTML("beforeend", shown.slice(i, i + 40).map(rowOf).join(""));
+    }
+    if (reading) fill();   // (not waited for: the page is drawn and focused now)
+    // while a guide is being read: asked again now and then, and the rows that were waiting filled in where they are
+    async function fill() {
+      for (let n = 0; reading && n < 15; n++) {
+        await new Promise((ok) => setTimeout(ok, 8000));
+        if (stale(tok)) return;
+        const waiting = shown.filter((c) => !(g.programmes[c.id] || []).length);
+        if (!waiting.length) return;
+        let more;
+        try {
+          more = await api(`/api/tv/livetv/guide?start=${start}&hours=${hours}&ids=${enc(waiting.map((c) => c.id).join(","))}`, { timeout: 60000 });
+        } catch { return; }
+        if (stale(tok)) return;
+        g = { ...g, programmes: { ...g.programmes, ...more.programmes } };
+        reading = !!more.reading;
+        for (const c of waiting) {
+          const el = $(`#l-guide .g-row[data-ch="${CSS.escape(c.id)}"] .g-line`);
+          if (!el || (!(g.programmes[c.id] || []).length && reading)) continue;
+          const had = el.contains(document.activeElement);
+          el.innerHTML = line(c);
+          if (had) el.querySelector(".g-prog")?.focus({ preventScroll: true });
+        }
+      }
+    }
   }
   // a channel's playing page: what's on now and next, favourite, the Guide, the last channel, the others in its group
   async function renderPlay(tok, id) {

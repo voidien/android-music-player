@@ -53,6 +53,7 @@ IDLE_STOP = float(os.environ.get("LIVETV_IDLE_STOP", "60"))                 # a 
 TUNE_WAIT = float(os.environ.get("LIVETV_TUNE_WAIT", "25"))                 # first pieces ready, at most
 CHECK_HOUR = int(os.environ.get("LIVETV_CHECK_HOUR", "4"))                  # dead channels checked at this hour (local)
 GUIDES_MAX = int(os.environ.get("LIVETV_GUIDES_MAX", str(iptv.GUIDES_MAX)))  # guides read for one list
+WANT_KEEP = 14 * 86400                                                      # a country looked at: its guides read first, this long
 SEG_RE = re.compile(r"^(s\d{1,9}\.m4s|init\.mp4)$")
 KEY_RE = re.compile(r"^[0-9a-f]{12}$")
 SECRET = secrets.token_bytes(32)   # signs the pieces' links (new on restart)
@@ -211,6 +212,9 @@ class Source:
         self.service = None
         self.guide_urls = []
         self.moved = {}        # a guide that answered 404 -> where it was found (iptv.guide_siblings)
+        self.want = {}         # countries whose channels someone looked at -> when (their guides read first)
+        self.read_urls = []    # the guides the last read went through
+        self.again = False     # asked for more while a read was under way: read again after it
         self._load_file()
 
     def path(self):
@@ -223,6 +227,7 @@ class Source:
             self.channels, self.guide, self.gmap, self.dead = d["channels"], d["guide"], d["gmap"], d.get("dead") or {}
             self.list_at, self.guide_at, self.sig = d["list_at"], d["guide_at"], d["sig"]
             self.guide_urls, self.moved = d.get("guide_urls") or [], d.get("moved") or {}
+            self.want, self.read_urls = d.get("want") or {}, d.get("read_urls") or []
             if d.get("v") != FILE_V:   # (0.2.158 and 0.2.159 kept only a list's first guide: read it all again now)
                 self.list_at = self.guide_at = 0
         except (OSError, ValueError, KeyError):
@@ -235,7 +240,8 @@ class Source:
             tmp = self.path() + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"v": FILE_V, "channels": self.channels, "guide": self.guide, "gmap": self.gmap, "dead": self.dead, "list_at": self.list_at,
-                           "guide_at": self.guide_at, "sig": self.sig, "guide_urls": self.guide_urls, "moved": self.moved}, f)
+                           "guide_at": self.guide_at, "sig": self.sig, "guide_urls": self.guide_urls, "moved": self.moved,
+                           "want": self.want, "read_urls": self.read_urls}, f)
             os.replace(tmp, self.path())
 
     def refresh(self, row, force=False, wait=False):
@@ -254,6 +260,7 @@ class Source:
                         self.channels, self.guide_urls, self.service, self.list_at, self.error = ch, gurls, info, now, None
                         if changed:
                             self.sig, self.guide_at, self.dead, self.guide, self.gmap, self.moved = sig, 0, {}, {}, {}, {}
+                            self.want, self.read_urls = {}, []
                 except iptv.IptvError as e:
                     self.error = str(e)[:200]
                     self.list_at = now - LIST_EVERY + 900
@@ -305,30 +312,66 @@ class Source:
         self._guide_held(row, force)
 
     def _guide_held(self, row, force):
-        """(read_guide with guide_busy held: released at the end)"""
+        """(read_guide with guide_busy held: released at the end; read again when more was asked for meanwhile)"""
         try:
             if not force and time.time() - self.guide_at <= GUIDE_EVERY:
                 return
+            self.again = False
             self._read_guide(row)
             self._save()
+            if self.again:
+                self.again = False
+                self._read_guide(row)
+                self._save()
         except Exception as e:   # (a guide thread never takes the server down; said on Profiles & server)
             self.guide_error = repr(e)[:200]
             app.log(f"Live TV guide for {row['name']}:", self.guide_error)
         finally:
             self.guide_busy.release()
 
+    def wanted(self):
+        """The countries asked for lately (ask_guide), the latest first."""
+        now = time.time()
+        return [cc for cc, at in sorted(self.want.items(), key=lambda x: -x[1]) if now - at < WANT_KEEP]
+
+    def ask_guide(self, row, countries):
+        """Someone looked at these countries' channels and they had no guide: their guides are read next (Free-TV's
+        every-country list names dozens of guides, and only GUIDES_MAX are read by channel count). A country is asked
+        for once (WANT_KEEP); one with no guide the last read hasn't been through is passed over."""
+        now, new = time.time(), []
+        with self.lock:
+            for cc in {c for c in countries if c}:
+                if cc in self.want and now - self.want[cc] < WANT_KEEP:
+                    continue
+                if not set(iptv.guide_order(self.channels, self.guide_urls, 0, [cc])) - set(self.read_urls):
+                    continue
+                self.want[cc] = now
+                new.append(cc)
+        if not new:
+            return False
+        app.log(f"Live TV {row['name']}: the guides for {', '.join(sorted(new))} asked for")
+        if self.guide_busy.acquire(blocking=False):
+            threading.Thread(target=self._guide_held, args=(row, True), daemon=True, name=f"livetv-guide-{self.aid}").start()
+        else:
+            self.again = True
+        return True
+
     def _read_guide(self, row):
         now = time.time()
         left = list(self.channels)
         guide, gmap, errors, read = {}, {}, [], 0
-        for url in iptv.guide_order(self.channels, self.guide_urls, GUIDES_MAX):
+        order = iptv.guide_order(self.channels, self.guide_urls, GUIDES_MAX, self.wanted())
+        self.read_urls = order
+        for url in order:
             if not left:
                 break
             ids = {t for c in left for t in iptv.tvg_ids(c)}
             names = {iptv.norm_name(c["name"]) for c in left}
+            loose = {k for c in left for k in iptv.loose_keys(c)}
             try:
                 with self._open_guide(url) as r:
-                    g = iptv.parse_xmltv(r, wanted=ids, start=now - GUIDE_BEHIND, end=now + GUIDE_AHEAD, want_names=names)
+                    g = iptv.parse_xmltv(r, wanted=ids, start=now - GUIDE_BEHIND, end=now + GUIDE_AHEAD, want_names=names,
+                                         want_loose=loose)
             except (iptv.IptvError, OSError, ValueError, SyntaxError, EOFError) as e:   # (ET.ParseError: a SyntaxError)
                 errors.append(str(e)[:120])
                 continue
@@ -697,15 +740,22 @@ class LiveRoutes:
             raise ValueError("start and hours are numbers")
         end = start + hours * 3600
         ids = set(filter(None, (self.q1(qs, "ids") or "").split(",")))
-        out = {}
+        out, reading = {}, False
         for r, s, ch in visible(self.uid):
+            unguided = {}
             for c in ch:
                 cid = chan_id(r["id"], c["key"])
                 if ids and cid not in ids:
                     continue
+                cc = iptv.country_of(c) if c["key"] not in s.gmap else None
+                if cc:
+                    unguided[cc] = unguided.get(cc, 0) + 1
                 out[cid] = [{**{k: p.get(k) for k in ("start", "stop", "title", "sub", "desc", "episode", "rating", "category")},
                              "ok": rating_ok(self.uid, p)} for p in s.programmes(c["key"], start, end)]
-        self.send_json({"start": start, "end": end, "programmes": out})
+            if ids and unguided:   # (their guides read next, when the list names some: the two countries most shown)
+                s.ask_guide(r, sorted(unguided, key=lambda k: -unguided[k])[:2])
+            reading = reading or s.reading()
+        self.send_json({"start": start, "end": end, "programmes": out, "reading": reading})
 
     def api_tv_livetv_fav(self, qs):
         """{"id": a channel's, "on": true|false, "to"?: its place}."""
@@ -720,6 +770,8 @@ class LiveRoutes:
         self.live_need()
         r, s, c = find(self.uid, cid)
         cur, nxt = s.now_next(c["key"])
+        if c["key"] not in s.gmap:
+            s.ask_guide(r, {iptv.country_of(c)})
         if not rating_ok(self.uid, cur):
             raise PermissionError(f"{cur['title']} isn't for this profile ({cur['rating']})")
         tune(r, s, c)

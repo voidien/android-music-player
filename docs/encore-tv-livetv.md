@@ -71,7 +71,23 @@ side in `web-shared/admin.js` (`liveStatus`).
   that the Live tab and the Guide say "The guide is still being read…" and Profiles & server "reading its guides…".
   Read again reads the list now and its guides in the background (the admin route's `?wait=1` waits: tests). A list
   saved before 0.2.160 (only its first guide kept) is read again at the first start (`FILE_V`).
-- **The Guide page** asks only for the channels it shows (200 at most: `?ids=`).
+- **The Guide page** asks only for the channels it shows (200 at most: `?ids=`). It draws 30 rows at once and the rest
+  in steps; while a guide is being read it asks again every 8 s (up to 15 times) and fills the waiting rows where they
+  are, without holding the page (focus settles at once). The Live tab draws its first 6 groups at once.
+- **Guides spelled their own way** (0.2.161, the owner's report "no programmes on channels"): epgshare01 writes
+  `BUZZR.Stream.us2` for Free-TV's `Buzzr.us`, so only 4 of the US list's 28 channels matched. `iptv.match_guide` now
+  tries the exact `tvg-id`, the exact name, then a loose key (`iptv.loose_key`: case, signs, bracketed tags, an id's
+  `.us2` ending and `@feed`, CamelCase, and words like HD, TV, Stream, Channel, Live, National set aside; under 3
+  letters left is no key) among the guide's channels of the same country (`iptv.country_fits`, gb = uk), those with
+  programmes first: 12 of 28, each one checked right. The XMLTV reader clears its root as it goes (67 → 33 MB).
+- **Guides for what you look at** (0.2.161, the owner's report "slow or never loads"): Free-TV's every-country list
+  (2053 channels, 97 countries) read the 4 guides with the most channels (Italy, Hungary, the UK, Greece) and never
+  the US one, so its All view (the first 200 channels, Albania first) said "No guide" on every row. Now the Guide (two
+  countries at most, those with the most channels shown) and playing a channel ask for the countries of channels with
+  no guide (`Source.ask_guide`): read at once in the background, and first from then on (`iptv.guide_order(first=)`,
+  up to `FIRST_MAX` 6), kept 14 days (`WANT_KEEP`; the save file's `"want"`, reset when the settings change). The
+  answer says `reading` and the page fills in by itself. Guides weren't read up front instead: the US ones add up to
+  hundreds of MB (US_LOCALS1 is 60 MB packed, 541 MB unpacked).
 - **The tuner** (`Tuner`, the owner's "one connection, shared"): the first person to play a channel starts one ffmpeg
   that reads it from the service once and writes fragmented-MP4 HLS (4 s pieces, the last 8 kept) under
   `DATA_DIR/livetv/tune/`; everyone watching that channel fetches the pieces from Encore. The picture is copied as it

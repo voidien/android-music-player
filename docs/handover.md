@@ -1,5 +1,20 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-11-06 evening: a /solo stretch (17:04 – 21:04 CST): the guide fix, the UI audit, then the audit's plain bugs
+
+- **Briefing answers:** fix the Live TV guide first ("slow or never loads", "no programmes on channels") and release it
+  alone; the UI and flow audit as one page; then "Clear audit bugs, then extras" (only what's plainly broken: errors,
+  dead buttons, missing loading/empty/error states; no layout or flow changes; each a small release; then the Live TV
+  extras, Remind me and record first); Xtream movies and series "Hold for the guide" (still held: `.claude/solo-questions.md`);
+  the box "Yes, test profile, if idle" (skipped: the roadie password was never saved, by the rule).
+- **The held Xtream work** stays unpushed on `roadie/still-watching-and-more` (main checkout). The releases this stretch
+  go out from `roadie/guide-fix`, made from 602399f (0.2.160). To release Xtream later: merge or rebase it onto the
+  release branch (this file will conflict: keep both sections). Never force-push.
+- **0.2.161, the guide:** docs/encore-tv-livetv.md "Guides spelled their own way" and "Guides for what you look at".
+  Found with Free-TV's lists and the epgshare01 guides they name (fetched: the lists' ids and the guide files only).
+- **The audit:** four reports (TV, phone and computer, music, shared) and a page; its ranked list marks each change
+  "fix now" (a plain bug) or "your call" (a question on the decisions page at the end).
+
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 
 - 0.2.147 / app 1.0.185: hold-OK things reachable on a computer (a ⋮ on a version's row, right-click, the menu key or

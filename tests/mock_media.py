@@ -383,6 +383,22 @@ def iptv_mock(u, host):
 #EXTINF:-1 tvg-chno="5" group-title="News",Broken Channel
 {base}/iptv/gone.ts
 """.encode(), "audio/x-mpegurl")
+    if u.path == "/iptv/world.m3u":   # (Free-TV's every-country way: a guide per country, most channels Italian, one American)
+        guides = ", ".join(f"{base}/iptv/epg/epg_ripper_{c}1.xml.gz" for c in ("AL", "GR", "HU", "IT", "UK", "US"))
+        rows = [("it", f"Canale {i}", f"Canale{i}.it") for i in range(4)] + [("hu", f"Csatorna {i}", f"Csatorna{i}.hu") for i in range(3)]
+        rows += [("gb", f"Channel {i}", f"Channel{i}.uk") for i in range(2)] + [("gr", f"Kanali {i}", f"Kanali{i}.gr") for i in range(2)]
+        rows += [("us", "Buzzr \u24bc", "Buzzr.us")]
+        return ok((f'#EXTM3U url-tvg="{guides}"\n' + "".join(
+            f'#EXTINF:-1 tvg-id="{t}" tvg-country="{cc.upper()}" group-title="{cc.upper()}",{n}\n{base}/files/live.ts?w={t}\n' for cc, n, t in rows)).encode(),
+            "audio/x-mpegurl")
+    m = re.match(r"^/iptv/epg/epg_ripper_([A-Z]{2})(\d)\.xml\.gz$", u.path)
+    if m and m.group(1) in ("AL", "GR", "HU", "IT", "UK", "US") and (m.group(1) == "US") == (m.group(2) == "2"):   # (the US one moved: US2)
+        now = int(_t.time()) // 1800 * 1800
+        t = lambda x: _t.strftime("%Y%m%d%H%M%S +0000", _t.gmtime(x))  # noqa: E731
+        cid = "BUZZR.Stream.us2" if m.group(1) == "US" else f"Nothing.{m.group(1).lower()}"   # (epgshare01's spelling)
+        xml = (f'<?xml version="1.0" encoding="UTF-8"?><tv><channel id="{cid}"><display-name>{cid}</display-name></channel>'
+               f'<programme start="{t(now - 1800)}" stop="{t(now + 1800)}" channel="{cid}"><title>Family Feud</title></programme></tv>')
+        return ok(gzip.compress(xml.encode()), "application/xml")
     if u.path in ("/iptv/guide2.xml.gz", "/xtream/xmltv.php"):   # (the list names guide1: it has moved, as guide sites' do)
         now = int(_t.time()) // 1800 * 1800
         t = lambda x: _t.strftime("%Y%m%d%H%M%S +0000", _t.gmtime(x))  # noqa: E731

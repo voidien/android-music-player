@@ -153,3 +153,53 @@ def test_an_http_error_keeps_its_status(monkeypatch):
     with pytest.raises(iptv.IptvError) as e:
         iptv.open_url("https://8.8.8.8/guide.xml")
     assert e.value.code == 404
+
+
+def test_loose_keys_for_guides_that_spell_channels_their_own_way():
+    # epgshare01 (Free-TV's guides) and Free-TV's own names and ids, as on 2026-11-06
+    k = iptv.loose_key
+    assert k("BUZZR.Stream.us2", True) == k("Buzzr.us", True) == k("Buzzr Ⓖ") == "buzzr"
+    assert k("Newsmax.TV.HD.us2", True) == k("Newsmax TV") == k("NewsmaxTV.us", True) == "newsmax"
+    assert k("Weather.Nation.TV.HD.us2", True) == k("WeatherNation") == "weathernation"
+    assert k("CBS.News.National.Stream.us2", True) == k("CBS News") == "cbsnews"
+    assert k("ABC News (720p) [Geo-blocked]") == "abcnews" and k("CNN.us@East", True) == "cnn"
+    assert k("TV") == k("HD Live") == k("") == k(None) == ""   # (nothing left to go by)
+    assert k("CNBC.World.us2", True) != k("CNBC")   # (another channel stays another channel)
+    assert iptv.id_country("Newsmax.TV.HD.us2") == "us" and iptv.id_country("BBC.One.uk") == "uk" and iptv.id_country("x") is None
+
+
+GUIDE2 = b"""<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="BUZZR.Stream.us2"><display-name>BUZZR Stream</display-name></channel>
+  <channel id="Newsmax.TV.HD.us2"><display-name>Newsmax TV HD</display-name></channel>
+  <channel id="Newsmax.ca"><display-name>Newsmax</display-name></channel>
+  <channel id="Other.us2"><display-name>Something Else</display-name></channel>
+  <programme start="20261106180000 +0000" stop="20261106190000 +0000" channel="BUZZR.Stream.us2"><title>Family Feud</title></programme>
+  <programme start="20261106180000 +0000" stop="20261106190000 +0000" channel="Newsmax.ca"><title>Canada Tonight</title></programme>
+  <programme start="20261106180000 +0000" stop="20261106190000 +0000" channel="Newsmax.TV.HD.us2"><title>Newsline</title></programme>
+  <programme start="20261106180000 +0000" stop="20261106190000 +0000" channel="Other.us2"><title>Not wanted</title></programme>
+</tv>"""
+
+
+def test_a_guide_found_loosely_and_by_country():
+    ch = [{"key": "b", "name": "Buzzr Ⓖ", "tvg_id": "Buzzr.us"}, {"key": "n", "name": "Newsmax TV", "tvg_id": "Newsmax.us"},
+          {"key": "z", "name": "Nothing Like It", "tvg_id": "Nope.us"}]
+    start = iptv.xmltv_time("20261106000000 +0000")
+    loose = {k for c in ch for k in iptv.loose_keys(c)}
+    g = iptv.parse_xmltv(io.BytesIO(GUIDE2), wanted={t for c in ch for t in iptv.tvg_ids(c)}, start=start, end=start + 86400,
+                         want_names={iptv.norm_name(c["name"]) for c in ch}, want_loose=loose)
+    assert "Other.us2" not in g and g["BUZZR.Stream.us2"][0]["title"] == "Family Feud"
+    assert iptv.match_guide(ch, g) == {"b": "BUZZR.Stream.us2", "n": "Newsmax.TV.HD.us2"}   # (the US one, not Canada's)
+    assert iptv.match_guide([{"key": "c", "name": "Newsmax", "country": "ca"}], g) == {"c": "Newsmax.ca"}
+    # (an exact tvg-id or name still comes first)
+    assert iptv.match_guide([{"key": "x", "name": "Something Else", "tvg_id": "Other.us2"}], iptv.parse_xmltv(io.BytesIO(GUIDE2))) == {"x": "Other.us2"}
+
+
+def test_the_guides_for_countries_someone_looked_at_come_first():
+    # Free-TV's every-country list: Italy has the most channels, but the US ones were looked at
+    urls = [f"https://epg.example/epg_ripper_{c}.xml.gz" for c in ("AL1", "IT1", "HU1", "UK1", "US2", "US_LOCALS1", "US_SPORTS1", "GR1")]
+    ch = [{"country": "it"}] * 9 + [{"country": "hu"}] * 5 + [{"country": "gb"}] * 4 + [{"country": "gr"}] * 3 + [{"country": "us"}] * 2
+    assert iptv.guide_order(ch, urls, 4) == [urls[1], urls[2], urls[3], urls[7]]   # (by channel count: no US guide)
+    assert iptv.guide_order(ch, urls, 4, ["us"]) == [urls[4], urls[5], urls[6], urls[1], urls[2], urls[3], urls[7]]
+    assert iptv.guide_order(ch, urls, 0, ["us"]) == [urls[4], urls[5], urls[6]] and iptv.guide_order(ch, urls, 0, ["fr"]) == []
+    assert iptv.guide_order(ch, urls, 2, ["uk", "us"])[:2] == [urls[3], urls[4]]   # (the latest asked first; "uk" is "gb")
