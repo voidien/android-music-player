@@ -69,11 +69,13 @@ ALLOW = [
     # anime (titles checked)
     _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8})$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
     _A("GET", r"^/api/tv/shows/skips/series/"), _A("POST", r"^/api/tv/shows/skips/learn$"),
+    # Live TV (livetv.py checks the groups an admin allows kids, and each programme's rating)
+    _A("GET", r"^/api/tv/livetv(/guide)?$"), _A("GET", r"^/api/tv/livetv/(play|hls|logo)/"), _A("POST", r"^/api/tv/livetv/fav$"),
     _A("GET", r"^/api/lock/state$"), _A("POST", r"^/api/lock/active$"),
     _A("GET", r"^/api/kids/(home|status)$"), _A("POST", r"^/api/kids/(leave|ask)$"),
 ]
 # starting something new (a video, a movie or an episode): not at bedtime (what's playing finishes)
-STARTS = re.compile(r"^/api/tv/(play/([^/]+)|addon/(?:play|streams)/[a-z]{1,12}/([A-Za-z0-9._:-]{1,170}))$")
+STARTS = re.compile(r"^/api/tv/(play/([^/]+)|addon/(?:play|streams)/[a-z]{1,12}/([A-Za-z0-9._:-]{1,170})|livetv/play/(lt:[0-9a-f:]{1,30}))$")
 _PLAYING, _PLAYING_LOCK = {}, threading.Lock()   # kid -> (what it started last, when): the one playing at bedtime goes on
 TITLE_ROUTE = re.compile(r"^/api/tv/addon/(?:meta|streams|play|media|sub|credits|where)/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})")
 ANIME_ROUTE = re.compile(r"^/api/tv/anime/(\d{1,8})$")
@@ -101,7 +103,7 @@ def gate(h, path, method):
         raise app.HTTPError(403, "Not for the kids profile")
     m = STARTS.match(path)
     if m:
-        what = m.group(2) or show_id(m.group(3) or "")
+        what = m.group(2) or m.group(4) or show_id(m.group(3) or "")
         bed = bedtime(h.kid)
         with _PLAYING_LOCK:
             last = _PLAYING.get(h.uid)

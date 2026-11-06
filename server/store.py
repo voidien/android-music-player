@@ -367,6 +367,10 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_addon_on (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "addon_id INTEGER NOT NULL REFERENCES tv_addons(id) ON DELETE CASCADE, updated REAL NOT NULL, PRIMARY KEY (user_id, addon_id))",
      "DROP TABLE IF EXISTS tv_addon_on"),
+    # Live TV (livetv.py): each profile's favourite channels, in its order
+    ("CREATE TABLE IF NOT EXISTS tv_live_fav (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "channel TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (user_id, channel))",
+     "DROP TABLE IF EXISTS tv_live_fav"),
 ]
 
 
@@ -1128,6 +1132,22 @@ def set_addon_on(uid, aid, on):
         _tx("INSERT OR REPLACE INTO tv_addon_on (user_id, addon_id, updated) VALUES (?,?,?)", (uid, int(aid), time.time()))
     else:
         _tx("DELETE FROM tv_addon_on WHERE user_id=? AND addon_id=?", (uid, int(aid)))
+
+
+def live_favs(uid):
+    """A profile's favourite Live TV channels ("lt:<addon>:<key>"), in its order."""
+    return [r[0] for r in conn().execute("SELECT channel FROM tv_live_fav WHERE user_id=? ORDER BY position, channel", (uid,))]
+
+
+def live_fav_set(uid, channel, on, to=None):
+    """Add (at its place `to`, else last), move, or remove a favourite channel."""
+    favs = [c for c in live_favs(uid) if c != channel]
+    if on:
+        favs.insert(len(favs) if to is None else max(0, min(len(favs), to)), channel)
+    c = conn()
+    with c:
+        c.execute("DELETE FROM tv_live_fav WHERE user_id=?", (uid,))
+        c.executemany("INSERT INTO tv_live_fav (user_id, channel, position) VALUES (?,?,?)", [(uid, x, n) for n, x in enumerate(favs[:500])])
 
 
 def extra_addons_for(uid):

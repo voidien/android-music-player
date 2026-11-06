@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.2.158",
+  "date": "2026-11-06",
+  "title": "Live TV",
+  "notes": [
+   "An admin adds Live TV on Profiles & server → Addons for movies & shows: an M3U playlist (its link, or pasted), an IPTV service's Xtream Codes login, or one of the free lists (Free-TV, Pluto TV, Samsung TV Plus, Plex's live channels). Each profile switches it on like any other addon.",
+   "Watch gets a Live tab: your favourites, then a row per group, each channel with what's on now. The Guide shows channels down and time across, three hours at a time.",
+   "Change channel with Page Up/Down or a number on a keyboard, next/previous on your phone's remote, or the Channels list while watching. Last channel takes you back to the one before.",
+   "Channels that don't play are checked each night and hidden until they work again.",
+   "Kids profiles see only the groups an admin allows for them, and nothing rated above their level.",
+   "Your server reads each channel from the service once and everyone watching it shares that one connection. Your service's limit on channels at once is kept: one more says what's already on. Channels play only through your server.",
+   "Not yet: the TV app's remote channel keys, Xtream movies and series, recording, catch-up and the other extras. They come next."
+  ]
+ },
+ {
   "version": "0.2.157",
   "date": "2026-11-06",
   "title": "More than one addon for movies and shows",
@@ -418,18 +432,6 @@
    "Known credits are also when the Up next card comes.",
    "Always a button unless you choose otherwise: Account → Shows has Show a Skip button / Skip automatically / Do nothing for intros, recaps and credits.",
    "Optional: add your own TheIntroDB key in Account → Shows (it stays on your server). After you skip an intro by hand that TheIntroDB doesn't have, Encore offers to send it, and you say yes each time."
-  ]
- },
- {
-  "version": "0.2.115",
-  "date": "2026-11-03",
-  "title": "Episode details under the player, frame rate matching, subtitle and audio sync",
-  "notes": [
-   "Under the player, for an episode: when it aired, how long it is, its description, and a line about the show (year, genres, rating, with its summary a tap away). Then the rest of the season, each with its picture and description: tap one to play it, in the version most like this one. Watched ones are marked. Movies get their own description, year, genres and rating.",
-   "The version's long addon lines now fold into one line (\"Version: FHD · 1080p · HEVC · 430 MB\") that opens to show them all. It updates when Encore moves on to another version by itself.",
-   "Match the TV's frame rate (TV app): a film at 24 frames a second switches your TV to 24 Hz, so slow pans don't judder. Playback waits while the TV switches, and the TV goes back to its own rate when you leave Encore. Account → Match the TV's frame rate: everything (YouTube too), movies & shows only, or off.",
-   "Subtitle timing: earlier or later in quarter-second steps, from Audio & subtitles (or the Subtitles list). Remembered for that version, on the TV app and in a browser.",
-   "Audio delay (TV app): the sound earlier or later than the picture in 50 ms steps, for a receiver or Bluetooth that lags. Remembered on that device. It's in Audio & subtitles and the Audio list."
   ]
  }
 ]

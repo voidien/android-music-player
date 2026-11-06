@@ -60,7 +60,11 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi
   "-f", "lavfi", "-i", "sine=frequency=880:duration=20", "-map", "0:v", "-map", "1:a", "-map", "2:a", "-t", "20", "-c:v", "libvpx-vp9", "-deadline", "realtime",
   "-cpu-used", "8", "-g", "25", "-ac", "2", "-c:a", "libopus", "-b:a", "48k", "-metadata:s:a:0", "language=jpn", "-metadata:s:a:1", "language=eng",
   "-disposition:a:0", "default", "-disposition:a:1", "0", "-f", "webm", path.join(files, "dual-sound.webm")]);
+// Live TV's channels (mock_media.py's IPTV list: /files/live.ts): AV1 picture, no sound (this Chromium has no AAC), read as if live
+execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25", "-t", "60", "-c:v", av1, ...speed, "-g", "25",
+  "-an", "-f", "matroska", path.join(files, "live.ts")]);
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1", MOCK_FILES_DIR: files,
+  LIVETV_INPUT_ARGS: "-re", LIVETV_BACKGROUND: "0",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6", TV_MIN_REAL_S: "0",
   REAL_DEBRID_URL: `http://127.0.0.1:${MEDIA}/rd/rest/1.0`, DEBRID_CHECK_EVERY: "1",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
@@ -1994,6 +1998,40 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].some((h) => /Free classics.*Free Films/.test(h.textContent)), null, { timeout: 20000 });
   ok(true, "Account: switched on; its row joins Movies, saying which addon it's from");
   await page.evaluate(() => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => Promise.all(d.addons.map((x) => fetch(`/api/admin/tv/addons/${x.id}`, { method: "DELETE" })))));
+
+  // --- Live TV (livetv.py; the owner's picks, 2026-11-06): an admin adds an IPTV list; the Live tab, its Guide, a channel
+  // playing through the server's tuner, channel up, a favourite
+  await page.evaluate((m) => fetch("/api/admin/tv/addons", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "iptv", name: "Home IPTV", everyone: true, settings: { source: "m3u", url: `http://127.0.0.1:${m}/iptv/list.m3u` } }) }), MEDIA);
+  await page.goto(BASE + "/#/movies");
+  await waitFor(page, () => fetch("/api/tv/addon").then((r) => r.json()).then((d) => d.live));
+  await page.waitForSelector("#m-rows .tcard");
+  await page.goto(BASE + "/#/live");
+  await page.waitForSelector("#l-rows .lcard");
+  ok(await page.$('.watch-tabs a.active[href="#/live"]') && (await page.$$eval("#l-rows h2", (h) => h.map((x) => x.textContent))).join("|") === "News|Kids|Movies"
+    && /Morning News/.test(await page.textContent("#l-rows")), "Live: a row per group, each channel with what's on (Watch's Live tab)");
+  await shot(page, "live-tab");
+  await page.click('#l-rows a[href="#/live/guide"]');
+  await page.waitForSelector(".guide .g-prog");
+  ok(/Morning News/.test(await page.textContent(".guide")) && /Cartoons/.test(await page.textContent(".guide")) && await page.$(".guide .g-now"),
+    "the Guide: channels down, time across, now marked");
+  await shot(page, "live-guide");
+  await page.click(".guide .g-row:not(.g-head) a.g-ch >> nth=0");
+  await page.waitForFunction(() => /Test News/.test(document.querySelector("#w-info .w-title")?.textContent || "") && /Morning News/.test(document.querySelector("#w-info").textContent), null, { timeout: 40000 });
+  await page.waitForFunction(() => { const v = [...document.querySelectorAll("video")].find((x) => x.currentTime > 0); return v && v.currentTime > 1.5 && !v.paused; }, null, { timeout: 40000 });
+  ok(true, "a channel plays, through the server's tuner (its page: what's on now and next)");
+  await page.click("#l-fav");
+  await waitFor(page, () => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.favourites.length === 1));
+  ok(true, "Favourite: kept for this profile");
+  await page.click("#stage-slot");
+  await page.keyboard.press("PageUp");
+  await page.waitForFunction(() => /Kids Fun/.test(document.querySelector("#w-info .w-title")?.textContent || ""), null, { timeout: 40000 });
+  ok(/^#\/play\/lt/.test(await page.evaluate(() => location.hash)) && await page.$("#l-last"), "Page Up: the next channel (its number's); Last channel offered");
+  await page.click("#l-last");
+  await page.waitForFunction(() => /Test News/.test(document.querySelector("#w-info .w-title")?.textContent || ""), null, { timeout: 40000 });
+  ok(true, "Last channel: back to the one before");
+  await page.evaluate(() => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => Promise.all(d.addons.map((x) => fetch(`/api/admin/tv/addons/${x.id}`, { method: "DELETE" })))));
+  await page.goto(BASE + "/#/");
 
   // --- Profiles & server → Server settings (they used to be .env lines): a country for Discover, a Test, the keys never shown
   await music.goto(MUSIC + "/#/admin");

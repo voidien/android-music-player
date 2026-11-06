@@ -1138,3 +1138,30 @@ body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger ca
 .upd-ver { margin: 10px 0; }
 .upd-ver ul { margin: 4px 0 0; padding-left: 20px; }
 .upd-after { max-width: 640px; }
+
+/* Live TV (Live in app.js; server/livetv.py): channel cards (the logo on a plain card; its name when there's none),
+   the Guide (channels down, three hours across), and a channel number being typed */
+.lcard .live-thumb { display: grid; place-items: center; }
+.lcard .live-thumb img { position: absolute; inset: 0; object-fit: contain; padding: 14% 18%; box-sizing: border-box; }
+.lcard .live-thumb img + .live-name { display: none; }
+.lcard .live-name { font-weight: 600; padding: 0 10px; text-align: center; color: var(--muted); }
+.live-now p { margin: 4px 0; }
+.guide { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); margin-top: 12px; }
+.guide .g-row { display: grid; grid-template-columns: minmax(120px, 18%) minmax(480px, 1fr); border-top: 1px solid var(--line); min-height: 52px; }
+.guide .g-head { border-top: 0; min-height: 28px; position: sticky; top: 0; background: var(--bg); z-index: 1; }
+.guide .g-ch { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--text); text-decoration: none; font-weight: 600;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-right: 1px solid var(--line); }
+.guide .g-num { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2ch; }
+.guide .g-line { position: relative; }
+.guide .g-tick { position: absolute; top: 6px; font-size: 12px; color: var(--muted); padding-left: 4px; border-left: 1px solid var(--line); }
+.guide .g-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+.guide .g-prog { position: absolute; top: 4px; bottom: 4px; box-sizing: border-box; padding: 4px 8px; border-radius: 8px; background: var(--card);
+  color: var(--text); text-decoration: none; overflow: hidden; display: flex; flex-direction: column; justify-content: center; border: 1px solid transparent; }
+.guide .g-prog b { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guide .g-prog span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guide .g-prog.on { background: var(--bg2); border-color: var(--line); }
+.guide .g-prog.not { opacity: .5; }
+.guide .g-prog.none { background: transparent; }
+.guide .g-prog:focus-visible, .guide .g-ch:focus-visible, .guide .g-prog:hover { outline: 2px solid var(--accent2); outline-offset: -2px; }
+.live-num { position: fixed; top: 24px; right: 32px; z-index: 50; font-size: 48px; font-weight: 700; background: var(--player-bg); padding: 8px 18px;
+  border-radius: var(--radius); font-variant-numeric: tabular-nums; }

@@ -46,6 +46,19 @@
 - 2026-11-06 afternoon: the owner shelved the Roku. Next: Encore's own addon system and a Live TV (IPTV) addon, on
   the decisions page https://claude.ai/artifact/FTqLjermaN2jiiHrNqm8yn (db collection `picks`; memory
   addons-page-2026-11-06). Nothing built until it's answered.
+- 2026-11-06 evening: the page is answered (memory addons-page-2026-11-06). **0.2.157 released** (several addons per
+  profile: `server/addonset.py`, green, 658 page checks, pushed). **Live TV (phase 2) in progress, committed locally as
+  WIP, not released**: `server/iptv.py` (M3U, XMLTV, Xtream; its own address rule `address_ok`), `server/livetv.py`
+  (the "iptv" addon kind, Source lists/guides, the ffmpeg tuner writing fMP4 HLS, shared per channel, started from one
+  lasting thread with PR_SET_PDEATHSIG; routes; logos; kids groups/ratings), `tv_live_fav`, `clean_item` type
+  "livetv", page `Live` module (Live tab, Guide, `#/play/lt:…`, keys, overlay Channels/On now), admin Live status.
+  Passing: pytest 157, livetv_test 41, tv_smoke_test, smoke_test, tv_addons_test (its exact-match fixed after).
+  **Not yet**: the page test's new Live section never ran (tv_web_test.mjs: AV1 live.ts, -re); the full cycle
+  (my copy: scratchpad cycle.sh, with livetv_test); docs/encore-tv-livetv.md (named in the modules, not written); the
+  CLAUDE.md map line; version 0.2.158 + changes message. Then Live TV's next releases: Xtream movies/series (versions
+  and rows), the six extras (record, remind, catch-up, pause live, your teams, two channels), an app update for the
+  box remote's channel keys; then more addons (yt-dlp sites, own files, Internet Archive; ratings, lists as rows) and
+  the features (watch together, hide spoilers, seek previews, film chapters, phone downloads).
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 

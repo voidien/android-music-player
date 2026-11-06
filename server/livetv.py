@@ -1,0 +1,712 @@
+"""Encore TV Live TV: the IPTV addon (the owner's picks, 2026-11-06; docs/encore-tv-livetv.md).
+
+An admin adds it on Profiles & server → Addons for movies & shows (kind "iptv": an M3U playlist by link or pasted, an
+Xtream Codes login, or one of the free lists), and each profile switches it on like any added addon. Its channels and
+guide are kept here (`Source`, refreshed in the background, saved under DATA_DIR/livetv); the Live tab, its Guide,
+favourites and playing are the routes in `LiveRoutes`.
+
+Playing goes through a tuner (`Tuner`): one ffmpeg per channel being watched reads it from the service once and writes
+short HLS pieces the devices fetch from this server (the owner's pick: one connection to the service, shared), with the
+sound made AAC so browsers play it too. It stops a minute after nobody asks for it. Streams only ever come from this
+server.
+"""
+import concurrent.futures
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+
+import addonset
+import iptv
+
+app = None
+
+KIND = "iptv"
+NAME = "Live TV (IPTV)"
+BRINGS = "Live TV"
+ABOUT = ("Your IPTV lists as a Live tab: channels by group, favourites, numbers and a guide, played through this server. "
+         "An M3U playlist (a link, or pasted), an IPTV service's Xtream Codes login, or one of the free lists.")
+SOURCES_ = [["m3u", "An M3U playlist (its link)"], ["paste", "An M3U playlist (pasted)"], ["xtream", "An Xtream Codes login"]] + \
+    [[f"free:{k}", f"Free: {v[0]}"] for k, v in iptv.FREE_LISTS.items()]
+FORM = [
+    {"name": "source", "label": "What it reads", "type": "select", "options": SOURCES_},
+    {"name": "url", "label": "The playlist's link", "type": "url", "help": "For an M3U playlist's link", "placeholder": "https://…/playlist.m3u"},
+    {"name": "text", "label": "The playlist", "type": "textarea", "help": "For a pasted one: the file's text, starting #EXTM3U", "placeholder": "#EXTM3U"},
+    {"name": "server", "label": "The service's address", "type": "text", "help": "For an Xtream Codes login", "placeholder": "http://iptv.example.com:8080"},
+    {"name": "username", "label": "Username", "type": "text", "help": "For an Xtream Codes login"},
+    {"name": "password", "label": "Password", "type": "password", "help": "For an Xtream Codes login (kept on this server, never shown again)"},
+    {"name": "kids_groups", "label": "Groups kids profiles see", "type": "text",
+     "help": "Group names, separated by commas. Empty: no Live TV for kids profiles"},
+]
+LIST_EVERY = float(os.environ.get("LIVETV_LIST_EVERY", str(6 * 3600)))     # the channel list read again
+GUIDE_EVERY = float(os.environ.get("LIVETV_GUIDE_EVERY", str(6 * 3600)))   # the guide read again
+GUIDE_AHEAD = 36 * 3600                                                     # how far ahead the guide is kept
+GUIDE_BEHIND = 3 * 3600
+IDLE_STOP = float(os.environ.get("LIVETV_IDLE_STOP", "60"))                 # a tuner nobody asks for, stopped
+TUNE_WAIT = float(os.environ.get("LIVETV_TUNE_WAIT", "25"))                 # first pieces ready, at most
+CHECK_HOUR = int(os.environ.get("LIVETV_CHECK_HOUR", "4"))                  # dead channels checked at this hour (local)
+SEG_RE = re.compile(r"^(s\d{1,9}\.m4s|init\.mp4)$")
+KEY_RE = re.compile(r"^[0-9a-f]{12}$")
+SECRET = secrets.token_bytes(32)   # signs the pieces' links (new on restart)
+FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
+INPUT_ARGS = os.environ.get("LIVETV_INPUT_ARGS", "").split()   # (tests: "-re", a file read as if it were live)
+
+SOURCES = {}       # addon id -> Source
+SOURCES_LOCK = threading.Lock()
+TUNERS = {}        # (addon id, channel key) -> Tuner
+SPAWNER = concurrent.futures.ThreadPoolExecutor(1, "livetv-spawn")   # (its one thread stays: see Tuner.start)
+TUNERS_LOCK = threading.Lock()
+
+
+def setup(app_module):
+    global app
+    app = app_module
+    addonset.register(KIND, __import__(__name__))
+    os.makedirs(os.path.join(app.DATA_DIR, "livetv"), exist_ok=True)
+    shutil.rmtree(os.path.join(app.DATA_DIR, "livetv", "tune"), ignore_errors=True)   # (a restart's leftovers)
+    if os.environ.get("LIVETV_BACKGROUND", "1") != "0":
+        threading.Thread(target=_loop, daemon=True, name="livetv").start()
+    threading.Thread(target=_reaper, daemon=True, name="livetv-tuners").start()
+    import atexit
+    atexit.register(stop_all)
+
+
+# ------------------------------------------------------------ the addon's settings (Profiles & server)
+def _groups(v):
+    return [g.strip()[:80] for g in (v or "").split(",") if g.strip()][:100]
+
+
+def clean_settings(new, old):
+    """An admin's form -> the settings kept (ValueError: why not). A password left empty keeps the one saved. The list
+    is read once now, so a wrong link or login says so at once."""
+    old = old or {}
+    src = new.get("source") if isinstance(new.get("source"), str) else old.get("source") or "m3u"
+    if src not in {s[0] for s in SOURCES_}:
+        raise ValueError("Pick what it reads")
+    out = {"source": src, "kids_groups": _groups(new.get("kids_groups") if isinstance(new.get("kids_groups"), str) else ",".join(old.get("kids_groups") or []))}
+    if src == "m3u":
+        url = (new.get("url") or old.get("url") or "").strip()
+        if not re.match(r"^https?://", url, re.I):
+            raise ValueError("Paste the playlist's link (http:// or https://)")
+        out["url"] = url[:2000]
+    elif src == "paste":
+        text = new.get("text") if isinstance(new.get("text"), str) and new.get("text").strip() else old.get("text") or ""
+        if "#EXTINF" not in text:
+            raise ValueError("Paste the playlist's text (it starts #EXTM3U and has #EXTINF lines)")
+        if len(text) > 8_000_000:
+            raise ValueError("That playlist is too big to paste (8 MB at most): use its link")
+        out["text"] = text
+    elif src == "xtream":
+        try:
+            out["server"] = iptv.xtream_base(new.get("server") or old.get("server"))
+        except iptv.IptvError:
+            raise ValueError("Type the service's address (like http://iptv.example.com:8080)")
+        out["username"] = (new.get("username") or old.get("username") or "").strip()[:200]
+        out["password"] = (new.get("password") or old.get("password") or "")[:200]
+        if not out["username"] or not out["password"]:
+            raise ValueError("Type the service's username and password")
+    try:
+        channels, _, info = read_list(out)
+    except iptv.IptvError as e:
+        raise ValueError(f"Couldn't read it: {e}")
+    if not channels:
+        raise ValueError("Read it, but it has no channels Encore can play (http:// or https:// links)")
+    if info:
+        out["service"] = info
+    return out
+
+
+def public_settings(s):
+    """What Profiles & server shows of its settings (never a password, a link's path or a pasted list)."""
+    src = s.get("source", "")
+    what = dict(SOURCES_).get(src, src)
+    host = None
+    if src == "m3u":
+        host = re.sub(r"^https?://([^/]+).*$", r"\1", s.get("url", ""))
+    elif src == "xtream":
+        host = re.sub(r"^https?://([^/]+).*$", r"\1", s.get("server", ""))
+    return {"source": what, "host": host, "kids_groups": s.get("kids_groups") or [], "user": s.get("username") if src == "xtream" else None,
+            "allowed": (s.get("service") or {}).get("max")}
+
+
+class _Impl:
+    """As an addon for movies and shows (addonset): nothing yet (channels have their own tab; an Xtream service's movies
+    and series come next)."""
+    def __init__(self, row):
+        self.row = row
+
+    def manifest(self):
+        return {"name": self.row["name"], "catalogs": [], "meta": False, "streams": False, "subtitles": False, "scope": {}}
+
+    def version(self):
+        return "1"
+
+
+def part(row, uid=None):
+    return _Impl(row)
+
+
+# ------------------------------------------------------------ reading a list and its guide
+def read_list(s):
+    """(channels, the guide's link or None, the service's login info or None) for a settings dict."""
+    src = s["source"]
+    if src == "xtream":
+        info = iptv.xtream_login(s["server"], s["username"], s["password"])
+        return iptv.xtream_channels(s["server"], s["username"], s["password"]), iptv.xtream_guide_url(s["server"], s["username"], s["password"]), info
+    if src == "paste":
+        head, ch = iptv.parse_m3u(s["text"])
+    else:
+        url = iptv.FREE_LISTS[src[5:]][1] if src.startswith("free:") else s["url"]
+        head, ch = iptv.parse_m3u(iptv.text_of(iptv.fetch(url)))
+    return ch, iptv.guide_url_of(head), None
+
+
+class Source:
+    """One IPTV addon's channels and guide, kept in memory and in DATA_DIR/livetv/<id>.json."""
+
+    def __init__(self, aid):
+        self.aid = aid
+        self.lock, self.busy = threading.Lock(), threading.Lock()
+        self.channels, self.guide, self.gmap, self.dead = [], {}, {}, {}
+        self.list_at = self.guide_at = 0
+        self.error = self.guide_error = None
+        self.sig = None        # its settings when read (changed: read again)
+        self.service = None
+        self.guide_url = None
+        self._load_file()
+
+    def path(self):
+        return os.path.join(app.DATA_DIR, "livetv", f"{self.aid}.json")
+
+    def _load_file(self):
+        try:
+            with open(self.path(), encoding="utf-8") as f:
+                d = json.load(f)
+            self.channels, self.guide, self.gmap, self.dead = d["channels"], d["guide"], d["gmap"], d.get("dead") or {}
+            self.list_at, self.guide_at, self.sig, self.guide_url = d["list_at"], d["guide_at"], d["sig"], d.get("guide_url")
+        except (OSError, ValueError, KeyError):
+            pass
+
+    def _save(self):
+        tmp = self.path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"channels": self.channels, "guide": self.guide, "gmap": self.gmap, "dead": self.dead, "list_at": self.list_at,
+                       "guide_at": self.guide_at, "sig": self.sig, "guide_url": self.guide_url}, f)
+        os.replace(tmp, self.path())
+
+    def refresh(self, row, force=False):
+        """Read the list (and then the guide) again when it's due, or its settings changed. One at a time; a list or
+        guide that fails is tried again in 15 or 30 minutes."""
+        if not self.busy.acquire(blocking=False):
+            return
+        try:
+            sig = hashlib.sha256(json.dumps(row["settings"], sort_keys=True).encode()).hexdigest()
+            now, changed = time.time(), sig != self.sig
+            if force or changed or now - self.list_at > LIST_EVERY:
+                try:
+                    ch, gurl, info = read_list(row["settings"])
+                    with self.lock:
+                        self.channels, self.guide_url, self.service, self.list_at, self.error = ch, gurl, info, now, None
+                        if changed:
+                            self.sig, self.guide_at, self.dead, self.guide, self.gmap = sig, 0, {}, {}, {}
+                except iptv.IptvError as e:
+                    self.error = str(e)[:200]
+                    self.list_at = now - LIST_EVERY + 900
+                    app.log(f"Live TV list {row['name']} not read:", self.error)
+                    if not self.channels or changed:
+                        return
+            if self.guide_url and (force or now - self.guide_at > GUIDE_EVERY):
+                self.read_guide(row)
+            self._save()
+        finally:
+            self.busy.release()
+
+    def read_guide(self, row):
+        wanted = {c["tvg_id"] for c in self.channels if c["tvg_id"]}
+        now = time.time()
+        try:
+            with iptv.fetch_stream(self.guide_url) as r:
+                g = iptv.parse_xmltv(r, wanted=None, start=now - GUIDE_BEHIND, end=now + GUIDE_AHEAD)
+        except (iptv.IptvError, OSError, ValueError, SyntaxError) as e:   # (ET.ParseError: a SyntaxError)
+            self.guide_error = str(e)[:200]
+            self.guide_at = now - GUIDE_EVERY + 1800
+            app.log(f"Live TV guide for {row['name']} not read:", self.guide_error)
+            return
+        gmap = iptv.match_guide(self.channels, g)
+        keep = set(gmap.values()) | wanted
+        with self.lock:
+            self.guide = {k: v for k, v in g.items() if k is not None and k in keep}
+            self.gmap, self.guide_at, self.guide_error = gmap, now, None
+
+    def programmes(self, key, start, end):
+        gid = self.gmap.get(key)
+        return [p for p in self.guide.get(gid, []) if p["stop"] > start and p["start"] < end] if gid else []
+
+    def now_next(self, key, now=None):
+        now = now or time.time()
+        ps = self.programmes(key, now - 1, now + 6 * 3600)
+        cur = next((p for p in ps if p["start"] <= now < p["stop"]), None)
+        nxt = next((p for p in ps if p["start"] >= (cur["stop"] if cur else now)), None)
+        return cur, nxt
+
+
+def source(aid):
+    with SOURCES_LOCK:
+        s = SOURCES.get(aid)
+        if not s:
+            s = SOURCES[aid] = Source(aid)
+        return s
+
+
+def rows():
+    return [r for r in app.store.extra_addons() if r["kind"] == KIND]
+
+
+def _loop():
+    """Lists and guides read again when due; dead channels checked once a night."""
+    checked = None
+    while True:
+        try:
+            for r in rows():
+                source(r["id"]).refresh(r)
+            today = time.strftime("%Y-%m-%d")
+            if time.localtime().tm_hour == CHECK_HOUR and checked != today:
+                checked = today
+                for r in rows():
+                    check_dead(r)
+        except Exception as e:   # (keeps going: one bad list never stops the rest)
+            app.log("Live TV:", repr(e)[:300])
+        time.sleep(30)
+
+
+def _reaper():
+    while True:
+        time.sleep(5)
+        try:
+            _reap()
+        except Exception as e:
+            app.log("Live TV tuners:", repr(e)[:200])
+
+
+def removed(aid):
+    """An admin removed an IPTV addon: its channels stop, and what was kept of it goes."""
+    with TUNERS_LOCK:
+        gone = [(k, t) for k, t in TUNERS.items() if k[0] == aid]
+        for k, _ in gone:
+            TUNERS.pop(k, None)
+    for _, t in gone:
+        t.stop()
+    with SOURCES_LOCK:
+        SOURCES.pop(aid, None)
+    try:
+        os.remove(os.path.join(app.DATA_DIR, "livetv", f"{aid}.json"))
+    except OSError:
+        pass
+
+
+def status(aid):
+    """Profiles & server: its channels, guide, hidden ones and what's on now."""
+    s = source(aid)
+    with TUNERS_LOCK:
+        on = [t.name for (a, _), t in TUNERS.items() if a == aid]
+    return {"channels": len(s.channels), "hidden": len(s.dead), "guide": bool(s.guide), "read": s.list_at or None,
+            "error": s.error, "guide_error": s.guide_error, "playing": on}
+
+
+# ------------------------------------------------------------ channels that don't play (the owner's pick: hidden)
+def probe_channel(c, timeout=12):
+    """Whether a channel answers: its playlist (HLS) or its first bytes."""
+    try:
+        with iptv.open_url(c["url"], timeout, c.get("headers")) as r:
+            head = r.read(65536)
+    except (iptv.IptvError, OSError):
+        return False
+    return bool(head) and (b"#EXTM3U" in head[:64] or not c["url"].split("?")[0].endswith(".m3u8"))
+
+
+def check_dead(row):
+    s = source(row["id"])
+    allowed = (row["settings"].get("service") or {}).get("max") or 0
+    dead = {}
+    for c in list(s.channels)[:3000]:
+        with TUNERS_LOCK:
+            playing = {k for (a, k) in TUNERS if a == row["id"]}
+        if allowed and len(playing) >= allowed:
+            # (a check would be one connection too many for the service, and could cut off whoever's watching)
+            app.log(f"Live TV {row['name']}: dead channels not checked, its {allowed} connection(s) in use")
+            return
+        if c["key"] in playing:
+            continue
+        if not probe_channel(c):
+            dead[c["key"]] = time.time()
+        time.sleep(0.3)
+    with s.lock:
+        s.dead = dead
+    s._save()
+    app.log(f"Live TV {row['name']}: {len(dead)} of {len(s.channels)} channels don't play now (hidden until they do)")
+
+
+# ------------------------------------------------------------ a profile's channels
+def kid_level(uid):
+    if not app.store.kid_parent(uid):
+        return None
+    k = app.store.kid(uid)
+    return ((k or {}).get("settings") or {}).get("level") or "little"
+
+
+def visible(uid):
+    """[(addon row, Source, [channel])] this profile may see: its switched-on IPTV addons' working channels (a kids
+    profile: only the admin's groups for kids)."""
+    on = app.store.addons_on(uid)
+    kid = kid_level(uid)
+    out = []
+    for r in rows():
+        if r["id"] not in on:
+            continue
+        s = source(r["id"])
+        if not s.channels and not s.list_at:
+            s.refresh(r)
+        ch = [c for c in s.channels if c["key"] not in s.dead]
+        if kid:
+            allowed = {g.lower() for g in r["settings"].get("kids_groups") or []}
+            ch = [c for c in ch if c["group"].lower() in allowed]
+        out.append((r, s, ch))
+    return out
+
+
+def rating_ok(uid, p):
+    """A programme a kids profile may watch: no rating given, or one its level allows."""
+    kid = kid_level(uid)
+    if not kid or not p or not p.get("rating"):
+        return True
+    import kids
+    _, movies, shows = kids.LEVELS.get(kid, kids.LEVELS["little"])
+    return p["rating"].upper() in movies | shows
+
+
+def chan_id(aid, key):
+    return f"lt:{aid}:{key}"
+
+
+def public_channel(r, s, c, now, uid):
+    cur, nxt = s.now_next(c["key"], now)
+    pub = lambda p: p and {k: p.get(k) for k in ("start", "stop", "title", "sub", "episode", "rating", "category")}  # noqa: E731
+    return {"id": chan_id(r["id"], c["key"]), "name": c["name"], "group": c["group"], "number": c["number"],
+            "logo": f"/api/tv/livetv/logo/{r['id']}/{c['key']}" if c.get("logo") else None,   # (through this server: logos are often plain http)
+            "source": r["name"], "now": pub(cur), "next": pub(nxt), "ok": rating_ok(uid, cur)}
+
+
+def find(uid, cid):
+    """(row, Source, channel) for a channel id this profile may watch, or LookupError."""
+    m = re.match(r"^lt:(\d{1,9}):([0-9a-f]{12})$", cid or "")
+    if not m:
+        raise LookupError("no such channel")
+    aid, key = int(m.group(1)), m.group(2)
+    for r, s, ch in visible(uid):
+        if r["id"] == aid:
+            c = next((x for x in ch if x["key"] == key), None)
+            if c:
+                return r, s, c
+    raise LookupError("no such channel")
+
+
+# ------------------------------------------------------------ the tuner: one ffmpeg per channel watched
+class Tuner:
+    def __init__(self, row, c):
+        self.aid, self.key, self.c, self.name = row["id"], c["key"], c, c["name"]
+        self.dir = os.path.join(app.DATA_DIR, "livetv", "tune", f"{self.aid}-{self.key}")
+        self.used = time.time()
+        self.started = time.time()
+        self.proc = None
+        self.error = None
+
+    def start(self):
+        if not iptv.address_ok(self.c["url"]):
+            raise PermissionError(f"Encore won't play {self.name} from that address")
+        shutil.rmtree(self.dir, ignore_errors=True)
+        os.makedirs(self.dir, exist_ok=True)
+        h = self.c.get("headers") or {}
+        cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-user_agent", h.get("User-Agent") or iptv.UA]
+        extra = "".join(f"{k}: {v}\r\n" for k, v in h.items() if k != "User-Agent")
+        if extra:
+            cmd += ["-headers", extra]
+        cmd += ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-rw_timeout", "15000000",
+                *INPUT_ARGS, "-i", self.c["url"], "-map", "0:v:0?", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
+                # (fragmented MP4: browsers play it as it is, as the app does; MPEG-TS would need a converter in the page)
+                "-f", "hls", "-hls_time", "4", "-hls_list_size", "8", "-hls_flags", "delete_segments+omit_endlist+independent_segments",
+                "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
+                "-hls_segment_filename", os.path.join(self.dir, "s%06d.m4s"), os.path.join(self.dir, "index.m3u8")]
+        # (started from one thread that lives as long as the server: Linux's death signal follows the thread that started it)
+        self.proc = SPAWNER.submit(subprocess.Popen, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, preexec_fn=_die_with_us).result()
+        threading.Thread(target=self._errors, daemon=True).start()
+
+    def _errors(self):
+        try:
+            for line in self.proc.stderr:
+                self.error = line.decode("utf-8", "replace").strip()[:200] or self.error
+        except (OSError, ValueError):
+            pass
+
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def ready(self):
+        try:
+            with open(os.path.join(self.dir, "index.m3u8"), encoding="utf-8") as f:
+                return f.read().count("#EXTINF") >= 2
+        except OSError:
+            return False
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def _die_with_us():
+    """(In the tuner's ffmpeg, before it starts) stop when the server stops, however it stops: a live channel never
+    ends by itself (Linux's PR_SET_PDEATHSIG; elsewhere, stop_all at exit)."""
+    try:
+        import ctypes
+        import signal
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)
+    except (OSError, AttributeError):
+        pass
+
+
+def stop_all():
+    with TUNERS_LOCK:
+        gone = list(TUNERS.values())
+        TUNERS.clear()
+    for t in gone:
+        t.stop()
+
+
+def tune(row, s, c):
+    """The channel's tuner, started (and waited for) when it isn't running: shared by everyone watching it. An Xtream
+    service allows so many at once: one more is refused, saying what's on."""
+    k = (row["id"], c["key"])
+    with TUNERS_LOCK:
+        t = TUNERS.get(k)
+        if t and not t.alive():
+            t.stop()
+            TUNERS.pop(k, None)
+            t = None
+        if not t:
+            allowed = (row["settings"].get("service") or {}).get("max") or 0
+            busy = [x for (a, _), x in TUNERS.items() if a == row["id"]]
+            if allowed and len(busy) >= allowed:
+                raise PermissionError(f"Your IPTV service allows {allowed} channel{'s' if allowed > 1 else ''} at once: "
+                                      f"{', '.join(x.name for x in busy)} {'is' if len(busy) == 1 else 'are'} on now")
+            t = Tuner(row, c)
+            t.start()
+            TUNERS[k] = t
+    t.used = time.time()
+    end = time.time() + TUNE_WAIT
+    while not t.ready() and time.time() < end and t.alive():
+        t.used = time.time()   # (waiting for it counts as asking: the reaper leaves it)
+        time.sleep(0.25)
+    if not t.ready():
+        why = t.error or "it didn't start"
+        with TUNERS_LOCK:
+            if TUNERS.get(k) is t:
+                TUNERS.pop(k, None)
+        t.stop()
+        raise app.UpstreamError(f"{c['name']} didn't start playing ({why})")
+    return t
+
+
+def _reap():
+    now = time.time()
+    with TUNERS_LOCK:
+        gone = [(k, t) for k, t in TUNERS.items() if now - t.used > IDLE_STOP or not t.alive()]
+        for k, _ in gone:
+            TUNERS.pop(k, None)
+    for _, t in gone:
+        t.stop()
+
+
+def sig(uid, aid, key):
+    return hmac.new(SECRET, f"{uid}:{aid}:{key}".encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def watching():
+    """Channels on now (Server stats; restarting waits): [{name, since}]."""
+    with TUNERS_LOCK:
+        return [{"name": t.name, "since": t.started} for t in TUNERS.values()]
+
+
+# ------------------------------------------------------------ routes (mixed into TVRoutes)
+class LiveRoutes:
+
+    def live_need(self):
+        app.need_access(self.user, "tv_addons")
+
+    def api_tv_livetv(self, qs):
+        """The Live tab: favourites (this profile's, in its order), then the channels by group, each with what's on."""
+        self.live_need()
+        now = time.time()
+        favs = app.store.live_favs(self.uid)
+        out, groups, sources = {}, [], []
+        for r, s, ch in visible(self.uid):
+            sources.append({"name": r["name"], "channels": len(ch), "guide": bool(s.guide), "error": s.error if self.user["is_admin"] else None})
+            for c in ch:
+                p = public_channel(r, s, c, now, self.uid)
+                out[p["id"]] = p
+                if c["group"] not in groups:
+                    groups.append(c["group"])
+        self.send_json({"sources": sources, "favourites": [f for f in favs if f in out], "groups": groups,
+                        "channels": sorted(out.values(), key=lambda x: (x["number"] is None, x["number"] or 0)), "now": now})
+
+    def api_admin_livetv_check(self, qs, aid):
+        """Profiles & server → Check now: read the list and its guide again, and (?dead=1) which channels play."""
+        row = app.store.extra_addon(aid)
+        if not row or row["kind"] != KIND:
+            raise LookupError("no such Live TV addon")
+        source(row["id"]).refresh(row, force=True)
+        if self.q1(qs, "dead") == "1":
+            check_dead(row)
+        self.send_json(status(row["id"]))
+
+    def api_tv_livetv_guide(self, qs):
+        """?start=&hours= (up to 12): each channel's programmes in that window (?ids=: only those)."""
+        self.live_need()
+        now = time.time()
+        try:
+            start = float(self.q1(qs, "start") or now)
+            hours = min(12.0, max(0.5, float(self.q1(qs, "hours") or 3)))
+        except ValueError:
+            raise ValueError("start and hours are numbers")
+        end = start + hours * 3600
+        ids = set(filter(None, (self.q1(qs, "ids") or "").split(",")))
+        out = {}
+        for r, s, ch in visible(self.uid):
+            for c in ch:
+                cid = chan_id(r["id"], c["key"])
+                if ids and cid not in ids:
+                    continue
+                out[cid] = [{**{k: p.get(k) for k in ("start", "stop", "title", "sub", "desc", "episode", "rating", "category")},
+                             "ok": rating_ok(self.uid, p)} for p in s.programmes(c["key"], start, end)]
+        self.send_json({"start": start, "end": end, "programmes": out})
+
+    def api_tv_livetv_fav(self, qs):
+        """{"id": a channel's, "on": true|false, "to"?: its place}."""
+        self.live_need()
+        body = self.read_body()
+        find(self.uid, body.get("id"))
+        app.store.live_fav_set(self.uid, body["id"], bool(body.get("on")), body.get("to") if isinstance(body.get("to"), int) else None)
+        self.send_json({"favourites": app.store.live_favs(self.uid)})
+
+    def api_tv_livetv_play(self, qs, cid):
+        """A channel's play plan: this server's HLS of it (its tuner started, shared), and what's on."""
+        self.live_need()
+        r, s, c = find(self.uid, cid)
+        cur, nxt = s.now_next(c["key"])
+        if not rating_ok(self.uid, cur):
+            raise PermissionError(f"{cur['title']} isn't for this profile ({cur['rating']})")
+        tune(r, s, c)
+        url = f"/api/tv/livetv/hls/{r['id']}/{c['key']}/index.m3u8?s={sig(self.uid, r['id'], c['key'])}"
+        self.send_json({"type": "hls", "url": url, "live": True, "audio": None, "heights": [],
+                        "channel": public_channel(r, s, c, time.time(), self.uid)})
+
+    def api_tv_livetv_logo(self, qs, aid, key):
+        """A channel's logo, fetched once and kept (DATA_DIR/livetv/logos)."""
+        self.live_need()
+        r, s, c = find(self.uid, chan_id(int(aid), key))
+        if not c.get("logo"):
+            raise LookupError("no logo")
+        d = os.path.join(app.DATA_DIR, "livetv", "logos")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, hashlib.sha256(c["logo"].encode()).hexdigest()[:32])
+        if not os.path.exists(p):
+            try:
+                with iptv.open_url(c["logo"], 20) as resp:
+                    data = resp.read(2_000_001)
+            except (iptv.IptvError, OSError) as e:
+                raise LookupError(f"logo not fetched: {str(e)[:80]}")
+            if len(data) > 2_000_000 or not _image_type(data):
+                raise LookupError("not a logo")
+            tmp = f"{p}.{threading.get_ident()}.tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, p)
+        with open(p, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", _image_type(data))
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def api_tv_livetv_hls(self, qs, aid, key, name):
+        """The tuner's playlist (its pieces' links signed for this profile) and pieces."""
+        self.live_need()
+        aid = int(aid)
+        if not KEY_RE.match(key) or not hmac.compare_digest(self.q1(qs, "s") or "", sig(self.uid, aid, key)):
+            raise PermissionError("not your link")
+        with TUNERS_LOCK:
+            t = TUNERS.get((aid, key))
+        if not t or not t.alive():
+            raise LookupError("this channel isn't on now: play it again")
+        t.used = time.time()
+        s = self.q1(qs, "s")
+        if name == "index.m3u8":
+            try:
+                with open(os.path.join(t.dir, "index.m3u8"), encoding="utf-8") as f:
+                    text = f.read()
+            except OSError:
+                raise LookupError("not ready yet")
+            body = re.sub(r"^(s\d+\.m4s)$", lambda m: f"{m.group(1)}?s={s}", text, flags=re.M)
+            body = body.replace('URI="init.mp4"', f'URI="init.mp4?s={s}"').encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if not SEG_RE.match(name):
+            raise LookupError("no such piece")
+        try:
+            f = open(os.path.join(t.dir, name), "rb")
+        except OSError:
+            raise LookupError("that piece is gone")
+        with f:
+            size = os.fstat(f.fileno()).st_size
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Cache-Control", "max-age=60")
+            self.send_header("Content-Length", str(size))
+            self.end_headers()
+            m = self.metered("live", f"livetv:{aid}:{key}")
+            try:
+                shutil.copyfileobj(f, self.wfile, 65536)
+            finally:
+                self.unmetered(m)
+
+
+def _image_type(data):
+    return ("image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/webp" if data[8:12] == b"WEBP"
+            else "image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/gif" if data[:4] == b"GIF8" else None)
+
+
+ROUTES = [
+    ("GET", r"^/api/tv/livetv$", LiveRoutes.api_tv_livetv, False),
+    ("GET", r"^/api/tv/livetv/guide$", LiveRoutes.api_tv_livetv_guide, False),
+    ("POST", r"^/api/admin/livetv/(\d{1,9})/check$", LiveRoutes.api_admin_livetv_check, True),
+    ("POST", r"^/api/tv/livetv/fav$", LiveRoutes.api_tv_livetv_fav, False),
+    ("GET", r"^/api/tv/livetv/play/(lt:\d{1,9}:[0-9a-f]{12})$", LiveRoutes.api_tv_livetv_play, False),
+    ("GET", r"^/api/tv/livetv/logo/(\d{1,9})/([0-9a-f]{12})$", LiveRoutes.api_tv_livetv_logo, False),
+    ("GET", r"^/api/tv/livetv/hls/(\d{1,9})/([0-9a-f]{12})/(index\.m3u8|init\.mp4|s\d{1,9}\.m4s)$", LiveRoutes.api_tv_livetv_hls, False),
+]

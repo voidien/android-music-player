@@ -47,13 +47,14 @@ import borrow  # noqa: E402
 import probe  # noqa: E402
 import subsync  # noqa: E402
 import webaudio  # noqa: E402
+import livetv  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.157"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.158"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1029,6 +1030,8 @@ def busy_reason():
     # stream requests come in bursts and the server can look idle in between
     if tv.watching_now():
         return "someone is watching Encore TV"
+    if livetv.watching():   # (a channel on: its tuner)
+        return "someone is watching Live TV"
     return ""
 
 
@@ -1194,7 +1197,7 @@ def build_changes(v):
     return out[:30]
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -2683,10 +2686,11 @@ borrow.setup(sys.modules[__name__])
 probe.setup(sys.modules[__name__])
 subsync.setup(sys.modules[__name__])
 webaudio.setup(sys.modules[__name__])
+livetv.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
-           "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/", "/api/tv/addon/borrowed/",
+           "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/", "/api/tv/addon/borrowed/", "/api/tv/livetv/hls/", "/api/tv/livetv/play/",
            "/api/tv/android/", "/api/tv/timings", "/api/admin/speed", "/api/admin/diagnostics")
 
 ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
@@ -2774,7 +2778,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

@@ -89,6 +89,8 @@ jobs:
         run: python tests/tv_smoke_test.py
       - name: Encore TV movies and shows (Stremio addons)
         run: python tests/tv_addons_test.py
+      - name: Encore TV Live TV (IPTV)
+        run: python tests/livetv_test.py
       - name: Encore TV Anime tab (AniList)
         run: python tests/tv_anime_test.py
       - name: Security test

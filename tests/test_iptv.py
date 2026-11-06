@@ -1,0 +1,97 @@
+"""iptv.py (Encore TV's Live TV: reading IPTV lists and guides).
+python3 -m pytest -q tests/test_iptv.py"""
+import gzip
+import io
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server"))
+import iptv  # noqa: E402
+
+M3U = """#EXTM3U url-tvg="https://guide.example/epg.xml.gz,https://other.example/x.xml" x-tvg-url="https://ignored.example"
+#EXTINF:-1 tvg-id="news.us" tvg-chno="5" tvg-logo="https://img.example/news.png" group-title="News",World News, Live
+https://cdn.example/news/index.m3u8
+#EXTINF:-1 tvg-name="Kids One" group-title="Kids;Family" catchup="default" catchup-days="3",Kids One
+#EXTVLCOPT:http-user-agent=SpecialAgent/1.0
+#EXTVLCOPT:http-referrer=https://ref.example/
+http://203.0.113.5:8080/kids.ts
+#EXTINF:-1,No Group
+#EXTGRP:Misc
+https://cdn.example/misc.m3u8
+#EXTINF:-1,Not a link
+rtmp://example/live
+#EXTINF:-1 tvg-id="news.us" group-title="News",World News, Live
+https://cdn.example/news/backup.m3u8
+"""
+
+
+def test_a_playlist():
+    head, ch = iptv.parse_m3u(M3U)
+    assert iptv.guide_url_of(head) == "https://guide.example/epg.xml.gz"
+    assert [c["name"] for c in ch] == ["World News, Live", "Kids One", "No Group"]      # (a comma in a name; rtmp and a repeat left out)
+    news, kids, misc = ch
+    assert news["tvg_id"] == "news.us" and news["number"] == 5 and news["group"] == "News" and news["logo"] == "https://img.example/news.png"
+    assert kids["group"] == "Kids" and kids["catchup"] == "default" and kids["catchup_days"] == 3
+    assert kids["headers"] == {"User-Agent": "SpecialAgent/1.0", "Referer": "https://ref.example/"} and news["headers"] == {}
+    assert misc["group"] == "Misc"
+    assert news["key"] == iptv.channel_key("World News, Live", "news.us", "News") and len({c["key"] for c in ch}) == 3
+    assert iptv.parse_m3u("﻿#EXTM3U\r\n#EXTINF:-1,X\r\nhttps://a.example/x\r\n")[1][0]["name"] == "X"
+
+
+GUIDE = b"""<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="news.us"><display-name>World News</display-name></channel>
+  <channel id="kids.one"><display-name>Kids One</display-name><display-name>K1</display-name></channel>
+  <programme start="20261106180000 +0000" stop="20261106190000 +0000" channel="news.us">
+    <title>Evening News</title><desc>Today's news.</desc><category>News</category>
+  </programme>
+  <programme start="20261106200000 +0100" stop="20261106203000 +0100" channel="kids.one">
+    <title>Cartoons</title><sub-title>The one with the cat</sub-title><episode-num system="xmltv_ns">1.4.0/1</episode-num>
+    <rating system="VCHIP"><value>TV-Y7</value></rating>
+  </programme>
+  <programme start="20261101000000 +0000" stop="20261101010000 +0000" channel="news.us"><title>Old</title></programme>
+  <programme start="20261106180000 +0000" stop="20261106190000 +0000" channel="unknown"><title>Elsewhere</title></programme>
+</tv>"""
+
+
+def test_a_guide():
+    start = iptv.xmltv_time("20261106000000 +0000")
+    g = iptv.parse_xmltv(io.BytesIO(GUIDE), wanted={"news.us", "kids.one"}, start=start, end=start + 86400)
+    assert [p["title"] for p in g["news.us"]] == ["Evening News"] and "unknown" not in g
+    cartoons = g["kids.one"][0]
+    assert cartoons["start"] == iptv.xmltv_time("20261106190000 +0000") and cartoons["stop"] - cartoons["start"] == 1800
+    assert cartoons["episode"] == "S2 E5" and cartoons["rating"] == "TV-Y7" and cartoons["sub"] == "The one with the cat"
+    assert g[None]["kids.one"] == ["Kids One", "K1"]
+    assert iptv.parse_xmltv(io.BytesIO(gzip.compress(GUIDE)), wanted=None)["news.us"][0]["title"] == "Old"   # (gzip; all of it)
+
+
+def test_matching_channels_to_the_guide():
+    _, ch = iptv.parse_m3u(M3U)
+    g = iptv.parse_xmltv(io.BytesIO(GUIDE))
+    m = iptv.match_guide(ch, g)
+    assert m[ch[0]["key"]] == "news.us" and m[ch[1]["key"]] == "kids.one" and ch[2]["key"] not in m   # (by name when no tvg-id)
+
+
+def test_xtream_addresses():
+    assert iptv.xtream_base("iptv.example.com:8080/") == "http://iptv.example.com:8080"
+    assert iptv.xtream_base("HTTPS://iptv.example.com/get.php?x=1") == "https://iptv.example.com"
+    assert iptv.xtream_base("http://host.example/panel/player_api.php") == "http://host.example/panel"
+    with pytest.raises(iptv.IptvError):
+        iptv.xtream_base("  ")
+    assert iptv.xmltv_time("bad") is None and iptv.xmltv_time("20261106000000") == iptv.xmltv_time("20261106000000 +0000")
+
+
+def test_which_addresses_the_server_fetches(monkeypatch):
+    import addons
+    monkeypatch.setattr(addons, "ALLOW", ())
+    for url in ("http://8.8.8.8:8080/live.m3u8", "https://1.1.1.1/list.m3u", "http://192.168.1.10:8000/tuner.ts"):   # (a home tuner too)
+        assert iptv.address_ok(url), url
+    for url in ("http://127.0.0.1:8082/api", "http://[::1]/x", "http://169.254.169.254/latest/meta-data/", "http://0.0.0.0/",
+                "http://224.0.0.1/", "ftp://8.8.8.8/x", "file:///etc/passwd", "http://u:p@8.8.8.8/x", "http:///x", "not a link"):
+        assert not iptv.address_ok(url), url
+    monkeypatch.setattr(addons, "ALLOW", ("127.0.0.1:9578",))   # (Profiles & server → Addons on your network)
+    assert iptv.address_ok("http://127.0.0.1:9578/iptv/list.m3u") and not iptv.address_ok("http://127.0.0.1:9579/")
+    with pytest.raises(iptv.IptvError):
+        iptv.open_url("http://169.254.169.254/latest/meta-data/")

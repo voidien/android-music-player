@@ -71,11 +71,12 @@ window.AdminKit = (cfg) => {
       <div class="panel" id="addons-panel">
         ${ad.addons.map((x, i) => `<div class="user-row" data-aid="${x.id}">
           <div><b>${esc(x.name)}</b> <span class="muted small">${x.kind === "stremio" ? `Stremio addon <span class="mono">${esc(x.host || "")}</span>` : "Encore's own"}${x.brings ? ` · ${esc(x.brings)}` : ""}</span>
-            <div class="muted small">${health(x)}</div>
+            <div class="muted small">${health(x)}</div>${x.status ? liveStatus(x) : ""}
             <div class="muted small">${x.on.length ? `On for ${esc(x.on.join(", "))}` : "Off for everyone"}</div></div>
           <div class="actions" style="margin:0">
             <button class="btn small" data-aact="up" ${i ? "" : "disabled"} aria-label="Move up">↑</button><button class="btn small" data-aact="down" ${i < ad.addons.length - 1 ? "" : "disabled"} aria-label="Move down">↓</button>
             <button class="btn small" data-aact="rename">Rename</button>
+            ${x.kind === "iptv" ? '<button class="btn small" data-aact="reread">Read again</button><button class="btn small" data-aact="kidsgroups">Kids\' groups…</button>' : ""}
             <button class="btn small" data-aact="on">On for everyone</button><button class="btn small" data-aact="off">Off for everyone</button>
             <button class="btn small danger" data-aact="remove">Remove</button></div></div>`).join("") || '<p class="muted small">None yet.</p>'}
         <form id="addon-add" autocomplete="off"><h3>Add an addon</h3>
@@ -84,6 +85,15 @@ window.AdminKit = (cfg) => {
           <label class="set-row"><span>Its name here <span class="muted small">(empty: its own)</span></span><span class="set-field"><input class="field" name="name" maxlength="60" autocomplete="off"></span></label>
           <label class="toggle"><input type="checkbox" name="everyone"> On for every profile (not kids profiles)</label>
           <div class="actions"><button class="btn accent small">Add</button><span class="err" role="alert"></span></div></form></div>`;
+  }
+
+  // Live TV (livetv.py): its channels, the ones that don't play, its guide, what's on now
+  function liveStatus(x) {
+    const t = x.status, st = x.settings || {};
+    const parts = [`${t.channels} channel${t.channels === 1 ? "" : "s"}${t.hidden ? `, ${t.hidden} not playing (hidden)` : ""}`, t.guide ? "with a guide" : "no guide",
+      st.source ? `${esc(st.source)}${st.host ? ` <span class="mono">${esc(st.host)}</span>` : ""}` : "", st.allowed ? `${st.allowed} at once` : "",
+      `kids profiles see ${st.kids_groups?.length ? esc(st.kids_groups.join(", ")) : "nothing"}`, t.playing.length ? `on now: ${esc(t.playing.join(", "))}` : ""].filter(Boolean);
+    return `<div class="muted small">${parts.join(" · ")}</div>${t.error || t.guide_error ? `<div class="err small">⚠ ${esc(t.error || `Guide: ${t.guide_error}`)}</div>` : ""}`;
   }
 
   function wireAddons(ad) {
@@ -111,6 +121,12 @@ window.AdminKit = (cfg) => {
         if (act === "up" || act === "down") await api(url, { method: "POST", body: { move: act === "up" ? -1 : 1 } });
         else if (act === "rename") { const n = prompt("Its name here", x.name); if (!n?.trim()) return; await api(url, { method: "POST", body: { name: n.trim() } }); }
         else if (act === "on" || act === "off") await api(url, { method: "POST", body: { everyone: act === "on" } });
+        else if (act === "reread") { b.disabled = true; await api(`/api/admin/livetv/${aid}/check`, { method: "POST", timeout: 180000 }); }
+        else if (act === "kidsgroups") {
+          const g = prompt("Groups kids profiles see (separated by commas; empty: none)", (x.settings?.kids_groups || []).join(", "));
+          if (g == null) return;
+          await api(url, { method: "POST", body: { settings: { kids_groups: g } }, timeout: 120000 });
+        }
         else if (act === "remove") { if (!confirm(`Remove ${x.name} for everyone? Where people stopped in its titles is kept.`)) return; await api(url, { method: "DELETE" }); }
         toast("Saved"); cfg.route();
       } catch (er) { toast(er.message); }

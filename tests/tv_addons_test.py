@@ -100,7 +100,7 @@ def main():
               and "tv_addons" in b.j("/api/auth/state")["features"] and b.j("/api/tv/addon")["configured"] is False)
 
         # --- each profile's own link
-        check("nothing set up yet", a.j("/api/tv/addon") == {"configured": False, "playback": "relay", "locked": False, "extras": [], "any": False, "kid": False})
+        check("nothing set up yet", a.j("/api/tv/addon") == {"configured": False, "playback": "relay", "locked": False, "extras": [], "any": False, "live": False, "kid": False})
         check("rows need a link first", a.req("/api/tv/addon/home")[0] == 400)
         for bad in ("https://example.com/configure", f"http://127.0.0.1:{MEDIA + 1}/addon/x/manifest.json",
                     "http://127.0.0.2/addon/x/manifest.json", "http://10.0.0.1/manifest.json", "file:///etc/passwd"):

@@ -357,6 +357,66 @@ def free_addon(path, host):
     return 404, b"", "text/plain"
 
 
+XTREAM_HITS = {}   # a channel's stream id -> how often the fake Xtream service was asked for it
+
+
+def iptv_mock(u, host):
+    """A fake IPTV service for Live TV (livetv.py): an M3U playlist naming its guide, the guide (made around now, so
+    there's always something on), and an Xtream Codes login that allows one channel at once. Every channel plays the
+    test's live.ts (MOCK_FILES_DIR: real H.264 with MP2 sound, which the tuner makes AAC)."""
+    import gzip
+    import json
+    import time as _t
+    base = f"http://{host}"
+    q = dict(urllib.parse.parse_qsl(u.query))
+    ok = lambda d, ct="application/json": (200, d if isinstance(d, bytes) else json.dumps(d).encode(), ct)  # noqa: E731
+    if u.path == "/iptv/list.m3u":
+        return ok(f"""#EXTM3U url-tvg="{base}/iptv/guide.xml.gz"
+#EXTINF:-1 tvg-id="news.test" tvg-chno="1" tvg-logo="{base}/img/p1.jpg" group-title="News",Test News
+{base}/files/live.ts
+#EXTINF:-1 tvg-id="kids.test" tvg-chno="2" group-title="Kids",Kids Fun
+{base}/files/live.ts?k=2
+#EXTINF:-1 tvg-id="teen.test" tvg-chno="3" group-title="Kids",Teen Zone
+{base}/files/live.ts?k=3
+#EXTINF:-1 tvg-chno="4" group-title="Movies",Late Movies
+{base}/files/live.ts?k=4
+#EXTINF:-1 tvg-chno="5" group-title="News",Broken Channel
+{base}/iptv/gone.ts
+""".encode(), "audio/x-mpegurl")
+    if u.path in ("/iptv/guide.xml.gz", "/xtream/xmltv.php"):
+        now = int(_t.time()) // 1800 * 1800
+        t = lambda x: _t.strftime("%Y%m%d%H%M%S +0000", _t.gmtime(x))  # noqa: E731
+        progs = [("news.test", now - 1800, now + 1800, "Morning News", None), ("news.test", now + 1800, now + 3600, "Weather", None),
+                 ("kids.test", now - 1800, now + 3600, "Cartoons", "TV-Y7"), ("teen.test", now - 1800, now + 3600, "Teen Drama", "TV-14"),
+                 ("Late Movies", now - 3600, now + 3600, "Scary Movie", "R"), ("sport.one", now - 1800, now + 5400, "The Big Match", None)]
+        chans = "".join(f'<channel id="{c}"><display-name>{c}</display-name></channel>' for c in ("news.test", "kids.test", "teen.test", "sport.one"))
+        chans += '<channel id="late.movies"><display-name>Late Movies</display-name></channel>'
+        body = "".join(f'<programme start="{t(a)}" stop="{t(b)}" channel="{"late.movies" if c == "Late Movies" else c}"><title>{ti}</title>'
+                       + (f'<rating system="VCHIP"><value>{r}</value></rating>' if r else "") + "</programme>" for c, a, b, ti, r in progs)
+        xml = f'<?xml version="1.0" encoding="UTF-8"?><tv>{chans}{body}</tv>'.encode()
+        return ok(gzip.compress(xml) if u.path.endswith(".gz") else xml, "application/xml")
+    if u.path == "/xtream/player_api.php":
+        if q.get("username") != "u" or q.get("password") != "p":
+            return ok({"user_info": {"auth": 0}})
+        act = q.get("action")
+        if not act:
+            return ok({"user_info": {"auth": 1, "status": "Active", "max_connections": "1", "active_cons": "0", "exp_date": None}, "server_info": {}})
+        if act == "get_live_categories":
+            return ok([{"category_id": "7", "category_name": "Sports"}])
+        if act == "get_live_streams":
+            return ok([{"num": 10, "name": "Sport One", "stream_id": 101, "epg_channel_id": "sport.one", "category_id": "7", "tv_archive": 0},
+                       {"num": 11, "name": "Sport Two", "stream_id": 102, "epg_channel_id": "", "category_id": "7", "tv_archive": 1, "tv_archive_duration": 3}])
+        return ok([])
+    if u.path == "/xtream/hits":
+        return ok(XTREAM_HITS)
+    m = re.match(r"^/xtream/live/u/p/(\d+)\.m3u8$", u.path)
+    if m:   # (an HLS playlist of the test's file, as an Xtream service gives a channel)
+        XTREAM_HITS[m.group(1)] = XTREAM_HITS.get(m.group(1), 0) + 1
+        return ok(f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:40\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:40.0,\n{base}/files/live.ts?x={m.group(1)}\n#EXT-X-ENDLIST\n".encode(),
+                  "application/vnd.apple.mpegurl")
+    return 404, b"", "text/plain"
+
+
 ANISKIP_CALLS = []   # what Encore asked the fake AniSkip (mal, episode, query)
 INTRODB_SUBMITS = []   # what Encore sent the fake TheIntroDB (its key, the body)
 CORS = {"Access-Control-Allow-Origin": "*"}   # (the fake intro databases are asked from the page, like the real ones)
@@ -880,6 +940,8 @@ class H(BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(self.path)
         if u.path.startswith("/rd/rest/1.0/"):
             return self.send(*rd_api("GET", u.path, {}, {k.lower(): v for k, v in self.headers.items()}))
+        if u.path.startswith(("/iptv/", "/xtream/")):   # a fake IPTV service (Live TV: livetv.py)
+            return self.send(*iptv_mock(u, self.headers.get("Host") or "127.0.0.1"))
         if u.path.startswith("/files/"):   # real media files, read with ffmpeg (borrowed tracks), in pieces
             d = os.environ.get("MOCK_FILES_DIR", "")
             full = os.path.join(d, os.path.basename(u.path))

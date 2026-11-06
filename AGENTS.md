@@ -108,6 +108,8 @@ python3 -m pytest -q tests/test_tv.py              # Encore TV: ytv.py + dash.py
 python3 tests/tv_smoke_test.py                     # Encore TV end to end (fake_tv.py provider)
 python3 -m pytest -q tests/test_addons.py          # Encore TV movies and shows: addons.py shapes and address checks (unit)
 python3 tests/tv_addons_test.py                    # Encore TV movies and shows end to end (a fake Stremio addon, TMDB and Trakt on mock_media.py)
+python3 -m pytest -q tests/test_iptv.py            # Encore TV Live TV: M3U, XMLTV guides, Xtream addresses (unit)
+python3 tests/livetv_test.py                       # Encore TV Live TV end to end (a fake IPTV service on mock_media.py; ffmpeg tuners)
 python3 -m pytest -q tests/test_anime.py           # Encore TV Anime tab: list rules, id mapping, AniList shapes, sub/dub (unit)
 python3 -m pytest -q tests/test_settings.py        # Server settings (Profiles & server): checks, copied once from .env, secrets hidden (unit)
 python3 -m pytest -q tests/test_bandwidth.py       # Bandwidth: paths (home, Tailscale, Funnel), stream speeds, sessions (unit)

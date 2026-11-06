@@ -1,0 +1,197 @@
+"""Encore TV's Live TV (the IPTV addon: livetv.py, iptv.py), end to end against a fake IPTV service on the mock media
+host: an admin adds an M3U list and an Xtream login; profiles switch them on; channels by group with what's on; the
+guide; favourites; playing through the server's tuner (one shared ffmpeg per channel, sound made AAC); signed links;
+a channel that doesn't play, hidden; kids profiles' groups and ratings; the service's limit on channels at once.
+python3 tests/livetv_test.py     (ports: music 8578, Encore TV 8577, media + fake IPTV 9578)"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import smoke_test as st  # noqa: E402
+
+MEDIA, APP, TV = 9578, 8578, 8577
+st.MEDIA, st.BASE = MEDIA, f"http://127.0.0.1:{TV}"
+FAILS = []
+
+
+def check(name, cond):
+    print(("✓ " if cond else "✗ ") + name)
+    if not cond:
+        FAILS.append(name)
+
+
+def live_file():
+    """40 seconds of real live-like video (H.264, MP2 sound, a keyframe a second) as MPEG-TS."""
+    d = tempfile.mkdtemp()
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=40",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=40", "-c:v", "libx264", "-preset", "ultrafast", "-g", "25",
+                    "-c:a", "mp2", "-b:a", "128k", "-f", "mpegts", os.path.join(d, "live.ts")], check=True)
+    return d
+
+
+def codecs(data):
+    """[codec names] in a piece of fragmented MP4, its init first (ffprobe)."""
+    with tempfile.NamedTemporaryFile(suffix=".mp4") as f:
+        f.write(data)
+        f.flush()
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "json", f.name], capture_output=True, text=True)
+    return sorted(s["codec_name"] for s in json.loads(out.stdout or "{}").get("streams", []))
+
+
+def main():
+    data = tempfile.mkdtemp()
+    env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "TV_PORT": str(TV), "BIND": "127.0.0.1", "MOCK_FILES_DIR": live_file(),
+           "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
+           "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000",
+           "RATE_BURST": "100000", "TV_LIVE_CHECK": "0", "ENCORE_FEATURES": "tv_addons", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}",
+           "TV_ADDON_META_URL": "", "TV_OPENSUBTITLES_URL": "", "LIVETV_BACKGROUND": "0", "LIVETV_INPUT_ARGS": "-re", "LIVETV_IDLE_STOP": "6", "LIVETV_TUNE_WAIT": "18"}
+    procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
+             subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
+    try:
+        a, b, anon = st.Client(), st.Client(), st.Client()
+        st.wait(lambda: anon.j("/api/auth/state"))
+        a.j("/api/auth/setup", method="POST", body={"username": "Alex", "password": "long enough pw"})
+        a.j("/api/admin/users", method="POST", body={"username": "Sam", "password": "password99"})
+        b.j("/api/auth/login", method="POST", body={"username": "Sam", "password": "password99"})
+        sam = next(u for u in a.j("/api/admin/users")["users"] if u["username"] == "Sam")
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": True})
+        m3u = f"http://127.0.0.1:{MEDIA}/iptv/list.m3u"
+
+        # --- an admin adds it (Profiles & server → Addons for movies & shows: Live TV)
+        kinds = a.j("/api/admin/tv/addons")["kinds"]
+        live_kind = next((k for k in kinds if k["kind"] == "iptv"), None)
+        check("Live TV is one of the kinds an admin can add, with its form", live_kind and {f["name"] for f in live_kind["form"]} >= {"source", "url", "server", "kids_groups"})
+        for bad, why in (({"source": "m3u", "url": f"http://127.0.0.1:{MEDIA}/iptv/nothing.m3u"}, "a list that isn't there"),
+                         ({"source": "m3u", "url": "ftp://x/list.m3u"}, "not http"),
+                         ({"source": "paste", "text": "just text"}, "pasted text that isn't a list"),
+                         ({"source": "xtream", "server": f"127.0.0.1:{MEDIA}/xtream", "username": "u", "password": "wrong"}, "a login the service refuses"),
+                         ({"source": "nope"}, "a source Encore doesn't have")):
+            code, _, body = a.req("/api/admin/tv/addons", "POST", {"kind": "iptv", "settings": bad})
+            check(f"refused, saying why: {why} ({code} {body[:120]!r})", code == 400)
+        r = a.j("/api/admin/tv/addons", method="POST", body={"kind": "iptv", "name": "Home IPTV", "settings": {"source": "m3u", "url": m3u, "kids_groups": "Kids"}})
+        lid = r["added"]
+        row = next(x for x in r["addons"] if x["id"] == lid)
+        check("added: what it reads and which groups kids see, never the list's link " + json.dumps(row),
+              row["kind"] == "iptv" and row["brings"] == "Live TV" and row["settings"]["source"] == "An M3U playlist (its link)"
+              and row["settings"]["kids_groups"] == ["Kids"] and "/iptv/list.m3u" not in json.dumps(r))
+        check("only admins add one", b.req("/api/admin/tv/addons", "POST", {"kind": "iptv", "settings": {"source": "m3u", "url": m3u}})[0] == 403)
+        st0 = a.j("/api/tv/addon")
+        check("off until switched on: no Live tab yet", st0["live"] is False and a.j("/api/tv/livetv")["channels"] == [])
+        a.j(f"/api/tv/addon/extra/{lid}", method="POST", body={"on": True})
+        st1 = a.j("/api/tv/addon")
+        check("switched on: the Live tab, and Movies doesn't open for Live TV alone", st1["live"] is True and st1["any"] is False)
+
+        # --- the Live tab: channels by group, with what's on
+        lv = a.j("/api/tv/livetv")
+        names = [c["name"] for c in lv["channels"]]
+        news = next(c for c in lv["channels"] if c["name"] == "Test News")
+        check("channels in their numbers' order " + json.dumps(names), names == ["Test News", "Kids Fun", "Teen Zone", "Late Movies", "Broken Channel"])
+        check("groups in the list's order", lv["groups"] == ["News", "Kids", "Movies"])
+        check("what's on now and next, from the list's own guide " + json.dumps(news), news["now"] and news["now"]["title"] == "Morning News"
+              and news["next"]["title"] == "Weather" and news["number"] == 1 and news["group"] == "News" and news["logo"])
+        code, hdrs, logo = a.req(news["logo"])
+        check("a channel's logo through this server (the list's own link isn't shown)", news["logo"].startswith("/api/tv/livetv/logo/")
+              and code == 200 and hdrs.get("Content-Type", "").startswith("image/") and "img/p1.jpg" not in json.dumps(lv))
+        late = next(c for c in lv["channels"] if c["name"] == "Late Movies")
+        check("a channel without a guide id: found in the guide by its name", late["now"] and late["now"]["title"] == "Scary Movie")
+        g = a.j(f"/api/tv/livetv/guide?start={int(time.time()) - 600}&hours=2")["programmes"]
+        check("the Guide: each channel's programmes in the window", [p["title"] for p in g[news["id"]]] == ["Morning News", "Weather"])
+        check("a guide window is a number", a.req("/api/tv/livetv/guide?hours=lots")[0] == 400)
+        st_ = a.j(f"/api/admin/livetv/{lid}/check?dead=1", method="POST")
+        names = [c["name"] for c in a.j("/api/tv/livetv")["channels"]]
+        check("a channel that doesn't play: hidden after the check " + json.dumps(st_), "Broken Channel" not in names and st_["hidden"] == 1
+              and st_["channels"] == 5 and st_["guide"])
+        check("only admins check", b.req(f"/api/admin/livetv/{lid}/check", "POST", {})[0] == 403)
+
+        # --- favourites
+        kids_fun = next(c for c in lv["channels"] if c["name"] == "Kids Fun")
+        a.j("/api/tv/livetv/fav", method="POST", body={"id": news["id"], "on": True})
+        f = a.j("/api/tv/livetv/fav", method="POST", body={"id": kids_fun["id"], "on": True, "to": 0})["favourites"]
+        check("favourites, in Alex's order", f == [kids_fun["id"], news["id"]] and a.j("/api/tv/livetv")["favourites"] == f)
+        check("a channel that isn't one can't be a favourite", a.req("/api/tv/livetv/fav", "POST", {"id": "lt:999:0123456789ab", "on": True})[0] == 404)
+        a.j("/api/tv/livetv/fav", method="POST", body={"id": kids_fun["id"], "on": False})
+        check("and off again", a.j("/api/tv/livetv")["favourites"] == [news["id"]])
+
+        # --- playing: through the server's tuner
+        t0 = time.time()
+        plan = a.j(f"/api/tv/livetv/play/{news['id']}")
+        check(f"a channel's plan: this server's HLS, live (ready in {time.time() - t0:.1f} s)", plan["type"] == "hls" and plan["live"] is True
+              and plan["url"].startswith(f"/api/tv/livetv/hls/{lid}/") and plan["channel"]["now"]["title"] == "Morning News")
+        code, hdrs, pl = a.req(plan["url"])
+        pl = pl.decode()
+        seg = next(x for x in pl.splitlines() if x.startswith("s"))
+        check("its playlist: fragmented MP4 pieces with this profile's signature", code == 200 and "#EXTINF" in pl and "?s=" in seg
+              and seg.split("?")[0].endswith(".m4s") and 'URI="init.mp4?s=' in pl)
+        base = plan["url"].split("index.m3u8")[0]
+        code, hdrs, piece = a.req(base + seg)
+        init = a.req(base + "init.mp4?" + seg.split("?")[1])[2]
+        check(f"a piece: H.264 picture, the sound made AAC ({codecs(init + piece)})", code == 200 and len(piece) > 10000 and codecs(init + piece) == ["aac", "h264"]
+              and hdrs.get("Content-Type") == "video/mp4")
+        check("another profile can't use Alex's links", b.req(plan["url"])[0] in (403, 404) and anon.req(plan["url"])[0] == 401)
+        check("a link without its signature is refused", a.req(plan["url"].split("?")[0])[0] == 403)
+        check("Sam hasn't switched it on: no channels, can't play", b.j("/api/tv/livetv")["channels"] == [] and b.req(f"/api/tv/livetv/play/{news['id']}")[0] == 404)
+        b.j(f"/api/tv/addon/extra/{lid}", method="POST", body={"on": True})
+        bplan = b.j(f"/api/tv/livetv/play/{news['id']}")
+        check("Sam on the same channel: the same tuner, his own signed link", bplan["url"] != plan["url"] and b.req(bplan["url"])[0] == 200
+              and next(x for x in a.j("/api/admin/tv/addons")["addons"] if x["id"] == lid)["status"]["playing"] == ["Test News"])
+        bw = json.dumps(a.j("/api/admin/bandwidth"))
+        check("Bandwidth counts Live TV", "live" in bw)
+
+        # --- kids profiles: the admin's groups, and each programme's rating
+        a.j("/api/lock/pin", method="POST", body={"pin": "2468"})
+        kid = a.j("/api/kids", method="POST", body={"name": "Kiddo", "level": "kids"})["kid"]
+        a.j(f"/api/admin/users/{kid['id']}/addons/{lid}", method="POST", body={"on": True})
+        tvbox = st.Client()
+        tvbox.j("/api/auth/login", method="POST", body={"username": "Alex", "password": "long enough pw"})
+        tvbox.j(f"/api/kids/{kid['id']}/enter", method="POST")
+        kl = tvbox.j("/api/tv/livetv")
+        teen = next((c for c in kl["channels"] if c["name"] == "Teen Zone"), None)
+        check("a kids profile: only the Kids group " + json.dumps([c["name"] for c in kl["channels"]]),
+              [c["name"] for c in kl["channels"]] == ["Kids Fun", "Teen Zone"] and kl["groups"] == ["Kids"])
+        check("a programme above its level is marked, and won't play", teen and teen["ok"] is False and tvbox.req(f"/api/tv/livetv/play/{teen['id']}")[0] == 403)
+        check("one within it plays", tvbox.j(f"/api/tv/livetv/play/{kids_fun['id']}")["type"] == "hls")
+        check("a channel outside its groups doesn't exist for it", tvbox.req(f"/api/tv/livetv/play/{news['id']}")[0] == 404)
+        check("it can't switch addons", tvbox.req(f"/api/tv/addon/extra/{lid}", "POST", {"on": False})[0] == 403)
+
+        # --- an Xtream login: its channels and guide, and its limit on channels at once
+        r = a.j("/api/admin/tv/addons", method="POST", body={"kind": "iptv", "name": "Sports service", "everyone": True,
+                                                              "settings": {"source": "xtream", "server": f"127.0.0.1:{MEDIA}/xtream", "username": "u", "password": "p"}})
+        xid = r["added"]
+        x = next(y for y in r["addons"] if y["id"] == xid)
+        check("an Xtream login: its address and user, never its password " + json.dumps(x["settings"]),
+              x["settings"]["host"] == f"127.0.0.1:{MEDIA}" and x["settings"]["user"] == "u" and x["settings"]["allowed"] == 1 and '"p"' not in json.dumps(r))
+        lv = a.j("/api/tv/livetv")
+        one = next(c for c in lv["channels"] if c["name"] == "Sport One")
+        two = next(c for c in lv["channels"] if c["name"] == "Sport Two")
+        check("its channels, groups and guide", one["group"] == "Sports" and one["number"] == 10 and one["now"]["title"] == "The Big Match" and two["now"] is None)
+        check("one of its channels plays", a.j(f"/api/tv/livetv/play/{one['id']}")["type"] == "hls")
+        code, _, body = a.req(f"/api/tv/livetv/play/{two['id']}")
+        check(f"a second at once: refused, saying what's on ({code} {body[:140]!r})", code == 403 and b"Sport One" in body and b"1 channel" in body)
+        hits = lambda: json.loads(urllib.request.urlopen(f"http://127.0.0.1:{MEDIA}/xtream/hits", timeout=10).read()).get("102", 0)  # noqa: E731
+        before = hits()
+        st_ = a.j(f"/api/admin/livetv/{xid}/check?dead=1", method="POST")
+        check("the dead-channel check leaves a service alone while its one connection is in use", hits() == before and st_["hidden"] == 0)
+        time.sleep(14)   # (nobody asks for Sport One's pieces: its tuner stops)
+        check("a minute without anyone watching: its tuner stops, and the other plays", a.j(f"/api/tv/livetv/play/{two['id']}")["type"] == "hls")
+
+        # --- removed: its channels go, and its tuners stop
+        a.j(f"/api/admin/tv/addons/{xid}", method="DELETE")
+        lv = a.j("/api/tv/livetv")
+        check("removed: its channels are gone", not any(c["name"].startswith("Sport") for c in lv["channels"]) and a.req(f"/api/tv/livetv/play/{two['id']}")[0] == 404)
+    finally:
+        for p in procs:
+            p.terminate()
+    if FAILS:
+        print(f"\n{len(FAILS)} FAILED")
+        sys.exit(1)
+    print("\nALL LIVE TV TESTS PASSED")
+
+
+if __name__ == "__main__":
+    main()

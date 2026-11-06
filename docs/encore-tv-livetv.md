@@ -1,0 +1,99 @@
+# Encore TV: Live TV (the IPTV addon)
+
+The owner's picks on the addons page (https://claude.ai/artifact/FTqLjermaN2jiiHrNqm8yn, 2026-11-06; memory
+addons-page-2026-11-06): M3U playlists, Xtream Codes logins and ready-made free lists (no separate guide field: a list
+names its own); one connection to the service, shared; favourites, a row per group and a Guide; channel up/down and
+numbers, last channel, what's on at a glance, dead channels hidden; kids profiles see only the groups an admin allows,
+within their ratings. First released in 0.2.158.
+
+Code: `server/iptv.py` (reading lists and guides, the address rule), `server/livetv.py` (the addon kind, the channel
+lists kept, the tuner, the routes), page `Live` in `web-tv/app.js`, `.lcard`/`.guide` in `web-tv/style.css`, the admin
+side in `web-shared/admin.js` (`liveStatus`).
+
+## Using it
+
+- **An admin adds it**: Profiles & server → Addons for movies & shows → Live TV (IPTV). What it reads: an M3U
+  playlist's link, a pasted playlist (8 MB at most), an Xtream Codes login (the service's address, username, password),
+  or one of the free lists (`iptv.FREE_LISTS`: Free-TV, and Pluto TV, Samsung TV Plus and Plex's US channels from
+  i.mjh.nz). The list is read once when it's saved, so a wrong link or login says so at once. The password is kept on
+  the server and never shown again; the page shows the host, the user and how many channels the service allows at once.
+- **Each profile switches it on** like any added addon (Account → Movies & shows → More addons; "On for everyone"
+  leaves kids profiles out). Switched on, Watch gets a **Live** tab; a profile with only Live TV opens Live instead of
+  Movies.
+- **The Live tab**: Favourites first (this profile's, in its order), then a row per group, each channel with its
+  number, logo and what's on (a bar for how far in). **Guide**: channels down, time across, three hours at a time, now
+  marked; a programme plays its channel.
+- **A channel's page** (`#/play/lt:<addon>:<key>`): what's on now and next, Favourite, Last channel, more in its group.
+  Changing channel: Page Up/Down or Channel Up/Down where the browser sees them, a number typed (1.5 s after the last
+  digit, or Enter), the phone remote's next/previous, the overlay's **Channels** list (Down while watching on a TV;
+  favourites, its group, then the rest) and **On now**. Channel up/down goes through your favourites when you're on one
+  of two or more, else every channel by number.
+- **Dead channels** are hidden: each night at 4 (`LIVETV_CHECK_HOUR`) every channel is asked for its first bytes;
+  ones that don't answer are left out until the next check (an admin can run it now:
+  `POST /api/admin/livetv/<id>/check?dead=1`; Profiles & server → Read again reads the list and guide now). The check is skipped while a service's every allowed connection is in use (it would be one too many).
+- **Kids profiles**: only the groups listed in the addon's "Groups kids profiles see" (empty: no Live TV for them), and
+  a programme rated above the profile's level (`kids.LEVELS`) is marked "Not for this profile" and won't play. A
+  programme with no rating plays.
+- Not on a Chromecast (the cast refuses a channel); the TV app's remote channel keys need an app update (next).
+
+## How it works
+
+- **Lists** (`Source`, one per IPTV addon): read in the background every 6 hours (`LIVETV_LIST_EVERY`), the guide too
+  (`LIVETV_GUIDE_EVERY`), from 3 hours back to 36 ahead; a list or guide that fails is tried again in 15 or 30 minutes,
+  keeping the last good one. Kept in memory and in `DATA_DIR/livetv/<id>.json`; changed settings read it all again.
+- **Parsing** (`iptv.py`): an M3U's `#EXTINF` attributes (`tvg-id`, `tvg-chno`, `tvg-logo`, `group-title`, or
+  `#EXTGRP`), the name after the first unquoted comma, `#EXTVLCOPT`/`#EXTHTTP` headers (user agent, referrer) kept per
+  channel; at most 5000 channels. The guide's link from the list's `url-tvg`/`x-tvg-url`. XMLTV is read as a stream
+  (gzip or not, 400 MB unpacked at most), matched to channels by `tvg-id`, else by name. Xtream: `player_api.php`
+  (login, `max_connections`, live categories and streams as HLS links) and `xmltv.php`. A channel's key is a hash of its
+  name, `tvg-id` and group, so favourites survive the list being read again.
+- **The tuner** (`Tuner`, the owner's "one connection, shared"): the first person to play a channel starts one ffmpeg
+  that reads it from the service once and writes fragmented-MP4 HLS (4 s pieces, the last 8 kept) under
+  `DATA_DIR/livetv/tune/`; everyone watching that channel fetches the pieces from Encore. The picture is copied as it
+  is, the sound made AAC stereo 160k so browsers play it too (fMP4, not MPEG-TS: the page has no TS converter). A tuner
+  nobody has asked for in a minute stops (`LIVETV_IDLE_STOP`). An Xtream service's limit is kept: one more channel than
+  it allows is refused, saying what's on. Restarting the server waits while someone watches ("someone is watching Live
+  TV").
+- **Never left running**: ffmpeg is started from one lasting thread (`SPAWNER`) with Linux's `PR_SET_PDEATHSIG`, so it
+  stops when the server does, however it stops (the signal follows the thread that started it: a request thread ends,
+  so it can't be one of those); `stop_all` at exit elsewhere. An addon removed stops its tuners and drops its file.
+- **Item type** `livetv` (`clean_item` in `tv.py`): history and the heartbeat count time watched, never a position.
+  The page treats it like an addon item (no YouTube buttons).
+- **Logos** come through `/api/tv/livetv/logo/<addon>/<key>` (fetched once, checked to be an image, kept), because
+  lists' logos are often plain http and `/api/img` takes only listed https hosts.
+
+## Security
+
+- **Streams only from the server** (the standing rule): devices get `/api/tv/livetv/hls/…` links; the service's
+  address never reaches a page. Each playlist and piece link is signed for the profile (`?s=`, HMAC with a key made at
+  start), so a link can't be used by another profile or after a restart.
+- **The address rule** (`iptv.address_ok`): IPTV services are often plain http on an odd port, or a tuner on the home
+  network, so it's wider than an addon's (`addons.url_ok`: public https only): http or https to any host except this
+  machine, link-local (a cloud's metadata service), multicast, unspecified and reserved addresses; redirects are checked
+  the same way. Hosts on Profiles & server → Addons on your network are allowed. Lists come only from an admin.
+- **Known limit**: ffmpeg fetches an HLS channel's own playlists and pieces itself, so addresses inside a channel's HLS
+  aren't checked by the rule (only the channel's own link and its redirects through Encore's opener are). A service an
+  admin trusts with a list is trusted that far.
+- Kids profiles can reach only the Live routes in `kids.ALLOW`; starting a channel counts as starting something
+  (`kids.STARTS`, for bedtime and asks).
+
+## Tests
+
+- `tests/test_iptv.py`: M3U (names with commas, headers, groups), XMLTV times and parsing, guide matching, the address
+  rule, Xtream addresses.
+- `tests/livetv_test.py` (ports 9578/8578/8577): end to end against the fake IPTV service in `tests/mock_media.py`
+  (`iptv_mock`: an M3U naming its gzipped guide, an Xtream login allowing one channel, `/xtream/hits`): the admin's form,
+  switching on, the tab and guide, favourites, a channel playing through the tuner (fMP4, AAC), shared between profiles,
+  Bandwidth, kids groups and ratings, the Xtream limit, the nightly check leaving a busy service alone, the reaper,
+  removal.
+- `tests/tv_web_test.mjs` (Live TV section): the Live tab, the Guide, a channel playing in the page (an AV1 file read
+  with `-re` as if live; Playwright's Chromium has no H.264/AAC), Favourite, Page Up, Last channel.
+- After a run, `pgrep -c ffmpeg` should be 0.
+
+## Next (not built yet)
+
+- Xtream movies and series: matched to titles by their TMDB/IMDb ids as versions (through the iptv part's `streams` and
+  `meta`), and in their own rows on the Live tab.
+- The six extras: record from the guide, Remind me, catch-up (Xtream `tv_archive`, M3U `catchup`), pause live (a longer
+  list of pieces), your teams, two channels at once.
+- The TV app: the remote's channel keys and numbers (the player is native).

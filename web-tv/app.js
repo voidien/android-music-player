@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.157";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.158";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -223,6 +223,7 @@ const textOnly = () => document.body.dataset.layout === "text";
 const img = (url, size = 544) => (textOnly() ? "data:," : url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
 document.addEventListener("error", (e) => {
   const el = e.target; if (el.tagName !== "IMG" || el.src.endsWith("/logo.svg") || textOnly()) return;
+  if (el.dataset.drop != null) { el.remove(); return; }   // (a channel's logo: its name is there already)
   if (el.dataset.name != null) {   // a title's logo (the Spotlight): its name instead of an empty box
     const h = document.createElement("h2"); h.className = "sp-name"; h.textContent = el.dataset.name; el.replaceWith(h); return;
   }
@@ -1856,6 +1857,7 @@ const Player = (() => {
   }
   async function open(id, opts = {}) {
     if (String(id).startsWith("a:")) return openAddon(id, opts.addon, opts);   // a movie or an episode (Titles)
+    if (String(id).startsWith("lt:")) return openChannel(id, Live.known(id), opts);   // a Live TV channel
     AddonSubs.clear(); Picture.set("fit");   // (a movie's subtitles and picture size don't stay on for a YouTube video)
     if (cur?.id === id && !opts.force) {
       if (pending !== id) { loadSeq++; pending = id; }   // back to it before another video loaded: that one mustn't take over
@@ -1990,6 +1992,47 @@ const Player = (() => {
     Quality.draw();
     return plan;
   }
+  // a Live TV channel (livetv.py): its plan is this server's HLS of it (a tuner shared by everyone watching); no place
+  // to come back to, no versions or subtitles: Up and Down (Page Up/Down, the phone's next/previous) change channel
+  async function openChannel(id, ch = {}, opts = {}) {
+    if (cur?.id === id && !opts.force && shown === id) { pending = id; place(); return cur.plan; }
+    AddonSubs.clear(); Picture.set("fit");
+    savePos();
+    const my = ++loadSeq, was = shown;
+    startClock(id, "a channel");
+    pending = id; shown = null;
+    queue = []; whole = false; queueOrder = null; qi = -1; related = [];
+    message(null);
+    place();
+    Cover.show(id, { title: ch.name, thumb: "" }, `Tuning in to ${ch.name || "the channel"}…`);
+    if (was !== id) fadeOld(was);
+    let plan;
+    try { plan = await api(`/api/tv/livetv/play/${enc(id)}`, { timeout: 45000 }); }
+    catch (e) {
+      if (my === loadSeq) { shown = was; Cover.hide(id); if (cur && cur.id !== id && !E.paused) E.pause(); }
+      throw e;
+    }
+    if (my !== loadSeq) return plan;
+    const c = plan.channel || ch;
+    Live.tuned(id);
+    cur = { type: "livetv", id, live: true, title: c.now ? `${c.name} · ${c.now.title}` : c.name, name: c.name, thumb: "", duration: 0,
+      channel: { name: c.name }, chapters: [], storyboards: [], now: c.now, next: c.next, plan };
+    place();
+    drawDock();
+    tellApp();
+    mediaSession();
+    Sponsor.clear();
+    Controls.reset();
+    loading = true;
+    Cover.step(id, "Starting…");
+    Sound.start(cur);
+    try { await E.load(plan, 0, cur); } catch (e) { if (my === loadSeq) failed(e.message); }
+    finally { if (my === loadSeq) loading = false; }
+    if (my === loadSeq) shown = id;
+    place();
+    Quality.draw();
+    return plan;
+  }
   function message(text) {
     msg.hidden = !text;
     if (text) Cover.hide();
@@ -2099,6 +2142,7 @@ const Player = (() => {
     else openAddon(k, { kind: "series", item: n.item, v: v || undefined, show: n.show }, { force: true }).catch((e) => toast(e.message));
   }
   function next(ended) {
+    if (cur?.type === "livetv") return ended ? undefined : Live.step(1);   // (a channel: the next one up; one that stops: stays)
     savePos();
     if (cur?.type === "addon") return nextEpisode(ended);
     let q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
@@ -2199,7 +2243,7 @@ const Player = (() => {
     try {
       B.setVideoMeta(JSON.stringify({ id: cur.id, title: cur.title || "", sub: [cur.channel?.name, meta(cur)].filter(Boolean).join(" • "),
         liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id, shuffle: shuffled, live: !!cur.live,
-        addon: cur.type === "addon" }));   // (a movie or an episode: no YouTube buttons; Audio & subtitles instead)
+        addon: cur.type === "addon" || cur.type === "livetv" }));   // (a movie, an episode or a channel: no YouTube buttons)
     } catch { /* older app */ }
   }
   function forget(match) { related = related.filter((x) => !match(x)); }   // hidden: not played next either
@@ -2484,7 +2528,7 @@ const Player = (() => {
     const music = !!m.soundOnly || E.audioOnly || /\s-\sTopic$/.test(cur.channel?.name || "");
     if (!music) stop();
   }
-  return { open, openAddon, next, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+  return { open, openAddon, openChannel, next, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
     upNext, playsOn };
 })();
 
@@ -3380,7 +3424,7 @@ const Controls = (() => {
       const f = document.activeElement;
       if (document.fullscreenElement || stage.contains(f) || ((!f || f === document.body) && onPlayer)) { acts.ArrowUp = () => volBy(0.05); acts.ArrowDown = () => volBy(-0.05); }
     }
-    if (/^[0-9]$/.test(k) && dur) acts[k] = () => { E().time = (dur * +k) / 10; flash(E().time); };
+    if (/^[0-9]$/.test(k) && dur && Player.current?.type !== "livetv") acts[k] = () => { E().time = (dur * +k) / 10; flash(E().time); };   // (a channel: its number, Live)
     if (acts[k]) { acts[k](); e.preventDefault(); }
   });
   return {
@@ -3426,7 +3470,7 @@ function route() {
   // tab ever opened: the QA report)
   try { window.EncoreTVAndroid?.setBack?.(path === "/" || path === "" ? "home" : TOP_TABS.test(path) ? "tab" : ""); } catch { /* an older app */ }
   Player.park(watching);
-  const nav = /^\/(watch|movies|shows|title|play|anime)\b/.test(path) ? "watch" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later|stats)/.test(path) ? "library" : "";
+  const nav = /^\/(watch|movies|shows|title|play|anime|live)\b/.test(path) ? "watch" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later|stats)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", watching);
   let r;
@@ -3437,6 +3481,8 @@ function route() {
   if (path === "/movies") return done(renderMovies(tok, "movie"));
   if (path === "/shows") return done(renderMovies(tok, "series"));
   if (path === "/anime") return done(renderAnime(tok));
+  if (path === "/live") return done(Live.render(tok));
+  if (path === "/live/guide") return done(Live.guide(tok, qs));
   if (path === "/anime/search") return done(renderAnimeSearch(tok, qs.get("q") || ""));
   if (path === "/anime/list") return done(renderAnimeList(tok, qs.get("status") || "", qs.get("sort") || "updated"));
   if (path === "/anime/season") return done(renderAnimeSeason(tok, qs));
@@ -4667,18 +4713,201 @@ const WebFx = (() => {
 })();
 
 // Watch (one item in the menu): Movies | Shows | Anime, each its own page; the last one used opens next time
-const WATCH_TABS = [["movies", "Movies", "tv_addons"], ["shows", "Shows", "tv_addons"], ["anime", "Anime", "tv_anime"]];
+const WATCH_TABS = [["movies", "Movies", "tv_addons"], ["shows", "Shows", "tv_addons"], ["anime", "Anime", "tv_anime"], ["live", "Live", "tv_addons"]];
+const watchTabsOn = () => WATCH_TABS.filter(([id, , f]) => Features.has(f) && (id !== "live" || Live.on()));   // (Live: once this profile has a Live TV addon on)
 function watchTabs(active) {
-  const tabs = WATCH_TABS.filter(([, , f]) => Features.has(f));
+  const tabs = watchTabsOn();
   store.set(ukey("watchTab"), active);
   return tabs.length > 1 ? `<nav class="chips watch-tabs" aria-label="Watch">${tabs.map(([id, name]) =>
     `<a class="chip ${id === active ? "active" : ""}" href="#/${id}" ${id === active ? 'aria-current="page"' : ""}>${name}</a>`).join("")}</nav>` : "";
 }
 function openWatch() {
-  const tabs = WATCH_TABS.filter(([, , f]) => Features.has(f)).map(([id]) => id);
+  const tabs = watchTabsOn().map(([id]) => id);
   const last = store.get(ukey("watchTab"), null);
   location.replace(`#/${tabs.includes(last) ? last : tabs[0] || "movies"}`);
 }
+
+// Live TV (the IPTV addon an admin adds and a profile switches on; server/livetv.py; the owner's picks, 2026-11-06): the
+// Live tab (favourites, a row per group), the Guide, and a channel's own playing page. Channels change with Page Up/Down
+// or a number on a keyboard, next/previous on a phone's remote, and the Channels panel (Down while watching on a TV).
+const Live = (() => {
+  let list = null, at = 0, recent = [];   // the channels as last asked; the ones played lately (Last channel)
+  const flag = () => ukey("liveOn");
+  const on = () => !!store.get(flag(), false);
+  const note = (v) => { if (v != null) store.set(flag(), !!v); };
+  const hm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const pct = (p) => (p ? Math.max(0, Math.min(100, Math.round((100 * (Date.now() / 1000 - p.start)) / (p.stop - p.start)))) : 0);
+  async function load(fresh) {
+    if (!fresh && list && Date.now() - at < 60000) return list;
+    list = await api("/api/tv/livetv", { timeout: 60000 }); at = Date.now();
+    note(list.channels.length > 0);
+    return list;
+  }
+  const known = (id) => list?.channels.find((c) => c.id === id) || {};
+  const isFav = (id) => !!list?.favourites.includes(id);
+  async function setFav(id, v) {
+    const r = await api("/api/tv/livetv/fav", { method: "POST", body: { id, on: v } });
+    if (list) list.favourites = r.favourites;
+    toast(v ? "Added to favourites" : "Not a favourite now");
+  }
+  // the order channels change in: your favourites when you're on one of two or more, else every channel by its number
+  function order(id) {
+    if (!list) return [];
+    const favs = list.favourites.map((f) => list.channels.find((c) => c.id === f)).filter(Boolean);
+    return favs.length > 1 && favs.some((c) => c.id === id) ? favs : list.channels;
+  }
+  const playing = () => (Player.current?.type === "livetv" ? Player.current.id : null);
+  function go(c) {
+    if (!c) return;
+    const h = `#/play/${enc(c.id)}`;
+    if (location.hash.startsWith("#/play/lt")) location.replace(h); else location.hash = h;
+  }
+  async function step(dir) {
+    const id = playing();
+    if (!id) return;
+    await load().catch(() => null);
+    const o = order(id), i = o.findIndex((c) => c.id === id);
+    if (!o.length) return;
+    go(o[(i + dir + o.length) % o.length]);
+  }
+  function tuned(id) { recent = [id, ...recent.filter((x) => x !== id)].slice(0, 2); }
+  const last = (id) => { const x = recent.find((r) => r !== id); return x ? { id: x, name: known(x).name || "Last channel" } : null; };
+  const back = () => { const l = last(playing()); if (l) go(l); };
+  // digits on a keyboard: a channel's number (1.5 s after the last one, or Enter)
+  let typed = "", typedT = null;
+  function digit(k) {
+    typed = (typed + k).slice(-4);
+    let box = $("#live-num");
+    if (!box) { box = document.createElement("div"); box.id = "live-num"; box.className = "live-num"; box.setAttribute("role", "status"); document.body.append(box); }
+    box.textContent = typed;
+    clearTimeout(typedT);
+    typedT = setTimeout(jump, 1500);
+  }
+  function jump() {
+    clearTimeout(typedT);
+    $("#live-num")?.remove();
+    const n = +typed; typed = "";
+    const c = list?.channels.find((x) => x.number === n);
+    if (c) go(c); else if (n) toast(`No channel ${n}`);
+  }
+  const typing = () => !!typed;
+  function card(c) {
+    return `<a class="vcard lcard" href="#/play/${enc(c.id)}" data-live="${esc(c.id)}">
+      <div class="thumb live-thumb">${c.logo && !textOnly() ? `<img loading="lazy" src="${esc(c.logo)}" alt="" data-drop>` : ""}<span class="live-name">${esc(c.name)}</span>
+        ${c.number != null ? `<span class="ep-badge">${c.number}</span>` : ""}${c.now ? `<span class="watched" style="width:${pct(c.now)}%"></span>` : ""}
+        ${c.ok === false ? '<span class="badge">Not for this profile</span>' : ""}</div>
+      <div class="v-title">${esc(c.name)}</div><div class="v-sub">${c.now ? `${esc(c.now.title)} · until ${hm(c.now.stop)}` : esc(c.group || "")}</div></a>`;
+  }
+  const row = (items, cls = "") => `<div class="grid row live-row ${cls}">${items.map(card).join("")}</div>`;
+  const empty = () => `<div class="empty">Live TV comes from an IPTV list ${state.me?.is_admin
+    ? 'you add on <a href="#/admin">Profiles &amp; server</a> → Addons for movies &amp; shows (Live TV), then switch on in Account → Movies &amp; shows'
+    : "your admin adds; switch it on in Account → Movies &amp; shows"}.</div>`;
+  async function render(tok) {
+    view.innerHTML = `${watchTabs("live")}<div id="l-rows">${loading()}</div>`;
+    let d;
+    try { d = await load(true); } catch (e) { if (!stale(tok)) $("#l-rows").innerHTML = failed(e); return; }
+    if (stale(tok)) return;
+    if (d.channels.length && !view.querySelector('.watch-tabs a[href="#/live"]')) {   // (Live switched on since the tabs were last drawn)
+      const nav = view.querySelector(".watch-tabs");
+      if (nav) nav.outerHTML = watchTabs("live"); else view.insertAdjacentHTML("afterbegin", watchTabs("live"));
+    }
+    if (!d.channels.length) { $("#l-rows").innerHTML = empty(); return; }
+    const favs = d.favourites.map((id) => d.channels.find((c) => c.id === id)).filter(Boolean);
+    $("#l-rows").innerHTML = `<div class="actions"><a class="btn" href="#/live/guide">${svg("calendar")} Guide</a></div>` +
+      (favs.length ? `<h2>Favourites</h2>${row(favs)}` : "") +
+      d.groups.map((g) => { const cs = d.channels.filter((c) => c.group === g); return cs.length ? `<h2>${esc(g || "Channels")}</h2>${row(cs)}` : ""; }).join("");
+  }
+  // the Guide: channels down, time across, three hours at a time (OK on a programme plays its channel)
+  async function guide(tok, qs) {
+    const now = Date.now() / 1000, half = 1800;
+    const start = +qs.get("start") || Math.floor(now / half) * half, hours = 3, end = start + hours * 3600;
+    const only = qs.get("g") || "";
+    view.innerHTML = `${watchTabs("live")}<div id="l-guide">${loading()}</div>`;
+    let d, g;
+    try { [d, g] = await Promise.all([load(), api(`/api/tv/livetv/guide?start=${start}&hours=${hours}`, { timeout: 60000 })]); }
+    catch (e) { if (!stale(tok)) $("#l-guide").innerHTML = failed(e); return; }
+    if (stale(tok)) return;
+    if (!d.channels.length) { $("#l-guide").innerHTML = empty(); return; }
+    const favs = new Set(d.favourites);
+    const shown = (only === "fav" ? d.channels.filter((c) => favs.has(c.id)) : only ? d.channels.filter((c) => c.group === only) : d.channels).slice(0, 200);
+    const x = (t) => `${(100 * (Math.max(start, Math.min(end, t)) - start)) / (end - start)}%`;
+    const link = (q) => `#/live/guide?${new URLSearchParams({ ...(only ? { g: only } : {}), ...q })}`;
+    const ticks = Array.from({ length: hours * 2 }, (_, i) => start + i * half);
+    const rows = shown.map((c) => {
+      const ps = (g.programmes[c.id] || []).filter((p) => p.stop > start && p.start < end);
+      const cells = ps.map((p) => `<a class="g-prog${p.start <= now && now < p.stop ? " on" : ""}${p.ok === false ? " not" : ""}" href="#/play/${enc(c.id)}"
+          style="left:${x(p.start)};width:calc(${x(p.stop)} - ${x(p.start)})" title="${esc(`${p.title} · ${hm(p.start)}–${hm(p.stop)}`)}">
+          <b>${esc(p.title)}</b><span>${hm(p.start)}–${hm(p.stop)}${p.episode ? ` · ${esc(p.episode)}` : ""}</span></a>`).join("");
+      return `<div class="g-row"><a class="g-ch" href="#/play/${enc(c.id)}">${c.number != null ? `<span class="g-num">${c.number}</span>` : ""}${esc(c.name)}</a>
+        <div class="g-line">${cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" style="left:0;width:100%"><span>No guide for this channel</span></a>`}</div></div>`;
+    }).join("");
+    $("#l-guide").innerHTML = `<h1>Guide</h1>
+      <div class="chips"><a class="chip ${!only ? "active" : ""}" href="${link({ start })}">All</a>${d.favourites.length ? `<a class="chip ${only === "fav" ? "active" : ""}" href="#/live/guide?g=fav&start=${start}">Favourites</a>` : ""}
+        ${d.groups.map((n) => `<a class="chip ${only === n ? "active" : ""}" href="#/live/guide?${new URLSearchParams({ g: n, start })}">${esc(n || "Channels")}</a>`).join("")}</div>
+      <div class="actions"><a class="btn" href="${link({ start: start - hours * 3600 })}">← Earlier</a><a class="btn" href="${link({})}">Now</a><a class="btn" href="${link({ start: end })}">Later →</a></div>
+      <div class="guide"><div class="g-row g-head"><span class="g-ch"></span><div class="g-line">${ticks.map((t) => `<span class="g-tick" style="left:${x(t)}">${hm(t)}</span>`).join("")}
+        ${now >= start && now < end ? `<i class="g-now" style="left:${x(now)}"></i>` : ""}</div></div>${rows}</div>`;
+  }
+  // a channel's playing page: what's on now and next, favourite, the Guide, the last channel, the others in its group
+  async function renderPlay(tok, id) {
+    view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
+    Player.place();
+    await load().catch(() => null);
+    if (stale(tok)) return;
+    const c = known(id);
+    if (Cast.screen && !tvMode) {   // casting: it plays on the screen
+      $("#w-info").innerHTML = loading(`Sending to ${Cast.screen.name}…`);
+      try { await castTo(Cast.screen, { type: "livetv", id, name: c.name || "", title: c.name || "" }, 0); if (!stale(tok)) location.replace(`#/remote/${enc(Cast.screen.id)}`); }
+      catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); }
+      return;
+    }
+    try { await Player.openChannel(id, c); }
+    catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); return; }
+    if (stale(tok)) return;
+    draw(id);
+  }
+  function draw(id) {
+    const box = $("#w-info"); if (!box) return;
+    const v = Player.current?.id === id ? Player.current : null, c = { ...known(id), ...(v ? { now: v.now, next: v.next } : {}) };
+    const fav = isFav(id), l = last(id);
+    const same = (list?.channels || []).filter((x) => x.group === c.group && x.id !== id).slice(0, 30);
+    box.innerHTML = `<h1 class="w-title">${c.number != null ? `<span class="muted">${c.number}</span> ` : ""}${esc(c.name || "")}</h1>
+      <div class="live-now">${onNow(c)}</div>
+      <div class="actions"><button class="btn" id="l-fav" aria-pressed="${fav}">${svg("star")} ${fav ? "A favourite" : "Favourite"}</button>
+        <a class="btn" href="#/live/guide">${svg("calendar")} Guide</a>
+        ${l ? `<button class="btn" id="l-last">${svg("prevch")} ${esc(l.name)}</button>` : ""}
+        <button class="btn" id="l-down" aria-label="Channel down">▼</button><button class="btn" id="l-up" aria-label="Channel up">▲</button></div>
+      ${same.length ? `<h2>More in ${esc(c.group || "this list")}</h2>${row(same)}` : ""}`;
+    $("#l-fav").onclick = async () => { try { await setFav(id, !isFav(id)); draw(id); } catch (e) { toast(e.message); } };
+    $("#l-last")?.addEventListener("click", back);
+    $("#l-up").onclick = () => step(1);
+    $("#l-down").onclick = () => step(-1);
+  }
+  function onNow(c) {
+    const p = (x, word) => x ? `<p><b>${word}</b> ${esc(x.title)}${x.sub ? ` · ${esc(x.sub)}` : ""}${x.episode ? ` · ${esc(x.episode)}` : ""}
+      <span class="muted small">${hm(x.start)}–${hm(x.stop)}${x.rating ? ` · ${esc(x.rating)}` : ""}</span></p>` : "";
+    return p(c.now, "Now") + p(c.next, "Next") || '<p class="muted">No guide for this channel.</p>';
+  }
+  async function around(id) {
+    const d = await load();
+    const me = d.channels.find((c) => c.id === id);
+    const favs = d.favourites.map((f) => d.channels.find((c) => c.id === f)).filter(Boolean);
+    const same = d.channels.filter((c) => me && c.group === me.group);
+    return [...favs, ...same, ...d.channels].filter((c, i, a) => a.findIndex((y) => y.id === c.id) === i).slice(0, 60);
+  }
+  // a keyboard (and a remote's Channel keys where the browser sees them) while a channel plays
+  document.addEventListener("keydown", (e) => {
+    if (!playing() || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input, textarea, select, [contenteditable]") || Menu.isOpen()) return;
+    const k = e.key;
+    if (k === "PageUp" || k === "ChannelUp") step(1);
+    else if (k === "PageDown" || k === "ChannelDown") step(-1);
+    else if (/^[0-9]$/.test(k)) digit(k);
+    else if (k === "Enter" && typing()) jump();
+    else return;
+    e.preventDefault();
+  });
+  return { on, note, render, guide, renderPlay, known, tuned, step, last, back, isFav, setFav, around, row, onNow, hm, digit, jump, typing };
+})();
 
 // Movies or Shows (kind "movie" | "series"): this profile's own addon's rows of that kind, where you stopped, suggestions,
 // and (shows) new episodes of the shows you follow
@@ -4691,7 +4920,11 @@ async function renderMovies(tok, kind = "movie") {
   let st;
   try { st = await api("/api/tv/addon"); } catch (e) { if (!stale(tok)) $("#m-rows").innerHTML = failed(e); return; }
   if (stale(tok)) return;
-  if (!(st.any ?? st.configured)) { $("#m-rows").innerHTML = addonMissing(); return; }   // (any: its own addon, or an added one it has on)
+  Live.note(st.live);
+  if (!(st.any ?? st.configured)) {   // (any: its own addon, or an added one it has on; Live TV alone: the Live tab)
+    if (st.live) { location.replace("#/live"); return; }
+    $("#m-rows").innerHTML = addonMissing(); return;
+  }
   try {
     const fyP = api("/api/tv/addon/foryou", { timeout: 60000 }).catch(() => null);
     const neP = shows ? api("/api/tv/addon/new-episodes", { timeout: 60000 }).catch(() => null) : Promise.resolve(null);
@@ -5337,6 +5570,7 @@ async function renderFollows(tok) {
 
 // playing a movie or an episode (#/play/<key>?v=<version>): the player, and the way back to its page
 async function renderPlay(tok, k, qs) {
+  if (k.startsWith("lt:")) return Live.renderPlay(tok, k);   // a Live TV channel
   const p = Titles.parse(k);
   if (!p) { view.innerHTML = '<div class="empty">That isn\'t a movie or an episode.</div>'; return; }
   let show = Titles.pending.get(k);
@@ -8347,7 +8581,8 @@ const Overlay = (() => {
   // a movie or an episode: nothing YouTube's (likes, comments, a queue); an episode's Up next is the show's next ones
   // (the box test of 2026-11-05: "Nothing up next" during episode 9, under Like and Watch later)
   const ADDON_MODES = [["upnext", "Up next"], ["info", "About"]];
-  const modes = (v) => (v?.type !== "addon" ? MODES : v.season != null ? ADDON_MODES : ADDON_MODES.slice(1));
+  const LIVE_MODES = [["channels", "Channels"], ["info", "On now"]];   // (a Live TV channel: the others, and what's on)
+  const modes = (v) => (v?.type === "livetv" ? LIVE_MODES : v?.type !== "addon" ? MODES : v.season != null ? ADDON_MODES : ADDON_MODES.slice(1));
   function addonSection(v) {
     if (mode === "info") {
       const about = epInfo?.overview || "";
@@ -8370,6 +8605,11 @@ const Overlay = (() => {
   }
   function section(v) {
     if (v.type === "addon") return addonSection(v);
+    if (v.type === "livetv") {
+      if (mode === "info") return `<div class="tv-ov-scroll"><p class="tv-ov-p" tabindex="0">${Live.onNow(v)}</p></div>`;
+      if (items == null) return loading();
+      return items.length ? Live.row(items, "tv-ov-row") : '<p class="tv-ov-note">No other channels.</p>';
+    }
     if (mode === "queue") {
       const { queue, qi } = Player.queueInfo();
       const q = [...Queue.items, ...queue.slice(qi + 1)].filter((x, i, a) => x.id !== v.id && a.findIndex((y) => y.id === x.id) === i);
@@ -8415,6 +8655,20 @@ const Overlay = (() => {
     const keep = moved && document.activeElement && el.contains(document.activeElement)
       ? document.activeElement.dataset.ov || (document.activeElement.dataset.sub ? "sub" : null) : null;
     const liked = state.likes.has(v.id), later = state.later.has(v.id), ch = v.channel || {};
+    if (v.type === "livetv") {   // a channel: favourite it, the Guide, the last one; the others, and what's on
+      const fav = Live.isFav(v.id), last = Live.last(v.id);
+      el.innerHTML = `<div class="tv-ov-title">${esc(v.name)}</div>
+        <div class="tv-ov-sub">${esc(v.now ? `${v.now.title} · until ${Live.hm(v.now.stop)}` : "")}</div>
+        <div class="tv-ov-actions"><button class="btn" data-ov="livefav" aria-pressed="${fav}">${svg("star")} ${fav ? "A favourite" : "Favourite"}</button>
+          <button class="btn" data-ov="liveguide">${svg("calendar")} Guide</button>
+          ${last ? `<button class="btn" data-ov="livelast">${svg("prevch")} ${esc(last.name)}</button>` : ""}</div>
+        <div class="chips tv-ov-modes">${LIVE_MODES.map(([k, n]) => `<button class="chip ${k === mode ? "active" : ""}" data-ov="mode:${k}">${n}</button>`).join("")}</div>
+        <div class="tv-ov-sec">${section(v)}</div>`;
+      const back = keep && el.querySelector(`[data-ov="${keep}"]`);
+      const first = mode === "channels" ? el.querySelector(`.tv-ov-row a.vcard[data-live="${CSS.escape(v.id)}"]`) || el.querySelector(".tv-ov-row a.vcard") : el.querySelector(".tv-ov-scroll [tabindex]");
+      (back || (moved ? null : first) || el.querySelector('[data-ov^="mode:"]'))?.focus({ preventScroll: true });
+      return;
+    }
     if (v.type === "addon") {
       el.innerHTML = `<div class="tv-ov-title">${esc(v.title)}</div>
         <div class="tv-ov-sub">${esc(meta(v))}</div>
@@ -8460,6 +8714,17 @@ const Overlay = (() => {
     if (open) return setMode(m);
     open = true; moved = false; cm = null; epInfo = null;
     mode = modes(v).some(([k]) => k === m) ? m : modes(v)[0][0];
+    if (v.type === "livetv") {
+      const my = ++seq;
+      document.documentElement.classList.add("tv-overlay-on");
+      document.body.classList.add("tv-overlay");
+      items = null;
+      el.hidden = false;
+      draw(v);
+      try { items = await Live.around(v.id); } catch { items = []; }
+      if (my === seq && open && !moved) draw(v);
+      return;
+    }
     if (v.type === "addon") {
       const my = ++seq;
       document.documentElement.classList.add("tv-overlay-on");
@@ -8514,6 +8779,9 @@ const Overlay = (() => {
     if (what === "like") { await setLike(v, !state.likes.has(v.id)); if (open) draw(v); }
     else if (what === "later") { await setLater(v, !state.later.has(v.id)); if (open) draw(v); }
     else if (what === "channel") { hide(); location.hash = `#/channel/${enc(v.channel.id)}`; }
+    else if (what === "livefav") { await Live.setFav(v.id, !Live.isFav(v.id)); if (open) draw(v); }
+    else if (what === "liveguide") { hide(); location.hash = "#/live/guide"; }
+    else if (what === "livelast") { hide(); Live.back(); }
     else if (what === "more") videoMenu(v);
     else if (what === "versions") {   // (a movie or an episode)
       const p = Titles.parse(v.id);
@@ -8669,6 +8937,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
       if (c.cmd === "play") {
         if (!before || Date.now() - before.at > BEFORE_KEEP) before = { ...(Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused } : {}), hash: location.hash, at: Date.now() };
         if (c.video.type === "addon") await Titles.cast(c.video, c.at || 0);   // a movie or an episode: the version picked on the phone
+        else if (c.video.type === "livetv") { await Player.openChannel(c.video.id, c.video, { force: true }); location.hash = `#/play/${enc(c.video.id)}`; }
         else {
           await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
           toWatch(c.video.id);
@@ -8682,13 +8951,13 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
       else if (c.cmd === "resume") E.play();
       else if (c.cmd === "seek") E.time = c.at != null ? c.at : Math.max(0, E.time + (c.by || 0));
       else if (c.cmd === "next") Player.next();
-      else if (c.cmd === "previous") E.time = 0;
+      else if (c.cmd === "previous") { if (Player.current?.type === "livetv") Live.step(-1); else E.time = 0; }
       else if (c.cmd === "stop") {
         await Player.stop(); stopDriving();
         const b = before && Date.now() - before.at <= BEFORE_KEEP ? before : null; before = null;   // casting's over: back to what it was doing
         if (b?.id) {
           await Player.open(b.id, { start: b.t, force: true });
-          location.hash = b.id.startsWith("a:") ? `#/play/${enc(b.id)}` : `#/watch/${enc(b.id)}`;   // (a movie or an episode: its own page)
+          location.hash = /^(a|lt):/.test(b.id) ? `#/play/${enc(b.id)}` : `#/watch/${enc(b.id)}`;   // (a movie, an episode or a channel: its own page)
           if (!b.playing) setTimeout(() => Player.engine.pause(), 300);
           toast("Casting ended: back to what was on");
         } else if (b) location.hash = b.hash && !/^#\/(watch|play)\//.test(b.hash) ? b.hash : "#/";
@@ -8728,7 +8997,8 @@ function castSub(v) {
   if (v.type === "addon") return v.season != null ? `${v.name || ""} · S${v.season} E${v.episode}` : v.name && v.name !== v.title ? v.name : "";
   return typeof v.channel === "string" ? v.channel : v.channel?.name || "";
 }
-async function castTo(sc, v, at, queue = v.type === "addon" ? [] : Queue.items) {
+async function castTo(sc, v, at, queue = v.type === "addon" || v.type === "livetv" ? [] : Queue.items) {
+  if (sc.chromecast && v.type === "livetv") throw new Error("Live TV plays on TVs running Encore TV (not a Chromecast)");
   if (sc.chromecast) {   // the page runs the list itself
     await ChromeRun.connect();
     Cast.start(sc);   // (first: it shows what the Chromecast says as it starts)

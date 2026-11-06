@@ -1421,11 +1421,21 @@ def show_of(episode_id):
     return ":".join(parts[:-2] if len(parts) >= 4 else parts[:-1] if len(parts) == 3 else parts)
 
 
+LIVE_ID_RE = re.compile(r"^lt:\d{1,9}:[0-9a-f]{12}$")
+
+
 def clean_item(v, user=None):
-    """A video, or (flag tv_addons, on for this profile) a movie or an episode: for where you stopped."""
+    """A video, or (flag tv_addons, on for this profile) a movie or an episode, or a Live TV channel: for where you
+    stopped, and what a screen is playing."""
     if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"].startswith("a:"):
         app.need_access(user, "tv_addons")
         return clean_addon_item(v)
+    if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"].startswith("lt:"):
+        app.need_access(user, "tv_addons")
+        if not LIVE_ID_RE.match(v["id"]):
+            raise ValueError("bad channel id")
+        name = re.sub(r"\s+", " ", str(v.get("name") or (v.get("channel") or {}).get("name") or "")).strip()[:120]
+        return {"type": "livetv", "id": v["id"], "name": name, "title": re.sub(r"\s+", " ", str(v.get("title") or name)).strip()[:200], "thumb": ""}
     return clean_video(v)
 
 
@@ -1956,7 +1966,8 @@ def extras_view(uid):
                 m = addonset.extra_part(x, uid)["manifest"]
             except Exception:   # (its own problem: shown, and said on Profiles & server)
                 m = {}
-        out.append({"id": x["id"], "name": x["name"], "kind": x["kind"], "on": x["id"] in on, "brings": addon_brings(m)})
+        brings = addon_brings(m) or getattr(addonset.BUILTINS.get(x["kind"]), "BRINGS", "")
+        out.append({"id": x["id"], "name": x["name"], "kind": x["kind"], "on": x["id"] in on, "brings": brings})
     return out
 
 
@@ -1975,10 +1986,11 @@ def admin_addons():
         h = addonset.health(part["key"]) if part else {}
         on = [users[u] for u in users if x["id"] in app.store.addons_on(u)]
         out.append({"id": x["id"], "kind": x["kind"], "name": x["name"], "host": addons.masked(x["url"]) if x["url"] else None,
-                    "brings": addon_brings(m), "catalogs": len(m.get("catalogs") or []), "added": x["added"],
+                    "brings": addon_brings(m) or getattr(addonset.BUILTINS.get(x["kind"]), "BRINGS", ""), "catalogs": len(m.get("catalogs") or []), "added": x["added"],
                     "added_by": x["added_by"], "problem": problem or (None if part else "Encore no longer has this kind of addon"),
                     "ok": h.get("ok"), "failing_since": h.get("fail"), "error": h.get("error"), "on": on,
-                    "settings": addonset.BUILTINS[x["kind"]].public_settings(x["settings"]) if x["kind"] in addonset.BUILTINS else None})
+                    "settings": addonset.BUILTINS[x["kind"]].public_settings(x["settings"]) if x["kind"] in addonset.BUILTINS else None,
+                    "status": addonset.BUILTINS[x["kind"]].status(x["id"]) if hasattr(addonset.BUILTINS.get(x["kind"]), "status") else None})
     kinds = [{"kind": "stremio", "name": "A Stremio addon", "about": "By its link (manifest.json): rows, versions and subtitles from it."}]
     kinds += [{"kind": k, "name": mod.NAME, "about": mod.ABOUT, "form": mod.FORM} for k, mod in addonset.BUILTINS.items()]
     return {"addons": out, "kinds": kinds}
@@ -1999,7 +2011,8 @@ class AddonRoutes:
         own = app.store.get_addon(self.uid)
         extras = extras_view(self.uid)
         return {**addon_public(own), "locked": app.store.tv_access(self.user)["locked"] and not self.user["is_admin"],
-                "extras": extras, "any": bool(own) or any(x["on"] for x in extras), "kid": bool(app.store.kid_parent(self.uid))}
+                "extras": extras, "any": bool(own) or any(x["on"] and x["kind"] != "iptv" for x in extras),   # (Live TV: its own tab)
+                "live": any(x["on"] and x["kind"] == "iptv" for x in extras), "kid": bool(app.store.kid_parent(self.uid))}
 
     def api_tv_addon_extra(self, qs, aid):
         """{"on": true|false}: this profile switches an added addon on or off (an adult's; not while locked)."""
@@ -2071,6 +2084,9 @@ class AddonRoutes:
         if not row:
             raise LookupError("no such addon")
         app.store.remove_extra_addon(row["id"])
+        gone = getattr(addonset.BUILTINS.get(row["kind"]), "removed", None)
+        if gone:
+            gone(row["id"])   # (one of Encore's own: what it kept goes, Live TV's channels stop)
         app.log(f"{self.user['username']} removed the addon {row['name']}")
         self.send_json(admin_addons())
 
@@ -3309,7 +3325,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         # Server stats keep a short summary (its channel a name: for an episode, the show's)
         video = {"id": item["id"], "title": item["title"], "thumb": item.get("thumb") or "",
                  "channel": (item.get("channel") or {}).get("name") or "" if item["type"] == "video" else item.get("name") or "",
-                 **({"type": "addon"} if item["type"] == "addon" else {})} if item else None
+                 **({"type": item["type"]} if item["type"] in ("addon", "livetv") else {})} if item else None
         pos = b.get("pos") if isinstance(b.get("pos"), (int, float)) and b.get("pos") >= 0 else None
         STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
                         stopped=b.get("stopped") is True, health=clean_health(b.get("health")), path=self.conn_path())
@@ -3687,6 +3703,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         once a minute while playing (not more: fewer writes)."""
         body = self.read_body()
         v = clean_item(body.get("video"), self.user)
+        if v["type"] == "livetv":   # (live: nowhere to come back to)
+            return self.send_json({"ok": True, "counted": False})
         pos, dur = body.get("pos"), body.get("dur")
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
             raise ValueError("pos and dur are seconds")
