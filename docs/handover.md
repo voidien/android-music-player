@@ -68,6 +68,15 @@
   map line written. A new flake: "cast: resumed and paused on the TV itself" timed out once (passed in 34 of 35 runs,
   and on the rerun). Next, in order: Xtream movies/series (versions and Live-tab rows), the six extras (record, Remind
   me, catch-up, pause live, your teams, two channels), the TV app's channel keys; then phases 3-5 of the addons page.
+- 2026-11-06 night: the owner tried Live TV: "All the free ones 404". The three i.mjh.nz lists (Pluto TV, Samsung TV
+  Plus, Plex) were taken down in August 2024 (Warner Bros. complaint); I'd built them in from stale knowledge. Free-TV
+  answers 200 here through Encore's own opener; why it failed on their server is unknown (asked for its message).
+  **0.2.159 released** (green: pytest 162, every suite, 665 page checks; pushed): free lists are Free-TV (all, US, UK) and iptv-org (US, UK, English, news);
+  several guides per list (`iptv.guide_order`: by the channels' countries, up to 4, a missing one passed over; Free-TV
+  names 101); a guide over 400 MB keeps what came before; iptv-org feed ids (`X.us@SD`) match `X.us`; Live TV's form
+  shows only the fields for its source (`"by"`/`"for"` in `livetv.FORM`); admin status "a guide for N". What I fetched:
+  status codes, Free-TV's scripts and guide list through GitHub's API, and the first 60 bytes of the Free-TV and
+  iptv-org US lists through Encore's opener (their headers; no channel links, no streams).
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 
