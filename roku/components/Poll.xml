@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- This TV as a screen of the server: it asks for its commands again and again (GET /api/tv/screens/<id>/poll waits up
+     to 20 s for one), as a phone's Play from your phone sends them. config {server, cookie, sid, name} in; each batch
+     of commands out as batch {n, commands}; signedOut when the server no longer knows this TV. -->
+<component name="Poll" extends="Task">
+  <interface>
+    <field id="config" type="assocarray" />
+    <field id="batch" type="assocarray" />
+    <field id="signedOut" type="boolean" value="false" alwaysNotify="true" />
+    <field id="stop" type="boolean" value="false" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/Http.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Poll.brs" />
+</component>

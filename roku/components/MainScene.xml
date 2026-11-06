@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Encore TV on a Roku: the server's address (once), signing in with a code confirmed on a phone (Account -> Link a
+     TV), then this TV as a screen: what a phone sends plays here, through the server. -->
+<component name="MainScene" extends="Scene">
+  <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+  <children>
+    <Rectangle id="bg" width="1920" height="1080" color="0x0F0F10FF" />
+    <Label id="brand" translation="[160,120]" text="Encore TV" color="0xF5F5F7FF">
+      <Font role="font" uri="font:BoldSystemFontFile" size="56" />
+    </Label>
+    <Label id="big" translation="[160,330]" width="1600" color="0xFFFFFFFF">
+      <Font role="font" uri="font:BoldSystemFontFile" size="120" />
+    </Label>
+    <Label id="note" translation="[160,560]" width="1600" height="360" wrap="true" lineSpacing="12" color="0xC8C8CEFF">
+      <Font role="font" uri="font:SystemFontFile" size="40" />
+    </Label>
+    <Label id="small" translation="[160,960]" width="1600" color="0x8A8A92FF">
+      <Font role="font" uri="font:SystemFontFile" size="28" />
+    </Label>
+    <Video id="video" width="1920" height="1080" visible="false" />
+    <Timer id="tick" repeat="true" duration="5" />
+    <Timer id="codeTick" repeat="true" duration="3" />
+  </children>
+</component>

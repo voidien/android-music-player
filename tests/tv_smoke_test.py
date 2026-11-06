@@ -33,7 +33,7 @@ def main():
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "SPONSORBLOCK_URL": f"http://127.0.0.1:{MEDIA}",
            # it asks quickly and often; the rate limit itself is checked in audit_test.py
            "RATE_PER_SEC": "1000", "RATE_BURST": "100000",
-           "TV_LIVE_CHECK": "0", "FAKE_TV_RECORD_TICKS": "15",   # live checks run by hand here (admin "check now")
+           "TV_LIVE_CHECK": "0", "FAKE_TV_RECORD_TICKS": "15", "TV_POLL_GONE_S": "3",   # live checks run by hand here (admin "check now")
            "RECAP_ALWAYS": _time.strftime("%Y")}   # (the yearly recap any day: it's out 1 Dec - 31 Jan)
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
@@ -698,6 +698,26 @@ def main():
         c = tv_events.get(timeout=10)
         check("cast: the TV gets the video, where to start and the queue", c["type"] == "command" and c["cmd"] == "play"
               and c["video"]["id"] == "vvvvvvvvvv1" and c["at"] == 42 and [x["id"] for x in c["queue"]] == ["vvvvvvvvvv2"])
+        # --- a screen that asks for its commands (the Roku app, roku/: a long poll in place of the event stream)
+        rk = st.Client()
+        rk.j("/api/auth/login", method="POST", body={"username": "viewer", "password": "long enough pw"})
+        asked = _q.Queue()
+        _th.Thread(target=lambda: asked.put(rk.j("/api/tv/screens/rokutv12345678/poll?name=Living%20room%20Roku")), daemon=True).start()
+        end = time.time() + 10
+        while time.time() < end and not any(x["id"] == "rokutv12345678" for x in me.j("/api/tv/screens")["screens"]):
+            time.sleep(0.2)
+        check("a Roku (a screen that asks for its commands): the phone sees it once it asks",
+              any(x["id"] == "rokutv12345678" and x["name"] == "Living room Roku" for x in me.j("/api/tv/screens")["screens"]))
+        me.j("/api/tv/screens/rokutv12345678/command", method="POST", body={"cmd": "play", "video": v1, "at": 7})
+        got = asked.get(timeout=10)
+        check("…the ask waiting gets the phone's command at once", [(c["cmd"], c["video"]["id"], c["at"]) for c in got["commands"]] == [("play", "vvvvvvvvvv1", 7)])
+        rk.j("/api/tv/screens/rokutv12345678/state", method="POST", body={"pos": 9, "dur": 60, "playing": True, "video": v1})
+        st9 = next(x for x in me.j("/api/tv/screens")["screens"] if x["id"] == "rokutv12345678")["state"]
+        check("…what it plays reaches the phone; only its profile drives it", st9["pos"] == 9 and st9["playing"] and st9["video"]["id"] == "vvvvvvvvvv1"
+              and other.req("/api/tv/screens/rokutv12345678/command", method="POST", body={"cmd": "pause"})[0] == 404)
+        time.sleep(3.5)   # (TV_POLL_GONE_S: it stopped asking)
+        check("…gone once it stops asking", not any(x["id"] == "rokutv12345678" for x in me.j("/api/tv/screens")["screens"])
+              and me.req("/api/tv/screens/rokutv12345678/command", method="POST", body={"cmd": "pause"})[0] == 404)
         check("unknown commands refused", me.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "format"})[0] == 400)
         remote = _q.Queue()
         _th.Thread(target=listen, args=(me, "/api/tv/screens/livingroom1234/watch", remote), daemon=True).start()

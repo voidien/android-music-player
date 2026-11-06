@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.156",
+  "date": "2026-11-06",
+  "title": "Encore TV for Roku, first part (your server's side, and the app)",
+  "notes": [
+   "Your server can now drive a Roku as one of your screens: a Roku asks it for what to play (it can't keep a line open the way the Encore TV app does), and your phone sees it in Play from your phone like any other TV.",
+   "The Roku app itself is ready to try: you put the Roku in developer mode, and it's installed from the computer. On the Roku you type your server's address once and sign in with a code on your phone (Account, then Link a TV). Then you pick a movie, an episode or a video on your phone and choose the Roku; it plays through your server, with subtitles, and Continue watching knows where you stopped.",
+   "Not tried on a real Roku yet. The full app with its own rows and menus comes after."
+  ]
+ },
+ {
   "version": "0.2.155",
   "date": "2026-11-06",
   "title": "Subtitles from OpenSubtitles that fit the version you're watching",
@@ -418,16 +428,6 @@
    "A version that was playing and then dropped is tried once more first, as before (usually a dropped connection).",
    "In a browser, a version whose file won't load used to sit on a black screen with no message; it now counts as a failed start and moves on.",
    "The next episodes start in the version that worked."
-  ]
- },
- {
-  "version": "0.2.113",
-  "date": "2026-11-03",
-  "title": "Movie pages on phones fit the screen again, and Versions opens",
-  "notes": [
-   "On a phone, a movie or show with a long cast made its page wider than the screen: it scrolled sideways, the description didn't wrap, and the phone zoomed out so far that Versions… opened off the screen (the page just went dim). The details now keep to the screen's width and the cast row scrolls by itself.",
-   "Every main page was checked at phone width, and a test now covers a long cast.",
-   "Planned next, in your order: try the next version by itself when one won't start, match the TV's frame rate for movies, subtitle and audio sync nudges, then Skip intro for regular shows, typing on the TV from your phone, and a Coming this week row on Home."
   ]
  }
 ]

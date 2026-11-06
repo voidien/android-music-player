@@ -568,6 +568,29 @@ for playing on the box only. Found and fixed:
   iota's upload and Real-Debrid have room to spare. The fix is a front door the box reaches without Tailscale
   (docs/vps/).
 
+## Encore TV on a Roku (0.2.156, the Roku app 1.0; the owner's picks, 2026-11-06)
+
+"An Encore channel for Roku, started from your phone", then "a full Encore TV channel" ("can we just make it a front end
+that connects to our encore-tv server?": yes). A Roku has no browser and runs no Android apps; Roku ended private
+channels in 2022, so a home-made app goes on in developer mode (one per Roku) or as a beta app (20 people, 120 days).
+
+- **The app** (`roku/`, BrightScript and SceneGraph): `tools/roku_package.sh` checks it (BrighterScript 0.73.5 in
+  ~/.local/share/encore-roku-tools), zips it, and with ROKU_IP and ROKU_PASS installs it (the Roku's developer mode:
+  Home ×3, Up ×2, Right, Left, Right, Left, Right).
+- **Joining**: the server's address on the home network, typed once (a Roku can't run Tailscale); signing in with a
+  code confirmed on a phone (Account → Link a TV: the TV code flow, `/api/auth/tv-code`); the session cookie kept.
+- **A screen that asks** (`api_tv_screen_poll`): a Roku's HTTP can't hold an event stream open, so it asks for its
+  commands again and again (`GET /api/tv/screens/<id>/poll`, each waiting up to 20 s); phones see it and drive it as any
+  screen; gone 45 s after its last ask (`_alive`; `TV_POLL_GONE_S` in tests).
+- **Playing** what a phone sends: a movie or an episode by its play plan (`/api/tv/addon/play`: the server's relay link
+  with the session cookie, never a debrid or addon link), its subtitles beside it (the one that fits first, on by itself
+  when the plan's sound isn't English); a YouTube video by `/api/tv/play/<id>?caps=h264:1080p60,aac`. Borrowed English
+  sound isn't there (a Roku plays one file). Back stops; ✱ has Sign out and Change server.
+- **Reporting**: its state every 5 s (the phone's remote), `/api/tv/playing` and `/api/tv/positions` every 30 s and on
+  stop (Continue watching, Trakt, stats).
+- Tests: tv_smoke_test's Roku (a polling screen: seen, driven, its state on the phone, only its profile, gone after).
+  Not yet tried on a real Roku (the owner's, in developer mode). Next: the full front end (rows the server prepares).
+
 ## OpenSubtitles that fit the version (0.2.155; the owner's picks, 2026-11-06)
 
 "Measure it, then fix a delay or a frame-rate mismatch" and "pick the one that fits by itself" (the rex ideas page).

@@ -1079,6 +1079,8 @@ DEVICE_DATA_MAX = 64 * 1024
 def app_clean_track(t):
     return app.clean_track(t)   # (the music app's own: songs, for the music app's screens)
 MAX_SCREENS = 8          # per profile
+POLL_WAIT = 20   # a screen that asks for its commands (the Roku app: a long poll): how long one ask waits, and gone after
+POLL_GONE = float(os.environ.get("TV_POLL_GONE_S", "45"))   # this long without asking
 MAX_LISTENERS = 24       # event streams open at once, all profiles
 MAX_PROFILE_LISTENERS = 10   # of those, one profile's (its screens and remotes), so it can't use them all
 
@@ -1090,6 +1092,13 @@ def may_drive(uid, owner):
     """A screen of the profile's own, or one in one of its kids profiles: its adult can take that TV over from the
     phone, and it stays in the kids profile (its rules still apply: the owner's pick, 2026-11-04)."""
     return owner == uid or app.store.kid_parent(owner) == uid
+
+
+def _alive(sc):
+    """Is this screen connected? One that asks for its commands (a poll) and stopped asking isn't (call with the lock)."""
+    if sc.get("poll") and sc["conn"] and time.time() - sc["seen"] > POLL_GONE:
+        sc["conn"] = 0
+    return sc["conn"]
 
 
 class Screens:
@@ -1116,7 +1125,7 @@ class Screens:
 
     def get(self, uid, sid):
         sc = self.screens.get(sid)
-        if not sc or not sc["conn"] or not may_drive(uid, sc["uid"]):
+        if not sc or not _alive(sc) or not may_drive(uid, sc["uid"]):
             raise LookupError("that screen isn't open (open Encore TV on it)")
         return sc
 
@@ -1125,7 +1134,7 @@ class Screens:
         kids_here = {k["id"]: k["name"] for k in app.store.kids_of(uid)} if which == "tv" else {}
         with self.lock:
             got = [(v["uid"], {"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now"), "text": v.get("text")})
-                   for k, v in self.screens.items() if v["conn"] and v.get("app", "tv") == which and (v["uid"] == uid or v["uid"] in kids_here)]
+                   for k, v in self.screens.items() if _alive(v) and v.get("app", "tv") == which and (v["uid"] == uid or v["uid"] in kids_here)]
         for owner, sc in got:
             if owner != uid:   # (a kids profile's TV: its rules go on while the adult drives it)
                 sc["kid"] = kids_here[owner]
@@ -3768,6 +3777,36 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
                     sc["conn"] = 0
                 SCREENS.lock.notify_all()
 
+    def api_tv_screen_poll(self, qs, sid):
+        """A screen that asks for its commands instead of listening to an event stream (the Roku app, whose HTTP can't
+        hold one open): ?name=<its name>. Its first ask makes it a screen; each waits up to POLL_WAIT seconds for commands
+        -> {"commands": [...]}. It's gone POLL_GONE seconds after its last ask."""
+        if not SCREEN_RE.match(sid):
+            raise ValueError("bad screen id")
+        name = (self.q1(qs, "name") or "Encore TV").strip()[:60]
+        uid, now = self.uid, time.time()
+        with SCREENS.lock:
+            sc = SCREENS.screens.get(sid)
+            if sc and sc["uid"] != uid:   # (the same TV in another profile now: its old one goes)
+                if _alive(sc) and not sc.get("poll"):
+                    raise PermissionError("that screen id belongs to another profile")
+                sc["conn"] = 0
+                del SCREENS.screens[sid]
+                sc = None
+            if not sc or not sc.get("poll") or not _alive(sc):
+                mine = [k for k, v in SCREENS.screens.items() if v["uid"] == uid and _alive(v) and k != sid]
+                if len(mine) >= MAX_SCREENS:
+                    raise ValueError(f"up to {MAX_SCREENS} screens per profile")
+                SCREENS.screens[sid] = sc = {"uid": uid, "name": name, "since": now, "seen": now, "commands": [], "state": (sc or {}).get("state", {}),
+                                             "gen": (sc or {}).get("gen", 0) + 1, "conn": 1, "app": "tv", "device": None, "poll": True}
+                SCREENS.lock.notify_all()
+            sc["seen"], sc["name"] = now, name
+            SCREENS.lock.wait_for(lambda: sc["commands"] or SCREENS.screens.get(sid) is not sc, timeout=POLL_WAIT)
+            cmds = sc["commands"] if SCREENS.screens.get(sid) is sc else []
+            sc["commands"] = []
+            sc["seen"] = time.time()
+        self.send_json({"commands": cmds})
+
     def api_tv_screen_command(self, qs, sid):
         cmd = clean_command(self.read_body(), self.screens_app(), self.user)
         with SCREENS.lock:
@@ -3817,7 +3856,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
             gen, tgen, last = -1, -1, time.time()
             while True:
                 with SCREENS.lock:
-                    SCREENS.lock.wait_for(lambda: sc["gen"] != gen or sc.get("tgen", 0) != tgen or not sc["conn"], timeout=2)
+                    SCREENS.lock.wait_for(lambda: sc["gen"] != gen or sc.get("tgen", 0) != tgen or not _alive(sc), timeout=2)
                     if not sc["conn"]:
                         # the screen's connection dropped or was replaced (a network blip, the page
                         # reconnecting): follow it when it's back, so the phone stays its remote
@@ -4085,6 +4124,7 @@ ROUTES = [
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/state$", TVRoutes.api_tv_screen_state, False),
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/text$", TVRoutes.api_tv_screen_text, False),
     ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/watch$", TVRoutes.api_tv_screen_watch, False),
+    ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/poll$", TVRoutes.api_tv_screen_poll, False),
     ("GET", r"^/api/tv/live-now$", TVRoutes.api_tv_live_now, False),
     ("GET", r"^/api/tv/admin/live$", TVRoutes.api_tv_admin_live, True),
     ("POST", r"^/api/tv/admin/live$", TVRoutes.api_tv_admin_live_set, True),
