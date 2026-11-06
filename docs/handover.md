@@ -1,4 +1,4 @@
-# Handover for the next Claude session (2026-11-03, updated 2026-11-05 afternoon)
+# Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 
@@ -59,6 +59,15 @@
   and rows), the six extras (record, remind, catch-up, pause live, your teams, two channels), an app update for the
   box remote's channel keys; then more addons (yt-dlp sites, own files, Internet Archive; ratings, lists as rows) and
   the features (watch together, hide spoilers, seek previews, film chapters, phone downloads).
+- 2026-11-06 late evening: **0.2.158 released: Live TV** (green: pytest 158, every suite, 664 page checks; pushed).
+  The WIP was squashed into the release commit. Since the WIP: the page's Live tab appears when Live is switched on
+  after the tabs were drawn; channel up/down goes through favourites only when there are two or more (one favourite
+  went nowhere); the nightly dead-channel check skips a service whose every allowed connection is in use
+  (`/xtream/hits` in the fake service tests it); a broken channel logo is dropped by the page's own error handler (an
+  inline `onerror` broke the CSP check); `test_iptv` tests the address rule; docs/encore-tv-livetv.md and the CLAUDE.md
+  map line written. A new flake: "cast: resumed and paused on the TV itself" timed out once (passed in 34 of 35 runs,
+  and on the rerun). Next, in order: Xtream movies/series (versions and Live-tab rows), the six extras (record, Remind
+  me, catch-up, pause live, your teams, two channels), the TV app's channel keys; then phases 3-5 of the addons page.
 - Not tried on the box or the owner's PC yet: all of the above (tests only). The owner's to-dos from the morning still
   stand (delete the roadie profile, remove the ufw rule, the VPS front door).
 
