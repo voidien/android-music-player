@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.181";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.182";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1518,10 +1518,10 @@ async function renderAlbum(tok, id) {
             <button class="icon-btn" id="a-like" aria-pressed="false"></button>
             <button class="icon-btn" id="a-more" aria-label="More options">${svg("more")}</button>
           </div></div></div>
-      <div class="tracks">${a.tracks.map((t, i) => trackRow(t, i, list, { numbered: true, album: false })).join("")}</div>
+      <div class="tracks">${a.tracks.map((t, i) => trackRow(t, i, list, { numbered: true, album: false })).join("") || '<div class="empty">No songs from this album can be played here.</div>'}</div>
       ${a.others?.length ? shelf("Other versions", a.others) : ""}`;
-    $("#a-play").onclick = () => Player.load(a.tracks, 0, { radio: settings().autoplay !== false });
-    $("#a-shuffle").onclick = () => Player.load(a.tracks, Math.floor(Math.random() * a.tracks.length), { shuffle: true, radio: settings().autoplay !== false });
+    $("#a-play").onclick = () => a.tracks.length && Player.load(a.tracks, 0, { radio: settings().autoplay !== false });
+    $("#a-shuffle").onclick = () => a.tracks.length && Player.load(a.tracks, Math.floor(Math.random() * a.tracks.length), { shuffle: true, radio: settings().autoplay !== false });
     $("#a-more").onclick = () => openListMenu(a.title, a.tracks);
     const heart = $("#a-like");
     const drawHeart = () => { const on = state.albums.has(id); heart.innerHTML = svg(on ? "heartOn" : "heart"); heart.classList.toggle("on", on);
@@ -1576,7 +1576,8 @@ async function renderArtistAlbums(tok, id, kind, params, browse) {
   try {
     const { items } = await api(`/api/artist/${enc(browse || id)}/albums?params=${enc(params)}&kind=${kind}&artist=${enc(id)}`);
     if (stale(tok)) return;
-    view.innerHTML = `<h1>${kind === "singles" ? "Singles & EPs" : "Albums"}</h1><div class="card-grid">${items.map((c) => card(c, 0, 0)).join("")}</div>`;
+    view.innerHTML = `<h1>${kind === "singles" ? "Singles & EPs" : "Albums"}</h1>${items.length ? `<div class="card-grid">${items.map((c) => card(c, 0, 0)).join("")}</div>`
+      : `<div class="empty">No ${kind === "singles" ? "singles or EPs" : "albums"} from this artist here.</div>`}`;
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 

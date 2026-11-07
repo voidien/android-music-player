@@ -81,6 +81,10 @@
   `/api/youtube/library` fails (audit change 25): it stays `null`, so the part isn't drawn and the next visit asks
   again. Its check is at the end of tests/music_cast_test.mjs (`ph.route` answers 500 on two visits; the second must
   not say "Sign in to YouTube").
+- **0.2.182:** music's `renderAlbum` has an empty text when `a.tracks` is empty (and `#a-play`, `#a-shuffle` do
+  nothing then), and the artist's albums page one when `items` is empty (audit change 34). Its check is at the end of
+  tests/music_cast_test.mjs: `window.fetch` stubbed in the page for `/api/album/MPREb_emptyalbum` (a `ph.route` didn't
+  catch it, likely the service worker); the artist page's note has no check.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

@@ -135,6 +135,34 @@ async function main() {
   await ph.unroute("**/api/youtube/library");
   ok(!saysSignIn, "Library: after YouTube's part failed to load, the next visit doesn't say \"Sign in to YouTube\"");
 
+  // an album with no songs says so, and its Play does nothing (it was a blank page: the audit's change 34)
+  await ph.evaluate((a) => {   // (the album, with nothing in it)
+    window.__rf = window.fetch;
+    window.fetch = (u, o) => (String(u).includes("/api/album/MPREb_emptyalbum")
+      ? Promise.resolve(new Response(JSON.stringify({ ...a, id: "MPREb_emptyalbum", tracks: [], others: [] }), { headers: { "Content-Type": "application/json" } }))
+      : window.__rf(u, o));
+  }, alb);
+  const queueBefore = await ph.evaluate(() => Player.info().queue.length);
+  await ph.goto(BASE + "/#/album/MPREb_emptyalbum");
+  await ph.waitForSelector("#a-play");
+  const emptySays = await ph.textContent(".tracks .empty").catch(() => "");
+  await ph.click("#a-play");
+  const queueAfter = await ph.evaluate(() => Player.info().queue.length);
+  await ph.evaluate(() => { window.fetch = window.__rf; });
+  ok(/No songs from this album/.test(emptySays) && queueAfter === queueBefore, `an album with no songs says so, and Play leaves the queue alone ("${emptySays}", ${queueBefore} → ${queueAfter})`);
+
+  // an artist's albums page with none says so (it was a heading over nothing: the same change 34)
+  await ph.evaluate(() => {
+    window.__rf = window.fetch;
+    window.fetch = (u, o) => (String(u).includes("/api/artist/UC_emptyartist/albums")
+      ? Promise.resolve(new Response(JSON.stringify({ items: [] }), { headers: { "Content-Type": "application/json" } }))
+      : window.__rf(u, o));
+  });
+  await ph.goto(BASE + "/#/artist/UC_emptyartist/albums");
+  const noAlbums = await ph.waitForSelector("#view .empty", { timeout: 8000 }).then((e) => e.textContent()).catch(() => "");
+  await ph.evaluate(() => { window.fetch = window.__rf; });
+  ok(/No albums from this artist here/.test(noAlbums), `an artist's albums page with none says so ("${noAlbums}")`);
+
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 }
 main().then(() => { console.log("\nALL MUSIC CAST TESTS PASSED"); }).catch((e) => { console.error(e); process.exitCode = 1; })
