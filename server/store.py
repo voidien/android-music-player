@@ -1216,6 +1216,12 @@ def title_watches(uid, limit=60):
     return [_row_watch(r) for r in conn().execute("SELECT * FROM tv_title_watch WHERE user_id=? ORDER BY last DESC LIMIT ?", (uid, limit))]
 
 
+def title_watch(uid, key):
+    """One movie's or show's row (key "series:tt…"), or None."""
+    r = conn().execute("SELECT * FROM tv_title_watch WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+    return _row_watch(r) if r else None
+
+
 def watched_marks(uid):
     """What this profile has watched (any of it, here or on Trakt), to leave out of Discover: (kind, TMDB id), and
     (kind, name, year) for ones whose TMDB id isn't known yet."""

@@ -2229,6 +2229,10 @@ class AddonRoutes:
             t = self.show_meta(a, "series", w["key"].split(":", 1)[1])
         except (app.UpstreamError, ValueError, LookupError):
             return None
+        return self.next_in(t, w, today)
+
+    def next_in(self, t, w, today):
+        """next_episode with the show's details in hand."""
         eps = [e for e in t["episodes"] if e["season"] > 0]
         ids = [e["id"] for e in eps]
         last = w["last_episode"]["id"]
@@ -2280,7 +2284,21 @@ class AddonRoutes:
             en, ro = anime.names_of([aid]).get(aid, (None, ""))
             names = {"name": en or t["name"], "romaji": ro if ro and ro != (en or t["name"]) else None}
         self.send_json({**t, **names, "following": type_ == "series" and any(f["key"] == f"series:{t['id']}" for f in app.store.followed_titles(self.uid)),
-                        "library": lib["status"] if lib else None, "anilist": aid})
+                        "library": lib["status"] if lib else None, "anilist": aid, "resume": self.resume_of(t) if type_ == "series" else None})
+
+    def resume_of(self, t):
+        """A show's page's Resume S2 E5 / Play S2 E6 (the UI audit's Q7, the owner's pick 2026-11-06): the episode of it
+        left partway most lately (and where), else the first after the last one finished that isn't finished and is out.
+        -> {"id", "pos"}, or None (the page plays the first episode)."""
+        ids = {e["id"] for e in t.get("episodes") or []}
+        if not ids:
+            return None
+        for c in app.store.continue_watching(self.uid, 200, titles=True):
+            if c.get("kind") == "series" and c.get("item") in ids:
+                return {"id": c["item"], "pos": c.get("pos") or 0}
+        w = app.store.title_watch(self.uid, f"series:{t['id']}")
+        hit = w and w.get("last_episode") and self.next_in(t, w, time.strftime("%Y-%m-%d", time.gmtime()))
+        return {"id": hit[1]["id"], "pos": 0} if hit else None
 
     def show_meta(self, a, type_, item):
         """A title's details: at once when Encore has them (up to a day old; over an hour, asked again in the background)."""

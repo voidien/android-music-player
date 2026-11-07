@@ -39,6 +39,9 @@
   unchanged); `Theme`'s `readable()` keeps muted, accent, accent2 and danger at 4.5:1 against the card as well as the page.
 - **0.2.168:** one name for each thing (Q12): the watchlist is Your list everywhere (+ Your list, its page, Home's and
   the Movies tab's row, the Library tab's button), anime's list is Your anime list on the Library tab, music's Up next is Queue.
+- **0.2.169:** a show's page (Q7): `#t-play` at the top says Resume S2 E5, Play S2 E6 or Play S1 E1 (the server's
+  `resume`: `TvRoutes.resume_of`, else `next_in`); OK on an episode plays it (the version picked for it last, else
+  `Titles.similar`, else the best), hold OK goes straight to Versions…; an anime's page works the same way.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

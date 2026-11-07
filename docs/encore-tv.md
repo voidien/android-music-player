@@ -538,6 +538,25 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.
 - For you used to show only in the TV's rows layout; it's now a row like the others, on unless hidden.
 
+## The UI audit's picks (0.2.165 on; the owner's answers, 2026-11-06)
+
+The audit (https://claude.ai/artifact/9kRPaaND4od9RLfKtRoc2a) and its decisions page; the order they're built is in
+docs/encore-tv-plan.md §I "The UI audit's answers".
+- **Back** (0.2.165): the TV app's Back hides the player's controls first (`MainActivity.onBackPressed`), and Live is a tab
+  (`TOP_TABS`): Back from it goes Home.
+- **Can't reach your server** (0.2.166): `Net` is music's (an 8 s `/healthz` probe while it's down, `verify`, `onChange`);
+  `Offline` draws the strip (`#offline`) over the page, Try again, and on recovery loads a page that failed (`[data-retry]`).
+- **The focus ring and contrast** (0.2.167): `:focus-visible` rings off a TV in both apps; `Theme` makes muted, accent,
+  accent2 and danger at least 4.5:1 against the card colour as well as the page (`readable(c, bg, min, dir)`).
+- **One name for each thing** (0.2.168): the watchlist is Your list everywhere (+ Your list, its page, Home's and the
+  Movies tab's row, the Library tab), anime's My list too (Your anime list on the Library tab); music's Up next is Queue.
+- **A show's page** (0.2.169): `#t-play` at the top says Resume S2 E5 (left partway) or Play S2 E6 (after the last one
+  finished) or Play S1 E1; the server works it out (`resume` in `/api/tv/addon/meta/series/…`: `TvRoutes.resume_of`, the
+  latest episode left partway, else `next_in` after `last_episode`). OK on an episode plays it (the version picked for it
+  last, else the one most like the last episode's, else the best: `Titles.similar` on the play page); hold OK, a
+  long-press, right-click or the menu key opens its versions (hold OK: straight to Versions…; the others: Play, Other
+  versions…). An anime's Play and episodes the same; its episode menu (where you are) gains Other versions… everywhere.
+
 ## The box test with a test profile (0.2.146, app 1.0.184; 2026-11-05)
 
 The owner made a test profile (roadie) so the box could be tested without touching their history; their addon on it,

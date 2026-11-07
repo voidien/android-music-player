@@ -821,7 +821,9 @@ try {
   await page.waitForFunction(() => /Season 2/.test(document.querySelector("#t-seasons .chip.active")?.textContent || ""));
   ok(await page.$('.t-info[data-same="1"]') && /s=2$/.test(await page.evaluate(() => location.hash)) && /Episode 1/.test(await page.textContent(".episodes")),
     "another season: its episodes, in place (no reload), and the address keeps it");
-  await page.click(".episodes .episode");   // (this addon takes a moment to answer, as AIOStreams does)
+  ok(/^(Play|Resume) S\d+ E\d+$/.test((await page.textContent("#t-play")).trim()), "a show's page: Play or Resume an episode at the top");
+  // (a tap plays an episode: its versions are a long-press, hold OK on a TV)
+  await page.$eval(".episodes .episode", (b) => b.dispatchEvent(new CustomEvent("hold", { bubbles: true })));   // (this addon takes a moment to answer, as AIOStreams does)
   await page.waitForSelector("#menu:not([hidden]) .menu-head.busy .spinner");
   await shot(page, "addon-versions-loading");
   ok(/Finding versions/.test(await page.textContent("#menu")) && /Cancel/.test(await page.textContent("#menu .menu-item")),
@@ -1181,6 +1183,23 @@ try {
     await cp.waitForSelector("#t-similar .tcard");
     ok(await cp.evaluate(() => !!document.activeElement?.closest(".title-page .actions")),
       "TV: a show's page lands on its buttons (not More like this, under its episodes) " + await cp.evaluate(() => document.activeElement?.id || document.activeElement?.className));
+    {   // Resume S2 E5 at the top, OK on an episode plays, hold OK for its versions (the UI audit's Q7)
+      const top = await cp.evaluate(() => ({ id: document.activeElement?.id, text: document.querySelector("#t-play")?.textContent.trim(), tip: document.querySelector(".ep-tip")?.textContent }));
+      ok(top.id === "t-play" && /^(Play|Resume) S\d+ E\d+$/.test(top.text) && /hold OK/.test(top.tip || ""),
+        `TV: a show's page: ${top.text} at the top, the remote on it; a line says OK plays and hold OK is versions (${JSON.stringify(top)})`);
+      await cp.evaluate(() => { window.__calls = []; Titles.play = (...a) => window.__calls.push("play " + a[1]); Titles.pick = (...a) => window.__calls.push("pick " + a[1]); });
+      await cp.keyboard.press("Enter");
+      await cp.waitForFunction(() => window.__calls.length === 1);
+      const first = await cp.evaluate(() => document.querySelector(".episodes [data-ep]").dataset.ep);
+      await cp.focus(".episodes [data-ep]");
+      await cp.keyboard.press("Enter");
+      await cp.waitForFunction(() => window.__calls.length === 2);
+      await cp.keyboard.down("Enter"); await sleep(800); await cp.keyboard.up("Enter");
+      await cp.waitForFunction(() => window.__calls.length === 3);
+      const calls = await cp.evaluate(() => window.__calls);
+      ok(/^play .+:\d+:\d+$/.test(calls[0]) && calls[1] === "play " + first && calls[2] === "pick " + first,
+        "TV: OK on Resume plays that episode, OK on an episode plays it, hold OK opens its versions " + JSON.stringify(calls));
+    }
     await cp.evaluate(() => { const p = [...document.querySelectorAll("#t-cast .person")].at(-1); p.focus(); p.scrollIntoView({ inline: "nearest", block: "center" }); });
     await sleep(300);
     ok(await cp.evaluate(() => document.body.dataset.layout === "tv" && document.querySelector("main").scrollLeft === 0
@@ -1661,7 +1680,7 @@ try {
     await d.keyboard.press("Escape");
     await d.waitForFunction(() => document.querySelector("#menu").hidden);
     // a show's episodes: a click plays; right-click: Play, Other versions…; Ctrl-click: a new tab
-    await d.goto(BASE + "/#/title/series/tt0000002");
+    await d.goto(BASE + "/#/title/series/tt0000002?s=1");   // (season 1: the page opens on S2, the season of the episode left partway above: Q7)
     const ep = '#view .episodes [data-ep="tt0000002:1:2"]';
     await d.waitForSelector(ep, { timeout: 30000 });
     const [tab] = await Promise.all([dctx.waitForEvent("page"), d.click(ep, { modifiers: ["Control"] })]);
@@ -1928,11 +1947,19 @@ try {
   await page.click("#an-audio");
   await page.waitForFunction(() => document.querySelector("#an-audio")?.getAttribute("aria-pressed") === "true");
   ok(/Dub/.test(await page.textContent("#an-audio")), "Sub / Dub: this anime dubbed");
-  await page.click("#an-play");
+  await page.$eval("#an-play", (b) => b.dispatchEvent(new CustomEvent("hold", { bubbles: true })));
   await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
-  ok(/English Dub/.test(await page.textContent("#menu .menu-item")), "its versions: dubbed first");
+  ok(/English Dub/.test(await page.textContent("#menu .menu-item")), "its versions (hold OK on Play): dubbed first");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
+  {   // Play and an episode play at once (the UI audit's Q7: no Versions… first)
+    await page.evaluate(() => { window.__tplay = Titles.play; window.__calls = []; Titles.play = (...a) => window.__calls.push(a[1]); });
+    await page.click("#an-play");
+    await page.click('.episodes .episode[data-ep="2"]');
+    const calls = await page.evaluate(() => window.__calls);
+    await page.evaluate(() => { Titles.play = window.__tplay; });
+    ok(calls.length === 2 && calls[1] === "kitsu:1:2" && await page.evaluate(() => document.querySelector("#menu").hidden), "an anime: Play and a tap on an episode play it at once " + JSON.stringify(calls));
+  }
   {   // an anime episode playing: AniSkip's recap and intro for this file's length, marked on the bar, with a Skip button
     await page.goto(BASE + "/#/play/" + encodeURIComponent("a:series:kitsu:1:1"));
     await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.2 && v.duration > 1; }, null, { timeout: 30000 });

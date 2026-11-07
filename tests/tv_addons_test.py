@@ -332,6 +332,9 @@ def main():
         check("…other profiles: not theirs", all("pos" not in x for x in b.j("/api/tv/addon/spotlight")["items"]))
         check("YouTube's Continue watching leaves them out", all(not c["id"].startswith("a:") for c in a.j("/api/tv/continue")["items"]))
         check("resume: in the positions", a.j("/api/tv/positions")["positions"]["a:movie:tt0000001"]["pos"] == 1200)
+        check("a show's page: Resume the episode left partway (S1 E2 at 5:00); a movie's has none; not another profile's",
+              a.j("/api/tv/addon/meta/series/tt0000002")["resume"] == {"id": "tt0000002:1:2", "pos": 300}
+              and a.j("/api/tv/addon/meta/movie/tt0000001")["resume"] is None and b.j("/api/tv/addon/meta/series/tt0000002")["resume"] is None)
         # the debrid service's "not cached yet" clip (an uncached version, a few seconds long): never counted as watching it
         r = a.j("/api/tv/positions", method="POST", body={"video": epi, "pos": 30, "dur": 30})
         check("a 30-second 'not cached yet' clip: not counted (its end isn't the episode's)",
@@ -761,6 +764,7 @@ def main():
         cont = a.j("/api/tv/addon/continue")["items"]
         nxt = {c["id"]: c for c in cont if c.get("next")}
         check("Next Up: finished S1E2, so S1E3 is next", "a:series:tt0000002:1:3" in nxt and nxt["a:series:tt0000002:1:3"]["episode"] == 3)
+        check("a show's page: S1 E2 finished, so Play S1 E3", a.j("/api/tv/addon/meta/series/tt0000002")["resume"] == {"id": "tt0000002:1:3", "pos": 0})
         check("Next Up: the anime's next episode too", "a:series:kitsu:1:2" in nxt)
         sr = a.j("/api/tv/addon/search?q=show")["rows"]
         card = next(i for r in sr for i in r["items"] if i.get("id") == "tt0000002")

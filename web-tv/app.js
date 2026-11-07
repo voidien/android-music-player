@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.168";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.169";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -5140,9 +5140,13 @@ async function renderTitle(tok, kind, id, season) {
   if (stale(tok)) return;
   const seasons = [...new Set(t.episodes.map((e) => e.season))];
   const pos = (k) => Positions.get(k);
-  // a show: the season you're in (where you last stopped), or the first one
+  // a show: the episode its Resume / Play starts (the server's: the one left partway most lately, else the one after the last
+  // you finished; else one left partway on this device; else the first), and the season you're in: that episode's
   const lastEp = t.episodes.find((e) => pos(Titles.key(kind, e.id)) > 0);
-  const sn = season != null && seasons.includes(season) ? season : lastEp ? lastEp.season : seasons.find((x) => x > 0) ?? seasons[0];
+  const nextEp = t.episodes.find((e) => e.id === t.resume?.id) || lastEp || t.episodes.find((e) => e.season > 0) || t.episodes[0];
+  const nextAt = nextEp ? pos(Titles.key(kind, nextEp.id)) || (t.resume?.id === nextEp.id ? t.resume.pos : 0) : 0;
+  const here = t.resume ? nextEp : lastEp;
+  const sn = season != null && seasons.includes(season) ? season : here ? here.season : seasons.find((x) => x > 0) ?? seasons[0];
   const show = (e) => e ? { title: `${t.name} · S${e.season} E${e.episode}${e.name ? ` · ${e.name}` : ""}`, name: t.name, show: t.id, season: e.season,
     episode: e.episode, episode_name: e.name, poster: t.poster, thumb: e.thumb || t.background || t.poster, back: `#/title/${enc(kind)}/${enc(t.id)}` }
     : { title: t.name, name: t.name, poster: t.poster, thumb: t.background || t.poster, back: `#/title/${enc(kind)}/${enc(t.id)}` };
@@ -5153,7 +5157,7 @@ async function renderTitle(tok, kind, id, season) {
   const soonEp = movie || t.following ? null : t.episodes.filter((e) => e.season > 0 && e.released && e.released > nowIso).sort((x, y) => (x.released < y.released ? -1 : 1))[0];
   const episodesOf = (n) => t.episodes.filter((e) => e.season === n).map((e) => {
     const at = pos(Titles.key(kind, e.id));
-    return `<button class="episode" data-ep="${esc(e.id)}"><img loading="lazy" src="${img(e.thumb || t.background || t.poster, 544)}" alt="">
+    return `<button class="episode" data-ep="${esc(e.id)}" data-hold><img loading="lazy" src="${img(e.thumb || t.background || t.poster, 544)}" alt="">
       <span class="ep-text"><b>${e.episode}. ${esc(e.name || `Episode ${e.episode}`)}</b><span class="muted small">${esc(e.released ? e.released.slice(0, 10) : "")}${at ? ` · stopped at ${fmtTime(at)}` : ""}</span>
       <span class="small">${esc(e.overview)}</span></span></button>`;
   }).join("");
@@ -5166,7 +5170,8 @@ async function renderTitle(tok, kind, id, season) {
         ${t.cast.length ? `<p class="muted small" id="t-names">${esc(t.cast.join(", "))}</p>` : ""}
         <div class="actions">
           ${movie ? `<button class="btn accent" id="t-play">${svg("play")} ${resumeAt ? `Resume from ${fmtTime(resumeAt)}` : "Play"}</button>
-            <button class="btn" id="t-versions">Versions…</button>` : ""}
+            <button class="btn" id="t-versions">Versions…</button>`
+            : nextEp ? `<button class="btn accent" id="t-play" data-hold>${svg("play")} ${nextAt ? "Resume" : "Play"} S${nextEp.season} E${nextEp.episode}</button>` : ""}
           <button class="btn" id="t-lib" aria-haspopup="menu">${Library.button(t.library)}</button>
           ${Kids.allowButton()}
           ${movie ? "" : `<button class="btn" id="t-follow" aria-pressed="${!!t.following}">${svg(t.following ? "check" : "bell")} ${t.following ? "Following" : "Follow"}</button>`}
@@ -5176,6 +5181,8 @@ async function renderTitle(tok, kind, id, season) {
         <div id="t-cast" class="t-cast"></div></div></div>
     ${movie ? '<div id="t-collection"></div>' : ""}
     ${movie ? "" : `<div class="chips" id="t-seasons">${seasons.map((x) => `<a class="chip ${x === sn ? "active" : ""}" data-season="${x}" href="#/title/${enc(kind)}/${enc(t.id)}?s=${x}">${x === 0 ? "Specials" : `Season ${x}`}</a>`).join("")}</div>
+      <p class="muted small ep-tip">${tvMode ? "OK plays an episode; hold OK for its versions." : Desk.on ? "Click an episode to play it; right-click it (or its ⋮) for other versions."
+        : "Tap an episode to play it; long-press it for other versions."}</p>
       <div class="episodes">${episodesOf(sn)}</div>`}
     <div id="t-similar"></div>
   </div>`;
@@ -5191,8 +5198,7 @@ async function renderTitle(tok, kind, id, season) {
   if (movie) collectionRow(tok, kind, t);
   similarRow(tok, kind, t);
   // its versions, got ready while you look: the movie, or the episode you'd play next
-  const upNext = movie ? null : lastEp || t.episodes.find((e) => e.season === sn && !(pos(Titles.key(kind, e.id)) > 0));
-  Titles.prefetch([movie ? { kind, item: t.id } : upNext && { kind, item: upNext.id }]);
+  Titles.prefetch([movie ? { kind, item: t.id } : nextEp && { kind, item: nextEp.id }]);
   Kids.wireAllow(`${kind}:${t.id}`, t.name);
   $("#t-lib").onclick = () => Library.menu({ kind, id: t.id, name: t.name, poster: t.poster, year: t.year }, t.library, (st) => {
     t.library = st; $("#t-lib").innerHTML = Library.button(st);
@@ -5200,6 +5206,19 @@ async function renderTitle(tok, kind, id, season) {
   if (movie) {
     $("#t-play").onclick = () => Titles.play(kind, t.id, show(null), Titles.lastVersion(kind, t.id));
     $("#t-versions").onclick = () => Titles.pick(kind, t.id, show(null));
+  }
+  // a show: OK (a click, a tap) plays an episode, in the version picked for it last or the one most like the last episode's,
+  // else the best; hold OK (long-press, right-click, its ⋮) for its versions (the UI audit's Q7, the owner's pick 2026-11-06)
+  const playEp = (ep) => Titles.play(kind, ep.id, show(ep), Titles.lastVersion(kind, ep.id) || undefined);
+  const epMenu = (ep) => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(t.name)}</div><div class="t-sub">S${ep.season} E${ep.episode}${ep.name ? ` · ${esc(ep.name)}` : ""}</div></div></div>`, [
+    { label: "Play", icon: "play", run: () => playEp(ep) },
+    { label: "Other versions…", icon: "plList", run: () => Titles.pick(kind, ep.id, show(ep)) }]);
+  if (!movie && nextEp) {
+    const b = $("#t-play");
+    b.onclick = () => playEp(nextEp);
+    b.addEventListener("hold", () => Titles.pick(kind, nextEp.id, show(nextEp)));
+    b.addEventListener("contextmenu", (e) => { e.preventDefault(); epMenu(nextEp); });
+    b.addEventListener("keydown", (e) => { if (menuKey(e)) { e.preventDefault(); epMenu(nextEp); } });
   }
   if (soonEp) {
     const r = soonEp.released, timed = !/T00:00:00(\.0+)?Z$/.test(r) && r.length > 10;
@@ -5214,20 +5233,12 @@ async function renderTitle(tok, kind, id, season) {
       toast(on ? "New episodes will show under Watch → Shows" : "Not following it any more");
     } catch (er) { toast(er.message); }
   });
-  view.querySelector(".episodes")?.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-ep]"); if (!b) return;
-    const ep = t.episodes.find((x) => x.id === b.dataset.ep);
-    if (Desk.on) return Titles.play(kind, ep.id, show(ep), Titles.lastVersion(kind, ep.id) || undefined);   // (a computer: it plays)
-    Titles.pick(kind, ep.id, show(ep));
-  });
-  view.querySelector(".episodes")?.addEventListener("contextmenu", (e) => {   // (a computer: right-click, or its ⋮)
-    const b = Desk.on && e.target.closest("[data-ep]"); if (!b) return;
-    const ep = t.episodes.find((x) => x.id === b.dataset.ep); if (!ep) return;
-    e.preventDefault();
-    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(t.name)}</div><div class="t-sub">S${ep.season} E${ep.episode}${ep.name ? ` · ${esc(ep.name)}` : ""}</div></div></div>`, [
-      { label: "Play", icon: "play", run: () => Titles.play(kind, ep.id, show(ep), Titles.lastVersion(kind, ep.id) || undefined) },
-      { label: "Other versions…", icon: "plList", run: () => Titles.pick(kind, ep.id, show(ep)) }]);
-  });
+  const epOf = (e) => { const b = e.target.closest?.("[data-ep]"); return b && t.episodes.find((x) => x.id === b.dataset.ep); };
+  const eps = view.querySelector(".episodes");
+  eps?.addEventListener("click", (e) => { const ep = epOf(e); if (ep) playEp(ep); });
+  eps?.addEventListener("hold", (e) => { const ep = epOf(e); if (ep) Titles.pick(kind, ep.id, show(ep)); });   // (hold OK: straight to its versions)
+  eps?.addEventListener("contextmenu", (e) => { const ep = epOf(e); if (ep) { e.preventDefault(); epMenu(ep); } });   // (right-click, its ⋮, a long-press)
+  eps?.addEventListener("keydown", (e) => { const ep = menuKey(e) && epOf(e); if (ep) { e.preventDefault(); epMenu(ep); } });
 }
 
 // Discover (TMDB): movies, shows or anime by genres (with, without; all or any), years, rating, age rating, language, length,
@@ -6001,7 +6012,7 @@ async function renderAnimeShow(tok, id) {
       ${p.show.seasons.length + p.show.extras.length > 1 ? `<div class="chips an-seasons" id="an-seasons">${[...p.show.seasons, ...p.show.extras].map((x) =>
         `<a class="chip an-tab ${x.id === a.id ? "active" : ""}" href="#/anime/${x.id}" data-keep-scroll aria-current="${x.id === a.id}"><b>${esc(x.label)}</b>
           <small>${esc(x.name)}${x.entry ? ` · ${esc(x.entry.status === "CURRENT" || x.entry.status === "REPEATING" ? `Ep ${x.entry.progress}` : Anime.STATUS[x.entry.status])}` : ""}</small></a>`).join("")}</div>` : ""}
-      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2>${tvMode ? "" : `<p class="muted small ep-tip">${Desk.on ? "Click an episode to play it; right-click it (or its ⋮) for other versions, or to mark how far you are." : "Long-press an episode (right-click with a mouse) to mark how far you are."}</p>`}<div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-epid="${esc(x.id || "")}" data-hold ${p.playable && x.id ? "" : "disabled"}>
+      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2>${tvMode ? "" : `<p class="muted small ep-tip">${Desk.on ? "Click an episode to play it; right-click it (or its ⋮) for other versions, or to mark how far you are." : "Tap an episode to play it; long-press it (right-click with a mouse) for other versions, or to mark how far you are."}</p>`}<div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-epid="${esc(x.id || "")}" data-hold ${p.playable && x.id ? "" : "disabled"}>
           <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
           <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
           <span class="small">${esc(x.overview || "")}</span></span></button>`).join("")}</div>`}
@@ -6012,12 +6023,14 @@ async function renderAnimeShow(tok, id) {
       try { e = await Anime.save(a.id, change); if (say) toast(say); draw(); }
       catch (er) { toast(er.message); }
     };
-    $("#an-play")?.addEventListener("click", () => {
-      // (a computer: it plays at once, in the version most like the last one; Versions… is on the episode's ⋮)
-      if (Desk.on) return movie ? Titles.play("movie", p.item, movieShow(), Titles.lastVersion("movie", p.item) || undefined)
-        : Titles.play("series", nextEp.id, epShow(nextEp), Titles.lastVersion("series", nextEp.id) || undefined);
-      return movie ? Titles.pick("movie", p.item, movieShow()) : Titles.pick("series", nextEp.id, epShow(nextEp));
-    });
+    // Play (OK) plays at once, in the version most like the last one; hold OK, right-click or the menu key: its versions
+    // (the UI audit's Q7, the owner's pick 2026-11-06; a computer did this already)
+    const versions = () => (movie ? Titles.pick("movie", p.item, movieShow()) : Titles.pick("series", nextEp.id, epShow(nextEp)));
+    $("#an-play")?.addEventListener("click", () => movie ? Titles.play("movie", p.item, movieShow(), Titles.lastVersion("movie", p.item) || undefined)
+      : Titles.play("series", nextEp.id, epShow(nextEp), Titles.lastVersion("series", nextEp.id) || undefined));
+    $("#an-play")?.addEventListener("hold", versions);
+    $("#an-play")?.addEventListener("contextmenu", (ev) => { ev.preventDefault(); versions(); });
+    $("#an-play")?.addEventListener("keydown", (ev) => { if (menuKey(ev)) { ev.preventDefault(); versions(); } });
     $("#an-status").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">On your list as…</div></div></div>`,
       Anime.ORDER.map((s) => ({ label: Anime.STATUS[s], icon: e?.status === s ? "check" : "plus", run: () => set({ status: s }, Anime.STATUS[s]) }))
         .concat(e && !movie && prog > 0 ? [{ label: "Start over from episode 1", icon: "refresh", run: () => set({ status: "CURRENT", progress: 0, reset: true }, "Starting over from episode 1") }] : [])
@@ -6035,12 +6048,11 @@ async function renderAnimeShow(tok, id) {
     view.querySelector(".episodes")?.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-ep]"); if (!b) return;
       const x = p.episodes.find((y) => y.n === +b.dataset.ep);
-      if (x?.id && Desk.on) return Titles.play("series", x.id, epShow(x), Titles.lastVersion("series", x.id) || undefined);   // (a computer: it plays)
-      if (x?.id) Titles.pick("series", x.id, epShow(x));
+      if (x?.id) Titles.play("series", x.id, epShow(x), Titles.lastVersion("series", x.id) || undefined);   // (OK plays; its versions are in its menu)
     });
     // an episode's menu (hold OK on the remote, long-press, right-click): where you are, set by hand
     const epMenu = (n) => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">Episode ${n}</div></div></div>`, [
-      ((x) => (Desk.on && x?.id ? { label: "Other versions…", icon: "plList", run: () => Titles.pick("series", x.id, epShow(x)) } : null))(p.episodes.find((y) => y.n === n)),
+      ((x) => (x?.id ? { label: "Other versions…", icon: "plList", run: () => Titles.pick("series", x.id, epShow(x)) } : null))(p.episodes.find((y) => y.n === n)),
       { label: `Watched up to episode ${n}`, icon: "check", run: () => set({ progress: n, reset: true }, `Watched up to episode ${n}`) },
       ...(n <= prog ? [{ label: `Not watched from episode ${n}`, icon: "close", run: () => set({ progress: n - 1, reset: true }, `Episode ${n} is next`) }] : []),
     ]);

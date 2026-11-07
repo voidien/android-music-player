@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.169",
+  "date": "2026-11-06",
+  "title": "Resume at the top of a show's page, and OK on an episode plays it",
+  "notes": [
+   "A show's page now has one button at the top that says where you are: Resume S2 E5 when you left an episode partway (it carries on from there), Play S2 E6 when you finished the one before, or Play S1 E1. The season shown is that episode's.",
+   "OK on an episode plays it, in the version you picked for that episode last, else the one most like the last episode's, else the best. To choose a version yourself, hold OK (it goes straight to the versions), or long-press, right-click or press the menu key for Play and Other versions….",
+   "An anime's page works the same way: its Play and its episodes play when picked, and holding OK opens the versions."
+  ]
+ },
+ {
   "version": "0.2.168",
   "date": "2026-11-06",
   "title": "One name for each thing, Your list",
@@ -417,16 +427,5 @@
   "date": "2026-11-04",
   "title": "The server's own version, and the installer that holds this code (the last commit missed both)",
   "notes": []
- },
- {
-  "version": "0.2.129",
-  "date": "2026-11-04",
-  "title": "Trakt sees what you're watching and keeps your place, a place paused in another Trakt app resumes here, How was it?, and every sound track in the Audio menu",
-  "notes": [
-   "Live progress: Trakt sees what's playing. Pause or stop partway and Trakt keeps your place, for any app. Finishing marks it watched there.",
-   "Paused something in another Trakt app? Its page here offers to resume there too. Remove from Continue watching removes Trakt's place as well.",
-   "After a movie, or a show's last episode: How was it? 1 to 10, or Skip, to Trakt. Asked once, after it stops playing.",
-   "The Audio menu lists every sound track in the version, and says which ones this box can't play, instead of leaving them out."
-  ]
  }
 ]
