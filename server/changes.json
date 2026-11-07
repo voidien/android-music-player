@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.181",
+  "date": "2026-11-06",
+  "title": "Library doesn't say \"Sign in to YouTube\" after a failed load",
+  "notes": [
+   "In music, if Library's YouTube playlists fail to load once, later visits no longer say \"Sign in to YouTube\" while you're signed in: that part is left out until it loads, and each visit asks again."
+  ]
+ },
+ {
   "version": "0.2.180",
   "date": "2026-11-06",
   "title": "Now Playing's \"3 of 12\" stays right when you change the queue",
@@ -394,16 +402,6 @@
    "In Versions…, a version that can get English sound says \"English audio: hold OK\".",
    "Versions whose text doesn't say their languages are offered it too: Encore checks the file has no English first.",
    "Back from a version's hidden menu (holding OK on it) goes back to Versions…, not to the episodes. So does picking Add English audio."
-  ]
- },
- {
-  "version": "0.2.141",
-  "date": "2026-11-04",
-  "title": "What's new when your server updates, movie collections, and your shows on the TV's home screen",
-  "notes": [
-   "When your server updates, Encore shows what's new in it, once. It's also under Account → App & updates, for the last few versions.",
-   "A movie that's part of a collection (Star Wars, Toy Story…) shows the whole collection under its details, in release order, or the story's order when the titles say it. The ones you've seen are ticked, and the next one to watch is marked.",
-   "On a TV box, what you're watching in Encore TV shows on the box's home screen (Play Next, or Continue watching on Google TV), so you can pick it back up without opening Encore first."
   ]
  }
 ]

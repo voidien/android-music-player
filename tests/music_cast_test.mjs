@@ -121,6 +121,20 @@ async function main() {
   const [c1, n1] = await countNow();
   ok(n1 > n0 && c1.endsWith(` of ${n1}`), `Now Playing's count follows Add to queue ("${c0}" → "${c1}", ${n1} in the queue)`);   // (radio may add more meanwhile)
 
+  // Library: YouTube's part failing to load once doesn't make the next visit say "Sign in to YouTube" (the audit's change 25)
+  await ph.route("**/api/youtube/library", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"Test: YouTube is slow"}' }));
+  let failedOnce = ph.waitForResponse("**/api/youtube/library");
+  await ph.goto(BASE + "/#/library");
+  await failedOnce;
+  await ph.goto(BASE + "/#/");
+  failedOnce = ph.waitForResponse("**/api/youtube/library");
+  await ph.goto(BASE + "/#/library");
+  await ph.waitForSelector("#new-pl");
+  const saysSignIn = /Sign in to YouTube/.test(await ph.textContent("#view"));
+  await failedOnce;
+  await ph.unroute("**/api/youtube/library");
+  ok(!saysSignIn, "Library: after YouTube's part failed to load, the next visit doesn't say \"Sign in to YouTube\"");
+
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 }
 main().then(() => { console.log("\nALL MUSIC CAST TESTS PASSED"); }).catch((e) => { console.error(e); process.exitCode = 1; })

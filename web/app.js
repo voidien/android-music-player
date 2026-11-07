@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.180";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.181";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1681,7 +1681,7 @@ async function renderLibrary(tok) {
     await refreshMine();
     state.youtube = await api("/api/youtube/library");
     if (!stale(tok)) draw();
-  } catch (e) { if (!stale(tok) && state.youtube === null) { state.youtube = { signed_in: false, playlists: [] }; } }
+  } catch { /* (unknown: not "signed out"; the next visit asks again) */ }
 }
 
 async function simpleList(tok, title, fetcher, opt = {}) {
