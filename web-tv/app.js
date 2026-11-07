@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.162";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.163";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2051,6 +2051,15 @@ const Player = (() => {
     if (text) Cover.hide();
     if (text) msg.innerHTML = `<div>${esc(text)}</div><button class="btn" id="stage-retry">Try again</button>`;
     $("#stage-retry")?.addEventListener("click", () => cur && open(cur.id, { force: true, start: E.time }));
+    // the app: its video view covers the watch page while the video fills the screen, and the page's own slot for the
+    // video is hidden, so the message and Try again never showed (the UI audit, 2026-11-06): the page instead, its slot
+    // shown while there's a message (style.css), the remote on Try again. (Playing again shows the video again: open()
+    // clears this, then place() tells the app.)
+    document.body.classList.toggle("stage-said", !!text);
+    if (text && E.native && $("#stage-slot")) {
+      E.showVideo?.(false);
+      if (tvMode) $("#stage-retry")?.focus({ preventScroll: true });
+    }
   }
   // the video sits in the watch page's slot, or in the corner while you browse elsewhere
   function place() {
@@ -8852,8 +8861,10 @@ const Overlay = (() => {
     else if (what === "livelast") { hide(); Live.back(); }
     else if (what === "more") videoMenu(v);
     else if (what === "versions") {   // (a movie or an episode)
+      // over the panel, as More is: closing the panel first hid the page in the app while the video fills the screen, so
+      // the list never showed (the UI audit, 2026-11-06). Back or Cancel: the panel again; a version picked: it plays,
+      // and the new address closes the panel
       const p = Titles.parse(v.id);
-      hide();
       Titles.pick(p.kind, p.item, Titles.pending.get(v.id) || { title: v.title, name: v.name });
     } else if (what.startsWith("mode:")) setMode(what.slice(5));
     else if (what === "shuffle") { Player.shuffle(!Player.shuffled); redrawUpNext(); }

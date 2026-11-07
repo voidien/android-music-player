@@ -19,6 +19,15 @@
 - **The audit page:** https://claude.ai/artifact/9kRPaaND4od9RLfKtRoc2a (Mermaid maps, 59 screenshots from the page test).
 - **0.2.162:** Back with a menu open closes it, and Back on Who's watching? works (audit changes 1 and 8). `BackWant` in
   `web-tv/app.js` (before `Menu`) holds what wants the app's Back now (menu, search, who, sheet) and tells the app once.
+- **The decisions page** (https://claude.ai/artifact/PTaAvN4PdpCni3NfEposzr) was answered in full at 17:55 (memory
+  solo-decisions-page-2026-11-06): Xtream waits until the owner has tried the new guide; the owner signs the box into the
+  test profile before a stretch; checks stay on this PC; and yes to Remind me, recording, Q7 Q8 Q9 Q10 Q11 Q12 Q13 Q14 Q15,
+  Q5 (a code or QR), Q3 (a choice in Account), Q2, Q1 (one player underneath), Q6 (SDK 36), Q4 (Material 3), all five
+  ideas. Order told to the owner: the plain bugs, then Q11, Q13, Q10, Q9, Q12, then Q7, Remind me, Q14; the bigger ones
+  are in docs/encore-tv-plan.md §I for later stretches.
+- **0.2.163:** the panel's Other versions… opens over the panel (audit change 2), and a playback error in the TV app
+  shows its message and Try again (change 3: `message()` sets `body.stage-said`, which shows the watch page's slot that
+  `body.native` hides). Releases now go out of stacked worktrees, one branch per release.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.163",
+  "date": "2026-11-06",
+  "title": "The panel's Other versions…, and playback errors in the TV app",
+  "notes": [
+   "In the TV app, Other versions… on the panel under a playing movie or episode now opens the list of versions over the panel. It used to close the panel first, and with it the page the list is drawn on, so nothing showed.",
+   "In the TV app, when a video can't play (after trying once more by itself), the message and its Try again now show, with the remote on Try again. They were drawn where the app hides the page's own video, so you saw a stopped picture and nothing else."
+  ]
+ },
+ {
   "version": "0.2.162",
   "date": "2026-11-06",
   "title": "Back closes an open menu, and Who's watching?",
@@ -419,17 +428,5 @@
   "date": "2026-11-04",
   "title": "Versions 0.2.121 to 0.2.124 in one commit",
   "notes": []
- },
- {
-  "version": "0.2.120",
-  "date": "2026-11-03",
-  "title": "New layouts, and lock-screen controls while casting with a PIN",
-  "notes": [
-   "Focus pane (on the TV): the top of the screen shows the card you're on, big:",
-   "Backdrop + logo cards: movies and shows as wide cards, the backdrop with the",
-   "Episode cards: \"S2 E3\" on the still, and \"Episode name · 18 min left\" under it.",
-   "Spotlight on Home: a big banner for what you're watching and new episodes of",
-   "Edit Home: a new row (like Spotlight) now shows in its usual place, not at the end."
-  ]
  }
 ]

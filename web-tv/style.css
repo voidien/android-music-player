@@ -319,6 +319,7 @@ body.desk aside#w-season .ep-text .small:last-child { display: -webkit-box; -web
 .chapters { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
 .w-side-h { margin-top: 0; }
 body.native .stage-slot { display: none; }   /* the app shows the video above the page */
+body.native.stage-said .stage-slot { display: block; }   /* ...except a message (an error, Try again): the page shows it */
 
 /* the video while you browse: a small player in the corner */
 .dock { position: fixed; z-index: 45; right: 16px; bottom: calc(16px + var(--nav-h) + env(safe-area-inset-bottom)); width: 360px;

@@ -2766,6 +2766,26 @@ try {
   await tv.evaluate(() => { window.fetch = window.__realFetch; });
   await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 30000 });
   ok(await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].startMs >= 2000), "server back: the video carries on from where it was");
+  {   // a player error that isn't the connection, in the app: the page shows it, out of the app's video view (the UI audit:
+    // the message and Try again were written under the video, which covered them)
+    const err = () => tv.evaluate(() => { window.__fake.log.length = 0;
+      window.__encoreTVNative(JSON.stringify({ type: "error", id: "vvvvvvvvvv1", message: "Decoder failed: video/av01" })); });
+    await err();   // (the first: tried again by itself)
+    await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 20000 });
+    await sleep(300);
+    await err();
+    await tv.waitForFunction(() => /Decoder failed/.test(document.querySelector("#stage-msg")?.textContent || ""), null, { timeout: 20000 });
+    await tv.waitForFunction(() => document.activeElement?.id === "stage-retry");
+    ok(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "showVideo" && l[1] === false)
+      && document.querySelector("#stage-retry").getBoundingClientRect().height > 0),
+      "a player error in the app: the page shows it (out of the app's video view, its slot shown), the remote on Try again");
+    await tv.evaluate(() => { window.__fake.log.length = 0; });
+    await tv.keyboard.press("Enter");
+    await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1")
+      && window.__fake.log.some((l) => l[0] === "showVideo" && l[1] === true), null, { timeout: 20000 });
+    ok(await tv.evaluate(() => document.querySelector("#stage-msg").hidden && !document.body.classList.contains("stage-said")),
+      "and Try again: the video again, the message gone");
+  }
   const tvc = await tctx.newPage();
   const inRowP = (pg, title, sel) => pg.evaluate(([t, q]) => !![...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t)?.querySelector(q), [title, sel]);
   const focusInP = (pg, title, sel) => pg.evaluate(([t, q]) => [...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t).querySelector(q).focus(), [title, sel]);
@@ -3099,6 +3119,21 @@ try {
     && JSON.stringify(sent.tracks) === JSON.stringify({ audio: ["en"], subs: "smart", remember: { text: "es", picture: "bars" } }),
     "the app gets the subtitles, English audio first, and this movie's remembered pick (Spanish subtitles, picked earlier)");
   ok(JSON.stringify(sent.sound) === JSON.stringify({ mode: "off" }), "the app gets the movie's Sound (none picked: the profile's default, Off)");
+  {   // the panel's Other versions… (the UI audit: it closed the panel first, and with it the page the app shows over the video,
+    // so the list never showed)
+    // (the log kept whole: later checks count its plays)
+    const n0 = await tvp.evaluate(() => { const n = window.__fake.log.length; window.__encoreTVNative(JSON.stringify({ type: "command", name: "overlay", on: true })); return n; });
+    await tvp.waitForSelector('#tv-overlay [data-ov="versions"]');
+    await tvp.click('#tv-overlay [data-ov="versions"]');
+    await tvp.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)", { timeout: 20000 });
+    ok(await tvp.evaluate((n) => document.body.classList.contains("tv-overlay") && document.querySelectorAll("#menu .menu-item").length > 1
+      && !window.__fake.log.slice(n).some((l) => l[0] === "closeOverlay"), n0), "the panel's Other versions…: the list opens over the panel, which stays");
+    await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+    await tvp.waitForFunction(() => document.querySelector("#menu").hidden);
+    ok(await tvp.evaluate(() => document.body.classList.contains("tv-overlay")), "and Back closes the list: the panel again");
+    await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+    await tvp.waitForFunction(() => !document.body.classList.contains("tv-overlay"));
+  }
   {   // Sound picked on the app's player: remembered for the movie; picked on the page (or the Account default): handed to the app
     await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sound", id: "a:movie:tt0000001", sound: { mode: "night" } })));
     ok(await tvp.evaluate(() => Titles.picks(Player.current).sound?.mode === "night"), "Sound picked on the app's player: remembered for this movie");
