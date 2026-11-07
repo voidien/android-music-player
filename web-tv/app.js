@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.173";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.174";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1790,7 +1790,7 @@ const Player = (() => {
   const isClip = (v, dur) => dur > 0 && dur < 180 && !v?.rd?.ready && (v?.cached === false || (v?.cached == null && v?.length > 300 && dur < v.length * 0.2));
   const clipNow = () => cur?.type === "addon" && !!addonPlan?.version && clipFor === `${cur.id}|${addonPlan.version.v}`;
   function savePos(sync = true) {
-    if (!cur || shown !== cur.id || cur.live || E.live || (!E.time && !sync) || clipNow()) return;
+    if (!cur || shown !== cur.id || cur.live || E.live || cur.type === "recording" || (!E.time && !sync) || clipNow()) return;
     if (sync) lastSync = Date.now();
     Positions.save(cur, E.time, E.duration || cur.duration, sync);
   }
@@ -1927,6 +1927,7 @@ const Player = (() => {
   async function open(id, opts = {}) {
     if (String(id).startsWith("a:")) return openAddon(id, opts.addon, opts);   // a movie or an episode (Titles)
     if (String(id).startsWith("lt:")) return openChannel(id, Live.known(id), opts);   // a Live TV channel
+    if (/^rec:\d+$/.test(String(id))) return openRecording(id, opts);   // a recording of one
     AddonSubs.clear(); Picture.set("fit");   // (a movie's subtitles and picture size don't stay on for a YouTube video)
     if (cur?.id === id && !opts.force) {
       if (pending !== id) { loadSeq++; pending = id; }   // back to it before another video loaded: that one mustn't take over
@@ -2104,6 +2105,49 @@ const Player = (() => {
     Quality.draw();
     return plan;
   }
+  // a Live TV recording (Live.renderRecording): its HLS from the server (growing while it records), from its start; its
+  // place isn't kept and nothing plays after it
+  async function openRecording(id, opts = {}) {
+    if (cur?.id === id && !opts.force && shown === id) { pending = id; place(); return cur.rec; }
+    AddonSubs.clear(); Picture.set("fit");
+    savePos();
+    const my = ++loadSeq, was = shown, rid = +String(id).slice(4);
+    startClock(id, "a recording");
+    pending = id; shown = null;
+    queue = []; whole = false; queueOrder = null; qi = -1; related = [];
+    message(null);
+    place();
+    Cover.show(id, { title: "", thumb: "" }, "Opening the recording…");
+    let r;
+    try {
+      r = (await Live.recordings(true)).find((x) => x.id === rid);
+      if (!r) throw new Error("That recording isn't here now: deleted, or gone after its days");
+      if (!r.url) throw new Error(r.state === "planned" ? "It hasn't started recording yet" : "Nothing of it was recorded");
+    } catch (e) {
+      if (my === loadSeq) { shown = was; Cover.hide(id); if (cur && cur.id !== id && !E.paused) E.pause(); }
+      throw e;
+    }
+    if (my !== loadSeq) return r;
+    if (was !== id) fadeOld(was);
+    const plan = { type: "hls", url: r.url, live: false, audio: null, heights: [] };
+    cur = { type: "recording", id, live: false, title: r.title || r.name, name: r.name, thumb: "", duration: r.secs || 0,
+      channel: { name: r.name }, chapters: [], storyboards: [], plan, rec: r };
+    place();
+    drawDock();
+    tellApp();
+    mediaSession();
+    Sponsor.clear();
+    Controls.reset();
+    loading = true;
+    Cover.step(id, "Starting…");
+    Sound.start(cur);
+    try { await E.load(plan, opts.start || 0, cur); } catch (e) { if (my === loadSeq) failed(e.message); }
+    finally { if (my === loadSeq) loading = false; }
+    if (my === loadSeq) shown = id;
+    place();
+    Quality.draw();
+    return r;
+  }
   function message(text) {
     msg.hidden = !text;
     if (text) Cover.hide();
@@ -2232,6 +2276,7 @@ const Player = (() => {
   }
   function next(ended) {
     if (cur?.type === "livetv") return ended ? undefined : Live.step(1);   // (a channel: the next one up; one that stops: stays)
+    if (cur?.type === "recording") return;   // (a recording: nothing after it)
     savePos();
     if (cur?.type === "addon") return nextEpisode(ended);
     let q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
@@ -2332,7 +2377,7 @@ const Player = (() => {
     try {
       B.setVideoMeta(JSON.stringify({ id: cur.id, title: cur.title || "", sub: [cur.channel?.name, meta(cur)].filter(Boolean).join(" • "),
         liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id, shuffle: shuffled, live: !!cur.live,
-        addon: cur.type === "addon" || cur.type === "livetv" }));   // (a movie, an episode or a channel: no YouTube buttons)
+        addon: cur.type === "addon" || cur.type === "livetv" || cur.type === "recording" }));   // (a movie, an episode, a channel or a recording: no YouTube buttons)
     } catch { /* older app */ }
   }
   function forget(match) { related = related.filter((x) => !match(x)); }   // hidden: not played next either
@@ -2391,6 +2436,7 @@ const Player = (() => {
     if (cur && shown !== cur.id && document.hidden) report("Out of sight: an ending was heard before its video counted as loaded", false);
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
     if (clipNow()) return;   // (the debrid service's "not cached yet" clip ended: not the episode, see isClip)
+    if (cur.type === "recording") return;   // (a recording: it stays at its end)
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
     const it = cur;
     if (Sleep.atEnd(it)) return;   // (the sleep timer: at the end of this one)
@@ -2627,7 +2673,7 @@ const Player = (() => {
     const music = !!m.soundOnly || E.audioOnly || /\s-\sTopic$/.test(cur.channel?.name || "");
     if (!music) stop();
   }
-  return { open, openAddon, openChannel, next, previous, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+  return { open, openAddon, openChannel, openRecording, next, previous, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
     upNext, playsOn };
 })();
 
@@ -3641,6 +3687,7 @@ function route() {
   if (path === "/anime") return done(renderAnime(tok));
   if (path === "/live") return done(Live.render(tok));
   if (path === "/live/guide") return done(Live.guide(tok, qs));
+  if (path === "/live/recordings") return done(Live.renderRecordings(tok));
   if (path === "/anime/search") return done(renderAnimeSearch(tok, qs.get("q") || ""));
   if (path === "/anime/list") return done(renderAnimeList(tok, qs.get("status") || "", qs.get("sort") || "updated"));
   if (path === "/anime/season") return done(renderAnimeSeason(tok, qs));
@@ -5037,13 +5084,102 @@ const Live = (() => {
     const by = new Map(d.groups.map((g) => [g, []]));
     for (const c of d.channels) by.get(c.group)?.push(c);
     const group = (g) => (by.get(g).length ? `<h2>${esc(g || "Channels")}</h2>${row(by.get(g))}` : "");
-    $("#l-rows").innerHTML = `<div class="actions"><a class="btn" href="#/live/guide">${svg("calendar")} Guide</a></div>` +
+    $("#l-rows").innerHTML = `<div class="actions"><a class="btn" href="#/live/guide">${svg("calendar")} Guide</a><a class="btn" href="#/live/recordings">${svg("rec")} Recordings</a></div>` +
       (favs.length ? `<h2>Favourites</h2>${row(favs)}` : "") + d.groups.slice(0, 6).map(group).join("");
     for (let i = 6; i < d.groups.length; i += 6) {   // (a list with dozens of groups: the first ones show at once)
       await new Promise((ok) => setTimeout(ok, 0));
       if (stale(tok)) return;
       $("#l-rows")?.insertAdjacentHTML("beforeend", d.groups.slice(i, i + 6).map(group).join(""));
     }
+  }
+  // Recordings (§I item 10, the owner's picks 2026-11-06: every profile, kept 30 days unless kept, from 2 minutes before to
+  // 5 after, through the shared tuner; server/record.py): asked for in the Guide, kept or deleted on #/live/recordings
+  // (Library → Recordings, and the Live tab), watched as #/play/rec:<id> (from its start, while it records too)
+  let recs = null;   // (this profile's, as last asked)
+  async function recordings(fresh) {
+    if (fresh || !recs) recs = (await api("/api/tv/livetv/recordings")).items || [];
+    return recs;
+  }
+  async function record(c, p, on) {
+    try {
+      const r = await api("/api/tv/livetv/record", { method: "POST", body: { channel: c.id, start: p.start, ...(on ? {} : { remove: true }) } });
+      recs = null;
+      toast(!on ? `Not recording ${p.title}` : p.start <= Date.now() / 1000 ? `Recording ${p.title} now: it's in Library → Recordings`
+        : `${p.title} will be recorded: it's in Library → Recordings`);
+      return r.item || true;
+    } catch (e) { toast(e.message); return null; }
+  }
+  const day = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  const mins = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`);
+  function recState(r) {
+    if (r.state === "planned") return `Records ${day(r.start)}, ${hm(r.start)}–${hm(r.stop)}`;
+    if (r.state === "recording") return `Recording now · ${mins(r.secs)} so far`;
+    if (r.state === "missed") return `Not recorded${r.error ? `: ${r.error}` : ""}`;
+    if (r.state === "failed") return `Didn't record${r.error ? `: ${r.error}` : ""}`;
+    return `${day(r.start)}, ${hm(r.start)} · ${mins(r.secs)}${r.state === "partial" ? " · parts of it are missing" : ""}`;
+  }
+  async function renderRecordings(tok) {
+    view.innerHTML = `<h1>Recordings</h1><div id="rec-list">${loading()}</div>`;
+    let items, keep;
+    try { const d = await api("/api/tv/livetv/recordings"); items = recs = d.items || []; keep = d.keep_days; }
+    catch (e) { if (!stale(tok)) $("#rec-list").innerHTML = failed(e); return; }
+    if (stale(tok)) return;
+    const box = $("#rec-list");
+    const one = (r) => `<div class="rec-item" data-rec="${r.id}">
+        <span class="rec-logo">${r.logo ? `<img loading="lazy" src="${esc(r.logo)}" alt="">` : svg("rec")}</span>
+        <div class="rec-text"><div class="v-title">${esc(r.title || r.name)}</div>
+          <div class="v-sub">${esc([r.name, r.sub].filter(Boolean).join(" · "))}</div>
+          <div class="muted small rec-state">${esc(recState(r))}${r.state === "planned" ? "" : r.kept ? " · Kept" : r.expires ? ` · Goes ${esc(day(r.expires))}` : ""}</div></div>
+        <div class="rec-acts">${r.url ? `<a class="btn" href="#/play/rec:${r.id}">${svg("play")} Watch</a>` : ""}
+          ${r.state === "planned" ? "" : `<button class="btn" data-keep aria-pressed="${r.kept}">${svg(r.kept ? "check" : "star")} ${r.kept ? "Kept" : "Keep"}</button>`}
+          <button class="btn danger" data-del>${svg("trash")} ${r.state === "planned" ? "Don't record it" : r.state === "recording" ? "Stop and delete" : "Delete"}</button></div></div>`;
+    const draw = () => {
+      box.innerHTML = items.length ? `<p class="muted small">Recordings go ${keep} days after they end, unless you keep them.</p><div class="rec-list">${items.map(one).join("")}</div>`
+        : `<div class="empty">Nothing recorded yet. In the <a href="#/live/guide">Guide</a>, ${tvMode ? "hold OK on" : Desk.on ? "right-click" : "long-press"} a programme and pick Record it.</div>`;
+    };
+    draw();
+    let sure = null;   // (Delete: pressed twice, as nothing brings a recording back)
+    box.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-keep], [data-del]"), row = b?.closest("[data-rec]");
+      const id = row ? +row.dataset.rec : null, r = items.find((x) => x.id === id);
+      if (!r) return;
+      const at = $$("#rec-list [data-rec]").indexOf(row), del = b.matches("[data-del]");
+      if (del && sure?.id !== id) {
+        clearTimeout(sure?.t);
+        sure = { id, t: setTimeout(() => { sure = null; draw(); }, 5000) };
+        b.innerHTML = `${svg("trash")} Sure? Press again`;
+        return;
+      }
+      clearTimeout(sure?.t); sure = null;
+      try {
+        if (del) {
+          await api(`/api/tv/livetv/recordings/${id}`, { method: "POST", body: { remove: true } });
+          items = items.filter((x) => x.id !== id);
+          toast(`Deleted ${r.title || "the recording"}`);
+        } else {
+          const d = await api(`/api/tv/livetv/recordings/${id}`, { method: "POST", body: { keep: !r.kept } });
+          items = items.map((x) => (x.id === id ? d.item : x));
+          toast(d.item.kept ? "Kept: it won't go by itself" : `It goes ${day(d.item.expires)}`);
+        }
+        recs = null;
+        draw();
+        // (the focus stays about where it was: on a TV the button pressed has just been drawn again)
+        const rows = $$("#rec-list [data-rec]"), near = rows[Math.min(Math.max(at, 0), rows.length - 1)];
+        (near?.querySelector(del ? ".btn" : "[data-keep]") || box.querySelector("a, button"))?.focus({ preventScroll: true });
+      } catch (err) { toast(err.message); }
+    });
+  }
+  async function renderRecording(tok, id) {
+    view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
+    Player.place();
+    let r;
+    try { r = await Player.openRecording(id); }
+    catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); return; }
+    if (stale(tok) || !r) return;
+    $("#w-info").innerHTML = `<h1 class="w-title">${esc(r.title || r.name)}</h1>
+      <p class="muted">${esc([r.name, r.sub, recState(r)].filter(Boolean).join(" · "))}</p>
+      <div class="actions"><a class="btn" href="#/live/recordings">${svg("rec")} Recordings</a>
+        <a class="btn" href="#/play/${enc(r.channel)}">${svg("play")} Watch ${esc(r.name)} now</a></div>`;
   }
   // the Guide: channels down, time across, three hours at a time (OK on a programme plays its channel)
   async function guide(tok, qs) {
@@ -5053,14 +5189,16 @@ const Live = (() => {
     view.innerHTML = `${watchTabs("live")}<div id="l-guide">${loading()}</div>`;
     let d, g, shown = [];
     const rem = new Set();   // (this profile's Live TV reminders: "prog:<channel>:<start>")
+    const recd = new Set();   // (and its recordings: "<channel>:<start>")
     try {
       const remP = api("/api/tv/reminders").then((r) => (r.items || []).forEach((x) => rem.add(x.key))).catch(() => {});
+      const recP = recordings(true).then((l) => l.forEach((x) => recd.add(`${x.channel}:${Math.trunc(x.start)}`))).catch(() => {});
       d = await load();
       const favs = new Set(d.favourites);
       shown = (only === "fav" ? d.channels.filter((c) => favs.has(c.id)) : only ? d.channels.filter((c) => c.group === only) : d.channels).slice(0, 200);
       // (only the channels shown: a list can have thousands)
       g = shown.length ? await api(`/api/tv/livetv/guide?start=${start}&hours=${hours}&ids=${enc(shown.map((c) => c.id).join(","))}`, { timeout: 60000 }) : { programmes: {} };
-      await remP;
+      await remP; await recP;
     } catch (e) { if (!stale(tok)) $("#l-guide").innerHTML = failed(e); return; }
     if (stale(tok)) return;
     if (!d.channels.length) { $("#l-guide").innerHTML = empty(); return; }
@@ -5069,13 +5207,15 @@ const Live = (() => {
     const x = (t) => `${(100 * (Math.max(start, Math.min(end, t)) - start)) / (end - start)}%`;
     const link = (q) => `#/live/guide?${new URLSearchParams({ ...(only ? { g: only } : {}), ...q })}`;
     const ticks = Array.from({ length: hours * 2 }, (_, i) => start + i * half);
+    const marks = (set, rec) => (rec ? svg("rec") : "") + (set ? svg("bell") : "");
     const line = (c) => {
       const ps = (g.programmes[c.id] || []).filter((p) => p.stop > start && p.start < end);
-      const cells = ps.map((p) => {   // (a later one: hold OK, right-click or long-press for Remind me)
-        const set = rem.has(`prog:${c.id}:${Math.trunc(p.start)}`), later = p.start > Date.now() / 1000 && p.ok !== false;
-        return `<a class="g-prog${p.start <= now && now < p.stop ? " on" : ""}${p.ok === false ? " not" : ""}${set ? " rem" : ""}" href="#/play/${enc(c.id)}"${later ? ` data-hold data-start="${p.start}"` : ""}
-          style="left:${x(p.start)};width:calc(${x(p.stop)} - ${x(p.start)})" title="${esc(`${p.title} · ${hm(p.start)}–${hm(p.stop)}${set ? " · Reminder set" : ""}`)}">
-          <b>${set ? svg("bell") : ""}${esc(p.title)}</b><span>${hm(p.start)}–${hm(p.stop)}${p.episode ? ` · ${esc(p.episode)}` : ""}</span></a>`;
+      const cells = ps.map((p) => {   // (on now or later: hold OK, right-click or long-press for Record it; a later one, Remind me)
+        const set = rem.has(`prog:${c.id}:${Math.trunc(p.start)}`), rec = recd.has(`${c.id}:${Math.trunc(p.start)}`);
+        const t = Date.now() / 1000, later = p.start > t && p.ok !== false, holds = p.stop > t && p.ok !== false;
+        return `<a class="g-prog${p.start <= now && now < p.stop ? " on" : ""}${p.ok === false ? " not" : ""}${set ? " rem" : ""}${rec ? " recd" : ""}" href="#/play/${enc(c.id)}"${holds ? ` data-hold data-start="${p.start}"` : ""}${later ? " data-later" : ""}
+          style="left:${x(p.start)};width:calc(${x(p.stop)} - ${x(p.start)})" title="${esc(`${p.title} · ${hm(p.start)}–${hm(p.stop)}${set ? " · Reminder set" : ""}${rec ? " · Recording" : ""}`)}">
+          <b>${marks(set, rec)}${esc(p.title)}</b><span>${hm(p.start)}–${hm(p.stop)}${p.episode ? ` · ${esc(p.episode)}` : ""}</span></a>`;
       }).join("");
       return cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" style="left:0;width:100%"><span>${reading ? "The guide is still being read…" : "No guide for this channel"}</span></a>`;
     };
@@ -5087,11 +5227,13 @@ const Live = (() => {
       <div class="chips"><a class="chip ${!only ? "active" : ""}" href="${link({ start })}">All</a>${d.favourites.length ? `<a class="chip ${only === "fav" ? "active" : ""}" href="#/live/guide?g=fav&start=${start}">Favourites</a>` : ""}
         ${d.groups.map((n) => `<a class="chip ${only === n ? "active" : ""}" href="#/live/guide?${new URLSearchParams({ g: n, start })}">${esc(n || "Channels")}</a>`).join("")}</div>
       <div class="actions"><a class="btn" href="${link({ start: start - hours * 3600 })}">← Earlier</a><a class="btn" href="${link({})}">Now</a><a class="btn" href="${link({ start: end })}">Later →</a></div>
-      <p class="muted small g-tip">${tvMode ? "OK plays a channel; hold OK on a later programme to be reminded when it starts." : Desk.on
-        ? "Click a programme to play its channel; right-click a later one to be reminded when it starts." : "Tap a programme to play its channel; long-press a later one to be reminded when it starts."}</p>
+      <p class="muted small g-tip">${tvMode ? "OK plays a channel; hold OK on a programme to record it, or on a later programme to be reminded when it starts." : Desk.on
+        ? "Click a programme to play its channel; right-click one to record it, or right-click a later one to be reminded when it starts."
+        : "Tap a programme to play its channel; long-press one to record it, or long-press a later one to be reminded when it starts."}</p>
       <div class="guide"><div class="g-row g-head"><span class="g-ch"></span><div class="g-line">${ticks.map((t) => `<span class="g-tick" style="left:${x(t)}">${hm(t)}</span>`).join("")}
         ${now >= start && now < end ? `<i class="g-now" style="left:${x(now)}"></i>` : ""}</div></div>${rows}</div>`;
-    // Remind me (the owner's pick, 2026-11-06): hold OK on a later programme, right-click it, long-press it or the menu key
+    // Remind me (the owner's pick, 2026-11-06): hold OK on a later programme, right-click it, long-press it or the menu key;
+    // Record it the same way, on one on now too (§I item 10)
     const progAt = (e) => {
       const a = e.target.closest?.(".g-prog[data-start]"), c = a && shown.find((y) => y.id === a.closest(".g-row")?.dataset.ch);
       const p = c && (g.programmes[c.id] || []).find((y) => String(y.start) === a.dataset.start);
@@ -5100,13 +5242,22 @@ const Live = (() => {
     const progMenu = (e) => {
       const t = progAt(e); if (!t) return;
       e.preventDefault();
-      const { a, c, p } = t, key = `prog:${c.id}:${Math.trunc(p.start)}`, on = rem.has(key);
+      const { a, c, p } = t, key = `prog:${c.id}:${Math.trunc(p.start)}`, rkey = `${c.id}:${Math.trunc(p.start)}`, on = rem.has(key), recOn = recd.has(rkey);
+      const later = p.start > Date.now() / 1000;
+      const redraw = () => {
+        a.classList.toggle("rem", rem.has(key)); a.classList.toggle("recd", recd.has(rkey));
+        a.querySelector("b").innerHTML = marks(rem.has(key), recd.has(rkey)) + esc(p.title);
+      };
       Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(p.title)}</div><div class="t-sub">${esc(c.name)} · ${hm(p.start)}–${hm(p.stop)}</div></div></div>`, [
-        { label: on ? "Reminder set: take it off" : "Remind me when it starts", icon: "bell", run: async () => {
+        later ? { label: on ? "Reminder set: take it off" : "Remind me when it starts", icon: "bell", run: async () => {
           if (!await LiveRemind.set(c, p, !on)) return;
           if (on) rem.delete(key); else rem.add(key);
-          a.classList.toggle("rem", !on);
-          a.querySelector("b").innerHTML = (on ? "" : svg("bell")) + esc(p.title);
+          redraw();
+        } } : null,
+        { label: recOn ? (later ? "Recording it: take it off" : "Recording: stop it and delete it") : later ? "Record it" : "Record it from now", icon: "rec", run: async () => {
+          if (!await record(c, p, !recOn)) return;
+          if (recOn) recd.delete(rkey); else recd.add(rkey);
+          redraw();
         } },
         { label: `Watch ${c.name} now`, icon: "play", run: () => { location.hash = `#/play/${enc(c.id)}`; } }]);
     };
@@ -5202,7 +5353,8 @@ const Live = (() => {
     else return;
     e.preventDefault();
   });
-  return { on, note, render, guide, renderPlay, known, tuned, step, last, back, isFav, setFav, around, row, onNow, hm, digit, jump, typing };
+  return { on, note, render, guide, renderPlay, known, tuned, step, last, back, isFav, setFav, around, row, onNow, hm, digit, jump, typing,
+    recordings, record, renderRecordings, renderRecording };
 })();
 
 // Movies or Shows (kind "movie" | "series"): this profile's own addon's rows of that kind, where you stopped, suggestions,
@@ -5879,6 +6031,7 @@ async function renderFollows(tok) {
 // playing a movie or an episode (#/play/<key>?v=<version>): the player, and the way back to its page
 async function renderPlay(tok, k, qs) {
   if (k.startsWith("lt:")) return Live.renderPlay(tok, k);   // a Live TV channel
+  if (/^rec:\d+$/.test(k)) return Live.renderRecording(tok, k);   // a recording of one
   const p = Titles.parse(k);
   if (!p) { view.innerHTML = '<div class="empty">That isn\'t a movie or an episode.</div>'; return; }
   let show = Titles.pending.get(k);
@@ -7051,6 +7204,7 @@ async function renderLibrary(tok) {
       <a class="btn" href="#/history">${svg("history")} History</a>
       ${Features.has("tv_addons") ? `<a class="btn" href="#/movies/library">${svg("film")} Your list</a><a class="btn" href="#/movies/follows">${svg("bell")} Shows you follow</a>` : ""}
       ${Features.has("tv_anime") ? `<a class="btn" href="#/anime/list">${svg("library")} Your anime list</a>` : ""}
+      ${Features.has("tv_addons") && Live.on() ? `<a class="btn" href="#/live/recordings">${svg("rec")} Recordings</a>` : ""}
       ${state.me?.is_admin ? `<a class="btn" href="#/downloads">${svg("download")} Downloads</a>` : ""}
     </div>
     <div class="shelf-head"><h2>Your playlists</h2><button class="btn small" id="lib-new">New playlist</button></div>

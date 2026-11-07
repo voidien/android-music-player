@@ -140,6 +140,30 @@ side in `web-shared/admin.js` (`liveStatus`).
 - Not on a TV box's own notifications (TV boxes don't check alerts); the open page's note is the TV's, and a
   native player in front of the page hides it.
 
+## Recording (0.2.174)
+
+The owner's picks (2026-11-06): every profile records; a recording goes 30 days after it ends unless it's kept; it runs
+from 2 minutes before a programme's start to 5 minutes after its end; it comes through the channel's shared tuner; it's
+in Library. `server/record.py`, store `tv_recordings`.
+
+- **Asking:** hold OK on a programme in the Guide (right-click on a computer, long-press on a phone, the menu key) →
+  Record it (Record it from now on one on now). The programme is marked with a red dot; the same menu takes it off.
+  `POST /api/tv/livetv/record {channel, start}` (from the channel's guide: one not in it, ended, or above a kids
+  profile's rating is refused; none starts with under 2 GB free, `RECORD_MIN_FREE`). Asked twice: the same one.
+- **Recording:** from its window's start (`due()`: on asking, and every 10 s), a thread keeps the channel's tuner on
+  (`livetv.tune`, shared with whoever watches it) and copies its fMP4 HLS pieces into `DATA_DIR/livetv/rec/<id>` as
+  they're made; nothing is encoded. The folder's playlist is an EVENT one while it records (watchable from its start),
+  VOD once done. A tuner that stops and starts again carries on in a new part (a discontinuity, its own init piece).
+  States: planned, recording, done, partial (parts missing), missed (the server was off), failed.
+- **Library → Recordings** (`#/live/recordings`, also on the Live tab): each with its channel, when, how long, Watch,
+  Keep (it never goes by itself) and Delete (pressed twice; it stops one that's recording). `GET /api/tv/livetv/recordings`,
+  `POST /api/tv/livetv/recordings/<id> {keep}` or `{remove: true}`.
+- **Watching:** `#/play/rec:<id>` (`Player.openRecording`): its playlist and pieces from
+  `/api/tv/livetv/rec/<id>/…?s=<sig>` (signed for the profile, as a channel's are; metered as live). From its start;
+  its place isn't kept, it isn't in Continue watching or Stats, and nothing plays after it.
+- **Tidying:** once an hour, recordings over 30 days since they ended go (unless kept), and folders no recording owns.
+- Not built yet: Record a series (every new airing by name), and casting a recording to a TV.
+
 ## Tests
 
 - `tests/test_iptv.py`: M3U (names with commas, headers, groups), XMLTV times and parsing (by name, cut short),
@@ -160,6 +184,6 @@ side in `web-shared/admin.js` (`liveStatus`).
 
 - Xtream movies and series: matched to titles by their TMDB/IMDb ids as versions (through the iptv part's `streams` and
   `meta`), and in their own rows on the Live tab.
-- The other extras: record from the guide, catch-up (Xtream `tv_archive`, M3U `catchup`), pause live (a longer
+- The other extras: Record a series, catch-up (Xtream `tv_archive`, M3U `catchup`), pause live (a longer
   list of pieces), your teams, two channels at once.
 - The TV app: the remote's channel keys and numbers (the player is native).

@@ -64,7 +64,7 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi
 execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25", "-t", "60", "-c:v", av1, ...speed, "-g", "25",
   "-an", "-f", "matroska", path.join(files, "live.ts")]);
 const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-")), PORT: String(APP), TV_PORT: String(TV), BIND: "127.0.0.1", MOCK_FILES_DIR: files,
-  LIVETV_INPUT_ARGS: "-re", LIVETV_BACKGROUND: "0",
+  LIVETV_INPUT_ARGS: "-re", LIVETV_BACKGROUND: "0", RECORD_MIN_FREE: "1000000",
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6", TV_MIN_REAL_S: "0",
   REAL_DEBRID_URL: `http://127.0.0.1:${MEDIA}/rd/rest/1.0`, DEBRID_CHECK_EVERY: "1",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
@@ -2155,7 +2155,8 @@ try {
   // Remind me (right-click, long-press or hold OK on a later programme): set and marked; at its start an open page shows a
   // note with Watch now (the phone app notifies: Alerts.kt)
   ok(/hold OK on a later programme|right-click a later one|long-press a later one/.test(await page.textContent(".g-tip")), "the Guide says how to be reminded");
-  await page.click(".guide .g-prog[data-start] >> nth=0", { button: "right" });
+  ok(/to record it/.test(await page.textContent(".g-tip")), "the Guide says how to record");
+  await page.click(".guide .g-prog[data-later] >> nth=0", { button: "right" });
   await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Remind me when it starts")');
   await page.click('#menu .menu-item:has-text("Remind me when it starts")');
   await page.waitForSelector(".guide .g-prog.rem[data-start] b svg");
@@ -2193,6 +2194,42 @@ try {
   await page.click("#l-last");
   await page.waitForFunction(() => /Test News/.test(document.querySelector("#w-info .w-title")?.textContent || ""), null, { timeout: 40000 });
   ok(true, "Last channel: back to the one before");
+  // Record it (§I item 10: hold OK, right-click or long-press a programme, one on now too): the shared tuner's pieces kept
+  // on the server; Library → Recordings has it (Keep, Delete), and it plays from its start while it records
+  await page.goto(BASE + "/#/live/guide");
+  await page.waitForSelector(".guide .g-prog");
+  await page.click('.guide .g-row:has(a.g-ch:has-text("Test News")) .g-prog.on[data-start]', { button: "right" });
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Record it from now")');
+  ok(!await page.$('#menu:not([hidden]) .menu-item:has-text("Remind me")'), "the Guide: Record it from now on a programme on now (no Remind me: it's started)");
+  await page.click('#menu .menu-item:has-text("Record it from now")');
+  await page.waitForSelector(".guide .g-prog.on.recd b svg");
+  ok(/Recording Morning News now/.test(await page.textContent("#toast")), "the Guide: it records, and the programme is marked");
+  await page.goto(BASE + "/#/library");
+  await page.click('.lib-links a[href="#/live/recordings"]');
+  await page.waitForSelector("#rec-list .rec-item");
+  ok(/Morning News/.test(await page.textContent("#rec-list .rec-item")) && /Test News/.test(await page.textContent("#rec-list .rec-item")),
+    "Library → Recordings: the programme, with its channel");
+  const recNow = await waitFor(page, () => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items[0]?.url && d.items[0].secs >= 6 && d.items[0]), null, { timeout: 45000 });
+  ok(recNow.state === "recording" && /^\/api\/tv\/livetv\/rec\/\d+\/index\.m3u8\?s=/.test(recNow.url), `it records (${recNow.state}, ${recNow.secs} s)`);
+  await page.reload();
+  await page.waitForSelector('#rec-list .rec-item a[href^="#/play/rec:"]');
+  ok(/Recording now/.test(await page.textContent("#rec-list .rec-state")), "Recordings: Recording now, with Watch");
+  await page.click('#rec-list .rec-item a[href^="#/play/rec:"]');
+  await page.waitForFunction(() => /Morning News/.test(document.querySelector("#w-info .w-title")?.textContent || ""), null, { timeout: 20000 });
+  await page.waitForFunction(() => { const v = [...document.querySelectorAll("video")].find((x) => x.currentTime > 0); return v && v.currentTime > 1 && !v.paused; }, null, { timeout: 40000 });
+  ok(await page.evaluate(() => Player.current?.type === "recording" && !Player.current.live), "a recording plays while it records, from its start");
+  await page.evaluate(() => Player.stop());
+  await page.goto(BASE + "/#/live/recordings");
+  await page.waitForSelector("#rec-list [data-keep]");
+  await page.click("#rec-list [data-keep]");
+  await page.waitForSelector('#rec-list [data-keep][aria-pressed="true"]');
+  ok(await waitFor(page, () => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items[0]?.kept === true && d.items[0].expires === null)),
+    "Keep: it won't go by itself");
+  await page.click("#rec-list [data-del]");
+  ok(/Sure\? Press again/.test(await page.textContent("#rec-list [data-del]")) && (await page.$$("#rec-list .rec-item")).length === 1, "Delete asks for a second press");
+  await page.click("#rec-list [data-del]");
+  await page.waitForSelector("#rec-list .empty");
+  ok(await waitFor(page, () => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.length === 0)), "Delete: it's gone (and stops recording)");
   // an every-country list (Free-TV's): the US guide isn't one read at first; the Guide for its channel asks for it, says
   // so, and fills in by itself (found though the guide spells it its own way), the page settled meanwhile
   await page.evaluate((m) => fetch("/api/admin/tv/addons", { method: "POST", headers: { "Content-Type": "application/json" },

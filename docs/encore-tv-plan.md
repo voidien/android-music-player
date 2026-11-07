@@ -382,7 +382,7 @@ picks, in the order they're built (small first; each a release of its own):
 7. **Built (0.2.171).** **A show's audio and subtitle picks on the server, per profile** (Q14): picked on the TV, used on the phone too.
 8. **Built (0.2.172).** **The phone remote** (Q8): Previous; the TV's subtitles and audio; arrows and OK for the TV's whole page.
 9. **Built (0.2.173).** **Films keep playing as sound in a phone browser** (Q15) with the screen off, as YouTube videos do.
-10. **Recording from the Guide** (every profile; kept 30 days unless kept; from 2 min before to 5 after, through the shared tuner; in Library), then **Record a series** (every new airing by name).
+10. **Built (0.2.174), Record a series not yet.** **Recording from the Guide** (every profile; kept 30 days unless kept; from 2 min before to 5 after, through the shared tuner; in Library), then **Record a series** (every new airing by name).
 11. **Pairing by a code or QR on the TV** (Q5): anyone signed in to this Encore controls that TV, whichever profile it's on (not guests).
 12. **A choice in Account on a computer** (Q3): the top pills and corner card, or a sidebar and a bottom player bar.
 13. **Music's queue on the server** (Q2), following you between devices as Encore TV's does; Continue here brings the whole queue.

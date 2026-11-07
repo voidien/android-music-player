@@ -50,7 +50,7 @@ def main():
            "PROVIDER_MODULE": "fake_provider", "TV_PROVIDER_MODULE": "fake_tv", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000",
            "RATE_BURST": "100000", "TV_LIVE_CHECK": "0", "ENCORE_FEATURES": "tv_addons", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}",
-           "TV_ADDON_META_URL": "", "TV_OPENSUBTITLES_URL": "", "LIVETV_BACKGROUND": "0", "LIVETV_INPUT_ARGS": "-re", "LIVETV_IDLE_STOP": "6", "LIVETV_TUNE_WAIT": "18"}
+           "TV_ADDON_META_URL": "", "TV_OPENSUBTITLES_URL": "", "LIVETV_BACKGROUND": "0", "LIVETV_INPUT_ARGS": "-re", "LIVETV_IDLE_STOP": "6", "LIVETV_TUNE_WAIT": "18", "RECORD_TICK": "1", "RECORD_MIN_FREE": "1000000"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
     try:
@@ -198,6 +198,41 @@ def main():
               and hdrs.get("Content-Type") == "video/mp4")
         check("another profile can't use Alex's links", b.req(plan["url"])[0] in (403, 404) and anon.req(plan["url"])[0] == 401)
         check("a link without its signature is refused", a.req(plan["url"].split("?")[0])[0] == 403)
+
+        # --- recording (the Guide: hold OK → Record; plan item 10): the shared tuner's pieces copied as they come, the
+        # profile's own, watchable while it records
+        rec = a.j("/api/tv/livetv/record", method="POST", body={"channel": news["id"], "start": on_now["start"]})
+        check("Record on a programme on now: from now on", rec["on"] is True and rec["item"]["title"] == "Morning News" and rec["item"]["name"] == "Test News")
+        rid = rec["item"]["id"]
+        end = time.time() + 30
+        while time.time() < end:
+            mine = next((x for x in a.j("/api/tv/livetv/recordings")["items"] if x["id"] == rid), None)
+            if mine and mine["state"] == "recording" and mine["secs"] >= 8:
+                break
+            time.sleep(1)
+        check(f"it records ({mine and mine['state']}, {mine and mine['secs']} s) and can be watched meanwhile", mine["state"] == "recording" and mine["secs"] >= 8 and mine["url"])
+        code, _, rpl = a.req(mine["url"])
+        rpl = rpl.decode()
+        rseg = next(x for x in rpl.splitlines() if x.startswith("p"))
+        rbase = mine["url"].split("index.m3u8")[0]
+        rinit = a.req(rbase + "init-0.mp4?" + rseg.split("?")[1])[2]
+        rpiece = a.req(rbase + rseg)[2]
+        check(f"its playlist grows (EVENT) and its pieces play ({codecs(rinit + rpiece)})", code == 200 and "#EXT-X-PLAYLIST-TYPE:EVENT" in rpl
+              and "#EXT-X-ENDLIST" not in rpl and 'URI="init-0.mp4?s=' in rpl and codecs(rinit + rpiece) == ["aac", "h264"])
+        check("someone else's recording isn't theirs", b.req(mine["url"])[0] in (403, 404) and anon.req(mine["url"])[0] == 401
+              and a.req(mine["url"].split("?")[0])[0] == 403)
+        check("asked again: the same one", a.j("/api/tv/livetv/record", method="POST", body={"channel": news["id"], "start": on_now["start"]})["item"]["id"] == rid)
+        kept = a.j(f"/api/tv/livetv/recordings/{rid}", method="POST", body={"keep": True})["item"]
+        check("Keep: it never goes by itself", kept["kept"] is True and kept["expires"] is None)
+        check("one that isn't in the guide, or has ended, can't be recorded",
+              a.req("/api/tv/livetv/record", "POST", {"channel": news["id"], "start": on_now["start"] + 7})[0] == 404
+              and a.req("/api/tv/livetv/record", "POST", {"channel": news["id"], "start": "soon"})[0] == 400)
+        a.j(f"/api/tv/livetv/recordings/{rid}", method="POST", body={"remove": True})
+        end = time.time() + 10
+        while time.time() < end and os.path.exists(os.path.join(data, "livetv", "rec", str(rid))):
+            time.sleep(0.5)
+        check("Delete: it stops, and its pieces go", not a.j("/api/tv/livetv/recordings")["items"]
+              and not os.path.exists(os.path.join(data, "livetv", "rec", str(rid))))
         check("Sam hasn't switched it on: no channels, can't play", b.j("/api/tv/livetv")["channels"] == [] and b.req(f"/api/tv/livetv/play/{news['id']}")[0] == 404)
         b.j(f"/api/tv/addon/extra/{lid}", method="POST", body={"on": True})
         bplan = b.j(f"/api/tv/livetv/play/{news['id']}")

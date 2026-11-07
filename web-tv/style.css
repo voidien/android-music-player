@@ -1178,6 +1178,17 @@ body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger ca
 .guide .g-prog.none { background: transparent; }
 .guide .g-prog.rem { border-color: var(--accent2); }
 .guide .g-prog b svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; color: var(--accent2); }
+.guide .g-prog.recd { border-color: var(--danger); }
+.guide .g-prog.recd b svg:first-child { color: var(--danger); }
+/* Live TV recordings (#/live/recordings) */
+.rec-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.rec-item { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 12px; background: var(--card); flex-wrap: wrap; }
+.rec-logo { width: 56px; height: 56px; flex: none; display: grid; place-items: center; border-radius: 10px; overflow: hidden; background: rgba(127,127,127,.12); color: var(--danger); }
+.rec-logo img { width: 100%; height: 100%; object-fit: contain; }
+.rec-logo svg { width: 26px; height: 26px; }
+.rec-text { flex: 1 1 220px; min-width: 0; }
+.rec-text .v-title { font-weight: 600; }
+.rec-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .g-tip { margin: -4px 0 10px; }
 .guide .g-prog:focus-visible, .guide .g-ch:focus-visible, .guide .g-prog:hover { outline: 2px solid var(--accent2); outline-offset: -2px; }
 .live-num { position: fixed; top: 24px; right: 32px; z-index: 50; font-size: 48px; font-weight: 700; background: var(--player-bg); padding: 8px 18px;

@@ -377,6 +377,14 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_track_picks (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "key TEXT NOT NULL, data TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY (user_id, key))",
      "DROP TABLE IF EXISTS tv_track_picks"),
+    # Encore TV recordings (record.py, plan item 10): a profile's Live TV programmes recorded from the Guide. state:
+    # planned, recording, done, partial (pieces missing), failed (nothing), missed (the server was off); item: the
+    # programme as the Guide had it ({title, sub, name, logo})
+    ("CREATE TABLE IF NOT EXISTS tv_recordings (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) "
+     "ON DELETE CASCADE, channel TEXT NOT NULL, start REAL NOT NULL, stop REAL NOT NULL, item TEXT NOT NULL, "
+     "state TEXT NOT NULL DEFAULT 'planned', kept INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, "
+     "secs REAL NOT NULL DEFAULT 0, error TEXT, created REAL NOT NULL, UNIQUE (user_id, channel, start))",
+     "DROP TABLE IF EXISTS tv_recordings"),
 ]
 
 
@@ -1438,6 +1446,48 @@ def set_device_settings(uid, device, name, data):
                   (uid, device, name, json.dumps(data, separators=(",", ":")), time.time()))
         c.execute("DELETE FROM tv_device_settings WHERE user_id=? AND device NOT IN "
                   "(SELECT device FROM tv_device_settings WHERE user_id=? ORDER BY updated DESC LIMIT ?)", (uid, uid, DEVICES_MAX))
+
+
+def _recording(r):
+    return {**dict(r), "item": json.loads(r["item"]), "kept": bool(r["kept"])} if r else None
+
+
+def add_recording(uid, channel, start, stop, item):
+    """A programme to record for the profile (its id; the one already planned for it, if any)."""
+    c = conn()
+    with c:
+        c.execute("INSERT OR IGNORE INTO tv_recordings (user_id, channel, start, stop, item, created) VALUES (?,?,?,?,?,?)",
+                  (uid, channel, start, stop, json.dumps(item, separators=(",", ":")), time.time()))
+        return c.execute("SELECT id FROM tv_recordings WHERE user_id=? AND channel=? AND start=?", (uid, channel, start)).fetchone()["id"]
+
+
+def recording(rid, uid=None):
+    """One recording (a profile's own, with uid), or None."""
+    q, a = ("SELECT * FROM tv_recordings WHERE id=?", (rid,)) if uid is None else ("SELECT * FROM tv_recordings WHERE id=? AND user_id=?", (rid, uid))
+    return _recording(conn().execute(q, a).fetchone())
+
+
+def recordings(uid=None, states=None):
+    """A profile's recordings (everyone's without uid), newest first; only those in [states], if given."""
+    q, a = "SELECT * FROM tv_recordings WHERE 1=1", []
+    if uid is not None:
+        q += " AND user_id=?"
+        a.append(uid)
+    if states:
+        q += f" AND state IN ({','.join('?' * len(states))})"
+        a += list(states)
+    return [_recording(r) for r in conn().execute(q + " ORDER BY start DESC, id DESC", a)]
+
+
+def update_recording(rid, **f):
+    """Set a recording's state, kept, size, secs or error."""
+    f = {k: v for k, v in f.items() if k in ("state", "kept", "size", "secs", "error")}
+    if f:
+        _tx(f"UPDATE tv_recordings SET {', '.join(k + '=?' for k in f)} WHERE id=?", (*[int(v) if k == "kept" else v for k, v in f.items()], rid))
+
+
+def remove_recording(rid):
+    _tx("DELETE FROM tv_recordings WHERE id=?", (rid,))
 
 
 TRACK_PICKS_MAX = 2000

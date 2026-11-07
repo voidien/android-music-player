@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.174",
+  "date": "2026-11-06",
+  "title": "Record a Live TV programme from the Guide",
+  "notes": [
+   "Hold OK on a programme in the Guide (right-click it on a computer, long-press it on a phone) and pick Record it: your server records it from its channel, from 2 minutes before it starts to 5 minutes after it ends. One that's on now records from now.",
+   "Your recordings are in Library → Recordings, and on the Live tab: watch one (even while it's still recording), keep it, or delete it. A recording goes 30 days after it ends unless you keep it.",
+   "Each profile has its own recordings; a kids profile only records what it may watch.",
+   "No app update needed. Not tried on the TV box yet. Record a series comes later."
+  ]
+ },
+ {
   "version": "0.2.173",
   "date": "2026-11-06",
   "title": "A film carries on as sound with a phone's screen off",
@@ -417,15 +428,6 @@
   "notes": [
    "In Versions…, a version on your Real-Debrid just says \"⚡ On RD\" (one it's fetching, \"⏳ RD 40%\") and plays straight from there. Everything else (Get it ready, the file's details, the lighter copy) is behind holding OK on the version, or a long-press or right-click.",
    "Versions always play through your server: Real-Debrid and your AIOStreams only ever see its address. The \"Directly (app)\" choice is gone, and a profile that had it now plays through the server."
-  ]
- },
- {
-  "version": "0.2.134",
-  "date": "2026-11-04",
-  "title": "Every Not Ready version can be got ready on Real-Debrid, its torrent read from your format's 🔗 line or from its own link",
-  "notes": [
-   "Encore finds which torrent a version is from the 🔗 line in your AIOStreams format, or, when a version doesn't have it, from its own link (Comet's, Torrentio's and Meteor's links name it). The link is only read, never opened.",
-   "On your AIOStreams that's every Not Ready version: Get it ready on Real-Debrid is offered under each one in Versions… once your Real-Debrid key is in Account → Movies & shows."
   ]
  }
 ]

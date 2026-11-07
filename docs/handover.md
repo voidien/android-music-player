@@ -54,6 +54,16 @@
 - **0.2.173:** a film's sound goes on with a phone's screen off (Q15): `WebSound.background` (the server's track via
   `webaudio.py`) from `WebEngine.setAudioOnly`; while away the player's play/pause/place are the sound's (`WebSound.away`,
   `WebEngine.relay`). Not tried on a phone: the page test fakes the screen.
+- **0.2.174:** recording from the Guide (§I item 10, Record a series not yet): `server/record.py` (the shared tuner's
+  pieces copied, EVENT then VOD playlist, 30 days unless kept), the Guide's Record it, `#/live/recordings`,
+  `Player.openRecording` (`rec:<id>`). docs/encore-tv-livetv.md "Recording". Not tried on the box.
+- **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
+  full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
+  `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
+  (app 1.0.189) and recording; not on a phone: a film as sound with the screen off. Three new questions on the decisions
+  page ("New tonight": the remote's Audio/Subtitles, sound after a film ends, recordings' place, cast and Stats). Next:
+  Record a series, then docs/encore-tv-plan.md §I in its order. A page-test lesson from 0.2.172: add a fake method to
+  the TV's fake app (`EncoreTVAndroid`), never replace or delete it, or the TV becomes a browser called "TV".
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 
