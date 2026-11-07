@@ -1090,6 +1090,19 @@ try {
     const mute = await page.evaluate(() => ({ el: WebSound.el.muted, video: document.querySelector("#video").muted }));
     await page.click("#ctl-mute", { force: true });
     ok(mute.el && mute.video && await page.evaluate(() => !WebSound.el.muted && document.querySelector("#video").muted), "Mute mutes the sound you hear (the server's), and unmutes it");
+    {   // the corner player while you browse: back to the movie's own page, in the version playing, nothing loaded again (the
+        // UI audit, 2026-11-06: it, the side menu's Playing and the app's corner video opened a YouTube page for a movie)
+      const v0 = await page.evaluate(() => Player.version);
+      await page.evaluate(() => { location.hash = "#/"; });
+      await page.waitForFunction(() => !document.querySelector("#dock").hidden, null, { timeout: 10000 });
+      const t0 = await page.evaluate(() => { window.__cur = Player.current; return document.querySelector("#video").currentTime; });
+      await page.click("#dock-open");
+      await page.waitForSelector("#stage-slot #stage", { timeout: 10000 });
+      await sleep(400);
+      ok(await page.evaluate(([v, t]) => location.hash === `#/play/${encodeURIComponent("a:movie:tt0000047")}?v=${encodeURIComponent(v)}`
+        && Player.current === window.__cur && Player.version === v && document.querySelector("#video").currentTime >= t, [v0, t0]),
+        "the corner player with a movie: its own page again, in the same version, carrying on (not a YouTube page)");
+    }
     await page.evaluate(() => { document.querySelector("#video").pause(); Player.stop(); });
     await page.waitForFunction(() => !WebSound.active && !WebSound.el.getAttribute("src"), null, { timeout: 10000 });
     ok(true, "stopping: the server's sound stops with it");

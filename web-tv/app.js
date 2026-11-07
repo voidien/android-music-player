@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.163";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.164";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2535,7 +2535,15 @@ const Player = (() => {
   $("#dock-play").onclick = () => (E.paused ? E.play() : E.pause());
   $("#dock-next").onclick = next;
   $("#dock-close").onclick = stop;
-  $("#dock-open").onclick = () => { if (cur) location.hash = `#/watch/${enc(cur.id)}`; };
+  // what's playing, on its own page: a movie's, an episode's or a channel's is #/play (in the version playing: the page then
+  // takes it over, nothing loaded again); #/watch is a YouTube video's (the UI audit, 2026-11-06: the corner player, the
+  // side menu's Playing and a tap on the app's corner video opened a YouTube page that couldn't find the movie)
+  $("#dock-open").onclick = () => {
+    if (!cur) return;
+    if (!/^(a|lt):/.test(cur.id)) { location.hash = `#/watch/${enc(cur.id)}`; return; }
+    const ver = cur.type === "addon" ? addonPlan?.version : null;
+    location.hash = `#/play/${enc(cur.id)}${ver?.v ? `?v=${enc(ver.v)}${ver.realdebrid === "light" ? "&light=1" : ""}` : ""}`;
+  };
   $("#dock-thumb").onclick = () => $("#dock-open").click();
   $("#nav-now").onclick = (e) => { e.preventDefault(); if (!cur) return toast("Nothing is playing"); if ($("#stage-slot")) return; $("#dock-open").click(); };
   window.addEventListener("pagehide", () => savePos(true));
@@ -9314,6 +9322,7 @@ async function renderRemote(tok, sid) {
     here: async (v, at) => {
       if (!v) return;
       if (v.type === "addon") return Titles.cast(v, at);   // a movie or an episode: here, from where the TV was
+      if (v.type === "livetv" || /^lt:/.test(v.id)) { location.hash = `#/play/${enc(v.id)}`; return; }   // a channel: its page tunes in (casting's ended)
       await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}?here=1`;
     } });
   $("#r-back").onclick = () => cmd({ cmd: "seek", by: -10 });
