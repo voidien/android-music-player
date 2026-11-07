@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.179";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.180";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -2175,6 +2175,7 @@ const Player = (() => {
     const ol = $("#np-queue"); if (!ol) return;
     const pos = order.indexOf(idx);
     $("#np-queue-count").textContent = queue.length ? `· ${order.length - pos - 1} more${shuffle ? " (shuffled)" : ""}` : "";
+    $("#np-count").textContent = queue.length > 1 ? `${pos + 1} of ${order.length}` : "";   // ("3 of 12": with the queue, so an edit keeps it right)
     // past songs + current + up to 200 next
     const from = Math.max(0, pos - 20), to = Math.min(order.length, pos + 200);
     ol.innerHTML = order.slice(from, to).map((qi, k) => {
@@ -2546,7 +2547,6 @@ const Player = (() => {
   np.addEventListener("click", (e) => { if (e.target.closest(".ctl, .np-tabs button, .sheet-grid button")) buzz(); });
 
   function decorate(t) {
-    $("#np-count").textContent = queue.length > 1 ? `${order.indexOf(idx) + 1} of ${order.length}` : "";
     const onDevice = isLocal(), onServer = !!state.server[t.id];
     $("#np-chips").innerHTML = [
       t.explicit ? '<span class="chip-i">EXPLICIT</span>' : "",

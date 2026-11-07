@@ -74,6 +74,9 @@
 - **0.2.179:** music's `syncCast` gives `#p-cast` and `#np-cast` one title and aria-label: "Play on a screen", "Play on
   a screen or a Chromecast" when `CastBackend.available()`, or "Casting to …" (audit change 30; index.html's defaults
   match). Its check is at the end of tests/music_cast_test.mjs (a browser: both say "Play on a screen").
+- **0.2.180:** music's `#np-count` ("3 of 12") is drawn in `renderQueue`, not `decorate`, so every queue edit keeps
+  it right (audit change 29). Its check is at the end of tests/music_cast_test.mjs: after Add to queue the count's
+  "of N" is the queue's length, read in one go, since radio may add more meanwhile.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

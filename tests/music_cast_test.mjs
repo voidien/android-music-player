@@ -113,6 +113,14 @@ async function main() {
   ok(castSays.length === 2 && castSays.every(([t, a]) => a === "Play on a screen" && (t === "" || t === a)),
     `in a browser the cast button says "Play on a screen" (${JSON.stringify(castSays)})`);
 
+  // Now Playing's "3 of 12" follows an edit of the queue (it was set only when a song started: the audit's change 29)
+  const countNow = () => ph.evaluate(() => [document.querySelector("#np-count").textContent, Player.info().queue.length]);
+  const [c0, n0] = await countNow();
+  await ph.evaluate((t) => Player.addToQueue([t]), radio.tracks[3]);
+  await ph.waitForFunction(() => document.querySelector("#np-count").textContent.endsWith(` of ${Player.info().queue.length}`), null, { timeout: 3000 }).catch(() => {});
+  const [c1, n1] = await countNow();
+  ok(n1 > n0 && c1.endsWith(` of ${n1}`), `Now Playing's count follows Add to queue ("${c0}" → "${c1}", ${n1} in the queue)`);   // (radio may add more meanwhile)
+
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 }
 main().then(() => { console.log("\nALL MUSIC CAST TESTS PASSED"); }).catch((e) => { console.error(e); process.exitCode = 1; })

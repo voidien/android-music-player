@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.180",
+  "date": "2026-11-06",
+  "title": "Now Playing's \"3 of 12\" stays right when you change the queue",
+  "notes": [
+   "In music, the count in Now Playing now follows the queue: Add to queue, Play next, moving or removing a song, and radio adding more update it (it changed only when the next song started)."
+  ]
+ },
+ {
   "version": "0.2.179",
   "date": "2026-11-06",
   "title": "The cast button says \"Play on a screen\" in a browser",
@@ -396,20 +404,6 @@
    "When your server updates, Encore shows what's new in it, once. It's also under Account → App & updates, for the last few versions.",
    "A movie that's part of a collection (Star Wars, Toy Story…) shows the whole collection under its details, in release order, or the story's order when the titles say it. The ones you've seen are ticked, and the next one to watch is marked.",
    "On a TV box, what you're watching in Encore TV shows on the box's home screen (Play Next, or Continue watching on Google TV), so you can pick it back up without opening Encore first."
-  ]
- },
- {
-  "version": "0.2.140",
-  "date": "2026-11-04",
-  "title": "English audio and subtitles from another version, and English subtitles from OpenSubtitles",
-  "notes": [
-   "A version with no English sound (a Japanese-only 4K anime release, say) can borrow it from another version of the same episode: hold OK on it in Versions… and pick Add English audio from the 1080p version. Your server takes that version's English sound and subtitles, lines them up with the 4K (a few minutes), and the TV app then plays the 4K picture with them. The Audio menu says where they're from.",
-   "For an anime set to Dub, it happens by itself when the version playing has no English, and for the next episode too. When it's ready mid-episode, Switch picks it up from the same spot.",
-   "When two versions don't quite line up (another cut), you still get it, and Audio delay fixes the timing.",
-   "Borrowed tracks use up to 20 GB on the server and go 2 weeks after they're watched.",
-   "Movies and shows also get English subtitles from OpenSubtitles (no account needed). Profiles & server can turn it off.",
-   "Encore now reads your AIOStreams format's languages properly: the flags after 🗣 are a version's sound, those after 📝 its subtitles. A 4K with English subtitles only no longer counts as dual audio (it was offered first to anime set to Dub).",
-   "Pick back up? on Home: Not now takes a show or movie off that row until you play it again."
   ]
  }
 ]
