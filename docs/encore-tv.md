@@ -589,9 +589,12 @@ docs/encore-tv-plan.md §I "The UI audit's answers".
   track playing, else the file's own, through `webaudio.py` from that place. Meanwhile the player's play, pause, place
   and seeks are the sound's (`WebEngine` asks `WebSound.away`), its events the player's (`WebEngine.relay`); a sound that
   breaks off early or fails starts again from where it got to (three times). Back on, the picture carries on from where
-  the sound got to, and a track from the server lines up with it again. At its end the player moves on as usual; the
-  next one is a video again, which the browser may hold until the screen is back (as with YouTube's). Not tried on a
-  phone yet: the page test fakes the screen going off.
+  the sound got to, and a track from the server lines up with it again. At its end the player moves on as usual, and
+  **the next episode carries on as sound too** (the owner's pick, 2026-11-07; it waited for the screen): the sound
+  playing on to its end marks it (`carry`), and the next version's tracks, once known (`WebSound.attach`), start
+  alone with the screen still off; episode after episode with Autoplay on. Not tried on a phone yet: the page test
+  fakes the screen going off. (If a phone's browser holds the next video's start in the background, `E.load` waits and
+  the sound with it: then it waits for the screen, as before.)
 - **Pairing a phone by a code or QR on the TV** (0.2.184): a phone signed in to another profile controls that TV, whichever
   profile it's on. The TV: Account → Play from your phone → Pair a phone → Show a code (`pairPanel`) opens a sheet with
   6 numbers and their QR (`<site>/#/pair/<code>`; a sheet so a TV's cards show it too), who's paired, and while it's open
@@ -604,8 +607,11 @@ docs/encore-tv-plan.md §I "The UI audit's answers".
   device it was paired on (Who's watching? to another profile ends it), Unpair everyone ends it at once (a paired
   phone's open remote too). Ten wrong codes in 10 minutes (`PAIR_TRIES`) and a profile waits. A paired TV is in that
   phone's list as "<name> (paired)" and takes every command, its own kids rules still applying when it's on a kids
-  profile. Encore TV's screens only (not music's); a kids profile can't pair, nor can a TV on one show a code (the kids
-  gate's ALLOW doesn't have the routes). Defaults the owner hasn't picked yet: .claude/solo-questions.md Q10.
+  profile. A kids profile can't pair, nor can a TV on one show a code (the kids gate's ALLOW doesn't have the routes).
+  The owner kept these rules (2026-11-07) and added: **music's screens pair too**, the same way on music's site
+  (`/api/screens/<id>/pair`, `POST /api/pair`; a code is for its own app's screen only), with music's twin of
+  `pairPanel`/`renderPair` in web/app.js (Account → Play from your phone → Pair a phone; Cast → Pair with a screen's
+  code…; its QR library at web/vendor/qrcode.js).
 - **A sidebar on a computer** (0.2.185, Q3): Account → Layout on this device → On a computer: "Tabs at the top, the video
   in a corner" (as before, the default) or "A sidebar, the video in a bar along the bottom" (`Desk.STYLES`,
   `Desk.style()`, `Desk.setStyle()`, kept per browser as `tv.deskStyle`). The sidebar is `body.desk-side`, on only with
@@ -1337,11 +1343,13 @@ The owner picked all four from a brainstorm of layouts and card styles.
   - A press during the fade keeps you watching: the timer goes off and the sound comes back.
   - The owner's TV turns its backlight off on a black picture, so this is the "TV sleeps" part; the app doesn't power the box off.
 
-## Notes over the video (the app; written on `roadie/video-notes`, not released)
+## Notes over the video (the page's half in 0.2.185; the app's on `roadie/video-notes-app`, not published)
 
-- The page's notes (`toast` in web-tv/app.js: "That version wouldn't play: trying …", "Nothing plays after this one",
-  "Sleep timer: 30 minutes", "Sound only"…) are on the page, which the app hides while a video fills the screen. So
-  `toast` hands each one to the app as well (`EncoreTVAndroid.note(text, ms)`; an app from before hasn't it), and the
+- The page's notes about playback ("That version wouldn't play: trying …", "Nothing plays after this one", "Finding the
+  next episode…", English audio getting ready, the sleep timer, HDR, Shuffle, "No channel 12"…) are on the page, which
+  the app hides while a video fills the screen. Only those (the owner's pick, 2026-11-07: not "Added to Watch later"
+  and the like) are marked `playNote()` in web-tv/app.js; `toast(msg, ms, action, overVideo)` hands those to the app as
+  well (`EncoreTVAndroid.note(text, ms)`; an app from before hasn't it), and the
   app shows it over the video (`VideoNote.kt`: at the top in the middle, Encore's dark grey, bigger on a TV) for the
   page's time, kept between 1.5 and 10 s. Only while the page is hidden and not in the little window; gone at once when
   the page shows again (its own note is there). The text only: a note's button (Undo) stays on the page.

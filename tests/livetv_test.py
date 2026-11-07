@@ -288,6 +288,15 @@ def main():
         check("Delete: it stops, and its pieces go", not a.j("/api/tv/livetv/recordings")["items"]
               and not os.path.exists(os.path.join(data, "livetv", "rec", str(rid))))
 
+        # --- a recording's place is kept, like a movie's: in Continue watching, with its channel (the owner's pick, 2026-11-07)
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "rec:12345", "title": "Weather", "name": "Test News", "duration": 600}, "pos": 120, "dur": 600})
+        cw = [x for x in a.j("/api/tv/continue")["items"] if x["id"] == "rec:12345"]
+        check("a recording's place is kept: in Continue watching, with its channel " + json.dumps(cw),
+              len(cw) == 1 and cw[0]["type"] == "recording" and cw[0]["pos"] == 120 and cw[0]["name"] == "Test News" and cw[0]["title"] == "Weather")
+        check("a recording's id is checked", a.req("/api/tv/positions", "POST", {"video": {"id": "rec:x"}, "pos": 1, "dur": 2})[0] == 400)
+        a.req("/api/tv/positions/rec:12345", "DELETE")
+        check("and it goes from Continue watching", not [x for x in a.j("/api/tv/continue")["items"] if x["id"] == "rec:12345"])
+
         # --- Record a series (plan item 10): every airing of Weather on Test News by its name (spaces and case don't
         # count; not Weather Extra); one taken off isn't planned again; stopping it takes off what it planned
         sr = a.j("/api/tv/livetv/record", method="POST", body={"channel": news["id"], "start": wx["start"], "series": True})

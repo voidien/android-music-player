@@ -92,7 +92,7 @@ window.ScreenKit = (cfg) => {
     try { screens = (await api(P)).screens.filter((x) => x.id !== Screen.id()); } catch (e) { toast(e.message); return null; }
     const cc = !!chrome && chrome.available() && !tvMode;
     // (a TV on another profile: pair with the code it shows, Account → Pair a phone on it)
-    const pair = cfg.cast.pair && !tvMode ? [{ label: "Pair with a TV's code…", sub: "A TV on another profile: Account → Pair a phone, on the TV", icon: "phone", value: PAIR }] : [];
+    const pair = cfg.cast.pair && !tvMode ? [{ label: cfg.cast.pairLabel || "Pair with a TV's code…", sub: cfg.cast.pairSub || "A TV on another profile: Account → Pair a phone, on the TV", icon: "phone", value: PAIR }] : [];
     if (!screens.length && !cc && !pair.length) { toast(cfg.cast.none, 5000); return null; }
     const what = cfg.cast.what;
     const items = screens.length || cc ? [...screens.map((sc) => ({ label: `${sc.name} · ${what(sc)}`, icon: "cast", value: sc })),

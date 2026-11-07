@@ -120,6 +120,22 @@ def test_summary_tops_and_the_estimate(monkeypatch):
     assert [t["key"] for t in stats.summary(1, "all", names, now=now)["titles"]] == ["movie:tt0000001", "series:tt0000002"]   # (all: most first)
 
 
+def test_a_recording_counts_by_its_channel(monkeypatch):
+    """A Live TV recording's time counts in Stats, under its channel's name (the owner's pick, 2026-11-07)."""
+    monkeypatch.setattr(stats, "app", fake_app())
+    s = stats.app.store
+    now = time.mktime(time.strptime("2026-11-04 20:00", "%Y-%m-%d %H:%M"))
+    rec = {"type": "recording", "id": "rec:7", "name": "Test News", "title": "Weather", "channel": {"name": "Test News"}}
+    key, info = stats.key_of(rec)
+    assert key == "rec:Test News" and info["kind"] == "recording" and info["title"] == "Weather"
+    s.watch_time_add(1, "2026-11-04", key, 1500, info)
+    s.watch_time_add(1, "2026-11-04", "yt:vvvvvvvvvv1", 600, stats.key_of(VIDEO)[1])
+    r = stats.summary(1, "week", lambda kind, gid: None, now=now)
+    assert r["totals"]["today"] == 2100
+    assert r["channels"][0] == {"id": "", "name": "Test News (recorded)", "seconds": 1500, "videos": 1, "thumb": ""}
+    assert [v["id"] for v in r["videos"]] == ["vvvvvvvvvv1"] and not r["titles"]
+
+
 def test_the_history_file_and_formulas(monkeypatch):
     monkeypatch.setattr(stats, "app", fake_app())
     s = stats.app.store

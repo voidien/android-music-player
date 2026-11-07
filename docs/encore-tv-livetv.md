@@ -179,8 +179,13 @@ in Library. `server/record.py`, store `tv_recordings`.
   Keep (it never goes by itself) and Delete (pressed twice; it stops one that's recording). `GET /api/tv/livetv/recordings`,
   `POST /api/tv/livetv/recordings/<id> {keep}` or `{remove: true}`.
 - **Watching:** `#/play/rec:<id>` (`Player.openRecording`): its playlist and pieces from
-  `/api/tv/livetv/rec/<id>/…?s=<sig>` (signed for the profile, as a channel's are; metered as live). From its start;
-  its place isn't kept, it isn't in Continue watching or Stats, and nothing plays after it.
+  `/api/tv/livetv/rec/<id>/…?s=<sig>` (signed for the profile, as a channel's are; metered as live). Nothing plays
+  after it. **Since the owner's picks of 2026-11-07:** where you stopped is kept like a movie's (an item of type
+  `recording`, `rec:<id>`, in `tv.clean_item`), so it's in Continue watching (`rcard`: the record sign, the channel's
+  name) and Play carries on from there; seen to its end, it leaves; its time counts in Stats under its channel's name
+  ("<channel> (recorded)" among Channels: `stats.key_of`); and a phone that's casting sends it to the screen
+  (`renderRecording`, as a channel's page does), which opens it from its own profile's recordings (a Chromecast can't:
+  it plays on the phone, saying so).
 - **Tidying:** once an hour, recordings over 30 days since they ended go (unless kept), and folders no recording owns.
 - **Record a series (0.2.183):** the same menu → Record every airing (Recording every airing: stop the series, once
   it's on). Every airing with that programme's name on that channel (spaces and case don't count: `tidy_title`), this one

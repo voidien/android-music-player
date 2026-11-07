@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.187";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.188";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -504,8 +504,9 @@ async function playCollection(type, id, shuffle = false) {
 // ------------------------------------------------------------- menu sheet
 const Menu = (() => {
   const el = $("#menu"), bd = $("#sheet-backdrop");
-  let actions = [], open = false, pending = null;
-  function show(head, items) {
+  let actions = [], open = false, pending = null, closed = null;
+  function show(head, items, { onClose = null } = {}) {   // (onClose: when it closes, however; the pairing sheet's)
+    closed?.(); closed = onClose;
     actions = items.filter(Boolean);
     el.innerHTML = head + actions.map((a, i) => a.title
       ? `<div class="menu-title">${esc(a.title)}</div>`
@@ -517,6 +518,7 @@ const Menu = (() => {
   function close(fromPop = false) {
     if (!open) return;
     open = false; el.hidden = true; bd.hidden = true;
+    const c = closed; closed = null; c?.();
     if (!fromPop && history.state?.menu) history.back();
     else if (pending) { const a = pending; pending = null; setTimeout(a, 0); }
   }
@@ -1041,6 +1043,8 @@ const { Screen, Cast, screenCmd, chooseOne, pickScreen, takeOver, castFirst: cas
   },
   cast: {
     noun: "song", emptySub: "Pick a song to play there",
+    // (a screen on another profile: pair with the code it shows, its Account → Pair a phone: the owner's pick, 2026-11-07)
+    pair: () => { location.hash = "#/pair"; }, pairLabel: "Pair with a screen's code…", pairSub: "A screen on another profile: Account → Pair a phone, on it",
     none: "No screen found. Open Encore on another device (same profile) and turn on Account → Use this device as a screen.",
     armedText: (sc) => `Casting to ${sc.name}: now pick something to play there`,
     what: (sc) => sc.now?.track ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.track.title}` : "Nothing playing",
@@ -1301,6 +1305,99 @@ function drawAvatar() {
 
 // ----------------------------------------------------------------- router
 let routeTok = 0;
+// Pairing (the owner's pick, 2026-11-07, as Encore TV's 0.2.184): a phone signed in to another profile controls this
+// screen for 12 hours by the code it shows (server: Screens.pair in server/tv.py, /api/screens/<id>/pair, /api/pair).
+// The twin of Encore TV's pairPanel and renderPair (web-tv/app.js), in music's words.
+const loadScript = (src) => new Promise((ok, no) => {
+  if (document.querySelector(`script[src="${src}"]`)) return ok();
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s);
+});
+function pairPanel(el) {
+  if (!el) return;
+  if (!Screen.enabled()) { el.innerHTML = ""; return; }
+  const path = `/api/screens/${Screen.id()}/pair`;
+  let paired = [];
+  function row() {
+    el.innerHTML = `<div class="sb-row"><span>Pair a phone<br><span class="muted small">A phone signed in to another profile can play on this screen for 12 hours: it scans a code, or types its numbers.</span></span>
+      <button class="btn small" id="pair-show">Show a code</button></div>
+      ${paired.length ? `<div class="sb-row" id="pair-who"><span>Paired now<br><span class="muted small">${esc(paired.join(", "))}</span></span>
+        <button class="btn small" id="pair-off">Unpair everyone</button></div>` : ""}`;
+  }
+  async function refresh() {
+    try { paired = (await api(path)).paired; } catch { /* the screen may still be starting */ }
+    if (el.isConnected) row();
+  }
+  async function showCode() {
+    let r;
+    try { r = await api(path, { method: "POST", body: {} }); } catch (e) { toast(e.message); return; }
+    const until = Date.now() + r.expires_in * 1000;
+    let seen = r.paired.slice(), open = true;
+    const who = () => (seen.length ? `Paired now: ${seen.join(", ")}` : "Nobody's paired yet");
+    const left = () => Math.max(1, Math.ceil((until - Date.now()) / 60000));
+    Menu.show(`<div class="menu-head pair-sheet"><div><div class="t-title">Pair a phone with this screen</div>
+      <div class="qr-row"><div class="qr" id="pair-qr"></div><div><p class="small">On the phone: scan this, or Cast → Pair with a screen's code, and type</p>
+        <div class="code-big" id="pair-code">${esc(r.code.slice(0, 3))} ${esc(r.code.slice(3))}</div>
+        <p class="muted small" id="pair-now">${esc(who())} · the code works for ${left()} minutes</p></div></div></div></div>`,
+    [{ label: "Done", icon: "check", run: () => {} }], { onClose: () => { open = false; refresh(); } });
+    try {
+      await loadScript("/vendor/qrcode.js");
+      const q = window.qrcode(0, "M"); q.addData(`${location.origin}/#/pair/${r.code}`); q.make();
+      const box = $("#menu #pair-qr");
+      if (box && open) box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+    } catch { /* the numbers are there to type */ }
+    async function poll() {
+      if (!open) return;
+      try {
+        const n = await api(path);
+        if (!open) return;
+        const added = n.paired.filter((x) => !seen.includes(x));
+        if (added.length) toast(`${added.join(", ")} can play on this screen now`);
+        seen = n.paired;
+        const now = $("#menu #pair-now");
+        if (!n.code || Date.now() > until) {
+          if (now) now.textContent = `${who()} · the code ran out: Show a code for a new one`;
+          $("#menu #pair-code")?.style.setProperty("opacity", ".35");
+          return;
+        }
+        if (now) now.textContent = `${who()} · the code works for ${left()} more minutes`;
+      } catch { /* try again */ }
+      setTimeout(poll, 3000);
+    }
+    setTimeout(poll, 3000);
+  }
+  el.onclick = async (e) => {
+    if (e.target.closest("#pair-show")) showCode();
+    if (e.target.closest("#pair-off")) {
+      try { paired = (await api(path, { method: "POST", body: { unpair: true } })).paired; row(); toast("Nobody else plays on this screen now"); } catch (er) { toast(er.message); }
+    }
+  };
+  row();
+  refresh();
+}
+// A phone pairs with another profile's screen by its code (its QR opens #/pair/<code>)
+async function renderPair(tok, code) {
+  view.innerHTML = `<h1>Pair with a screen</h1><p class="muted small">On the screen: Account → Play from your phone → Pair a phone shows a code. This phone then plays on that screen for 12 hours, whichever profile it's on.</p>
+    <div class="panel"><form class="sb-row" id="pair-form"><input id="pair-in" class="field" style="max-width:220px;font-size:1.3rem;letter-spacing:.12em" inputmode="numeric"
+      autocomplete="one-time-code" maxlength="7" placeholder="123 456" aria-label="The screen's code" value="${esc(code)}">
+      <button class="btn" id="pair-go" type="submit">Pair</button></form><p class="muted small" id="pair-msg" role="status"></p></div>`;
+  const msg = $("#pair-msg"), go = $("#pair-go");
+  async function pair() {
+    const c = $("#pair-in").value.replace(/\D/g, "");
+    if (c.length !== 6) { msg.textContent = "The code is the 6 numbers on the screen"; return; }
+    go.disabled = true; msg.textContent = "Pairing…";
+    try {
+      const r = await api("/api/pair", { method: "POST", body: { code: c } });
+      if (stale(tok)) return;
+      const sc = (await api("/api/screens")).screens.find((x) => x.id === r.screen.id) || r.screen;
+      if (stale(tok)) return;
+      history.replaceState(null, "", "#/pair");   // (Back from the remote: this page, without pairing again)
+      toast(`Paired: this phone plays on ${r.screen.name}`);
+      await takeOver(sc);
+    } catch (e) { if (!stale(tok)) { msg.textContent = e.message; go.disabled = false; } }
+  }
+  $("#pair-form").onsubmit = (e) => { e.preventDefault(); pair(); };
+  if (code) pair(); else $("#pair-in").focus();
+}
 function route() {
   if (!state.me) return;
   if (!location.hash.startsWith("#/recap")) Recap.leave();
@@ -1326,6 +1423,7 @@ function route() {
   if (path === "/downloads") return renderDownloads(tok);
   if (path === "/device") return renderDevice(tok);
   if ((r = m(/^\/remote\/([A-Za-z0-9_-]{8,40})$/))) return renderRemote(tok, r[1]);
+  if ((r = m(/^\/pair(?:\/(\d{0,9}))?$/))) return renderPair(tok, r[1] || "");
   if (path === "/account") return renderAccount(tok);
   if (path === "/recap") return Recap.show(tok);
   if (path === "/admin") return Admin.renderAdmin(tok);
@@ -1835,7 +1933,8 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Play from your phone</h2>
       <p class="muted small" style="margin-top:0">Other devices signed in to this profile can send songs to this one while Encore is open on it (the Cast button on the player).</p>
       <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
-      <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label></div>
+      <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label>
+      <div id="pair-panel"></div></div>
 
     <div class="panel"><h2 class="panel-h">YouTube account</h2>
     ${yt ? `<div style="display:flex;align-items:center;gap:12px">
@@ -1916,7 +2015,8 @@ async function renderAccount(tok) {
   wireAppLock();
   if ($("#pin-panel")) PinLock.panel($("#pin-panel"), toast);
   wireLink();
-  $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Other devices can play on this one now" : "Other devices can't play on this one"); };
+  $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Other devices can play on this one now" : "Other devices can't play on this one"); pairPanel($("#pair-panel")); };
+  pairPanel($("#pair-panel"));
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
   const est = await navigator.storage?.estimate?.().catch(() => null);
   const persisted = await navigator.storage?.persisted?.().catch(() => false);

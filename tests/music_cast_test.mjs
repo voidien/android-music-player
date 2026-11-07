@@ -317,6 +317,19 @@ async function main() {
   const here = await ph.evaluate(() => { const i = Player.info(); return { id: i.track?.id, ids: i.queue.map((t) => t.id).join(), n: i.queue.length }; });
   ok(here.id === onTv.id && here.ids.startsWith(onTv.ids) && onTv.n > 1, `Continue here brings the screen's whole queue, at the same song (${onTv.n} → ${here.n} songs)`);   // (radio may add after)
 
+  // pairing (the owner's pick, 2026-11-07, as Encore TV's): the screen's Account → Pair a phone shows a code and its QR;
+  // the phone's #/pair/<code> (what the QR opens) pairs and opens the screen's remote
+  await tv.evaluate(() => { location.hash = "#/account"; });
+  await tv.waitForSelector("#pair-panel #pair-show", { timeout: 10000 });
+  await tv.click("#pair-show");
+  await tv.waitForSelector("#menu:not([hidden]) #pair-code");
+  await tv.waitForSelector("#menu #pair-qr svg", { timeout: 10000 }).catch(() => {});
+  const shown = await tv.evaluate(() => ({ code: document.querySelector("#pair-code").textContent.replace(/\D/g, ""), qr: !!document.querySelector("#menu #pair-qr svg") }));
+  await ph.evaluate((c) => { location.hash = `#/pair/${c}`; }, shown.code);
+  const paired = await ph.waitForFunction(() => location.hash === "#/remote/testscreen02" && Cast.screen?.id === "testscreen02", null, { timeout: 10000 }).then(() => true).catch(() => false);
+  ok(shown.code.length === 6 && shown.qr && paired, `pairing: the screen shows a code and its QR, and the phone's #/pair/<code> opens its remote (${JSON.stringify({ ...shown, paired })})`);
+  await tv.keyboard.press("Escape");
+
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 }
 main().then(() => { console.log("\nALL MUSIC CAST TESTS PASSED"); }).catch((e) => { console.error(e); process.exitCode = 1; })

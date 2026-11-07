@@ -41,6 +41,9 @@ def key_of(item):
     show; a movie as itself; a YouTube video as itself, with its channel."""
     if not isinstance(item, dict) or not item.get("id"):
         return None, None
+    if item.get("type") == "recording":   # (a Live TV recording: by its channel's name, the owner's pick 2026-11-07)
+        name = item.get("name") or "Live TV"
+        return f"rec:{name}", {"kind": "recording", "title": item.get("title") or name, "channel": {"id": "", "name": name}}
     if item.get("type") == "addon":
         if item.get("kind") == "series":
             show = item.get("show") or item.get("item")
@@ -119,7 +122,12 @@ def tops(uid, since, until, genre_names=None, n=10):
                "days": r["days"]} for r in rows if r["key"].split(":", 1)[0] in ("movie", "series")]
     chans = {}
     for r in rows:
-        if r["key"].startswith("yt:"):
+        if r["key"].startswith("rec:"):   # (Live TV recordings: under their channel's name)
+            name = (r["info"].get("channel") or {}).get("name") or r["key"][4:]
+            x = chans.setdefault(r["key"], {"id": "", "name": f"{name} (recorded)", "seconds": 0, "videos": 0, "thumb": ""})
+            x["seconds"] += r["seconds"]
+            x["videos"] += 1
+        elif r["key"].startswith("yt:"):
             c = r["info"].get("channel") or {}
             cid = c.get("id") or c.get("name") or "?"
             x = chans.setdefault(cid, {"id": c.get("id") or "", "name": c.get("name") or "", "seconds": 0, "videos": 0, "thumb": r["info"].get("thumb") or ""})
@@ -215,7 +223,7 @@ def history_csv(uid):
         t = time.localtime(h["played"])
         rows.append((time.strftime("%Y-%m-%d", t), time.strftime("%H:%M", t), "played", "YouTube video", v.get("title") or "",
                      (v.get("channel") or {}).get("name") or "", "", f"https://www.youtube.com/watch?v={v.get('id')}" if v.get("id") else ""))
-    kinds = {"video": "YouTube video", "movie": "movie", "series": "show"}
+    kinds = {"video": "YouTube video", "movie": "movie", "series": "show", "recording": "Live TV recording"}
     for r in app.store.watch_rows(uid):
         i = r["info"]
         link = f"https://www.youtube.com/watch?v={r['key'][3:]}" if r["key"].startswith("yt:") else ""

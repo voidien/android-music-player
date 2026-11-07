@@ -198,9 +198,10 @@ def streams(a, type_, item, one):
 
 def meta_part(a, type_, item):
     """The addon that gives a title's details: one that claims the title (an added addon's own, such as a channel);
-    else the profile's own (with Cinemeta's public details behind it, as before); else the first that has details."""
+    else the profile's own (with Cinemeta's public details behind it, as before); else the first that has details; else
+    None (only addons without details, such as a Live TV list: it was asked anyway, and failed, each time)."""
     mine = [p for p in a["parts"] if claims(p, "meta", type_, item)]
     if mine:
         return mine[0]
     own = next((p for p in a["parts"] if p["id"] == OWN), None)
-    return own or next((p for p in a["parts"] if asks(p, "meta", type_, item)), a["parts"][0])
+    return own or next((p for p in a["parts"] if asks(p, "meta", type_, item)), None)

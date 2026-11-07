@@ -141,6 +141,18 @@
   to 72 px icons from 900 to 1279 px (style.css, titles on the side-nav links; tv_web_test's wide section). Also the
   full run and release steps in the repo: `tools/ci-full.sh` (watches memory, reruns a suite stopped for it, cleans up
   after each) and `tools/release.sh` (releases only the tree a green run passed); this release was the first through them.
+- **0.2.188:** the owner's picks of 2026-11-07, next three: `n_sound_next` (WebSound `carry`: the away sound played to
+  its end, the next version's tracks start alone while the screen is off; tv_web_test: the test film again, as the test show's episodes have no sound), `o_notes`
+  (`playNote()` / `toast(…, overVideo)`: only playback notes to `EncoreTVAndroid.note`), `o_pair` (music's screens
+  pair: `/api/screens/<id>/pair`, `POST /api/pair`, `Screens.pair(…, which)`, `paired_with` for either app; music's
+  `pairPanel`/`renderPair` twins and web/vendor/qrcode.js; tv_smoke_test, tv_addons_test, music_cast_test).
+  also `n_recordings`, all three: a recording is an item (type `recording`, `rec:<id>`, `tv.clean_item`,
+  `REC_ID_RE`; forgetting it too), so its place is kept and it's in Continue watching (`rcard`, `.rec-thumb`; Play from
+  `savedPos`; seen to the end it leaves); casting from `renderRecording` (the screen's `play` command opens it with
+  `openRecording`); Stats `key_of` → `rec:<channel>`, "<channel> (recorded)" among Channels. Checks: test_stats,
+  livetv_test, tv_web_test (the Home card).
+  And `addonset.meta_part` gives none when only addons without details are there (a Live TV list was asked; test_addons).
+  One release from one green run (the owner: speed), the tree released the tree tested.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

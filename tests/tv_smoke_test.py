@@ -795,13 +795,7 @@ def main():
             t = oremote.get(timeout=10)
         check("pairing: the paired phone's open remote ends with it", t["type"] == "gone")
         check("pairing: that code doesn't work again", other.req("/api/tv/pair", method="POST", body={"code": pc["code"]})[0] == 404)
-        pc = tvc.j("/api/tv/screens/livingroom1234/pair", method="POST", body={})
-        tries = [other.req("/api/tv/pair", method="POST", body={"code": f"{(int(pc['code']) + i) % 1000000:06d}"})[0] for i in range(1, 11)]
-        # (two wrong ones above already: 000000 and the old code)
-        check("pairing: ten wrong codes in 10 minutes, then a wait, even for the right one " + json.dumps(tries),
-              tries == [404] * 8 + [429] * 2 and other.req("/api/tv/pair", method="POST", body={"code": pc["code"]})[0] == 429)
-        check("pairing: the music app's screens can't pair", me.req("/api/screens/livingroom1234/pair")[0] == 404)
-        tvc.j("/api/tv/screens/livingroom1234/pair", method="POST", body={"unpair": True})
+        check("pairing: a TV's code isn't asked on the music app's side", me.req("/api/screens/livingroom1234/pair")[0] == 404)
 
         # --- the same casting for the music app: its own screens, songs instead of videos
         song = {"id": "aaaaaaaaaaa", "title": "First Song", "artists": [{"name": "Fake Band", "id": None}], "duration": 200}
@@ -834,6 +828,30 @@ def main():
         check("the music remote hears the song, its place and modes", mst["track"]["title"] == "First Song" and mst["playing"] and mst["repeat"] == "all" and mst["shuffle"])
         tvc.j("/api/screens/kitchenmusic123/now", method="POST", body={"track": song2, "pos": 3, "playing": True})
         check("what a music screen plays by itself shows in the list", me.j("/api/screens")["screens"][0]["now"]["track"]["id"] == "bbbbbbbbbbb")
+        # pairing for the music app's screens too (the owner's pick, 2026-11-07): another profile's phone pairs with the
+        # Kitchen by its code and controls it; a music screen's code isn't a TV's
+        check("music pairing: only the screen's own profile makes its code", other.req("/api/screens/kitchenmusic123/pair", method="POST", body={})[0] == 404)
+        mc = tvc.j("/api/screens/kitchenmusic123/pair", method="POST", body={})
+        check("music pairing: a 6-number code", len(mc["code"]) == 6 and mc["code"].isdigit() and 590 <= mc["expires_in"] <= 600)
+        check("music pairing: its code isn't a TV's", me.req("/api/tv/pair", method="POST", body={"code": mc["code"]})[0] == 404)
+        r = other.j("/api/pair", method="POST", body={"code": mc["code"]})
+        check("music pairing: another profile's phone pairs with it", r["ok"] and r["screen"] == {"id": "kitchenmusic123", "name": "Kitchen"})
+        olist = [(x["id"], x.get("paired")) for x in other.j("/api/screens")["screens"]]
+        check("music pairing: and lists it, marked paired, in its music list only " + json.dumps(olist),
+              olist == [("kitchenmusic123", True)] and "kitchenmusic123" not in [x["id"] for x in other.j("/api/tv/screens")["screens"]])
+        other.j("/api/screens/kitchenmusic123/command", method="POST", body={"cmd": "pause"})
+        c = mu_events.get(timeout=10)
+        while c.get("cmd") != "pause":
+            c = mu_events.get(timeout=10)
+        check("music pairing: and drives it", c["cmd"] == "pause" and tvc.j("/api/screens/kitchenmusic123/pair")["paired"] == ["kid"])
+        tvc.j("/api/screens/kitchenmusic123/pair", method="POST", body={"unpair": True})
+        check("music pairing: Unpair everyone", other.req("/api/screens/kitchenmusic123/command", method="POST", body={"cmd": "pause"})[0] == 404)
+        pc = tvc.j("/api/tv/screens/livingroom1234/pair", method="POST", body={})
+        tries = [other.req("/api/tv/pair", method="POST", body={"code": f"{(int(pc['code']) + i) % 1000000:06d}"})[0] for i in range(1, 11)]
+        # (two wrong ones above already: 000000 and the old code)
+        check("pairing: ten wrong codes in 10 minutes, then a wait, even for the right one " + json.dumps(tries),
+              tries == [404] * 8 + [429] * 2 and other.req("/api/tv/pair", method="POST", body={"code": pc["code"]})[0] == 429)
+        tvc.j("/api/tv/screens/livingroom1234/pair", method="POST", body={"unpair": True})
 
         # --- app links: both sites publish which apps may open their links (once an admin's app has reported its certificate)
         fp = ":".join(["AB"] * 32)

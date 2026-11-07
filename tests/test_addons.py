@@ -161,6 +161,10 @@ def test_which_titles_an_addon_answers_for():
     assert [p["id"] for p in addonset.asked(both, "stream", "movie", "tt0000001")] == [addonset.OWN, 3]
     assert [p["id"] for p in addonset.asked(both, "stream", "movie", "ff:1")] == [3]       # (its own title: the others aren't asked)
     assert addonset.meta_part(both, "movie", "ff:1")["id"] == 3 and addonset.meta_part(both, "movie", "tt0000001")["id"] == addonset.OWN
+    # only addons without details (a Live TV list, its manifest saying so): none is asked (each was, and failed, before)
+    live = {"id": 9, "manifest": {"name": "Home IPTV", "catalogs": [], "meta": False, "streams": False, "subtitles": False, "scope": {}}}
+    assert addonset.meta_part({"parts": [live]}, "movie", "tt0000001") is None
+    assert addonset.meta_part({"parts": [live, part]}, "movie", "ff:1")["id"] == 3
 
 
 def test_tmdb_cards():

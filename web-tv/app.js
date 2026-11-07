@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.187";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.188";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -218,10 +218,11 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function toast(msg, ms = 2600, action = null) {
+function toast(msg, ms = 2600, action = null, overVideo = false) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
-  // the TV app hides the page while a video fills the screen: it shows the note over the video then (VideoNote.kt; its text)
-  try { window.EncoreTVAndroid?.note?.(String(msg), Math.round(ms)); } catch { /* (an app from before) */ }
+  // the TV app hides the page while a video fills the screen: a note about playback is shown over the video then
+  // (VideoNote.kt; its text). Only those (the owner's pick, 2026-11-07): playNote()
+  if (overVideo) try { window.EncoreTVAndroid?.note?.(String(msg), Math.round(ms)); } catch { /* (an app from before) */ }
   const host = document.fullscreenElement || Pop.host() || document.body; if (t.parentNode !== host) host.append(t);
   let back = null;
   if (action) {
@@ -239,6 +240,9 @@ function toast(msg, ms = 2600, action = null) {
     if (back && t.contains(document.activeElement) && back.isConnected) back.focus({ preventScroll: true });
   }, ms);
 }
+// a note about playback ("That version wouldn't play: trying …", "Nothing plays after this one", the sleep timer…): also
+// over the video in the TV app, which hides the page while a video fills the screen
+const playNote = (msg, ms = 2600) => toast(msg, ms, null, true);
 
 // thumbnails go through the server (no requests to Google from your devices)
 
@@ -491,6 +495,15 @@ function vcard(v, list) {
     <div class="v-sub">${esc(v.channel?.name || "")}</div>
     <div class="v-sub">${esc(v.why || meta(v))}</div></a>`;   // (why: Your stats' time on it)
 }
+// a Live TV recording in Continue watching (the owner's pick, 2026-11-07): where you stopped, its channel's name
+function rcard(r) {
+  const at = savedPositions()[r.id], dur = r.dur || r.duration;
+  const bar = at && dur ? `<span class="watched" style="width:${Math.min(100, Math.round(100 * at / dur))}%"></span>` : "";
+  const fp = FocusPane.note(`r:${r.id}`, { title: r.title, meta: ["Recording", r.name].filter(Boolean).join(" · "), pos: at, dur });
+  return `<a class="vcard rcard" href="#/play/${enc(r.id)}"${fp}>
+    <div class="thumb rec-thumb"><span class="rec-icon">${svg("rec")}</span><span class="badge">Recording</span>${bar}</div>
+    <div class="v-title">${esc(r.title)}</div><div class="v-sub">${esc(r.name || "")}</div></a>`;
+}
 function ccard(c) {
   const fp = FocusPane.note(`c:${c.id}`, { title: c.title, meta: c.subtitle || "" });   // (no picture: a channel's is a small round one)
   return `<a class="ccard" href="#/channel/${enc(c.id)}"${fp}><img loading="lazy" src="${img(c.thumb, 226)}" alt="">
@@ -549,7 +562,7 @@ function grid(items, opt = {}) {
   if (!items.length) return opt.empty ? `<div class="empty">${esc(opt.empty)}</div>` : "";
   const list = regList(items, opt.meta);
   return `<div class="grid ${opt.cls || ""}${opt.shelf ? " shelf" : ""}">${items.map((c) => c.type === "video" ? vcard(c, list) : c.type === "channel" ? ccard(c)
-    : c.type === "title" ? tcard(c) : c.type === "addon" ? acard(c) : pcard(c)).join("")}</div>`;
+    : c.type === "title" ? tcard(c) : c.type === "addon" ? acard(c) : c.type === "recording" ? rcard(c) : pcard(c)).join("")}</div>`;
 }
 const loading = (msg = "") => `<div class="empty"><span class="spinner"></span> ${esc(msg)}</div>`;
 const failed = (e) => `<div class="empty">Couldn't load this: ${esc(e.message)}<br><br><button class="btn" data-retry>Try again</button></div>`;
@@ -1806,7 +1819,7 @@ const Player = (() => {
   const isClip = (v, dur) => dur > 0 && dur < 180 && !v?.rd?.ready && (v?.cached === false || (v?.cached == null && v?.length > 300 && dur < v.length * 0.2));
   const clipNow = () => cur?.type === "addon" && !!addonPlan?.version && clipFor === `${cur.id}|${addonPlan.version.v}`;
   function savePos(sync = true) {
-    if (!cur || shown !== cur.id || cur.live || E.live || cur.type === "recording" || (!E.time && !sync) || clipNow()) return;
+    if (!cur || shown !== cur.id || cur.live || E.live || (!E.time && !sync) || clipNow()) return;   // (a recording's too: the owner's pick, 2026-11-07)
     if (sync) lastSync = Date.now();
     Positions.save(cur, E.time, E.duration || cur.duration, sync);
   }
@@ -1891,7 +1904,7 @@ const Player = (() => {
       tried.add(next.v);
       api("/api/tv/report", { method: "POST", body: { video: { id, title: cur.title }, message: `This version wouldn't play (${String(m || "").slice(0, 200)}); trying another`,
         engine: E.native ? "app" : "web", recovered: true } }).catch(() => {});
-      toast(`${o.why || "That version wouldn't play"}: trying ${Titles.label(next)}`, 6000);
+      playNote(`${o.why || "That version wouldn't play"}: trying ${Titles.label(next)}`, 6000);
       openAddon(id, { ...a, v: next.v, light: false }, { force: true, start })
         .then((plan) => { const el = $("#w-ver"); if (el && cur?.id === id && plan?.version) el.innerHTML = versionLine(plan.version); })
         .catch((e) => failed(e.message));
@@ -2121,8 +2134,8 @@ const Player = (() => {
     Quality.draw();
     return plan;
   }
-  // a Live TV recording (Live.renderRecording): its HLS from the server (growing while it records), from its start; its
-  // place isn't kept and nothing plays after it
+  // a Live TV recording (Live.renderRecording): its HLS from the server (growing while it records), from where you
+  // stopped (kept like a movie's: in Continue watching, the owner's pick 2026-11-07); nothing plays after it
   async function openRecording(id, opts = {}) {
     if (cur?.id === id && !opts.force && shown === id) { pending = id; place(); return cur.rec; }
     AddonSubs.clear(); Picture.set("fit");
@@ -2157,7 +2170,7 @@ const Player = (() => {
     loading = true;
     Cover.step(id, "Starting…");
     Sound.start(cur);
-    try { await E.load(plan, opts.start || 0, cur); } catch (e) { if (my === loadSeq) failed(e.message); }
+    try { await E.load(plan, opts.start ?? (savedPos(id) || 0), cur); } catch (e) { if (my === loadSeq) failed(e.message); }
     finally { if (my === loadSeq) loading = false; }
     if (my === loadSeq) shown = id;
     place();
@@ -2264,22 +2277,22 @@ const Player = (() => {
   let nextSeq = 0;
   async function nextEpisode(ended, before = false) {
     const from = cur, my = ++nextSeq;
-    if (from?.season == null) { if (before) E.time = 0; else if (!ended) toast("A movie: nothing plays after it"); return; }
-    if (!ended) toast(before ? "Finding the episode before…" : "Finding the next episode…");
+    if (from?.season == null) { if (before) E.time = 0; else if (!ended) playNote("A movie: nothing plays after it"); return; }
+    if (!ended) playNote(before ? "Finding the episode before…" : "Finding the next episode…");
     let n, v;
     try {
       n = await Titles.after(from, before);
       // (the version picked ahead, whose English is being got ready: the same one; else the one most like this one's)
       if (n && !before && aheadPick?.from === from.id && aheadPick.item === n.item) v = aheadPick.v;
       else if (n) v = await Titles.similar("series", n.item).catch(() => null);
-    } catch (e) { if (my === nextSeq) toast(e.message); return; }
+    } catch (e) { if (my === nextSeq) playNote(e.message); return; }
     if (my !== nextSeq || cur?.id !== from.id) return;   // (something else started meanwhile)
-    if (!n) { if (before) E.time = 0; toast(before ? "That's the first episode: back to its start" : "That was the last episode out"); return; }
+    if (!n) { if (before) E.time = 0; playNote(before ? "That's the first episode: back to its start" : "That was the last episode out"); return; }
     const k = Titles.key("series", n.item);
     Titles.pending.set(k, n.show);
     const url = `#/play/${enc(k)}${v ? `?v=${v}` : ""}`;
     if ($("#stage-slot")) location.replace(url);   // (the watch page: the next episode takes this one's place, Back goes to the show)
-    else openAddon(k, { kind: "series", item: n.item, v: v || undefined, show: n.show }, { force: true }).catch((e) => toast(e.message));
+    else openAddon(k, { kind: "series", item: n.item, v: v || undefined, show: n.show }, { force: true }).catch((e) => playNote(e.message));
   }
   // the remote's Previous: back to the start, or within its first 5 s the one before (the episode before, the video
   // before in the list you started from, the channel below)
@@ -2302,7 +2315,7 @@ const Player = (() => {
     if (qi >= 0 && a) return go(a.id);
     const r = related.find((v) => v.type === "video" && !played.has(v.id) && !v.live && !seenHidden(v));
     if (r) return go(r.id);
-    toast(hiddenCount() ? "Everything suggested has been watched (Up next has a switch to show those)" : "That's the end of the list");
+    playNote(hiddenCount() ? "Everything suggested has been watched (Up next has a switch to show those)" : "That's the end of the list");
   }
   // does something play on by itself after this one? Autoplay, the list you started from, or your queue. After a Short only
   // your queue: the Short ends and the player waits (the owner, 2026-11-04: one went on into a 13-minute video)
@@ -2375,7 +2388,7 @@ const Player = (() => {
     shuffled = on;
     related = on ? mix(unshuffled || related) : (unshuffled || related);
     if (on) shuffleAhead(); else unshuffleAhead();
-    toast(on ? "Shuffle on: Up next plays in a random order" : "Shuffle off");
+    playNote(on ? "Shuffle on: Up next plays in a random order" : "Shuffle off");
     tellApp();
     if ($("#w-related") && related.length) drawRelatedHere();
   }
@@ -2452,8 +2465,8 @@ const Player = (() => {
     if (cur && shown !== cur.id && document.hidden) report("Out of sight: an ending was heard before its video counted as loaded", false);
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
     if (clipNow()) return;   // (the debrid service's "not cached yet" clip ended: not the episode, see isClip)
-    if (cur.type === "recording") return;   // (a recording: it stays at its end)
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
+    if (cur.type === "recording") return;   // (a recording: it stays at its end)
     const it = cur;
     if (Sleep.atEnd(it)) return;   // (the sleep timer: at the end of this one)
     if (UpNext.held(it.id)) return;   // (Up next was cancelled: nothing plays after it)
@@ -2486,10 +2499,10 @@ const Player = (() => {
     if (!p || !v) return;
     try {
       const r = await api("/api/tv/addon/borrow", { method: "POST", body: { kind: p.kind, item: p.item, v }, timeout: 45000 });
-      if (r.borrow.state === "ready") { toast("Switching to English…"); return openAddon(cur.id, null, { force: true, start: E.time }).catch((e) => toast(e.message)); }
-      toast(`Getting English audio ready from ${r.borrow.from}: Encore offers to switch when it's done`, 7000);
+      if (r.borrow.state === "ready") { playNote("Switching to English…"); return openAddon(cur.id, null, { force: true, start: E.time }).catch((e) => playNote(e.message)); }
+      playNote(`Getting English audio ready from ${r.borrow.from}: Encore offers to switch when it's done`, 7000);
       Borrow.watch(p.kind, p.item, v);
-    } catch (e) { toast(e.message, 8000); }
+    } catch (e) { playNote(e.message, 8000); }
   });
   const report = (message, recovered) => cur && api("/api/tv/report", { method: "POST", body: { video: { id: cur.id, title: cur.title },
     message, engine: E.native ? "app" : "web", recovered } }).catch(() => {});
@@ -2537,7 +2550,7 @@ const Player = (() => {
     }   // TV: OK held down (told by the app)
     else if (name === "hdr") {   // the switch on the app's player: this device's setting, and this video again from here
       Caps.setHdr(!!cmd?.on);
-      toast(cmd?.on ? "HDR on" : "HDR off");
+      playNote(cmd?.on ? "HDR on" : "HDR off");
       if (cur) open(cur.id, { force: true, start: E.time });
     }
     else if (name === "search" && cmd?.text) location.hash = `#/search?s=yt&q=${enc(cmd.text)}`;   // voice search (the mic: on YouTube's boxes)
@@ -2802,6 +2815,7 @@ const WebSound = (() => {
   const FMT = (() => { try { return el.canPlayType('audio/ogg; codecs="opus"') ? "opus" : "aac"; } catch { return "aac"; } })();
   let tracks = null, cur = null, active = false, base = 0, seq = 0, timer = 0, holding = false, restartAt = 0, seekT = 0, vid = null;
   let away = false, want = false, heard = 0, breaks = 0, awayX = null;   // (the sound alone: background())
+  let carry = 0;   // (when the sound alone played on to its end: the next episode, if Autoplay starts one, carries on as sound)
   const name = (x) => x.label.split(" · ")[0];
   const src = (x, t) => `${FMT === "opus" && x.opus ? x.opus : x.url}&t=${t.toFixed(2)}`;
   function stop() {
@@ -2828,7 +2842,7 @@ const WebSound = (() => {
     if (!el.getAttribute("src")) return;
     if (away) { if (breaks++ < 3) setTimeout(() => { if (away) awayTo(heard); }, 2000); return; }   // (again, a few times)
     if (!active) return;
-    toast(`Couldn't play ${name(cur)} here: the file's own sound instead`, 6000);
+    playNote(`Couldn't play ${name(cur)} here: the file's own sound instead`, 6000);
     use(tracks?.find((x) => x.browser) || null, { remember: false });
   });
   // A phone's screen off (or its browser left) during a movie or an episode (Q15): the browser stops the picture, so its
@@ -2842,12 +2856,12 @@ const WebSound = (() => {
     if (want) el.play().catch(() => {});
   }
   const awayTime = () => (el.getAttribute("src") && !el.error ? base + (el.currentTime || 0) : heard);
-  function background(on) {
+  function background(on, go = false) {
     if (!on === !away) return away;
     if (on) {
       const x = cur || tracks?.find((y) => y.browser) || tracks?.[0];
       if (!x) return false;   // (its tracks not known yet: the browser stops it, as before)
-      awayX = x; want = !video.paused; breaks = 0;
+      awayX = x; want = go || !video.paused; breaks = 0;
       if (!active) el.muted = video.muted;
       el.volume = video.volume;
       away = true;
@@ -2872,7 +2886,7 @@ const WebSound = (() => {
   el.addEventListener("ended", () => {
     if (!away) return;
     if (video.duration && heard < video.duration - 30 && breaks++ < 3) return awayTo(heard);   // (it broke off: from there)
-    want = false;
+    want = false; carry = Date.now();
     WebEngine.relay("ended");
   });
   // the sound follows the picture: a little faster or slower for a small drift, from the right place again for a big one
@@ -2951,7 +2965,11 @@ const WebSound = (() => {
     const x = first(plan);
     if (x && !x.browser) use(x, { remember: false });
     else cur = x;
+    // the screen still off when Autoplay starts the next episode (the last one's sound played on to its end): this one
+    // goes on as sound too, episode after episode (the owner's pick, 2026-11-07; it waited for the screen)
+    if (carry && Date.now() - carry < 120000 && document.hidden && matchMedia("(pointer: coarse)").matches) { carry = 0; background(true, true); }
   }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) carry = 0; });
   function menu() {
     if (!tracks?.length) return toast("This version's sound tracks aren't known yet");
     Menu.show('<div class="menu-title">Audio</div>', tracks.map((x) => ({
@@ -4241,9 +4259,9 @@ const Borrow = (() => {
         // playing it: switched at once (it was asked for, or the show wants English). An offer with a Switch button sat
         // behind the app's player, out of sight and out of the remote's reach (the box test of 2026-11-05)
         if (Player.current?.id === id && Player.version === v) {
-          toast("English audio is ready: switching to it", 5000);
-          Player.openAddon(id, null, { force: true, start: Player.engine.time }).catch((e) => toast(e.message));
-        } else toast(`English audio is ready (from ${b.from})`, 6000);
+          playNote("English audio is ready: switching to it", 5000);
+          Player.openAddon(id, null, { force: true, start: Player.engine.time }).catch((e) => playNote(e.message));
+        } else playNote(`English audio is ready (from ${b.from})`, 6000);
         return;
       }
       watching.set(k, setTimeout(tick, 20000));
@@ -4785,7 +4803,7 @@ const UpNext = (() => {
     native = false;   // (the app's card has gone by itself)
     clearInterval(timer); timer = 0;
     const c = card(); if (c) c.hidden = true;
-    if (go === "cancel") { held = cur.id; if (!next?.end) toast("Nothing plays after this one"); return; }
+    if (go === "cancel") { held = cur.id; if (!next?.end) playNote("Nothing plays after this one"); return; }
     if (next?.end) {   // (after a show's last episode: its More like this page; the credits play on in the corner)
       held = cur.id;
       if (go === "now") { Still.mark(); location.hash = likeHref("series", cur.show, cur.name); }
@@ -4833,13 +4851,13 @@ const Sleep = (() => {
     else { mode = null; until = 0; }
     if (mode) timer = setInterval(tick, 1000);
     tellApp(); Controls.tick?.();
-    if (!quiet) toast(mode ? label() : "Sleep timer off");
+    if (!quiet) playNote(mode ? label() : "Sleep timer off");
   }
   function tick() {
     const l = left();
     if (l == null) return;
     const E = Player.engine;
-    if (fading && Still.lastInput() > fadeAt + 500) { set("off", true); toast("Still awake: sleep timer off"); return; }
+    if (fading && Still.lastInput() > fadeAt + 500) { set("off", true); playNote("Still awake: sleep timer off"); return; }
     if (!fading && l <= FADE && Player.current && !E.paused) startFade(l);
     if (mode === "time" && l <= 0 && !fading) asleep();   // (nothing playing at the time: just dark)
   }
@@ -5083,7 +5101,7 @@ const Live = (() => {
     $("#live-num")?.remove();
     const n = +typed; typed = "";
     const c = list?.channels.find((x) => x.number === n);
-    if (c) go(c); else if (n) toast(`No channel ${n}`);
+    if (c) go(c); else if (n) playNote(`No channel ${n}`);
   }
   const typing = () => !!typed;
   function card(c) {
@@ -5237,8 +5255,23 @@ const Live = (() => {
       } catch (err) { toast(err.message); }
     });
   }
-  async function renderRecording(tok, id) {
+  async function renderRecording(tok, id, qs = new URLSearchParams()) {
     view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
+    // casting: it plays on the screen (from its own profile's recordings), as a channel does; a Chromecast can't, so here
+    // (the owner's pick, 2026-11-07)
+    if (Cast.screen && !tvMode && qs.get("here") !== "1") {
+      if (Cast.screen.chromecast) playNote("A Chromecast can't play recordings: playing it here");
+      else {
+        $("#w-info").innerHTML = loading(`Sending to ${Cast.screen.name}…`);
+        try {
+          const r = (await recordings(true)).find((x) => `rec:${x.id}` === id);
+          if (!r) throw new Error("That recording isn't here now: deleted, or gone after its days");
+          await castTo(Cast.screen, { type: "recording", id, name: r.name || "", title: r.title || r.name || "", duration: r.secs || 0 }, Positions.get(id));
+          if (!stale(tok)) location.replace(`#/remote/${enc(Cast.screen.id)}`);
+        } catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); }
+        return;
+      }
+    }
     Player.place();
     let r;
     try { r = await Player.openRecording(id); }
@@ -5434,7 +5467,7 @@ const Live = (() => {
     // casting: it plays on the screen; a Chromecast can't, so here, as a film does (it was an error page with no way to
     // play it: the audit's change 12)
     if (Cast.screen && !tvMode && qs.get("here") !== "1") {
-      if (Cast.screen.chromecast) toast("A Chromecast can't play Live TV: playing it here");
+      if (Cast.screen.chromecast) playNote("A Chromecast can't play Live TV: playing it here");
       else {
         $("#w-info").innerHTML = loading(`Sending to ${Cast.screen.name}…`);
         try { await castTo(Cast.screen, { type: "livetv", id, name: c.name || "", title: c.name || "" }, 0); if (!stale(tok)) location.replace(`#/remote/${enc(Cast.screen.id)}`); }
@@ -6165,7 +6198,7 @@ async function renderFollows(tok) {
 // playing a movie or an episode (#/play/<key>?v=<version>): the player, and the way back to its page
 async function renderPlay(tok, k, qs) {
   if (k.startsWith("lt:")) return Live.renderPlay(tok, k, qs);   // a Live TV channel
-  if (/^rec:\d+$/.test(k)) return Live.renderRecording(tok, k);   // a recording of one
+  if (/^rec:\d+$/.test(k)) return Live.renderRecording(tok, k, qs);   // a recording of one
   const p = Titles.parse(k);
   if (!p) { view.innerHTML = '<div class="empty">That isn\'t a movie or an episode.</div>'; return; }
   let show = Titles.pending.get(k);
@@ -9701,6 +9734,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
         if (!before || Date.now() - before.at > BEFORE_KEEP) before = { ...(Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused } : {}), hash: location.hash, at: Date.now() };
         if (c.video.type === "addon") await Titles.cast(c.video, c.at || 0);   // a movie or an episode: the version picked on the phone
         else if (c.video.type === "livetv") { await Player.openChannel(c.video.id, c.video, { force: true }); location.hash = `#/play/${enc(c.video.id)}`; }
+        else if (c.video.type === "recording") { await Player.openRecording(c.video.id, { force: true, start: c.at || 0 }); location.hash = `#/play/${enc(c.video.id)}`; }
         else {
           await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
           toWatch(c.video.id);

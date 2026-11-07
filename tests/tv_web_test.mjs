@@ -1198,6 +1198,17 @@ try {
       ok(true, "…in the file's own sound: from the server while the screen is off, the video's own again after");
       await page.evaluate(() => WebSound.use(WebSound.tracks[1], { remember: false }));
       await page.waitForFunction(() => WebSound.active && WebSound.el.currentTime > 0.2, null, { timeout: 20000 });
+      // its sound played on to its end with the screen off: what starts next carries on as sound too (the owner's pick,
+      // 2026-11-07: Autoplay's next episode; here this film again, as the test show's episodes have no sound of their own)
+      await screen(true);
+      await page.waitForFunction(() => WebSound.away && !WebSound.el.paused && WebSound.el.currentTime > 0.2, null, { timeout: 20000 });
+      await page.evaluate(() => WebSound.el.dispatchEvent(new Event("ended")));   // (its end, as the sound alone hears it)
+      await page.evaluate(() => Player.openAddon(Player.current.id, null, { force: true }));
+      const carried = await page.waitForFunction(() => WebSound.away && !WebSound.el.paused && WebSound.el.currentTime > 0.2 && document.querySelector("#video").paused,
+        null, { timeout: 30000 }).then(() => true).catch(() => false);
+      await screen(false);
+      ok(carried, "a phone's screen off: the sound played on to its end, and what starts next (Autoplay's next episode) carries on as sound too");
+      await page.waitForFunction(() => !WebSound.away, null, { timeout: 20000 });
     }
     {   // the corner player while you browse: back to the movie's own page, in the version playing, nothing loaded again (the
         // UI audit, 2026-11-06: it, the side menu's Playing and the app's corner video opened a YouTube page for a movie)
@@ -2373,6 +2384,19 @@ try {
   await page.waitForFunction(() => /Morning News/.test(document.querySelector("#w-info .w-title")?.textContent || ""), null, { timeout: 20000 });
   await page.waitForFunction(() => { const v = [...document.querySelectorAll("video")].find((x) => x.currentTime > 0); return v && v.currentTime > 1 && !v.paused; }, null, { timeout: 40000 });
   ok(await page.evaluate(() => Player.current?.type === "recording" && !Player.current.live), "a recording plays while it records, from its start");
+  {   // where you stopped in a recording is kept, like a movie's: Continue watching shows it, with its channel (the owner's
+      // pick, 2026-11-07; the test's recording is too short to keep a place by playing: past 30 s)
+    const rid = await page.evaluate(() => Player.current.id);
+    await page.evaluate(() => Player.stop());   // (first: stopping keeps its own place, a few seconds in)
+    await sleep(300);
+    await page.evaluate((id) => fetch("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video: { id, title: "Morning News", name: "Test News", duration: 600 }, pos: 120, dur: 600 }) }), rid);
+    await page.goto(BASE + "/#/");
+    const card = await page.waitForSelector(`a.rcard[href="#/play/${encodeURIComponent(rid)}"]`, { timeout: 20000 }).then((e) => e.textContent()).catch(() => "");
+    ok(/Morning News/.test(card) && /Test News/.test(card) && /Recording/.test(card),
+      `a recording where you stopped: in Continue watching, with its channel ("${card.trim().replace(/\s+/g, " ")}")`);
+    await page.evaluate((id) => fetch(`/api/tv/positions/${encodeURIComponent(id)}`, { method: "DELETE" }), rid);
+  }
   await page.evaluate(() => Player.stop());
   await page.goto(BASE + "/#/live/recordings");
   await page.waitForSelector("#rec-list [data-keep]");
@@ -2744,10 +2768,12 @@ try {
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "share"));
   ok(await a.evaluate((b) => { const sh = window.__fake.log.find((l) => l[0] === "share")[1]; return new RegExp("\\n" + b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/#/watch/vvvvvvvvvv1\\?t=4\\d$").test(sh.text) && sh.title === "First Video"; }, BASE),
     "Share in the app: Android's share sheet gets the title and the Encore TV link with the start time");
-  // a note on the page goes to the app as well, which shows it over the video while the video fills the screen
-  await a.evaluate(() => toast("Sleep timer: 30 minutes", 3000));
-  ok(await a.evaluate(() => window.__fake.notes.some((n) => n[0] === "Sleep timer: 30 minutes" && n[1] === 3000)),
-    "a note on the page goes to the app too (shown over the video while the page is hidden)");
+  // a note about playback goes to the app as well, which shows it over the video while the video fills the screen; only
+  // those (the owner's pick, 2026-11-07): "Added to Watch later" stays on the page
+  await a.evaluate(() => { playNote("Sleep timer: 30 minutes", 3000); toast("Added to Watch later"); });
+  const noted = await a.evaluate(() => window.__fake.notes.map((n) => n[0]));
+  ok(noted.includes("Sleep timer: 30 minutes") && !noted.includes("Added to Watch later") && await a.evaluate(() => window.__fake.notes.some((n) => n[1] === 3000)),
+    "a note about playback goes to the app too (shown over the video while the page is hidden); others stay on the page " + JSON.stringify(noted));
   ok(aproblems.length === 0, "no page errors in the app" + (aproblems.length ? ": " + aproblems.join(" | ") : ""));
 
   // --- a TV box: remote-control navigation

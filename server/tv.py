@@ -1176,7 +1176,7 @@ class Screens:
 
     def paired_with(self, uid, sid, sc):
         p = self.paired.get(sid)
-        return bool(p and p["by"].get(uid, 0) > time.time() and self.same(p, sc) and sc.get("app", "tv") == "tv")
+        return bool(p and p["by"].get(uid, 0) > time.time() and self.same(p, sc))   # (either app's screen: its code was its own)
 
     @staticmethod
     def same(p, sc):
@@ -1196,17 +1196,18 @@ class Screens:
         self.codes[code] = {"sid": sid, "until": now + PAIR_TTL}
         return code
 
-    def pair(self, uid, code):
-        """A profile's phone paired with the screen whose code it is (its record), or LookupError."""
+    def pair(self, uid, code, which="tv"):
+        """A profile's phone paired with the screen whose code it is (its record), or LookupError. which: the app whose
+        screen it is (Encore TV's, or the music app's: the owner's pick, 2026-11-07)."""
         now = time.time()
         tries = self.tries[uid] = [t for t in self.tries.get(uid, []) if t > now - PAIR_TTL]
         if len(tries) >= PAIR_TRIES:
             raise app.HTTPError(429, "Too many wrong codes: try again in a few minutes")
         c = self.codes.get(code)
         sc = c and c["until"] > now and self.screens.get(c["sid"])
-        if not sc or not _alive(sc) or sc.get("app", "tv") != "tv":
+        if not sc or not _alive(sc) or sc.get("app", "tv") != which:
             tries.append(now)
-            raise LookupError("That code isn't right, or it ran out: show a new one on the TV")
+            raise LookupError(f"That code isn't right, or it ran out: show a new one on the {'TV' if which == 'tv' else 'screen'}")
         sid = c["sid"]
         if not may_drive(uid, sc["uid"]):
             p = self.paired.get(sid)
@@ -1536,6 +1537,7 @@ def show_of(episode_id):
 
 
 LIVE_ID_RE = re.compile(r"^lt:\d{1,9}:[0-9a-f]{12}$")
+REC_ID_RE = re.compile(r"^rec:\d{1,9}$")
 
 
 def clean_item(v, user=None):
@@ -1550,6 +1552,16 @@ def clean_item(v, user=None):
             raise ValueError("bad channel id")
         name = re.sub(r"\s+", " ", str(v.get("name") or (v.get("channel") or {}).get("name") or "")).strip()[:120]
         return {"type": "livetv", "id": v["id"], "name": name, "title": re.sub(r"\s+", " ", str(v.get("title") or name)).strip()[:200], "thumb": ""}
+    if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"].startswith("rec:"):
+        # a Live TV recording (record.py): its place kept, in Continue watching and Stats, cast to a screen (the owner's
+        # picks, 2026-11-07); the screen opens it from its own profile's recordings
+        app.need_access(user, "tv_addons")
+        if not REC_ID_RE.match(v["id"]):
+            raise ValueError("bad recording id")
+        name = re.sub(r"\s+", " ", str(v.get("name") or (v.get("channel") or {}).get("name") or "")).strip()[:120]
+        dur = v.get("duration")
+        return {"type": "recording", "id": v["id"], "name": name, "title": re.sub(r"\s+", " ", str(v.get("title") or name)).strip()[:200],
+                "thumb": "", "channel": {"name": name}, "duration": dur if isinstance(dur, (int, float)) and not isinstance(dur, bool) and 0 <= dur < 864000 else 0}
     return clean_video(v)
 
 
@@ -2417,6 +2429,8 @@ class AddonRoutes:
     def show_meta(self, a, type_, item):
         """A title's details: at once when Encore has them (up to a day old; over an hour, asked again in the background)."""
         p = addonset.meta_part(a, type_, item)
+        if p is None:   # (only addons without details, such as a Live TV list)
+            raise app.UpstreamError("None of your addons gives details for movies and shows")
         return swr(("addonmeta", p["key"], type_, item), 3600, 86400, part_call, p, "meta", type_, item, p["manifest"].get("meta", True))
 
     def addon_streams(self, a, type_, item, fresh=False):
@@ -2487,8 +2501,9 @@ class AddonRoutes:
     def runtime_of(self, a, type_, item):
         """A movie's or a show's runtime in seconds, as its details say (kept ones only: nothing waits on it), or None."""
         it = show_of(item) if type_ == "series" else item
+        p = addonset.meta_part(a, type_, it)
         with _SWR_LOCK:
-            hit = _SWR.get(("addonmeta", addonset.meta_part(a, type_, it)["key"], type_, it))
+            hit = p and _SWR.get(("addonmeta", p["key"], type_, it))
         t = hit[1] if hit and isinstance(hit[1], dict) else {}
         return runtime_s(t.get("runtime"))
 
@@ -3931,7 +3946,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         self.send_json({"ok": True})
 
     def api_tv_position_forget(self, qs, vid):
-        if not ADDON_KEY_RE.match(vid):   # (a movie or an episode: a:movie:tt…, or a YouTube video)
+        if not ADDON_KEY_RE.match(vid) and not REC_ID_RE.match(vid):   # (a movie or an episode: a:movie:tt…, a recording, or a YouTube video)
             app.need_video_id(vid)
         app.store.forget_position(self.uid, vid)
         if vid.startswith("a:"):
@@ -4178,15 +4193,15 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
 
     def api_tv_screen_pair(self, qs, sid):
         """The screen's own profile: a code (and QR) for phones on other profiles to control it ({} → {code, expires_in}),
-        or {"unpair": true}: nobody else controls it any more. GET: who's paired, and the code if one is open."""
-        if self.screens_app() != "tv":
-            raise LookupError("no such page")
+        or {"unpair": true}: nobody else controls it any more. GET: who's paired, and the code if one is open. Encore TV's
+        screens and the music app's (each on its own site's path)."""
+        which = self.screens_app()
         if app.store.kid(self.uid):
             raise PermissionError("A kids profile's TV is controlled from its grown-up's phone")
         with SCREENS.lock:
             sc = SCREENS.screens.get(sid)
-            if not sc or not _alive(sc) or sc["uid"] != self.uid:
-                raise LookupError("that screen isn't open here (open Encore TV on it)")
+            if not sc or not _alive(sc) or sc["uid"] != self.uid or sc.get("app", "tv") != which:
+                raise LookupError(f"that screen isn't open here (open Encore{' TV' if which == 'tv' else ''} on it)")
             if self.command == "POST":
                 if self.read_body().get("unpair") is True:
                     SCREENS.unpair(sid)
@@ -4198,14 +4213,14 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
 
     def api_tv_pair(self, qs):
         """A phone pairs with a TV by the code it shows ({"code"}): this profile controls it (12 hours), whichever profile
-        it's on. Not from a kids profile."""
+        it's on. Not from a kids profile. /api/pair: a music app's screen, by its code."""
         if app.store.kid(self.uid):
             raise PermissionError("A kids profile can't control another profile's TV")
         code = re.sub(r"\D", "", str(self.read_body().get("code") or ""))[:6]
         if len(code) != 6:
             raise ValueError("The code is the 6 numbers on the TV")
         with SCREENS.lock:
-            sid, sc = SCREENS.pair(self.uid, code)
+            sid, sc = SCREENS.pair(self.uid, code, self.screens_app())
             name = sc["name"]
         self.send_json({"ok": True, "screen": {"id": sid, "name": name}})
 
@@ -4517,6 +4532,9 @@ ROUTES = [
     ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/pair$", TVRoutes.api_tv_screen_pair, False),
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/pair$", TVRoutes.api_tv_screen_pair, False),
     ("POST", r"^/api/tv/pair$", TVRoutes.api_tv_pair, False),
+    ("GET", r"^/api/screens/([A-Za-z0-9_-]{8,40})/pair$", TVRoutes.api_tv_screen_pair, False),
+    ("POST", r"^/api/screens/([A-Za-z0-9_-]{8,40})/pair$", TVRoutes.api_tv_screen_pair, False),
+    ("POST", r"^/api/pair$", TVRoutes.api_tv_pair, False),
     ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/watch$", TVRoutes.api_tv_screen_watch, False),
     ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/poll$", TVRoutes.api_tv_screen_poll, False),
     ("GET", r"^/api/tv/live-now$", TVRoutes.api_tv_live_now, False),

@@ -1,0 +1,3 @@
+qrcode.js: QR Code Generator for JavaScript 1.4.4 (npm qrcode-generator), Copyright (c) 2009 Kazuhiko Arase.
+Licensed under the MIT license (http://www.opensource.org/licenses/mit-license.php).
+Used by Encore TV's Account page for the AniList sign-in link. The word "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.

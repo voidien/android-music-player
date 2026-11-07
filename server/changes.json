@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.2.188",
+  "date": "2026-11-07",
+  "title": "Recordings remember where you stopped, the next episode carries on as sound, and music's screens pair by a code",
+  "notes": [
+   "A Live TV recording keeps where you stopped, like a movie: it's in Continue watching, and Play carries on from there. Watched to its end, it leaves Continue watching.",
+   "While your phone is casting, a recording plays on the TV, as a channel does. A Chromecast can't play recordings, so it plays on the phone and says so.",
+   "Time watching a recording counts in Your stats, under its channel's name (\"… (recorded)\", among Channels).",
+   "In a phone's browser with the screen off, an episode's sound plays on to its end and, with Autoplay on, the next episode carries on as sound too, episode after episode. Before, the next one waited for the screen.",
+   "Music's screens pair by a code or QR, as Encore TV's do: on the screen, Account → Play from your phone → Pair a phone → Show a code. A phone signed in to another profile scans it, or uses Cast → Pair with a screen's code…, and plays on that screen for 12 hours.",
+   "Only notes about playback (trying another version, nothing plays after this one, the next episode, English audio, the sleep timer…) go to the TV app to show over the video. \"Added to Watch later\" and the like stay on the page. (The TV app's half comes with its update.)",
+   "Home no longer asks an admin's Live TV list for a movie's or show's details. It has none, so each ask failed and counted the list as failing."
+  ]
+ },
+ {
   "version": "0.2.187",
   "date": "2026-11-07",
   "title": "Record a series skips episodes it has already, and the computer's sidebar folds to icons",
@@ -414,17 +428,6 @@
    "Pointing at a video or Continue watching card, or at an episode, shows a ⋮ on it that opens its menu.",
    "Ctrl-click, ⌘-click or middle-click an episode to open it in a new tab.",
    "Account → Layout on this device → Menus and clicks: Automatic (a computer when there's a mouse or a trackpad), Computer or Phone."
-  ]
- },
- {
-  "version": "0.2.148",
-  "date": "2026-11-05",
-  "title": "Anime pictures and logos show up, and no big white square under the Spotlight",
-  "notes": [
-   "Anime in the Spotlight, and in the \"Backdrops with the title's logo\" cards, show their backdrop and logo again instead of an empty dark box. The Kitsu addon keeps those pictures on fanart.tv, which wasn't one of the sites your server fetches pictures from. Your server's saved list, copied from .env, had replaced the built-in one.",
-   "The usual picture sites (Stremio's, TMDB's, IMDb's, AniList's, Kitsu's and fanart.tv) now always count. Profiles & server → \"Where posters may come from\" adds to them instead of replacing them.",
-   "If a logo still won't load, the Spotlight shows the title's name, and a backdrop that won't load shows the episode's picture or the poster.",
-   "On a phone, the Spotlight's dot for the slide showing is a small white pill again, not a big white square."
   ]
  }
 ]
