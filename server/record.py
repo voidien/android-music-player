@@ -145,9 +145,15 @@ def tidy_title(t):
     return " ".join(str(t or "").split()).lower()
 
 
+def ep_key(e):
+    """An episode as the Guide numbers it ("S2 E5", "2.5"), to know it again: spaces and case don't count."""
+    return " ".join(str(e or "").split()).lower()
+
+
 def plan_series(now=None, only=None):
-    """Each series' next airings in its channel's Guide, planned as recordings (not the ones its profile took off; a
-    kids profile's only what it may watch). How many were planned."""
+    """Each series' next airings in its channel's Guide, planned as recordings (not the ones its profile took off; not
+    an episode it has already, when the Guide numbers them: the owner's pick, 2026-11-07; a kids profile's only what
+    it may watch). How many were planned."""
     now = now or time.time()
     n = 0
     for sr in ([app.store.series(only)] if only else app.store.series_list()):
@@ -164,21 +170,32 @@ def plan_series(now=None, only=None):
         mine = [r for r in app.store.recordings(uid) if r["channel"] == cid]
         known = {int(r["start"]) for r in mine}
         have = sum(1 for r in mine if r["state"] == "planned" and r["item"].get("series") == sr["id"])
+        # (the episodes it has: planned, recorded, or taken off, kept on the series as "got"; repeats of them aren't
+        # recorded again. A guide that doesn't number them: every airing, as before)
+        got = list(sr["item"].get("got") or [])
+        had = set(got) | {ep_key(r["item"].get("episode")) for r in mine if r["item"].get("series") == sr["id"]} - {""}
         for p in sorted(s.programmes(c["key"], now, now + SERIES_DAYS * 86400), key=lambda p: p["start"]):
             if have >= SERIES_MAX:
                 break
+            e = ep_key(p.get("episode"))
             if (tidy_title(p.get("title")) != sr["key"] or p["stop"] <= now or int(p["start"]) in skip or int(p["start"]) in known
-                    or not livetv.rating_ok(uid, p)):
+                    or (e and e in had) or not livetv.rating_ok(uid, p)):
                 continue
             app.store.add_recording(uid, cid, p["start"], p["stop"], {**_item(row, c, p), "series": sr["id"]})
             known.add(int(p["start"]))
+            if e:
+                had.add(e)
+                got.append(e)
             have += 1
             n += 1
+        if len(got) != len(sr["item"].get("got") or []):
+            app.store.update_series(sr["id"], {**sr["item"], "got": got[-500:]})
     return n
 
 
 def _item(row, c, p):
-    return {"title": p.get("title") or "", "sub": p.get("sub") or p.get("episode"), "name": c["name"], "logo": livetv.logo_of(row, c)}
+    return {"title": p.get("title") or "", "sub": p.get("sub") or p.get("episode"), "episode": p.get("episode"), "name": c["name"],
+            "logo": livetv.logo_of(row, c)}
 
 
 class Job:
@@ -411,8 +428,10 @@ class RecordRoutes:
         else:   # (asked again: the airing it's asked on is wanted after all)
             sr = app.store.series(sid)
             it = sr["item"]
-            if int(p["start"]) in (it.get("skip") or []):
-                it["skip"] = [x for x in it["skip"] if x != int(p["start"])]
+            e = ep_key(p.get("episode"))
+            if int(p["start"]) in (it.get("skip") or []) or (e and e in (it.get("got") or [])):
+                it["skip"] = [x for x in it.get("skip") or [] if x != int(p["start"])]
+                it["got"] = [x for x in it.get("got") or [] if x != e]   # (and its episode, on this airing)
                 app.store.update_series(sid, it)
         n = plan_series(only=sid)
         due()

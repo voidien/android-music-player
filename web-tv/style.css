@@ -368,6 +368,16 @@ body.has-dock .castbar { bottom: calc(16px + var(--nav-h) + env(safe-area-inset-
   body.desk-side .castbar { left: calc(var(--sidebar) + 16px); }
   body.desk-side.has-dock .castbar { bottom: 92px; }
 }
+/* the sidebar on a narrower window: folded to its icons, 72 px (the owner's pick, 2026-11-07); a tab's name shows on
+   hover (its title) and is still read out (hidden only from sight) */
+@media (min-width: 900px) and (max-width: 1279px) {
+  body.desk-side { --sidebar: 72px; }
+  body.desk-side .brand { padding: 0; justify-content: center; }
+  body.desk-side .side-nav { padding: 12px 8px; }
+  body.desk-side .side-nav a { justify-content: center; padding: 12px 0; }
+  body.desk-side .brand > span, body.desk-side .side-nav a > span:not(.ni) { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap; }
+}
 .castbar .dock-sub::before { content: "● "; color: var(--accent); }
 body.has-cast main { padding-bottom: 90px; }
 body.native.has-dock main { padding-bottom: 80px; }

@@ -298,6 +298,8 @@ def main():
               sr["on"] is True and sr["planned"] == 3 and planned == [0, 9000, 12600] and sr["item"]["series"] == sid
               and [x["title"] for x in d["series"]] == ["Weather"] and d["series"][0]["planned"] + sum(1 for x in d["items"] if x["series"] == sid and x["state"] != "planned") == 3
               and d["series"][0]["name"] == "Test News")
+        check("a repeat of an episode it has isn't recorded again (S1 E2 at +6 h; the Guide numbers it)",
+              19800 not in planned and next(x for x in d["items"] if x["series"] == sid and x["start"] == wx["start"] + 9000)["sub"] == "S1 E2")
         again = a.j("/api/tv/livetv/record", method="POST", body={"channel": news["id"], "start": wx["start"], "series": True})
         check("asked again: the same series, nothing more planned", again["series"]["id"] == sid and again["planned"] == 0)
         later = next(x for x in d["items"] if x["series"] == sid and x["start"] == wx["start"] + 9000)

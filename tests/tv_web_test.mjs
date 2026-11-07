@@ -1838,6 +1838,14 @@ try {
     ok(sd.nl === 0 && Math.abs(sd.nw - 216) <= 1 && sd.nt >= 50 && sd.nb === sd.H && sd.bl === 0 && Math.abs(sd.bw - 216) <= 1 && sd.ml >= 216
       && Math.abs(sd.dl - 216) <= 1 && sd.dr === sd.W && sd.db === sd.H && sd.dh < 100 && Math.abs(sd.pw - 112) <= 1 && sd.sw <= sd.W,
       "a sidebar: the tabs down the left, the page beside them, the video a bar along the bottom (" + JSON.stringify(sd) + ")");
+    // narrower, it folds to its icons (the owner's pick, 2026-11-07): a tab's name on hover, and still read out
+    await w.setViewportSize({ width: 1100, height: 800 });
+    const fd = await w.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = document.querySelector('.side-nav a[data-nav="home"]');
+      const R = Math.round; return { nw: R(r(".side-nav").width), bw: R(r(".brand").width), lw: R(a.querySelector("span:not(.ni)").getBoundingClientRect().width),
+        name: a.textContent.trim(), title: a.title, ml: R(r("main").left), dl: R(r("#dock").left), sw: document.documentElement.scrollWidth, W: innerWidth }; });
+    ok(fd.nw === 72 && fd.bw === 72 && fd.lw <= 1 && fd.name === "Home" && fd.title === "Home" && fd.ml >= 72 && fd.dl === 72 && fd.sw <= fd.W,
+      "a sidebar on a narrower window: folded to its icons, the names on hover and still read out (" + JSON.stringify(fd) + ")");
+    await w.setViewportSize({ width: 1920, height: 1000 });
     await w.evaluate(() => Desk.setStyle("top"));
     const td = await w.evaluate(() => { const d = document.querySelector("#dock").getBoundingClientRect(), n = document.querySelector(".side-nav").getBoundingClientRect();
       return { on: document.body.classList.contains("desk-side"), dw: Math.round(d.width), gap: Math.round(innerWidth - d.right), nh: Math.round(n.height) }; });

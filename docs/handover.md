@@ -136,6 +136,11 @@
     - (5d8b99e) TV style.css: `body.tvmode .guide .g-prog:focus, .g-ch:focus` 3 px `--accent`, offset −3 px (audit row 38). Check in tv_web_test (the pretend TV box).
     - (be68da2) music: `dlBadge(n)` updates every `.dl-badge` (top bar's `#dl-badge` and the bottom nav's new one) (audit row 35). Check in music_cast_test (phone size).
     - (f6e3b17) music remote: `#r-leave` (wired by `wireRemote` in web-shared/screens.js) (audit row 39). Check in music_cast_test before Stop casting (then `takeOver`).
+- **0.2.187:** the owner's picks of 2026-11-07, the first two: Record a series skips episodes it has (`got` on the
+  series, `ep_key`, the recording's `episode`; livetv_test: the test guide's S1 E2 again at +6 h), and the sidebar folds
+  to 72 px icons from 900 to 1279 px (style.css, titles on the side-nav links; tv_web_test's wide section). Also the
+  full run and release steps in the repo: `tools/ci-full.sh` (watches memory, reruns a suite stopped for it, cleans up
+  after each) and `tools/release.sh` (releases only the tree a green run passed); this release was the first through them.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
@@ -348,7 +353,12 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
 - **Kotlin** (`android-tv/`) compiles only in CI (the android-tv job), unless you have the Android SDK.
   - Pure-Kotlin unit tests: `testDebugUnitTest` (SoundDspTest).
   - `tools/sync_shared.py --check`: `Passkeys.kt` must match between `android/` and `android-tv/`.
-- **Local checks before a push:**
+- **Local checks before a push:** all of them in one run, `tools/ci-full.sh <tag>` (ends "CYCLE GREEN"; logs in
+  /tmp/encore-ci/<tag>). It waits for memory before each suite and, if the PC runs short during one, stops that
+  suite and runs it again when there's room, so it never has to be stopped from outside (the owner's pick,
+  2026-11-07). Then `tools/release.sh <tag> <old> <new> <message file> [<handover line file>]` releases exactly the
+  tree that run passed (it refuses anything else), on top of the last release, to both release branches. What it
+  runs, one by one:
   - `python3 -m pyflakes server tests` and `python3 -m pytest -q tests/test_*.py`
   - `tests/tv_addons_test.py`, `tv_smoke_test.py`, `tv_anime_test.py`, `smoke_test.py`, `security_test.py`, `audit_test.py`, `audit_extra_test.py`
   - `node tests/tv_web_test.mjs` (about 5 minutes; needs ffmpeg)

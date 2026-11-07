@@ -406,12 +406,15 @@ def iptv_mock(u, host):
                  ("kids.test", now - 1800, now + 3600, "Cartoons", "TV-Y7"), ("teen.test", now - 1800, now + 3600, "Teen Drama", "TV-14"),
                  ("Late Movies", now - 3600, now + 3600, "Scary Movie", "R"), ("sport.one", now - 1800, now + 5400, "The Big Match", None),
                  # (Weather again later, out of the Guide's first three hours: Record a series plans them)
-                 ("news.test", now + 3 * 3600, now + 3 * 3600 + 1800, "Weather", None), ("news.test", now + 4 * 3600, now + 4 * 3600 + 1800, " weather ", None),
-                 ("news.test", now + 5 * 3600, now + 5 * 3600 + 1800, "Weather Extra", None)]
+                 ("news.test", now + 3 * 3600, now + 3 * 3600 + 1800, "Weather", None, "S1 E2"), ("news.test", now + 4 * 3600, now + 4 * 3600 + 1800, " weather ", None),
+                 ("news.test", now + 5 * 3600, now + 5 * 3600 + 1800, "Weather Extra", None),
+                 # (a repeat of S1 E2: Record a series has that episode already)
+                 ("news.test", now + 6 * 3600, now + 6 * 3600 + 1800, "Weather", None, "s1 e2")]
         chans = "".join(f'<channel id="{c}"><display-name>{c}</display-name></channel>' for c in ("news.test", "kids.test", "teen.test", "sport.one"))
         chans += '<channel id="late.movies"><display-name>Late Movies</display-name></channel>'
         body = "".join(f'<programme start="{t(a)}" stop="{t(b)}" channel="{"late.movies" if c == "Late Movies" else c}"><title>{ti}</title>'
-                       + (f'<rating system="VCHIP"><value>{r}</value></rating>' if r else "") + "</programme>" for c, a, b, ti, r in progs)
+                       + "".join(f'<episode-num system="onscreen">{x}</episode-num>' for x in ep)
+                       + (f'<rating system="VCHIP"><value>{r}</value></rating>' if r else "") + "</programme>" for c, a, b, ti, r, *ep in progs)
         xml = f'<?xml version="1.0" encoding="UTF-8"?><tv>{chans}{body}</tv>'.encode()
         return ok(gzip.compress(xml) if u.path.endswith(".gz") else xml, "application/xml")
     if u.path == "/xtream/player_api.php":

@@ -186,8 +186,11 @@ in Library. `server/record.py`, store `tv_recordings`.
   it's on). Every airing with that programme's name on that channel (spaces and case don't count: `tidy_title`), this one
   too, from the Guide's next 7 days (`SERIES_DAYS`), each planned as an ordinary recording marked with its series (up to
   40 planned at a time, `SERIES_MAX`). `plan_series()` looks again every 10 minutes (`RECORD_SERIES_EVERY`) and when it's
-  asked for, so the Guide's new days are planned as they come. Repeats are recorded too (the owner hasn't said otherwise:
-  the lists Encore reads have no "new" mark, and a sub-title can be the same every day). An airing the profile takes off
+  asked for, so the Guide's new days are planned as they come. **An episode it has already isn't recorded again** (the
+  owner's pick, 2026-11-07): when the Guide numbers episodes (`episode-num`, onscreen or xmltv_ns), each one planned,
+  recorded or taken off is kept on the series (`got`, `ep_key`: spaces and case don't count) and its repeats are left
+  out. A guide that doesn't number them: every airing, repeats too (the lists Encore reads have no "new" mark, and a
+  sub-title can be the same every day). An airing the profile takes off
   (Don't record it, or Delete on one recording) isn't planned again (the series' `skip`); asking for the series again on
   that airing wants it after all. Stop the series takes off what it planned and keeps what it recorded or is recording.
   A kids profile's series only plans what it may watch. Store `tv_record_series` (up to 100 per profile).

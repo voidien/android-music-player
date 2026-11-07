@@ -1,0 +1,53 @@
+#!/bin/bash
+# tools/release.sh <tag> <old version> <new version> <message file> [<handover line file>]: releases the tree this
+# worktree has, which tools/ci-full.sh <tag> passed, as one commit on top of the release branches.
+# - it refuses unless that run was green on exactly this tree, the worktree is clean, and the release branches are
+#   where this release starts from (it builds on the newest release: the parent is read from origin);
+# - it puts the handover line (if given) after the old version's in docs/handover.md, bumps the version in the five
+#   places it's written, adds the server's What's new entry (tools/server_changes.py, from the message's title and
+#   "- " lines), builds the installer, squashes it all onto the last release and pushes both release branches.
+# Every push restarts the owner's servers (they update from the release branch): one release at a time.
+set -euo pipefail
+TAG=$1 OLD=$2 NEW=$3 MSG=$4 LINE=${5:-}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+[ -d "$HOME/.local/share/encore-venv/bin" ] && export PATH=$HOME/.local/share/encore-venv/bin:$PATH
+GREEN=${ENCORE_CI_LOGS:-/tmp/encore-ci}/$TAG/green
+[ -z "$(git status --short)" ] || { echo "not released: the worktree has changes"; git status --short | head; exit 1; }
+[ -f "$GREEN" ] && [ "$(cat "$GREEN")" = "$(git rev-parse 'HEAD^{tree}')" ] || { echo "not released: tools/ci-full.sh $TAG wasn't green on this tree"; exit 1; }
+git fetch -q origin ccr-24ed2358-dv4y3a android-app
+PARENT=$(git rev-parse origin/ccr-24ed2358-dv4y3a)
+[ "$PARENT" = "$(git rev-parse origin/android-app)" ] || { echo "not released: the two release branches differ"; exit 1; }
+git merge-base --is-ancestor "$PARENT" HEAD || { echo "not released: this isn't built on the last release ($PARENT)"; exit 1; }
+grep -q "\"${OLD//./\\.}\"" server/app.py || { echo "not released: the server isn't at $OLD"; exit 1; }
+
+if [ -n "$LINE" ]; then
+  python3 - "$OLD" "$LINE" <<'PY'
+import sys
+old, linefile = sys.argv[1], sys.argv[2]
+p = "docs/handover.md"
+lines = open(p).read().split("\n")
+start = next(i for i, l in enumerate(lines) if l.startswith(f"- **{old}:**"))
+end = start + 1
+while end < len(lines) and lines[end].startswith("  "):
+    end += 1
+lines[end:end] = open(linefile).read().rstrip("\n").split("\n")
+open(p, "w").write("\n".join(lines))
+PY
+fi
+o=${OLD//./\\.}
+FILES="server/app.py web/sw.js web-tv/sw.js web-tv/app.js web/app.js"
+sed -i "s/\"$o\"/\"$NEW\"/" $FILES
+for f in $FILES; do
+  n=$(grep -c "\"${NEW//./\\.}\"" "$f" || true); m=$(grep -c "\"$o\"" "$f" || true)
+  [ "$n" = 1 ] && [ "$m" = 0 ] || { echo "version bump wrong in $f: new $n old $m (nothing pushed; git checkout . to undo)"; exit 1; }
+done
+python3 tools/server_changes.py --next "$MSG"
+python tools/build_installer.py | tail -1
+git add -A
+git reset -q --soft "$PARENT"
+git commit -q -F "$MSG"
+sha=$(git rev-parse HEAD)
+echo "release $NEW = $sha"
+git push -q origin "$sha:ccr-24ed2358-dv4y3a" "$sha:android-app"
+git ls-remote origin ccr-24ed2358-dv4y3a android-app
