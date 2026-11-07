@@ -496,3 +496,8 @@ body.tvmode .grip { visibility: hidden; }   /* the remote moves songs with the r
 .upd-ver { margin: 10px 0; }
 .upd-ver ul { margin: 4px 0 0; padding-left: 20px; }
 .upd-after { max-width: 640px; }
+
+/* A ring wherever the keyboard is, off a TV too (the owner's yes on the UI audit, 2026-11-06): song rows, menu rows and
+   suggestions only changed their background (about 1.3:1). (A TV: body.tvmode's ring above.) */
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+body:not(.tvmode) :is(.trow, .menu-item, .sugg li button):focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }

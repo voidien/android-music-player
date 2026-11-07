@@ -883,6 +883,27 @@ try {
     ok(th.oled?.bg === "rgb(0, 0, 0)" && th.sakura && th.crt && Object.values(th).every((x) => x.bg !== x.text),
       "themes: OLED Black is true black; Sakura Night and Retro CRT apply " + JSON.stringify(th));
   }
+  {   // every theme (and a mid-grey of your own) readable on its cards too: grey text, both accents and red at 4.5:1 (the owner's
+      // yes on the UI audit, 2026-11-06: Daylight's and Paper Mint's grey text was 4.1:1 there; a dark grey page made red 2.7:1; a mid grey can't reach 4.5 with anything but black)
+    const low = await page.evaluate(() => {
+      const out = [];
+      for (const t of [...Theme.PRESETS, { id: "dark grey", bg: "#3a3a3a", accent: "#ff4d5a", accent2: "#5cb8ff" }, { id: "light grey", bg: "#d8d8d8", accent: "#ff4d5a", accent2: "#5cb8ff" }]) {
+        const p = Theme.palette(t);
+        for (const k of ["--text", "--muted", "--accent", "--accent2", "--danger"]) {
+          const c = Math.min(Theme.contrast(p[k], p["--card"]), Theme.contrast(p[k], p["--bg"]));
+          if (c < 4.5) out.push(`${t.id} ${k} ${c.toFixed(2)}`);
+        }
+      }
+      return out;
+    });
+    ok(!low.length, "themes: text, grey text, both accents and red readable on the page and its cards (4.5:1) " + JSON.stringify(low));
+    // and a ring where the keyboard is, off a TV too: a menu row only changed its background
+    const ring = await page.evaluate(() => { const b = document.createElement("button"); b.className = "menu-item"; b.textContent = "x"; document.body.append(b); return true; });
+    await page.keyboard.press("Shift");
+    const st = await page.evaluate(() => { const b = document.querySelector("body > button.menu-item"); b.focus();
+      const cs = getComputedStyle(b), r = { visible: b.matches(":focus-visible"), style: cs.outlineStyle, width: cs.outlineWidth }; b.remove(); return r; });
+    ok(ring && st.visible && st.style === "solid" && parseFloat(st.width) >= 2, "a computer or a phone: a ring on what the keyboard is on (a menu row) " + JSON.stringify(st));
+  }
   {   // a version that won't play: the next best one by itself (the most like it, of those that play here), saying so
     const mv = (await (await page.request.get(BASE + "/api/tv/addon/streams/movie/tt0000001")).json()).versions;
     const dead = mv.find((v) => v.name === "Elsewhere"), fhd = mv.find((v) => /FHD/.test(v.name));

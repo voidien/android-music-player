@@ -35,6 +35,8 @@
   and Live is a tab (Q13, `TOP_TABS`): Back from it goes Home. A Kotlin change: the APK went out with it.
 - **0.2.166:** "Can't reach your server" (Q10): `Net` is music's (an 8 s `/healthz` probe while down), `Offline` draws the
   strip with Try again and reloads a page that failed once the server answers. Also docs/encore-tv-plan.md §I "The UI audit's answers".
+- **0.2.167:** the focus ring and contrast (Q9): `:focus-visible` rings off a TV in both apps (a TV's focus look is
+  unchanged); `Theme`'s `readable()` keeps muted, accent, accent2 and danger at 4.5:1 against the card as well as the page.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

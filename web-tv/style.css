@@ -1171,3 +1171,9 @@ body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger ca
 .guide .g-prog:focus-visible, .guide .g-ch:focus-visible, .guide .g-prog:hover { outline: 2px solid var(--accent2); outline-offset: -2px; }
 .live-num { position: fixed; top: 24px; right: 32px; z-index: 50; font-size: 48px; font-weight: 700; background: var(--player-bg); padding: 8px 18px;
   border-radius: var(--radius); font-variant-numeric: tabular-nums; }
+
+/* A ring wherever the keyboard is, on a computer too (the owner's yes on the UI audit, 2026-11-06): menu rows,
+   suggestions and the player's buttons only changed their background (about 1.1:1), so you couldn't see where you were.
+   (Not on a TV: its own rings above. :where keeps every ring set elsewhere as it is.) */
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+body:not([data-layout="tv"]) :is(.menu-item, .menu-more, .sugg li button, .ctl-btn, .ctl-menu-item):focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }

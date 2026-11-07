@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.167",
+  "date": "2026-11-06",
+  "title": "A ring on what has the focus on a computer, and light themes easier to read",
+  "notes": [
+   "In a browser on a computer, what has the keyboard's focus now has a clear ring round it, in both Encore and Encore TV (Tab and the arrow keys show where you are). A TV's own focus look is unchanged.",
+   "The light themes (and a light or mid-grey custom colour) had text and buttons too faint to read easily: grey text, links and the red of Remove are now dark enough on every theme, on cards as on the page."
+  ]
+ },
+ {
   "version": "0.2.166",
   "date": "2026-11-06",
   "title": "\"Can't reach your server\" while it doesn't answer",
@@ -419,15 +428,6 @@
    "An anime watched on Trakt moves your Anime tab list, and AniList with it. Whichever is further along wins, so nothing goes backwards.",
    "Set it yourself: an episode's menu (hold OK, long-press or right-click) has \"Watched up to episode N\" and \"Not watched from episode N\", and the list menu has \"Start over\". After that, Trakt's older watches don't move it again.",
    "Stopped partway through an anime episode in the Anime tab? Movies & shows resumes it there too, and the other way round."
-  ]
- },
- {
-  "version": "0.2.127",
-  "date": "2026-11-04",
-  "title": "Off the cards, the top of the TV's pages shows the page's name, not the last card's details",
-  "notes": [
-   "On Library's Movies & shows, say, the band at the top no longer shows the video you passed on the way.",
-   "Playlist and channel cards show their details there too."
   ]
  }
 ]

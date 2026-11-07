@@ -33,8 +33,9 @@
   };
   const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
   const isLight = (bg) => contrast([0, 0, 0], bg) > contrast([255, 255, 255], bg);
-  const readable = (c, bg, min) => {
-    const target = isLight(bg) ? [0, 0, 0] : [255, 255, 255];
+  // (dir: the surface whose lightness says which way to go, the page's own colour: a card can be on the other side of grey)
+  const readable = (c, bg, min, dir = bg) => {
+    const target = isLight(dir) ? [0, 0, 0] : [255, 255, 255];
     for (let t = 0; t <= 1 && contrast(c, bg) < min; t += 0.05) c = mix(c, target, 0.05);
     return c;
   };
@@ -43,21 +44,26 @@
     const bg = hex(t.bg) || hex("#0f0f10");
     const light = isLight(bg);
     const fg = light ? [24, 24, 27] : [241, 241, 243];
-    const accent = readable(hex(t.accent) || hex("#ff4d5a"), bg, 3.2);
-    const accent2 = readable(hex(t.accent2) || hex("#5cb8ff"), bg, 3.2);
+    // text, the accents and red are readable (4.5:1) on cards too, the surface furthest from the page's own colour (the
+    // UI audit, 2026-11-06, the owner's yes: light themes' grey text was 4.1:1 there, and a custom colour could make
+    // the red unreadable). The two accents are text in places (links, a picked chip), not only buttons
+    const card = mix(bg, fg, 0.08);
+    const accent = readable(readable(hex(t.accent) || hex("#ff4d5a"), bg, 3.2), card, 4.5, bg);
+    const accent2 = readable(readable(hex(t.accent2) || hex("#5cb8ff"), bg, 3.2), card, 4.5, bg);
     const text = readable(mix(fg, accent, 0.02), bg, 7);
-    const muted = readable(mix(text, bg, light ? 0.4 : 0.38), bg, 4.5);
+    const muted = readable(readable(mix(text, bg, light ? 0.4 : 0.38), bg, 4.5), card, 4.5, bg);
+    const danger = readable(hex(light ? "#b42318" : "#e2675b"), card, 4.5, bg);
     return {
       "--bg": toHex(bg),
       "--bg2": toHex(mix(bg, fg, light ? 0.05 : 0.04)),
-      "--card": toHex(mix(bg, fg, light ? 0.08 : 0.08)),
+      "--card": toHex(card),
       "--line": toHex(mix(bg, fg, light ? 0.18 : 0.16)),
       "--text": toHex(text),
       "--muted": toHex(muted),
       "--accent": toHex(accent),
       "--accent2": toHex(accent2),
       "--on-accent": contrast([20, 16, 10], accent) >= contrast([255, 255, 255], accent) ? "#14100a" : "#ffffff",
-      "--danger": light ? "#b42318" : "#e2675b",
+      "--danger": toHex(danger),
       "--topbar-bg": `rgba(${bg.map(Math.round).join(",")}, .92)`,
       "--player-bg": `rgba(${mix(bg, fg, 0.05).map(Math.round).join(",")}, .97)`,
       "--shadow": light ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.5)",
@@ -86,6 +92,6 @@
     apply(t);
   }
 
-  window.Theme = { PRESETS, apply, load, save, palette };
+  window.Theme = { PRESETS, apply, load, save, palette, contrast: (a, b) => contrast(hex(a), hex(b)) };
   apply(load());
 })();
