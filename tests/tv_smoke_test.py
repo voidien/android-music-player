@@ -761,6 +761,48 @@ def main():
         check("a screen that isn't open", me.req("/api/tv/screens/kitchenscreen1/command", method="POST", body={"cmd": "pause"})[0] == 404)
         check("screens need a session", anon.req("/api/tv/screens")[0] == 401)
 
+        # --- pairing by a code or QR on the TV (Account → Pair a phone): another profile's phone controls that TV
+        check("pairing: nobody's paired yet, no code", tvc.j("/api/tv/screens/livingroom1234/pair") == {"code": None, "expires_in": None, "paired": []})
+        check("pairing: only the TV's own profile makes its code", other.req("/api/tv/screens/livingroom1234/pair", method="POST", body={})[0] == 404)
+        pc = tvc.j("/api/tv/screens/livingroom1234/pair", method="POST", body={})
+        check("pairing: a 6-number code for 10 minutes", len(pc["code"]) == 6 and pc["code"].isdigit() and 590 <= pc["expires_in"] <= 600)
+        check("pairing: the same code while it's open", tvc.j("/api/tv/screens/livingroom1234/pair")["code"] == pc["code"])
+        wrong = "000000" if pc["code"] != "000000" else "111111"
+        check("pairing: a wrong code", other.req("/api/tv/pair", method="POST", body={"code": wrong})[0] == 404)
+        check("pairing: the code is 6 numbers", other.req("/api/tv/pair", method="POST", body={"code": "12"})[0] == 400)
+        check("pairing: needs a session", anon.req("/api/tv/pair", method="POST", body={"code": pc["code"]})[0] == 401)
+        check("pairing: not paired yet, can't drive it", other.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "pause"})[0] == 404)
+        r = other.j("/api/tv/pair", method="POST", body={"code": " " + pc["code"][:3] + " " + pc["code"][3:]})
+        check("pairing: paired (spaces in the code don't matter)", r["ok"] and r["screen"] == {"id": "livingroom1234", "name": "Living room TV"})
+        osc = other.j("/api/tv/screens")["screens"]
+        check("pairing: the other profile's phone lists it, marked paired", [(x["id"], x["name"], x.get("paired")) for x in osc] == [("livingroom1234", "Living room TV (paired)", True)])
+        other.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "pause"})
+        c = tv_events.get(timeout=10)
+        check("pairing: and drives it", c["cmd"] == "pause")
+        oremote = _q.Queue()
+        _th.Thread(target=listen, args=(other, "/api/tv/screens/livingroom1234/watch", oremote), daemon=True).start()
+        check("pairing: its remote hears what the TV plays", oremote.get(timeout=10)["type"] == "state")
+        check("pairing: the TV sees who's paired", tvc.j("/api/tv/screens/livingroom1234/pair")["paired"] == ["kid"])
+        check("pairing: the TV's own list is unchanged", [(x["id"], x.get("paired")) for x in me.j("/api/tv/screens")["screens"]] == [("livingroom1234", None)])
+        check("pairing: the paired phone can't make the TV's code, nor unpair it",
+              other.req("/api/tv/screens/livingroom1234/pair", method="POST", body={"unpair": True})[0] == 404)
+        tvc.j("/api/tv/screens/livingroom1234/pair", method="POST", body={"unpair": True})
+        check("pairing: Unpair everyone: the code and the pairing go", tvc.j("/api/tv/screens/livingroom1234/pair") == {"code": None, "expires_in": None, "paired": []}
+              and other.j("/api/tv/screens")["screens"] == []
+              and other.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "pause"})[0] == 404)
+        t = oremote.get(timeout=10)
+        while t.get("type") != "gone":
+            t = oremote.get(timeout=10)
+        check("pairing: the paired phone's open remote ends with it", t["type"] == "gone")
+        check("pairing: that code doesn't work again", other.req("/api/tv/pair", method="POST", body={"code": pc["code"]})[0] == 404)
+        pc = tvc.j("/api/tv/screens/livingroom1234/pair", method="POST", body={})
+        tries = [other.req("/api/tv/pair", method="POST", body={"code": f"{(int(pc['code']) + i) % 1000000:06d}"})[0] for i in range(1, 11)]
+        # (two wrong ones above already: 000000 and the old code)
+        check("pairing: ten wrong codes in 10 minutes, then a wait, even for the right one " + json.dumps(tries),
+              tries == [404] * 8 + [429] * 2 and other.req("/api/tv/pair", method="POST", body={"code": pc["code"]})[0] == 429)
+        check("pairing: the music app's screens can't pair", me.req("/api/screens/livingroom1234/pair")[0] == 404)
+        tvc.j("/api/tv/screens/livingroom1234/pair", method="POST", body={"unpair": True})
+
         # --- the same casting for the music app: its own screens, songs instead of videos
         song = {"id": "aaaaaaaaaaa", "title": "First Song", "artists": [{"name": "Fake Band", "id": None}], "duration": 200}
         song2 = {"id": "bbbbbbbbbbb", "title": "Second Song", "artists": [{"name": "Fake Band", "id": None}], "duration": 180}

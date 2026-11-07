@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.184",
+  "date": "2026-11-07",
+  "title": "Pair a phone on another profile by a code or QR",
+  "notes": [
+   "On the TV: Account → Play from your phone → Pair a phone → Show a code shows 6 numbers and a QR for 10 minutes. A phone signed in to another profile scans it (or Cast → Pair with a TV's code…, or Account → Pair with another profile's TV, and types it) and becomes that TV's remote for 12 hours.",
+   "The TV says who's paired and has Unpair everyone; a pairing also ends when another profile is on the TV.",
+   "Not for kids profiles (they can't pair, and a TV on one can't show a code); ten wrong codes and a profile waits.",
+   "On a TV, OK on an Account card always reaches its setting, even right after that part of the page was drawn again (Show a code could do nothing)."
+  ]
+ },
+ {
   "version": "0.2.183",
   "date": "2026-11-07",
   "title": "Record a series",
@@ -392,15 +403,6 @@
    "An episode with English audio from another version now starts in English, even for an anime on Sub (it was picking Japanese).",
    "Picking English in the player's Audio menu when it's ready already switches to it at once, at the same spot. Switch, when it gets ready while you watch, plays it in English.",
    "Once you've got English for one episode of a show, the next episodes get theirs by themselves: while one plays, the next one's English is got ready ahead, so autoplay starts it in English. It comes from the same kind of version you picked (a smaller WEB-DL is much quicker than a 5 GB BluRay remux)."
-  ]
- },
- {
-  "version": "0.2.144",
-  "date": "2026-11-04",
-  "title": "Pick which version's English audio to borrow, and see how each one sounds",
-  "notes": [
-   "Hold OK on a version in Versions… and choose Pick which version's English… (or Use English from another version… once you have one). Every version with English sound is listed with what it is: its sound (FLAC, Dolby Digital, AAC…), channels (2.0, 5.1) and source (BluRay remux, WEB-DL). Picking one swaps the English audio for it.",
-   "A borrowed English track now says how it sounds: its kind, channels, bitrate and how loud it is (\"−24 LUFS, normal\", or loud or quiet). If one is too loud or too quiet, Sound → Even volume evens it out."
   ]
  }
 ]

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.183";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.184";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3719,6 +3719,7 @@ function route() {
   if (path === "/admin/live") return done(renderAdminLive(tok));
   if (path === "/admin/stats") return done(renderAdminStats(tok)).then(() => TvCards.start(tok));
   if ((r = path.match(/^\/remote\/([^/]+)$/))) return done(renderRemote(tok, decodeURIComponent(r[1])));
+  if ((r = path.match(/^\/pair(?:\/(\d{0,9}))?$/))) return done(renderPair(tok, r[1] || ""));
   if (path === "/foryou") return done(renderForYou(tok, qs.get("fresh") === "1"));
   if (path === "/hidden") return done(renderHidden(tok));
   if (path === "/liked") return done(renderSimple(tok, "Liked videos", "/api/tv/likes", "Videos you like show here."));
@@ -6533,6 +6534,99 @@ async function animePanel(el) {
     setTimeout(poll, 3000);
   });
 }
+// Pairing by a code or QR (the UI audit's Q5): this TV shows a code; a phone signed in to another profile that scans
+// it or types its numbers controls this TV for 12 hours, until the TV unpairs everyone, or until another profile is
+// on the TV (server: Screens.pair in server/tv.py). Not for kids profiles. The phone's side: renderPair.
+function pairPanel(el) {
+  if (!Screen.enabled()) { el.innerHTML = ""; el._html = ""; return; }
+  const path = `/api/tv/screens/${Screen.id()}/pair`, where = tvMode ? "this TV" : "this screen";
+  let paired = [];
+  function row() {   // (drawn again only when it changed: the remote's card and a browser's focus stay on its button)
+    const html = `<div class="sb-row"><span>Pair a phone<br><span class="muted small">A phone signed in to another profile can control ${where} for 12 hours: it scans a code, or types its numbers.</span></span>
+      <button class="btn small" id="pair-show">Show a code</button></div>
+      ${paired.length ? `<div class="sb-row" id="pair-who"><span>Paired now<br><span class="muted small">${esc(paired.join(", "))}</span></span>
+        <button class="btn small" id="pair-off">Unpair everyone</button></div>` : ""}`;
+    if (el._html === html && el.firstChild) return;
+    el.innerHTML = html; el._html = html;
+  }
+  async function refresh() {
+    try { paired = (await api(path)).paired; } catch { /* the screen may still be starting */ }
+    if (el.isConnected) row();
+  }
+  // the code and its QR in a sheet (on a TV the page is cards: this shows there too); who pairs while it's open
+  async function showCode() {
+    let r;
+    try { r = await api(path, { method: "POST", body: {} }); } catch (e) { toast(e.message); return; }
+    const until = Date.now() + r.expires_in * 1000;
+    let seen = r.paired.slice(), open = true;
+    const who = () => (seen.length ? `Paired now: ${seen.join(", ")}` : "Nobody's paired yet");
+    const left = () => Math.max(1, Math.ceil((until - Date.now()) / 60000));
+    Menu.show(`<div class="menu-head pair-sheet"><div><div class="t-title">Pair a phone with ${esc(where)}</div>
+      <div class="qr-row"><div class="qr" id="pair-qr"></div><div><p class="small">On the phone: scan this, or Cast → Pair with a TV's code, and type</p>
+        <div class="code-big" id="pair-code">${esc(r.code.slice(0, 3))} ${esc(r.code.slice(3))}</div>
+        <p class="muted small" id="pair-now">${esc(who())} · the code works for ${left()} minutes</p></div></div></div></div>`,
+    [{ label: "Done", icon: "check", run: () => {} }], { onClose: () => { open = false; refresh(); } });
+    try {
+      await loadScript("/vendor/qrcode.js");
+      const q = window.qrcode(0, "M"); q.addData(`${location.origin}/#/pair/${r.code}`); q.make();
+      const box = $("#menu #pair-qr");
+      if (box && open) box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+    } catch { /* the numbers are there to type */ }
+    async function poll() {
+      if (!open) return;
+      try {
+        const n = await api(path);
+        if (!open) return;
+        const added = n.paired.filter((x) => !seen.includes(x));
+        if (added.length) toast(`${added.join(", ")} can control ${where} now`);
+        seen = n.paired;
+        const now = $("#menu #pair-now");
+        if (!n.code || Date.now() > until) {
+          if (now) now.textContent = `${who()} · the code ran out: Show a code for a new one`;
+          $("#menu #pair-code")?.style.setProperty("opacity", ".35");
+          return;
+        }
+        if (now) now.textContent = `${who()} · the code works for ${left()} more minutes`;
+      } catch { /* try again */ }
+      setTimeout(poll, 3000);
+    }
+    setTimeout(poll, 3000);
+  }
+  el.onclick = async (e) => {
+    if (e.target.closest("#pair-show")) showCode();
+    if (e.target.closest("#pair-off")) {
+      try { paired = (await api(path, { method: "POST", body: { unpair: true } })).paired; row(); toast(`Nobody else controls ${where} now`); } catch (er) { toast(er.message); }
+    }
+  };
+  row();
+  refresh();
+}
+// A phone pairs with another profile's TV by its code (the TV's Account → Pair a phone; its QR opens #/pair/<code>)
+async function renderPair(tok, code) {
+  const h = "<h1>Pair with a TV</h1>";
+  if (kidMode()) { view.innerHTML = `${h}<p class="muted">A kids profile can't control another profile's TV.</p>`; return; }
+  view.innerHTML = `${h}<p class="muted small">On the TV: Account → Play from your phone → Pair a phone shows a code. This phone then controls that TV for 12 hours, whichever profile it's on.</p>
+    <div class="panel"><form class="sb-row" id="pair-form"><input id="pair-in" class="field" style="max-width:220px;font-size:1.3rem;letter-spacing:.12em" inputmode="numeric"
+      autocomplete="one-time-code" maxlength="7" placeholder="123 456" aria-label="The TV's code" value="${esc(code)}">
+      <button class="btn" id="pair-go" type="submit">Pair</button></form><p class="muted small" id="pair-msg" role="status"></p></div>`;
+  const msg = $("#pair-msg"), go = $("#pair-go");
+  async function pair() {
+    const c = $("#pair-in").value.replace(/\D/g, "");
+    if (c.length !== 6) { msg.textContent = "The code is the 6 numbers on the TV"; return; }
+    go.disabled = true; msg.textContent = "Pairing…";
+    try {
+      const r = await api("/api/tv/pair", { method: "POST", body: { code: c } });
+      if (stale(tok)) return;
+      const sc = (await api("/api/tv/screens")).screens.find((x) => x.id === r.screen.id) || r.screen;
+      if (stale(tok)) return;
+      history.replaceState(null, "", "#/pair");   // (Back from the remote: this page, without pairing again)
+      toast(`Paired: this phone controls ${r.screen.name}`);
+      await takeOver(sc);
+    } catch (e) { if (!stale(tok)) { msg.textContent = e.message; go.disabled = false; } }
+  }
+  $("#pair-form").onsubmit = (e) => { e.preventDefault(); pair(); };
+  if (code) pair(); else $("#pair-in").focus();
+}
 const loadScript = (src) => new Promise((ok, no) => {
   if (document.querySelector(`script[src="${src}"]`)) return ok();
   const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s);
@@ -8310,7 +8404,8 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Play from your phone</h2>
       <p class="muted small">Phones signed in to this profile can send videos to this device while Encore TV is open on it (Cast button on a video).</p>
       <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
-      <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label></div>
+      <label class="sb-row"><span>Its name</span><input id="acc-screen-name" class="field" style="max-width:240px" value="${esc(Screen.name())}" maxlength="60"></label>
+      ${!kidMode() ? `<div id="pair-panel"></div>${!tvMode ? `<p><a class="btn small" href="#/pair" id="acc-pair-tv">${svg("phone")} Pair with another profile's TV</a></p>` : ""}` : ""}</div>
     ${window.EncoreTVAndroid?.typeNotifyOn && !tvMode ? `<div class="panel"><h2 class="panel-h">Type on your TV</h2>
       <p class="muted small">While this phone controls your TV, the remote has a box that types onto the TV, letter by letter. When the TV opens a text box (a search, say) and the remote isn't in front, a notification lets you type into it.</p>
       <label class="sb-row"><span>Be a keyboard for the TV (the notification)</span><input type="checkbox" id="acc-typing" ${window.EncoreTVAndroid.typeNotifyOn() ? "checked" : ""}></label></div>` : ""}
@@ -8352,7 +8447,8 @@ async function renderAccount(tok) {
   $("#acc-fp")?.addEventListener("change", (e) => { FocusPane.set(e.target.checked); toast(e.target.checked ? "Big preview at the top: on" : "Big preview at the top: off"); });
   $("#acc-typing")?.addEventListener("change", (e) => { try { window.EncoreTVAndroid.setTypeNotify(e.target.checked); } catch { /* older app */ } toast(e.target.checked ? "This phone offers to type when your TV opens a text box" : "No typing notifications on this phone"); });
   $("#acc-alerts")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setAlerts(e.target.checked); toast(e.target.checked ? "This phone will tell you about new episodes and videos" : "No alerts on this phone"); });
-  $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); };
+  $("#acc-screen").onchange = (e) => { Screen.setEnabled(e.target.checked); toast(e.target.checked ? "Phones can play on this device now" : "Phones can't play on this device"); if ($("#pair-panel")) pairPanel($("#pair-panel")); };
+  if ($("#pair-panel")) pairPanel($("#pair-panel"));
   $("#acc-screen-name").onchange = (e) => { if (e.target.value.trim()) { Screen.setName(e.target.value.trim()); toast("Renamed"); } };
   $("#acc-ctl-web")?.addEventListener("change", (e) => { store.set("tv.ctlStyle", e.target.value); Controls.drawBig(); toast("Saved on this device"); });
   $("#acc-ctl")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsStyle(e.target.value); DeviceSettings.soon(); toast("Saved"); });
@@ -8758,8 +8854,17 @@ const TvCards = (() => {
     busy = false;
   }
   const soon = () => { clearTimeout(timer); timer = setTimeout(build, 120); };
+  // the page may have drawn a control again since the cards were (a panel's refresh: Pair a phone's Show a code): OK goes to
+  // the one there now, found the way its card names it, not to the one that's gone
+  function live(c) {
+    if (c.isConnected || !src) return c;
+    const dd = [...c.attributes].find((x) => x.name.startsWith("data-") && !["data-k", "data-tvlock"].includes(x.name));
+    const sel = c.id ? `#${CSS.escape(c.id)}` : c.name ? `${c.localName}[name="${CSS.escape(c.name)}"]` : dd ? `${c.localName}[${dd.name}="${CSS.escape(dd.value)}"]` : "";
+    return (sel && (src.querySelector(sel) || sheet?.querySelector(sel))) || c;
+  }
   // OK on a card: what it does to the page's own control
   function act(c, d) {
+    c = live(c);
     if (d.kind === "choice") return pick(c, d.title);
     if (d.kind === "slider") return slide(c, d.title);
     if (d.kind === "switch" || d.kind === "action") { c.click(); return soon(); }
@@ -9543,6 +9648,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
     stopLocal: async () => { if (Player.current) await Player.stop(); },
     bridge: () => window.EncoreTVAndroid,
     onText: (sc, t) => TypeNote.tell(sc, t),   // (Type with your phone: the app's notification)
+    pair: () => { if (!kidMode()) location.hash = "#/pair"; else toast("A kids profile can't control another profile's TV"); },
     appState: (sc, st) => ({ screen: sc.name, title: st.video.title || "", channel: castSub(st.video),
       art: st.video.thumb ? new URL(img(st.video.thumb, 544), location.href).href : "", playing: !!st.playing,
       pos: Math.round((st.pos || 0) * 1000), dur: Math.round((st.dur || 0) * 1000), live: !!st.live }),

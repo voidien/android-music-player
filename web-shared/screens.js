@@ -12,7 +12,8 @@
 //   cast      the phone side: {emptySub, armedText(sc), appState(sc, st) -> what the Android notification shows,
 //             bridge() -> the app's bridge, stopLocal() -> stop what plays here, none: "No screen found…",
 //             what(sc) -> the line for a screen in the list, onText(sc, text)? -> a text box opened (or closed: null)
-//             on the screen (Encore TV: Type with your phone)}
+//             on the screen (Encore TV: Type with your phone), pair()? -> open the page that pairs with another
+//             profile's TV by its code (Encore TV: #/pair)}
 //   chrome    optional, the Chromecast as a screen (Encore TV runs its list itself): {available(), screen(),
 //             first(sc), cmd(body), leave(), stop()}. Encore sends a Chromecast through its player instead (AudioOut).
 //
@@ -68,15 +69,22 @@ window.ScreenKit = (cfg) => {
     });
   }
   // pick one of this profile's open screens (each says what it's playing), or the Chromecast
+  const PAIR = "pair", HELP = "help";
   async function pickScreen(title = "Play on") {
     let screens = [];
     try { screens = (await api(P)).screens.filter((x) => x.id !== Screen.id()); } catch (e) { toast(e.message); return null; }
     const cc = !!chrome && chrome.available() && !tvMode;
-    if (!screens.length && !cc) { toast(cfg.cast.none, 5000); return null; }
+    // (a TV on another profile: pair with the code it shows, Account → Pair a phone on it)
+    const pair = cfg.cast.pair && !tvMode ? [{ label: "Pair with a TV's code…", sub: "A TV on another profile: Account → Pair a phone, on the TV", icon: "phone", value: PAIR }] : [];
+    if (!screens.length && !cc && !pair.length) { toast(cfg.cast.none, 5000); return null; }
     const what = cfg.cast.what;
-    const items = [...screens.map((sc) => ({ label: `${sc.name} · ${what(sc)}`, icon: "cast", value: sc })),
-      ...(cc ? [{ label: "Chromecast…", icon: "cast", value: chrome.screen() }] : [])];
-    return chooseOne(title, items);
+    const items = screens.length || cc ? [...screens.map((sc) => ({ label: `${sc.name} · ${what(sc)}`, icon: "cast", value: sc })),
+      ...(cc ? [{ label: "Chromecast…", icon: "cast", value: chrome.screen() }] : []), ...pair]
+      : [...pair, { label: "How to add a screen", icon: "info", value: HELP }];
+    const got = await chooseOne(screens.length || cc ? title : "No screen found", items);
+    if (got === PAIR) { cfg.cast.pair(); return null; }
+    if (got === HELP) { toast(cfg.cast.none, 8000); return null; }
+    return got;
   }
   // just the remote for what it's playing (it starts telling this device where it is)
   async function takeOver(sc) {

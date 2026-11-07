@@ -1085,9 +1085,10 @@ def main():
         denied = [("GET", "/api/tv/downloads"), ("GET", "/api/tv/comments/vvvvvvvvvv1"), ("POST", "/api/tv/addon"), ("GET", "/api/tv/trakt"),
                   ("POST", "/api/auth/logout"), ("GET", "/api/admin/users"), ("GET", "/api/search?q=song"), ("GET", "/api/kids"),
                   ("POST", "/api/tv/screens/livingroomtv1/command"), ("POST", "/api/me/settings"), ("GET", "/api/tv/suggest?q=a"),
-                  ("POST", "/api/kids/1/enter"), ("GET", "/api/tv/anilist")]
+                  ("POST", "/api/kids/1/enter"), ("GET", "/api/tv/anilist"), ("POST", "/api/tv/pair"),
+                  ("POST", "/api/tv/screens/kidsroomtv01/pair")]
         got = {p: tvbox.req(p, m, {} if m == "POST" else None)[0] for m, p in denied}
-        check("deny by default: downloads, comments, the addon link, Trakt, signing out, admin, music, casting, settings " + json.dumps(got),
+        check("deny by default: downloads, comments, the addon link, Trakt, signing out, admin, music, casting, settings, pairing " + json.dumps(got),
               all(c == 403 for c in got.values()))
         home = tvbox.j("/api/kids/home")
         rows = {r["id"]: [i["id"] for i in r["items"]] for r in home["rows"]}

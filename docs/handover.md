@@ -88,6 +88,10 @@
 - **0.2.183:** Record a series (§I item 10): hold OK on a Guide programme → Record every airing; `livetv.py` plans
   every airing with that name on that channel from the Guide's next 7 days as ordinary recordings, skips ones taken
   off, and Stop the series keeps what was recorded. Checks in tests/livetv_test.py and tests/tv_web_test.mjs.
+- **0.2.184:** pairing by a code or QR (§I item 11, Q5): `Screens.pair_code`/`pair`/`pairs`/`unpair`/`may` in
+  server/tv.py, `GET`/`POST /api/tv/screens/<id>/pair` and `POST /api/tv/pair`; the TV's `pairPanel` sheet, the
+  phone's `renderPair` (`#/pair/<code>`), Cast → Pair with a TV's code…. Defaults in .claude/solo-questions.md Q10.
+  The TV cards' `live()` (TvCards in web-tv/app.js): OK on a card finds the page's control again if it was redrawn.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

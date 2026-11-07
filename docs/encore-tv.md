@@ -578,6 +578,20 @@ docs/encore-tv-plan.md §I "The UI audit's answers".
   the sound got to, and a track from the server lines up with it again. At its end the player moves on as usual; the
   next one is a video again, which the browser may hold until the screen is back (as with YouTube's). Not tried on a
   phone yet: the page test fakes the screen going off.
+- **Pairing a phone by a code or QR on the TV** (0.2.184): a phone signed in to another profile controls that TV, whichever
+  profile it's on. The TV: Account → Play from your phone → Pair a phone → Show a code (`pairPanel`) opens a sheet with
+  6 numbers and their QR (`<site>/#/pair/<code>`; a sheet so a TV's cards show it too), who's paired, and while it's open
+  a toast as someone pairs; the row has Paired now and Unpair everyone. The phone: the QR's link, or Cast → Pair with a
+  TV's code… (`cfg.cast.pair` in `pickScreen`, also offered when it has no screen of its own), or Account → Pair with
+  another profile's TV (`renderPair`, `#/pair`): `POST /api/tv/pair {code}`, then it takes the TV over (its remote).
+  The server (`Screens.pair_code`, `pair`, `pairs`, `unpair`, `may` in server/tv.py; `GET`/`POST
+  /api/tv/screens/<id>/pair` from the TV's own profile, `{unpair: true}`): kept in memory; a code lasts 10 minutes
+  (`PAIR_TTL`), a new one replaces it; a pairing 12 hours (`PAIR_KEEP`) and only while the TV is on the profile and
+  device it was paired on (Who's watching? to another profile ends it), Unpair everyone ends it at once (a paired
+  phone's open remote too). Ten wrong codes in 10 minutes (`PAIR_TRIES`) and a profile waits. A paired TV is in that
+  phone's list as "<name> (paired)" and takes every command, its own kids rules still applying when it's on a kids
+  profile. Encore TV's screens only (not music's); a kids profile can't pair, nor can a TV on one show a code (the kids
+  gate's ALLOW doesn't have the routes). Defaults the owner hasn't picked yet: .claude/solo-questions.md Q10.
 
 ## The box test with a test profile (0.2.146, app 1.0.184; 2026-11-05)
 

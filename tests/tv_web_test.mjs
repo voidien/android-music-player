@@ -3323,18 +3323,24 @@ try {
   await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").length === 2 && location.hash.startsWith("#/watch/ffffffffff1"), null, { timeout: 10000 });
   const backAt = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").at(-1)[1].startMs);
   ok(backAt >= 2000, "the TV goes back to what it was playing, from where it was (" + backAt + " ms)");
-  // no screen to pick: it says how a phone or a computer becomes one (the UI audit's change 14)
+  // no screen to pick: "No screen found", with Pair with a TV's code… (a TV on another profile) and How to add a
+  // screen, which says how a phone or a computer becomes one (the UI audit's change 14)
   {
-    const said = await phone.evaluate(async () => {
+    await phone.evaluate(() => {
       const was = window.fetch;
+      window.__noScreens = was;
       window.fetch = (u, o) => (new URL(String(u), location.href).pathname === "/api/tv/screens"
         ? Promise.resolve(new Response(JSON.stringify({ screens: [] }), { headers: { "Content-Type": "application/json" } })) : was(u, o));
-      try { await castFirst(); } finally { window.fetch = was; }
-      return { toast: document.querySelector("#toast")?.textContent || "", menu: Menu.isOpen(), cast: !!Cast.screen };
+      window.__castFirst = castFirst();   // (not waited for here: it waits for the menu)
     });
-    if (said.menu) await phone.keyboard.press("Escape");
-    ok(/Open Encore TV on your TV/.test(said.toast) && /Use this device as a screen/.test(said.toast) && !said.cast,
-      "cast: no screen found says a phone or computer needs Use this device as a screen " + JSON.stringify(said));
+    await phone.waitForSelector('#menu:not([hidden]) .menu-item:has-text("How to add a screen")', { timeout: 10000 });
+    const noneMenu = (await phone.textContent("#menu")).replace(/\s+/g, " ");
+    await phone.evaluate(() => { window.fetch = window.__noScreens; });
+    await phone.click('#menu .menu-item:has-text("How to add a screen")');
+    const said = await phone.evaluate(async () => { await window.__castFirst; return { toast: document.querySelector("#toast")?.textContent || "", cast: !!Cast.screen }; });
+    ok(/No screen found/.test(noneMenu) && /Pair with a TV's code…/.test(noneMenu) && /Open Encore TV on your TV/.test(said.toast)
+      && /Use this device as a screen/.test(said.toast) && !said.cast,
+      "cast: no screen found: Pair with a TV's code…, and How to add a screen says a phone or computer needs Use this device as a screen " + JSON.stringify(said));
   }
   // the TV is playing its own video: take over its controls (nothing restarts)
   const tvPlays = () => tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length);
@@ -4037,6 +4043,57 @@ try {
   await kb.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
   ok(true, "TV sign-in: the TV signs itself in once the phone confirms");
   await kctx.close();
+
+  {   // --- pairing by a code or QR (Account → Pair a phone; the UI audit's Q5): a phone on another profile controls this TV
+    const tc = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+    await tc.addInitScript(FAKE);
+    await tc.addInitScript(() => { try { localStorage.setItem("tv.screenId", JSON.stringify("pairstudytv01")); } catch { /* fine */ }
+      window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Study TV"; });
+    const t = await tc.newPage();
+    t.on("pageerror", (e) => console.log("PAGEERROR (pair tv)", e.message));
+    await t.goto(BASE + "/#/account");
+    await waitFor(page, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === "pairstudytv01")));
+    await t.waitForSelector('.tvc-card[data-ctl="pair-show"]', { timeout: 15000 });
+    // (the page draws its button again under the card, as its refresh can: OK still reaches the one there now)
+    await t.evaluate(() => { const b = document.querySelector("#pair-show"); b.replaceWith(b.cloneNode(true)); });
+    await t.focus('.tvc-card[data-ctl="pair-show"]'); await t.keyboard.press("Enter");
+    await t.waitForFunction(() => /^\d{3} \d{3}$/.test(document.querySelector("#menu #pair-code")?.textContent || ""), null, { timeout: 10000 });
+    const code = (await t.textContent("#menu #pair-code")).replace(/\D/g, "");
+    await t.waitForSelector("#menu #pair-qr svg", { timeout: 10000 });
+    ok(/Nobody's paired yet/.test(await t.textContent("#menu #pair-now")), "pairing: the TV's Account → Pair a phone shows a code and its QR, in a sheet over its cards");
+    await shot(t, "tv-pair-code");
+    await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pal", password: "password99" }) }));
+    const fc = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true });
+    const f = await fc.newPage();
+    f.on("pageerror", (e) => console.log("PAGEERROR (pair phone)", e.message));
+    await f.goto(BASE + "/");
+    await f.evaluate(() => fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pal", password: "password99" }) }));
+    await f.goto(BASE + "/?fresh=1#/");   // (signed in now: the page as it loads)
+    await f.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
+    f.evaluate(() => pickScreen());
+    await f.waitForFunction(() => /No screen found/.test(document.querySelector("#menu .menu-title")?.textContent || "") && /Pair with a TV's code/.test(document.querySelector("#menu")?.textContent || ""), null, { timeout: 10000 });
+    ok(true, "pairing: another profile's phone with no screen of its own is offered Pair with a TV's code");
+    await f.click("#menu .menu-item >> text=Pair with a TV's code");
+    await f.waitForSelector("#pair-in", { timeout: 10000 });
+    await f.fill("#pair-in", code === "000000" ? "111111" : "000000");
+    await f.click("#pair-go");
+    await f.waitForFunction(() => /isn't right/.test(document.querySelector("#pair-msg")?.textContent || ""), null, { timeout: 10000 });
+    ok(true, "pairing: a wrong code says so");
+    await f.goto(BASE + `/#/pair/${code}`);   // (what the TV's QR opens)
+    await f.waitForFunction(() => location.hash.startsWith("#/remote/pairstudytv01"), null, { timeout: 15000 });
+    await f.waitForFunction(() => /Study TV/.test(document.querySelector(".remote")?.textContent || ""), null, { timeout: 10000 });
+    ok(true, "pairing: the QR's link pairs that phone, and it's the TV's remote");
+    await t.waitForFunction(() => /Paired now: pal/.test(document.querySelector("#menu #pair-now")?.textContent || ""), null, { timeout: 10000 });
+    ok(true, "pairing: the TV's sheet says who paired");
+    await t.click("#menu .menu-item >> text=Done");
+    await t.waitForSelector('.tvc-card[data-ctl="pair-off"]', { timeout: 10000 });
+    await t.focus('.tvc-card[data-ctl="pair-off"]'); await t.keyboard.press("Enter");
+    await waitFor(f, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => !d.screens.length));
+    ok(true, "pairing: Unpair everyone (on the TV): that phone doesn't list it any more");
+    await fc.close();
+    await tc.close();
+    await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => fetch(`/api/admin/users/${d.users.find((u) => u.username === "pal").id}`, { method: "DELETE" })));
+  }
 
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

@@ -1108,6 +1108,11 @@ DEVICE_DATA_MAX = 64 * 1024
 def app_clean_track(t):
     return app.clean_track(t)   # (the music app's own: songs, for the music app's screens)
 MAX_SCREENS = 8          # per profile
+# Pairing by a code or QR on the TV (the UI audit's Q5, the owner's pick 2026-11-06): anyone signed in to this Encore
+# controls that TV, whichever profile it's on (not a kids profile, and nobody without an account)
+PAIR_TTL = 600           # (a TV's code lasts 10 minutes)
+PAIR_KEEP = 12 * 3600    # (a phone paired with it controls it for 12 hours, or until the TV unpairs everyone)
+PAIR_TRIES = 10          # (wrong codes a profile may try in PAIR_TTL)
 POLL_WAIT = 20   # a screen that asks for its commands (the Roku app: a long poll): how long one ask waits, and gone after
 POLL_GONE = float(os.environ.get("TV_POLL_GONE_S", "45"))   # this long without asking
 MAX_LISTENERS = 24       # event streams open at once, all profiles
@@ -1134,6 +1139,10 @@ class Screens:
     def __init__(self):
         self.lock = threading.Condition()
         self.screens = {}     # id -> {"uid", "name", "since", "seen", "commands": [], "state": {}, "gen", "conn"}
+        self.codes = {}       # pairing code -> {"sid", "until"}
+        self.paired = {}      # screen id -> {"owner", "device": the TV's profile and device (a pairing holds only while
+        #                       they're the same), "by": {uid: until}}
+        self.tries = {}       # uid -> [when it tried a wrong code]
         self.listeners = 0
         self.by_uid = collections.Counter()   # open event streams per profile
 
@@ -1154,20 +1163,86 @@ class Screens:
 
     def get(self, uid, sid):
         sc = self.screens.get(sid)
-        if not sc or not _alive(sc) or not may_drive(uid, sc["uid"]):
+        if not sc or not _alive(sc) or not self.may(uid, sid, sc):
             raise LookupError("that screen isn't open (open Encore TV on it)")
         return sc
+
+    def may(self, uid, sid, sc):
+        """May this profile drive the screen: its own, a kids profile's of its own, or one it was paired with (call with
+        the lock)."""
+        return may_drive(uid, sc["uid"]) or self.paired_with(uid, sid, sc)
+
+    def paired_with(self, uid, sid, sc):
+        p = self.paired.get(sid)
+        return bool(p and p["by"].get(uid, 0) > time.time() and self.same(p, sc) and sc.get("app", "tv") == "tv")
+
+    @staticmethod
+    def same(p, sc):
+        """Is the screen still on the profile and device it was paired on? (Another profile on that TV: Who's watching?,
+        ends its pairings.)"""
+        return p["owner"] == sc["uid"] and p["device"] == sc.get("device")
+
+    def pair_code(self, sid):
+        """A new code for the screen (the old one goes)."""
+        now = time.time()
+        for k in [k for k, v in self.codes.items() if v["sid"] == sid or v["until"] < now]:
+            del self.codes[k]
+        while True:
+            code = f"{secrets.randbelow(1000000):06d}"
+            if code not in self.codes:
+                break
+        self.codes[code] = {"sid": sid, "until": now + PAIR_TTL}
+        return code
+
+    def pair(self, uid, code):
+        """A profile's phone paired with the screen whose code it is (its record), or LookupError."""
+        now = time.time()
+        tries = self.tries[uid] = [t for t in self.tries.get(uid, []) if t > now - PAIR_TTL]
+        if len(tries) >= PAIR_TRIES:
+            raise app.HTTPError(429, "Too many wrong codes: try again in a few minutes")
+        c = self.codes.get(code)
+        sc = c and c["until"] > now and self.screens.get(c["sid"])
+        if not sc or not _alive(sc) or sc.get("app", "tv") != "tv":
+            tries.append(now)
+            raise LookupError("That code isn't right, or it ran out: show a new one on the TV")
+        sid = c["sid"]
+        if not may_drive(uid, sc["uid"]):
+            p = self.paired.get(sid)
+            if not p or not self.same(p, sc):
+                p = self.paired[sid] = {"owner": sc["uid"], "device": sc.get("device"), "by": {}}
+            p["by"] = {k: v for k, v in p["by"].items() if v > now}
+            p["by"][uid] = now + PAIR_KEEP
+            self.lock.notify_all()
+        return sid, sc
+
+    def pairs(self, sid, sc):
+        """Who's paired with the screen now ([uid]) and its code, if one is open ({code, until} or None)."""
+        now = time.time()
+        p = self.paired.get(sid)
+        who = [u for u, t in (p["by"].items() if p and self.same(p, sc) else []) if t > now]
+        code = next(({"code": k, "until": v["until"]} for k, v in self.codes.items() if v["sid"] == sid and v["until"] > now), None)
+        return who, code
+
+    def unpair(self, sid):
+        self.paired.pop(sid, None)
+        for k in [k for k, v in self.codes.items() if v["sid"] == sid]:
+            del self.codes[k]
+        self.lock.notify_all()
 
     def mine(self, uid, which="tv"):
         """The profile's open screens of one app (Encore TV's, or the music app's), and its kids profiles' TVs."""
         kids_here = {k["id"]: k["name"] for k in app.store.kids_of(uid)} if which == "tv" else {}
         with self.lock:
             got = [(v["uid"], {"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now"), "text": v.get("text")})
-                   for k, v in self.screens.items() if _alive(v) and v.get("app", "tv") == which and (v["uid"] == uid or v["uid"] in kids_here)]
+                   for k, v in self.screens.items() if _alive(v) and v.get("app", "tv") == which
+                   and (v["uid"] == uid or v["uid"] in kids_here or self.paired_with(uid, k, v))]
         for owner, sc in got:
-            if owner != uid:   # (a kids profile's TV: its rules go on while the adult drives it)
+            if owner != uid and owner in kids_here:   # (a kids profile's TV: its rules go on while the adult drives it)
                 sc["kid"] = kids_here[owner]
                 sc["name"] = f"{sc['name']} ({sc['kid']})"
+            elif owner != uid:   # (paired by its code: on another profile)
+                sc["paired"] = True
+                sc["name"] = f"{sc['name']} (paired)"
         return [sc for _, sc in got]
 
     def now_playing(self, uid, sid, now):
@@ -4099,6 +4174,39 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         SCREENS.command(self.uid, sid, cmd)
         self.send_json({"ok": True})
 
+    def api_tv_screen_pair(self, qs, sid):
+        """The screen's own profile: a code (and QR) for phones on other profiles to control it ({} → {code, expires_in}),
+        or {"unpair": true}: nobody else controls it any more. GET: who's paired, and the code if one is open."""
+        if self.screens_app() != "tv":
+            raise LookupError("no such page")
+        if app.store.kid(self.uid):
+            raise PermissionError("A kids profile's TV is controlled from its grown-up's phone")
+        with SCREENS.lock:
+            sc = SCREENS.screens.get(sid)
+            if not sc or not _alive(sc) or sc["uid"] != self.uid:
+                raise LookupError("that screen isn't open here (open Encore TV on it)")
+            if self.command == "POST":
+                if self.read_body().get("unpair") is True:
+                    SCREENS.unpair(sid)
+                else:
+                    SCREENS.pair_code(sid)
+            who, code = SCREENS.pairs(sid, sc)
+        names = [(r["username"] if (r := app.store.get_user(u)) else "") or "?" for u in who]
+        self.send_json({"code": code and code["code"], "expires_in": code and max(0, round(code["until"] - time.time())), "paired": names})
+
+    def api_tv_pair(self, qs):
+        """A phone pairs with a TV by the code it shows ({"code"}): this profile controls it (12 hours), whichever profile
+        it's on. Not from a kids profile."""
+        if app.store.kid(self.uid):
+            raise PermissionError("A kids profile can't control another profile's TV")
+        code = re.sub(r"\D", "", str(self.read_body().get("code") or ""))[:6]
+        if len(code) != 6:
+            raise ValueError("The code is the 6 numbers on the TV")
+        with SCREENS.lock:
+            sid, sc = SCREENS.pair(self.uid, code)
+            name = sc["name"]
+        self.send_json({"ok": True, "screen": {"id": sid, "name": name}})
+
     def api_tv_screen_text(self, qs, sid):
         """The screen opened a text box ({open: true, field, label, kind, value}) or closed it ({open: false}): the phones
         controlling it can type into it."""
@@ -4128,7 +4236,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
             SCREENS.open_stream(uid)
         def back():   # the same screen, connected again (a new record replaces the old one)
             n = SCREENS.screens.get(sid)
-            return n if n is not None and n is not sc and may_drive(uid, n["uid"]) and n["conn"] else None
+            return n if n is not None and n is not sc and SCREENS.may(uid, sid, n) and n["conn"] else None
         try:
             self.sse()
             gen, tgen, last = -1, -1, time.time()
@@ -4143,7 +4251,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
                         if n is not None:
                             sc, gen, tgen = n, -1, -1
                             continue
-                    gone, changed, gen, state = not sc["conn"], sc["gen"] != gen, sc["gen"], dict(sc["state"])
+                    # (gone too once it may not drive it any more: the TV unpaired everyone, another profile is on it)
+                    gone, changed, gen, state = not sc["conn"] or not SCREENS.may(uid, sid, sc), sc["gen"] != gen, sc["gen"], dict(sc["state"])
                     tchanged, tgen, text = sc.get("tgen", 0) != tgen, sc.get("tgen", 0), sc.get("text")
                 if gone:
                     self.sse_send({"type": "gone"})
@@ -4403,6 +4512,9 @@ ROUTES = [
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/command$", TVRoutes.api_tv_screen_command, False),
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/state$", TVRoutes.api_tv_screen_state, False),
     ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/text$", TVRoutes.api_tv_screen_text, False),
+    ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/pair$", TVRoutes.api_tv_screen_pair, False),
+    ("POST", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/pair$", TVRoutes.api_tv_screen_pair, False),
+    ("POST", r"^/api/tv/pair$", TVRoutes.api_tv_pair, False),
     ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/watch$", TVRoutes.api_tv_screen_watch, False),
     ("GET", r"^/api/tv/screens/([A-Za-z0-9_-]{8,40})/poll$", TVRoutes.api_tv_screen_poll, False),
     ("GET", r"^/api/tv/live-now$", TVRoutes.api_tv_live_now, False),
