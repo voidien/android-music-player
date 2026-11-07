@@ -882,6 +882,9 @@ class MainActivity : Activity() {
             pageWantsBack -> toPage(JSONObject().put("type", "command").put("name", "back"))
             // the page closes its own menu first, then the panel (it calls closeOverlay)
             overlayShown -> toPage(JSONObject().put("type", "command").put("name", "back"))
+            // TV, the player's controls up: Back hides them first, and again leaves the video, as most TV apps do (the
+            // owner's pick on the UI audit, 2026-11-06)
+            videoShown && isTV && video.isControllerFullyVisible -> video.hideController()
             // TV: the video fills the screen, so Back first leaves it (the page goes back too)
             videoShown && isTV -> toPage(JSONObject().put("type", "command").put("name", "back"))
             videoShown && fullscreen() -> setFullscreen(false)

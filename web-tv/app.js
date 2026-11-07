@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.164";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.165";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -6242,8 +6242,8 @@ function playNextRow(items) {
 
 // Home's rows (HomeRows.list: in the profile's order, settings tv_home [{id, on}]; rows it doesn't know yet come at
 // the end, shown). YouTube's first by default (the owner's choice), then movies, shows and anime
-// the side menu's pages (and the Watch tabs): Back goes Home from them
-const TOP_TABS = /^\/(foryou|watch|movies|shows|anime|search|library|alerts|account)$/;
+// the side menu's pages (and the Watch tabs, Live with them: the owner's pick on the UI audit): Back goes Home from them
+const TOP_TABS = /^\/(foryou|watch|movies|shows|anime|live|search|library|alerts|account)$/;
 // Home's YouTube rows: the remote lands on the first of these that has something (the owner's pick)
 const YT_ROWS = new Set(["live", "subs", "foryou", "later"]);
 const HomeRows = (() => {

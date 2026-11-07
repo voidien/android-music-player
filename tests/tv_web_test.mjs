@@ -3367,6 +3367,14 @@ try {
     const backOf = async (h) => { await tvp.evaluate((x) => { location.hash = x; }, h); await sleep(400); return tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1]); };
     const kinds = [await backOf("#/search"), await backOf("#/library"), await backOf("#/"), await backOf("#/channel/UCaaaaaaaaaaaaaaaaaaaaaa")];
     ok(JSON.stringify(kinds) === JSON.stringify(["tab", "tab", "home", ""]), "Back: a tab goes Home, Home asks before leaving, other pages go back a page " + JSON.stringify(kinds));
+    {   // Live is one of the tabs too (the owner's pick on the UI audit, 2026-11-06); its Guide goes back to it. (The first kind the
+        // page says: without a Live TV addon here, Live may move on)
+      const firstBack = async (h) => { const n = await tvp.evaluate((x) => { const k = window.__fake.log.length; location.hash = x; return k; }, h); await sleep(400);
+        return tvp.evaluate((k) => window.__fake.log.slice(k).find((l) => l[0] === "setBack")?.[1], n); };
+      const live = [await firstBack("#/live"), await firstBack("#/live/guide")];
+      ok(JSON.stringify(live) === JSON.stringify(["tab", ""]), "Back: from Live, Home (a tab, like Movies and Shows); from its Guide, back to Live " + JSON.stringify(live));
+      await backOf("#/channel/UCaaaaaaaaaaaaaaaaaaaaaa");   // (where the steps below expect the TV)
+    }
     // leaving the app (Back on Home, twice): a video stops; Sound only (or music) goes on
     await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "leave", soundOnly: true })));
     ok(await tvp.evaluate(() => Player.current?.id === "vvvvvvvvvv2"), "leaving with Sound only: it goes on");

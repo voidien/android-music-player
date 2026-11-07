@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.165",
+  "date": "2026-11-06",
+  "title": "Back hides the player's controls first, and Back from Live goes Home",
+  "notes": [
+   "In the TV app, Back with the player's controls showing now hides them, and a second Back leaves the video. It used to leave the video at once.",
+   "Back on the Live tab now goes Home, as it does from Movies, Shows and the other tabs. It used to go back through every page you'd been on before it."
+  ]
+ },
+ {
   "version": "0.2.164",
   "date": "2026-11-06",
   "title": "The corner player opens a movie's or channel's own page",
@@ -420,16 +429,6 @@
    "Kept: the app's Player controls, darken, frame rate, audio delay and pause when the TV is off, and the page's card layout, focus pane, captions, quality, speed, Autoplay, Hide watched and Sound for YouTube.",
    "A new box takes your other TV's settings, all but its audio delay.",
    "Swipe Home's Spotlight left or right on a phone. Its dots are bigger to tap."
-  ]
- },
- {
-  "version": "0.2.125",
-  "date": "2026-11-04",
-  "title": "More loads by itself as you scroll, and Discover never shows a title twice",
-  "notes": [
-   "Search, catalogs, Discover, anime seasons and channels load the next lot when you scroll near the end. There's no More button to press, and the remote stays where it was.",
-   "If a load fails, the More button comes back so you can try again.",
-   "Discover leaves out a title it already showed when the next page repeats it."
   ]
  }
 ]

@@ -31,6 +31,8 @@
 - **0.2.164:** the corner player (and the side menu's Playing, a tap on the app's corner video) opens a movie's, episode's or
   channel's own page (`#/play/<a:|lt:>`, `?v=` the version playing; it opened `#/watch`); the remote's Continue here with a
   channel opens `#/play/lt:…` (audit changes 4 and 5).
+- **0.2.165:** the TV app's Back hides the player's controls first when they're showing (Q11, `MainActivity.onBackPressed`),
+  and Live is a tab (Q13, `TOP_TABS`): Back from it goes Home. A Kotlin change: the APK went out with it.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 
