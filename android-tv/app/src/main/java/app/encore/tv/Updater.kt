@@ -1,6 +1,5 @@
 package app.encore.tv
 
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -10,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -71,7 +71,7 @@ object Updater {
                 val skipped = sp(activity).getInt("updateSkipped", 0)
                 val skippedAt = sp(activity).getLong("updateSkippedAt", 0)
                 if (!manual && skipped == code && System.currentTimeMillis() - skippedAt < 24 * 60 * 60 * 1000L) return@runOnUiThread
-                AlertDialog.Builder(activity)
+                MaterialAlertDialogBuilder(activity)
                     .setTitle("Update Encore TV?")
                     .setMessage("Version $name is ready (you have ${BuildConfig.VERSION_NAME}). Playback stops for a moment while it installs." + whatsNew(info))
                     .setPositiveButton("Update") { _, _ -> download(activity, code, info.optLong("size")) }
@@ -170,7 +170,7 @@ object Updater {
     private fun canInstall(c: Context) = Build.VERSION.SDK_INT < 26 || c.packageManager.canRequestPackageInstalls()
 
     private fun askPermission(activity: MainActivity, file: File) {
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("One more step")
             .setMessage("Android needs your OK for Encore TV to install its own updates. Turn on \"Allow from this source\", then come back.")
             .setPositiveButton("Open settings") { _, _ ->

@@ -730,6 +730,22 @@ def main():
         me.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "seek", "by": 10})
         c = tv_events.get(timeout=10)
         check("remote: seek forward", c["cmd"] == "seek" and c["by"] == 10)
+        # the TV app's sound tracks and subtitles, for the phone remote's lists; one picked there goes to the TV (the owner's
+        # pick, 2026-11-07)
+        tvc.j("/api/tv/screens/livingroom1234/state", method="POST", body={"video": v1, "pos": 44.5, "dur": 300, "playing": True, "volume": 40,
+              "tracks": {"audio": [{"label": "English · AAC stereo", "on": True}, {"label": "Japanese", "on": False, "junk": 1}, "x"],
+                         "text": [{"label": " English  ·  forced ", "on": False}], "textOff": True}})
+        stt = remote.get(timeout=10)
+        while stt.get("pos") != 44.5:
+            stt = remote.get(timeout=10)
+        check("remote: the TV's tracks, to list on the phone " + json.dumps(stt.get("tracks")),
+              stt["tracks"] == {"audio": [{"label": "English · AAC stereo", "on": True}, {"label": "Japanese", "on": False}],
+                                "text": [{"label": "English · forced", "on": False}], "textOff": True})
+        me.j("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "tracks", "kind": "text", "pick": -1})
+        c = tv_events.get(timeout=10)
+        check("remote: one picked from the phone's list goes to the TV (subtitles -1: off)", c["cmd"] == "tracks" and c["kind"] == "text" and c["pick"] == -1)
+        check("remote: a pick is a place in the list", me.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "tracks", "kind": "audio", "pick": -1})[0] == 400
+              and me.req("/api/tv/screens/livingroom1234/command", method="POST", body={"cmd": "tracks", "kind": "audio", "pick": "1"})[0] == 400)
         # Type with your phone: the TV says a text box opened; the remote hears it, and types into it
         tvc.j("/api/tv/screens/livingroom1234/text", method="POST", body={"open": True, "field": "q1", "label": "Search YouTube", "kind": "search", "value": "ca"})
         t = remote.get(timeout=10)

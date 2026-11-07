@@ -1,6 +1,5 @@
 package app.encore.tv
 
-import android.app.AlertDialog
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -9,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * The player's settings (gear) button opens Quality: Auto or one of the video's sizes (from what
@@ -60,7 +60,7 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         val info = activity.videoHdr
         val canHdr = info?.optBoolean("available") == true && Decoders.caps(activity).contains("hdr:")
         val hdrOn = info?.optBoolean("on") == true
-        val b = AlertDialog.Builder(activity)
+        val b = MaterialAlertDialogBuilder(activity)
             .setTitle("Quality")
             .setSingleChoiceItems(names, checked.coerceAtLeast(0)) { d, which ->
                 val h = if (which == 0) 0 else list[which - 1].first
@@ -100,7 +100,7 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         lines += "This screen takes HDR10: " + if (runCatching { Decoders.screenHdr10(activity) }.getOrDefault(false)) "yes" else "no"
         lines += "Screen right now: " + screenNow()
         lines += "This device can play: " + Decoders.caps(activity).ifEmpty { "(not known)" }
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("Stats")
             .setMessage(lines.joinToString("\n"))
             .setPositiveButton("OK", null)

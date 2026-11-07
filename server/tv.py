@@ -1295,6 +1295,12 @@ def clean_state(st, app="tv", user=None):
     else:
         if st.get("video"):
             out["video"] = clean_item(st["video"], user)   # (a YouTube video, or a movie or an episode)
+        tr = st.get("tracks")
+        if isinstance(tr, dict):   # (the TV app's sound tracks and subtitles, for the phone remote's lists: names and which is on)
+            def lst(x):
+                return [{"label": re.sub(r"\s+", " ", str(t.get("label") or "")).strip()[:80] or "?", "on": t.get("on") is True}
+                        for t in (x if isinstance(x, list) else [])[:30] if isinstance(t, dict)]
+            out["tracks"] = {"audio": lst(tr.get("audio")), "text": lst(tr.get("text")), "textOff": tr.get("textOff") is True}
         sl = st.get("sleep")
         if isinstance(sl, dict) and sl.get("mode") in ("end", "time"):   # the sleep timer: which, and seconds left
             left = sl.get("left")
@@ -1354,10 +1360,16 @@ def clean_command(c, app="tv", user=None):
         if app == "music" or c.get("key") not in REMOTE_KEYS:
             raise ValueError("key: up, down, left, right, ok or back")
         out["key"] = c["key"]
-    if c["cmd"] == "tracks":   # (Encore TV: the TV opens its own Audio or Subtitles menu, picked with the remote's arrows)
+    if c["cmd"] == "tracks":   # (Encore TV: the TV opens its own Audio or Subtitles menu, picked with the remote's arrows;
+        # or, pick: the one picked from the phone's list of them, as the TV app gave it: subtitles -1, off)
         if app == "music" or c.get("kind") not in ("audio", "text"):
             raise ValueError("tracks: audio or text")
         out["kind"] = c["kind"]
+        if "pick" in c:
+            p = c["pick"]
+            if not isinstance(p, int) or isinstance(p, bool) or not (-1 if c["kind"] == "text" else 0) <= p < 30:
+                raise ValueError("pick: a track's place in the list")
+            out["pick"] = p
     if c["cmd"] == "sleep":   # (Encore TV: the sleep timer, from a phone)
         if app == "music" or c.get("value") not in SLEEP_CHOICES:
             raise ValueError("sleep: off, end, 15, 30, 60 or 90")

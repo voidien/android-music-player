@@ -58,6 +58,7 @@ object TypeNotify {
         val password = o.optString("kind") == "password"
         val b = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(c.getColor(R.color.accent))   // (Encore's red on the icon and actions, where Android shows it)
             .setContentTitle("Type on ${o.optString("screen").ifEmpty { "your TV" }.take(60)}")
             .setContentText(if (locked) "$label · unlock Encore TV to type" else if (password) "$label · tap to type it on the remote" else label)
             .setContentIntent(open)
@@ -92,6 +93,7 @@ object TypeNotify {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(c.getColor(R.color.accent))   // (Encore's red on the icon and actions, where Android shows it)
             .setContentTitle("Open Encore TV to send it to your TV")
             .setContentIntent(open)
             .setAutoCancel(true)

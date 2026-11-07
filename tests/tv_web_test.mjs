@@ -3531,7 +3531,22 @@ try {
     await phone.evaluate(() => Cast.cmd({ cmd: "tracks", kind: "audio" }));
     await tvp.waitForFunction(() => /for a movie or an episode/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 10000 });
     ok(await tvp.evaluate(() => !window.__ot.length), "remote (Q8): Audio on a YouTube video: the TV says it's for a movie or an episode");
-    await tvp.evaluate(() => { delete window.EncoreTVAndroid.remoteKey; delete window.EncoreTVAndroid.openTracks; });
+    // a TV app that lists its tracks: the phone's Audio shows them there, and one picked goes to the TV (the owner's pick,
+    // 2026-11-07; the TV plays a YouTube video here, whose buttons are hidden: pressed for it)
+    await tvp.evaluate(() => {
+      window.__pt = []; window.EncoreTVAndroid.pickTrack = (k, i) => window.__pt.push([k, i]);
+      window.__encoreTVNative(JSON.stringify({ type: "tracklist", id: Player.current.id, audio: [{ label: "English · AAC stereo", on: true }, { label: "Japanese", on: false }], text: [], textOff: true }));
+    });
+    await phone.evaluate(() => Cast.cmd({ cmd: "hello" }));   // (a command: the TV says where it is within a moment)
+    await phone.waitForFunction(() => Cast.state?.tracks?.audio?.length === 2, null, { timeout: 15000 });
+    await phone.evaluate(() => document.querySelector('.remote [data-tracks="audio"]').click());
+    await phone.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Japanese")');
+    const listed = await phone.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
+    await phone.click('#menu .menu-item:has-text("Japanese")');
+    await tvp.waitForFunction(() => window.__pt.length === 1, null, { timeout: 10000 });
+    ok(await tvp.evaluate(() => JSON.stringify(window.__pt) === '[["audio",1]]') && listed.join("|") === "English · AAC stereo|Japanese",
+      "remote: the TV app's sound tracks listed on the phone, and one picked there goes to the TV " + JSON.stringify(listed));
+    await tvp.evaluate(() => { delete window.EncoreTVAndroid.remoteKey; delete window.EncoreTVAndroid.openTracks; delete window.EncoreTVAndroid.pickTrack; });
     await tvp.evaluate((h) => { location.hash = h; }, tvHash);
   }
   // leaving the remote: a bar on every page brings it back (also after the page reloads)

@@ -1,6 +1,6 @@
 package app.encore.tv
 
-import android.app.AlertDialog
+import android.content.DialogInterface
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
@@ -11,6 +11,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.math.roundToInt
 
 /**
@@ -54,7 +55,7 @@ class SoundMenu(private val activity: MainActivity) {
                 setSpan(ForegroundColorSpan(0xB3FFFFFF.toInt()), from, length, 0)
             }
         }.toTypedArray<CharSequence>()
-        val b = AlertDialog.Builder(activity)
+        val b = MaterialAlertDialogBuilder(activity)
             .setSingleChoiceItems(items, modes.indexOf(cur.mode).coerceAtLeast(0)) { d, which ->
                 d.dismiss()
                 val m = modes[which]
@@ -120,14 +121,14 @@ class SoundMenu(private val activity: MainActivity) {
         row("treble", "Treble")
         row("even", "Even out the volume")
         Sound.preview(s)
-        val d = AlertDialog.Builder(activity)
+        val d = MaterialAlertDialogBuilder(activity)
             .setTitle("Custom sound")
             .setView(box)
             .setPositiveButton("Done") { _, _ -> Sound.pick(s) { activity.toPage(it) } }
             .setNeutralButton("Flat", null)
             .setOnCancelListener { Sound.pick(s) { activity.toPage(it) } }   // (Back keeps what you hear)
             .show()
-        d.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {   // (Flat: all back to 0, the dialog stays)
+        d.getButton(DialogInterface.BUTTON_NEUTRAL)?.setOnClickListener {   // (Flat: all back to 0, the dialog stays)
             for ((i, pair) in bars.withIndex()) pair.first.progress = if (i == 3) 0 else 6
         }
         bars.firstOrNull()?.first?.requestFocus()

@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.DownloadManager
 import android.app.PictureInPictureParams
 import android.app.UiModeManager
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -41,6 +42,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -48,6 +50,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -354,7 +357,7 @@ class MainActivity : Activity() {
         val choices = listOf("off" to "Off", "end" to "At the end of this episode or video", "15" to "15 minutes", "30" to "30 minutes",
             "60" to "1 hour", "90" to "1 hour 30 minutes")
         val cur = sleepState?.let { if (it.optString("mode") == "end") "end" else null }
-        val d = android.app.AlertDialog.Builder(this)
+        val d = MaterialAlertDialogBuilder(this)
             .setTitle(sleepLabel() + "\nThe sound fades out, the video pauses and the screen goes black. Any button brings it back.")
             .setItems(choices.map { (k, name) -> if (k == cur || (k == "off" && sleepState == null)) "$name  ✓" else name }.toTypedArray()) { _, which ->
                 toPage(JSONObject().put("type", "sleep").put("value", choices[which].first))
@@ -419,7 +422,7 @@ class MainActivity : Activity() {
     }
 
     /** The page: episodes have played on by themselves for a while. Keep watching (the next one starts) or Stop. */
-    private var stillDialog: android.app.AlertDialog? = null
+    private var stillDialog: AlertDialog? = null
     fun askStillWatching(o: JSONObject?) {
         stillDialog?.dismiss()
         stillDialog = null
@@ -431,14 +434,14 @@ class MainActivity : Activity() {
             answered = true
             toPage(JSONObject().put("type", "stillwatching").put("id", id).put("go", go))
         }
-        val d = android.app.AlertDialog.Builder(this)
+        val d = MaterialAlertDialogBuilder(this)
             .setTitle("Still watching?")
             .setMessage(o.optString("title").ifEmpty { "This one" } + " has finished. The next one starts when you say so.")
             .setPositiveButton("Keep watching") { _, _ -> reply(true) }
             .setNegativeButton("Stop") { _, _ -> reply(false) }
             .setOnDismissListener { reply(false); stillDialog = null }
             .show()
-        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+        d.getButton(DialogInterface.BUTTON_POSITIVE)?.requestFocus()
         stillDialog = d
     }
 

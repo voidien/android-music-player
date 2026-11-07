@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.190";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.191";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1726,6 +1726,7 @@ const NativeEngine = window.EncoreTVAndroid ? (() => {
     else if (m.type === "command") cb.command?.(m.name, m);
     else if (m.type === "quality" && Number.isInteger(m.height)) store.set(ukey("quality"), m.height);   // picked on the app's player
     else if (m.type === "tracks" && m.id === cur) Titles.remember(Player.current, m);   // audio or subtitles picked on the app's player
+    else if (m.type === "tracklist") appTracks = m;   // its sound tracks and subtitles, for a phone controlling this TV (the screen's state)
     else if (m.type === "picture" && m.id === cur) Titles.remember(Player.current, { picture: m.mode });   // picture size, likewise
     else if (m.type === "stillwatching") Still.answer(m);   // the app's "Still watching?": Keep watching or Stop
     else if (m.type === "subshift" && m.id === cur) SubShift.set(Player.castable()?.version, m.ms);   // Subtitle timing on the app's player
@@ -9717,6 +9718,7 @@ const TypeNote = (() => {
   return { tell, fromApp, pending };
 })();
 
+let appTracks = null;   // (the TV app's last "tracklist": its sound tracks and subtitles, for the screen's state)
 const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFirst, wireRemote, leaveRemote } = ScreenKit({
   deps: { api, store, toast, enc, esc, $, setIcon, Menu, tvMode },
   prefix: "/api/tv/screens", keys: { id: "tv.screenId", name: "tv.screenName", on: "tv.screen", cast: "tv.cast" }, item: "video",
@@ -9724,8 +9726,10 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
     defName: () => { try { return window.EncoreTVAndroid?.deviceName?.() || (tvMode ? "TV" : "Encore TV"); } catch { return "Encore TV"; } },
     state: () => {
       const E = Player.engine, v = Player.current;
+      // (the TV app's sound tracks and subtitles for this video: the phone remote lists them, the owner's pick 2026-11-07)
+      const tracks = appTracks && v && appTracks.id === v.id ? { audio: appTracks.audio || [], text: appTracks.text || [], textOff: !!appTracks.textOff } : undefined;
       return { video: (v && Player.castable()) || undefined, pos: Math.max(0, E.time || 0), dur: E.duration || v?.duration || 0, playing: !E.paused, volume: screenVolume(), live: !!E.live,
-        sleep: Sleep.state() || undefined };
+        sleep: Sleep.state() || undefined, tracks };
     },
     async handle(c, { stopDriving }) {
       const E = Player.engine;
@@ -9750,6 +9754,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
       else if (c.cmd === "next") Player.next();
       else if (c.cmd === "previous") Player.previous();
       else if (c.cmd === "key") RemoteKeys.press(c.key);   // the remote's arrows, OK and Back
+      else if (c.cmd === "tracks" && Number.isInteger(c.pick) && typeof window.EncoreTVAndroid?.pickTrack === "function") window.EncoreTVAndroid.pickTrack(c.kind, c.pick);   // one picked from the phone's list
       else if (c.cmd === "tracks") RemoteKeys.tracks(c.kind);   // its Audio or Subtitles: this screen's own menu
       else if (c.cmd === "stop") {
         await Player.stop(); stopDriving();
@@ -10052,9 +10057,18 @@ async function renderRemote(tok, sid) {
   $("#r-prev").onclick = () => cmd({ cmd: "previous" });   // (back to the start; at its start, the one before)
   // the TV's arrows, OK and Back, as its own remote (the UI audit's Q8); Audio and Subtitles open its menu, to pick in with them
   for (const b of view.querySelectorAll(".remote [data-key]")) b.onclick = () => cmd({ cmd: "key", key: b.dataset.key });
+  // a TV app that lists them (its screen's state): picked here, on the phone (the owner's pick, 2026-11-07); else its own menu
   for (const b of view.querySelectorAll(".remote [data-tracks]")) b.onclick = () => {
-    cmd({ cmd: "tracks", kind: b.dataset.tracks });
-    toast(`${b.dataset.tracks === "audio" ? "Audio" : "Subtitles"} is open on ${sc.name}: pick with the arrows and OK`);
+    const kind = b.dataset.tracks, name = kind === "audio" ? "Audio" : "Subtitles", tr = st?.tracks, list = tr?.[kind];
+    if (Array.isArray(list) && (list.length || kind === "text")) {
+      const pick = (i, label) => { cmd({ cmd: "tracks", kind, pick: i }); toast(`${name} on ${sc.name}: ${label}`); };
+      const off = kind === "text" ? [{ label: list.length ? "Off" : "Off (this version has none)", icon: tr.textOff ? "check" : "blank", run: () => pick(-1, "Off") }] : [];
+      Menu.show(`<div class="menu-title">${name} on ${esc(sc.name)}</div>`,
+        [...off, ...list.map((t, i) => ({ label: t.label, icon: t.on && !(kind === "text" && tr.textOff) ? "check" : "blank", run: () => pick(i, t.label) }))]);
+      return;
+    }
+    cmd({ cmd: "tracks", kind });
+    toast(`${name} is open on ${sc.name}: pick with the arrows and OK`);
   };
   $("#r-fwd").onclick = () => cmd({ cmd: "seek", by: 10 });
   if ($("#r-sleep")) $("#r-sleep").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">Sleep timer on ${esc(sc.name)}</div>

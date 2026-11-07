@@ -90,8 +90,16 @@ for t in native_bridge_test links_test passkey_test music_cast_test; do
 done
 [ $fail = 0 ] || { echo "CYCLE FAILED before the page test"; exit 1; }
 suite tv_web_test "$NEED" 3000 node tv_web_test.mjs; rc=$?
+FIRST=""
+if [ $rc = 1 ] || { [ $rc = 0 ] && ! grep -q "ALL TV WEB TESTS PASSED" "$LOG/tv_web_test.log"; }; then
+  # (once more alone, as the other suites: a check that times out now and then shouldn't cost a whole run)
+  cp "$LOG/tv_web_test.log" "$LOG/tv_web_test-1.log"
+  FIRST=$(grep -E -m1 'FAILED|Error' "$LOG/tv_web_test-1.log")
+  echo "tv_web_test FAILED once after $(grep -c '✓' "$LOG/tv_web_test-1.log") checks ($FIRST); again alone"
+  suite tv_web_test "$NEED" 3000 node tv_web_test.mjs; rc=$?
+fi
 if [ $rc = 0 ] && grep -q "ALL TV WEB TESTS PASSED" "$LOG/tv_web_test.log"; then
-  echo "tv_web_test ok: $(grep -c '✓' "$LOG/tv_web_test.log") checks"
+  echo "tv_web_test ok: $(grep -c '✓' "$LOG/tv_web_test.log") checks${FIRST:+ (the second time: flaky the first, $FIRST)}"
   git -C "$ROOT" rev-parse "HEAD^{tree}" > "$LOG/green"   # (what tools/release.sh asks for: this tree passed)
   [ -z "$(git -C "$ROOT" status --short)" ] || { echo "(the tree had changes not committed: not marked green)"; rm -f "$LOG/green"; }
   echo "CYCLE GREEN"

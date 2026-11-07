@@ -23,6 +23,7 @@ import android.widget.TextView
 import androidx.core.graphics.PathParser
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -41,6 +42,8 @@ import kotlin.math.roundToInt
  */
 @UnstableApi
 class ControlsStyle(private val activity: MainActivity, private val view: PlayerView) {
+    /** Material 3's tonal fill on the video: a light grey that reads over a bright or a dark picture. */
+    private val TONAL = 0x2EFFFFFF
     private fun dp(n: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, n.toFloat(), activity.resources.displayMetrics).roundToInt()
     private fun <T : View> find(id: Int): T? = view.findViewById(id)
 
@@ -57,7 +60,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         positionText?.text = String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
     }
     init {
-        if (activity.isTV) lookAll(controller)   // (a TV: focus that shows from the couch; phones keep Media3's ripple)
+        lookAll(controller)   // (Material 3's tonal buttons, on a TV and a phone: the owner's pick, 2026-11-07)
         (controller as? androidx.media3.ui.PlayerControlView)?.setProgressUpdateListener { position, _ -> hourPlace(position) }
         find<View>(androidx.media3.ui.R.id.exo_progress)?.let { it as? androidx.media3.ui.TimeBar }?.addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
             override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) = hourPlace(position)
@@ -106,15 +109,16 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private var addon = false   // a movie or an episode (from the profile's addon), not a YouTube video
     private var metaId: String? = null
 
-    /** An icon button's look: on focus a light disc with a white ring, plain to see across the room (Media3's own was
-     *  a faint grey circle: the QA report's m4); pressed, the disc; otherwise nothing. */
+    /** An icon button's look, Material 3's tonal icon button (the owner's pick, 2026-11-07): a soft disc always; on
+     *  focus a light disc with a white ring, plain to see across the room (Media3's own was a faint grey circle: the QA
+     *  report's m4); pressed, lighter. */
     private fun focusLook(): android.graphics.drawable.Drawable = android.graphics.drawable.StateListDrawable().apply {
         fun disc(fill: Int, stroke: Int) = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(fill); if (stroke != 0) setStroke(dp(3), stroke)
         }
-        addState(intArrayOf(android.R.attr.state_focused), disc(0x55FFFFFF, Color.WHITE))
-        addState(intArrayOf(android.R.attr.state_pressed), disc(0x40FFFFFF, 0))
-        addState(intArrayOf(), android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        addState(intArrayOf(android.R.attr.state_focused), disc(0x59FFFFFF, Color.WHITE))
+        addState(intArrayOf(android.R.attr.state_pressed), disc(0x47FFFFFF, 0))
+        addState(intArrayOf(), disc(TONAL, 0))
     }
 
     /** Media3's own icon buttons (play, previous, next, CC, the gear...) get the same look as ours. */
@@ -150,9 +154,9 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             fun shape(fill: Int, stroke: Int) = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dp(22).toFloat(); setColor(fill); if (stroke != 0) setStroke(dp(2), stroke)
             }
-            addState(intArrayOf(android.R.attr.state_focused), shape(0x40FFFFFF, Color.WHITE))
-            addState(intArrayOf(android.R.attr.state_pressed), shape(0x40FFFFFF, 0))
-            addState(intArrayOf(), shape(0x1FFFFFFF, 0))
+            addState(intArrayOf(android.R.attr.state_focused), shape(0x59FFFFFF, Color.WHITE))
+            addState(intArrayOf(android.R.attr.state_pressed), shape(0x47FFFFFF, 0))
+            addState(intArrayOf(), shape(TONAL, 0))
         }
         setPadding(dp(14), dp(8), dp(18), dp(8))
         isFocusable = true
@@ -322,7 +326,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             if (tv || page) "Search" to "search" else null,
             "Stats" to "stats",
         )
-        android.app.AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle(title.text.toString().ifBlank { "This video" })
             .setItems(items.map { it.first }.toTypedArray()) { d, i -> d.dismiss(); act(items[i].second) }
             .show()

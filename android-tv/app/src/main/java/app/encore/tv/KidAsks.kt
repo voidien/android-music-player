@@ -93,6 +93,7 @@ object KidAsks {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(c.getColor(R.color.accent))   // (Encore's red on the icon and actions, where Android shows it)
             .setContentTitle(words.ifEmpty { "One of your kids asks" }.take(200))
             .setContentText(error ?: "Yes or no?")
             .setContentIntent(open)

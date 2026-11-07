@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 
 /**
@@ -117,7 +118,7 @@ class CaptionLook(private val activity: MainActivity, private val view: PlayerVi
         }
         names += "Caption style…"
         names += "Move captions…"
-        android.app.AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("Captions")
             .setItems(names.toTypedArray()) { d, i ->
                 d.dismiss()

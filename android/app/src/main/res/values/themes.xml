@@ -2,12 +2,36 @@
 <resources>
     <color name="bg">#0F0F10</color>
     <color name="accent">#FF4D5A</color>
-    <style name="Theme.Encore" parent="android:Theme.Material.NoActionBar">
+    <!-- Material 3 for the app's own parts (docs/encore-tv-plan.md §I item 15): its dialogs, the cast chooser and its
+         notifications' colour, from Encore's red on its near-black (never the wallpaper's colours: the pages keep
+         Encore's look, and so does this). -->
+    <style name="Theme.Encore" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#5C1A20</item>
+        <item name="colorOnPrimaryContainer">#FFDADB</item>
+        <item name="colorSecondary">@color/accent</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSurface">@color/bg</item>
+        <item name="colorOnSurface">#ECECEE</item>
+        <item name="colorOnSurfaceVariant">#B9B9BF</item>
+        <item name="colorSurfaceContainerHigh">#232326</item>
+        <item name="colorOutline">#6E6E75</item>
+        <item name="android:colorBackground">@color/bg</item>
         <item name="android:windowBackground">@color/bg</item>
+        <!-- (framework widgets in the app's own views: the dialogs' sliders) -->
         <item name="android:colorAccent">@color/accent</item>
-        <item name="android:colorPrimary">@color/bg</item>
+        <item name="android:colorControlActivated">@color/accent</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Encore.Dialog</item>
+    </style>
+    <style name="ThemeOverlay.Encore.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <!-- (at once, as Encore TV's: the QA report's m5) -->
+        <item name="android:windowAnimationStyle">@null</item>
+        <!-- a focused row or button as plain to see as before (Material 3's own focus is fainter: a TV is across the room) -->
+        <item name="colorControlHighlight">#40FFFFFF</item>
+        <item name="android:colorControlHighlight">#40FFFFFF</item>
     </style>
 </resources>

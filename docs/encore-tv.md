@@ -581,8 +581,12 @@ docs/encore-tv-plan.md §I "The UI audit's answers".
   presses them as its own remote would, through `Instrumentation` into whichever of its windows has the focus (a player
   menu's dialog too), else into the activity while it's in front; in a browser they're the page's keys (OK clicks what
   has the focus; Back closes a menu, else goes back). A movie's or an episode's Audio and Subtitles (`{cmd: "tracks"}`)
-  open the TV's own menu (`Bridge.openTracks`; in a browser `WebSound`, `AddonSubs`), picked in with the arrows: the
-  phone doesn't list the tracks itself. Not tried on the box yet.
+  open the TV's own menu (`Bridge.openTracks`; in a browser `WebSound`, `AddonSubs`), picked in with the arrows.
+  **With the TV app that has it (the owner's pick, 2026-11-07), the phone lists them:** the app tells the page its tracks as
+  they change (`{type: "tracklist"}`, `TracksMenu.listJson`, the Audio menu's own names), the page puts them in the
+  screen's state (`tracks: {audio, text, textOff}`, cleaned in `tv.clean_state`), and the phone's Audio and Subtitles
+  show them as a menu; a tap sends `{cmd: "tracks", kind, pick}` (subtitles -1: off) to `Bridge.pickTrack`. A TV
+  without that app (or in a browser) opens its own menu, as before. Not tried on the box yet.
 - **A film's sound with a phone's screen off** (0.2.173, the page only): a phone browser stops a video in the background,
   so a movie or an episode (a version's file, which has no sound-only stream as YouTube's do) goes on as its sound from
   the server (`WebSound.background`, from `setAudioOnly` on the same screen-off rule as YouTube's Sound only): the

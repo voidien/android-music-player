@@ -1,6 +1,6 @@
 package app.encore.tv
 
-import android.app.AlertDialog
+import android.content.DialogInterface
 import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -10,6 +10,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import java.util.Locale
 
@@ -92,7 +93,7 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
         val t = if (textOff) "Off" else text.firstOrNull { it.selected }?.name ?: "Off"
         val items = arrayOf("Audio: $a", "Subtitles: $t", "Picture size: " + (PictureSize.NAMES[activity.picture.mode] ?: "Fit"),
             "Sound: " + Sound.name(Sound.settings.mode), "Subtitle timing: " + Sync.subsLabel(), "Audio delay: " + Sync.audioLabel())
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("Audio, subtitles, picture & sound")
             .setItems(items) { d, which ->
                 d.dismiss()
@@ -131,7 +132,7 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
         val names = list.map { if (it.playable) it.name else "${it.name} · this box can't play it" }
         val offer = lendOffer
         val extra = listOfNotNull(offer, "Audio delay: ${Sync.audioLabel()}…")
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("Audio")
             .setSingleChoiceItems((names + extra).toTypedArray(), checked) { d, which ->
                 d.dismiss()
@@ -165,7 +166,7 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
         val names = (listOf(if (list.isEmpty()) "Off (this version has none)" else "Off") + list.map { it.name } + extra).toTypedArray()
         val sel = list.indexOfFirst { it.selected }
         val checked = if (off || sel < 0) 0 else sel + 1
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("Subtitles")
             .setSingleChoiceItems(names, checked) { d, which ->
                 d.dismiss()
@@ -232,14 +233,14 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
                 activity.toPage(org.json.JSONObject().put("type", "subshift").put("id", id).put("ms", ms))   // (remembered for this version)
             } else Prefs.setAudioDelay(activity, ms)
         }
-        val d = AlertDialog.Builder(activity)
+        val d = MaterialAlertDialogBuilder(activity)
             .setTitle(if (subs) "Subtitle timing" else "Audio delay")
             .setView(box)
             .setPositiveButton("Done") { _, _ -> keep() }
             .setNeutralButton("As it is", null)
             .setOnCancelListener { keep() }   // (Back keeps what you see and hear)
             .show()
-        d.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { bar.progress = steps }
+        d.getButton(DialogInterface.BUTTON_NEUTRAL)?.setOnClickListener { bar.progress = steps }
         bar.requestFocus()
     }
 
@@ -255,7 +256,7 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
                 setSpan(android.text.style.ForegroundColorSpan(0xB3FFFFFF.toInt()), from, length, 0)
             }
         }.toTypedArray<CharSequence>()
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("Picture size: how the picture fits the screen")
             .setSingleChoiceItems(items, modes.indexOf(activity.picture.mode)) { d, which ->
                 d.dismiss()

@@ -1,7 +1,6 @@
 package app.encore.tv
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -25,6 +24,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -336,7 +336,7 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
         val now = p.currentPosition
         val names = chapters.map { "${fmt(it.first)}   ${it.second}" }.toTypedArray()
         val cur = chapters.indexOfLast { now >= it.first }.coerceAtLeast(0)
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("Chapters")
             .setSingleChoiceItems(names, cur) { d, which ->
                 p.seekTo(chapters[which].first)
