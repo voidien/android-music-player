@@ -18,6 +18,7 @@ SLOW = 3.0      # seconds: listed under "slowest lately"
 _lock = threading.Lock()
 _kinds = {}     # (group, name) -> deque[(seconds, at, ok)]
 _errors = {}    # (group, name) -> (what went wrong last, when)
+SERVICES_NOT = ("Server", "Device")   # (groups that aren't another service: What went wrong this week)
 
 
 def add(group, name, secs, ok=True):
@@ -35,6 +36,10 @@ def add(group, name, secs, ok=True):
                 return
             d = _kinds[k] = collections.deque(maxlen=KEEP)
         d.append((secs, time.time(), bool(ok)))
+    if not ok and not k[0].startswith(SERVICES_NOT):
+        import problems
+        why = _errors.get(k)
+        problems.note("service", k[0], f"{k[1]}: {why[0]}" if why and time.time() - why[1] < 5 else k[1])
 
 
 def failed(group, name, why):

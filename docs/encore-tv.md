@@ -308,6 +308,17 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   manifest times, problems (a video that wouldn't start, a relay that broke, and player errors the page reports
   via `POST /api/tv/report`, with whether its automatic retry fixed it), and the server's memory, CPU, disk.
   The page refreshes every 10 s while open.
+- **What went wrong this week (0.2.189, §I item 17's idea; the defaults: .claude/solo-questions.md Q15):** what Server
+  stats keeps above is in memory since the server started, so `server/problems.py` counts problems per day in the store
+  (`problem_days`: day, kind, what, count, the last message with no addresses or keys, when; kept 60 days; written a
+  minute at most after, `problems.note` → `flush`). Counted: the server's own errors (`app.record_error`, by where),
+  the pages' (by where), a call to another service that failed (`timings.add` with ok false: your addon, TMDB, Trakt,
+  AniList, YouTube; not the server's own requests or a device's), playback that didn't start or stopped
+  (`tv.STATS.problem`, by title), and a Live TV list or guide not read (livetv.py); recordings that failed, were
+  missed or came out partial are read from `tv_recordings`. Server stats → What went wrong (after Health): the last 7
+  days or last week (Sunday to Saturday), by kind, each kind's 20 most with how many, on how many days, the last
+  message and when (`GET /api/admin/problems`, admins). Admins get "What went wrong last week" in Alerts from Sunday to
+  Tuesday when anything did (`problems.week_alert` in alerts.py; key `wrong:<sunday>`, kind `wrong`, opens Server stats).
 - **HDR10 and phone sizes:** YouTube's HDR10 copies (VP9 profile 2, AV1 10-bit) are families of their own
   (`vp9hdr`, `av1hdr`, with full codecs strings: yt-dlp's aren't usable, and CICP colour properties in the MPD),
   offered only when the app says so: `Decoders.kt` lists them when the screen takes HDR10 (`Display` HDR types; on a
@@ -468,7 +479,10 @@ casting ends, or when a song is played here again: `PlayerLink.setTrack`). The p
 
 The casting code was written twice (Encore and Encore TV). Now **`web-shared/screens.js`** is the one place to change it, for both pages
 (`/shared/screens.js` on both sites; each `index.html` and service worker lists it). `ScreenKit(config)` returns:
-- `Screen`: this device as a screen (id/name/on in localStorage, the event stream, the report-while-driven loop);
+- `Screen`: this device as a screen (id/name/on in localStorage, the event stream, the report-while-driven loop). A stream the
+  server answers with an error (Tailscale's 502 while the server restarts, a 503 at `MAX_LISTENERS`/`MAX_PROFILE_LISTENERS`)
+  is closed for good by the browser, so `listen()` opens it again: 2 s, doubling up to 60 s, at once on `online`;
+  `listening` is false meanwhile, and `onStart` runs again once it's back (music says what it plays);
 - `Cast`: the phone side: the line to the screen (watch, reconnect, "Reconnect"), the bar on every page, the Android notification
   hook (`castState` / `encore-cast`), resume after a reload, armed ("cast first") and Chromecast-as-a-screen hooks;
 - `pickScreen`, `chooseOne`, `takeOver`, `castFirst`: the pickers and the top-bar button;
@@ -592,6 +606,30 @@ docs/encore-tv-plan.md §I "The UI audit's answers".
   phone's list as "<name> (paired)" and takes every command, its own kids rules still applying when it's on a kids
   profile. Encore TV's screens only (not music's); a kids profile can't pair, nor can a TV on one show a code (the kids
   gate's ALLOW doesn't have the routes). Defaults the owner hasn't picked yet: .claude/solo-questions.md Q10.
+- **A sidebar on a computer** (0.2.185, Q3): Account → Layout on this device → On a computer: "Tabs at the top, the video
+  in a corner" (as before, the default) or "A sidebar, the video in a bar along the bottom" (`Desk.STYLES`,
+  `Desk.style()`, `Desk.setStyle()`, kept per browser as `tv.deskStyle`). The sidebar is `body.desk-side`, on only with
+  `desk-wide` (a computer's menus and clicks and the Automatic, Desktop or Rows layout) and a window 900 px wide or more
+  (style.css, after the corner player): the logo fixed at the top left, the tabs (`.side-nav`) fixed down the left
+  below it (216 px, `--sidebar`), the search, bell, cast and avatar along the top, the page beside the sidebar, and the
+  video you're browsing with (`#dock`, not the cast bar) a 76 px bar along the bottom with its 112×63 picture at the
+  left. The top bar has no blur in it: a backdrop-filter makes its fixed parts go by the bar instead of the window.
+- **Music's queue on the server** (0.2.186, Q2): what a music page plays goes up to the server (`music_queue`, one row
+  per profile: server/store.py; `GET`/`POST /api/queue` in server/app.py; `QSync` in web/app.js): the whole queue in play
+  order, as `savePos` keeps it (20 songs before the one playing, 300 after), a second after it changes or another song
+  starts; otherwise only the place (`{place: true}`: the song's spot, how far in, playing or not) every 30 s while
+  playing, on a pause or a seek, and as the page goes (with keepalive: a whole queue is too big for it). Nothing goes up
+  until something plays there or its queue is edited there (`QSync.arm`): a page that only restored a queue, or took one
+  up, doesn't send it back. A page with nothing playing takes up a newer queue another device sent (by its screen id,
+  `Screen.id()`), paused where it got to, with "Carrying on from …": as it starts (`restore`, before its own copy) and
+  when it's looked at again (`comeBack`, at most every 30 s; not while it casts or is cast to). The server keeps what's
+  playing on one device over what's paused on another for 90 s (`MUSIC_QUEUE_HOLD`: a screen going back to what it had
+  before a cast); takes a place only from the device that sent the queue, while it has that song there; and leaves out
+  a song it can't keep (not the one playing: 400). Continue here on the remote asks the server for the screen's queue
+  before it stops it (`beforeHere`, web-shared/screens.js) and plays it from the same song (`Player.take`); an older
+  screen's, or one that hasn't sent it: that song and radio, as before. Stop casting is unchanged. Not done: the music
+  Android app's own player (Android Auto, the page closed) doesn't send its queue. Defaults the owner hasn't picked
+  yet: .claude/solo-questions.md Q12.
 
 ## The box test with a test profile (0.2.146, app 1.0.184; 2026-11-05)
 
@@ -1298,6 +1336,15 @@ The owner picked all four from a brainstorm of layouts and card styles.
   - The sound fades over the last 30 s (the app: `PlayerLink.sleep`; an even fade to the ear), then it pauses at full volume again (a press on Play later isn't silent) and the screen goes black: the app's Screen off with its own note; a browser, a black cover. Any button brings the picture back, paused where it was.
   - A press during the fade keeps you watching: the timer goes off and the sound comes back.
   - The owner's TV turns its backlight off on a black picture, so this is the "TV sleeps" part; the app doesn't power the box off.
+
+## Notes over the video (the app; written on `roadie/video-notes`, not released)
+
+- The page's notes (`toast` in web-tv/app.js: "That version wouldn't play: trying …", "Nothing plays after this one",
+  "Sleep timer: 30 minutes", "Sound only"…) are on the page, which the app hides while a video fills the screen. So
+  `toast` hands each one to the app as well (`EncoreTVAndroid.note(text, ms)`; an app from before hasn't it), and the
+  app shows it over the video (`VideoNote.kt`: at the top in the middle, Encore's dark grey, bigger on a TV) for the
+  page's time, kept between 1.5 and 10 s. Only while the page is hidden and not in the little window; gone at once when
+  the page shows again (its own note is there). The text only: a note's button (Undo) stays on the page.
 
 ## Alerts (0.2.111)
 

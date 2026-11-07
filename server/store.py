@@ -392,6 +392,18 @@ MIGRATIONS = [
      "REFERENCES users(id) ON DELETE CASCADE, channel TEXT NOT NULL, title TEXT NOT NULL, key TEXT NOT NULL, "
      "item TEXT NOT NULL, created REAL NOT NULL, UNIQUE (user_id, channel, key))",
      "DROP TABLE IF EXISTS tv_record_series"),
+    # music's queue and place on the server (the UI audit's Q2, the owner's pick 2026-11-06: "like Encore TV's"), so they
+    # follow you between devices and Continue here brings the whole queue: one row per profile, the device that sent it
+    # last (its screen id and name), whether it was playing, and when (the server's clock)
+    ("CREATE TABLE IF NOT EXISTS music_queue (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+     "data TEXT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', playing INTEGER NOT NULL DEFAULT 0, "
+     "updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS music_queue"),
+    # What went wrong this week (problems.py, §I item 17's idea): problems counted per day, kind (server, page,
+    # service, playback, livetv) and what (where, which service, which title), with the last message; kept 60 days
+    ("CREATE TABLE IF NOT EXISTS problem_days (day TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, "
+     "count INTEGER NOT NULL DEFAULT 0, last TEXT NOT NULL DEFAULT '', last_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, kind, what))",
+     "DROP TABLE IF EXISTS problem_days"),
 ]
 
 
@@ -782,6 +794,56 @@ def history_ids(uid, app=""):
 
 def clear_history(uid, app=""):
     _tx(f"DELETE FROM {_t('history', app)} WHERE user_id=?", (uid,))
+
+
+# music's queue on the server (app.py api_queue): what each profile plays, in play order, and where
+MUSIC_QUEUE_MAX = 330   # (20 before the song playing and 300 after, as the page keeps them, and a few to spare)
+MUSIC_QUEUE_HOLD = 90   # seconds: what's playing on one device isn't replaced by what's paused on another for this long
+
+
+def music_queue(uid):
+    r = conn().execute("SELECT * FROM music_queue WHERE user_id=?", (uid,)).fetchone()
+    if not r:
+        return None
+    return {**json.loads(r["data"]), "device": r["device"], "name": r["name"], "playing": bool(r["playing"]), "updated": r["updated"]}
+
+
+def set_music_queue(uid, data, device, name, playing):
+    """Keep a profile's queue and place (data: {queue, idx, pos, radio}). Not over another device's that was playing
+    in the last MUSIC_QUEUE_HOLD seconds when this one isn't playing (a screen going back to what it had before a cast,
+    a page left paused): True when kept."""
+    if len(data.get("queue") or []) > MUSIC_QUEUE_MAX:
+        raise ValueError(f"a queue holds up to {MUSIC_QUEUE_MAX} songs here")
+    c, now = conn(), time.time()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT device, playing, updated FROM music_queue WHERE user_id=?", (uid,)).fetchone()
+        if r and not playing and r["device"] != device and r["playing"] and now - r["updated"] < MUSIC_QUEUE_HOLD:
+            return False, r["updated"]
+        c.execute("INSERT INTO music_queue (user_id, data, device, name, playing, updated) VALUES (?,?,?,?,?,?) "
+                  "ON CONFLICT(user_id) DO UPDATE SET data=excluded.data, device=excluded.device, name=excluded.name, "
+                  "playing=excluded.playing, updated=excluded.updated",
+                  (uid, json.dumps(data, separators=(",", ":")), device, name, 1 if playing else 0, now))
+    return True, now
+
+
+def set_music_place(uid, device, idx, track_id, pos, playing):
+    """Where the song playing is (its place in the queue, how far in, playing or not), from the device that sent the
+    queue, while it still has the same song at idx: True when kept."""
+    c, now = conn(), time.time()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT data, device FROM music_queue WHERE user_id=?", (uid,)).fetchone()
+        if not r or r["device"] != device:
+            return False, None
+        data = json.loads(r["data"])
+        q = data.get("queue") or []
+        if not (0 <= idx < len(q)) or q[idx].get("id") != track_id:
+            return False, None
+        data["idx"], data["pos"] = idx, pos
+        c.execute("UPDATE music_queue SET data=?, playing=?, updated=? WHERE user_id=?",
+                  (json.dumps(data, separators=(",", ":")), 1 if playing else 0, now, uid))
+    return True, now
 
 
 def top_played(uid, days=30, limit=20, app=""):
@@ -1928,6 +1990,25 @@ def add_bw_day(day, uid, path, nbytes, secs):
                   (day, uid or 0, path, int(nbytes), float(secs)))
         if secrets.randbelow(200) == 0:   # now and then: only the last 90 days
             c.execute("DELETE FROM bw_days WHERE day < ?", (time.strftime("%Y-%m-%d", time.localtime(time.time() - 90 * 86400)),))
+
+
+def problems_add(rows, keep_from):
+    """problems.flush: [(day, kind, what, count, last message, when)] added to each day's counts; days before keep_from go."""
+    c = conn()
+    with c:
+        c.executemany("INSERT INTO problem_days (day, kind, what, count, last, last_at) VALUES (?,?,?,?,?,?) "
+                      "ON CONFLICT(day, kind, what) DO UPDATE SET count = count + excluded.count, "
+                      "last = CASE WHEN excluded.last != '' THEN excluded.last ELSE last END, last_at = MAX(last_at, excluded.last_at)", rows)
+        c.execute("DELETE FROM problem_days WHERE day < ?", (keep_from,))
+
+
+def problems_between(first, last):
+    """Each kind and what's count over the days first..last (both counted): [{kind, what, count, days, last, last_at}]."""
+    return [dict(r) for r in conn().execute(
+        "SELECT kind, what, SUM(count) AS count, COUNT(*) AS days, MAX(last_at) AS last_at, "
+        "(SELECT p2.last FROM problem_days p2 WHERE p2.kind = p.kind AND p2.what = p.what AND p2.day >= ? AND p2.day <= ? "
+        " AND p2.last != '' ORDER BY p2.last_at DESC LIMIT 1) AS last "
+        "FROM problem_days p WHERE day >= ? AND day <= ? GROUP BY kind, what", (first, last, first, last))]
 
 
 def bw_days(since_day):

@@ -847,6 +847,8 @@ class Stats:
             self.totals["problems"] += 1
             self.problems.appendleft({"at": time.time(), "kind": kind, "user": uid, "video": vid, "title": title,
                                       "message": message, **extra})
+        import problems
+        problems.note("playback", title or vid, f"{kind}: {message}")
 
     def snapshot(self, names):
         now = time.time()

@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.184";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.185";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -95,15 +95,17 @@ const Net = (() => {
 })();
 const isOnline = () => navigator.onLine && Net.ok();
 
+// (quiet: a call in the background with a short wait of its own, music's queue on the server: one that times out or
+// fails doesn't put up "Can't reach your server"; the page's own calls still do)
 async function api(path, opts = {}) {
-  const { timeout = 15000, body, ...rest } = opts;
+  const { timeout = 15000, body, quiet = false, ...rest } = opts;
   const c = new AbortController(), t = setTimeout(() => c.abort(), timeout);
   let r;
   try {
     const headers = { "Content-Type": "application/json", ...(Net.ok() ? {} : { "X-Prefer-Cache": "1" }) };
     r = await fetch(path, { headers, ...rest, body: body === undefined ? undefined : JSON.stringify(body), signal: c.signal });
   } catch {
-    Net.down();
+    if (!quiet) Net.down();
     throw new Error("Can't reach your server");
   } finally { clearTimeout(t); }
   if (r.headers.get("X-Offline")) Net.down(); else Net.up();
@@ -1140,7 +1142,15 @@ async function renderRemote(tok, sid) {
   draw();
   // play/pause, next, volume, seek, Reconnect, Stop casting, Continue here: shared (web-shared/screens.js)
   rm = wireRemote({ sc, get st() { return st; }, set st(v) { st = v; }, draw, fmtTime,
-    here: async (t, at) => { if (t) { Player.load([t], 0, { radio: true }); Player.seekWhenReady(at); location.hash = "#/"; } } });
+    // Continue here: the screen's whole queue from the song it's on (QSync: what it sent last), else that song and
+    // similar ones after it as before (an older screen, or one that hasn't sent its queue)
+    beforeHere: async (t) => { const q = t ? await api("/api/queue", { timeout: 4000, quiet: true }) : null; return q?.device === sc.id && q.queue?.some((x) => x.id === t.id) ? q : null; },
+    here: async (t, at, q) => {
+      if (!t) return;
+      if (q) { let i = q.queue.findIndex((x, k) => x.id === t.id && k >= (q.idx || 0)); if (i < 0) i = q.queue.findIndex((x) => x.id === t.id); Player.take(q, i, at, true); }
+      else { Player.load([t], 0, { radio: true }); Player.seekWhenReady(at); }
+      location.hash = "#/";
+    } });
   $("#r-prev").onclick = () => cmd({ cmd: "previous" });
   $("#r-shuffle").onclick = () => { st.shuffle = !st.shuffle; draw(); cmd({ cmd: "shuffle", on: st.shuffle }); };
   $("#r-repeat").onclick = () => { st.repeat = { off: "all", all: "one", one: "off" }[st.repeat || "off"]; draw(); cmd({ cmd: "repeat", mode: st.repeat }); };
@@ -2132,7 +2142,7 @@ const Player = (() => {
     if (!quiet && !local && Cast.screen) { castEnqueue(tracks, false); return; }
     if (!queue.length) { load(tracks, 0, { local }); return; }
     for (const t of tracks) { queue.push({ ...t }); order.push(queue.length - 1); }
-    renderQueue(); savePos(true); nativeUpcoming();
+    renderQueue(); QSync.arm(); savePos(true); nativeUpcoming();
     if (!quiet) updateUpNext();
   }
   function playNext(tracks, local = false) {
@@ -2141,7 +2151,7 @@ const Player = (() => {
     const pos = order.indexOf(idx);
     const added = tracks.map((t) => { queue.push({ ...t }); return queue.length - 1; });
     order.splice(pos + 1, 0, ...added);
-    renderQueue(); savePos(true); nativeUpcoming();
+    renderQueue(); QSync.arm(); savePos(true); nativeUpcoming();
   }
   function removeAt(qi) {
     if (qi === idx || !queue[qi]) return;
@@ -2149,7 +2159,7 @@ const Player = (() => {
     queue.splice(qi, 1);
     order = order.filter((i) => i !== qi).map((i) => (i > qi ? i - 1 : i));
     if (idx > qi) idx--;
-    renderQueue(); savePos(true); nativeUpcoming();
+    renderQueue(); QSync.arm(); savePos(true); nativeUpcoming();
   }
   // The queue: a song to another place after the one playing (k: its place among the songs still to come)
   function moveUpcoming(qi, k) {
@@ -2157,7 +2167,7 @@ const Player = (() => {
     if (p <= pos) return;
     order.splice(p, 1);
     order.splice(Math.max(pos + 1, Math.min(order.length, pos + 1 + k)), 0, qi);
-    renderQueue(); savePos(true); nativeUpcoming();
+    renderQueue(); QSync.arm(); savePos(true); nativeUpcoming();
     $(`#np-queue li[data-q="${qi}"] .q-item`)?.focus({ preventScroll: true });
   }
   // nothing after this song (Autoplay may still add similar ones)
@@ -2165,7 +2175,7 @@ const Player = (() => {
     if (idx < 0) return;
     const t = queue[idx];
     queue = [t]; order = [0]; idx = 0; radioSeed = null;
-    renderQueue(); savePos(true); nativeUpcoming();
+    renderQueue(); QSync.arm(); savePos(true); nativeUpcoming();
     toast("Queue cleared");
   }
   function highlight() {
@@ -2221,19 +2231,83 @@ const Player = (() => {
       else recover("stalled");
     }, 15000);
   }
-  // --- survive reloads (e.g. Android pull-to-refresh): remember the song AND the spot in it
+  // --- music's queue on the server (the UI audit's Q2, the owner's pick 2026-11-06: "like Encore TV's"), so it follows
+  // you between devices. What plays here goes up: the whole queue (in play order, as savePos keeps it) when it changes
+  // or another song starts, and only the place (the song's spot in it, how far in, playing or not) every 30 s while
+  // playing, on a pause or a seek and as the page goes. Nothing goes up until something plays here or the queue is
+  // changed here (a page that only restored a queue, or took one up, doesn't send it back). A page that isn't playing
+  // takes up a newer queue another device sent, paused where it got to: as it starts (restore) and when it's looked at
+  // again (comeBack). The server keeps what's playing on one device over what's paused on another for 90 s (a screen
+  // going back to what it had before a cast). Continue here on the remote brings a screen's whole queue (renderRemote).
+  const QSync = (() => {
+    const SYNCED = () => ukey("qsync");   // the server's time of the queue sent from here or taken up here, last
+    let armed = false, own = false, sig = "", last = null, timer = null, sentAt = 0, pulledAt = 0;
+    const device = () => Screen.id();
+    const name = () => { try { return store.get("screenName", "") || window.EncoreAndroid?.deviceName?.() || ""; } catch { return ""; } };
+    const ids = (s) => `${s.radio ? 1 : 0}|${s.queue.map((t) => t.id).join(",")}`;
+    function send(body, keepalive = false) {
+      sentAt = Date.now();
+      return api("/api/queue", { method: "POST", body: { ...body, device: device() }, keepalive, timeout: 10000, quiet: true }).then((r) => {
+        own = !!r.kept;
+        if (r.kept && r.updated) store.set(SYNCED(), r.updated);
+      }).catch(() => { own = false; /* offline, or a profile without music: the next one goes */ });
+    }
+    function full() {
+      clearTimeout(timer); timer = null;
+      if (!last || !state.me) return;
+      sig = ids(last);
+      send({ ...last, name: name() });
+    }
+    function place(keepalive = false) {
+      const t = last?.queue[last.idx];
+      if (t) send({ place: true, idx: last.idx, id: t.id, pos: last.pos, playing: last.playing }, keepalive);
+    }
+    return {
+      arm() { armed = true; },
+      // each save: the whole queue soon when it's changed (or the server has another device's), else the place now and then
+      saw(s, force, going) {
+        last = s;
+        if (!armed || !state.me) return;
+        if (!own || ids(s) !== sig) { if (going) full(); else if (!timer) timer = setTimeout(full, 1000); return; }
+        if (force || going || Date.now() - sentAt > 30000) place(going);   // (as the page goes: small enough to go with it)
+      },
+      // a newer queue from another device (or null): to take up while nothing plays here
+      async pull(timeout = 4000) {
+        pulledAt = Date.now();
+        try {
+          const q = await api("/api/queue", { timeout, quiet: true });
+          return q.queue?.length && q.device !== device() && q.updated > store.get(SYNCED(), 0) && q.queue[q.idx] ? q : null;
+        } catch { return null; }
+      },
+      took(q) { if (q.updated) store.set(SYNCED(), q.updated); armed = false; own = false; sig = ""; clearTimeout(timer); timer = null; },
+      get pulledAt() { return pulledAt; },
+    };
+  })();
+  // --- survive reloads (e.g. Android pull-to-refresh): remember the song AND the spot in it (and QSync above)
   let lastSave = 0;
-  function savePos(force = false) {
+  function savePos(force = false, { going = false, stopping = false } = {}) {
     if (!queue.length || !state.me || (!force && Date.now() - lastSave < 2000)) return;
     lastSave = Date.now();
     const pos = order.indexOf(idx);
     const keep = order.slice(Math.max(0, pos - 20), pos + 300).map((qi) => queue[qi]);   // cap what's stored
-    store.set(ukey("queue"), { queue: keep.map(({ src, ...t }) => t), idx: keep.indexOf(queue[idx]), pos: audio.currentTime || lastPos || 0, playing: wantPlaying && !audio.paused, radio: !!radioSeed });
+    const s = { queue: keep.map(({ src, ...t }) => t), idx: keep.indexOf(queue[idx]), pos: audio.currentTime || lastPos || 0, playing: !stopping && wantPlaying && !audio.paused, radio: !!radioSeed };
+    store.set(ukey("queue"), s);
+    QSync.saw(s, force, going);
   }
   audio.addEventListener("pause", () => savePos(true));
   audio.addEventListener("seeked", () => savePos(true));
-  window.addEventListener("pagehide", () => savePos(true));
-  document.addEventListener("visibilitychange", () => { if (document.hidden) savePos(true); });
+  audio.addEventListener("play", () => { QSync.arm(); savePos(true); });
+  window.addEventListener("pagehide", () => savePos(true, { going: true }));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) savePos(true, { going: true }); else comeBack(); });
+  // looked at again while nothing plays here: a newer queue from another device, paused where it got to
+  async function comeBack() {
+    const busy = () => !state.me || !!Cast.screen || !!before || (queue.length && wantPlaying && !audio.paused);
+    if (busy() || Date.now() - QSync.pulledAt < 30000) return;
+    const q = await QSync.pull();
+    if (!q || busy() || document.hidden) return;
+    take(q, q.idx, q.pos, false);
+    toast(`Carrying on from ${q.name || "your other device"}: ${q.queue[q.idx].title}. ▶ to play it here`, 4000);
+  }
 
   audio.addEventListener("loadedmetadata", () => {
     if (resumeAt != null && isFinite(audio.duration) && resumeAt > audio.duration - 2) resumeAt = 0;
@@ -2793,10 +2867,13 @@ const Player = (() => {
   $("#np-play").addEventListener("click", () => { if (stage.dataset.view === "viz") Viz.start(); });
   syncModes(); syncPlayState();
 
-  function restore() {
+  async function restore() {
     const saved = store.get(ukey("queue"), null);
     if (NativeAudio && !queue.length && adoptNative(saved)) return;
-    if (!saved?.queue?.length || queue.length) return;
+    const q = state.me && !Cast.screen ? await QSync.pull(2500) : null;   // newer, from another device: that, paused
+    if (queue.length) return;
+    if (q) { take(q, q.idx, q.pos, false); toast(`Carrying on from ${q.name || "your other device"}: ${q.queue[q.idx].title}`, 3500); return; }
+    if (!saved?.queue?.length) return;
     // (saved in the order it plays: kept as it is, not shuffled again, so songs already heard don't come back)
     queue = saved.queue; idx = Math.max(0, Math.min(saved.idx || 0, queue.length - 1)); order = queue.map((_, k) => k);
     radioSeed = saved.radio ? queue[queue.length - 1].id : null;
@@ -2807,6 +2884,17 @@ const Player = (() => {
       wantPlaying = true; syncPlayState();
       audio.play().catch(() => { wantPlaying = false; syncPlayState(); toast("Tap ▶ to keep listening where you left off"); });
     }
+  }
+  // a queue as another device left it (QSync), or a screen's for Continue here: in its order, from song i at `at`
+  function take(s, i, at, playNow) {
+    if (!s?.queue?.length) return;
+    queue = s.queue.map((t) => ({ ...t })); idx = Math.max(0, Math.min(i, queue.length - 1)); order = queue.map((_, k) => k);
+    radioSeed = s.radio ? queue[queue.length - 1].id : null;
+    autoplay = settings().autoplay !== false; $("#np-autoplay").checked = autoplay;
+    resumeAt = at > 1 ? at : 0; lastPos = resumeAt; retries = 0;
+    if (playNow) { if (keepAlive()) Viz.start(); wantPlaying = true; } else { QSync.took(s); wantPlaying = false; }
+    play(idx, !!playNow);
+    syncPlayState();
   }
   // --- the Android app: keep its player in step with this queue
   function upcoming() {
@@ -2867,7 +2955,7 @@ const Player = (() => {
     nativeUpcoming();
   }
   function stop() {
-    savePos(true); wantPlaying = false; Pre.drop(); internalAt = Date.now(); audio.pause(); audio.removeAttribute("src"); audio.load();
+    savePos(true, { stopping: true }); wantPlaying = false; Pre.drop(); internalAt = Date.now(); audio.pause(); audio.removeAttribute("src"); audio.load();
     queue = []; idx = -1; order = []; closeNP(); el.hidden = true;
     document.documentElement.style.setProperty("--player-h", "0px");
     document.title = "Encore";
@@ -2879,7 +2967,7 @@ const Player = (() => {
   // (what casting to a screen hands over)
   const info = () => ({ track: queue[idx] || null, queue: order.map((i) => queue[i]), idx: order.indexOf(idx), pos: audio.currentTime || 0,
     dur: isFinite(audio.duration) ? audio.duration : (queue[idx]?.duration || 0), playing: !audio.paused, repeat, shuffle, volume: Math.round(audio.volume * 100) });
-  return { load, playNext, addToQueue, highlight, syncLike, restore, stop, close: (keepHistory) => closeNP(!!keepHistory), open: openNP,
+  return { load, playNext, addToQueue, highlight, syncLike, restore, stop, take, close: (keepHistory) => closeNP(!!keepHistory), open: openNP,
     info, watch: (f) => watchers.push(f), pause: () => { if (!audio.paused) userPause(); }, resume: () => { if (audio.paused) togglePlay(); },
     seek: seekTo, next, prev, setVolume: (v) => applyVolume(Math.max(0, Math.min(100, v)) / 100),
     setShuffle: (v) => { if (v !== shuffle) setShuffle(v); }, setRepeat: (m) => { for (let i = 0; i < 3 && repeat !== m; i++) cycleRepeat(); },

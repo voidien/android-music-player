@@ -6,6 +6,7 @@ that). Encore plays only the lists an admin adds.
 """
 import calendar
 import gzip
+import heapq
 import hashlib
 import io
 import ipaddress
@@ -147,6 +148,19 @@ def guide_urls_of(head):
     return out[:200]
 
 
+def guide_label(url):
+    """A guide's name for Admin → Live TV: its site and file, never its query (an Xtream service's guide link carries
+    the login)."""
+    u = urllib.parse.urlsplit(url or "")
+    return f"{u.hostname or '?'} {u.path.rsplit('/', 1)[-1] or '/'}"[:120]
+
+
+def no_secrets(msg, url):
+    """An error about a guide, without its link's query (the login, for an Xtream service's)."""
+    q = urllib.parse.urlsplit(url or "").query
+    return msg.replace(url, guide_label(url)).replace(q, "…") if q else msg
+
+
 def norm_name(v):
     """A channel's name for matching (case, spaces and signs aside)."""
     return re.sub(r"\W+", "", v or "").lower()
@@ -185,6 +199,51 @@ def country_fits(c, gid):
     """Whether a guide channel can be this channel by country: either one's unknown, or they're the same."""
     a, b = country_of(c), id_country(gid)
     return not a or not b or a == b or COUNTRY_ALIASES.get(a) == b
+
+
+def _grams(s):
+    return {s[i:i + 2] for i in range(len(s) - 1)} if len(s) > 1 else {s}
+
+
+def guide_index(catalog):
+    """[(norm_name, its letter pairs, guide, guide channel id, name)] for guide_candidates (made once per guide read)."""
+    out = []
+    for guide, m in catalog:
+        for gid, nm in m.items():
+            n = norm_name(nm)
+            if n:
+                out.append((n, _grams(n), guide, gid, nm))
+    return out
+
+
+def guide_candidates(c, index, q=None, most=8):
+    """The guide channels most like a channel (Live TV's Pick its guide…), by its name or `q` typed, from guide_index's
+    [(norm_name, pairs, guide, id, name)]: [(score, guide, id, name)], the best first. The same name first, then one with
+    the other in it, then by letter pairs in common; one from another country (its id's ending) lower."""
+    t = norm_name(q or c.get("name"))
+    if not t:
+        return []
+    tg = _grams(t)
+    scored = []
+    for n, g, guide, gid, nm in index:
+        if n == t:
+            sc = 1.0
+        elif len(t) >= 3 and len(n) >= 3 and (t in n or n in t):
+            sc = 0.7 + 0.25 * min(len(t), len(n)) / max(len(t), len(n))
+        else:
+            sc = 0.9 * 2 * len(tg & g) / (len(tg) + len(g))
+        if sc >= 0.4:
+            scored.append((sc, guide, gid, nm))
+    scored = heapq.nlargest(most * 4, scored, key=lambda x: x[0])
+    cc = None if q else country_of(c)
+    if cc:
+        scored = [(sc * (0.7 if id_country(gid) and not country_fits(c, gid) else 1.0), guide, gid, nm) for sc, guide, gid, nm in scored]
+    seen, out = set(), []
+    for x in sorted(scored, key=lambda x: -x[0]):
+        if (x[1], x[2]) not in seen:
+            seen.add((x[1], x[2]))
+            out.append((round(x[0], 3), x[1], x[2], x[3]))
+    return out[:most]
 
 
 def tvg_ids(c):

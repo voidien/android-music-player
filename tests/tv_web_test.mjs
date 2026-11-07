@@ -93,10 +93,12 @@ const FAKE = () => {
     state();
   }, 100);
   const sb = [];   // SponsorBlock segments handed to the app (kept apart from the player calls)
-  window.__fake = { P, log, sb };
+  const notes = [];   // the page's notes handed to the app (apart too: checks look at the player calls' last one)
+  window.__fake = { P, log, sb, notes };
   window.EncoreTVAndroid = {
     appVersion: () => "1.0.test",
     share: (j) => log.push(["share", JSON.parse(j)]),
+    note: (t, ms) => notes.push([t, ms]),
     showKeyboard: () => log.push(["showKeyboard"]),
     videoCorner: (j) => log.push(["videoCorner", j === "null" ? null : JSON.parse(j)]),
     play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; P.dur = null; state(); },
@@ -1780,6 +1782,31 @@ try {
     const wm = await w.evaluate(() => { const s = document.querySelector("#stage-slot").getBoundingClientRect(), m = document.querySelector(".watch").getBoundingClientRect();
       return { sw: Math.round(s.width), mw: Math.round(m.width), bottom: Math.round(s.bottom), H: innerHeight, side: !!document.querySelector(".watch aside") }; });
     ok(!wm.side && Math.abs(wm.sw - wm.mw) < 2 && wm.bottom <= wm.H - 100, "a wide screen: a movie's video alone, inside the window, no empty column beside it (" + JSON.stringify(wm) + ")");
+    // Account → On a computer → A sidebar (the UI audit's Q3): the tabs down the left with the logo above them, the page
+    // beside them, and the video you're browsing with a bar along the bottom (its picture at the left); back to the top:
+    // the corner card as before
+    await w.evaluate(() => { location.hash = "#/account"; });
+    await w.waitForSelector("#acc-deskstyle", { timeout: 30000 });
+    const sOpts = await w.$$eval("#acc-deskstyle option", (o) => o.map((x) => x.value));
+    await w.selectOption("#acc-deskstyle", "side");
+    ok(sOpts.join() === "top,side" && await w.evaluate(() => Desk.style() === "side" && document.body.classList.contains("desk-side")),
+      "Account → On a computer: tabs at the top or a sidebar, at once");
+    await w.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    // (its video playing: Up next may be empty by now, every related one seen)
+    await w.waitForFunction(() => Player.current?.id === "vvvvvvvvvv1" && document.querySelector("#w-info .w-title"), null, { timeout: 30000 });
+    await w.evaluate(() => { location.hash = "#/"; });
+    await w.waitForSelector("#dock:not([hidden])", { timeout: 30000 });
+    const sd = await w.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), n = r(".side-nav"), b = r(".brand"), m = r("main"), d = r("#dock"), st = document.querySelector("#dock .stage");
+      const R = Math.round; return { nl: R(n.left), nw: R(n.width), nt: R(n.top), nb: R(n.bottom), bl: R(b.left), bw: R(b.width), ml: R(m.left), dl: R(d.left), dr: R(d.right), db: R(d.bottom), dh: R(d.height),
+        pw: st ? R(st.getBoundingClientRect().width) : -1, W: innerWidth, H: innerHeight, sw: document.documentElement.scrollWidth }; });
+    ok(sd.nl === 0 && Math.abs(sd.nw - 216) <= 1 && sd.nt >= 50 && sd.nb === sd.H && sd.bl === 0 && Math.abs(sd.bw - 216) <= 1 && sd.ml >= 216
+      && Math.abs(sd.dl - 216) <= 1 && sd.dr === sd.W && sd.db === sd.H && sd.dh < 100 && Math.abs(sd.pw - 112) <= 1 && sd.sw <= sd.W,
+      "a sidebar: the tabs down the left, the page beside them, the video a bar along the bottom (" + JSON.stringify(sd) + ")");
+    await w.evaluate(() => Desk.setStyle("top"));
+    const td = await w.evaluate(() => { const d = document.querySelector("#dock").getBoundingClientRect(), n = document.querySelector(".side-nav").getBoundingClientRect();
+      return { on: document.body.classList.contains("desk-side"), dw: Math.round(d.width), gap: Math.round(innerWidth - d.right), nh: Math.round(n.height) }; });
+    ok(!td.on && td.dw === 360 && td.gap === 16 && td.nh < 60, "a sidebar off: the tabs at the top again, the video the corner card (" + JSON.stringify(td) + ")");
+    await w.evaluate(() => Player.stop());
     await wctx.close();
   }
   await sleep(500);
@@ -2152,6 +2179,15 @@ try {
   ok(/Morning News/.test(await page.textContent(".guide")) && /Cartoons/.test(await page.textContent(".guide")) && await page.$(".guide .g-now"),
     "the Guide: channels down, time across, now marked");
   await shot(page, "live-guide");
+  // Admin → Live TV: the list's guide coverage (how many have programmes, each guide read, the channels with none)
+  await page.goto(BASE + "/#/admin");
+  await page.waitForSelector("#addons-panel .lt-cover summary", { timeout: 30000 });
+  await page.click("#addons-panel .lt-cover summary");
+  const covSays = await page.textContent("#addons-panel .lt-cover");
+  ok(/Guide coverage: \d+ of \d+ channels have programmes \(\d+%\)/.test(covSays) && /Guides, read /.test(covSays) && /127\.0\.0\.1 /.test(covSays) && !covSays.includes("?"),
+    "Admin → Live TV: a list's guide coverage, each guide by its site and file (" + covSays.replace(/\s+/g, " ").slice(0, 200) + ")");
+  await page.goto(BASE + "/#/live/guide");
+  await page.waitForSelector(".guide .g-prog");
   // Remind me (right-click, long-press or hold OK on a later programme): set and marked; at its start an open page shows a
   // note with Watch now (the phone app notifies: Alerts.kt)
   ok(/hold OK on a later programme|right-click a later one|long-press a later one/.test(await page.textContent(".g-tip")), "the Guide says how to be reminded");
@@ -2260,6 +2296,43 @@ try {
     "Stop the series: what it planned goes");
   await page.evaluate(() => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => Promise.all(d.items.map((x) =>   // (one that had started)
     fetch(`/api/tv/livetv/recordings/${x.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: true }) })))));
+  // Pick its guide… (§I item 17's idea): right-click a channel's name: the guide it has and the closest in the guides
+  // read; another name looked for, one picked (read for it at once), listed on Admin → Live TV; back to the one found by itself
+  const lateRow = (re) => page.waitForFunction((x) => new RegExp(x).test([...document.querySelectorAll(".guide .g-row")]
+    .find((r) => /Late Movies/.test(r.querySelector(".g-ch")?.textContent || ""))?.querySelector(".g-line")?.textContent || ""), re, { timeout: 40000 });
+  await page.goto(BASE + "/#/live/guide");
+  await page.waitForSelector(".guide .g-prog");
+  ok(/right-click its name to pick its guide/.test(await page.textContent(".g-tip")), "the Guide says how to pick a channel's guide");
+  const lateCh = '.guide .g-row:has(a.g-ch:has-text("Late Movies")) a.g-ch';
+  await page.click(lateCh, { button: "right" });
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Pick its guide…")');
+  ok(await page.$('#menu .menu-item:has-text("Add to favourites")') && await page.$('#menu .menu-item:has-text("Watch Late Movies now")'), "a channel's name: its menu (Watch now, favourites, Pick its guide…)");
+  await page.click('#menu .menu-item:has-text("Pick its guide…")');
+  await page.waitForSelector("#menu:not([hidden]) .menu-title");
+  const pickSays = (await page.textContent("#menu")).replace(/\s+/g, " ");
+  ok(/Its guide: Late Movies · 127\.0\.0\.1 guide1\.xml\.gz/.test(pickSays) && /Most like it in the guides read/.test(pickSays) && /its guide now/.test(pickSays),
+    "Pick its guide…: the one it has, and the closest in the guides read (" + pickSays.slice(0, 160) + ")");
+  page.once("dialog", (d) => d.accept("sport"));
+  await page.click('#menu .menu-item:has-text("Look for another name…")');
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("sport.one")');
+  ok(/Like “sport” in the guides read/.test(await page.textContent("#menu")), "Look for another name…: the guide channels like it");
+  await page.click('#menu .menu-item:has-text("sport.one")');
+  await lateRow("The Big Match");
+  ok(/its guide is sport\.one now/.test(await page.textContent("#toast")), "one picked: read for it at once, its programmes in the Guide");
+  await page.goto(BASE + "/#/admin");
+  await page.waitForSelector("#addons-panel .lt-cover summary", { timeout: 30000 });
+  await page.click("#addons-panel .lt-cover summary");
+  const pickedSays = (await page.textContent("#addons-panel .lt-picks")).replace(/\s+/g, " ");
+  ok(/Picked by hand \(1\): Late Movies → sport\.one 127\.0\.0\.1 guide1\.xml\.gz \(\w+\) Undo/.test(pickedSays), "Admin → Live TV: the guides picked by hand, who picked, Undo (" + pickedSays + ")");
+  await page.goto(BASE + "/#/live/guide");
+  await page.waitForSelector(".guide .g-prog");
+  await page.click(lateCh, { button: "right" });
+  await page.click('#menu:not([hidden]) .menu-item:has-text("Pick its guide…")');
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Back to the one found by itself")');
+  ok(/Its guide: sport\.one · 127\.0\.0\.1 guide1\.xml\.gz \(picked by hand\)/.test(await page.textContent("#menu")), "Pick its guide… again: picked by hand");
+  await page.click('#menu .menu-item:has-text("Back to the one found by itself")');
+  await lateRow("Scary Movie");
+  ok(true, "Back to the one found by itself: its own programmes again");
   // an every-country list (Free-TV's): the US guide isn't one read at first; the Guide for its channel asks for it, says
   // so, and fills in by itself (found though the guide spells it its own way), the page settled meanwhile
   await page.evaluate((m) => fetch("/api/admin/tv/addons", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -2314,6 +2387,13 @@ try {
   await page.waitForSelector("#speed-panel .sp-row");
   await page.waitForSelector("#ss-health .stat");
   ok(await page.$("#st-live .stats-tiles") && await page.$("#ss-health .stat") && await page.$("#ss-errors"), "Server stats: who's on, then Health, Bandwidth, Speed and the server's errors");
+  // What went wrong (problems.py): counted per day; the last 7 days, or last week
+  await page.waitForSelector("#ss-wrong .wrong-panel");
+  const wrongSays = (await page.textContent("#ss-wrong")).replace(/\s+/g, " ");
+  ok(/Last 7 days/.test(wrongSays) && /Last week \(/.test(wrongSays) && /Other services: \d+/.test(wrongSays) && /Trakt ×\d+/.test(wrongSays),
+    "Server stats: What went wrong in the last 7 days, by kind (Trakt's 401s among other services) (" + wrongSays.slice(0, 200) + ")");
+  await page.click('#ss-wrong [data-wrong="week"]');
+  ok(await page.$('#ss-wrong [data-wrong="week"].active') && /Nothing went wrong last week|: \d+/.test(await page.textContent("#ss-wrong")), "and last week, Sunday to Saturday");
   const sp = await page.textContent("#speed-panel");
   ok(/Server/.test(sp) && /Your addon/.test(sp) && /Device ·/.test(sp) && /play: an? (movie|video|episode)/.test(sp) && /GET \/api\/tv\/addon\/home/.test(sp),
     "Speed: the server's work, your addon's, and this device's (there and back, and Play to the picture)");
@@ -2527,6 +2607,10 @@ try {
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "share"));
   ok(await a.evaluate((b) => { const sh = window.__fake.log.find((l) => l[0] === "share")[1]; return new RegExp("\\n" + b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/#/watch/vvvvvvvvvv1\\?t=4\\d$").test(sh.text) && sh.title === "First Video"; }, BASE),
     "Share in the app: Android's share sheet gets the title and the Encore TV link with the start time");
+  // a note on the page goes to the app as well, which shows it over the video while the video fills the screen
+  await a.evaluate(() => toast("Sleep timer: 30 minutes", 3000));
+  ok(await a.evaluate(() => window.__fake.notes.some((n) => n[0] === "Sleep timer: 30 minutes" && n[1] === 3000)),
+    "a note on the page goes to the app too (shown over the video while the page is hidden)");
   ok(aproblems.length === 0, "no page errors in the app" + (aproblems.length ? ": " + aproblems.join(" | ") : ""));
 
   // --- a TV box: remote-control navigation
@@ -4043,6 +4127,31 @@ try {
   await kb.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
   ok(true, "TV sign-in: the TV signs itself in once the phone confirms");
   await kctx.close();
+
+  {   // --- a screen whose stream the server refused (a restart behind Tailscale, too many open) listens again by itself
+    const rc = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+    await rc.addInitScript(FAKE);
+    await rc.addInitScript(() => { try { localStorage.setItem("tv.screenId", JSON.stringify("comebacktv0001")); } catch { /* fine */ }
+      window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Comeback TV";
+      // the screen's first stream is answered with an error (a bad id: 400), as a restarting server's would be
+      const ES = window.EventSource; let first = true; window.__esRefused = 0;
+      window.EventSource = class extends ES {
+        constructor(u, o) {
+          const bad = first && /\/screens\/events\?/.test(u); first = first && !bad;
+          super(bad ? String(u).replace(/id=[^&]*/, "id=bad!") : u, o);
+          if (bad) this.addEventListener("error", () => { if (this.readyState === ES.CLOSED) window.__esRefused++; });
+        }
+      };
+    });
+    const r = await rc.newPage();
+    r.on("pageerror", (e) => console.log("PAGEERROR (comeback tv)", e.message));
+    await r.goto(BASE + "/#/");
+    await r.waitForFunction(() => window.__esRefused === 1, null, { timeout: 10000 });
+    await r.waitForFunction(() => Screen.listening, null, { timeout: 10000 });
+    await waitFor(page, () => fetch("/api/tv/screens").then((x) => x.json()).then((d) => d.screens.some((x) => x.id === "comebacktv0001")));
+    ok(true, "screens: a TV whose stream was refused listens again by itself, and phones list it");
+    await rc.close();
+  }
 
   {   // --- pairing by a code or QR (Account → Pair a phone; the UI audit's Q5): a phone on another profile controls this TV
     const tc = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });

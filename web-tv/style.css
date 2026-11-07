@@ -339,6 +339,31 @@ body.native .dock .stage { display: none; }
 body.has-dock main { padding-bottom: 260px; }
 .castbar { right: auto; left: 16px; width: 320px; }   /* the corner player keeps the right */
 body.has-dock .castbar { bottom: calc(16px + var(--nav-h) + env(safe-area-inset-bottom) + 84px); }
+
+/* A computer's other layout (Account → Layout on this device → On a computer: the UI audit's Q3): the tabs down a sidebar
+   with the logo at its top, the search and the rest along the top, and the video while you browse as a bar along the
+   bottom (its picture at the left). Only on a wide window; narrower, the top as usual. */
+@media (min-width: 900px) {
+  body.desk-side { --sidebar: 216px; --top-h: 61px; }
+  body.desk-side .topbar { padding-left: calc(var(--sidebar) + 16px); min-height: var(--top-h); backdrop-filter: none; background: var(--bg); }   /* (no blur: its fixed parts go by the window) */
+  body.desk-side .brand { position: fixed; z-index: 21; left: 0; top: 0; width: var(--sidebar); height: var(--top-h); padding: 0 18px; box-sizing: border-box;
+    background: var(--bg); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  body.desk-side .side-nav { position: fixed; z-index: 19; left: 0; top: var(--top-h); bottom: 0; width: var(--sidebar); box-sizing: border-box;
+    flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--bg); border-right: 1px solid var(--line); overflow-y: auto; }
+  body.desk-side .side-nav a { padding: 10px 14px; border-radius: 10px; gap: 14px; font-weight: 600; }
+  body.desk-side .side-nav a:hover { background: var(--bg2); color: var(--text); }
+  body.desk-side .side-nav a.active { background: var(--card); }
+  body.desk-side main { margin-left: var(--sidebar); margin-right: 0; }
+  body.desk-side .dock:not(.castbar) { left: var(--sidebar); right: 0; bottom: 0; width: auto; height: 76px; display: flex; align-items: center; gap: 12px;
+    border-radius: 0; border: 0; border-top: 1px solid var(--line); box-shadow: 0 -8px 24px var(--shadow); padding: 0 12px 0 8px; }
+  body.desk-side .dock .stage { width: 112px; height: 63px; aspect-ratio: auto; flex: none; border-radius: 6px; overflow: hidden; }
+  body.desk-side .dock-thumb { width: 112px; height: 63px; flex: none; border-radius: 6px; }
+  body.desk-side .dock-bar { flex: 1; min-width: 0; padding: 0; gap: 6px; }
+  body.desk-side .dock-bar .ctl { width: 44px; height: 44px; }
+  body.desk-side.has-dock main { padding-bottom: 110px; }
+  body.desk-side .castbar { left: calc(var(--sidebar) + 16px); }
+  body.desk-side.has-dock .castbar { bottom: 92px; }
+}
 .castbar .dock-sub::before { content: "● "; color: var(--accent); }
 body.has-cast main { padding-bottom: 90px; }
 body.native.has-dock main { padding-bottom: 80px; }

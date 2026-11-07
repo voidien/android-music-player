@@ -163,6 +163,47 @@ async function main() {
   await ph.evaluate(() => { window.fetch = window.__rf; });
   ok(/No albums from this artist here/.test(noAlbums), `an artist's albums page with none says so ("${noAlbums}")`);
 
+  // music's queue on the server (the UI audit's Q2): another device opened takes up where the phone got to, paused
+  const phoneId = await ph.evaluate(() => Screen.id());
+  let sent = null;
+  for (let k = 0; k < 60; k++) {   // (the queue goes up a second after it changes; radio may add to it meanwhile)
+    const now = await ph.evaluate(() => { const i = Player.info(); return { id: i.track?.id, ids: i.queue.map((t) => t.id).join() }; });
+    const q = await get("/api/queue");
+    if (q.device === phoneId && q.queue?.[q.idx]?.id === now.id && q.queue.map((t) => t.id).join() === now.ids) { sent = q; break; }
+    await sleep(250);
+  }
+  ok(sent && sent.playing, `what the phone plays goes up to the server: its whole queue and the song it's on (${sent?.queue.length} songs, at ${sent?.idx})`);
+  const cctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await cctx.addCookies([{ name: cookie[0], value: cookie[1], url: BASE }]);
+  const pc = await cctx.newPage();
+  pc.on("pageerror", (e) => errs.push("computer: " + e.message));
+  await pc.goto(BASE);
+  await pc.waitForFunction(() => typeof Player !== "undefined" && Player.info().queue.length > 0, null, { timeout: 10000 });
+  await sleep(600);   // (it would have started by now, if it were going to)
+  const took = await pc.evaluate(() => { const i = Player.info(); return { id: i.track?.id, ids: i.queue.map((t) => t.id).join(), playing: i.playing, toast: document.querySelector("#toast").textContent }; });
+  ok(took.id === sent.queue[sent.idx].id && took.ids.startsWith(sent.queue.map((t) => t.id).join()) && !took.playing && /^Carrying on from your other device: /.test(took.toast),
+    `a computer opened next takes up the phone's queue at the same song, paused ("${took.toast}")`);
+  await sleep(1500);
+  ok((await get("/api/queue")).device === phoneId, "and, only having taken it up, sends nothing back (the phone's stays)");
+  await cctx.close();
+
+  // Continue here on the remote brings the screen's whole queue (it was that one song and radio)
+  await ph.evaluate(() => { location.hash = "#/"; });
+  await ph.click("#top-cast");
+  await ph.waitForSelector("#menu:not([hidden]) .menu-item");
+  await ph.click('#menu .menu-item:has-text("Test TV")');
+  await tv.waitForFunction(() => !document.querySelector("#player").hidden && Player.info().queue.length > 1, null, { timeout: 15000 });
+  for (let k = 0; k < 60 && (await get("/api/queue")).device !== "testscreen02"; k++) await sleep(250);   // (the screen's queue goes up)
+  const onTv = await tv.evaluate(() => { const i = Player.info(); return { id: i.track?.id, ids: i.queue.map((t) => t.id).join(), n: i.queue.length }; });
+  await ph.evaluate(() => { location.hash = "#/remote/testscreen02"; });
+  await ph.waitForSelector("#r-here");
+  await ph.waitForFunction((t) => document.querySelector("#r-title")?.textContent, null, { timeout: 10000 });
+  await ph.click("#r-here");
+  await tv.waitForFunction(() => document.querySelector("#player").hidden, null, { timeout: 8000 });
+  await ph.waitForFunction((id) => Player.info().track?.id === id && !document.querySelector("#player").hidden, onTv.id, { timeout: 8000 });
+  const here = await ph.evaluate(() => { const i = Player.info(); return { id: i.track?.id, ids: i.queue.map((t) => t.id).join(), n: i.queue.length }; });
+  ok(here.id === onTv.id && here.ids.startsWith(onTv.ids) && onTv.n > 1, `Continue here brings the screen's whole queue, at the same song (${onTv.n} → ${here.n} songs)`);   // (radio may add after)
+
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 }
 main().then(() => { console.log("\nALL MUSIC CAST TESTS PASSED"); }).catch((e) => { console.error(e); process.exitCode = 1; })

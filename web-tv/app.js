@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.184";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.185";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -220,6 +220,8 @@ async function api(path, opts = {}) {
 
 function toast(msg, ms = 2600, action = null) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  // the TV app hides the page while a video fills the screen: it shows the note over the video then (VideoNote.kt; its text)
+  try { window.EncoreTVAndroid?.note?.(String(msg), Math.round(ms)); } catch { /* (an app from before) */ }
   const host = document.fullscreenElement || Pop.host() || document.body; if (t.parentNode !== host) host.append(t);
   let back = null;
   if (action) {
@@ -586,21 +588,29 @@ const menuKey = (e) => e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"
 // is on a PC, and keep those for all the phone based browsing"): a mouse or a trackpad (it hovers, it points finely), not
 // a TV; Account → Layout on this device → Menus and clicks says otherwise. There a menu pops up where you clicked,
 // Versions… is a wide window, a click on Continue watching or an episode plays it, and a card shows a ⋮ when pointed at.
+// On a computer (the UI audit's Q3, the owner's pick 2026-11-06: a choice in Account): the tabs at the top and the video
+// in a corner card while you browse (as it was), or the tabs down a sidebar and the video in a bar along the bottom
+// (body.desk-side: style.css; a window under 900 px wide keeps the top).
 const Desk = (() => {
-  const KEY = "tv.desk";
+  const KEY = "tv.desk", STYLE = "tv.deskStyle";
   const NAMES = { auto: "Automatic", on: "Computer: pop-up menus, a click plays", off: "Phone: menus from the bottom" };
+  const STYLES = { top: "Tabs at the top, the video in a corner", side: "A sidebar, the video in a bar along the bottom" };
   const mq = matchMedia("(hover: hover) and (pointer: fine)");
   const chosen = () => { const v = store.get(KEY, "auto"); return NAMES[v] ? v : "auto"; };
+  const style = () => { const v = store.get(STYLE, "top"); return STYLES[v] ? v : "top"; };
   let on = false;
   function apply() {
     const c = chosen();
     on = !tvMode && document.body.dataset.layout !== "tv" && (c === "on" || (c === "auto" && mq.matches));
     document.body.classList.toggle("desk", on);
     // (a wide screen's width, for the layouts of cards: not App, Compact or Text, which keep their own)
-    document.body.classList.toggle("desk-wide", on && !/^(app|compact|text)$/.test(document.body.dataset.layout || ""));
+    const wide = on && !/^(app|compact|text)$/.test(document.body.dataset.layout || "");
+    document.body.classList.toggle("desk-wide", wide);
+    document.body.classList.toggle("desk-side", wide && style() === "side");
   }
   try { mq.addEventListener("change", apply); } catch { /* an older browser: as it started */ }
-  return { NAMES, chosen, apply, set(v) { store.set(KEY, v); apply(); }, get on() { return on; }, get mouse() { return mq.matches; } };
+  return { NAMES, STYLES, chosen, style, apply, set(v) { store.set(KEY, v); apply(); }, setStyle(v) { store.set(STYLE, STYLES[v] ? v : "top"); apply(); },
+    get on() { return on; }, get mouse() { return mq.matches; } };
 })();
 
 // ------------------------------------------------------------- menu sheet (from web/app.js)
@@ -5223,6 +5233,31 @@ const Live = (() => {
       <div class="actions"><a class="btn" href="#/live/recordings">${svg("rec")} Recordings</a>
         <a class="btn" href="#/play/${enc(r.channel)}">${svg("play")} Watch ${esc(r.name)} now</a></div>`;
   }
+  // Pick its guide… (§I item 17's idea; .claude/solo-questions.md Q14): a channel the guides didn't find, or found wrong:
+  // the guide channels most like it in the guides read (or like a name typed), No guide for it, or back to the one found
+  // by itself. Kept for everyone using the list (an admin sees who picked what on Admin → Live TV, and can undo it); the
+  // guide picked is read for it at once, in the background.
+  async function pickGuide(c, q = "") {
+    let d;
+    try { d = await api(`/api/tv/livetv/guidepick/${enc(c.id)}${q ? `?q=${enc(q)}` : ""}`, { timeout: 60000 }); } catch (e) { toast(e.message); return; }
+    const now = d.now || {}, same = (x) => now.id === x.id && now.g === x.g;
+    const send = async (body, said) => {
+      try { await api(`/api/tv/livetv/guidepick/${enc(c.id)}`, { method: "POST", body }); } catch (e) { toast(e.message); return; }
+      toast(said);
+      if (location.hash.startsWith("#/live/guide")) route();
+    };
+    const head = now.by === "none" ? "No guide for it (picked by hand)" : now.name
+      ? `Its guide: ${now.name}${now.guide ? ` · ${now.guide}` : ""}${now.by === "hand" ? " (picked by hand)" : ""}` : "No guide found for it";
+    const intro = d.items.length ? (q ? `Like “${q}” in the guides read` : "Most like it in the guides read")
+      : d.reading ? "Its country's guide is being read: look again in a minute" : q ? `Nothing like “${q}” in the guides read` : "Nothing like it in the guides read";
+    Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(c.name)}</div><div class="t-sub">${esc(head)}</div></div></div>`, [
+      { title: intro },
+      ...d.items.map((x) => ({ label: x.name, sub: `${x.guide}${same(x) ? " · its guide now" : ""}`, icon: same(x) ? "check" : "calendar",
+        run: () => (same(x) && now.by === "hand" ? null : send({ g: x.g, id: x.id }, `${c.name}: its guide is ${x.name} now (reading it…)`)) })),
+      { label: "Look for another name…", icon: "search", run: () => { const v = prompt(`A name to look for in the guides (${c.name}'s guide)`, q || c.name); if (v?.trim()) pickGuide(c, v.trim()); } },
+      now.by === "none" ? null : { label: "No guide for it", sub: "When the one found is wrong and none of these fits", icon: "close", run: () => send({ none: true }, `${c.name}: no guide for it`) },
+      now.by === "hand" || now.by === "none" ? { label: "Back to the one found by itself", icon: "repeat", run: () => send({ auto: true }, `${c.name}: its guide is found by itself again (reading the guides…)`) } : null]);
+  }
   // the Guide: channels down, time across, three hours at a time (OK on a programme plays its channel)
   async function guide(tok, qs) {
     const now = Date.now() / 1000, half = 1800;
@@ -5230,6 +5265,8 @@ const Live = (() => {
     const only = qs.get("g") || "";
     view.innerHTML = `${watchTabs("live")}<div id="l-guide">${loading()}</div>`;
     let d, g, shown = [];
+    // (the channels' ids go in the body: 200 of them are longer than a URL may be, "URL too long" on a big list)
+    const guideOf = (chs) => api("/api/tv/livetv/guide", { method: "POST", body: { start, hours, ids: chs.map((c) => c.id) }, timeout: 60000 });
     const rem = new Set();   // (this profile's Live TV reminders: "prog:<channel>:<start>")
     const recd = new Set();   // (and its recordings: "<channel>:<start>")
     try {
@@ -5239,7 +5276,7 @@ const Live = (() => {
       const favs = new Set(d.favourites);
       shown = (only === "fav" ? d.channels.filter((c) => favs.has(c.id)) : only ? d.channels.filter((c) => c.group === only) : d.channels).slice(0, 200);
       // (only the channels shown: a list can have thousands)
-      g = shown.length ? await api(`/api/tv/livetv/guide?start=${start}&hours=${hours}&ids=${enc(shown.map((c) => c.id).join(","))}`, { timeout: 60000 }) : { programmes: {} };
+      g = shown.length ? await guideOf(shown) : { programmes: {} };
       await remP; await recP;
     } catch (e) { if (!stale(tok)) $("#l-guide").innerHTML = failed(e); return; }
     if (stale(tok)) return;
@@ -5259,9 +5296,9 @@ const Live = (() => {
           style="left:${x(p.start)};width:calc(${x(p.stop)} - ${x(p.start)})" title="${esc(`${p.title} · ${hm(p.start)}–${hm(p.stop)}${set ? " · Reminder set" : ""}${rec ? " · Recording" : ""}`)}">
           <b>${marks(set, rec)}${esc(p.title)}</b><span>${hm(p.start)}–${hm(p.stop)}${p.episode ? ` · ${esc(p.episode)}` : ""}</span></a>`;
       }).join("");
-      return cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" style="left:0;width:100%"><span>${reading ? "The guide is still being read…" : "No guide for this channel"}</span></a>`;
+      return cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" data-hold style="left:0;width:100%"><span>${reading ? "The guide is still being read…" : "No guide for this channel"}</span></a>`;
     };
-    const rowOf = (c) => `<div class="g-row" data-ch="${esc(c.id)}"><a class="g-ch" href="#/play/${enc(c.id)}">${c.number != null ? `<span class="g-num">${c.number}</span>` : ""}${esc(c.name)}</a>
+    const rowOf = (c) => `<div class="g-row" data-ch="${esc(c.id)}"><a class="g-ch" href="#/play/${enc(c.id)}" data-hold>${c.number != null ? `<span class="g-num">${c.number}</span>` : ""}${esc(c.name)}</a>
         <div class="g-line">${line(c)}</div></div>`;
     const FIRST = 30;   // (drawn at once; the rest just after, so a long list shows quickly on a TV box)
     const rows = shown.slice(0, FIRST).map(rowOf).join("");
@@ -5271,7 +5308,8 @@ const Live = (() => {
       <div class="actions"><a class="btn" href="${link({ start: start - hours * 3600 })}">← Earlier</a><a class="btn" href="${link({})}">Now</a><a class="btn" href="${link({ start: end })}">Later →</a></div>
       <p class="muted small g-tip">${tvMode ? "OK plays a channel; hold OK on a programme to record it, or on a later programme to be reminded when it starts." : Desk.on
         ? "Click a programme to play its channel; right-click one to record it, or right-click a later one to be reminded when it starts."
-        : "Tap a programme to play its channel; long-press one to record it, or long-press a later one to be reminded when it starts."}</p>
+        : "Tap a programme to play its channel; long-press one to record it, or long-press a later one to be reminded when it starts."}${kidMode() ? ""
+        : ` A channel with no guide, or the wrong one: ${tvMode ? "hold OK on" : Desk.on ? "right-click" : "long-press"} its name to pick its guide.`}</p>
       <div class="guide"><div class="g-row g-head"><span class="g-ch"></span><div class="g-line">${ticks.map((t) => `<span class="g-tick" style="left:${x(t)}">${hm(t)}</span>`).join("")}
         ${now >= start && now < end ? `<i class="g-now" style="left:${x(now)}"></i>` : ""}</div></div>${rows}</div>`;
     // Remind me (the owner's pick, 2026-11-06): hold OK on a later programme, right-click it, long-press it or the menu key;
@@ -5281,8 +5319,18 @@ const Live = (() => {
       const p = c && (g.programmes[c.id] || []).find((y) => String(y.start) === a.dataset.start);
       return p ? { a, c, p } : null;
     };
+    // a channel's name, or its row with no guide: its menu (Pick its guide…)
+    const chanAt = (e) => {
+      const a = e.target.closest?.(".g-ch, .g-prog.none");
+      return a && shown.find((y) => y.id === a.closest(".g-row")?.dataset.ch);
+    };
+    const chanMenu = (c) => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(c.name)}</div>${c.now ? `<div class="t-sub">${esc(c.now.title)} · until ${hm(c.now.stop)}</div>` : ""}</div></div>`, [
+      { label: `Watch ${c.name} now`, icon: "play", run: () => { location.hash = `#/play/${enc(c.id)}`; } },
+      { label: isFav(c.id) ? "Take it out of favourites" : "Add to favourites", icon: "star", run: () => setFav(c.id, !isFav(c.id)).catch((er) => toast(er.message)) },
+      kidMode() ? null : { label: "Pick its guide…", icon: "calendar", run: () => pickGuide(c) }]);
     const progMenu = (e) => {
-      const t = progAt(e); if (!t) return;
+      const t = progAt(e);
+      if (!t) { const c = chanAt(e); if (c) { e.preventDefault(); chanMenu(c); } return; }
       e.preventDefault();
       const { a, c, p } = t, key = `prog:${c.id}:${Math.trunc(p.start)}`, rkey = `${c.id}:${Math.trunc(p.start)}`, on = rem.has(key), recOn = recd.has(rkey);
       const later = p.start > Date.now() / 1000, ser = seriesOf(c.id, p.title);
@@ -5315,7 +5363,8 @@ const Live = (() => {
           if (!await (ser ? stopSeries(ser) : recordSeries(c, p))) return;
           await markAll();
         } } : null,
-        { label: `Watch ${c.name} now`, icon: "play", run: () => { location.hash = `#/play/${enc(c.id)}`; } }]);
+        { label: `Watch ${c.name} now`, icon: "play", run: () => { location.hash = `#/play/${enc(c.id)}`; } },
+        kidMode() ? null : { label: "Not its programmes? Pick its guide…", icon: "calendar", run: () => pickGuide(c) }]);
     };
     const box = $("#l-guide");
     box.addEventListener("hold", progMenu);
@@ -5336,7 +5385,7 @@ const Live = (() => {
         if (!waiting.length) return;
         let more;
         try {
-          more = await api(`/api/tv/livetv/guide?start=${start}&hours=${hours}&ids=${enc(waiting.map((c) => c.id).join(","))}`, { timeout: 60000 });
+          more = await guideOf(waiting);
         } catch { return; }
         if (stale(tok)) return;
         g = { ...g, programmes: { ...g.programmes, ...more.programmes } };
@@ -7264,7 +7313,7 @@ const Alerts = (() => {
     if (!last || !last.unread) return;
     try { await api("/api/tv/alerts/seen", { method: "POST", body: { at: last.now } }); last = { ...last, seen: last.now, unread: 0 }; badge(); } catch { /* next time */ }
   }
-  const KIND = { episode: "New episode", anime: "Anime", video: "New video", programme: "On now (your reminder)" };
+  const KIND = { episode: "New episode", anime: "Anime", video: "New video", programme: "On now (your reminder)", wrong: "Your server" };
   function when(a) {
     const t = a.at || (a.item?.published) || (a.released ? Date.parse(a.released) / 1000 : 0);
     return t ? ago(t) : "";
@@ -8374,7 +8423,10 @@ async function renderAccount(tok) {
         <output id="acc-size-v">${Math.round(Layout.size() * 100)}%</output></span></label>` : ""}
       ${tvMode ? "" : `<label class="sb-row"><span>Menus and clicks<br><span class="muted small">Computer: menus pop up where you click, Versions… opens wide, a click on Continue watching or an episode plays it, and a card you point at shows its ⋮. Phone: menus come up from the bottom. Automatic: a computer when there's a mouse or a trackpad.</span></span>
         <select id="acc-desk" aria-label="Menus and clicks">${Object.entries(Desk.NAMES).map(([k, n]) =>
-          `<option value="${k}" ${Desk.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${Desk.mouse && document.body.dataset.layout !== "tv" ? "computer" : "phone"})` : ""}</option>`).join("")}</select></label>`}
+          `<option value="${k}" ${Desk.chosen() === k ? "selected" : ""}>${esc(n)}${k === "auto" ? ` (now: ${Desk.mouse && document.body.dataset.layout !== "tv" ? "computer" : "phone"})` : ""}</option>`).join("")}</select></label>
+        <label class="sb-row"><span>On a computer<br><span class="muted small">Where the tabs and the video you're browsing with go, when menus and clicks are a computer's and the window is wide (the Automatic, Desktop or Rows layout).</span></span>
+        <select id="acc-deskstyle" aria-label="On a computer">${Object.entries(Desk.STYLES).map(([k, n]) =>
+          `<option value="${k}" ${Desk.style() === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`}
       ${document.body.dataset.layout === "tv" ? `<label class="sb-row"><span>Big preview at the top<br><span class="muted small">The card you're on, shown big at the top of the screen (its picture, name, description and how far you got), like a TV's home screen. The page scrolls below it.</span></span>
         <input type="checkbox" id="acc-fp" ${FocusPane.enabled() ? "checked" : ""}></label>` : ""}
       <label class="sb-row"><span>Movies &amp; shows in rows</span><select id="acc-cards" aria-label="Movies and shows in rows">${Object.entries(CardStyle.NAMES).map(([k, n]) =>
@@ -8443,6 +8495,7 @@ async function renderAccount(tok) {
     if (document.activeElement === e.target) e.target.scrollIntoView({ block: "nearest" });
   });
   $("#acc-desk")?.addEventListener("change", (e) => { Desk.set(e.target.value); toast(Desk.on ? "Menus and clicks: as on a computer" : "Menus and clicks: as on a phone"); });
+  $("#acc-deskstyle")?.addEventListener("change", (e) => { Desk.setStyle(e.target.value); toast(e.target.value === "side" ? "A sidebar, and the video along the bottom" : "Tabs at the top, and the video in a corner"); });
   $("#acc-cards").onchange = (e) => { CardStyle.set(e.target.value); toast("Saved on this device"); };
   $("#acc-fp")?.addEventListener("change", (e) => { FocusPane.set(e.target.checked); toast(e.target.checked ? "Big preview at the top: on" : "Big preview at the top: off"); });
   $("#acc-typing")?.addEventListener("change", (e) => { try { window.EncoreTVAndroid.setTypeNotify(e.target.checked); } catch { /* older app */ } toast(e.target.checked ? "This phone offers to type when your TV opens a text box" : "No typing notifications on this phone"); });

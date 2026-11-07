@@ -30,7 +30,7 @@ window.ScreenKit = (cfg) => {
   // only while a phone is driving it (every 5 s, for 10 minutes after the last command).
   const Screen = (() => {
     const S = cfg.screen;
-    let es = null, driven = 0, timer = null;
+    let es = null, driven = 0, timer = null, again = null, wait = 2000, lost = false;
     const id = () => {
       let v = store.get(K.id, "");
       if (!/^[A-Za-z0-9_-]{8,40}$/.test(v)) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join(""); store.set(K.id, v); }
@@ -51,11 +51,28 @@ window.ScreenKit = (cfg) => {
     function start() {
       stop();
       if (!enabled() || !window.EventSource) { S.onStart?.(false, id()); return; }
-      es = new EventSource(`${P}/events?id=${id()}&name=${enc(name())}`);
-      es.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch { /* ignore */ } };
+      listen();
       S.onStart?.(true, id());
     }
-    function stop() { if (es) { es.close(); es = null; } }
+    // A stream the server answers with an error (Tailscale's 502 while the server restarts after an update, a 503 when
+    // too many are open) is closed for good by the browser: it's opened again here, 2 s later, then twice as long each
+    // time up to a minute (at once when the device is back online). While it's closed this isn't a screen (listening is
+    // false); back after any break, the page says again what it's playing (onStart).
+    function listen() {
+      const e = es = new EventSource(`${P}/events?id=${id()}&name=${enc(name())}`);
+      e.onopen = () => { wait = 2000; if (lost) { lost = false; S.onStart?.(true, id()); } };
+      e.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch { /* ignore */ } };
+      e.onerror = () => {
+        if (es !== e) return;
+        lost = true;
+        if (e.readyState !== EventSource.CLOSED) return;   // (the browser tries again by itself)
+        e.close(); es = null;
+        clearTimeout(again); again = setTimeout(() => { again = null; if (!es && enabled()) listen(); }, wait);
+        wait = Math.min(wait * 2, 60000);
+      };
+    }
+    window.addEventListener("online", () => { if (!es && again) { clearTimeout(again); again = null; wait = 2000; listen(); } });
+    function stop() { clearTimeout(again); again = null; wait = 2000; lost = false; if (es) { es.close(); es = null; } }
     return { start, stop, id, name, enabled, get listening() { return !!es; },
       setEnabled(on) { store.set(K.on, !!on); start(); }, setName(n) { store.set(K.name, n.slice(0, 60)); start(); } };
   })();
@@ -256,7 +273,13 @@ window.ScreenKit = (cfg) => {
     on("sync", async () => { await Cast.refresh(); ctx.draw(); toast(Cast.lost ? `Can't reach ${sc.name} yet: still trying` : `Back in touch with ${sc.name}`); });
     on("stop", async () => { await cmd({ cmd: "stop" }); Cast.end(); history.back(); });
     on("leave", () => { Cast.end(true); history.back(); toast(`Disconnected: it keeps playing on ${sc.name}`, 4000); });
-    on("here", async () => { const at = Math.floor(ctx.st.pos || 0), it = itemOf(ctx.st); await cmd({ cmd: "stop" }); Cast.end(); await ctx.here(it, at); });
+    // (beforeHere: what the app wants from the screen before it stops, e.g. music's whole queue from the server)
+    on("here", async () => {
+      const at = Math.floor(ctx.st.pos || 0), it = itemOf(ctx.st);
+      let kept = null;
+      try { kept = (await ctx.beforeHere?.(it)) || null; } catch { /* without it: as before */ }
+      await cmd({ cmd: "stop" }); Cast.end(); await ctx.here(it, at, kept);
+    });
     const seek = $r("seek");
     if (seek) {
       seek.oninput = () => { dragging = true; $r("pos").textContent = ctx.fmtTime(+seek.value); };

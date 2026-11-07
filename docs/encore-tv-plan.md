@@ -384,12 +384,12 @@ picks, in the order they're built (small first; each a release of its own):
 9. **Built (0.2.173).** **Films keep playing as sound in a phone browser** (Q15) with the screen off, as YouTube videos do.
 10. **Built (0.2.174; Record a series 0.2.183).** **Recording from the Guide** (every profile; kept 30 days unless kept; from 2 min before to 5 after, through the shared tuner; in Library), then **Record a series** (every new airing by name).
 11. **Built (0.2.184).** **Pairing by a code or QR on the TV** (Q5): anyone signed in to this Encore controls that TV, whichever profile it's on (not guests).
-12. **A choice in Account on a computer** (Q3): the top pills and corner card, or a sidebar and a bottom player bar.
-13. **Music's queue on the server** (Q2), following you between devices as Encore TV's does; Continue here brings the whole queue.
+12. **Built (0.2.185).** **A choice in Account on a computer** (Q3): the top pills and corner card, or a sidebar and a bottom player bar.
+13. **Built (0.2.186).** **Music's queue on the server** (Q2), following you between devices as Encore TV's does; Continue here brings the whole queue.
 14. **Both Android apps on SDK 36** (Q6), with predictive back; each app's Back rules reworked, then tried on the owner's phone and the box.
 15. **Material 3 for the apps' own parts** (Q4): notifications, settings and the player's controls; the pages keep Encore's look.
 16. **Two apps, one player underneath** (Q1): the Android player service and queue shared by both apps.
-17. **The ideas, all five:** pick a channel's guide by hand; guide coverage on Admin → Live TV; notes over the video in the TV app; what went wrong this week, for admins (Record a series is in 10).
+17. **Built (guide coverage 0.2.187, pick a channel's guide by hand 0.2.188, what went wrong this week 0.2.189; notes over the video written on `roadie/video-notes`: the page part and the app update, not released: .claude/solo-questions.md Q13, Q19).** **The ideas, all five:** pick a channel's guide by hand; guide coverage on Admin → Live TV; notes over the video in the TV app; what went wrong this week, for admins (Record a series is in 10).
 
 Held: Xtream movies and series, until the owner has tried the new guide. Box checks: when the owner has signed the box
 into the test profile before a stretch (no password kept).

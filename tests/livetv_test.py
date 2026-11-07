@@ -104,6 +104,14 @@ def main():
         g = a.j(f"/api/tv/livetv/guide?start={int(time.time()) - 600}&hours=2")["programmes"]
         check("the Guide: each channel's programmes in the window", [p["title"] for p in g[news["id"]]] == ["Morning News", "Weather"])
         check("a guide window is a number", a.req("/api/tv/livetv/guide?hours=lots")[0] == 400)
+        # the Guide asks for its 200 channels in the body: their ids made the URL too long on a big list (the page said
+        # "Couldn't load this: URL too long")
+        many = [news["id"]] + [f"lt:1:{i:012x}" for i in range(300)]
+        gp = a.j("/api/tv/livetv/guide", method="POST", body={"start": int(time.time()) - 600, "hours": 2, "ids": many})["programmes"]
+        check("the Guide for 300 channels by POST, too many for a URL", a.req("/api/tv/livetv/guide?ids=" + ",".join(many))[0] == 414
+              and [p["title"] for p in gp[news["id"]]] == ["Morning News", "Weather"] and list(gp) == [news["id"]])
+        check("the Guide by POST: ids is a list of ids, the window numbers", a.req("/api/tv/livetv/guide", "POST", {"ids": "x"})[0] == 400
+              and a.req("/api/tv/livetv/guide", "POST", {"ids": [news["id"]], "hours": "lots"})[0] == 400)
 
         # --- Remind me (the Guide: hold OK on a later programme): an alert from the minute it starts, and when the next starts
         on_now, wx = g[news["id"]]
@@ -141,6 +149,47 @@ def main():
               and st_["channels"] == 5 and st_["guide"])
         check("a list naming two guides, one missing and one moved (guide1 is guide2 now): read, and the missing one said " + json.dumps(st_),
               st_["guided"] == 4 and "1 of its guides not read" in (st_["guide_error"] or ""))
+        cov = st_["coverage"]
+        check("Admin → Live TV's guide coverage: the channels that play with programmes, each guide read by its file's name "
+              "(no query), the one not read said, the channels with none " + json.dumps(cov),
+              cov["channels"] == 4 and cov["guided"] == 4 and cov["missing_count"] == 0 and cov["missing"] == [] and len(cov["guides"]) == 2
+              and sum(1 for g in cov["guides"] if g["error"]) == 1 and sum(g["found"] for g in cov["guides"]) == st_["guided"]
+              and all("?" not in g["name"] and "127.0.0.1" in g["name"] for g in cov["guides"]) and cov["read"]
+              and [m["name"] for m in cov["missing"]] == sorted(m["name"] for m in cov["missing"]) and "Broken Channel" not in json.dumps(cov["missing"]))
+        # --- Pick its guide… (§I item 17's idea): the closest guide channels; one picked, read for it at once and kept through
+        # a read of every guide; No guide for it; an admin's Undo. Never a guide's link; not for a profile without the list
+        late = next(c for c in a.j("/api/tv/livetv")["channels"] if c["name"] == "Late Movies")
+        titles = lambda: [p["title"] for p in a.j(f"/api/tv/livetv/guide?ids={late['id']}")["programmes"][late["id"]]]  # noqa: E731
+        gp = a.j(f"/api/tv/livetv/guidepick/{late['id']}")
+        check("Pick its guide…: the one found by itself (its guide by the file's name), and the closest in the guides read first " + json.dumps(gp),
+              gp["now"]["by"] == "found" and gp["now"]["id"] == "late.movies" and gp["now"]["guide"] == "127.0.0.1 guide1.xml.gz"
+              and gp["items"][0]["id"] == "late.movies" and gp["items"][0]["name"] == "Late Movies" and "/iptv/" not in json.dumps(gp))
+        sp = a.j(f"/api/tv/livetv/guidepick/{late['id']}?q=sport")
+        one = next((x for x in sp["items"] if x["id"] == "sport.one"), None)
+        check("like a name typed " + json.dumps(sp["items"][:3]), one and sp["q"] == "sport" and sp["items"][0]["id"] == "sport.one")
+        r = a.j(f"/api/tv/livetv/guidepick/{late['id']}", method="POST", body={"g": one["g"], "id": "sport.one"})
+        check("one picked: read for it at once, its programmes now " + json.dumps(r), r["now"]["by"] == "hand" and r["now"]["found"]
+              and r["now"]["name"] == "sport.one" and titles() == ["The Big Match"])
+        st2 = a.j(f"/api/admin/livetv/{lid}/check?wait=1", method="POST")
+        pk = st2["coverage"]["picks"]
+        check("kept through a read of every guide; Admin → Live TV lists it, and who picked it " + json.dumps(pk),
+              titles() == ["The Big Match"] and len(pk) == 1 and pk[0]["channel"] == "Late Movies" and pk[0]["name"] == "sport.one"
+              and pk[0]["guide"] == "127.0.0.1 guide1.xml.gz" and pk[0]["by"] == "Alex" and st2["guided"] == st_["guided"])
+        check("a guide channel not in the guides read, or a guide that isn't one: not picked",
+              a.req(f"/api/tv/livetv/guidepick/{late['id']}", "POST", {"g": one["g"], "id": "nope.channel"})[0] == 404
+              and a.req(f"/api/tv/livetv/guidepick/{late['id']}", "POST", {"g": "000000000000", "id": "sport.one"})[0] == 404)
+        check("a profile without the list: no such channel", b.req(f"/api/tv/livetv/guidepick/{late['id']}")[0] == 404
+              and b.req(f"/api/tv/livetv/guidepick/{late['id']}", "POST", {"none": True})[0] == 404)
+        r = a.j(f"/api/tv/livetv/guidepick/{late['id']}", method="POST", body={"none": True})
+        check("No guide for it: none at once " + json.dumps(r), r["now"]["by"] == "none" and titles() == [])
+        check("only admins undo one on Admin → Live TV", b.req(f"/api/admin/livetv/{lid}/guidepick", "POST", {"key": pk[0]["key"]})[0] == 403)
+        st3 = a.j(f"/api/admin/livetv/{lid}/guidepick", method="POST", body={"key": pk[0]["key"]})
+        for _ in range(40):
+            if titles() == ["Scary Movie"]:
+                break
+            time.sleep(0.25)
+        check("an admin's Undo: found by itself again " + json.dumps(st3["coverage"]["picks"]), st3["coverage"]["picks"] == [] and titles() == ["Scary Movie"]
+              and a.j(f"/api/tv/livetv/guidepick/{late['id']}")["now"]["by"] == "found")
         code, _, body = a.req("/api/admin/tv/addons", "POST", {"kind": "iptv", "settings": {"source": "m3u", "url": m3u}})
         check(f"the same list twice: refused, naming the one added ({code} {body[:100]!r})", code == 400 and b"Home IPTV" in body)
         r2 = a.j("/api/admin/tv/addons", method="POST", body={"kind": "iptv", "settings": {"source": "m3u", "url": m3u + "?again=1"}})
@@ -169,7 +218,12 @@ def main():
         check("then read (US1 moved to US2) and found though the guide spells it its own way (BUZZR.Stream.us2) " + json.dumps(g2),
               [p["title"] for p in g2["programmes"][buzzr["id"]]] == ["Family Feud"] and g2["reading"] is False)
         stw = a.j(f"/api/admin/livetv/{wid}/check?wait=1", method="POST")
-        check("and kept: read with the others from now on " + json.dumps(stw), stw["guided"] == 1)
+        check("and kept: read with the others from now on " + json.dumps({k: v for k, v in stw.items() if k != "coverage"}), stw["guided"] == 1)
+        cw = stw["coverage"]
+        us = next((x for x in cw["countries"] if x["country"] == "us"), None)
+        check("its coverage by country: the US channel has programmes, the rest are listed with none " + json.dumps(cw),
+              us and us["guided"] == 1 and cw["guided"] == 1 and cw["missing_count"] == cw["channels"] - 1
+              and not any(m["name"].startswith("Buzzr") for m in cw["missing"]) and any("US" in g["name"] for g in cw["guides"]))
         a.j(f"/api/admin/tv/addons/{wid}", method="DELETE")
 
         # --- favourites
@@ -282,6 +336,8 @@ def main():
         check("one within it plays", tvbox.j(f"/api/tv/livetv/play/{kids_fun['id']}")["type"] == "hls")
         check("a channel outside its groups doesn't exist for it", tvbox.req(f"/api/tv/livetv/play/{news['id']}")[0] == 404)
         check("it can't switch addons", tvbox.req(f"/api/tv/addon/extra/{lid}", "POST", {"on": False})[0] == 403)
+        check("nor pick a channel's guide", tvbox.req(f"/api/tv/livetv/guidepick/{kids_fun['id']}")[0] == 403
+              and tvbox.req(f"/api/tv/livetv/guidepick/{kids_fun['id']}", "POST", {"none": True})[0] == 403)
 
         # --- an Xtream login: its channels and guide, and its limit on channels at once
         r = a.j("/api/admin/tv/addons", method="POST", body={"kind": "iptv", "name": "Sports service", "everyone": True,

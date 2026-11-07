@@ -203,3 +203,18 @@ def test_the_guides_for_countries_someone_looked_at_come_first():
     assert iptv.guide_order(ch, urls, 4, ["us"]) == [urls[4], urls[5], urls[6], urls[1], urls[2], urls[3], urls[7]]
     assert iptv.guide_order(ch, urls, 0, ["us"]) == [urls[4], urls[5], urls[6]] and iptv.guide_order(ch, urls, 0, ["fr"]) == []
     assert iptv.guide_order(ch, urls, 2, ["uk", "us"])[:2] == [urls[3], urls[4]]   # (the latest asked first; "uk" is "gb")
+
+
+def test_the_guide_channels_most_like_a_channel():
+    # Pick its guide…: by its name (the same first, then one with it in it, then by letter pairs; another country lower),
+    # or by a name typed
+    cat = [("https://g/uk.xml", {"BBCOne.uk": "BBC One", "BBCOneHD.uk": "BBC One HD", "BBCTwo.uk": "BBC Two", "Dave.uk": "Dave"}),
+           ("https://g/us.xml", {"BBCAmerica.us": "BBC America", "BBCOne.us": "BBC One"})]
+    idx = iptv.guide_index(cat)
+    got = iptv.guide_candidates({"name": "BBC One", "country": "gb"}, idx)
+    # (the US one with the same name after the UK's "BBC One HD": another country)
+    assert [(g, i) for _, g, i, _ in got[:3]] == [("https://g/uk.xml", "BBCOne.uk"), ("https://g/uk.xml", "BBCOneHD.uk"), ("https://g/us.xml", "BBCOne.us")]
+    assert got[0][0] == 1.0 and got[2][0] < got[1][0]
+    assert "Dave.uk" not in [i for _, _, i, _ in got]
+    assert [i for _, _, i, _ in iptv.guide_candidates({"name": "Something"}, idx, q="dave")] == ["Dave.uk"]
+    assert iptv.guide_candidates({"name": "!!"}, idx) == [] and len(iptv.guide_candidates({"name": "BBC"}, idx, most=2)) == 2

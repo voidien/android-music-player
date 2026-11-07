@@ -45,6 +45,24 @@ side in `web-shared/admin.js` (`liveStatus`).
 - **Dead channels** are hidden: each night at 4 (`LIVETV_CHECK_HOUR`) every channel is asked for its first bytes;
   ones that don't answer are left out until the next check (an admin can run it now:
   `POST /api/admin/livetv/<id>/check?dead=1`; Profiles & server → Read again reads the list and guide now). The check is skipped while a service's every allowed connection is in use (it would be one too many).
+- **Guide coverage** (0.2.187, the owner's idea 2026-11-06): Profiles & server → the list's row → Guide coverage (a
+  fold under its status; `Source.coverage`, in `status()`'s `coverage`; `liveCoverage` in web-shared/admin.js): how
+  many of the channels that play have programmes, by country (from `tvg-country` or the tvg-id's ending), each guide
+  the last read went through (its site and file name, never its query: an Xtream guide link carries the login;
+  `iptv.guide_label`, errors through `iptv.no_secrets`), when, how many channels it gave, or why it wasn't read
+  ("not needed" when every channel already had one), and the channels with none (300 at most, by group and name).
+- **Pick its guide…** (0.2.188, the owner's idea 2026-11-06; who may: .claude/solo-questions.md Q14): in the Guide,
+  hold OK on a channel's name or its "No guide" row (right-click, long-press; or Not its programmes? on a programme's
+  menu) → Pick its guide…: the guide it has now (found by itself, picked by hand, or none), the guide channels most
+  like its name in the guides read (`iptv.guide_index`/`guide_candidates`: the same name, one with it in it, then
+  letter pairs; another country lower), Look for another name…, No guide for it, and Back to the one found by itself.
+  A pick is the list's, for everyone: kept in `Source.picks` (key → guide link, guide channel id, name, who, when;
+  kept when the list's settings change), its guide read for it at once (`_pick_held`: that guide alone, the page
+  waits up to 10 s), and in every read after (`_read_guide`: a picked channel only from its pick, its guide read even
+  when it isn't one of the first). The guides' channels come from each read (`Source.names`, its own file
+  `<id>.names.json`, 30,000 a guide at most). A page sees a guide as `guide_hash` and `guide_label`, never its link.
+  Not kids profiles (403, and not in kids.py's list). Admin → Live TV's Guide coverage lists the picks with who made
+  them and Undo (`POST /api/admin/livetv/<id>/guidepick`). Routes: `GET`/`POST /api/tv/livetv/guidepick/<channel>`.
 - **Kids profiles**: only the groups listed in the addon's "Groups kids profiles see" (empty: no Live TV for them), and
   a programme rated above the profile's level (`kids.LEVELS`) is marked "Not for this profile" and won't play. A
   programme with no rating plays.
@@ -77,7 +95,9 @@ side in `web-shared/admin.js` (`liveStatus`).
   that the Live tab and the Guide say "The guide is still being read…" and Profiles & server "reading its guides…".
   Read again reads the list now and its guides in the background (the admin route's `?wait=1` waits: tests). A list
   saved before 0.2.160 (only its first guide kept) is read again at the first start (`FILE_V`).
-- **The Guide page** asks only for the channels it shows (200 at most: `?ids=`). It draws 30 rows at once and the rest
+- **The Guide page** asks only for the channels it shows (200 at most), by `POST /api/tv/livetv/guide` {start, hours,
+  ids} since 0.2.185: as `?ids=` they passed the server's 4096-character URL limit on a big list (the owner's report
+  2026-11-07, "URL too long"; the GET stays for a short list). It draws 30 rows at once and the rest
   in steps; while a guide is being read it asks again every 8 s (up to 15 times) and fills the waiting rows where they
   are, without holding the page (focus settles at once). The Live tab draws its first 6 groups at once.
 - **Guides spelled their own way** (0.2.161, the owner's report "no programmes on channels"): epgshare01 writes
@@ -186,6 +206,11 @@ in Library. `server/record.py`, store `tv_recordings`.
   switching on, the tab and guide, favourites, a channel playing through the tuner (fMP4, AAC), shared between profiles,
   Bandwidth, kids groups and ratings, the Xtream limit, the nightly check leaving a busy service alone, the reaper,
   removal.
+- `tests/livetv_test.py` also: guide coverage (the list with a missing guide; the every-country one before and after the
+  US guide is read); Pick its guide… (the closest, a name typed, a pick read at once and kept through a whole read,
+  bad picks, another profile, No guide for it, an admin's Undo, not a kids profile). `tests/test_iptv.py`: the
+  candidates' order. `tests/tv_web_test.mjs`: a channel's menu, the pick menu, a search, a pick, Admin → Live TV's
+  list, Back to the one found by itself.
 - `tests/livetv_test.py` also: Remind me on a later programme (the next to start, Coming this week, refused for one on
   now, not in the guide, another channel; not another profile's), its alert from the start despite the cache, removal.
 - `tests/tv_web_test.mjs` (Live TV section): the Live tab, the Guide (Remind me: the menu, the bell, the note at its

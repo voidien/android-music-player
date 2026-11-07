@@ -92,6 +92,29 @@
   server/tv.py, `GET`/`POST /api/tv/screens/<id>/pair` and `POST /api/tv/pair`; the TV's `pairPanel` sheet, the
   phone's `renderPair` (`#/pair/<code>`), Cast → Pair with a TV's code…. Defaults in .claude/solo-questions.md Q10.
   The TV cards' `live()` (TvCards in web-tv/app.js): OK on a card finds the page's control again if it was redrawn.
+- **0.2.185:** the Live TV Guide's "URL too long" fix and the seven overnight changes, one release from one full run (the owner, o_runs: "Speed things up"):
+  - (the guide fix) `POST /api/tv/livetv/guide` {start, hours, ids} beside the GET (`guide_window` in server/livetv.py); the page's `guideOf` in `guide()`: 200 ids (`lt:<n>:<12 hex>`, ~24 chars encoded) passed app.py's 4096-char URL limit (414). Checks in livetv_test (300 ids: GET 414, POST answers).
+  - (was 0.2.185) a sidebar on a computer (§I item 12, Q3): `Desk.STYLES`/`setStyle`, `body.desk-side` (style.css after
+    the corner player), Account's `#acc-deskstyle`; its check is in tv_web_test's 1920-wide section. Defaults in
+    .claude/solo-questions.md Q11.
+  - (was 0.2.186) music's queue on the server (§I item 13, Q2): `music_queue` (store.py), `GET`/`POST /api/queue`
+    (app.py), `QSync`/`Player.take`/`comeBack` (web/app.js), Continue here's `beforeHere` (web-shared/screens.js).
+    Checks in tests/smoke_test.py and tests/music_cast_test.mjs. Defaults in .claude/solo-questions.md Q12.
+  - (was 0.2.187) guide coverage (§I item 17's idea): `Source.coverage`/`guide_log` (livetv.py), `iptv.guide_label`,
+    `no_secrets`, `liveCoverage` (web-shared/admin.js). Checks in tests/livetv_test.py and tests/tv_web_test.mjs.
+  - (was 0.2.188) Pick its guide… (§I item 17's idea, Q14): `Source.picks`/`names`/`set_pick`/`_pick_held`/`candidates`
+    (livetv.py), `iptv.guide_index`/`guide_candidates`, `GET`/`POST /api/tv/livetv/guidepick/<channel>`, the admin's
+    Undo; page `pickGuide`/`chanMenu` in `Live`. Checks in tests/livetv_test.py, test_iptv.py, tv_web_test.mjs.
+  - (was 0.2.189) what went wrong this week (§I item 17's idea, Q15): `server/problems.py` (`note`, `flush`, `summary`,
+    `week_alert`, `GET /api/admin/problems`), store `problem_days`, fed by `app.record_error`, `timings.add`,
+    `tv.STATS.problem`, livetv.py; Server stats' `wrong` (web-shared/admin.js). Checks: tests/test_problems.py,
+    smoke_test.py, tv_web_test.mjs.
+  - (was 0.2.190) a screen's event stream opened again after an error answer (`Screen.listen` in web-shared/screens.js:
+    2 s doubling to 60 s, at once on `online`; `listening` false meanwhile; `onStart` again once back). Found while
+    diagnosing 0.2.184's page test; not shown to be the cast flake's cause.
+  - (was 0.2.191) `toast()` in web-tv/app.js also calls `EncoreTVAndroid.note(text, ms)` when the app has it (the app
+    part, `VideoNote.kt`, is on `roadie/video-notes-app`, not published: Q13, Q19). Page check in tv_web_test (fake
+    app's `notes`).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

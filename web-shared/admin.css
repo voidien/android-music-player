@@ -49,3 +49,12 @@
 .sp-nums b { color: var(--text); }
 .sp-err { margin-top: 2px; word-break: break-word; }
 #speed-panel .warn { color: var(--danger, #e5534b); font-weight: 600; }
+/* Admin → Live TV: a list's guide coverage (admin.js liveCoverage) */
+.wrong-kind { margin: 4px 0; }
+.wrong-kind summary { cursor: pointer; }
+.wrong-item { margin: 6px 0 0 14px; line-height: 1.4; }
+.lt-cover { margin-top: 6px; }
+.lt-cover summary { cursor: pointer; color: var(--muted); }
+.lt-cover > div { margin: 6px 0 0 14px; line-height: 1.5; }
+.lt-pick { display: inline-block; margin: 0 10px 4px 0; }
+.lt-pick .btn.small { margin-left: 4px; }

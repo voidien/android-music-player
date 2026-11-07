@@ -95,7 +95,23 @@ window.AdminKit = (cfg) => {
     const parts = [`${t.channels} channel${t.channels === 1 ? "" : "s"}${t.hidden ? `, ${t.hidden} not playing (hidden)` : ""}`, t.reading ? "reading its guides…" : t.guide ? (t.guided != null ? `a guide for ${t.guided}` : "with a guide") : "no guide",
       st.source ? `${esc(st.source)}${st.host ? ` <span class="mono">${esc(st.host)}</span>` : ""}` : "", st.allowed ? `${st.allowed} at once` : "",
       `kids profiles see ${st.kids_groups?.length ? esc(st.kids_groups.join(", ")) : "nothing"}`, t.playing.length ? `on now: ${esc(t.playing.join(", "))}` : ""].filter(Boolean);
-    return `<div class="muted small">${parts.join(" · ")}</div>${t.error || t.guide_error ? `<div class="err small">⚠ ${esc(t.error || `Guide: ${t.guide_error}`)}</div>` : ""}`;
+    return `<div class="muted small">${parts.join(" · ")}</div>${t.error || t.guide_error ? `<div class="err small">⚠ ${esc(t.error || `Guide: ${t.guide_error}`)}</div>` : ""}${liveCoverage(t.coverage)}`;
+  }
+  // its guide coverage (livetv.Source.coverage): the channels that play with programmes, by country, each guide the last
+  // read went through (when, how many channels it gave, or why not), and the channels with none
+  function liveCoverage(c) {
+    if (!c?.channels) return "";
+    const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    const n = (k, one) => `${k} ${one}${k === 1 ? "" : "s"}`;
+    const byCountry = c.countries.length > 1 || c.countries[0]?.country
+      ? `<div><b>By country:</b> ${c.countries.map((x) => `${esc(x.country ? x.country.toUpperCase() : "no country")} ${x.guided} of ${x.channels}`).join(" · ")}</div>` : "";
+    const guides = c.guides.length ? c.guides.map((g) => `<span class="mono">${esc(g.name)}</span>: ${g.error ? `<span class="err">⚠ ${esc(g.error)}</span>`
+      : g.at ? `${n(g.found, "channel")}` : "not needed"}`).join(" · ") : "none read yet";
+    return `<details class="lt-cover small"><summary>Guide coverage: ${c.guided} of ${n(c.channels, "channel")} have programmes (${Math.round(100 * c.guided / c.channels)}%)</summary>
+      ${byCountry}<div><b>Guides${c.read ? `, read ${esc(when(c.read))}` : ""}:</b> ${guides}</div>
+      ${c.missing_count ? `<div><b>No programmes (${c.missing_count}):</b> ${c.missing.map((m) => esc(m.name)).join(", ")}${c.missing_count > c.missing.length ? ", …" : ""}</div>` : ""}
+      ${c.picks?.length ? `<div class="lt-picks"><b>Picked by hand (${c.picks.length}):</b> ${c.picks.map((p) => `<span class="lt-pick">${esc(p.channel)} → ${p.name ? `${esc(p.name)} <span class="mono">${esc(p.guide || "")}</span>` : "no guide"}${p.by ? ` (${esc(p.by)})` : ""}
+        <button class="btn small" data-aact="unpick" data-key="${esc(p.key)}" title="Back to the guide found by itself">Undo</button></span>`).join(" ")}</div>` : ""}</details>`;
   }
 
   function wireAddons(ad) {
@@ -130,6 +146,7 @@ window.AdminKit = (cfg) => {
         else if (act === "rename") { const n = prompt("Its name here", x.name); if (!n?.trim()) return; await api(url, { method: "POST", body: { name: n.trim() } }); }
         else if (act === "on" || act === "off") await api(url, { method: "POST", body: { everyone: act === "on" } });
         else if (act === "reread") { b.disabled = true; await api(`/api/admin/livetv/${aid}/check`, { method: "POST", timeout: 180000 }); }
+        else if (act === "unpick") await api(`/api/admin/livetv/${aid}/guidepick`, { method: "POST", body: { key: b.dataset.key } });
         else if (act === "kidsgroups") {
           const g = prompt("Groups kids profiles see (separated by commas; empty: none)", (x.settings?.kids_groups || []).join(", "));
           if (g == null) return;
@@ -310,9 +327,28 @@ window.AdminKit = (cfg) => {
 
   // Server stats (Encore TV's #/admin/stats; admins): Health, Bandwidth, Speed (with Export) and the server's own errors,
   // drawn into `el` once; Bandwidth refreshes itself every 3 s, Health and the errors every 10 s, while they're on screen
+  // What went wrong (server/problems.py): the last 7 days, or the last whole week (Sunday to Saturday), by kind, each
+  // kind's most first with its last message
+  function wrong(box, d, which = "recent") {
+    if (!box?.isConnected) return;
+    const s = d[which], day = (v) => new Date(`${v}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+    const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    const chip = (k, label) => `<button class="chip ${k === which ? "active" : ""}" data-wrong="${k}">${label}</button>`;
+    box.innerHTML = `<div class="chips">${chip("recent", "Last 7 days")}${chip("week", `Last week (${day(d.week.from)} – ${day(d.week.to)})`)}</div>
+      <div class="panel wrong-panel">${s.total ? s.kinds.map((k) => `<details class="wrong-kind"><summary><b>${esc(k.label)}</b>: ${k.count}</summary>
+        ${k.items.map((x) => `<div class="wrong-item small"><b>${esc(x.what)}</b> ×${x.count}${x.days > 1 ? ` on ${x.days} days` : ""} <span class="muted">· last ${esc(when(x.last_at))}</span>
+          ${x.last ? `<div class="muted">${esc(x.last)}</div>` : ""}</div>`).join("")}${k.more ? `<div class="muted small">and ${k.more} more</div>` : ""}</details>`).join("")
+        : `<p class="muted small">Nothing went wrong ${which === "week" ? "last week" : "in the last 7 days"}.</p>`}</div>`;
+    box.querySelectorAll("[data-wrong]").forEach((b) => { b.onclick = () => wrong(box, d, b.dataset.wrong); });
+  }
+
   async function serverStats(el) {
     if (!el) return;
     el.innerHTML = `<h2>Health</h2><div id="ss-health"><p class="muted small">Loading…</p></div>
+      <h2>What went wrong</h2>
+      <p class="muted small">Counted each day and kept 60 days: the server's errors, the pages', other services that failed, playback that didn't start or stopped,
+        Live TV lists and guides not read, and recordings that failed. From Sunday to Tuesday, admins get "What went wrong last week" in Alerts when anything did.</p>
+      <div id="ss-wrong"><p class="muted small">Loading…</p></div>
       <h2>Bandwidth</h2>
       <div id="bw-panel"><p class="muted small">Loading…</p></div>
       <div class="shelf-head"><h2>Speed</h2><span><button class="btn small" id="sp-refresh">Refresh</button> <button class="btn small" id="sp-clear">Start again</button>
@@ -343,6 +379,7 @@ window.AdminKit = (cfg) => {
       setTimeout(tick, 10000);
     };
     tick();
+    api("/api/admin/problems").then((d) => wrong($("#ss-wrong"), d)).catch((e) => { $("#ss-wrong").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
     bandwidth($("#bw-panel"));
     speed($("#speed-panel"));
     $("#sp-refresh").onclick = () => speed($("#speed-panel"));

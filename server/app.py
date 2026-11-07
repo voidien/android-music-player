@@ -49,13 +49,14 @@ import subsync  # noqa: E402
 import webaudio  # noqa: E402
 import livetv  # noqa: E402
 import record  # noqa: E402
+import problems  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.184"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.185"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -217,6 +218,7 @@ STARTED = time.time()
 def record_error(where, err, trace=None, into=ERRORS):
     into.append({"at": time.time(), "where": str(where)[:120], "error": str(err)[:300],
                    "trace": [str(x)[:200] for x in (trace or [])][-4:]})
+    problems.note("page" if into is PAGE_ERRORS else "server", where, err)   # (What went wrong this week)
 
 
 def record_exception(where, e):
@@ -315,6 +317,9 @@ def need_video_id(v):
     if not isinstance(v, str) or not VIDEO_ID_RE.match(v):
         raise ValueError("bad song id")
     return v
+
+
+SCREEN_DEVICE_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")   # (a page's screen id: web-shared/screens.js)
 
 
 def need_browse_id(v):
@@ -1200,7 +1205,7 @@ def build_changes(v):
     return out[:30]
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -2262,6 +2267,42 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
         store.clear_history(self.uid)
         self.send_json({"ok": True})
 
+    # music's queue on the server (the UI audit's Q2): every page sends what it plays (the queue in play order, the
+    # song's place in it, how far in, playing or not) and takes up a newer one another device sent (web/app.js QSync)
+    def api_queue(self, qs):
+        q = store.music_queue(self.uid)
+        self.send_json({**(q or {"queue": []}), "now": time.time()})
+
+    def api_queue_set(self, qs):
+        b = self.read_body()
+        device = b.get("device")
+        if not isinstance(device, str) or not SCREEN_DEVICE_RE.match(device):
+            raise ValueError("bad device")
+        num = lambda v, top: v if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < top else 0  # noqa: E731
+        playing = bool(b.get("playing"))
+        if b.get("place"):   # just where it is (every 30 s while playing, on pause, as the page goes)
+            kept, at = store.set_music_place(self.uid, device, int(num(b.get("idx"), 10 ** 4)), b.get("id"),
+                                             round(float(num(b.get("pos"), 86400)), 1), playing)
+            return self.send_json({"kept": kept, "updated": at})
+        q = b.get("queue")
+        if not isinstance(q, list) or not q:
+            raise ValueError("no queue")
+        if len(q) > store.MUSIC_QUEUE_MAX:
+            raise ValueError(f"a queue holds up to {store.MUSIC_QUEUE_MAX} songs here")
+        tracks, at, want = [], None, int(num(b.get("idx"), 10 ** 4))
+        for k, t in enumerate(q):   # (a song it can't keep is left out, unless it's the one playing)
+            try:
+                tracks.append(clean_track(t))
+            except ValueError:
+                continue
+            if k == want:
+                at = len(tracks) - 1
+        if at is None:
+            raise ValueError("the song playing can't be kept here")
+        data = {"queue": tracks, "idx": at, "pos": round(float(num(b.get("pos"), 86400)), 1), "radio": bool(b.get("radio"))}
+        kept, at = store.set_music_queue(self.uid, data, device, _s(b.get("name"), 60).strip(), playing)
+        self.send_json({"kept": kept, "updated": at})
+
     def api_playlists(self, qs):
         self.send_json({"playlists": store.playlists(self.uid)})
 
@@ -2691,6 +2732,7 @@ subsync.setup(sys.modules[__name__])
 webaudio.setup(sys.modules[__name__])
 livetv.setup(sys.modules[__name__])
 record.setup(sys.modules[__name__])
+problems.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
@@ -2739,6 +2781,8 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/history$", Handler.api_history, False),
     ("POST", r"^/api/history$", Handler.api_history_add, False),
     ("DELETE", r"^/api/history$", Handler.api_history_clear, False),
+    ("GET", r"^/api/queue$", Handler.api_queue, False),
+    ("POST", r"^/api/queue$", Handler.api_queue_set, False),
     ("GET", r"^/api/playlists$", Handler.api_playlists, False),
     ("POST", r"^/api/playlists$", Handler.api_playlist_create, False),
     ("GET", r"^/api/playlists/(\d{1,9})$", Handler.api_local_playlist, False),
@@ -2782,7 +2826,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

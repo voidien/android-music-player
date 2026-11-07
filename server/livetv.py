@@ -24,6 +24,7 @@ import time
 
 import addonset
 import iptv
+import problems
 
 app = None
 
@@ -53,6 +54,7 @@ IDLE_STOP = float(os.environ.get("LIVETV_IDLE_STOP", "60"))                 # a 
 TUNE_WAIT = float(os.environ.get("LIVETV_TUNE_WAIT", "25"))                 # first pieces ready, at most
 CHECK_HOUR = int(os.environ.get("LIVETV_CHECK_HOUR", "4"))                  # dead channels checked at this hour (local)
 GUIDES_MAX = int(os.environ.get("LIVETV_GUIDES_MAX", str(iptv.GUIDES_MAX)))  # guides read for one list
+NAMES_MAX = 30000                                                           # a guide's channels kept for Pick its guide…
 WANT_KEEP = 14 * 86400                                                      # a country looked at: its guides read first, this long
 SEG_RE = re.compile(r"^(s\d{1,9}\.m4s|init\.mp4)$")
 KEY_RE = re.compile(r"^[0-9a-f]{12}$")
@@ -214,6 +216,10 @@ class Source:
         self.moved = {}        # a guide that answered 404 -> where it was found (iptv.guide_siblings)
         self.want = {}         # countries whose channels someone looked at -> when (their guides read first)
         self.read_urls = []    # the guides the last read went through
+        self.guide_log = []    # how each of those went (Admin → Live TV's guide coverage): coverage()
+        self.picks = {}        # a channel's guide picked by hand (Pick its guide…): key -> {url, gid (None: no guide), name, by, at}
+        self._names = None     # each guide read's channels, {url: {guide channel id: its name}}: what Pick its guide… offers
+        self._index = None     # (those as iptv.guide_index: made when first asked)
         self.again = False     # asked for more while a read was under way: read again after it
         self._load_file()
 
@@ -227,7 +233,8 @@ class Source:
             self.channels, self.guide, self.gmap, self.dead = d["channels"], d["guide"], d["gmap"], d.get("dead") or {}
             self.list_at, self.guide_at, self.sig = d["list_at"], d["guide_at"], d["sig"]
             self.guide_urls, self.moved = d.get("guide_urls") or [], d.get("moved") or {}
-            self.want, self.read_urls = d.get("want") or {}, d.get("read_urls") or []
+            self.want, self.read_urls, self.guide_log = d.get("want") or {}, d.get("read_urls") or [], d.get("guide_log") or []
+            self.picks = d.get("picks") or {}
             if d.get("v") != FILE_V:   # (0.2.158 and 0.2.159 kept only a list's first guide: read it all again now)
                 self.list_at = self.guide_at = 0
         except (OSError, ValueError, KeyError):
@@ -241,8 +248,30 @@ class Source:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"v": FILE_V, "channels": self.channels, "guide": self.guide, "gmap": self.gmap, "dead": self.dead, "list_at": self.list_at,
                            "guide_at": self.guide_at, "sig": self.sig, "guide_urls": self.guide_urls, "moved": self.moved,
-                           "want": self.want, "read_urls": self.read_urls}, f)
+                           "want": self.want, "read_urls": self.read_urls, "guide_log": self.guide_log, "picks": self.picks}, f)
             os.replace(tmp, self.path())
+
+    def names_path(self):
+        return os.path.join(app.DATA_DIR, "livetv", f"{self.aid}.names.json")
+
+    def names(self):
+        """{url: {guide channel id: name}} of the guides read (kept in their own file: read when Pick its guide… asks)."""
+        if self._names is None:
+            try:
+                with open(self.names_path(), encoding="utf-8") as f:
+                    self._names = json.load(f)
+            except (OSError, ValueError):
+                self._names = {}
+        return self._names
+
+    def _save_names(self, names):
+        if SOURCES.get(self.aid) is not self:
+            return
+        with self.save_lock:
+            tmp = self.names_path() + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(names, f)
+            os.replace(tmp, self.names_path())
 
     def refresh(self, row, force=False, wait=False):
         """Read the list again when it's due, or its settings changed, then its guides when they're due: in the
@@ -260,11 +289,12 @@ class Source:
                         self.channels, self.guide_urls, self.service, self.list_at, self.error = ch, gurls, info, now, None
                         if changed:
                             self.sig, self.guide_at, self.dead, self.guide, self.gmap, self.moved = sig, 0, {}, {}, {}, {}
-                            self.want, self.read_urls = {}, []
+                            self.want, self.read_urls, self.guide_log = {}, [], []
                 except iptv.IptvError as e:
                     self.error = str(e)[:200]
                     self.list_at = now - LIST_EVERY + 900
                     app.log(f"Live TV list {row['name']} not read:", self.error)
+                    problems.note("livetv", f"{row['name']}: its list", self.error)
                     if not self.channels or changed:
                         return
                 self._save()
@@ -329,6 +359,77 @@ class Source:
         finally:
             self.guide_busy.release()
 
+    def _pick_held(self, row, key):
+        """(with guide_busy held) A channel's guide picked by hand: only that guide read, for it."""
+        try:
+            p = self.picks.get(key)
+            if p and p.get("gid"):
+                now = time.time()
+                with self._open_guide(p["url"]) as r:
+                    g = iptv.parse_xmltv(r, wanted={p["gid"]}, start=now - GUIDE_BEHIND, end=now + GUIDE_AHEAD)
+                with self.lock:
+                    if self.picks.get(key) == p:
+                        self.gmap[key] = p["gid"]
+                        self.guide[p["gid"]] = g.get(p["gid"]) or []
+                self._save()
+            if self.again:
+                self.again = False
+                self._read_guide(row)
+                self._save()
+        except Exception as e:
+            self.guide_error = iptv.no_secrets(repr(e), (self.picks.get(key) or {}).get("url") or "")[:200]
+            app.log(f"Live TV guide picked for a channel of {row['name']}:", self.guide_error)
+        finally:
+            self.guide_busy.release()
+
+    def set_pick(self, row, key, pick):
+        """A channel's guide by hand: {url, gid, name, by, at} (gid None: no guide for it), or None: found by itself
+        again. Its guide is read for it now (back to found by itself: all of them), in the background."""
+        with self.lock:
+            if pick is None:
+                self.picks.pop(key, None)
+            else:
+                self.picks[key] = pick
+                if not pick.get("gid"):
+                    self.gmap.pop(key, None)
+        self._save()
+        if pick is not None and not pick.get("gid"):
+            return
+        if self.guide_busy.acquire(blocking=False):
+            target, args = (self._pick_held, (row, key)) if pick else (self._guide_held, (row, True))
+            threading.Thread(target=target, args=args, daemon=True, name=f"livetv-guide-{self.aid}").start()
+        else:
+            self.again = True
+
+    def guide_of(self, key):
+        """A channel's guide now, for Pick its guide…: {by: "hand"|"none"|"found"|None, name, guide, g, id}."""
+        p = self.picks.get(key)
+        if p and not p.get("gid"):
+            return {"by": "none"}
+        gid = self.gmap.get(key)
+        if p and p["url"] in self.guide_urls:
+            return {"by": "hand", "id": p["gid"], "name": p["name"], "guide": iptv.guide_label(p["url"]), "g": guide_hash(p["url"]),
+                    "found": gid == p["gid"]}
+        if not gid:
+            return {"by": None}
+        url = next((u for u in self.read_urls if gid in self.names().get(u, {})), None)
+        return {"by": "found", "id": gid, "name": (self.names().get(url) or {}).get(gid) or gid, "guide": iptv.guide_label(url) if url else None,
+                "g": guide_hash(url) if url else None}
+
+    def candidates(self, c, q=None, most=8):
+        """The guide channels most like this one (by its name, or `q` typed), from the guides read."""
+        names = self.names()
+        if self._index is None or self._index[0] is not names:
+            self._index = (names, iptv.guide_index([(u, m) for u, m in names.items()]))
+        urls = set(self.guide_urls)
+        index = [x for x in self._index[1] if x[2] in urls]
+        return [{"g": guide_hash(u), "id": gid, "name": nm, "guide": iptv.guide_label(u), "score": sc}
+                for sc, u, gid, nm in iptv.guide_candidates(c, index, q, most)]
+
+    def pick_url(self, g):
+        """The guide a page's `g` (guide_hash) means, of the ones read, or None."""
+        return next((u for u in self.names() if guide_hash(u) == g and u in self.guide_urls), None)
+
     def wanted(self):
         """The countries asked for lately (ask_guide), the latest first."""
         now = time.time()
@@ -358,14 +459,21 @@ class Source:
 
     def _read_guide(self, row):
         now = time.time()
-        left = list(self.channels)
-        guide, gmap, errors, read = {}, {}, [], 0
+        keys = {c["key"] for c in self.channels}
+        # (a channel whose guide was picked by hand: only that one, from its guide, read too; "no guide": none)
+        held = {k: p for k, p in self.picks.items() if k in keys and (not p.get("gid") or p["url"] in self.guide_urls)}
+        hand = {k: p for k, p in held.items() if p.get("gid")}
+        left = [c for c in self.channels if c["key"] not in held]
+        guide, gmap, errors, read, log, gnames = {}, {}, [], 0, [], {}
         order = iptv.guide_order(self.channels, self.guide_urls, GUIDES_MAX, self.wanted())
+        order += [u for u in dict.fromkeys(p["url"] for p in hand.values()) if u not in order]
         self.read_urls = order
         for url in order:
-            if not left:
-                break
-            ids = {t for c in left for t in iptv.tvg_ids(c)}
+            mine = {k: p["gid"] for k, p in hand.items() if p["url"] == url}
+            if not left and not mine:
+                log.append({"name": iptv.guide_label(url), "at": None, "found": 0, "error": None})   # (not needed: every channel had one)
+                continue
+            ids = {t for c in left for t in iptv.tvg_ids(c)} | set(mine.values())
             names = {iptv.norm_name(c["name"]) for c in left}
             loose = {k for c in left for k in iptv.loose_keys(c)}
             try:
@@ -374,14 +482,24 @@ class Source:
                                          want_loose=loose)
             except (iptv.IptvError, OSError, ValueError, SyntaxError, EOFError) as e:   # (ET.ParseError: a SyntaxError)
                 errors.append(str(e)[:120])
+                log.append({"name": iptv.guide_label(url), "at": time.time(), "found": 0, "error": iptv.no_secrets(str(e), url)[:160]})
+                problems.note("livetv", f"{row['name']}: {iptv.guide_label(url)}", iptv.no_secrets(str(e), url))
                 continue
             read += 1
             found = {k: gid for k, gid in iptv.match_guide(left, g).items() if g.get(gid)}   # (with programmes now)
-            for k, gid in found.items():
+            picked = {k: gid for k, gid in mine.items() if g.get(gid)}
+            gnames[url] = {gid: (ns[0] if ns else gid)[:80] for gid, ns in list((g.get(None) or {}).items())[:NAMES_MAX]}
+            log.append({"name": iptv.guide_label(url), "at": time.time(), "found": len(found) + len(picked), "error": None})
+            for k, gid in {**found, **picked}.items():
                 gmap[k] = gid
                 guide.setdefault(gid, g[gid])
             left = [c for c in left if c["key"] not in found]
+        if gnames:   # (a guide not read this time keeps what it had, while the list still names it)
+            gnames = {**{u: m for u, m in self.names().items() if u in self.guide_urls and u not in gnames}, **gnames}
+            self._names = gnames
+            self._save_names(gnames)
         with self.lock:
+            self.guide_log = log
             if not read:
                 self.guide_error = errors[0] if errors else "no guide"
                 self.guide_at = now - GUIDE_EVERY + 1800
@@ -389,6 +507,30 @@ class Source:
                 return
             self.guide, self.gmap, self.guide_at = guide, gmap, now
             self.guide_error = f"{len(errors)} of its guides not read ({errors[0]})" if errors else None
+
+    def coverage(self):
+        """Admin → Live TV's guide coverage: how many of its channels (the ones that play) have programmes, by country,
+        each guide the last read went through (its file's name, when, how many channels it gave, or why not), and the
+        channels with none."""
+        now = time.time()
+        with self.lock:
+            live = [c for c in self.channels if c["key"] not in self.dead]
+            has = {c["key"] for c in live if any(p["stop"] > now for p in self.guide.get(self.gmap.get(c["key"]), []))}
+            countries = {}
+            for c in live:
+                n = countries.setdefault(iptv.country_of(c) or "", [0, 0])
+                n[0] += 1
+                n[1] += c["key"] in has
+            missing = sorted((c for c in live if c["key"] not in has), key=lambda c: (c.get("group") or "", c["name"].lower()))
+            return {"channels": len(live), "guided": len(has), "read": self.guide_at or None, "guides": list(self.guide_log),
+                    "countries": [{"country": cc or None, "channels": n[0], "guided": n[1]}
+                                  for cc, n in sorted(countries.items(), key=lambda x: (-x[1][0], x[0]))][:40],
+                    "missing": [{"name": c["name"], "group": c.get("group") or "", "country": iptv.country_of(c)} for c in missing[:300]],
+                    "missing_count": len(missing),
+                    "picks": [{"key": c["key"], "channel": c["name"], "name": self.picks[c["key"]].get("name"),
+                               "guide": iptv.guide_label(self.picks[c["key"]]["url"]) if self.picks[c["key"]].get("gid") else None,
+                               "by": _username(self.picks[c["key"]].get("by")), "at": self.picks[c["key"]].get("at")}
+                              for c in self.channels if c["key"] in self.picks][:300]}
 
     def programmes(self, key, start, end):
         gid = self.gmap.get(key)
@@ -400,6 +542,16 @@ class Source:
         cur = next((p for p in ps if p["start"] <= now < p["stop"]), None)
         nxt = next((p for p in ps if p["start"] >= (cur["stop"] if cur else now)), None)
         return cur, nxt
+
+
+def _username(uid):
+    u = app.store.get_user(uid) if isinstance(uid, int) else None
+    return u["username"] if u else None
+
+
+def guide_hash(url):
+    """A guide's id for a page (its link can carry a login: never sent)."""
+    return hashlib.sha256((url or "").encode()).hexdigest()[:12]
 
 
 def source(aid):
@@ -450,10 +602,11 @@ def removed(aid):
         t.stop()
     with SOURCES_LOCK:
         SOURCES.pop(aid, None)
-    try:
-        os.remove(os.path.join(app.DATA_DIR, "livetv", f"{aid}.json"))
-    except OSError:
-        pass
+    for f in (f"{aid}.json", f"{aid}.names.json"):
+        try:
+            os.remove(os.path.join(app.DATA_DIR, "livetv", f))
+        except OSError:
+            pass
 
 
 def status(aid):
@@ -462,7 +615,7 @@ def status(aid):
     with TUNERS_LOCK:
         on = [t.name for (a, _), t in TUNERS.items() if a == aid]
     return {"channels": len(s.channels), "hidden": len(s.dead), "guide": bool(s.guide), "guided": len(s.gmap), "read": s.list_at or None,
-            "error": s.error, "guide_error": s.guide_error, "playing": on, "reading": s.reading()}
+            "error": s.error, "guide_error": s.guide_error, "playing": on, "reading": s.reading(), "coverage": s.coverage()}
 
 
 # ------------------------------------------------------------ channels that don't play (the owner's pick: hidden)
@@ -736,15 +889,27 @@ class LiveRoutes:
 
     def api_tv_livetv_guide(self, qs):
         """?start=&hours= (up to 12): each channel's programmes in that window (?ids=: only those)."""
+        self.guide_window(self.q1(qs, "start"), self.q1(qs, "hours"), (self.q1(qs, "ids") or "").split(","))
+
+    def api_tv_livetv_guide_post(self, qs):
+        """The same as {"start", "hours", "ids": [...]}: the Guide's 200 channels' ids are longer than a URL may be
+        (it said "URL too long" for a big list)."""
+        body = self.read_body()
+        ids = body.get("ids") or []
+        if not isinstance(ids, list) or len(ids) > 1000 or not all(isinstance(i, str) for i in ids):
+            raise ValueError("ids is a list of up to 1000 channel ids")
+        self.guide_window(body.get("start"), body.get("hours"), ids)
+
+    def guide_window(self, start, hours, ids):
         self.live_need()
         now = time.time()
         try:
-            start = float(self.q1(qs, "start") or now)
-            hours = min(12.0, max(0.5, float(self.q1(qs, "hours") or 3)))
-        except ValueError:
+            start = float(start or now)
+            hours = min(12.0, max(0.5, float(hours or 3)))
+        except (TypeError, ValueError):
             raise ValueError("start and hours are numbers")
         end = start + hours * 3600
-        ids = set(filter(None, (self.q1(qs, "ids") or "").split(",")))
+        ids = set(filter(None, ids))
         out, reading = {}, False
         for r, s, ch in visible(self.uid):
             unguided = {}
@@ -761,6 +926,57 @@ class LiveRoutes:
                 s.ask_guide(r, sorted(unguided, key=lambda k: -unguided[k])[:2])
             reading = reading or s.reading()
         self.send_json({"start": start, "end": end, "programmes": out, "reading": reading})
+
+    def pick_need(self, cid):
+        """Pick its guide…: a grown-up profile's (not a kids profile's) Live TV channel; the guide picked is everyone's."""
+        self.live_need()
+        if kid_level(self.uid):
+            raise PermissionError("a kids profile can't pick a channel's guide")
+        return find(self.uid, cid)
+
+    def api_tv_livetv_guidepick(self, qs, cid):
+        """Pick its guide…: the channel's guide now (picked by hand, none, or found by itself) and the guide channels most
+        like it, from the guides read (?q=: like that name instead). Its country's guides are asked for when not read."""
+        row, s, c = self.pick_need(cid)
+        q = (self.q1(qs, "q") or "").strip()[:80] or None
+        cc = iptv.country_of(c)
+        asked = s.ask_guide(row, [cc]) if cc else False
+        self.send_json({"channel": c["name"], "now": s.guide_of(c["key"]), "items": s.candidates(c, q), "q": q,
+                        "reading": asked or s.reading()})
+
+    def api_tv_livetv_guidepick_set(self, qs, cid):
+        """{"g", "id"}: the guide channel picked (from GET's items, or a search's); {"none": true}: no guide for it;
+        {"auto": true}: found by itself again. Kept for everyone using this list (an admin sees who on Admin → Live TV)."""
+        row, s, c = self.pick_need(cid)
+        b = self.read_body()
+        if b.get("auto") is True:
+            s.set_pick(row, c["key"], None)
+            s.settle(10)   # (a small guide's read by then: the page shows it at once)
+            return self.send_json({"ok": True, "now": s.guide_of(c["key"]), "reading": s.reading()})
+        if b.get("none") is True:
+            pick = {"url": None, "gid": None, "name": None, "by": self.uid, "at": time.time()}
+        else:
+            url = s.pick_url(b.get("g")) if isinstance(b.get("g"), str) else None
+            gid = b.get("id")
+            if not url or not isinstance(gid, str) or gid not in s.names().get(url, {}):
+                raise LookupError("that guide channel isn't in the guides read")
+            pick = {"url": url, "gid": gid, "name": s.names()[url][gid], "by": self.uid, "at": time.time()}
+        s.set_pick(row, c["key"], pick)
+        if pick["gid"]:
+            s.settle(10)
+        self.send_json({"ok": True, "now": s.guide_of(c["key"]), "reading": s.reading()})
+
+    def api_admin_livetv_guidepick(self, qs, aid):
+        """Admin → Live TV's guide coverage: {"key"}: a channel's guide picked by hand undone (found by itself again)."""
+        row = app.store.extra_addon(aid)
+        if not row or row["kind"] != KIND:
+            raise LookupError("no such Live TV addon")
+        key = self.read_body().get("key")
+        s = source(row["id"])
+        if not isinstance(key, str) or key not in s.picks:
+            raise LookupError("no guide picked for that channel")
+        s.set_pick(row, key, None)
+        self.send_json(status(row["id"]))
 
     def api_tv_livetv_fav(self, qs):
         """{"id": a channel's, "on": true|false, "to"?: its place}."""
@@ -869,8 +1085,12 @@ def _image_type(data):
 ROUTES = [
     ("GET", r"^/api/tv/livetv$", LiveRoutes.api_tv_livetv, False),
     ("GET", r"^/api/tv/livetv/guide$", LiveRoutes.api_tv_livetv_guide, False),
+    ("POST", r"^/api/tv/livetv/guide$", LiveRoutes.api_tv_livetv_guide_post, False),
     ("POST", r"^/api/admin/livetv/(\d{1,9})/check$", LiveRoutes.api_admin_livetv_check, True),
     ("POST", r"^/api/tv/livetv/fav$", LiveRoutes.api_tv_livetv_fav, False),
+    ("GET", r"^/api/tv/livetv/guidepick/(lt:\d{1,9}:[0-9a-f]{12})$", LiveRoutes.api_tv_livetv_guidepick, False),
+    ("POST", r"^/api/tv/livetv/guidepick/(lt:\d{1,9}:[0-9a-f]{12})$", LiveRoutes.api_tv_livetv_guidepick_set, False),
+    ("POST", r"^/api/admin/livetv/(\d{1,9})/guidepick$", LiveRoutes.api_admin_livetv_guidepick, True),
     ("GET", r"^/api/tv/livetv/play/(lt:\d{1,9}:[0-9a-f]{12})$", LiveRoutes.api_tv_livetv_play, False),
     ("GET", r"^/api/tv/livetv/logo/(\d{1,9})/([0-9a-f]{12})$", LiveRoutes.api_tv_livetv_logo, False),
     ("GET", r"^/api/tv/livetv/hls/(\d{1,9})/([0-9a-f]{12})/(index\.m3u8|init\.mp4|s\d{1,9}\.m4s)$", LiveRoutes.api_tv_livetv_hls, False),

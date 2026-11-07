@@ -67,7 +67,8 @@ def main():
     env = {**os.environ, "DATA_DIR": data, "PORT": str(APP), "BIND": "127.0.0.1",
            "PROVIDER_MODULE": "fake_provider", "TV_PORT": "0", "MOCK_MEDIA": f"http://127.0.0.1:{MEDIA}",
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "googleusercontent.com,127.0.0.1",
-           "STREAM_CHUNK_KB": "64", "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0"}
+           "STREAM_CHUNK_KB": "64", "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0",
+           "RATE_PER_SEC": "1000", "RATE_BURST": "100000"}   # (the rate limit is checked in audit_test.py)
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
     try:
@@ -254,6 +255,33 @@ def main():
         assert admin.j("/api/history")["tracks"] == []
         print("✓ likes, playlists (add/move/remove/rename), history: all per profile")
 
+        # --- music's queue on the server (the UI audit's Q2): it follows you between devices
+        assert kid.j("/api/queue")["queue"] == [] and "now" in kid.j("/api/queue")
+        qa = [song, radio[1], radio[2]]
+        r = kid.j("/api/queue", method="POST", body={"queue": qa, "idx": 1, "pos": 12.5, "playing": True, "device": "phone-aaaaaaaa", "name": "Phone"})
+        assert r["kept"] is True
+        q = kid.j("/api/queue")
+        assert [t["id"] for t in q["queue"]] == [t["id"] for t in qa] and q["idx"] == 1 and q["pos"] == 12.5 and q["playing"] and q["device"] == "phone-aaaaaaaa" and q["name"] == "Phone"
+        assert admin.j("/api/queue")["queue"] == [], "each profile has its own"
+        # the place from the same device moves on; from another device it's left alone
+        assert kid.j("/api/queue", method="POST", body={"place": True, "idx": 2, "id": radio[2]["id"], "pos": 40, "playing": True, "device": "phone-aaaaaaaa"})["kept"]
+        assert kid.j("/api/queue", method="POST", body={"place": True, "idx": 0, "id": song["id"], "pos": 3, "playing": True, "device": "pc-bbbbbbbbbb"})["kept"] is False
+        assert kid.j("/api/queue", method="POST", body={"place": True, "idx": 0, "id": radio[2]["id"], "pos": 3, "playing": True, "device": "phone-aaaaaaaa"})["kept"] is False, "not the song at that place"
+        q = kid.j("/api/queue")
+        assert q["idx"] == 2 and q["pos"] == 40
+        # what's playing on the phone isn't replaced by what's paused on the computer (a screen going back after a cast)
+        assert kid.j("/api/queue", method="POST", body={"queue": [song], "idx": 0, "pos": 0, "playing": False, "device": "pc-bbbbbbbbbb"})["kept"] is False
+        assert len(kid.j("/api/queue")["queue"]) == 3
+        # ...but something playing there is
+        assert kid.j("/api/queue", method="POST", body={"queue": [song, {"id": "bad"}, radio[1]], "idx": 2, "pos": 1, "playing": True, "device": "pc-bbbbbbbbbb", "name": "<b>PC</b>"})["kept"]
+        q = kid.j("/api/queue")
+        assert [t["id"] for t in q["queue"]] == [song["id"], radio[1]["id"]] and q["idx"] == 1 and q["device"] == "pc-bbbbbbbbbb", "a song it can't keep is left out, the place follows"
+        assert kid.req("/api/queue", "POST", {"queue": [song, {"id": "bad"}], "idx": 1, "playing": True, "device": "pc-bbbbbbbbbb"})[0] == 400, "the song playing can't be left out"
+        assert kid.req("/api/queue", "POST", {"queue": [song], "idx": 0, "playing": True, "device": "../x"})[0] == 400, "a bad device"
+        assert kid.req("/api/queue", "POST", {"queue": [], "idx": 0, "playing": True, "device": "pc-bbbbbbbbbb"})[0] == 400, "an empty queue"
+        assert kid.req("/api/queue", "POST", {"queue": [song] * 331, "idx": 0, "playing": True, "device": "pc-bbbbbbbbbb"})[0] == 400, "too long"
+        print("✓ music's queue on the server: per profile, the place from the same device only, playing beats paused for 90 s, bad songs left out")
+
         # --- YouTube sign-in is optional and per profile
         assert kid.req("/api/me/youtube", "POST", {"headers": "cookie: foo=bar"})[0] == 400
         me = kid.j("/api/me/youtube", method="POST", body={"headers": "cookie: SAPISID=abc; __Secure-3PAPISID=abc"})
@@ -349,6 +377,11 @@ def main():
         admin.j("/api/admin/errors", method="DELETE")
         assert admin.j("/api/admin/errors")["page_errors"] == [] and admin.j("/api/admin/status")["errors_count"] == 0
         print("✓ admin: health numbers, page problems kept and cleared")
+        wr = admin.j("/api/admin/problems")
+        pg = next((k for k in wr["recent"]["kinds"] if k["kind"] == "page"), None)
+        assert pg and pg["count"] >= 2 and any(x["what"] == "music page: /app.js:12" and x["last"] == "x is not a function" for x in pg["items"]), wr
+        assert wr["week"]["from"] < wr["week"]["to"] and wr["recent"]["total"] >= 2 and other.req("/api/admin/problems")[0] in (401, 403)
+        print("✓ What went wrong: the pages' errors counted for the week (kept after Clear), admins only")
         assert admin.req("/api/tv/subscriptions/export")[0] == 404, "a feature that's off isn't there"
         assert admin.req("/api/admin/storage")[0] == 404
         assert admin.req("/api/tv/addon")[0] == 404 and admin.req("/api/tv/addon/home")[0] == 404, "movies and shows: off"
