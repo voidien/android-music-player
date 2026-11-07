@@ -2225,15 +2225,49 @@ try {
   await waitFor(page, () => fetch("/api/tv/addon").then((r) => r.json()).then((d) => d.live));
   await page.waitForSelector("#m-rows .tcard");
   await page.goto(BASE + "/#/live");
-  await page.waitForSelector("#l-rows .lcard");
-  ok(await page.$('.watch-tabs a.active[href="#/live"]') && (await page.$$eval("#l-rows h2", (h) => h.map((x) => x.textContent))).join("|") === "News|Kids|Movies"
-    && /Morning News/.test(await page.textContent("#l-rows")), "Live: a row per group, each channel with what's on (Watch's Live tab)");
+  await page.waitForSelector("#l-rows .ld-groups .chip");
+  const groupChips = await page.$$eval("#l-rows .ld-groups .chip", (h) => h.map((x) => x.firstChild.textContent.trim()));
+  ok(await page.$('.watch-tabs a.active[href="#/live"]') && groupChips.join("|") === "News|Kids|Movies" && await page.$('#l-rows a[href="#/live/discover"]')
+    && await page.$("#l-rows .ld-search input") && /Star channels to keep them here/.test(await page.textContent("#l-rows")),
+    "Live: Guide, Discover and Recordings, a search box, a hint to star channels, the groups as one row of chips (Watch's Live tab) " + JSON.stringify(groupChips));
   await shot(page, "live-tab");
   await page.click('#l-rows a[href="#/live/guide"]');
   await page.waitForSelector(".guide .g-prog");
   ok(/Morning News/.test(await page.textContent(".guide")) && /Cartoons/.test(await page.textContent(".guide")) && await page.$(".guide .g-now"),
     "the Guide: channels down, time across, now marked");
   await shot(page, "live-guide");
+  // Discover (the owner's picks on the Live TV Discover page, 2026-11-07): what's on across the lists, a Kind chip, a
+  // search from the Live tab, a later programme's menu, a group's channels
+  await page.goto(BASE + "/#/live/discover");
+  await page.waitForSelector("#ld-res .ld-grid .lcard");
+  const dSays = await page.textContent("#ld-res");
+  ok(/Morning News/.test(dSays) && /Cartoons/.test(dSays) && /Test News · \d+ min left/.test(dSays) && await page.$('#ld-top .chip[data-k="kind"][data-v="films"]')
+    && await page.$('#ld-top .chip[data-k="when"][data-v="now"].active'), "Discover: what's on now across the lists, the channel on each card, a chip for each kind");
+  await page.click('#ld-top .chip[data-k="kind"][data-v="films"]');
+  await page.waitForFunction(() => { const t = document.querySelector("#ld-res")?.textContent || ""; return /Scary Movie/.test(t) && !/Morning News/.test(t); });
+  ok(/kind=films/.test(await page.evaluate(() => location.hash)) && await page.evaluate(() => document.activeElement?.dataset?.v) === "films",
+    "Discover: a Kind chip shows only those, changes the address in place, and keeps focus on the chip");
+  await shot(page, "live-discover");
+  await page.goto(BASE + "/#/live");
+  await page.waitForSelector("#l-rows .ld-search input");
+  await page.fill("#l-rows .ld-search input", "weather");
+  await page.press("#l-rows .ld-search input", "Enter");
+  await page.waitForSelector("#ld-res .ld-grid .lcard");
+  const wTitles = await page.$$eval("#ld-res .ld-grid .lcard .v-title", (h) => h.map((x) => x.textContent.trim()));
+  ok(/when=any/.test(await page.evaluate(() => location.hash)) && wTitles.length >= 4 && wTitles.every((t) => /weather/i.test(t))
+    && await page.$('#ld-top .chip[data-k="when"][data-v="any"].active'), "a search from the Live tab: the airings in the next day and a half " + JSON.stringify(wTitles));
+  await page.click("#ld-res .lcard.later >> nth=0");
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Remind me when it starts")');
+  ok(await page.$('#menu .menu-item:has-text("Record it")') && await page.$('#menu .menu-item:has-text("Watch Test News now")'),
+    "Discover: a later programme opens its menu (Remind me, Record it, Watch the channel now)");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#menu", { state: "hidden" }).catch(() => {});
+  await page.goto(BASE + "/#/live");
+  await page.waitForSelector("#l-rows .ld-groups .chip");
+  await page.click('#l-rows .ld-groups .chip:has-text("Kids")');
+  await page.waitForSelector("#ld-res .ld-grid .lcard");
+  const kChans = await page.$$eval("#ld-res .ld-grid .lcard .v-title", (h) => h.map((x) => x.textContent.trim()));
+  ok(kChans.join("|") === "Kids Fun|Teen Zone" && /Discover: Kids/.test(await page.textContent("#l-disc h1")), "a group chip: its channels, with what's on " + JSON.stringify(kChans));
   // Admin → Live TV: the list's guide coverage (how many have programmes, each guide read, the channels with none)
   await page.goto(BASE + "/#/admin");
   await page.waitForSelector("#addons-panel .lt-cover summary", { timeout: 30000 });
@@ -2304,9 +2338,9 @@ try {
     // casting first to a Chromecast: a channel says it can't go there and plays here, as a film does (it was an error page
     // with no way to play it: the audit's change 12)
     await lt.evaluate(() => Player.stop());
-    await lt.evaluate(() => { window.__fake.log.length = 0; Cast.start({ id: "chromecast", name: "Test Chromecast", chromecast: true }, {}); location.hash = "#/live"; });
-    await lt.waitForSelector("#l-rows .lcard");
-    await lt.click("#l-rows .lcard");
+    await lt.evaluate(() => { window.__fake.log.length = 0; Cast.start({ id: "chromecast", name: "Test Chromecast", chromecast: true }, {}); location.hash = "#/live/discover?show=channels&group=News"; });
+    await lt.waitForSelector("#ld-res .lcard");
+    await lt.click("#ld-res .lcard");
     const ccSays = await lt.waitForFunction(() => /A Chromecast can't play Live TV/.test(document.querySelector("#toast")?.textContent || "")
       && Player.current?.type === "livetv" && window.__fake.log.some((l) => l[0] === "play") && document.querySelector("#toast").textContent, null, { timeout: 40000 })
       .then((h) => h.jsonValue()).catch(() => "");

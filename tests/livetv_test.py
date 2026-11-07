@@ -235,6 +235,31 @@ def main():
         a.j("/api/tv/livetv/fav", method="POST", body={"id": kids_fun["id"], "on": False})
         check("and off again", a.j("/api/tv/livetv")["favourites"] == [news["id"]])
 
+        # --- Discover: what's on across the lists, by when, kind, country and language; favourites first
+        d = a.j("/api/tv/livetv/discover?when=now")
+        titles = [x["p"]["title"] for x in d["items"]]
+        check("Discover: what's on now, the favourite's first " + json.dumps(titles), titles[:1] == ["Morning News"]
+              and {"Cartoons", "Teen Drama", "Scary Movie"} <= set(titles) and "Weather" not in titles and all(x["now"] for x in d["items"]))
+        kinds = {f["id"]: f["n"] for f in d["facets"]["kinds"]}
+        check("its kinds, from the channel's group " + json.dumps(kinds), kinds.get("news") == 1 and kinds.get("kids") == 2 and kinds.get("films") == 1)
+        f = a.j("/api/tv/livetv/discover?when=now&kind=films")
+        check("a kind: only those, and the chips still show every kind", [x["p"]["title"] for x in f["items"]] == ["Scary Movie"]
+              and f["items"][0]["channel"]["name"] == "Late Movies" and len(f["facets"]["kinds"]) == 3 and "url" not in json.dumps(f))
+        soon = [x["p"]["title"] for x in a.j("/api/tv/livetv/discover?when=soon")["items"]]
+        check("starting soon: within the hour, not what's on " + json.dumps(soon), "Weather" in soon and "Morning News" not in soon)
+        w = a.j("/api/tv/livetv/discover?when=any&q=weather")
+        check("a search: the programmes in the next day and a half " + json.dumps([x["p"]["title"] for x in w["items"]]),
+              len(w["items"]) >= 4 and all("weather" in x["p"]["title"].lower() for x in w["items"])
+              and [x["p"]["start"] for x in w["items"]] == sorted(x["p"]["start"] for x in w["items"]))
+        check("a search finds channels by name too", [c["name"] for c in a.j("/api/tv/livetv/discover?when=any&q=kids")["channels"]] == ["Kids Fun"])
+        g = a.j("/api/tv/livetv/discover?show=channels&group=Kids")
+        check("a group's channels " + json.dumps([x["channel"]["name"] for x in g["items"]]),
+              [x["channel"]["name"] for x in g["items"]] == ["Kids Fun", "Teen Zone"] and g["items"][0]["p"]["title"] == "Cartoons")
+        t0_ = time.time()
+        check("tonight and tomorrow need the page's day", a.req("/api/tv/livetv/discover?when=tonight")[0] == 400
+              and a.req("/api/tv/livetv/discover?when=later")[0] == 400
+              and a.j(f"/api/tv/livetv/discover?when=tonight&from={int(t0_)}&to={int(t0_) + 4 * 3600}")["total"] >= 5)
+
         # --- playing: through the server's tuner
         t0 = time.time()
         plan = a.j(f"/api/tv/livetv/play/{news['id']}")
@@ -346,6 +371,8 @@ def main():
         check("a programme above its level is marked, and won't play", teen and teen["ok"] is False and tvbox.req(f"/api/tv/livetv/play/{teen['id']}")[0] == 403)
         check("one within it plays", tvbox.j(f"/api/tv/livetv/play/{kids_fun['id']}")["type"] == "hls")
         check("a channel outside its groups doesn't exist for it", tvbox.req(f"/api/tv/livetv/play/{news['id']}")[0] == 404)
+        kd = [x["p"]["title"] for x in tvbox.j("/api/tv/livetv/discover?when=now")["items"]]
+        check("Discover on a kids profile: its groups, and nothing above its level " + json.dumps(kd), kd == ["Cartoons"])
         check("it can't switch addons", tvbox.req(f"/api/tv/addon/extra/{lid}", "POST", {"on": False})[0] == 403)
         check("nor pick a channel's guide", tvbox.req(f"/api/tv/livetv/guidepick/{kids_fun['id']}")[0] == 403
               and tvbox.req(f"/api/tv/livetv/guidepick/{kids_fun['id']}", "POST", {"none": True})[0] == 403)

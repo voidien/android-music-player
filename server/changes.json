@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.193",
+  "date": "2026-11-07",
+  "title": "Discover for Live TV, to find something on among many channels",
+  "notes": [
+   "Live → Discover shows what's on across all your channels, with the channel on each card. Pick On now, Starting soon, Tonight or Tomorrow, and narrow it by kind (Sports, News, Films, Kids…), country and language.",
+   "Your favourite channels come first, then the ones you watch most, then the rest. What's on now comes before what starts soonest.",
+   "A programme that hasn't started opens a menu: Remind me when it starts, Record it, or watch the channel now.",
+   "The Live tab has a search box for programmes and channels, and the groups are one row of chips. Each chip opens that group's channels.",
+   "Kids profiles see only their own groups in Discover, and nothing above their level."
+  ]
+ },
+ {
   "version": "0.2.192",
   "date": "2026-11-07",
   "title": "One player under both apps, and the phone remote lists the TV's tracks",
@@ -414,14 +426,6 @@
    "When a movie or an episode starts, and 40 seconds into an episode for the next one, your server reads the start of that version's file once: its real sound tracks and their languages, the subtitles inside it, and the picture (HDR, and which kind of Dolby Vision). Versions… then shows them (\"✓ Japanese 2.0, English 5.1 · Subtitles: English\").",
    "What it finds counts over what the version's name says: English audio from another version is offered when a version turns out to have none, and \"Dolby Vision only\" comes from the file itself.",
    "When Encore picks a version for you (Play, or the next episode), it puts ones too big for your connection after ones that fit, from how fast video has really reached that kind of device (its streams and its speed tests). Versions… marks those \"may stall on this connection\". Picking one yourself still plays it."
-  ]
- },
- {
-  "version": "0.2.153",
-  "date": "2026-11-05",
-  "title": "A Size setting for the TV's layout",
-  "notes": [
-   "Account → Layout on this device now has Size, right under Layout: everything on the TV's screen from 70% to 130% of how it's drawn, in 5% steps. On the TV, press OK on its card, then ← and → to make it smaller or bigger; the screen changes as you go, and Back keeps it. It's kept on that TV only."
   ]
  }
 ]

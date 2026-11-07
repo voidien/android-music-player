@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.192";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.193";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3732,6 +3732,7 @@ function route() {
   if (path === "/anime") return done(renderAnime(tok));
   if (path === "/live") return done(Live.render(tok));
   if (path === "/live/guide") return done(Live.guide(tok, qs));
+  if (path === "/live/discover") return done(Live.discover(tok, qs));
   if (path === "/live/recordings") return done(Live.renderRecordings(tok));
   if (path === "/anime/search") return done(renderAnimeSearch(tok, qs.get("q") || ""));
   if (path === "/anime/list") return done(renderAnimeList(tok, qs.get("status") || "", qs.get("sort") || "updated"));
@@ -5126,17 +5127,22 @@ const Live = (() => {
       if (nav) nav.outerHTML = watchTabs("live"); else view.insertAdjacentHTML("afterbegin", watchTabs("live"));
     }
     if (!d.channels.length) { $("#l-rows").innerHTML = empty(); return; }
+    // (the owner's picks on the Live TV Discover page, 2026-11-07: Guide · Discover · Recordings and a search box, then
+    // Favourites, then the groups as one row of chips, each opening its channels in Discover, instead of a row per group)
     const favs = d.favourites.map((id) => d.channels.find((c) => c.id === id)).filter(Boolean);
-    const by = new Map(d.groups.map((g) => [g, []]));
-    for (const c of d.channels) by.get(c.group)?.push(c);
-    const group = (g) => (by.get(g).length ? `<h2>${esc(g || "Channels")}</h2>${row(by.get(g))}` : "");
-    $("#l-rows").innerHTML = `<div class="actions"><a class="btn" href="#/live/guide">${svg("calendar")} Guide</a><a class="btn" href="#/live/recordings">${svg("rec")} Recordings</a></div>` +
-      (favs.length ? `<h2>Favourites</h2>${row(favs)}` : "") + d.groups.slice(0, 6).map(group).join("");
-    for (let i = 6; i < d.groups.length; i += 6) {   // (a list with dozens of groups: the first ones show at once)
-      await new Promise((ok) => setTimeout(ok, 0));
-      if (stale(tok)) return;
-      $("#l-rows")?.insertAdjacentHTML("beforeend", d.groups.slice(i, i + 6).map(group).join(""));
-    }
+    const count = new Map(d.groups.map((g) => [g, 0]));
+    for (const c of d.channels) count.set(c.group, (count.get(c.group) || 0) + 1);
+    const hold = tvMode ? "hold OK on it" : Desk.on ? "right-click it" : "long-press it";
+    $("#l-rows").innerHTML = `<div class="actions"><a class="btn" href="#/live/guide">${svg("calendar")} Guide</a><a class="btn" href="#/live/discover">${svg("spark")} Discover</a>
+        <a class="btn" href="#/live/recordings">${svg("rec")} Recordings</a></div>
+      <form class="ld-search" role="search"><input type="search" name="q" placeholder="Search programmes and channels" aria-label="Search Live TV" maxlength="80" enterkeyhint="search"></form>` +
+      (favs.length ? `<h2>Favourites</h2>${row(favs)}` : `<p class="muted small ld-hint">Star channels to keep them here: ${hold} → Add to favourites.</p>`) +
+      `<h2>Groups</h2><div class="chips wrap ld-groups">${d.groups.filter((g) => count.get(g)).map((g) => `<a class="chip" href="#/live/discover?${new URLSearchParams({ show: "channels", group: g })}">${esc(g || "Channels")} <span class="muted">${count.get(g)}</span></a>`).join("")}</div>`;
+    $("#l-rows .ld-search").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = e.target.q.value.trim();
+      if (q) location.hash = `#/live/discover?${new URLSearchParams({ when: "any", q })}`;
+    });
   }
   // Recordings (§I item 10, the owner's picks 2026-11-06: every profile, kept 30 days unless kept, from 2 minutes before to
   // 5 after, through the shared tuner; server/record.py): asked for in the Guide, kept or deleted on #/live/recordings
@@ -5458,6 +5464,152 @@ const Live = (() => {
       }
     }
   }
+  // Discover (the owner's picks on the Live TV Discover page, 2026-11-07; server: api_tv_livetv_discover): programmes
+  // across every list by When, Kind, Country and Language, with the channel on each card, or (Show: Channels) the channels;
+  // your favourites first, then the channels you watch most, then the rest, each on now and then starting soonest.
+  // A chip changes the address in place (history.replaceState) and asks again for the results only, so focus stays put.
+  const WHEN = [["now", "On now"], ["soon", "Starting soon"], ["tonight", "Tonight"], ["tomorrow", "Tomorrow"]];
+  function dayOf(when) {   // (this device's own evening and tomorrow: 6 pm to 3 am, and midnight to midnight)
+    const t = (x) => Math.floor(x.getTime() / 1000), a = new Date(), b = new Date();
+    if (when === "tonight") {
+      if (a.getHours() < 3) a.setDate(a.getDate() - 1); else b.setDate(b.getDate() + 1);
+      a.setHours(18, 0, 0, 0); b.setHours(3, 0, 0, 0);
+      return { from: t(a), to: t(b) };
+    }
+    if (when === "tomorrow") { a.setDate(a.getDate() + 1); a.setHours(0, 0, 0, 0); b.setDate(b.getDate() + 2); b.setHours(0, 0, 0, 0); return { from: t(a), to: t(b) }; }
+    return {};
+  }
+  function startsAt(t) {
+    const s = t - Date.now() / 1000;
+    if (s < 3600) return `in ${Math.max(1, Math.round(s / 60))} min`;
+    const d = new Date(t * 1000), n = new Date();
+    if (d.toDateString() === n.toDateString()) return hm(t);
+    n.setDate(n.getDate() + 1);
+    return d.toDateString() === n.toDateString() ? `tomorrow ${hm(t)}` : `${day(t)} ${hm(t)}`;
+  }
+  async function discover(tok, qs) {
+    const st = {
+      q: (qs.get("q") || "").trim().slice(0, 80), show: qs.get("show") === "channels" ? "channels" : "programmes",
+      kind: qs.get("kind") || "", country: qs.get("country") || "", lang: qs.get("lang") || "", group: qs.get("group") || "",
+    };
+    st.when = qs.get("when") || (st.q ? "any" : "now");
+    if (st.when === "any" && !st.q) st.when = "now";
+    view.innerHTML = `${watchTabs("live")}<div id="l-disc"><h1>Discover${st.group ? `: ${esc(st.group)}` : ""}</h1>
+      <div class="actions"><a class="btn" href="#/live">${svg("play")} Live</a><a class="btn" href="#/live/guide${st.group ? `?${new URLSearchParams({ g: st.group })}` : ""}">${svg("calendar")} Guide</a></div>
+      <form class="ld-search" role="search"><input type="search" name="q" placeholder="Search programmes and channels" aria-label="Search Live TV" maxlength="80" enterkeyhint="search" value="${esc(st.q)}"></form>
+      <div id="ld-top"></div><div id="ld-res">${loading()}</div></div>`;
+    const rem = new Set(), recd = new Set();
+    api("/api/tv/reminders").then((r) => (r.items || []).forEach((x) => rem.add(x.key))).catch(() => {});
+    recordings(true).then((l) => l.forEach((x) => recd.add(`${x.channel}:${Math.trunc(x.start)}`))).catch(() => {});
+    let items = [], d = null, ask = 0;
+    const params = (extra = {}) => {
+      const o = { when: st.when, show: st.show, ...(st.q ? { q: st.q } : {}), ...(st.group ? { group: st.group } : {}) };
+      for (const k of ["kind", "country", "lang"]) if (st[k]) o[k] = st[k];
+      return new URLSearchParams({ ...o, ...extra });
+    };
+    const chip = (key, val, label, n) => `<button type="button" class="chip${st[key] === val ? " active" : ""}" data-k="${key}" data-v="${esc(val)}" aria-pressed="${st[key] === val}">${esc(label)}${n != null ? ` <span class="muted">${n}</span>` : ""}</button>`;
+    const chipRow = (label, html) => `<div class="chips wrap ld-chips" role="group" aria-label="${esc(label)}">${html}</div>`;
+    function top() {
+      const f = d?.facets || { kinds: [], countries: [], languages: [] };
+      const facet = (key, all, list) => (list.length > 1 || st[key] ? chipRow(all, chip(key, "", all) + list.map((x) => chip(key, x.id, x.name, x.n)).join("")) : "");
+      $("#ld-top").innerHTML = chipRow("Show", chip("show", "programmes", "Programmes") + chip("show", "channels", "Channels"))
+        + (st.show === "programmes" ? chipRow("When", (st.q ? chip("when", "any", "Any time") : "") + WHEN.map(([k, n]) => chip("when", k, n)).join("")) : "")
+        + facet("kind", "Any kind", f.kinds) + facet("country", "Any country", f.countries) + facet("lang", "Any language", f.languages);
+    }
+    const card = (x, i) => {
+      const c = x.channel, p = x.p, later = p && !x.now;
+      const sub = st.show === "channels" ? (p ? `${esc(p.title)} · until ${hm(p.stop)}` : esc(c.group || ""))
+        : x.now ? `${esc(c.name)} · ${Math.max(1, Math.round((p.stop - Date.now() / 1000) / 60))} min left` : `${esc(c.name)} · ${startsAt(p.start)}`;
+      const marks = later ? (recd.has(`${c.id}:${Math.trunc(p.start)}`) ? svg("rec") : "") + (rem.has(`prog:${c.id}:${Math.trunc(p.start)}`) ? svg("bell") : "") : "";
+      return `<a class="vcard lcard${later ? " later" : ""}" href="#/play/${enc(c.id)}" data-live="${esc(c.id)}" data-i="${i}" data-hold>
+        <div class="thumb live-thumb">${c.logo && !textOnly() ? `<img loading="lazy" src="${esc(c.logo)}" alt="" data-drop>` : ""}<span class="live-name">${esc(c.name)}</span>
+          ${c.number != null ? `<span class="ep-badge">${c.number}</span>` : ""}${x.now && p ? `<span class="watched" style="width:${pct(p)}%"></span>` : ""}</div>
+        <div class="v-title">${marks}${esc(st.show === "channels" ? c.name : p.title)}${st.show !== "channels" && p.episode ? ` · ${esc(p.episode)}` : ""}</div><div class="v-sub">${sub}</div></a>`;
+    };
+    const none = () => {
+      const what = st.show === "channels" ? "No channels" : st.q ? `Nothing called “${esc(st.q)}”` : `Nothing ${(WHEN.find(([k]) => k === st.when)?.[1] || "").toLowerCase()}`;
+      return `<div class="empty">${what}${st.kind || st.country || st.lang ? " with these choices" : ""}${d?.reading ? ": the guide is still being read, so more may come" : ""}.</div>`;
+    };
+    async function results(more) {
+      const n = ++ask;
+      if (!more) { items = []; $("#ld-res").innerHTML = loading(); }
+      let r;
+      try { r = await api(`/api/tv/livetv/discover?${params({ ...dayOf(st.when), offset: items.length, limit: 60 })}`, { timeout: 60000 }); }
+      catch (e) { if (!stale(tok) && n === ask) $("#ld-res").innerHTML = failed(e); return; }
+      if (stale(tok) || n !== ask) return;
+      d = r;
+      const from = items.length;
+      items = items.concat(r.items);
+      if (!more) {
+        top();
+        const chans = r.channels?.length ? `<h2>Channels</h2>${row(r.channels)}` : "";
+        $("#ld-res").innerHTML = chans + (items.length ? `${chans ? `<h2>Programmes</h2>` : ""}<div class="grid ld-grid">${items.map(card).join("")}</div>` : none());
+      } else {
+        $("#ld-res .ld-grid")?.insertAdjacentHTML("beforeend", items.slice(from).map((x, i) => card(x, from + i)).join(""));
+      }
+      $("#ld-res .ld-more")?.remove();
+      if (items.length < r.total) $("#ld-res").insertAdjacentHTML("beforeend", `<div class="actions ld-more"><button type="button" class="btn">Show more <span class="muted">${r.total - items.length}</span></button></div>`);
+    }
+    const box = $("#l-disc");
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest?.("#ld-top .chip[data-k]");
+      if (b) {
+        st[b.dataset.k] = b.dataset.v;
+        if (b.dataset.k === "show") st.kind = "";   // (a channel's kind is what's on it now: a different count)
+        history.replaceState(history.state, "", `#/live/discover?${params()}`);
+        const k = b.dataset.k, v = b.dataset.v;
+        top();   // (drawn again at once, the new one pressed and focused; the counts follow with the results)
+        $(`#ld-top .chip[data-k="${k}"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true });
+        results(false).then(() => $(`#ld-top .chip[data-k="${k}"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true }));
+        return;
+      }
+      if (e.target.closest?.(".ld-more button")) { results(true); return; }
+      const a = e.target.closest?.(".ld-grid .lcard.later");
+      if (a) { e.preventDefault(); progMenu(a); }
+    });
+    box.querySelector(".ld-search").addEventListener("submit", (e) => {
+      e.preventDefault();
+      st.q = e.target.q.value.trim().slice(0, 80);
+      st.when = st.q ? "any" : "now";
+      history.replaceState(history.state, "", `#/live/discover?${params()}`);
+      results(false);
+    });
+    // a programme's menu (hold OK, right-click, long-press, the menu key; a later one's OK too): Remind me, Record it,
+    // Watch the channel now, and the favourite
+    function progMenu(a) {
+      const x = items[+a.dataset.i];
+      if (!x) return;
+      const c = x.channel, p = x.p;
+      if (!p) {
+        Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(c.name)}</div></div></div>`, [
+          { label: `Watch ${c.name} now`, icon: "play", run: () => { location.hash = `#/play/${enc(c.id)}`; } },
+          { label: isFav(c.id) ? "Take it out of favourites" : "Add to favourites", icon: "star", run: () => setFav(c.id, !isFav(c.id)).catch((er) => toast(er.message)) }]);
+        return;
+      }
+      const key = `prog:${c.id}:${Math.trunc(p.start)}`, rkey = `${c.id}:${Math.trunc(p.start)}`, on = rem.has(key), recOn = recd.has(rkey);
+      const later = p.start > Date.now() / 1000;
+      const redraw = () => { const el = $(`#ld-res .lcard[data-i="${a.dataset.i}"]`); if (el) el.outerHTML = card(x, +a.dataset.i); };
+      Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(p.title)}</div><div class="t-sub">${esc(c.name)} · ${later ? startsAt(p.start) : `until ${hm(p.stop)}`}</div></div></div>`, [
+        later ? { label: on ? "Reminder set: take it off" : "Remind me when it starts", icon: "bell", run: async () => {
+          if (!await LiveRemind.set(c, p, !on)) return;
+          if (on) rem.delete(key); else rem.add(key);
+          redraw();
+        } } : null,
+        { label: recOn ? (later ? "Recording it: take it off" : "Recording: stop it and delete it") : later ? "Record it" : "Record it from now", icon: "rec", run: async () => {
+          if (!await record(c, p, !recOn)) return;
+          if (recOn) recd.delete(rkey); else recd.add(rkey);
+          redraw();
+        } },
+        { label: `Watch ${c.name} now`, icon: "play", run: () => { location.hash = `#/play/${enc(c.id)}`; } },
+        { label: isFav(c.id) ? "Take it out of favourites" : "Add to favourites", icon: "star", run: () => setFav(c.id, !isFav(c.id)).catch((er) => toast(er.message)) }]);
+    }
+    const held = (e) => { const a = e.target.closest?.(".ld-grid .lcard[data-i]"); if (a) { e.preventDefault(); progMenu(a); } };
+    box.addEventListener("hold", held);
+    box.addEventListener("contextmenu", held);
+    box.addEventListener("keydown", (e) => { if (menuKey(e)) held(e); });
+    load().catch(() => null);   // (the favourites, for the menu)
+    await results(false);
+  }
   // a channel's playing page: what's on now and next, favourite, the Guide, the last channel, the others in its group
   async function renderPlay(tok, id, qs = new URLSearchParams()) {
     view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
@@ -5521,7 +5673,7 @@ const Live = (() => {
     else return;
     e.preventDefault();
   });
-  return { on, note, render, guide, guideLand, renderPlay, known, tuned, step, last, back, isFav, setFav, around, row, onNow, hm, digit, jump, typing,
+  return { on, note, render, guide, discover, guideLand, renderPlay, known, tuned, step, last, back, isFav, setFav, around, row, onNow, hm, digit, jump, typing,
     recordings, record, renderRecordings, renderRecording };
 })();
 

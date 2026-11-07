@@ -218,3 +218,23 @@ def test_the_guide_channels_most_like_a_channel():
     assert "Dave.uk" not in [i for _, _, i, _ in got]
     assert [i for _, _, i, _ in iptv.guide_candidates({"name": "Something"}, idx, q="dave")] == ["Dave.uk"]
     assert iptv.guide_candidates({"name": "!!"}, idx) == [] and len(iptv.guide_candidates({"name": "BBC"}, idx, most=2)) == 2
+
+
+def test_discover_kinds_countries_languages():
+    k = iptv.kind_of
+    assert k("Sports") == "sports" and k("Animation") == "series" and k("Documentary") == "docs"
+    assert k(None, "News", "Anything") == "news" and k(None, "Movies", "x") == "films" and k(None, "US| Entertainment", "x") == "entertainment"
+    assert k(None, None, "ESPN 2") == "sports" and k(None, None, "Nick Jr") == "kids" and k(None, None, "Cartoon Network") == "kids"
+    assert k(None, None, "HBO East") == "films" and k(None, None, "Discovery") == "docs" and k(None, None, "MTV Hits") == "music"
+    assert k(None, None, "HGTV") == "lifestyle" and k(None, None, "DW News") == "news" and k(None, None, "Random 1") == "other"
+    assert k("News", "Movies", "HBO") == "news"   # (the guide's category first)
+    assert set(dict(iptv.KINDS)) >= {"sports", "news", "films", "series", "kids", "docs", "other"}
+    c = iptv.disc_country
+    assert c({"group": "US| News"}) == "us" and c({"group": "UK | Sport"}) == "gb" and c({"group": "[CA] Kids"}) == "ca"
+    assert c({"group": "News"}) is None and c({"tvg_id": "CNN.uk"}) == "gb" and c({"country": "mx"}) == "mx"
+    assert c({"group": "ZZ| Odd"}) is None
+    lang = iptv.disc_language
+    assert lang({"language": "English"}) == "en" and lang({"language": "es"}) == "es" and lang({"country": "mx"}) == "es"
+    assert lang({"group": "News"}) is None
+    _, chans = iptv.parse_m3u('#EXTM3U\n#EXTINF:-1 tvg-language="Spanish;English" group-title="X",Uno\nhttp://h/1.ts\n')
+    assert chans[0]["language"] == "Spanish"

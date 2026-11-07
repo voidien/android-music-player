@@ -1202,6 +1202,15 @@ body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger ca
 .lcard .live-thumb img { position: absolute; inset: 0; object-fit: contain; padding: 14% 18%; box-sizing: border-box; }
 .lcard .live-thumb img + .live-name { display: none; }
 .lcard .live-name { font-weight: 600; padding: 0 10px; text-align: center; color: var(--muted); }
+/* Live TV Discover (#/live/discover) and the Live tab's search and group chips */
+.ld-search { margin: 8px 0 4px; max-width: 520px; }
+.ld-search input { width: 100%; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font: inherit; }
+.ld-chips { margin: 6px 0; }
+.ld-chips .chip .muted, .ld-groups .chip .muted { font-weight: 400; margin-left: 4px; }
+.chip.active .muted { color: inherit; opacity: .7; }
+.ld-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.ld-grid .lcard .v-title svg { width: 1em; height: 1em; vertical-align: -2px; margin-right: 4px; }
+.ld-hint { margin: 10px 0; }
 .live-now p { margin: 4px 0; }
 .guide { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); margin-top: 12px; }
 .guide .g-row { display: grid; grid-template-columns: minmax(120px, 18%) minmax(480px, 1fr); border-top: 1px solid var(--line); min-height: 52px; }

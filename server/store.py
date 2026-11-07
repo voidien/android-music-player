@@ -2116,6 +2116,14 @@ def watch_top(uid, since="0000-00-00", until="9999-99-99", limit=500):
         "WHERE t.user_id=? AND t.day>=? AND t.day<=? GROUP BY t.key ORDER BY s DESC LIMIT ?", (uid, since, until, limit))]
 
 
+def watch_live(uid, days=60):
+    """{Live TV channel id ("lt:<addon>:<key>"): seconds} this profile watched in the last `days` days (Discover's order)."""
+    since = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
+    return {r["key"][3:]: r["s"] for r in conn().execute(
+        "SELECT key, SUM(seconds) AS s FROM tv_watch_time WHERE user_id=? AND day>=? AND key LIKE 'yt:lt:%' GROUP BY key",
+        (uid, since))}
+
+
 def watch_first_day(uid):
     """The first day this profile's time was counted, or None."""
     r = conn().execute("SELECT MIN(day) AS d FROM tv_watch_time WHERE user_id=?", (uid,)).fetchone()

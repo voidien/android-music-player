@@ -205,6 +205,42 @@ in Library. `server/record.py`, store `tv_recordings`.
   planned one (the rest are in its line).
 - Not built yet: casting a recording to a TV, and a recording's place kept (both wait on the owner: .claude/solo-questions.md 7).
 
+## Discover (0.2.193)
+
+The owner asked (2026-11-07): "For the guide, and for live tv in general, can we have a discover page like our
+movie/tv has already? With so many channels it's hard to find anything." Their answers are on the decisions page
+(https://claude.ai/artifact/MVpuQ7g3LvVHGoeWvpHqwf, collection `picks`).
+
+- **The Live tab** is now Guide · Discover · Recordings, a search box, Favourites, and the groups as one row of chips
+  (each with its count). A group chip opens `#/live/discover?show=channels&group=<g>`: every channel in the group,
+  with or without a guide. With no favourites, a one-line hint says how to star one (default L1).
+- **Discover** (`#/live/discover`, page `Live.discover`, route `GET /api/tv/livetv/discover`) shows programmes, the
+  channel on each card, or (Show: Channels) the channels. Its chip rows: When (On now, Starting soon = within the
+  hour, Tonight = 6 pm to 3 am, Tomorrow = midnight to midnight; Any time when searching = the next 36 h the guide
+  keeps), Kind, Country, Language. Tonight and tomorrow are the device's own: the page sends `from` and `to`.
+  A chip changes the address with `history.replaceState` and asks again for the results only, so focus stays on it.
+- **The order** (the owner's pick, combined): favourites (in their order), then the channels this profile watched
+  most in the last 60 days (`store.watch_live`, from Stats' `yt:lt:` keys), then the rest by number; within each, on
+  now first, then starting soonest.
+- **Kind** (`iptv.kind_of`): the programme's XMLTV `<category>` first, then the channel's group, then its name, by
+  word starts (ESPN, NFL, beIN → Sports; CNN, Newsmax, weather → News; Nick, Cartoon, PBS Kids → Kids; HBO, TCM,
+  "movie" → Films; Discovery, History → Documentaries; MTV, CMT → Music; HGTV, Food, TLC → Lifestyle). In Channels,
+  a channel's kind is what's on it now.
+- **Country** (`iptv.disc_country`): `country_of` (tvg-country, else the tvg-id's ending), else the group's prefix
+  ("US| News", "UK | Sport", "[CA] Kids"; known codes only); "uk" is "gb". **Language** (`iptv.disc_language`): the
+  M3U's `tvg-language` (kept as `language` since 0.2.193; stored lists pick it up at their next read), else the
+  country's main language (default L2).
+- **Facets**: each chip's count is worked out before the Kind, Country and Language filters, so the chips show what
+  exists. A row with one choice only isn't shown.
+- **Search** matches a programme's title or episode name, or a channel's name; channel name matches show as a row
+  above the programmes.
+- **A later programme** opens a menu on OK or click: Remind me, Record it, Watch the channel now, the favourite.
+  Hold OK, right-click, long-press or the menu key opens it on one on now too.
+- **Kids profiles** see only their groups (as everywhere in Live TV), and programmes above their level are left out.
+- Later stretches: the same filters on the Guide, TMDB for films and series, Tell me when it's on, hiding a group or
+  channel, Your shows on live TV (a row, and on Home), the ideas (teams, colours by kind, report a broken channel,
+  Surprise me).
+
 ## Tests
 
 - `tests/test_iptv.py`: M3U (names with commas, headers, groups), XMLTV times and parsing (by name, cut short),

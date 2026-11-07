@@ -122,6 +122,7 @@ def parse_m3u(text):
         out.append({"key": channel_key(name, a.get("tvg-id"), group), "name": name, "url": url[:2000], "group": group,
                     "logo": a.get("tvg-logo") or None, "tvg_id": (a.get("tvg-id") or "").strip()[:200] or None,
                     "country": re.split(r"[;,]", a.get("tvg-country") or "")[0].strip().lower()[:8] or None,
+                    "language": re.split(r"[;,]", a.get("tvg-language") or "")[0].strip()[:40] or None,
                     "number": _num(a.get("tvg-chno") or a.get("channel-number") or a.get("tvg-num")),
                     "catchup": (a.get("catchup") or a.get("catchup-type") or "").lower() or None,
                     "catchup_days": _num(a.get("catchup-days")), "catchup_source": a.get("catchup-source") or None,
@@ -262,6 +263,91 @@ def country_of(c):
     t = (c.get("tvg_id") or "").split("@")[0]
     m = re.search(r"\.([a-z]{2})$", t, re.I)
     return m.group(1).lower() if m else None
+
+
+# ------------------------------------------------------------ Discover: a programme's kind, a channel's country and language
+KINDS = [("sports", "Sports"), ("news", "News"), ("films", "Films"), ("series", "Series"), ("kids", "Kids"),
+         ("docs", "Documentaries"), ("music", "Music"), ("entertainment", "Entertainment"), ("reality", "Reality"),
+         ("lifestyle", "Lifestyle"), ("other", "Other")]
+# (words that start a word in a guide's category, a group or a name; the first kind with a match wins)
+_KIND_WORDS = [
+    ("kids", r"kids?|children|child|cartoon|nick|nickelodeon|disney ?junior|disney ?jr|pbs ?kids|baby|toon|boomerang|preschool|family|animaci"),
+    ("sports", r"sports?|football|soccer|basketball|baseball|hockey|tennis|golf|racing|motor|boxing|wrestling|ufc|mma|cricket|rugby|"
+               r"olympic|espn|nfl|nba|nhl|mlb|bein|dazn|eurosport|sky ?sports|tsn|fox ?sports|nbcsn|f1|formula|deportes"),
+    ("news", r"news|noticias|nachrichten|cnn|msnbc|newsmax|bbc ?world|al ?jazeera|euronews|bloomberg|cnbc|weather|politic|"
+             r"current affairs|c-span|cspan|sky ?news|fox ?news|abc ?news|cbs ?news|nbc ?news"),
+    ("films", r"films?|movies?|cinema|cine|kino|hbo|cinemax|tcm|starz|showtime|epix|mgm|thriller|horror|western|"
+              r"romance|action|comedy movie|drama movie|filmes|pel[ií]culas"),
+    ("docs", r"documentar|docu|discovery|history|nat ?geo|national geographic|science|nature|animal planet|smithsonian|biography"),
+    ("music", r"music|musik|m[uú]sica|mtv|vh1|cmt|concert|radio|hits|karaoke"),
+    ("series", r"series|serie|sitcom|soap|drama|episod|animation|anime|crime|mystery|sci-?fi|fantasy"),
+    ("reality", r"reality|game ?show|talent|quiz|dating"),
+    ("lifestyle", r"lifestyle|cooking|food|travel|home|garden|diy|fashion|hgtv|tlc|health|fitness|shopping|auto"),
+    ("entertainment", r"entertain|general|variety|talk ?show|talk|comedy|show|culture|arts?\b|lifestyle|e!|bravo|usa network|tnt|tbs|fx\b|amc"),
+    ("other", r"religio|faith|church|christian|islam|gospel|bible|shop|qvc|hsn|adult|local|community|government|education"),
+]
+_KIND_RE = [(k, re.compile(r"(?:^|[^a-z0-9])(?:" + w + r")", re.I)) for k, w in _KIND_WORDS]
+
+
+def kind_of(category=None, group=None, name=None):
+    """A programme's kind for Discover (one of KINDS' ids): its guide category decides first, then its channel's group,
+    then its channel's name; "other" when none says."""
+    for text in (category, group, name):
+        if not text:
+            continue
+        for k, rx in _KIND_RE:
+            if rx.search(text):
+                return k
+    return "other"
+
+
+# (a group's country prefix: "US| News", "UK | Sport", "[CA] ...", "USA: ..."; known codes only)
+_GROUP_CC = {"us": "us", "usa": "us", "uk": "gb", "gb": "gb", "ca": "ca", "can": "ca", "au": "au", "aus": "au", "nz": "nz",
+             "ie": "ie", "in": "in", "ind": "in", "de": "de", "ger": "de", "fr": "fr", "fra": "fr", "es": "es", "esp": "es",
+             "it": "it", "ita": "it", "nl": "nl", "pt": "pt", "por": "pt", "br": "br", "bra": "br", "mx": "mx", "mex": "mx",
+             "ar": "ar", "arg": "ar", "pl": "pl", "se": "se", "swe": "se", "no": "no", "nor": "no", "dk": "dk", "fi": "fi",
+             "be": "be", "ch": "ch", "at": "at", "tr": "tr", "tur": "tr", "gr": "gr", "ru": "ru", "ua": "ua", "jp": "jp",
+             "kr": "kr", "cn": "cn", "ph": "ph", "za": "za", "ae": "ae", "sa": "sa", "eg": "eg", "pk": "pk", "ro": "ro",
+             "hu": "hu", "cz": "cz", "rs": "rs", "hr": "hr", "il": "il", "co": "co", "cl": "cl", "pe": "pe", "ve": "ve"}
+_GROUP_CC_RE = re.compile(r"^\s*(?:[\[(]([a-z]{2,3})[\])]|([a-z]{2,3})\s*[|:\-])", re.I)
+
+
+def disc_country(c):
+    """A channel's country for Discover: country_of, else its group's prefix ("US| News" -> "us"); "uk" is "gb"."""
+    cc = country_of(c)
+    if not cc:
+        m = _GROUP_CC_RE.match(c.get("group") or "")
+        cc = _GROUP_CC.get((m.group(1) or m.group(2)).lower()) if m else None
+    cc = (cc or "").lower()
+    return {"uk": "gb"}.get(cc, cc) or None
+
+
+LANGS = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "it": "Italian", "pt": "Portuguese",
+         "nl": "Dutch", "pl": "Polish", "sv": "Swedish", "no": "Norwegian", "da": "Danish", "fi": "Finnish", "tr": "Turkish",
+         "el": "Greek", "ru": "Russian", "uk": "Ukrainian", "ar": "Arabic", "hi": "Hindi", "ur": "Urdu", "zh": "Chinese",
+         "ja": "Japanese", "ko": "Korean", "ro": "Romanian", "hu": "Hungarian", "cs": "Czech", "sr": "Serbian",
+         "hr": "Croatian", "he": "Hebrew", "fa": "Persian", "th": "Thai", "vi": "Vietnamese", "id": "Indonesian",
+         "ms": "Malay", "tl": "Filipino", "bn": "Bengali", "ta": "Tamil", "te": "Telugu", "pa": "Punjabi"}
+_LANG_NAMES = {v.lower(): k for k, v in LANGS.items()}
+_LANG_NAMES.update({"eng": "en", "spa": "es", "fre": "fr", "fra": "fr", "ger": "de", "deu": "de", "ita": "it", "por": "pt",
+                    "español": "es", "espanol": "es", "français": "fr", "deutsch": "de", "farsi": "fa", "tagalog": "tl"})
+_CC_LANG = {"us": "en", "gb": "en", "ca": "en", "au": "en", "nz": "en", "ie": "en", "za": "en", "ph": "en", "in": "hi",
+            "pk": "ur", "es": "es", "mx": "es", "ar": "es", "co": "es", "cl": "es", "pe": "es", "ve": "es", "fr": "fr",
+            "be": "fr", "de": "de", "at": "de", "ch": "de", "it": "it", "pt": "pt", "br": "pt", "nl": "nl", "pl": "pl",
+            "se": "sv", "no": "no", "dk": "da", "fi": "fi", "tr": "tr", "gr": "el", "ru": "ru", "ua": "uk", "jp": "ja",
+            "kr": "ko", "cn": "zh", "ae": "ar", "sa": "ar", "eg": "ar", "ro": "ro", "hu": "hu", "cz": "cs", "rs": "sr",
+            "hr": "hr", "il": "he"}
+
+
+def disc_language(c, cc=None):
+    """A channel's language code for Discover: its tvg-language (a name or a code), else its country's; None if neither."""
+    t = (c.get("language") or "").strip().lower()
+    if t:
+        if t in LANGS:
+            return t
+        if t in _LANG_NAMES:
+            return _LANG_NAMES[t]
+    return _CC_LANG.get(cc if cc is not None else disc_country(c) or "")
 
 
 FIRST_MAX = 6                  # guides read for the countries someone looked at, on top of GUIDES_MAX

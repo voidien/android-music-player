@@ -877,6 +877,105 @@ class LiveRoutes:
         self.send_json({"sources": sources, "favourites": [f for f in favs if f in out], "groups": groups,
                         "channels": sorted(out.values(), key=lambda x: (x["number"] is None, x["number"] or 0)), "now": now})
 
+    def api_tv_livetv_discover(self, qs):
+        """Discover: programmes (or ?show=channels: channels) across this profile's lists, by ?when=now|soon|tonight|
+        tomorrow|any (tonight and tomorrow: the page's own ?from=&to=), ?kind=, ?country=, ?lang=, ?group=, ?q=;
+        favourites first, then the channels this profile watches most, then the rest; on now, then starting soonest.
+        facets: what each Kind, Country and Language chip would find (before those three filters)."""
+        self.live_need()
+        now = time.time()
+        when = self.q1(qs, "when") or "now"
+        if when not in ("now", "soon", "tonight", "tomorrow", "any"):
+            raise ValueError("when is now, soon, tonight, tomorrow or any")
+        show = "channels" if self.q1(qs, "show") == "channels" else "programmes"
+        try:
+            lo = float(self.q1(qs, "from") or 0)
+            hi = float(self.q1(qs, "to") or 0)
+            offset = max(0, int(self.q1(qs, "offset") or 0))
+            limit = min(200, max(1, int(self.q1(qs, "limit") or 60)))
+        except ValueError:
+            raise ValueError("from, to, offset and limit are numbers")
+        if when in ("tonight", "tomorrow") and not (now - 86400 < lo < hi <= lo + 2 * 86400):
+            raise ValueError("tonight and tomorrow need from and to (the page's own day)")
+        a, b = {"now": (now, now + 1), "soon": (now, now + 3600), "tonight": (max(lo, now), hi), "tomorrow": (lo, hi),
+                "any": (now, now + GUIDE_AHEAD)}[when]
+        want = {k: (self.q1(qs, k) or "").strip().lower() for k in ("kind", "country", "lang", "group")}
+        q = (self.q1(qs, "q") or "").strip().lower()[:80]
+        favs = {f: i for i, f in enumerate(app.store.live_favs(self.uid))}
+        watched = app.store.watch_live(self.uid)
+        rank = {cid: i for i, cid in enumerate(sorted(watched, key=lambda k: -watched[k]))}
+        kinds, countries, langs = {}, {}, {}
+        items, chans, names, reading = [], [], [], False
+
+        def tier(cid, number):
+            if cid in favs:
+                return (0, favs[cid])
+            if cid in rank:
+                return (1, rank[cid])
+            return (2, number if number is not None else 1e9)
+
+        def fits(k, cc, lang):
+            return ((not want["kind"] or k == want["kind"]) and (not want["country"] or cc == want["country"])
+                    and (not want["lang"] or lang == want["lang"]))
+
+        def count(k, cc, lang):
+            kinds[k] = kinds.get(k, 0) + 1
+            if cc:
+                countries[cc] = countries.get(cc, 0) + 1
+            if lang:
+                langs[lang] = langs.get(lang, 0) + 1
+
+        for r, s, ch in visible(self.uid):
+            reading = reading or s.reading()
+            for c in ch:
+                if want["group"] and c["group"].lower() != want["group"]:
+                    continue
+                cid = chan_id(r["id"], c["key"])
+                cc = iptv.disc_country(c)
+                lang = iptv.disc_language(c, cc)
+                chan = {"id": cid, "name": c["name"], "logo": logo_of(r, c), "number": c["number"], "group": c["group"],
+                        "country": cc, "language": lang}
+                if q and q in c["name"].lower():
+                    names.append((tier(cid, c["number"]), chan))
+                if show == "channels":
+                    cur = next((p for p in s.programmes(c["key"], now, now + 1) if p["start"] <= now < p["stop"]), None)
+                    k = iptv.kind_of(cur and cur.get("category"), c["group"], c["name"])
+                    if q and q not in c["name"].lower() and not (cur and q in (cur.get("title") or "").lower()):
+                        continue
+                    count(k, cc, lang)
+                    if fits(k, cc, lang):
+                        pub = cur and rating_ok(self.uid, cur) and {x: cur.get(x) for x in ("start", "stop", "title", "sub", "episode", "rating", "category")}
+                        chans.append(((tier(cid, c["number"]), c["name"].lower()), {"channel": chan, "p": pub or None, "kind": k, "now": bool(pub)}))
+                    continue
+                for p in s.programmes(c["key"], a, b):
+                    on = p["start"] <= now < p["stop"]
+                    if when == "now" and not on:
+                        continue
+                    if when == "soon" and not (now < p["start"] <= b):
+                        continue
+                    if when == "tomorrow" and not (a <= p["start"] < b):
+                        continue
+                    if not rating_ok(self.uid, p):
+                        continue
+                    if q and q not in (p.get("title") or "").lower() and q not in (p.get("sub") or "").lower() and q not in c["name"].lower():
+                        continue
+                    k = iptv.kind_of(p.get("category"), c["group"], c["name"])
+                    count(k, cc, lang)
+                    if fits(k, cc, lang):
+                        items.append(((tier(cid, c["number"])[0], max(p["start"], now), tier(cid, c["number"])[1]),
+                                      {"channel": chan, "p": {x: p.get(x) for x in ("start", "stop", "title", "sub", "episode", "rating", "category")},
+                                       "kind": k, "now": on}))
+        rows_ = [x for _, x in sorted(chans if show == "channels" else items, key=lambda t: t[0])]
+        facet = lambda d, label: sorted(({"id": k, "name": label(k), "n": n} for k, n in d.items()), key=lambda f: -f["n"])  # noqa: E731
+        kind_names = dict(iptv.KINDS)
+        self.send_json({"when": when, "show": show, "total": len(rows_), "items": rows_[offset:offset + limit], "now": now,
+                        "facets": {"kinds": sorted(({"id": k, "name": kind_names[k], "n": n} for k, n in kinds.items()),
+                                                   key=lambda f: [k for k, _ in iptv.KINDS].index(f["id"])),
+                                   "countries": facet(countries, lambda k: k.upper()),
+                                   "languages": facet(langs, lambda k: iptv.LANGS.get(k, k))},
+                        "channels": [x for _, x in sorted(names, key=lambda t: t[0])][:30] if q else [],
+                        "reading": reading})
+
     def api_admin_livetv_check(self, qs, aid):
         """Profiles & server → Check now: read the list and its guide again, and (?dead=1) which channels play."""
         row = app.store.extra_addon(aid)
@@ -1085,6 +1184,7 @@ def _image_type(data):
 ROUTES = [
     ("GET", r"^/api/tv/livetv$", LiveRoutes.api_tv_livetv, False),
     ("GET", r"^/api/tv/livetv/guide$", LiveRoutes.api_tv_livetv_guide, False),
+    ("GET", r"^/api/tv/livetv/discover$", LiveRoutes.api_tv_livetv_discover, False),
     ("POST", r"^/api/tv/livetv/guide$", LiveRoutes.api_tv_livetv_guide_post, False),
     ("POST", r"^/api/admin/livetv/(\d{1,9})/check$", LiveRoutes.api_admin_livetv_check, True),
     ("POST", r"^/api/tv/livetv/fav$", LiveRoutes.api_tv_livetv_fav, False),

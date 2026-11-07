@@ -168,6 +168,7 @@
   app, 20b2fad `android-shared/player`: PagePlayer, PlayerParts, CastRemote, its tests in android-tv's), the stall watch
   shared (`StallWatch`, 218185b), the TV app's track list (`TracksMenu.listJson`/`pickFromPhone`, `Bridge.pickTrack`,
   "tracklist" events, 01ddaab), and `ci-full.sh` stopping a suite under 5 GB. TV app 1.0.193, music app 1.0.100.
+- **0.2.193:** (3079dbb) Live TV Discover: `GET /api/tv/livetv/discover` (when/kind/country/lang/group/q/show; favourites → `store.watch_live` → rest; facets before filters), `iptv.kind_of`/`disc_country`/`disc_language`, M3U `tvg-language` kept; page `Live.discover`, the Live tab's search, hint (L1) and group chips (L3). Checks in livetv_test, test_iptv, tv_web_test.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
