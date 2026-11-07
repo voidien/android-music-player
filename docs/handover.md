@@ -57,6 +57,9 @@
 - **0.2.174:** recording from the Guide (§I item 10, Record a series not yet): `server/record.py` (the shared tuner's
   pieces copied, EVENT then VOD playlist, 30 days unless kept), the Guide's Record it, `#/live/recordings`,
   `Player.openRecording` (`rec:<id>`). docs/encore-tv-livetv.md "Recording". Not tried on the box.
+- **0.2.175:** "No screen found" names Account → Use this device as a screen for a phone or computer (audit change 14;
+  `cast.none` in web-tv/app.js). Change 6 (timeouts blamed YouTube) turned out fixed already (0.2.166's `api()`): check
+  each of the audit's other "fix now" rows against the code before fixing it.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

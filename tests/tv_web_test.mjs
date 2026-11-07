@@ -3278,6 +3278,19 @@ try {
   await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").length === 2 && location.hash.startsWith("#/watch/ffffffffff1"), null, { timeout: 10000 });
   const backAt = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "ffffffffff1").at(-1)[1].startMs);
   ok(backAt >= 2000, "the TV goes back to what it was playing, from where it was (" + backAt + " ms)");
+  // no screen to pick: it says how a phone or a computer becomes one (the UI audit's change 14)
+  {
+    const said = await phone.evaluate(async () => {
+      const was = window.fetch;
+      window.fetch = (u, o) => (new URL(String(u), location.href).pathname === "/api/tv/screens"
+        ? Promise.resolve(new Response(JSON.stringify({ screens: [] }), { headers: { "Content-Type": "application/json" } })) : was(u, o));
+      try { await castFirst(); } finally { window.fetch = was; }
+      return { toast: document.querySelector("#toast")?.textContent || "", menu: Menu.isOpen(), cast: !!Cast.screen };
+    });
+    if (said.menu) await phone.keyboard.press("Escape");
+    ok(/Open Encore TV on your TV/.test(said.toast) && /Use this device as a screen/.test(said.toast) && !said.cast,
+      "cast: no screen found says a phone or computer needs Use this device as a screen " + JSON.stringify(said));
+  }
   // the TV is playing its own video: take over its controls (nothing restarts)
   const tvPlays = () => tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length);
   const playsBefore = await tvPlays();

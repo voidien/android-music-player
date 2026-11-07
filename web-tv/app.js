@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.174";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.175";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -9481,7 +9481,8 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
   },
   cast: {
     noun: "video", emptySub: "Pick a video to play there",
-    none: "No screen found. Open Encore TV on your TV (same profile), then try again.",
+    // (a TV is a screen by itself; a phone or a computer only once it's turned on: the UI audit's change 14)
+    none: "No screen found. Open Encore TV on your TV (same profile), then try again. A phone or computer shows up here once Account → Use this device as a screen is on there.",
     armedText: (sc) => `Casting to ${sc.name}: the videos you open now play there`,
     what: (sc) => sc.now?.video ? `${sc.now.playing ? "Playing" : "Paused"}: ${sc.now.video.title}` : "Nothing playing",
     stopLocal: async () => { if (Player.current) await Player.stop(); },
