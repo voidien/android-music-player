@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.182";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.183";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -5095,10 +5095,30 @@ const Live = (() => {
   // Recordings (§I item 10, the owner's picks 2026-11-06: every profile, kept 30 days unless kept, from 2 minutes before to
   // 5 after, through the shared tuner; server/record.py): asked for in the Guide, kept or deleted on #/live/recordings
   // (Library → Recordings, and the Live tab), watched as #/play/rec:<id> (from its start, while it records too)
-  let recs = null;   // (this profile's, as last asked)
+  let recs = null, sers = [];   // (this profile's, as last asked; and its series)
   async function recordings(fresh) {
-    if (fresh || !recs) recs = (await api("/api/tv/livetv/recordings")).items || [];
+    if (fresh || !recs) { const d = await api("/api/tv/livetv/recordings"); recs = d.items || []; sers = d.series || []; }
     return recs;
+  }
+  // Record a series (§I item 10): every airing of a programme on its channel by its name (spaces and case don't count,
+  // as on the server: record.py tidy_title); one taken off isn't planned again; stopping it keeps what it recorded
+  const tidyTitle = (t) => String(t || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  const seriesOf = (cid, title) => sers.find((x) => x.channel === cid && x.key === tidyTitle(title)) || null;
+  async function recordSeries(c, p) {
+    try {
+      const r = await api("/api/tv/livetv/record", { method: "POST", body: { channel: c.id, start: p.start, series: true } });
+      recs = null;
+      toast(`Recording every ${p.title} on ${c.name}: ${r.series.planned === 1 ? "1 is planned" : `${r.series.planned} are planned`} so far, the rest as the Guide has them`);
+      return r.series;
+    } catch (e) { toast(e.message); return null; }
+  }
+  async function stopSeries(x) {
+    try {
+      await api(`/api/tv/livetv/series/${x.id}`, { method: "POST", body: { remove: true } });
+      recs = null;
+      toast(`Not recording every ${x.title} any more: what's recorded stays`);
+      return true;
+    } catch (e) { toast(e.message); return false; }
   }
   async function record(c, p, on) {
     try {
@@ -5121,25 +5141,45 @@ const Live = (() => {
   async function renderRecordings(tok) {
     view.innerHTML = `<h1>Recordings</h1><div id="rec-list">${loading()}</div>`;
     let items, keep;
-    try { const d = await api("/api/tv/livetv/recordings"); items = recs = d.items || []; keep = d.keep_days; }
+    try { const d = await api("/api/tv/livetv/recordings"); items = recs = d.items || []; sers = d.series || []; keep = d.keep_days; }
     catch (e) { if (!stale(tok)) $("#rec-list").innerHTML = failed(e); return; }
     if (stale(tok)) return;
     const box = $("#rec-list");
     const one = (r) => `<div class="rec-item" data-rec="${r.id}">
         <span class="rec-logo">${r.logo ? `<img loading="lazy" src="${esc(r.logo)}" alt="">` : svg("rec")}</span>
         <div class="rec-text"><div class="v-title">${esc(r.title || r.name)}</div>
-          <div class="v-sub">${esc([r.name, r.sub].filter(Boolean).join(" · "))}</div>
+          <div class="v-sub">${esc([r.name, r.sub, r.series ? "Every airing" : ""].filter(Boolean).join(" · "))}</div>
           <div class="muted small rec-state">${esc(recState(r))}${r.state === "planned" ? "" : r.kept ? " · Kept" : r.expires ? ` · Goes ${esc(day(r.expires))}` : ""}</div></div>
         <div class="rec-acts">${r.url ? `<a class="btn" href="#/play/rec:${r.id}">${svg("play")} Watch</a>` : ""}
           ${r.state === "planned" ? "" : `<button class="btn" data-keep aria-pressed="${r.kept}">${svg(r.kept ? "check" : "star")} ${r.kept ? "Kept" : "Keep"}</button>`}
           <button class="btn danger" data-del>${svg("trash")} ${r.state === "planned" ? "Don't record it" : r.state === "recording" ? "Stop and delete" : "Delete"}</button></div></div>`;
+    const serOne = (x) => `<div class="rec-item rec-series" data-series="${x.id}">
+        <span class="rec-logo">${x.logo ? `<img loading="lazy" src="${esc(x.logo)}" alt="">` : svg("repeat")}</span>
+        <div class="rec-text"><div class="v-title">${esc(x.title)}</div>
+          <div class="v-sub">${esc(`Every airing on ${x.name}`)}</div>
+          <div class="muted small rec-state">${esc(x.next ? `Next ${day(x.next)}, ${hm(x.next)}${x.planned > 1 ? ` · ${x.planned - 1} more planned` : ""}`
+            : "None in the Guide now: each is recorded when the Guide has it")}</div></div>
+        <div class="rec-acts"><button class="btn danger" data-unseries>${svg("close")} Stop the series</button></div></div>`;
     const draw = () => {
-      box.innerHTML = items.length ? `<p class="muted small">Recordings go ${keep} days after they end, unless you keep them.</p><div class="rec-list">${items.map(one).join("")}</div>`
-        : `<div class="empty">Nothing recorded yet. In the <a href="#/live/guide">Guide</a>, ${tvMode ? "hold OK on" : Desk.on ? "right-click" : "long-press"} a programme and pick Record it.</div>`;
+      const next = {};   // (each series' next planned one: the rest are in its line above)
+      for (const r of items) if (r.state === "planned" && r.series && (!next[r.series] || r.start < next[r.series].start)) next[r.series] = r;
+      const list = items.filter((r) => !(r.state === "planned" && r.series && next[r.series] !== r));
+      box.innerHTML = items.length || sers.length ? `<p class="muted small">Recordings go ${keep} days after they end, unless you keep them.</p>
+        ${sers.length ? `<h2>Series</h2><div class="rec-list">${sers.map(serOne).join("")}</div><h2>Recordings</h2>` : ""}
+        ${list.length ? `<div class="rec-list">${list.map(one).join("")}</div>` : `<div class="empty">Nothing recorded yet.</div>`}`
+        : `<div class="empty">Nothing recorded yet. In the <a href="#/live/guide">Guide</a>, ${tvMode ? "hold OK on" : Desk.on ? "right-click" : "long-press"} a programme and pick Record it, or Record every airing.</div>`;
     };
     draw();
     let sure = null;   // (Delete: pressed twice, as nothing brings a recording back)
     box.addEventListener("click", async (e) => {
+      const un = e.target.closest("[data-unseries]"), x = un && sers.find((y) => y.id === +un.closest("[data-series]").dataset.series);
+      if (x) {
+        if (!await stopSeries(x)) return;
+        try { await recordings(true); items = recs; } catch (err) { toast(err.message); }
+        draw();
+        box.querySelector("[data-unseries], a, button")?.focus({ preventScroll: true });
+        return;
+      }
       const b = e.target.closest("[data-keep], [data-del]"), row = b?.closest("[data-rec]");
       const id = row ? +row.dataset.rec : null, r = items.find((x) => x.id === id);
       if (!r) return;
@@ -5155,6 +5195,7 @@ const Live = (() => {
         if (del) {
           await api(`/api/tv/livetv/recordings/${id}`, { method: "POST", body: { remove: true } });
           items = items.filter((x) => x.id !== id);
+          if (r.series) { try { await recordings(true); items = recs; } catch {} }   // (a series' next one shows now)
           toast(`Deleted ${r.title || "the recording"}`);
         } else {
           const d = await api(`/api/tv/livetv/recordings/${id}`, { method: "POST", body: { keep: !r.kept } });
@@ -5243,10 +5284,20 @@ const Live = (() => {
       const t = progAt(e); if (!t) return;
       e.preventDefault();
       const { a, c, p } = t, key = `prog:${c.id}:${Math.trunc(p.start)}`, rkey = `${c.id}:${Math.trunc(p.start)}`, on = rem.has(key), recOn = recd.has(rkey);
-      const later = p.start > Date.now() / 1000;
+      const later = p.start > Date.now() / 1000, ser = seriesOf(c.id, p.title);
       const redraw = () => {
         a.classList.toggle("rem", rem.has(key)); a.classList.toggle("recd", recd.has(rkey));
         a.querySelector("b").innerHTML = marks(rem.has(key), recd.has(rkey)) + esc(p.title);
+      };
+      const markAll = async () => {   // (a series marks, or unmarks, every airing of it shown)
+        try { recd.clear(); (await recordings(true)).forEach((y) => recd.add(`${y.channel}:${Math.trunc(y.start)}`)); } catch { return; }
+        $$("#l-guide .g-prog[data-start]").forEach((el) => {
+          const cid = el.closest(".g-row")?.dataset.ch, q = (g.programmes[cid] || []).find((y) => String(y.start) === el.dataset.start);
+          if (!q) return;
+          const k = `${cid}:${Math.trunc(q.start)}`;
+          el.classList.toggle("recd", recd.has(k));
+          el.querySelector("b").innerHTML = marks(rem.has(`prog:${k}`), recd.has(k)) + esc(q.title);
+        });
       };
       Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(p.title)}</div><div class="t-sub">${esc(c.name)} · ${hm(p.start)}–${hm(p.stop)}</div></div></div>`, [
         later ? { label: on ? "Reminder set: take it off" : "Remind me when it starts", icon: "bell", run: async () => {
@@ -5259,6 +5310,10 @@ const Live = (() => {
           if (recOn) recd.delete(rkey); else recd.add(rkey);
           redraw();
         } },
+        p.title && p.title !== "—" ? { label: ser ? "Recording every airing: stop the series" : "Record every airing", icon: "repeat", run: async () => {
+          if (!await (ser ? stopSeries(ser) : recordSeries(c, p))) return;
+          await markAll();
+        } } : null,
         { label: `Watch ${c.name} now`, icon: "play", run: () => { location.hash = `#/play/${enc(c.id)}`; } }]);
     };
     const box = $("#l-guide");

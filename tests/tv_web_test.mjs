@@ -2230,6 +2230,36 @@ try {
   await page.click("#rec-list [data-del]");
   await page.waitForSelector("#rec-list .empty");
   ok(await waitFor(page, () => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.length === 0)), "Delete: it's gone (and stops recording)");
+  // Record a series (§I item 10): every Weather on Test News, as the Guide has them; Recordings lists the series with its
+  // next one (the rest are in its line); Stop the series takes off what it planned
+  await page.goto(BASE + "/#/live/guide");
+  await page.waitForSelector(".guide .g-prog");
+  const wxCell = '.guide .g-row:has(a.g-ch:has-text("Test News")) .g-prog[data-later]';
+  await page.click(wxCell, { button: "right" });
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Record every airing")');
+  await page.click('#menu .menu-item:has-text("Record every airing")');
+  await page.waitForSelector(wxCell + ".recd b svg");
+  const serToast = await page.textContent("#toast");
+  const serApi = await page.evaluate(() => fetch("/api/tv/livetv/recordings").then((r) => r.json()));
+  ok(/Recording every Weather on Test News/.test(serToast) && serApi.series.length === 1 && serApi.items.filter((x) => x.series === serApi.series[0].id).length === 3,
+    `the Guide: Record every airing plans each Weather, and marks the one shown ("${serToast}")`);
+  await page.click(wxCell, { button: "right" });
+  ok(await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Recording every airing: stop the series")').then(() => true, () => false),
+    "the Guide: the same menu stops the series");
+  await page.keyboard.press("Escape");
+  await page.goto(BASE + "/#/live/recordings");
+  await page.waitForSelector("#rec-list .rec-series");
+  const serText = await page.textContent("#rec-list .rec-series"), serRows = (await page.$$("#rec-list .rec-item:not(.rec-series)")).length;
+  const serPlanned = serApi.items.filter((x) => x.series && x.state === "planned").length, serOther = serApi.items.length - serPlanned;
+  ok(/Weather/.test(serText) && /Every airing on Test News/.test(serText) && (serPlanned < 2 || serText.includes(`${serPlanned - 1} more planned`))
+    && serRows === serOther + (serPlanned ? 1 : 0), `Recordings: the series with its next one, and only that one of its planned in the list (${serRows} rows)`);
+  await page.click("#rec-list [data-unseries]");
+  await page.waitForFunction(() => !document.querySelector("#rec-list .rec-series"));
+  ok(/Not recording every Weather any more/.test(await page.textContent("#toast"))
+    && await waitFor(page, () => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.series.length === 0 && !d.items.some((x) => x.state === "planned"))),
+    "Stop the series: what it planned goes");
+  await page.evaluate(() => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => Promise.all(d.items.map((x) =>   // (one that had started)
+    fetch(`/api/tv/livetv/recordings/${x.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: true }) })))));
   // an every-country list (Free-TV's): the US guide isn't one read at first; the Guide for its channel asks for it, says
   // so, and fills in by itself (found though the guide spells it its own way), the page settled meanwhile
   await page.evaluate((m) => fetch("/api/admin/tv/addons", { method: "POST", headers: { "Content-Type": "application/json" },

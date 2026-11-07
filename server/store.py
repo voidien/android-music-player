@@ -385,6 +385,13 @@ MIGRATIONS = [
      "state TEXT NOT NULL DEFAULT 'planned', kept INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, "
      "secs REAL NOT NULL DEFAULT 0, error TEXT, created REAL NOT NULL, UNIQUE (user_id, channel, start))",
      "DROP TABLE IF EXISTS tv_recordings"),
+    # Encore TV Record a series (record.py, plan item 10): every airing of a programme by its name on one channel, for a
+    # profile. title: the name as the Guide has it; key: that name tidied (spaces, case) to match the Guide's next ones;
+    # item: {name, logo} of the channel, "skip" (starts the profile took off) and "got" (episodes recorded already)
+    ("CREATE TABLE IF NOT EXISTS tv_record_series (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL "
+     "REFERENCES users(id) ON DELETE CASCADE, channel TEXT NOT NULL, title TEXT NOT NULL, key TEXT NOT NULL, "
+     "item TEXT NOT NULL, created REAL NOT NULL, UNIQUE (user_id, channel, key))",
+     "DROP TABLE IF EXISTS tv_record_series"),
 ]
 
 
@@ -1488,6 +1495,39 @@ def update_recording(rid, **f):
 
 def remove_recording(rid):
     _tx("DELETE FROM tv_recordings WHERE id=?", (rid,))
+
+
+def _series(r):
+    return {**dict(r), "item": json.loads(r["item"])} if r else None
+
+
+def add_series(uid, channel, title, key, item):
+    """A programme's every airing on a channel, recorded for the profile (its id; the one already set, if any)."""
+    c = conn()
+    with c:
+        c.execute("INSERT OR IGNORE INTO tv_record_series (user_id, channel, title, key, item, created) VALUES (?,?,?,?,?,?)",
+                  (uid, channel, title, key, json.dumps(item, separators=(",", ":")), time.time()))
+        return c.execute("SELECT id FROM tv_record_series WHERE user_id=? AND channel=? AND key=?", (uid, channel, key)).fetchone()["id"]
+
+
+def series(sid, uid=None):
+    """One series (a profile's own, with uid), or None."""
+    q, a = ("SELECT * FROM tv_record_series WHERE id=?", (sid,)) if uid is None else ("SELECT * FROM tv_record_series WHERE id=? AND user_id=?", (sid, uid))
+    return _series(conn().execute(q, a).fetchone())
+
+
+def series_list(uid=None):
+    """A profile's series (everyone's without uid), oldest first."""
+    q, a = ("SELECT * FROM tv_record_series ORDER BY id", ()) if uid is None else ("SELECT * FROM tv_record_series WHERE user_id=? ORDER BY id", (uid,))
+    return [_series(r) for r in conn().execute(q, a)]
+
+
+def update_series(sid, item):
+    _tx("UPDATE tv_record_series SET item=? WHERE id=?", (json.dumps(item, separators=(",", ":")), sid))
+
+
+def remove_series(sid):
+    _tx("DELETE FROM tv_record_series WHERE id=?", (sid,))
 
 
 TRACK_PICKS_MAX = 2000

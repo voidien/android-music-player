@@ -404,7 +404,10 @@ def iptv_mock(u, host):
         t = lambda x: _t.strftime("%Y%m%d%H%M%S +0000", _t.gmtime(x))  # noqa: E731
         progs = [("news.test", now - 1800, now + 1800, "Morning News", None), ("news.test", now + 1800, now + 3600, "Weather", None),
                  ("kids.test", now - 1800, now + 3600, "Cartoons", "TV-Y7"), ("teen.test", now - 1800, now + 3600, "Teen Drama", "TV-14"),
-                 ("Late Movies", now - 3600, now + 3600, "Scary Movie", "R"), ("sport.one", now - 1800, now + 5400, "The Big Match", None)]
+                 ("Late Movies", now - 3600, now + 3600, "Scary Movie", "R"), ("sport.one", now - 1800, now + 5400, "The Big Match", None),
+                 # (Weather again later, out of the Guide's first three hours: Record a series plans them)
+                 ("news.test", now + 3 * 3600, now + 3 * 3600 + 1800, "Weather", None), ("news.test", now + 4 * 3600, now + 4 * 3600 + 1800, " weather ", None),
+                 ("news.test", now + 5 * 3600, now + 5 * 3600 + 1800, "Weather Extra", None)]
         chans = "".join(f'<channel id="{c}"><display-name>{c}</display-name></channel>' for c in ("news.test", "kids.test", "teen.test", "sport.one"))
         chans += '<channel id="late.movies"><display-name>Late Movies</display-name></channel>'
         body = "".join(f'<programme start="{t(a)}" stop="{t(b)}" channel="{"late.movies" if c == "Late Movies" else c}"><title>{ti}</title>'

@@ -162,7 +162,20 @@ in Library. `server/record.py`, store `tv_recordings`.
   `/api/tv/livetv/rec/<id>/…?s=<sig>` (signed for the profile, as a channel's are; metered as live). From its start;
   its place isn't kept, it isn't in Continue watching or Stats, and nothing plays after it.
 - **Tidying:** once an hour, recordings over 30 days since they ended go (unless kept), and folders no recording owns.
-- Not built yet: Record a series (every new airing by name), and casting a recording to a TV.
+- **Record a series (0.2.183):** the same menu → Record every airing (Recording every airing: stop the series, once
+  it's on). Every airing with that programme's name on that channel (spaces and case don't count: `tidy_title`), this one
+  too, from the Guide's next 7 days (`SERIES_DAYS`), each planned as an ordinary recording marked with its series (up to
+  40 planned at a time, `SERIES_MAX`). `plan_series()` looks again every 10 minutes (`RECORD_SERIES_EVERY`) and when it's
+  asked for, so the Guide's new days are planned as they come. Repeats are recorded too (the owner hasn't said otherwise:
+  the lists Encore reads have no "new" mark, and a sub-title can be the same every day). An airing the profile takes off
+  (Don't record it, or Delete on one recording) isn't planned again (the series' `skip`); asking for the series again on
+  that airing wants it after all. Stop the series takes off what it planned and keeps what it recorded or is recording.
+  A kids profile's series only plans what it may watch. Store `tv_record_series` (up to 100 per profile).
+  `POST /api/tv/livetv/record {channel, start, series: true}` → `{planned, series, item}`; `POST /api/tv/livetv/series/<id>
+  {remove: true}`; `GET /api/tv/livetv/recordings` has `series` (each with `planned` and `next`). Library → Recordings
+  lists the series first (Next …, N more planned, Stop the series), then the recordings, with only each series' next
+  planned one (the rest are in its line).
+- Not built yet: casting a recording to a TV, and a recording's place kept (both wait on the owner: .claude/solo-questions.md 7).
 
 ## Tests
 

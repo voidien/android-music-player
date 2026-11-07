@@ -12,6 +12,12 @@ on in a new part of the same recording (a discontinuity, its own init piece).
 The pieces are as the channel sends them (the picture copied, the sound AAC), so nothing is encoded here. Each profile
 sees its own recordings; a kids profile only records what it may watch. Recordings go KEEP_DAYS after they end, unless
 kept; none starts when the disk is nearly full.
+
+Record a series: every airing of a programme by its name on the channel it was asked on (tidied: spaces and case). Every
+SERIES_EVERY seconds (and when asked) each series' channel Guide is looked through for the next SERIES_DAYS, and what
+airs then with that name is planned as an ordinary recording (marked with the series), up to SERIES_MAX planned at a
+time. Repeats are recorded too (the owner hasn't said otherwise: .claude/solo-questions.md). An airing the profile takes
+off isn't planned again ("skip"); stopping the series takes off what it planned and keeps what it recorded.
 """
 import hashlib
 import hmac
@@ -33,6 +39,10 @@ KEEP_DAYS = 30
 MIN_FREE = int(os.environ.get("RECORD_MIN_FREE", str(2 * 1024 ** 3)))   # (bytes free on the disk to start one)
 TICK = float(os.environ.get("RECORD_TICK", "2"))              # (how often a recording looks for new pieces)
 NAME_RE = re.compile(r"^(index\.m3u8|init-\d{1,4}\.mp4|p\d{1,7}\.m4s)$")
+SERIES_DAYS = 7       # (how far ahead a series is planned, as far as the Guide goes)
+SERIES_MAX = 40       # (planned at once for one series)
+SERIES_EVERY = float(os.environ.get("RECORD_SERIES_EVERY", "600"))   # (how often the series look at the Guide)
+SERIES_PER_PROFILE = 100
 JOBS = set()          # (recordings being recorded now: their ids)
 JOBS_LOCK = threading.Lock()
 
@@ -64,9 +74,12 @@ def window(r):
 # ------------------------------------------------------------ the recorder
 def _loop():
     """Starts each recording when its time comes; tidies the old ones once an hour."""
-    tidied = 0
+    tidied = planned = 0
     while True:
         try:
+            if time.time() - planned > SERIES_EVERY:
+                planned = time.time()
+                plan_series()
             due()
             if time.time() - tidied > 3600:
                 tidied = time.time()
@@ -111,13 +124,61 @@ def tidy(now=None):
             shutil.rmtree(os.path.join(root(), name), ignore_errors=True)
 
 
-def remove(rid):
-    """A recording and its folder gone (one recording now stops at its next look)."""
+def remove(rid, skip=False):
+    """A recording and its folder gone (one recording now stops at its next look). skip: the profile took it off, so
+    its series (if it's one's) doesn't plan it again."""
+    r = app.store.recording(rid) if skip else None
+    sr = r and r["item"].get("series") and app.store.series(r["item"]["series"])
+    if sr and window(r)[1] > time.time():
+        it, now = sr["item"], time.time()
+        it["skip"] = [x for x in it.get("skip") or [] if x > now - 86400][-200:] + [int(r["start"])]
+        app.store.update_series(sr["id"], it)
     app.store.remove_recording(rid)
     with JOBS_LOCK:
         running = rid in JOBS
     if not running:
         shutil.rmtree(folder(rid), ignore_errors=True)
+
+
+def tidy_title(t):
+    """A programme's name as a series matches it: spaces and case don't count."""
+    return " ".join(str(t or "").split()).lower()
+
+
+def plan_series(now=None, only=None):
+    """Each series' next airings in its channel's Guide, planned as recordings (not the ones its profile took off; a
+    kids profile's only what it may watch). How many were planned."""
+    now = now or time.time()
+    n = 0
+    for sr in ([app.store.series(only)] if only else app.store.series_list()):
+        if not sr:
+            continue
+        uid, cid = sr["user_id"], sr["channel"]
+        try:
+            row, s, c = livetv.find(uid, cid)
+        except Exception as e:   # (the channel's gone, or not this profile's now: the series stays, for when it's back)
+            if not isinstance(e, (LookupError, PermissionError)):
+                app.log("Record a series", sr["id"], repr(e)[:200])
+            continue
+        skip = {int(x) for x in sr["item"].get("skip") or []}
+        mine = [r for r in app.store.recordings(uid) if r["channel"] == cid]
+        known = {int(r["start"]) for r in mine}
+        have = sum(1 for r in mine if r["state"] == "planned" and r["item"].get("series") == sr["id"])
+        for p in sorted(s.programmes(c["key"], now, now + SERIES_DAYS * 86400), key=lambda p: p["start"]):
+            if have >= SERIES_MAX:
+                break
+            if (tidy_title(p.get("title")) != sr["key"] or p["stop"] <= now or int(p["start"]) in skip or int(p["start"]) in known
+                    or not livetv.rating_ok(uid, p)):
+                continue
+            app.store.add_recording(uid, cid, p["start"], p["stop"], {**_item(row, c, p), "series": sr["id"]})
+            known.add(int(p["start"]))
+            have += 1
+            n += 1
+    return n
+
+
+def _item(row, c, p):
+    return {"title": p.get("title") or "", "sub": p.get("sub") or p.get("episode"), "name": c["name"], "logo": livetv.logo_of(row, c)}
 
 
 class Job:
@@ -295,13 +356,22 @@ def public(r, uid):
     return {"id": r["id"], "channel": r["channel"], "name": it.get("name") or "", "logo": it.get("logo"), "title": it.get("title") or "",
             "sub": it.get("sub"), "start": r["start"], "stop": r["stop"], "state": r["state"], "kept": r["kept"], "secs": r["secs"],
             "size": r["size"], "error": r["error"], "expires": None if r["kept"] else r["stop"] + KEEP_DAYS * 86400,
+            "series": it.get("series"),
             "url": f"{base}/index.m3u8?s={sig(uid, r['id'])}" if r["state"] != "planned" and r["secs"] > 0 else None}
+
+
+def public_series(sr, recs):
+    """A series: its programme and channel, and what it has planned (how many, the next one's start)."""
+    nxt = sorted(r["start"] for r in recs if r["state"] == "planned" and r["item"].get("series") == sr["id"])
+    return {"id": sr["id"], "channel": sr["channel"], "title": sr["title"], "key": sr["key"], "name": sr["item"].get("name") or "",
+            "logo": sr["item"].get("logo"), "planned": len(nxt), "next": nxt[0] if nxt else None}
 
 
 class RecordRoutes:
     def api_tv_livetv_record(self, qs):
         """Record a programme: {"channel": "lt:…", "start"} from the channel's guide (on now: from now on); "remove":
-        true takes it off (and what it recorded)."""
+        true takes it off (and what it recorded). "series": true records every airing of it on the channel by its name
+        (this one too), from now on; a series is stopped with POST /api/tv/livetv/series/<id>."""
         self.live_need()
         b = self.read_body()
         cid, start = b.get("channel"), b.get("start")
@@ -311,7 +381,7 @@ class RecordRoutes:
         if b.get("remove") is True:
             for r in app.store.recordings(self.uid):
                 if r["channel"] == cid and int(r["start"]) == int(start):
-                    remove(r["id"])
+                    remove(r["id"], skip=True)
             return self.send_json({"ok": True, "on": False})
         row, s, c = livetv.find(self.uid, cid)
         p = next((p for p in s.programmes(c["key"], start - 1, start + 1) if int(p["start"]) == int(start)), None)
@@ -323,15 +393,54 @@ class RecordRoutes:
             raise PermissionError("that programme isn't for this profile")
         if shutil.disk_usage(root()).free < MIN_FREE:
             raise PermissionError("Your server's disk is nearly full: nothing more can be recorded")
-        item = {"title": p.get("title") or "", "sub": p.get("sub") or p.get("episode"), "name": c["name"], "logo": livetv.logo_of(row, c)}
-        rid = app.store.add_recording(self.uid, cid, p["start"], p["stop"], item)
+        if b.get("series") is True:
+            return self._record_series(row, c, p, cid)
+        rid = app.store.add_recording(self.uid, cid, p["start"], p["stop"], _item(row, c, p))
         due()
         self.send_json({"ok": True, "on": True, "item": public(app.store.recording(rid), self.uid)})
 
-    def api_tv_livetv_recordings(self, qs):
-        """The profile's recordings, newest first ({"items", "keep_days"})."""
+    def _record_series(self, row, c, p, cid):
+        key = tidy_title(p.get("title"))
+        if not key or key == "—":
+            raise ValueError("that programme has no name to follow")
+        sid = next((x["id"] for x in app.store.series_list(self.uid) if x["channel"] == cid and x["key"] == key), None)
+        if sid is None:
+            if len(app.store.series_list(self.uid)) >= SERIES_PER_PROFILE:
+                raise PermissionError(f"This profile records {SERIES_PER_PROFILE} series already: stop one first")
+            sid = app.store.add_series(self.uid, cid, p.get("title") or key, key, {"name": c["name"], "logo": livetv.logo_of(row, c)})
+        else:   # (asked again: the airing it's asked on is wanted after all)
+            sr = app.store.series(sid)
+            it = sr["item"]
+            if int(p["start"]) in (it.get("skip") or []):
+                it["skip"] = [x for x in it["skip"] if x != int(p["start"])]
+                app.store.update_series(sid, it)
+        n = plan_series(only=sid)
+        due()
+        recs = app.store.recordings(self.uid)
+        mine = next((r for r in recs if r["channel"] == cid and int(r["start"]) == int(p["start"])), None)
+        self.send_json({"ok": True, "on": True, "planned": n, "series": public_series(app.store.series(sid), recs),
+                        "item": public(mine, self.uid) if mine else None})
+
+    def api_tv_livetv_series(self, qs, sid):
+        """{"remove": true}: the series stopped; what it planned goes, what it recorded (or is recording) stays."""
         self.live_need()
-        self.send_json({"items": [public(r, self.uid) for r in app.store.recordings(self.uid)], "keep_days": KEEP_DAYS})
+        sr = app.store.series(int(sid), self.uid)
+        if not sr:
+            raise LookupError("no such series")
+        if self.read_body().get("remove") is not True:
+            raise ValueError("remove")
+        app.store.remove_series(sr["id"])
+        for r in app.store.recordings(self.uid, states=("planned",)):
+            if r["item"].get("series") == sr["id"]:
+                remove(r["id"])
+        self.send_json({"ok": True})
+
+    def api_tv_livetv_recordings(self, qs):
+        """The profile's recordings, newest first, and its series ({"items", "series", "keep_days"})."""
+        self.live_need()
+        recs = app.store.recordings(self.uid)
+        self.send_json({"items": [public(r, self.uid) for r in recs], "series": [public_series(x, recs) for x in app.store.series_list(self.uid)],
+                        "keep_days": KEEP_DAYS})
 
     def api_tv_livetv_recording(self, qs, rid):
         """{"keep": true/false} (kept: never goes by itself) or {"remove": true}."""
@@ -341,7 +450,7 @@ class RecordRoutes:
             raise LookupError("no such recording")
         b = self.read_body()
         if b.get("remove") is True:
-            remove(r["id"])
+            remove(r["id"], skip=True)
             return self.send_json({"ok": True})
         if not isinstance(b.get("keep"), bool):
             raise ValueError("keep or remove")
@@ -395,5 +504,6 @@ ROUTES = [
     ("POST", r"^/api/tv/livetv/record$", RecordRoutes.api_tv_livetv_record, False),
     ("GET", r"^/api/tv/livetv/recordings$", RecordRoutes.api_tv_livetv_recordings, False),
     ("POST", r"^/api/tv/livetv/recordings/(\d{1,9})$", RecordRoutes.api_tv_livetv_recording, False),
+    ("POST", r"^/api/tv/livetv/series/(\d{1,9})$", RecordRoutes.api_tv_livetv_series, False),
     ("GET", r"^/api/tv/livetv/rec/(\d{1,9})/(index\.m3u8|init-\d{1,4}\.mp4|p\d{1,7}\.m4s)$", RecordRoutes.api_tv_livetv_rec, False),
 ]

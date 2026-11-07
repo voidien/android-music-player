@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.183",
+  "date": "2026-11-07",
+  "title": "Record a series",
+  "notes": [
+   "In the Guide, hold OK on a programme (right-click on a computer, long-press on a phone) → Record every airing. Every airing with that name on that channel is recorded, this one too, as the Guide has them for the next 7 days; new days are planned as the Guide gets them.",
+   "Library → Recordings lists your series first: when the next one records, how many more are planned, and Stop the series. Stopping keeps what it already recorded.",
+   "Take one airing off (Don't record it) and the series won't plan it again.",
+   "Repeats are recorded too, and only on the channel you asked on (questions for the owner in .claude/solo-questions.md 9)."
+  ]
+ },
+ {
   "version": "0.2.182",
   "date": "2026-11-07",
   "title": "An album with no songs, or an artist with no albums, says so",
@@ -390,15 +401,6 @@
   "notes": [
    "Hold OK on a version in Versions… and choose Pick which version's English… (or Use English from another version… once you have one). Every version with English sound is listed with what it is: its sound (FLAC, Dolby Digital, AAC…), channels (2.0, 5.1) and source (BluRay remux, WEB-DL). Picking one swaps the English audio for it.",
    "A borrowed English track now says how it sounds: its kind, channels, bitrate and how loud it is (\"−24 LUFS, normal\", or loud or quiet). If one is too loud or too quiet, Sound → Even volume evens it out."
-  ]
- },
- {
-  "version": "0.2.143",
-  "date": "2026-11-04",
-  "title": "What's new on your server, any time, and what an update brings before you install it",
-  "notes": [
-   "Account → App & updates has a What's new button on the server's line: the latest version's notes, and the ones before. It works on a TV too (it used to be a fold-out a TV couldn't open).",
-   "When an update is waiting, admins see what it brings there (What's coming) before pressing Update server. This starts with the update after this one."
   ]
  }
 ]

@@ -85,6 +85,9 @@
   nothing then), and the artist's albums page one when `items` is empty (audit change 34). Its check is at the end of
   tests/music_cast_test.mjs: `window.fetch` stubbed in the page for `/api/album/MPREb_emptyalbum` (a `ph.route` didn't
   catch it, likely the service worker); the artist page's note has no check.
+- **0.2.183:** Record a series (§I item 10): hold OK on a Guide programme → Record every airing; `livetv.py` plans
+  every airing with that name on that channel from the Guide's next 7 days as ordinary recordings, skips ones taken
+  off, and Stop the series keeps what was recorded. Checks in tests/livetv_test.py and tests/tv_web_test.mjs.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

@@ -233,6 +233,32 @@ def main():
             time.sleep(0.5)
         check("Delete: it stops, and its pieces go", not a.j("/api/tv/livetv/recordings")["items"]
               and not os.path.exists(os.path.join(data, "livetv", "rec", str(rid))))
+
+        # --- Record a series (plan item 10): every airing of Weather on Test News by its name (spaces and case don't
+        # count; not Weather Extra); one taken off isn't planned again; stopping it takes off what it planned
+        sr = a.j("/api/tv/livetv/record", method="POST", body={"channel": news["id"], "start": wx["start"], "series": True})
+        sid = sr["series"]["id"]
+        d = a.j("/api/tv/livetv/recordings")
+        planned = sorted(x["start"] - wx["start"] for x in d["items"] if x["series"] == sid)
+        check("Record a series: every Weather on Test News planned, \" weather \" too, not Weather Extra " + json.dumps([planned, sr["planned"]]),
+              sr["on"] is True and sr["planned"] == 3 and planned == [0, 9000, 12600] and sr["item"]["series"] == sid
+              and [x["title"] for x in d["series"]] == ["Weather"] and d["series"][0]["planned"] + sum(1 for x in d["items"] if x["series"] == sid and x["state"] != "planned") == 3
+              and d["series"][0]["name"] == "Test News")
+        again = a.j("/api/tv/livetv/record", method="POST", body={"channel": news["id"], "start": wx["start"], "series": True})
+        check("asked again: the same series, nothing more planned", again["series"]["id"] == sid and again["planned"] == 0)
+        later = next(x for x in d["items"] if x["series"] == sid and x["start"] == wx["start"] + 9000)
+        a.j(f"/api/tv/livetv/recordings/{later['id']}", method="POST", body={"remove": True})
+        again = a.j("/api/tv/livetv/record", method="POST", body={"channel": news["id"], "start": wx["start"], "series": True})
+        left = sorted(x["start"] - wx["start"] for x in a.j("/api/tv/livetv/recordings")["items"] if x["series"] == sid)
+        check("an airing taken off isn't planned again " + json.dumps(left), again["planned"] == 0 and left == [0, 12600])
+        check("another profile can't stop it", b.req(f"/api/tv/livetv/series/{sid}", "POST", {"remove": True})[0] in (403, 404)
+              and a.req("/api/tv/livetv/series/99999", "POST", {"remove": True})[0] == 404)
+        a.j(f"/api/tv/livetv/series/{sid}", method="POST", body={"remove": True})
+        d = a.j("/api/tv/livetv/recordings")
+        check("Stop the series: what it planned goes " + json.dumps([[x["state"], x["series"]] for x in d["items"]]),
+              d["series"] == [] and not [x for x in d["items"] if x["series"] == sid and x["state"] == "planned"])
+        for x in d["items"]:   # (one that had started meanwhile: Weather's start can be close)
+            a.j(f"/api/tv/livetv/recordings/{x['id']}", method="POST", body={"remove": True})
         check("Sam hasn't switched it on: no channels, can't play", b.j("/api/tv/livetv")["channels"] == [] and b.req(f"/api/tv/livetv/play/{news['id']}")[0] == 404)
         b.j(f"/api/tv/addon/extra/{lid}", method="POST", body={"on": True})
         bplan = b.j(f"/api/tv/livetv/play/{news['id']}")
