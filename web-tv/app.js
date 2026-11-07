@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.167";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.168";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -5074,7 +5074,7 @@ async function renderMovies(tok, kind = "movie") {
       `<div class="soon-row"><b>${esc(e.released)}</b> <span>${esc(e.name)} · S${e.season} E${e.episode}${e.episode_name ? ` · ${esc(e.episode_name)}` : ""}</span></div>`).join("")}</div>` : "";
     $("#m-rows").innerHTML = (cont.length ? `<h2>Continue watching</h2>${grid(cont, { shelf: true })}` : "") +
       (ne?.new?.length ? `<div class="shelf-head"><h2>New episodes</h2><a class="chip small" href="#/movies/follows">Shows you follow</a></div>${grid(ne.new, { shelf: true })}` : "") +
-      (libRow.length ? `<div class="shelf-head"><h2>Your library</h2><a class="chip small" href="#/movies/library?kind=${kind}">See all</a></div><div class="grid posters row">${libRow.slice(0, 20).map(Library.card).join("")}</div>` : "") +
+      (libRow.length ? `<div class="shelf-head"><h2>Your list</h2><a class="chip small" href="#/movies/library?kind=${kind}">See all</a></div><div class="grid posters row">${libRow.slice(0, 20).map(Library.card).join("")}</div>` : "") +
       (picks.length ? `<div class="shelf-head"><h2>For you</h2><a class="chip small" href="#/movies/foryou">See all</a></div>${posterRow(picks.slice(0, 20))}` : "") +
       (shows && fy?.anime?.length ? `<h2>Anime for you</h2>${posterRow(fy.anime)}` : "") + soon +
       (rows.map((r) => `<div class="shelf-head"><h2>${esc(r.catalog.name || r.catalog.id)}${r.catalog.from ? ` <span class="muted small">· ${esc(r.catalog.from)}</span>` : ""}</h2><a class="chip small" href="#/movies/catalog/${enc(r.catalog.type)}/${enc(r.catalog.id)}">See all</a></div>${posterRow(r.items)}`).join("")
@@ -5623,18 +5623,18 @@ const Where = (() => {
 // to watch goes to it
 const Library = (() => {
   const NAMES = { want: "Want to watch", watching: "Watching", watched: "Watched" };
-  const button = (st) => st ? `${svg("check")} ${NAMES[st]}` : `${svg("plus")} Library`;
+  const button = (st) => st ? `${svg("check")} ${NAMES[st]}` : `${svg("plus")} Your list`;
   function menu(t, cur, done) {
     const head = `<div class="menu-head">${t.poster ? `<img src="${img(t.poster, 120)}" alt="">` : ""}<div><div class="t-title">${esc(t.name)}</div>
-      <div class="t-sub">${cur ? `In your Library: ${NAMES[cur]}` : "Add to your Library"}</div></div></div>`;
+      <div class="t-sub">${cur ? `On your list: ${NAMES[cur]}` : "Add to your list"}</div></div></div>`;
     const set = async (body, msg) => {
       try { const r = await api("/api/tv/addon/library", { method: "POST", body: { kind: t.kind, id: t.id, ...body } }); done?.(r.status); toast(msg); }
       catch (e) { toast(e.message); }
     };
     Menu.show(head, [...Object.entries(NAMES).map(([k, n]) => ({ label: `${k === cur ? "✓ " : ""}${n}`, icon: k === "want" ? "clock" : k === "watching" ? "play" : "check",
       run: () => set({ status: k, name: t.name, poster: t.poster, year: typeof t.year === "number" ? t.year : parseInt(t.year) || undefined },
-        cur ? `Now: ${n}` : `In your Library: ${n}`) })),
-      cur ? { label: "Remove from your Library", icon: "trash", danger: true, run: () => set({ remove: true }, "Removed from your Library") } : null]);
+        cur ? `Now: ${n}` : `On your list: ${n}`) })),
+      cur ? { label: "Remove from your list", icon: "trash", danger: true, run: () => set({ remove: true }, "Removed from your list") } : null]);
   }
   const card = (x) => tcard({ ...x, why: NAMES[x.status] + (x.source === "trakt" ? " · from Trakt" : "") });
   return { NAMES, button, menu, card };
@@ -5643,12 +5643,13 @@ const Library = (() => {
 // #/movies/library?status=want&kind=series: the Library, by status and movies or shows (chips; the address keeps them)
 async function renderTitleLibrary(tok, qs) {
   const f = { status: qs.get("status") || "", kind: qs.get("kind") || "" };
-  view.innerHTML = `<h1>Your library</h1>${loading()}`;
+  view.innerHTML = `<h1>Your list</h1>${loading()}`;
   let r;
-  try { r = await api("/api/tv/addon/library"); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Your library</h1>${failed(e)}`; return; }
+  try { r = await api("/api/tv/addon/library"); } catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Your list</h1>${failed(e)}`; return; }
   if (stale(tok)) return;
-  view.innerHTML = `<h1>Your library</h1>
-    <p class="muted small">Add a movie or show with Library on its page. Watching moves it along by itself${r.trakt ? "; your Trakt watchlist comes in as Want to watch, and what you want to watch goes to it" : ""}.</p>
+  view.innerHTML = `<h1>Your list</h1>
+    <p class="muted small">Add a movie or show with Your list on its page. Watching moves it along by itself${r.trakt ? "; your Trakt watchlist comes in as Want to watch, and what you want to watch goes to it" : ""}.</p>
+    ${Features.has("tv_anime") ? `<div class="actions"><a class="btn small" id="lib-anime" href="#/anime/list">${svg("library")} Anime on your list</a></div>` : ""}
     <div class="chips" id="lib-status">${[["", "All"], ...Object.entries(Library.NAMES)].map(([k, nm]) => `<button class="chip" data-status="${k}">${nm} <span class="vf-n" data-n="${k}"></span></button>`).join("")}</div>
     <div class="chips" id="lib-kind">${[["", "Movies and shows"], ["movie", "Movies"], ["series", "Shows"]].map(([k, nm]) => `<button class="chip" data-kind="${k}">${nm}</button>`).join("")}</div>
     <div id="lib-grid"></div>`;
@@ -5659,7 +5660,7 @@ async function renderTitleLibrary(tok, qs) {
     for (const el of $$("#lib-status [data-n]")) el.textContent = String(inKind.filter((x) => !el.dataset.n || x.status === el.dataset.n).length);
     const list = inKind.filter((x) => !f.status || x.status === f.status);
     $("#lib-grid").innerHTML = list.length ? `<div class="grid posters">${list.map(Library.card).join("")}</div>`
-      : `<div class="empty">${r.items.length ? "Nothing here." : "Nothing in your Library yet: add a movie or show with Library on its page."}</div>`;
+      : `<div class="empty">${r.items.length ? "Nothing here." : "Nothing on your list yet: add a movie or show with Your list on its page."}</div>`;
     const q = new URLSearchParams(); if (f.status) q.set("status", f.status); if (f.kind) q.set("kind", f.kind);
     history.replaceState(history.state, "", `#/movies/library${q.toString() ? `?${q}` : ""}`);
   };
@@ -5873,7 +5874,7 @@ const Anime = (() => {
 async function renderAnime(tok) {
   view.innerHTML = `${watchTabs("anime") || "<h1>Anime</h1>"}
     <form class="search-box" id="an-search" role="search"><span class="ts-icon">${svg("search")}</span><input name="q" placeholder="Search anime" autocomplete="off"></form>
-    <div class="actions"><a class="btn" href="#/anime/list">${svg("library")} My list</a><a class="btn" href="#/anime/season">${svg("calendar")} Seasons</a></div>
+    <div class="actions"><a class="btn" href="#/anime/list">${svg("library")} Your list</a><a class="btn" href="#/anime/season">${svg("calendar")} Seasons</a></div>
     <div id="an-rows">${loading()}</div>`;
   $("#an-search").onsubmit = (e) => { e.preventDefault(); const q = new FormData(e.target).get("q").trim(); if (q) location.hash = `#/anime/search?q=${enc(q)}`; };
   let h;
@@ -5907,9 +5908,9 @@ async function animeResults(tok, q, box) {
   } catch (e) { if (!stale(tok)) box.innerHTML = failed(e); }
 }
 
-// My list: a tab per status, sorted by last changed, score or title (#/anime/list?status=COMPLETED&sort=score)
+// Your anime list (AniList's "My list"): a tab per status, sorted by last changed, score or title (#/anime/list?status=COMPLETED&sort=score)
 async function renderAnimeList(tok, status, sort) {
-  view.innerHTML = `<h1>My anime</h1><div id="al-tabs"></div><div id="al-grid">${loading()}</div>`;
+  view.innerHTML = `<h1>Your anime list</h1><div id="al-tabs"></div><div id="al-grid">${loading()}</div>`;
   let r;
   try { r = await api(`/api/tv/anime/list?${new URLSearchParams({ ...(status ? { status } : {}), sort })}`); } catch (e) { if (!stale(tok)) $("#al-grid").innerHTML = failed(e); return; }
   if (stale(tok)) return;
@@ -5986,7 +5987,7 @@ async function renderAnimeShow(tok, id) {
           <p>${esc(a.description)}</p>
           <div class="actions" id="an-actions">
             ${p.playable && (movie || nextEp) ? `<button class="btn accent" id="an-play">${svg("play")} ${movie ? "Play" : prog ? `Play episode ${nextEp.n}` : "Play episode 1"}</button>` : ""}
-            <button class="btn" id="an-status">${svg(e ? "check" : "plus")} ${e ? esc(Anime.STATUS[e.status]) : "Add to my list"}</button>
+            <button class="btn" id="an-status">${svg(e ? "check" : "plus")} ${e ? esc(Anime.STATUS[e.status]) : "Add to your list"}</button>
             ${e && !movie ? `<span class="an-prog"><button class="btn small" id="an-minus" aria-label="One episode less">−</button>
               <b id="an-progress">Ep ${prog}${a.episodes ? ` / ${a.episodes}` : ""}</b><button class="btn small" id="an-plus" aria-label="One episode more">+</button></span>` : ""}
             <button class="btn" id="an-score">★ ${e?.score ? `${e.score}` : "Score"}</button>
@@ -6017,10 +6018,10 @@ async function renderAnimeShow(tok, id) {
         : Titles.play("series", nextEp.id, epShow(nextEp), Titles.lastVersion("series", nextEp.id) || undefined);
       return movie ? Titles.pick("movie", p.item, movieShow()) : Titles.pick("series", nextEp.id, epShow(nextEp));
     });
-    $("#an-status").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">On my list as…</div></div></div>`,
+    $("#an-status").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(a.name)}</div><div class="t-sub">On your list as…</div></div></div>`,
       Anime.ORDER.map((s) => ({ label: Anime.STATUS[s], icon: e?.status === s ? "check" : "plus", run: () => set({ status: s }, Anime.STATUS[s]) }))
         .concat(e && !movie && prog > 0 ? [{ label: "Start over from episode 1", icon: "refresh", run: () => set({ status: "CURRENT", progress: 0, reset: true }, "Starting over from episode 1") }] : [])
-        .concat(e ? [{ label: "Remove from my list", icon: "trash", danger: true, run: () => set({ remove: true }, "Removed from your list") }] : []));
+        .concat(e ? [{ label: "Remove from your list", icon: "trash", danger: true, run: () => set({ remove: true }, "Removed from your list") }] : []));
     // set by hand (going back, Start over, an episode's menu): Trakt's older watches don't move it forward again
     $("#an-minus")?.addEventListener("click", () => prog > 0 && set({ progress: prog - 1, reset: true }));
     $("#an-plus")?.addEventListener("click", () => (!a.episodes || prog < a.episodes) && set({ progress: prog + 1 }));
@@ -6307,7 +6308,7 @@ const HomeRows = (() => {
     { id: "newEpisodes", name: "New episodes", what: "Shows you follow", need: "tv_addons" },
     { id: "coming", name: "Coming this week", what: "New episodes of shows you follow, anime you're watching and reminders, the next 7 days", need: ["tv_addons", "tv_anime"] },
     { id: "pickup", name: "Pick back up?", what: "Shows and movies you stopped partway, over 3 weeks ago", need: "tv_addons" },
-    { id: "library", name: "Your library", what: "Movies and shows you want to watch or are watching", need: "tv_addons" },
+    { id: "library", name: "Your list", what: "Movies and shows you want to watch or are watching", need: "tv_addons" },
     { id: "animePlan", name: "Anime: plan to watch", what: "From your anime list", need: "tv_anime" },
   ];
   const byId = Object.fromEntries(ROWS.map((r) => [r.id, r]));
@@ -6379,7 +6380,7 @@ const HomeRows = (() => {
     if (id === "library") {
       const lib = await api("/api/tv/addon/library");
       const items = (lib.items || []).filter((x) => x.status !== "watched").sort((x, y) => ((y.status === "watching") - (x.status === "watching")) || y.updated - x.updated);
-      return items.length ? head("Your library", "#/movies/library") + `<div class="grid posters row">${items.slice(0, 20).map(Library.card).join("")}</div>` : "";
+      return items.length ? head("Your list", "#/movies/library") + `<div class="grid posters row">${items.slice(0, 20).map(Library.card).join("")}</div>` : "";
     }
     if (id === "animePlan") {
       const h = await animeHome(shared);
@@ -6864,7 +6865,8 @@ async function renderLibrary(tok) {
       <a class="btn" href="#/later">${svg("clock")} Watch later <span class="muted">${state.later.size}</span></a>
       <a class="btn" href="#/liked">${svg("heart")} Liked videos</a>
       <a class="btn" href="#/history">${svg("history")} History</a>
-      ${Features.has("tv_addons") ? `<a class="btn" href="#/movies/library">${svg("film")} Movies &amp; shows</a><a class="btn" href="#/movies/follows">${svg("bell")} Shows you follow</a>` : ""}
+      ${Features.has("tv_addons") ? `<a class="btn" href="#/movies/library">${svg("film")} Your list</a><a class="btn" href="#/movies/follows">${svg("bell")} Shows you follow</a>` : ""}
+      ${Features.has("tv_anime") ? `<a class="btn" href="#/anime/list">${svg("library")} Your anime list</a>` : ""}
       ${state.me?.is_admin ? `<a class="btn" href="#/downloads">${svg("download")} Downloads</a>` : ""}
     </div>
     <div class="shelf-head"><h2>Your playlists</h2><button class="btn small" id="lib-new">New playlist</button></div>

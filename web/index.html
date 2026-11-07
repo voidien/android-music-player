@@ -141,7 +141,7 @@
         <button id="np-mute" class="ctl small" aria-label="Mute" data-icon="vol"></button>
         <input id="np-vol" type="range" min="0" max="100" value="100" aria-label="Volume">
       </div>
-      <button id="np-queue-btn" class="np-upnext"><span class="un-label">Up next</span><span id="np-upnext-title" class="un-title"></span></button>
+      <button id="np-queue-btn" class="np-upnext"><span class="un-label">Queue</span><span id="np-upnext-title" class="un-title"></span></button>
     </div>
     <div id="sleep-sheet" class="sheet" hidden role="dialog" aria-label="Sleep timer">
       <h3>Sleep timer</h3>
@@ -153,10 +153,10 @@
       </div>
       <p class="muted small">Music fades out gently, then pauses.</p>
     </div>
-    <section class="np-queue" id="np-queue-panel" aria-label="Up next">
-      <div class="q-head"><h3>Up next <span id="np-queue-count" class="muted small"></span></h3>
+    <section class="np-queue" id="np-queue-panel" aria-label="Queue">
+      <div class="q-head"><h3>Queue <span id="np-queue-count" class="muted small"></span></h3>
         <label class="toggle small" title="Keep playing similar songs when the queue ends"><input type="checkbox" id="np-autoplay"> Autoplay</label></div>
-      <div class="q-tools"><button class="chip small" id="np-q-save">Save as playlist</button><button class="chip small" id="np-q-clear">Clear Up next</button></div>
+      <div class="q-tools"><button class="chip small" id="np-q-save">Save as playlist</button><button class="chip small" id="np-q-clear">Clear queue</button></div>
       <ol id="np-queue"></ol>
     </section>
   </div>

@@ -1721,7 +1721,7 @@ try {
   ok(true, "Spotlight: More info goes to its page");
   // the Library: add from the page, its row on the Movies tab, the Library page
   await page.waitForSelector("#t-lib");
-  ok(/Library/.test(await page.textContent("#t-lib")), "a movie's page: + Library");
+  ok(/Your list/.test(await page.textContent("#t-lib")), "a movie's page: + Your list");
   await page.click("#t-lib");
   await page.waitForSelector("#menu:not([hidden]) .menu-item");
   ok((await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()).join())) === "Want to watch,Watching,Watched", "Library: pick a status");
@@ -1729,10 +1729,11 @@ try {
   await page.waitForFunction(() => /Want to watch/.test(document.querySelector("#t-lib").textContent));
   ok(true, "Library: added, the button says how");
   await page.goto(BASE + "/#/movies");
-  await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].some((h) => h.textContent === "Your library"), null, { timeout: 30000 });
-  ok(/Want to watch/.test(await page.textContent('#m-rows .tcard[href="#/title/movie/tt0000001"]')), "the Movies tab: Your library, saying how each one stands");
+  await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].some((h) => h.textContent === "Your list"), null, { timeout: 30000 });
+  ok(/Want to watch/.test(await page.textContent('#m-rows .tcard[href="#/title/movie/tt0000001"]')), "the Movies tab: Your list, saying how each one stands");
   await page.goto(BASE + "/#/library");
   await page.waitForSelector('a.btn[href="#/movies/library"]');
+  ok(/^\s*Your list\s*$/.test(await page.textContent('a.btn[href="#/movies/library"]')), "the Library tab: Your list (one name for it everywhere)");
   await page.click('a.btn[href="#/movies/library"]');
   await page.waitForSelector("#lib-grid .tcard");
   ok(/1/.test(await page.textContent('#lib-status [data-status="want"]')), "the Library page: counts per status");
@@ -1892,7 +1893,7 @@ try {
   await shot(page, "anime-home");
   await page.click('#an-rows .tcard[href="#/anime/1001"]');
   await page.waitForSelector("#an-status");
-  ok(/Add to my list/.test(await page.textContent("#an-status")) && await page.$$eval(".episodes .episode", (e) => e.length) === 3
+  ok(/Add to your list/.test(await page.textContent("#an-status")) && await page.$$eval(".episodes .episode", (e) => e.length) === 3
     && (await page.$$eval("#an-seasons .an-tab b", (t) => t.map((x) => x.textContent))).join() === "Season 1,Season 2,Film · Side story"
     && /Test Anime/.test(await page.textContent(".t-info h1")), "an anime's page: its episodes (from your addon), and its show's seasons and film as tabs");
   ok(await page.$$eval(".t-info .where a.btn", (a) => a.map((x) => `${x.textContent.trim()}>${x.getAttribute("href")}`).join()) ===

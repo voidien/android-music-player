@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.168",
+  "date": "2026-11-06",
+  "title": "One name for each thing, Your list",
+  "notes": [
+   "Movies and shows you keep are now Your list everywhere: the + Your list button on a title's page, its menu, the row on Home and the Movies tab, its page, and the Library tab's button (it was Library, Your library and Movies & shows in different places).",
+   "Anime's My list is Your list too, and the Library tab has a button for it (Your anime list) when the Anime tab is on.",
+   "In the music app, Now Playing's Up next is now called Queue, as the menus' Add to queue says."
+  ]
+ },
+ {
   "version": "0.2.167",
   "date": "2026-11-06",
   "title": "A ring on what has the focus on a computer, and light themes easier to read",
@@ -417,17 +427,6 @@
    "Paused something in another Trakt app? Its page here offers to resume there too. Remove from Continue watching removes Trakt's place as well.",
    "After a movie, or a show's last episode: How was it? 1 to 10, or Skip, to Trakt. Asked once, after it stops playing.",
    "The Audio menu lists every sound track in the version, and says which ones this box can't play, instead of leaving them out."
-  ]
- },
- {
-  "version": "0.2.128",
-  "date": "2026-11-04",
-  "title": "Everything you watched on Trakt counts, anime from Trakt show on the Anime tab and AniList, and an easy reset",
-  "notes": [
-   "Trakt in full: every show and movie you've watched there, not only the last 200 plays.",
-   "An anime watched on Trakt moves your Anime tab list, and AniList with it. Whichever is further along wins, so nothing goes backwards.",
-   "Set it yourself: an episode's menu (hold OK, long-press or right-click) has \"Watched up to episode N\" and \"Not watched from episode N\", and the list menu has \"Start over\". After that, Trakt's older watches don't move it again.",
-   "Stopped partway through an anime episode in the Anime tab? Movies & shows resumes it there too, and the other way round."
   ]
  }
 ]

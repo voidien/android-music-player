@@ -37,6 +37,8 @@
   strip with Try again and reloads a page that failed once the server answers. Also docs/encore-tv-plan.md §I "The UI audit's answers".
 - **0.2.167:** the focus ring and contrast (Q9): `:focus-visible` rings off a TV in both apps (a TV's focus look is
   unchanged); `Theme`'s `readable()` keeps muted, accent, accent2 and danger at 4.5:1 against the card as well as the page.
+- **0.2.168:** one name for each thing (Q12): the watchlist is Your list everywhere (+ Your list, its page, Home's and
+  the Movies tab's row, the Library tab's button), anime's list is Your anime list on the Library tab, music's Up next is Queue.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

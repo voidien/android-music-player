@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.167";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.168";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -2148,7 +2148,7 @@ const Player = (() => {
     if (idx > qi) idx--;
     renderQueue(); savePos(true); nativeUpcoming();
   }
-  // Up next: a song to another place after the one playing (k: its place among the songs still to come)
+  // The queue: a song to another place after the one playing (k: its place among the songs still to come)
   function moveUpcoming(qi, k) {
     const pos = order.indexOf(idx), p = order.indexOf(qi);
     if (p <= pos) return;
@@ -2163,7 +2163,7 @@ const Player = (() => {
     const t = queue[idx];
     queue = [t]; order = [0]; idx = 0; radioSeed = null;
     renderQueue(); savePos(true); nativeUpcoming();
-    toast("Up next cleared");
+    toast("Queue cleared");
   }
   function highlight() {
     const cur = queue[idx];

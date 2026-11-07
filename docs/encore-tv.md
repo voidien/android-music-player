@@ -532,7 +532,7 @@ every sideways-scrolling row (chips, poster and video rows, seasons, cast) has 9
 
 ## Home you arrange (0.2.110)
 
-- Home is a list of rows (`HomeRows` in web-tv/app.js): Spotlight (0.2.120), Continue watching (YouTube, movies, shows and anime together, newest first), Live now, New from your subscriptions, For you, Watch later, New episodes, Anime airing this week, Your library, Anime: plan to watch.
+- Home is a list of rows (`HomeRows` in web-tv/app.js): Spotlight (0.2.120), Continue watching (YouTube, movies, shows and anime together, newest first), Live now, New from your subscriptions, For you, Watch later, New episodes, Anime airing this week, Your list (was "Your library" until 0.2.168), Anime: plan to watch.
 - Edit Home, at the bottom of Home, moves each row up or down and shows or hides it, with big buttons for the remote. Done saves it to the profile (settings `tv_home`), so every device gets the same Home. "Back to the usual rows" clears it.
 - YouTube's rows come first by default. A row needing a feature that's off (movies and shows, Anime) isn't listed.
 - Each row loads by itself, so a slow one (For you, the feed) doesn't hold up the rest; a failed or empty row is left out.

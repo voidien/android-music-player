@@ -484,8 +484,9 @@ async function main() {
   await page.evaluate(() => document.querySelector('#np-queue li.up [data-rm]').click());
   await page.evaluate(() => { document.querySelector("#np-shuffle").click(); document.querySelector("#np-shuffle").click(); });
   ok(!(await queueTitles()).includes("Extra"), "a song taken out of Up next stays out when shuffle is turned on and off");
+  ok(/^Queue\b/.test(await page.textContent("#np-queue-panel h3")) && /Clear queue/.test(await page.textContent("#np-q-clear")), "the queue is called Queue (not Up next)");
   await page.evaluate(() => document.querySelector("#np-q-clear").click());
-  ok((await queueTitles()).length === 1, "Clear Up next leaves only the song playing");
+  ok((await queueTitles()).length === 1, "Clear queue leaves only the song playing");
 
   // casting hands over the queue in the order it plays (not the order the songs were added in)
   await page.evaluate((t) => { Player.load(t, 0); Player.addToQueue([{ ...t[0], id: "ddddddddddd", title: "Extra" }]); Player.playNext([{ ...t[0], id: "eeeeeeeeeee", title: "Next one" }]); }, three);
