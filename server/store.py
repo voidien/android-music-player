@@ -371,6 +371,12 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_live_fav (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "channel TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (user_id, channel))",
      "DROP TABLE IF EXISTS tv_live_fav"),
+    # Encore TV: the audio, subtitles, picture size and Sound picked for a show (all its episodes) or a movie, the
+    # profile's on every device (tv.py api_tv_tracks; the UI audit's Q14, the owner's pick 2026-11-06). key: the show's
+    # or movie's id
+    ("CREATE TABLE IF NOT EXISTS tv_track_picks (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "key TEXT NOT NULL, data TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY (user_id, key))",
+     "DROP TABLE IF EXISTS tv_track_picks"),
 ]
 
 
@@ -1432,6 +1438,29 @@ def set_device_settings(uid, device, name, data):
                   (uid, device, name, json.dumps(data, separators=(",", ":")), time.time()))
         c.execute("DELETE FROM tv_device_settings WHERE user_id=? AND device NOT IN "
                   "(SELECT device FROM tv_device_settings WHERE user_id=? ORDER BY updated DESC LIMIT ?)", (uid, uid, DEVICES_MAX))
+
+
+TRACK_PICKS_MAX = 2000
+
+
+def track_picks(uid):
+    """A profile's picks for each show or movie: {key: {"audio", "text", "picture", "sound"} (those picked)}."""
+    return {r["key"]: json.loads(r["data"]) for r in conn().execute("SELECT key, data FROM tv_track_picks WHERE user_id=?", (uid,))}
+
+
+def set_track_picks(uid, items):
+    """Merge {key: {field: value}} into the profile's picks (each key's other fields kept); the newest TRACK_PICKS_MAX."""
+    c = conn()
+    now = time.time()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        for k, d in items.items():
+            r = c.execute("SELECT data FROM tv_track_picks WHERE user_id=? AND key=?", (uid, k)).fetchone()
+            was = json.loads(r["data"]) if r else {}
+            c.execute("INSERT OR REPLACE INTO tv_track_picks (user_id, key, data, updated) VALUES (?,?,?,?)",
+                      (uid, k, json.dumps({**was, **d}, separators=(",", ":")), now))
+        c.execute("DELETE FROM tv_track_picks WHERE user_id=? AND key NOT IN "
+                  "(SELECT key FROM tv_track_picks WHERE user_id=? ORDER BY updated DESC LIMIT ?)", (uid, uid, TRACK_PICKS_MAX))
 
 
 def alerts_mark(uid, keys, now=None):

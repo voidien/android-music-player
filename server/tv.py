@@ -15,6 +15,7 @@ import calendar
 import hmac
 import importlib
 import json
+import math
 import secrets
 import select
 import socket
@@ -1072,6 +1073,32 @@ RECORDER = Recorder()
 SCREEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
 # A device's own settings (api_tv_device_settings): the app's key for the device (it survives a reinstall), and what
 # may be kept: the page's keys on the device ("tv.…", and the profile's own as "u:…") and the app's settings
+TRACK_KEY_RE = re.compile(r"^[A-Za-z0-9_.:@-]{1,160}$")
+TRACK_LANG_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
+PICTURE_MODES = ("fit", "fill", "bars", "stretch")
+SOUND_MODES = ("off", "even", "dialogue", "night", "custom")
+
+
+def clean_pick(d):
+    """One show's or movie's picks as the page keeps them (Titles.remember): the audio's and subtitles' language ("off":
+    no subtitles), the picture size, Sound ({"mode"}, a custom one's numbers); anything else left out."""
+    out = {}
+    for f in ("audio", "text"):
+        if isinstance(d.get(f), str) and TRACK_LANG_RE.match(d[f]):
+            out[f] = d[f]
+    if d.get("picture") in PICTURE_MODES:
+        out["picture"] = d["picture"]
+    s = d.get("sound")
+    if isinstance(s, dict) and s.get("mode") in SOUND_MODES:
+        n = lambda v: max(-6, min(6, round(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0  # noqa: E731
+        out["sound"] = {"mode": s["mode"]} if s["mode"] != "custom" else {
+            "mode": "custom", "voice": n(s.get("voice")), "bass": n(s.get("bass")), "treble": n(s.get("treble")),
+            "even": s.get("even") if s.get("even") in ("off", "little", "lot") else "off"}
+    if not out:
+        raise ValueError("a pick: audio, text, picture or sound")
+    return out
+
+
 DEVICE_KEY_RE = re.compile(r"^[0-9a-f]{32}$")
 DEVICE_PAGE_KEY_RE = re.compile(r"^(tv\.[A-Za-z0-9_.-]{1,40}|u:[A-Za-z0-9_.:@-]{1,160})$")
 DEVICE_APP_KEYS = {"controls_style", "controls_dim", "frame_rate", "pause_tv_off", "audio_delay_ms"}
@@ -3356,6 +3383,24 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         SCREENS.now_playing(self.uid, did, None if b.get("stopped") is True else item and {"video": item, "pos": pos, "playing": b.get("playing") is True})
         self.send_json({"ok": True})
 
+    def api_tv_tracks(self, qs):
+        """The audio, subtitles, picture size and Sound picked for each show (its episodes share them) and movie, this
+        profile's on every device: {"items": {key: {"audio", "text", "picture", "sound"}}} (the UI audit's Q14)."""
+        self.send_json({"items": app.store.track_picks(self.uid)})
+
+    def api_tv_tracks_set(self, qs):
+        """{"items": {key: {"audio"?, "text"?, "picture"?, "sound"?}}} (up to 200): merged into the profile's picks."""
+        items = self.read_body().get("items")
+        if not isinstance(items, dict) or not 0 < len(items) <= 200:
+            raise ValueError("items: up to 200 picks")
+        out = {}
+        for k, d in items.items():
+            if not isinstance(k, str) or not TRACK_KEY_RE.match(k) or not isinstance(d, dict):
+                raise ValueError("items: {show or movie id: picks}")
+            out[k] = clean_pick(d)
+        app.store.set_track_picks(self.uid, out)
+        self.send_json({"ok": True})
+
     def api_tv_device_settings(self, qs):
         """This device's settings, kept on the server: ?device=<the app's key> -> {"settings": {"page", "app", "name",
         "updated", "other"} or null}. A device with none yet (a new box) gets the profile's newest other one's ("other")."""
@@ -4290,6 +4335,8 @@ ROUTES = [
     ("POST", r"^/api/tv/prefetch/([^/]+)$", TVRoutes.api_tv_prefetch, False),
     ("POST", r"^/api/tv/warm/([^/]+)$", TVRoutes.api_tv_warm, False),
     ("POST", r"^/api/tv/playing$", TVRoutes.api_tv_playing, False),
+    ("GET", r"^/api/tv/tracks$", TVRoutes.api_tv_tracks, False),
+    ("POST", r"^/api/tv/tracks$", TVRoutes.api_tv_tracks_set, False),
     ("GET", r"^/api/tv/device-settings$", TVRoutes.api_tv_device_settings, False),
     ("POST", r"^/api/tv/device-settings$", TVRoutes.api_tv_device_settings_set, False),
     ("GET", r"^/api/tv/captions/([^/]+)/(\d{1,2})\.vtt$", TVRoutes.api_tv_captions, False),

@@ -556,6 +556,11 @@ docs/encore-tv-plan.md §I "The UI audit's answers".
   last, else the one most like the last episode's, else the best: `Titles.similar` on the play page); hold OK, a
   long-press, right-click or the menu key opens its versions (hold OK: straight to Versions…; the others: Play, Other
   versions…). An anime's Play and episodes the same; its episode menu (where you are) gains Other versions… everywhere.
+- **A show's audio and subtitles on every device** (0.2.171): a show's (or a movie's) picks (audio, text, picture,
+  sound) are kept per profile on the server (`tv_track_picks`; `GET`/`POST /api/tv/tracks`, cleaned by `clean_pick`)
+  as well as on the device (`Titles.picks`). `Titles.syncPicks` fetches them at start, when the page comes back and
+  before a play (waiting up to 2 s; at most once a minute): the server's win, except a pick not sent yet (`dirty`, sent
+  again at the next look); a device's older local picks go up on its first look. `DeviceSettings` is unchanged.
 
 ## The box test with a test profile (0.2.146, app 1.0.184; 2026-11-05)
 

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.170";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.171";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1345,6 +1345,8 @@ async function start(user) {
   document.body.classList.toggle("kid", !!user.kid);   // (a kids profile: what it can't use is hidden; the server refuses it anyway)
   if (!user.kid) Alerts.start();   // new episodes and videos: the badge on New (top bar)
   LiveRemind.start();   // a Live TV programme reminded of: a note with Watch now at its start
+  Titles.syncPicks();   // a show's audio and subtitles, as picked on the profile's other devices
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) Titles.syncPicks(); });
   // (playing counts as use; so does controlling a TV: the notification's and lock screen's Play / Pause go through this page)
   PinLock.start({ playing: () => (!!Player.current && !Player.engine.paused) || !!Cast.screen, tv: tvMode, onUnlock: () => route(), signedOut: () => location.reload() });
   Cast.resume().then(() => TypeNote.pending());    // this phone was playing on a TV (and a reply typed meanwhile in the typing notification)
@@ -2019,6 +2021,7 @@ const Player = (() => {
     Cover.show(id, { title: a.show?.title, thumb: a.show?.thumb || a.show?.poster }, a.v ? "Asking your addon for this version…" : "Asking your addon…");
     if (was !== id) fadeOld(was);
     const posP = opts.start == null ? Positions.load().catch(() => {}) : null;
+    const picksP = Titles.syncPicks(2000);   // (the show's audio and subtitles, picked on another device)
     let plan;
     try { plan = await api(`/api/tv/addon/play/${a.kind}/${enc(a.item)}${a.v ? `?v=${enc(a.v)}${a.light ? "&light=1" : ""}` : ""}`, { timeout: 60000 }); }
     catch (e) {
@@ -2040,6 +2043,7 @@ const Player = (() => {
     Sponsor.clear();
     Controls.reset();
     await posP;
+    await picksP;
     if (my !== loadSeq) return plan;
     loading = true;
     // the app fetches it itself when the profile chose so (a browser always through the server: its page only plays from there)
@@ -3810,17 +3814,47 @@ const Titles = (() => {
     let caps = ""; try { caps = window.EncoreTVAndroid.decoders?.() || ""; } catch { /* older app */ }
     return !!caps && !/(^|,)dv(:|,|$)/.test(caps);
   }
-  // the audio and subtitles picked for a show (or a movie), on this device: they start that way next time
-  function pickKey(it) {   // a show's episodes share one; a movie has its own
-    const p = parse(it?.id);
-    return ukey(`tracks:${p?.kind === "series" ? it.show || showOf(p.item) : p?.item}`);
-  }
-  const picks = (it) => (it ? store.get(pickKey(it), {}) : {});
+  // the audio and subtitles picked for a show (or a movie): they start that way next time, on every device of the profile
+  // (kept on the server: /api/tv/tracks; the UI audit's Q14, the owner's pick 2026-11-06), and on this one for at once
+  const pickId = (it) => { const p = parse(it?.id); return p?.kind === "series" ? it.show || showOf(p.item) : p?.item; };   // (a show's episodes share one)
+  const pickKey = (it) => ukey(`tracks:${pickId(it)}`);
+  const PICK = ["audio", "text", "picture", "sound"];
+  const pickOnly = (v) => Object.fromEntries(PICK.filter((f) => v?.[f] != null).map((f) => [f, v[f]]));
+  const picks = (it) => (it ? pickOnly(store.get(pickKey(it), {})) : {});
   function remember(it, m) {
     if (!it || it.type !== "addon") return;
-    const was = picks(it);
-    store.set(pickKey(it), { ...was, ...(m.audio != null ? { audio: m.audio } : {}), ...(m.text != null ? { text: m.text } : {}),
-      ...(m.picture != null ? { picture: m.picture } : {}), ...(m.sound != null ? { sound: m.sound } : {}) });
+    const was = picks(it), now = pickOnly(m);
+    if (!Object.keys(now).length) return;
+    store.set(pickKey(it), { ...was, ...now, dirty: true });   // (dirty: not on the server yet; a failed send goes at the next look)
+    const id = pickId(it), k = pickKey(it);
+    api("/api/tv/tracks", { method: "POST", body: { items: { [id]: now } } })
+      .then(() => { const v = store.get(k, null); if (v) { delete v.dirty; store.set(k, v); } }).catch(() => {});
+  }
+  // the profile's picks from the server (at start, back on the page, before a title plays; at most once a minute): the
+  // server's win, but not over one picked here that hasn't reached it; ones only here (picked before 0.2.171) go up
+  let pickSynced = 0, pickSync = null;
+  function syncPicks(wait = 0) {
+    if (!state.me || !Features.has("tv_addons")) return Promise.resolve();
+    if (!pickSync && Date.now() - pickSynced > 60000) pickSync = (async () => {
+      try {
+        const d = await api("/api/tv/tracks"), pre = ukey("tracks:"), up = {};
+        let keys = [];
+        try { keys = Object.keys(localStorage).filter((k) => k.startsWith(pre)); } catch { /* nothing kept here */ }
+        for (const k of keys) {
+          const v = store.get(k, null), id = k.slice(pre.length);
+          if (v && (v.dirty || !d.items[id]) && /^[A-Za-z0-9_.:@-]{1,160}$/.test(id) && Object.keys(pickOnly(v)).length) up[id] = pickOnly(v);
+        }
+        for (const [id, v] of Object.entries(d.items || {})) if (!up[id]) store.set(pre + id, v);
+        const ids = Object.keys(up).slice(0, 200);
+        if (ids.length) {
+          await api("/api/tv/tracks", { method: "POST", body: { items: Object.fromEntries(ids.map((id) => [id, up[id]])) } });
+          for (const id of ids) store.set(pre + id, up[id]);
+        }
+        pickSynced = Date.now();
+      } catch { /* the next look */ } finally { pickSync = null; }
+    })();
+    const p = pickSync || Promise.resolve();
+    return wait ? Promise.race([p, new Promise((ok) => setTimeout(ok, wait))]) : p;
   }
   const LANG3 = { eng: "en", spa: "es", fre: "fr", fra: "fr", ger: "de", deu: "de", ita: "it", por: "pt", jpn: "ja", rus: "ru", chi: "zh", zho: "zh",
     kor: "ko", dut: "nl", nld: "nl", swe: "sv", nor: "no", dan: "da", fin: "fi", pol: "pl", tur: "tr", ara: "ar", hin: "hi", gre: "el", ell: "el", heb: "he" };
@@ -4040,7 +4074,7 @@ const Titles = (() => {
     api("/api/tv/addon/prefetch", { method: "POST", body: { items: items.map((x) => ({ kind: x.kind, item: x.item })) } }).catch(() => {});
   }
   return { key, parse, pending, known, showOf, showFor, lastVersion, similar, best, after, noteVersion, pick, play, webOk, whyNot, label, tags, cast, picks, remember,
-    langName, lang2, prefetch, subLabel };
+    syncPicks, langName, lang2, prefetch, subLabel };
 })();
 
 // Borrowed tracks being got ready (borrow.py): asked about every 20 s for up to 2 hours; when the English is ready and

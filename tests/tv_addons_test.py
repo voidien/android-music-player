@@ -335,6 +335,18 @@ def main():
         check("a show's page: Resume the episode left partway (S1 E2 at 5:00); a movie's has none; not another profile's",
               a.j("/api/tv/addon/meta/series/tt0000002")["resume"] == {"id": "tt0000002:1:2", "pos": 300}
               and a.j("/api/tv/addon/meta/movie/tt0000001")["resume"] is None and b.j("/api/tv/addon/meta/series/tt0000002")["resume"] is None)
+        # a show's audio and subtitles (and picture size, Sound), the profile's on every device (the UI audit's Q14)
+        a.j("/api/tv/tracks", method="POST", body={"items": {"tt0000002": {"audio": "ja", "text": "en", "dirty": True, "x": 1}}})
+        a.j("/api/tv/tracks", method="POST", body={"items": {"tt0000002": {"text": "off", "picture": "bars"},
+                                                             "tt0000001": {"sound": {"mode": "custom", "voice": 9, "bass": -2.4, "even": "lot", "y": 1}}}})
+        tp = a.j("/api/tv/tracks")["items"]
+        check("a show's picks: kept for the profile, merged, only what a pick is " + json.dumps(tp),
+              tp == {"tt0000002": {"audio": "ja", "text": "off", "picture": "bars"},
+                     "tt0000001": {"sound": {"mode": "custom", "voice": 6, "bass": -2, "treble": 0, "even": "lot"}}}
+              and b.j("/api/tv/tracks")["items"] == {})
+        check("a pick that isn't one is refused", all(a.req("/api/tv/tracks", "POST", body)[0] == 400 for body in (
+            {"items": {"tt0000002": {"audio": "<b>"}}}, {"items": {"bad key/": {"audio": "en"}}}, {"items": {}},
+            {"items": {"tt0000002": {"picture": "huge"}}}, {"items": {"tt0000002": "en"}})))
         # the debrid service's "not cached yet" clip (an uncached version, a few seconds long): never counted as watching it
         r = a.j("/api/tv/positions", method="POST", body={"video": epi, "pos": 30, "dur": 30})
         check("a 30-second 'not cached yet' clip: not counted (its end isn't the episode's)",

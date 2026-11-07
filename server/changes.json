@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.171",
+  "date": "2026-11-06",
+  "title": "A show's audio and subtitles follow you to every device",
+  "notes": [
+   "The audio and subtitles you pick for a show or film (and its picture and sound settings) are now kept on the server for your profile, so the TV, the phone and a browser all start it the same way. Before, each device remembered its own.",
+   "What a device had already remembered is sent up the first time it opens, so nothing is lost. Each profile keeps its own picks."
+  ]
+ },
+ {
   "version": "0.2.170",
   "date": "2026-11-06",
   "title": "Remind me for a Live TV programme",
@@ -419,17 +428,6 @@
    "A version Real-Debrid doesn't have yet no longer counts as watched when its \"not cached yet\" clip ends: a Ready version plays instead, and Encore picks Ready ones first.",
    "With your Real-Debrid key (Account → Movies & shows): Get it ready in Versions… (a season pack: the whole season), with how far, how fast and how many share it, and a bell alert when it's done. What's on your account plays straight from Real-Debrid, with the file's details and a lighter copy. The next episode and the next season get ready while you watch. Premium alert, tidying, and a Your Real-Debrid page.",
    "Trakt's live progress now goes in order, so it no longer thinks an episode still plays after you stopped."
-  ]
- },
- {
-  "version": "0.2.131",
-  "date": "2026-11-04",
-  "title": "Kids profiles: bedtime (school nights apart), asking you for more time or to watch something, and their week on Sunday",
-  "notes": [
-   "Bedtime, one time for school nights and one for the weekend. What's playing finishes, then nothing new starts until morning.",
-   "At bedtime the TV can ask you for 15, 30 or 60 more minutes. You answer on Encore (a bar at the bottom, or Account), or type your PIN on the TV.",
-   "In a search, a title over its level shows as just its name, with \"Ask to watch\". Yes is for a day, Always adds it to the allowed list, and No keeps it hidden.",
-   "Your alerts: what your kids ask, and each one's week (how long, what) on Sundays."
   ]
  }
 ]

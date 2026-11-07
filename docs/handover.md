@@ -46,6 +46,8 @@
   `programme`, `alerts.programme_alert`, `remind_next`); at its start a note with Watch now on the page (`LiveRemind`) and
   the phone's notification at any hour (`Alerts.kt` `lookAt`, `Prefs.remindTold`); Coming this week lists them. A Kotlin
   change: the APK went out with it.
+- **0.2.171:** a show's audio and subtitle picks are kept on the server per profile (Q14): `tv_track_picks`,
+  `GET`/`POST /api/tv/tracks`, `Titles.syncPicks` (the server's win, except a pick not sent yet; old local ones go up).
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

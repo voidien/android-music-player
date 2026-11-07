@@ -1104,6 +1104,16 @@ try {
     await page.click('#menu:not([hidden]) .menu-item:has-text("Japanese")');
     await page.waitForFunction(() => !WebSound.active && !document.querySelector("#video").muted && !WebSound.el.getAttribute("src"));
     ok(await page.evaluate(() => Titles.picks(Player.current)?.audio) === "ja", "Audio → Japanese: the file's own sound again, remembered for this title");
+    // ...the profile's on every device (the UI audit's Q14): a browser with nothing kept starts this title in Japanese too
+    await waitFor(page, () => fetch("/api/tv/tracks").then((r) => r.json()).then((d) => Object.values(d.items).some((v) => v.audio === "ja")));
+    const curPick = await page.evaluate(() => ({ id: Player.current.id, show: Player.current.show, type: Player.current.type }));
+    const octx = await browser.newContext({ storageState: await ctx.storageState() });
+    await octx.addInitScript(() => { try { for (const k of Object.keys(localStorage)) if (/:tracks:/.test(k)) localStorage.removeItem(k); } catch { /* none */ } });
+    const other = await octx.newPage();
+    await other.goto(BASE + "/#/");
+    await other.waitForFunction((c) => typeof Titles !== "undefined" && Titles.picks(c)?.audio === "ja", curPick, { timeout: 15000 });
+    ok(true, "…kept for the profile on the server: another device starts this title in Japanese too");
+    await octx.close();
     await page.evaluate(() => WebSound.use(WebSound.tracks[1]));
     await page.waitForFunction(() => WebSound.active && WebSound.el.currentTime > 0.2, null, { timeout: 20000 });
     await page.evaluate(() => { document.querySelector("#video").currentTime = 9; });
@@ -3293,8 +3303,10 @@ try {
   ok(/doesn't decode DTS sound.*Audio & subtitles/.test(why[0]) && /Dolby Vision only/.test(why[1]) && why[2] === null,
     "in the app, a version's note says why: DTS sound it can't decode, or Dolby Vision only (not 'a browser')");
   await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "tracks", id: "a:movie:tt0000001", audio: "ja", text: "en" })));
-  ok(await tvp.evaluate(() => (({ sound, ...r }) => JSON.stringify(r))(Titles.picks(Player.current))) === JSON.stringify({ text: "en", picture: "bars", audio: "ja" }),   // eslint-disable-line no-unused-vars
-    "audio and subtitles picked on the app's player: remembered for the next time");
+  {   // (in any order: the picks come back in the server's order since 0.2.171)
+    const got = await tvp.evaluate(() => (({ sound, ...r }) => JSON.stringify(Object.keys(r).sort().map((k) => [k, r[k]])))(Titles.picks(Player.current)));   // eslint-disable-line no-unused-vars
+    ok(got === JSON.stringify([["audio", "ja"], ["picture", "bars"], ["text", "en"]]), `audio and subtitles picked on the app's player: remembered for the next time ${got}`);
+  }
   ok(sent.picture === "bars", "the app gets this movie's remembered picture size (Remove black bars, picked earlier)");
   await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "picture", id: "a:movie:tt0000001", mode: "fill" })));
   ok(await tvp.evaluate(() => Titles.picks(Player.current).picture === "fill"), "a picture size picked on the app's player: remembered for this movie");
