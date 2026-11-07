@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.166",
+  "date": "2026-11-06",
+  "title": "\"Can't reach your server\" while it doesn't answer",
+  "notes": [
+   "When Encore TV can't reach your server (a dropped Wi-Fi, the server restarting), a strip at the top says so, checks again every few seconds and has Try again, as the music app does. The page under it stays as it was, and once the server answers again the strip goes and a page that couldn't load loads.",
+   "When the server takes too long, the message now says it may still be waiting on YouTube or your addon, and to try again in a moment."
+  ]
+ },
+ {
   "version": "0.2.165",
   "date": "2026-11-06",
   "title": "Back hides the player's controls first, and Back from Live goes Home",
@@ -419,16 +428,6 @@
   "notes": [
    "On Library's Movies & shows, say, the band at the top no longer shows the video you passed on the way.",
    "Playlist and channel cards show their details there too."
-  ]
- },
- {
-  "version": "0.2.126",
-  "date": "2026-11-04",
-  "title": "Your TV's settings are kept on your server, so a reinstall or a new box gets them back; swipe the Spotlight on a phone",
-  "notes": [
-   "Kept: the app's Player controls, darken, frame rate, audio delay and pause when the TV is off, and the page's card layout, focus pane, captions, quality, speed, Autoplay, Hide watched and Sound for YouTube.",
-   "A new box takes your other TV's settings, all but its audio delay.",
-   "Swipe Home's Spotlight left or right on a phone. Its dots are bigger to tap."
   ]
  }
 ]

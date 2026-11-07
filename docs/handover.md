@@ -33,6 +33,8 @@
   channel opens `#/play/lt:…` (audit changes 4 and 5).
 - **0.2.165:** the TV app's Back hides the player's controls first when they're showing (Q11, `MainActivity.onBackPressed`),
   and Live is a tab (Q13, `TOP_TABS`): Back from it goes Home. A Kotlin change: the APK went out with it.
+- **0.2.166:** "Can't reach your server" (Q10): `Net` is music's (an 8 s `/healthz` probe while down), `Offline` draws the
+  strip with Try again and reloads a page that failed once the server answers. Also docs/encore-tv-plan.md §I "The UI audit's answers".
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

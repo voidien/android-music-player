@@ -369,6 +369,31 @@ Also: the owner hasn't tested TV remote navigation fully yet, and will report.
 
 Not wanted: one search for everything. Not picked (for now): mark watched in bulk, What's new after an update, a problem report from the TV, measuring speed on the box. Then items 4–8.
 
+**The UI audit's answers (the owner, 2026-11-06 evening; https://claude.ai/artifact/PTaAvN4PdpCni3NfEposzr, the audit
+https://claude.ai/artifact/9kRPaaND4od9RLfKtRoc2a).** The plain bugs are released as they're fixed (0.2.162 on). The owner's
+picks, in the order they're built (small first; each a release of its own):
+
+1. **Back hides the player's controls first** (Q11), then leaves the video. **Back from Live goes Home** (Q13), as from Movies and Shows.
+2. **"Can't reach your server"** (Q10): a strip at the top while it doesn't answer, with Try again, as music has.
+3. **A focus ring on computers, and light themes at 4.5:1** (Q9); a custom colour can't make the danger red unreadable.
+4. **One name for each thing** (Q12): the Library tab holds Your list (the watchlist, and anime's My list); music's Up next becomes Queue; For you and New for you stay.
+5. **A show's page: Resume S2 E5 (or Play S1 E1) at the top, and OK on an episode plays** (Q7): the version picked last time, or the best one; hold OK for Versions….
+6. **Live TV's Remind me:** hold OK on a programme in the Guide → Remind me; at its start a phone notification and a note on Encore TV with Watch now (it's in New for you too, like Coming this week's).
+7. **A show's audio and subtitle picks on the server, per profile** (Q14): picked on the TV, used on the phone too.
+8. **The phone remote** (Q8): Previous; the TV's subtitles and audio; arrows and OK for the TV's whole page.
+9. **Films keep playing as sound in a phone browser** (Q15) with the screen off, as YouTube videos do.
+10. **Recording from the Guide** (every profile; kept 30 days unless kept; from 2 min before to 5 after, through the shared tuner; in Library), then **Record a series** (every new airing by name).
+11. **Pairing by a code or QR on the TV** (Q5): anyone signed in to this Encore controls that TV, whichever profile it's on (not guests).
+12. **A choice in Account on a computer** (Q3): the top pills and corner card, or a sidebar and a bottom player bar.
+13. **Music's queue on the server** (Q2), following you between devices as Encore TV's does; Continue here brings the whole queue.
+14. **Both Android apps on SDK 36** (Q6), with predictive back; each app's Back rules reworked, then tried on the owner's phone and the box.
+15. **Material 3 for the apps' own parts** (Q4): notifications, settings and the player's controls; the pages keep Encore's look.
+16. **Two apps, one player underneath** (Q1): the Android player service and queue shared by both apps.
+17. **The ideas, all five:** pick a channel's guide by hand; guide coverage on Admin → Live TV; notes over the video in the TV app; what went wrong this week, for admins (Record a series is in 10).
+
+Held: Xtream movies and series, until the owner has tried the new guide. Box checks: when the owner has signed the box
+into the test profile before a stretch (no password kept).
+
 ## Later / not planned now
 HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); auto frame rate;
 captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.165";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.166";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -145,10 +145,32 @@ function setIcon(el, name) {
 const drawIcons = (root = document) => $$("[data-icon]", root).forEach((b) => setIcon(b, b.dataset.icon));
 drawIcons();
 
-// Server reachability (from web/app.js). With a VPN, airplane mode leaves the phone "online".
+// Server reachability (as web/app.js's): down when a request can't reach it, then /healthz asked every 8 s until it
+// answers (Offline: the strip at the top meanwhile). With a VPN, airplane mode leaves the phone "online".
 const Net = (() => {
-  let ok = true;
-  return { ok: () => ok, up: () => { ok = true; }, down: () => { ok = false; } };
+  let ok = true, probeTimer = null;
+  const listeners = new Set();
+  function set(v) {
+    if (v === ok) return;
+    ok = v;
+    listeners.forEach((f) => { try { f(ok); } catch { /* ignore */ } });
+    if (!ok) probe();
+  }
+  function probe() {
+    clearTimeout(probeTimer);
+    probeTimer = setTimeout(async () => {
+      const c = new AbortController(), t = setTimeout(() => c.abort(), 4000);
+      try { const r = await fetch("/healthz", { cache: "no-store", signal: c.signal }); if (r.ok) { set(true); return; } }
+      catch { /* still out of reach */ } finally { clearTimeout(t); }
+      if (!ok) probe();
+    }, 8000);
+  }
+  async function verify() {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 3500);
+    try { const r = await fetch("/healthz", { cache: "no-store", signal: c.signal }); set(r.ok); return r.ok; }
+    catch { set(false); return false; } finally { clearTimeout(t); }
+  }
+  return { ok: () => ok, up: () => set(true), down: () => set(false), verify, onChange: (f) => listeners.add(f) };
 })();
 
 // How long things take on this device (Server stats → Speed): each request there and back, and Play to the
@@ -182,7 +204,8 @@ async function api(path, opts = {}) {
   } catch (e) {
     Speed.req(rest.method || "GET", path, performance.now() - t0, false);
     // gave up waiting: the server is there but slow (YouTube taking its time), not unreachable
-    if (c.signal.aborted && e?.name === "AbortError") throw new Error("YouTube is slow to answer right now. Try again in a moment.");
+    // (any request: a movie's versions, Live TV, stats… not only YouTube's, as it said: the UI audit, 2026-11-06)
+    if (c.signal.aborted && e?.name === "AbortError") throw new Error("Your server took too long to answer (it may still be waiting on YouTube or your addon). Try again in a moment.");
     Net.down();
     throw new Error("Can't reach your server");
   } finally { clearTimeout(t); }
@@ -529,6 +552,32 @@ function grid(items, opt = {}) {
 const loading = (msg = "") => `<div class="empty"><span class="spinner"></span> ${esc(msg)}</div>`;
 const failed = (e) => `<div class="empty">Couldn't load this: ${esc(e.message)}<br><br><button class="btn" data-retry>Try again</button></div>`;
 view.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) route(); });
+// "Can't reach your server": a strip at the top while the server doesn't answer (the owner's yes on the UI audit, as music
+// has; before, nothing said so until something failed). Pages already open stay as they are; once it answers again,
+// the strip goes, and a page that couldn't load loads again by itself
+const Offline = (() => {
+  const text = (t) => { const x = $("#offline span"); if (x) x.textContent = t; };
+  function draw() {
+    let b = $("#offline");
+    if (Net.ok()) {
+      if (b) { b.remove(); if (view.querySelector(".empty [data-retry]")) route(); }
+      return;
+    }
+    if (b || view.hidden) return;   // (not over the sign-in screens: they say it themselves)
+    b = document.createElement("div"); b.id = "offline"; b.className = "offline-banner"; b.setAttribute("role", "status");
+    b.innerHTML = '<span>Can\'t reach your server. Trying again…</span><button class="btn small" type="button">Try again</button>';
+    b.querySelector("button").onclick = async () => {
+      text("Trying…");
+      if (!(await Net.verify())) text("Still can't reach your server. Check it's running, and that this device is connected (Tailscale).");
+    };
+    document.body.append(b);
+  }
+  Net.onChange(draw);
+  addEventListener("online", () => Net.verify());
+  addEventListener("offline", () => Net.down());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !Net.ok()) Net.verify(); });
+  return { draw };
+})();
 
 // the keyboard's menu key (or Shift+F10): what holding OK does on a TV
 const menuKey = (e) => e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");

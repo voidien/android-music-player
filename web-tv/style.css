@@ -320,6 +320,11 @@ body.desk aside#w-season .ep-text .small:last-child { display: -webkit-box; -web
 .w-side-h { margin-top: 0; }
 body.native .stage-slot { display: none; }   /* the app shows the video above the page */
 body.native.stage-said .stage-slot { display: block; }   /* ...except a message (an error, Try again): the page shows it */
+/* "Can't reach your server" (Offline): over the top of the page, the page under it as it was */
+.offline-banner { position: fixed; z-index: 70; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px);
+  display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border-radius: 999px; background: var(--accent2); color: var(--bg);
+  font-weight: 600; font-size: .9rem; box-shadow: 0 6px 24px var(--shadow); }
+.offline-banner .btn { flex: none; }
 
 /* the video while you browse: a small player in the corner */
 .dock { position: fixed; z-index: 45; right: 16px; bottom: calc(16px + var(--nav-h) + env(safe-area-inset-bottom)); width: 360px;

@@ -2021,6 +2021,21 @@ try {
   await page.goto(BASE + "/#/movies");
   await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].some((h) => /Free classics.*Free Films/.test(h.textContent)), null, { timeout: 20000 });
   ok(true, "Account: switched on; its row joins Movies, saying which addon it's from");
+  {   // the server out of reach while you browse (the owner's yes on the UI audit): a strip at the top, with Try again; the page
+      // stays; once it answers, the strip goes
+    await page.evaluate(() => { window.__realFetch2 = window.fetch;
+      window.fetch = (u, o) => (/\/api\/|\/healthz/.test(String(u)) ? Promise.reject(new TypeError("Failed to fetch")) : window.__realFetch2(u, o));
+      api("/api/tv/addon").catch(() => {}); });
+    await page.waitForSelector("#offline", { timeout: 5000 });
+    ok(/Can't reach your server/.test(await page.textContent("#offline")) && await page.$("#m-rows .tcard"),
+      "the server out of reach: a strip at the top says so, the page stays as it was");
+    await page.click("#offline button");
+    await page.waitForFunction(() => /Still can't reach/.test(document.querySelector("#offline")?.textContent || ""), null, { timeout: 10000 });
+    await page.evaluate(() => { window.fetch = window.__realFetch2; });
+    await page.click("#offline button");
+    await page.waitForFunction(() => !document.querySelector("#offline"), null, { timeout: 10000 });
+    ok(true, "its Try again: still out of reach, it says so; back, the strip goes");
+  }
   await page.evaluate(() => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => Promise.all(d.addons.map((x) => fetch(`/api/admin/tv/addons/${x.id}`, { method: "DELETE" })))));
 
   // --- Live TV (livetv.py; the owner's picks, 2026-11-06): an admin adds an IPTV list; the Live tab, its Guide, a channel
