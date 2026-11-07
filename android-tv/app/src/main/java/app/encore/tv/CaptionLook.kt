@@ -141,7 +141,10 @@ class CaptionLook(private val activity: MainActivity, private val view: PlayerVi
     val moving get() = mover != null
 
     /** The Subtitles button's Move subtitles… */
-    fun move() = startMove()
+    fun move() { startMove(); activity.refreshBack() }
+
+    /** Back while moving them (Android 13 and up: MainActivity's Back callback): left where they were. */
+    fun cancelMove() = finishMove(false)
 
     private fun startMove() {
         val frame = view.overlayFrameLayout ?: return
@@ -222,6 +225,7 @@ class CaptionLook(private val activity: MainActivity, private val view: PlayerVi
         mover = null
         moverPlace = null
         view.useController = true
+        activity.refreshBack()
         if (!keep) return
         o.put("pos", "custom").put("x", (mx * 1000).toInt() / 1000.0).put("y", (my * 1000).toInt() / 1000.0)
         Prefs.setCaptionStyle(activity, o.toString())

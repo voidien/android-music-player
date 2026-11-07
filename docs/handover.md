@@ -156,6 +156,10 @@
 - **0.2.189:** the TV app 1.0.190 (published with `tools/publish_apk.sh tv`): ⏮ on anything live asks the page
   (PlaybackService.kt: a channel's is the channel before; the audit's change 9, the app's part) and notes over the video
   (VideoNote.kt, Bridge.note, MainActivity.showNote; only playback notes since 0.2.188). The server and pages as 0.2.188.
+- **0.2.190:** both apps on SDK 36 with predictive back (`q6_sdk`; `roadie/sdk36` 4a43f03): compileSdk/targetSdk 36,
+  `enableOnBackInvokedCallback`, an `OnBackInvokedCallback` registered only while Back has somewhere to go in the app
+  (`refreshBack`); a TV always. TV app 1.0.191, music app 1.0.98, published one after the other. Not tried on a device
+  before publishing (the owner: publish them one at a time).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

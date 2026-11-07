@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.190",
+  "date": "2026-11-07",
+  "title": "Both apps on Android 16's SDK, with predictive back",
+  "notes": [
+   "Both apps now target Android 16 (SDK 36), so a phone on Android 16 or 17 runs them natively, not in compatibility mode.",
+   "Back is predictive: on a phone at Home with nothing open, swiping back shows Android's own preview and leaves the app. Anywhere else, Back does what it did: it closes a menu or panel, leaves a full-screen video, or goes back a page. On a TV, Back on Home still says \"Press Back again to leave\".",
+   "The TV app: Back with the caption mover, the Up next card or the screen-off cover showing closes that first, as before."
+  ]
+ },
+ {
   "version": "0.2.189",
   "date": "2026-11-07",
   "title": "⏮ on a channel goes to the one before, and notes show over the video",
@@ -412,18 +422,6 @@
    "A show's next episodes now sit beside its video, as Up next does beside a YouTube video, with a note and a way to the show after the season's last one. A movie's video plays alone, with no empty column beside it.",
    "Keyboard keys while something plays: ↑ and ↓ for the volume, C for subtitles or captions on and off (back in the language you picked before), < and > for slower or faster, I to pop out the player, Home and End, and ? for the list of keys. The volume, speed and subtitles say what changed over the picture for a moment.",
    "Fixed: after closing a menu with Esc, Space and the arrow keys sometimes went to the closed menu instead of the player or the page."
-  ]
- },
- {
-  "version": "0.2.150",
-  "date": "2026-11-05",
-  "title": "Pick the audio language in a browser, and borrowed English plays there too",
-  "notes": [
-   "A movie or an episode in a browser has Audio in the player's More (⋮) menu, listing every sound track in the file: Japanese, English and so on, with each one's sound format and channels. Browsers can only play a file's first track themselves, so your server sends the one you pick in a sound format the browser plays (Opus, or AAC on Safari), kept in step with the picture. After a skip it picks up from the new spot.",
-   "It starts in the show's remembered language, otherwise your profile's (English; an anime set to Sub keeps Japanese). So a dual-audio anime starts in English in a browser too.",
-   "English audio borrowed from another version now plays in a browser too, not only on the TV and in the app.",
-   "Versions whose sound browsers can't decode (DTS, TrueHD, Dolby Digital) play in a browser now, with the sound coming from your server, and no longer say \"plays in the Encore TV app\" for that reason.",
-   "Mute, volume and Sound effects apply to the server's track the same way. Real-Debrid and your addon are still reached only by your server."
   ]
  }
 ]

@@ -17,12 +17,12 @@ val linkHosts = file("app-links.txt").takeIf { it.exists() }?.readLines()?.map {
 
 android {
     namespace = "app.encore.tv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.encore.tv"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = build
         versionName = "1.0.$build"
         manifestPlaceholders["appLinkHost1"] = linkHosts.getOrElse(0) { "app-links.invalid" }

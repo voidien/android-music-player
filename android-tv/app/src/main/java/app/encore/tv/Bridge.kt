@@ -169,7 +169,9 @@ class Bridge(private val activity: MainActivity) {
         val sent = runCatching { android.app.Instrumentation().sendKeyDownUpSync(code) }
             .onFailure { android.util.Log.w("EncoreTV", "remote key", it) }.isSuccess
         if (!sent) ui {
-            if (activity.hasWindowFocus()) {
+            // (Android 13 and up, predictive back: a Back key sent to the activity no longer reaches its Back handling)
+            if (code == KeyEvent.KEYCODE_BACK && android.os.Build.VERSION.SDK_INT >= 33) { if (activity.hasWindowFocus()) activity.handleBack() }
+            else if (activity.hasWindowFocus()) {
                 activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
                 activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
             }

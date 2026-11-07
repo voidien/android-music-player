@@ -148,6 +148,7 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() {
+        refreshBack()
         super.onResume()
         if (vizWanted) setVisualizer(true)
         if (web != null) Updater.maybeCheck(this)
@@ -197,6 +198,24 @@ class MainActivity : Activity() {
         player.release()
         web?.destroy()
         super.onDestroy()
+    }
+
+    // Back (SDK 36, predictive back): Android 13 and up sends it to backCallback while the page has a page to go back
+    // to (refreshBack); otherwise the system takes it and the app goes to the background with Android's own animation
+    // (as moveTaskToBack did). Older Androids still call onBackPressed.
+    private val backCallback by lazy {
+        if (Build.VERSION.SDK_INT >= 33) android.window.OnBackInvokedCallback { web?.goBack(); refreshBack() } else null
+    }
+    private var backRegistered = false
+
+    private fun refreshBack() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val cb = backCallback ?: return
+        val want = web?.canGoBack() == true
+        if (want == backRegistered) return
+        if (want) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        backRegistered = want
     }
 
     @Deprecated("Deprecated in Java")
@@ -391,6 +410,7 @@ class MainActivity : Activity() {
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                refreshBack()   // (a page to go back to now, or not)
                 val u = Uri.parse(url ?: "")
                 pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority
             }

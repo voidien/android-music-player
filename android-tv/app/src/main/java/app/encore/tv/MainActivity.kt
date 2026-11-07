@@ -93,6 +93,7 @@ class MainActivity : Activity() {
     /** The page wants the Back key first (its search suggestions are open): set by the page, cleared on each page load. */
     @Volatile
     var pageWantsBack = false
+        set(v) { field = v; refreshBack() }
     val isTV by lazy { (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -251,6 +252,7 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() {
+        refreshBack()
         super.onResume()
         if (web != null) Updater.maybeCheck(this)
         // auto-rotate was turned on meanwhile: a turn the button held goes back to following the phone
@@ -456,10 +458,12 @@ class MainActivity : Activity() {
             video.hideController()
             root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             blackout = v
+            refreshBack()
             screenIsOff = true
         } else if (!on) {
             blackout?.let { root.removeView(it) }
             blackout = null
+            refreshBack()
             screenIsOff = false
         }
     }
@@ -740,6 +744,7 @@ class MainActivity : Activity() {
     }
 
     private fun layoutViews() {
+        refreshBack()   // (the video, the panel or full screen changed)
         val full = fullscreen()
         if (!isTV) {   // (its icon: enter or leave full screen)
             settingFullButton = true
@@ -884,10 +889,42 @@ class MainActivity : Activity() {
         layoutViews()
     }
 
+    // Back (SDK 36, predictive back): Android 13 and up sends it to backCallback, registered only while Back has
+    // somewhere to go in the app (refreshBack); otherwise, on a phone at Home with nothing open, the system takes it
+    // and the app goes to the background with Android's own animation (as moveTaskToBack did). A TV always takes it:
+    // "Press Back again to leave". Older Androids still call onBackPressed. Back no longer reaches the views' own keys
+    // on 13 and up, so the caption mover and Up next's card are asked here first.
+    private val backCallback by lazy {
+        if (Build.VERSION.SDK_INT >= 33) android.window.OnBackInvokedCallback { handleBack() } else null
+    }
+    private var backRegistered = false
+
+    /** Back's state changed (any thread): register or unregister the callback to match. */
+    fun refreshBack() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { runOnUiThread { refreshBack() }; return }
+        val cb = backCallback ?: return
+        val w = web
+        val want = isTV || blackout != null || pageWantsBack || overlayShown || (videoShown && fullscreen()) || backKind == "tab"
+            || (::captions.isInitialized && captions.moving) || (::upNext.isInitialized && upNext.shown)
+            || (backKind != "home" && w != null && w.canGoBack())
+        if (want == backRegistered) return
+        if (want) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        backRegistered = want
+    }
+
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    override fun onBackPressed() = handleBack()
+
+    /** Back, from the system (onBackPressed, or backCallback on Android 13 and up) or the phone remote (Bridge.remoteKey). */
+    fun handleBack() {
         val w = web
         when {
+            // the screen turned off for listening: any key but the volume turns it back on (dispatchKeyEvent), Back too
+            blackout != null -> screenOff(false)
+            ::captions.isInitialized && captions.moving -> captions.cancelMove()
+            ::upNext.isInitialized && upNext.shown -> upNext.cancel()
             pageWantsBack -> toPage(JSONObject().put("type", "command").put("name", "back"))
             // the page closes its own menu first, then the panel (it calls closeOverlay)
             overlayShown -> toPage(JSONObject().put("type", "command").put("name", "back"))
@@ -907,6 +944,7 @@ class MainActivity : Activity() {
     /** The page's kind (Bridge.setBack): "home" (Back asks, then leaves), "tab" (Back goes Home), "" (its own history). */
     @Volatile
     var backKind = ""
+        set(v) { field = v; refreshBack() }
     private var leaveAskedAt = 0L
 
     /** Back on Home: on a TV, "Press Back again to leave" first. Leaving, the page stops a video (music and Sound only go on). */
@@ -1147,6 +1185,7 @@ class MainActivity : Activity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 val u = Uri.parse(url ?: "")
                 pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority
+                refreshBack()   // (somewhere to go back to now, or not)
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {

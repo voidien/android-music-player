@@ -109,12 +109,20 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
         card.animate().alpha(1f).setDuration(200).start()
         if (activity.isTV) play.requestFocus()
         if (left > 0) main.postDelayed(tick, 1000)
+        activity.refreshBack()
     }
+
+    /** Showing (Back is Cancel: MainActivity's Back callback on Android 13 and up). */
+    val shown get() = forId != null
+
+    /** Back while it shows. */
+    fun cancel() = answer("cancel")
 
     private fun hide() {
         forId = null
         main.removeCallbacks(tick)
         card.visibility = View.GONE
+        activity.refreshBack()
     }
 
     private fun answer(go: String) {

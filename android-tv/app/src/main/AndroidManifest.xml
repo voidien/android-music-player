@@ -23,6 +23,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:banner="@drawable/banner"
         android:icon="@mipmap/ic_launcher"
