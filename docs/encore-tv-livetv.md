@@ -237,7 +237,11 @@ movie/tv has already? With so many channels it's hard to find anything." Their a
 - **A later programme** opens a menu on OK or click: Remind me, Record it, Watch the channel now, the favourite.
   Hold OK, right-click, long-press or the menu key opens it on one on now too.
 - **Kids profiles** see only their groups (as everywhere in Live TV), and programmes above their level are left out.
-- Later stretches: the same filters on the Guide, TMDB for films and series, Tell me when it's on, hiding a group or
+- **The Guide's filters (0.2.194)**: below its group chips, Kind and Country chips (each with its count among the
+  group's channels; a row with one choice isn't shown). A channel's kind there is what's on it now, else its group's
+  or name's (`kind`, `country`, `language` on each channel of `GET /api/tv/livetv`). Discover's See in the Guide
+  takes its group, kind and country there.
+- Later stretches: TMDB for films and series, Tell me when it's on, hiding a group or
   channel, Your shows on live TV (a row, and on Home), the ideas (teams, colours by kind, report a broken channel,
   Surprise me).
 

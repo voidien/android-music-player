@@ -705,9 +705,13 @@ def logo_of(r, c):
 def public_channel(r, s, c, now, uid):
     cur, nxt = s.now_next(c["key"], now)
     pub = lambda p: p and {k: p.get(k) for k in ("start", "stop", "title", "sub", "episode", "rating", "category")}  # noqa: E731
+    cc = iptv.disc_country(c)
     return {"id": chan_id(r["id"], c["key"]), "name": c["name"], "group": c["group"], "number": c["number"],
             "logo": logo_of(r, c),
-            "source": r["name"], "now": pub(cur), "next": pub(nxt), "ok": rating_ok(uid, cur)}
+            "source": r["name"], "now": pub(cur), "next": pub(nxt), "ok": rating_ok(uid, cur),
+            # (the Guide's Kind and Country chips: what's on it now, else its group's or name's kind)
+            "kind": iptv.kind_of(cur and cur.get("category"), c["group"], c["name"]), "country": cc,
+            "language": iptv.disc_language(c, cc)}
 
 
 def find(uid, cid):
@@ -874,7 +878,7 @@ class LiveRoutes:
                 out[p["id"]] = p
                 if c["group"] not in groups:
                     groups.append(c["group"])
-        self.send_json({"sources": sources, "favourites": [f for f in favs if f in out], "groups": groups,
+        self.send_json({"sources": sources, "favourites": [f for f in favs if f in out], "groups": groups, "kinds": iptv.KINDS,
                         "channels": sorted(out.values(), key=lambda x: (x["number"] is None, x["number"] or 0)), "now": now})
 
     def api_tv_livetv_discover(self, qs):

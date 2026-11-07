@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.193";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.194";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -5326,9 +5326,9 @@ const Live = (() => {
   async function guide(tok, qs) {
     const now = Date.now() / 1000, half = 1800;
     const start = +qs.get("start") || Math.floor(now / half) * half, hours = 3, end = start + hours * 3600;
-    const only = qs.get("g") || "";
+    const only = qs.get("g") || "", kind = qs.get("kind") || "", cc = qs.get("country") || "";
     view.innerHTML = `${watchTabs("live")}<div id="l-guide">${loading()}</div>`;
-    let d, g, shown = [];
+    let d, g, shown = [], inGroup = [];
     // (the channels' ids go in the body: 200 of them are longer than a URL may be, "URL too long" on a big list)
     const guideOf = (chs) => api("/api/tv/livetv/guide", { method: "POST", body: { start, hours, ids: chs.map((c) => c.id) }, timeout: 60000 });
     const rem = new Set();   // (this profile's Live TV reminders: "prog:<channel>:<start>")
@@ -5338,7 +5338,9 @@ const Live = (() => {
       const recP = recordings(true).then((l) => l.forEach((x) => recd.add(`${x.channel}:${Math.trunc(x.start)}`))).catch(() => {});
       d = await load();
       const favs = new Set(d.favourites);
-      shown = (only === "fav" ? d.channels.filter((c) => favs.has(c.id)) : only ? d.channels.filter((c) => c.group === only) : d.channels).slice(0, 200);
+      // (the same Kind and Country as Discover, the owner's pick: a channel's kind is what's on it now, else its group's)
+      inGroup = only === "fav" ? d.channels.filter((c) => favs.has(c.id)) : only ? d.channels.filter((c) => c.group === only) : d.channels;
+      shown = inGroup.filter((c) => (!kind || c.kind === kind) && (!cc || c.country === cc)).slice(0, 200);
       // (only the channels shown: a list can have thousands)
       g = shown.length ? await guideOf(shown) : { programmes: {} };
       await remP; await recP;
@@ -5348,7 +5350,14 @@ const Live = (() => {
     // (a guide still being read: a big one takes a minute or two, and one for the countries shown here is read now)
     let reading = g.reading ?? d.sources.some((x) => x.reading);
     const x = (t) => `${(100 * (Math.max(start, Math.min(end, t)) - start)) / (end - start)}%`;
-    const link = (q) => `#/live/guide?${new URLSearchParams({ ...(only ? { g: only } : {}), ...q })}`;
+    const keep = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+    const link = (q) => `#/live/guide?${new URLSearchParams(keep({ g: only, kind, country: cc, ...q }))}`;
+    const tally = (key) => { const m = new Map(); for (const c of inGroup) if (c[key]) m.set(c[key], (m.get(c[key]) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+    const kindName = new Map(d.kinds || []);
+    const kinds = tally("kind").sort((a, b) => [...kindName.keys()].indexOf(a[0]) - [...kindName.keys()].indexOf(b[0])), ccs = tally("country");
+    const fchip = (key, val, label, n, cur) => `<a class="chip ${cur === val ? "active" : ""}" href="${link({ [key]: val, start })}">${esc(label)}${n != null ? ` <span class="muted">${n}</span>` : ""}</a>`;
+    const filters = (kinds.length > 1 || kind ? `<div class="chips g-kinds" aria-label="Kind">${fchip("kind", "", "Any kind", null, kind)}${kinds.map(([k, n]) => fchip("kind", k, kindName.get(k) || k, n, kind)).join("")}</div>` : "")
+      + (ccs.length > 1 || cc ? `<div class="chips g-countries" aria-label="Country">${fchip("country", "", "Any country", null, cc)}${ccs.map(([k, n]) => fchip("country", k, k.toUpperCase(), n, cc)).join("")}</div>` : "");
     const ticks = Array.from({ length: hours * 2 }, (_, i) => start + i * half);
     const marks = (set, rec) => (rec ? svg("rec") : "") + (set ? svg("bell") : "");
     const line = (c) => {
@@ -5367,8 +5376,8 @@ const Live = (() => {
     const FIRST = 30;   // (drawn at once; the rest just after, so a long list shows quickly on a TV box)
     const rows = shown.slice(0, FIRST).map(rowOf).join("");
     $("#l-guide").innerHTML = `<h1>Guide</h1>
-      <div class="chips"><a class="chip ${!only ? "active" : ""}" href="${link({ start })}">All</a>${d.favourites.length ? `<a class="chip ${only === "fav" ? "active" : ""}" href="#/live/guide?g=fav&start=${start}">Favourites</a>` : ""}
-        ${d.groups.map((n) => `<a class="chip ${only === n ? "active" : ""}" href="#/live/guide?${new URLSearchParams({ g: n, start })}">${esc(n || "Channels")}</a>`).join("")}</div>
+      <div class="chips"><a class="chip ${!only ? "active" : ""}" href="${link({ g: "", start })}">All</a>${d.favourites.length ? `<a class="chip ${only === "fav" ? "active" : ""}" href="${link({ g: "fav", start })}">Favourites</a>` : ""}
+        ${d.groups.map((n) => `<a class="chip ${only === n ? "active" : ""}" href="${link({ g: n, start })}">${esc(n || "Channels")}</a>`).join("")}</div>${filters}
       <div class="actions"><a class="btn" href="${link({ start: start - hours * 3600 })}">← Earlier</a><a class="btn" href="${link({})}">Now</a><a class="btn" href="${link({ start: end })}">Later →</a></div>
       <p class="muted small g-tip">${tvMode ? "OK plays a channel; hold OK on a programme to record it, or on a later programme to be reminded when it starts." : Desk.on
         ? "Click a programme to play its channel; right-click one to record it, or right-click a later one to be reminded when it starts."
@@ -5495,7 +5504,7 @@ const Live = (() => {
     st.when = qs.get("when") || (st.q ? "any" : "now");
     if (st.when === "any" && !st.q) st.when = "now";
     view.innerHTML = `${watchTabs("live")}<div id="l-disc"><h1>Discover${st.group ? `: ${esc(st.group)}` : ""}</h1>
-      <div class="actions"><a class="btn" href="#/live">${svg("play")} Live</a><a class="btn" href="#/live/guide${st.group ? `?${new URLSearchParams({ g: st.group })}` : ""}">${svg("calendar")} Guide</a></div>
+      <div class="actions"><a class="btn" href="#/live">${svg("play")} Live</a><a class="btn ld-guide" href="#/live/guide">${svg("calendar")} See in the Guide</a></div>
       <form class="ld-search" role="search"><input type="search" name="q" placeholder="Search programmes and channels" aria-label="Search Live TV" maxlength="80" enterkeyhint="search" value="${esc(st.q)}"></form>
       <div id="ld-top"></div><div id="ld-res">${loading()}</div></div>`;
     const rem = new Set(), recd = new Set();
@@ -5574,6 +5583,9 @@ const Live = (() => {
       history.replaceState(history.state, "", `#/live/discover?${params()}`);
       results(false);
     });
+    // See in the Guide: the same group, kind and country there
+    const toGuide = () => { const o = { g: st.group, kind: st.kind, country: st.country }; return `#/live/guide?${new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([, v]) => v)))}`; };
+    box.querySelector(".ld-guide").addEventListener("click", (e) => { e.preventDefault(); location.hash = toGuide(); });
     // a programme's menu (hold OK, right-click, long-press, the menu key; a later one's OK too): Remind me, Record it,
     // Watch the channel now, and the favourite
     function progMenu(a) {

@@ -2268,6 +2268,16 @@ try {
   await page.waitForSelector("#ld-res .ld-grid .lcard");
   const kChans = await page.$$eval("#ld-res .ld-grid .lcard .v-title", (h) => h.map((x) => x.textContent.trim()));
   ok(kChans.join("|") === "Kids Fun|Teen Zone" && /Discover: Kids/.test(await page.textContent("#l-disc h1")), "a group chip: its channels, with what's on " + JSON.stringify(kChans));
+  // the same filters on the Guide (the owner's pick): See in the Guide keeps the group; Kind and Country chips there
+  await page.click("#l-disc .ld-guide");
+  await page.waitForSelector(".guide .g-row[data-ch]");
+  const gRows = await page.$$eval(".guide .g-row[data-ch] .g-ch", (h) => h.map((x) => x.textContent.replace(/^\d+/, "").trim()));
+  ok(/g=Kids/.test(await page.evaluate(() => location.hash)) && gRows.join("|") === "Kids Fun|Teen Zone", "See in the Guide: the same group there " + JSON.stringify(gRows));
+  await page.goto(BASE + "/#/live/guide");
+  await page.waitForSelector(".guide .g-row[data-ch]");
+  await page.click('.g-kinds .chip:has-text("Films")');
+  await page.waitForFunction(() => /kind=films/.test(location.hash) && document.querySelectorAll(".guide .g-row[data-ch]").length === 1);
+  ok(/Late Movies/.test(await page.textContent(".guide")) && await page.$('.g-kinds .chip.active:has-text("Films")'), "the Guide's Kind chips: only the films channel");
   // Admin → Live TV: the list's guide coverage (how many have programmes, each guide read, the channels with none)
   await page.goto(BASE + "/#/admin");
   await page.waitForSelector("#addons-panel .lt-cover summary", { timeout: 30000 });

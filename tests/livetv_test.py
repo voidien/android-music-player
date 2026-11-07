@@ -100,6 +100,8 @@ def main():
         check("a channel's logo through this server (the list's own link isn't shown)", news["logo"].startswith("/api/tv/livetv/logo/")
               and code == 200 and hdrs.get("Content-Type", "").startswith("image/") and "img/p1.jpg" not in json.dumps(lv))
         late = next(c for c in lv["channels"] if c["name"] == "Late Movies")
+        check("each channel's kind for the Guide's chips " + json.dumps({c["name"]: c["kind"] for c in lv["channels"]}),
+              late["kind"] == "films" and news["kind"] == "news" and "kinds" in lv and ["sports", "Sports"] in lv["kinds"])
         check("a channel without a guide id: found in the guide by its name", late["now"] and late["now"]["title"] == "Scary Movie")
         g = a.j(f"/api/tv/livetv/guide?start={int(time.time()) - 600}&hours=2")["programmes"]
         check("the Guide: each channel's programmes in the window", [p["title"] for p in g[news["id"]]] == ["Morning News", "Weather"])
