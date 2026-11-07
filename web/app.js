@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.185";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.186";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -97,6 +97,8 @@ const isOnline = () => navigator.onLine && Net.ok();
 
 // (quiet: a call in the background with a short wait of its own, music's queue on the server: one that times out or
 // fails doesn't put up "Can't reach your server"; the page's own calls still do)
+// (a call that only ran out of time, or a saved copy the service worker gave after 4 s, is a slow server, not a missing
+// one: it asks /healthz before saying offline, so a slow answer doesn't put up the banner: the audit's change 15)
 async function api(path, opts = {}) {
   const { timeout = 15000, body, quiet = false, ...rest } = opts;
   const c = new AbortController(), t = setTimeout(() => c.abort(), timeout);
@@ -105,10 +107,12 @@ async function api(path, opts = {}) {
     const headers = { "Content-Type": "application/json", ...(Net.ok() ? {} : { "X-Prefer-Cache": "1" }) };
     r = await fetch(path, { headers, ...rest, body: body === undefined ? undefined : JSON.stringify(body), signal: c.signal });
   } catch {
-    if (!quiet) Net.down();
-    throw new Error("Can't reach your server");
+    const slow = c.signal.aborted;
+    if (!quiet) { if (slow) Net.verify(); else Net.down(); }
+    throw new Error(slow ? "Your server is slow to answer. Try again in a moment." : "Can't reach your server");
   } finally { clearTimeout(t); }
-  if (r.headers.get("X-Offline")) Net.down(); else Net.up();
+  if (!r.headers.get("X-Offline")) Net.up();
+  else if (Net.ok()) Net.verify();   // (the saved copy came because the server was slow: offline only if /healthz says so)
   const data = await r.json().catch(() => ({}));
   if (r.status === 423) { window.PinLock?.show(); throw new Error("Locked: enter your PIN"); }   // (the PIN lock: shared/pinlock.js)
   if (r.status === 401 && !path.startsWith("/api/auth/")) { Gate.signedOut(); throw new Error("Please sign in again"); }
@@ -763,13 +767,15 @@ async function deleteFromServer(t) {
 }
 
 let pollTimer = null;
+// how many downloads are under way, on Library in the top bar and in a phone's bottom bar (a phone has no top bar's
+// links, so it never showed there: the audit's change 35)
+function dlBadge(n) { $$(".dl-badge").forEach((b) => { b.hidden = !n; b.textContent = n || ""; }); }
 async function pollDownloads() {
   clearTimeout(pollTimer);
   try {
     const { jobs } = await api("/api/downloads");
     const active = jobs.filter((j) => j.state === "queued" || j.state === "running");
-    const badge = $("#dl-badge"), busy = active.length + Device.busyCount();
-    badge.hidden = !busy; badge.textContent = busy;
+    dlBadge(active.length + Device.busyCount());
     if (location.hash === "#/downloads") drawJobs(jobs);
     const was = pollDownloads.active; pollDownloads.active = active.length > 0;
     if (was && !active.length) { await refreshServerIds(); if (location.hash === "#/downloads") route(); }
@@ -882,8 +888,8 @@ const Device = (() => {
   };
 })();
 Device.onChange(() => {
-  const badge = $("#dl-badge"), n = Device.busyCount();
-  if (n) { badge.hidden = false; badge.textContent = n; } else if (!pollDownloads.active) badge.hidden = true;
+  const n = Device.busyCount();
+  if (n) dlBadge(n); else if (!pollDownloads.active) dlBadge(0);
   if (location.hash === "#/device") route();
   else $$(".trow[data-id]").forEach((r) => {   // refresh the little 📱 flags in place
     const L = Lists.get(+r.dataset.list), t = L?.tracks[+r.dataset.i];
@@ -1123,7 +1129,7 @@ async function renderRemote(tok, sid) {
       <button class="btn" id="r-voldn" aria-label="Volume down">${svg("vollow")} −</button><span id="r-vol" class="muted small"></span>
       <button class="btn" id="r-volup" aria-label="Volume up">${svg("vol")} +</button>
     </div>
-    <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button><button class="btn danger" id="r-stop">Stop casting</button></div>
+    <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button><button class="btn" id="r-leave" aria-label="Disconnect this phone; the music keeps playing on the screen">Leave it playing</button><button class="btn danger" id="r-stop">Stop casting</button></div>
     <p id="r-lost" class="muted small" hidden></p></div>`;
   const draw = () => {
     const t = st.track || {};
@@ -1140,7 +1146,8 @@ async function renderRemote(tok, sid) {
     const lost = $("#r-lost"); lost.hidden = !Cast.lost; lost.textContent = Cast.lost ? `Reconnecting to ${sc.name}… (what's on keeps playing)` : "";
   };
   draw();
-  // play/pause, next, volume, seek, Reconnect, Stop casting, Continue here: shared (web-shared/screens.js)
+  // play/pause, next, volume, seek, Reconnect, Stop casting, Leave it playing (the audit's change 39: Encore TV's remote
+  // had it, music's didn't), Continue here: shared (web-shared/screens.js)
   rm = wireRemote({ sc, get st() { return st; }, set st(v) { st = v; }, draw, fmtTime,
     // Continue here: the screen's whole queue from the song it's on (QSync: what it sent last), else that song and
     // similar ones after it as before (an older screen, or one that hasn't sent its queue)
@@ -1717,12 +1724,16 @@ async function simpleList(tok, title, fetcher, opt = {}) {
 const renderLiked = (tok) => simpleList(tok, "Liked songs", async () => (await api("/api/likes")).tracks, { empty: "Tap ♡ on any song to keep it here." });
 const renderHistory = (tok) => simpleList(tok, "History", async () => (await api("/api/history")).tracks, {
   empty: "Songs you play show up here.",
-  menu: [{ icon: "trash", label: "Clear history", danger: true, run: async () => { if (confirm("Clear your listening history?")) { await api("/api/history", { method: "DELETE" }); route(); } } }],
+  menu: [{ icon: "trash", label: "Clear history", danger: true, run: async () => {
+    if (!confirm("Clear your listening history?")) return;
+    // (a refusal says so: it failed silently, the audit's change 26)
+    try { await api("/api/history", { method: "DELETE" }); toast("History cleared"); route(); } catch (e) { toast(`Couldn't clear your history: ${e.message}`); }
+  } }],
 });
 function renderDevice(tok, fromHome = false) {
   const saved = Device.list().map((e) => e.track);
   return simpleList(tok, fromHome ? "On this device (offline)" : "On this device", async () => saved, {
-    empty: Device.supported() ? "Nothing saved yet. Use “Save to this device” on any song, album or playlist." : "Open Encore on its https:// Tailscale address to save songs for offline listening.",
+    empty: Device.supported() ? "Nothing saved yet. On a song, use ⋮ → Download… → “Save for offline”; on an album or playlist, ⋮ → “Save all to this device”." : "Open Encore on its https:// Tailscale address to save songs for offline listening.",
     top: Device.supported() ? `<div class="muted small" style="margin-bottom:8px">${saved.length} songs • ${fmtBytes(Device.totalBytes())}${Device.busyCount() ? ` • <span class="spinner"></span> saving ${Device.busyCount()}…` : ""}</div>` : "",
     menu: [{ icon: "trash", label: "Remove all from this device", danger: true, run: async () => { if (confirm("Remove every song saved on this device?")) await Device.removeAll(); } }],
   });
@@ -1745,7 +1756,7 @@ async function renderDownloads(tok) {
           <div class="meter"><i style="width:${(100 * (lib.disk.total - lib.disk.free) / lib.disk.total).toFixed(1)}%"></i></div></div>
       </div>
       <div id="jobs"></div>
-      <div class="tracks">${lib.tracks.map((t, i) => trackRow(t, i, list)).join("") || '<div class="empty">Nothing downloaded yet. Use “Download to server” on any song, album or playlist.</div>'}</div>`;
+      <div class="tracks">${lib.tracks.map((t, i) => trackRow(t, i, list)).join("") || '<div class="empty">Nothing downloaded yet. On a song, use ⋮ → Download… → “Keep on your server”; on an album or playlist, ⋮ → “Download all to server”.</div>'}</div>`;
     if (lib.tracks.length) {
       $("#dl-play").onclick = () => Player.load(lib.tracks, 0);
       $("#dl-shuf").onclick = () => Player.load(lib.tracks, Math.floor(Math.random() * lib.tracks.length), { shuffle: true });
@@ -1782,7 +1793,9 @@ function drawJobs(jobs) {
       return pollDownloads();
     }
     const b = e.target.closest("[data-cancel]"); if (!b) return;
-    await api(`/api/downloads/${b.dataset.cancel}`, { method: "DELETE" }); pollDownloads();
+    b.disabled = true;   // (a refusal says so and the button comes back: it failed silently, the audit's change 26)
+    try { await api(`/api/downloads/${b.dataset.cancel}`, { method: "DELETE" }); } catch (er) { toast(`Couldn't cancel it: ${er.message}`); b.disabled = false; }
+    pollDownloads();
   };
 }
 
@@ -2390,7 +2403,9 @@ const Player = (() => {
     play(order[pos]);
   }
   const next = () => step(1);
-  const prev = () => { wantPlaying = true; retries = 0; if (audio.currentTime > 5) audio.currentTime = 0; else step(-1); };
+  // more than 5 s in: back to its start, playing or paused as it was (it set wantPlaying on a paused song, and the stall
+  // check then started it from where it was paused: the audit's change 13); else the song before, which plays
+  const prev = () => { retries = 0; if (audio.currentTime > 5) { audio.currentTime = 0; lastPos = 0; } else step(-1); };
   function setShuffle(v) { shuffle = v; store.set("shuffle", v); buildOrder(); syncModes(); renderQueue(); nativeUpcoming(); }
   function cycleRepeat() {
     repeat = { off: "all", all: "one", one: "off" }[repeat]; store.set("repeat", repeat); syncModes(); nativeUpcoming();
@@ -2959,6 +2974,9 @@ const Player = (() => {
     queue = []; idx = -1; order = []; closeNP(); el.hidden = true;
     document.documentElement.style.setProperty("--player-h", "0px");
     document.title = "Encore";
+    // (and says so: a paused song fires no "pause", and a screen stopped then kept saying it had that song, so the next
+    // cast asked "… is playing “…”" about a screen with nothing on)
+    watchers.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
   }
   // for casting to a screen (Screen and Cast below): what's playing, the controls, and a word when it changes
   const watchers = [];

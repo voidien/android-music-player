@@ -440,7 +440,8 @@ try {
   await page.waitForSelector("#w-like");
 
   // --- library: like, save, subscribe, then see it all on Home and in Library
-  page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "Watch later" : undefined));
+  const autoDialog = (d) => d.accept(d.type() === "prompt" ? "Watch later" : undefined);
+  page.on("dialog", autoDialog);
   await page.click("#w-like");
   await page.waitForFunction(() => document.querySelector("#w-like")?.getAttribute("aria-pressed") === "true");
   ok(true, "like a video");
@@ -546,6 +547,21 @@ try {
   await page.evaluate(() => Player.stop());
   await sleep(500);
   ok(!(await page.evaluate(() => Player.current)), "closing the player doesn't start the next video");
+  // with no playlists, Library names the menu item that makes one, "Save to playlist" (it said "Save": the audit's change 32)
+  await page.route("**/api/tv/playlists", (r) => (r.request().method() === "GET"
+    ? r.fulfill({ status: 200, contentType: "application/json", body: '{"playlists":[]}' }) : r.continue()));
+  await page.goto(BASE + "/#/library");
+  const noLists = await page.waitForSelector("#lib-pl .empty:not(:has(.spinner))", { timeout: 8000 }).then((e) => e.textContent()).catch(() => "");
+  await page.unroute("**/api/tv/playlists");
+  // (the wait is for the list's answer, not the "loading" box: that's an .empty too, with a spinner)
+  ok(/“Save to playlist” in a video’s menu/.test(noLists), `Library with no playlists names "Save to playlist" ("${noLists}")`);
+  // Home with every row failing (the server gone) says so once, with Try again, not a blank page (the audit's change 7)
+  await page.evaluate(() => { window.__hl = HomeRows.load; HomeRows.load = () => Promise.reject(new Error("Can't reach your server")); location.hash = "#/"; });
+  const homeSays = await page.waitForSelector('#home-more [data-row="failed"] [data-retry]', { timeout: 8000 })
+    .then(() => page.textContent("#home-more")).catch(() => "");
+  await page.evaluate(() => { HomeRows.load = window.__hl; });
+  ok(/Couldn't load this: Can't reach your server/.test(homeSays) && (homeSays.match(/Couldn't load this/g) || []).length === 1,
+    `Home with every row failing says so once, with Try again ("${homeSays.trim().slice(0, 80)}")`);
   await page.goto(BASE + "/#/library");
   await page.waitForSelector("#lib-pl .vcard");
   ok((await page.textContent("#lib-pl")).includes("Watch later"), "library: your playlist");
@@ -901,6 +917,26 @@ try {
       return out;
     });
     ok(!low.length, "themes: text, grey text, both accents and red readable on the page and its cards (4.5:1) " + JSON.stringify(low));
+    {   // a toast's Undo on the toast (it was the accent on the toast's light bar, 2.88:1) and the Funnel pill (white on red,
+        // 3.32:1): 4.5:1 in every theme (the audit's change 37)
+      const small = await page.evaluate(() => {
+        const out = [];
+        for (const t of [...Theme.PRESETS, { id: "dark grey", bg: "#3a3a3a", accent: "#ff4d5a", accent2: "#5cb8ff" }, { id: "light grey", bg: "#d8d8d8", accent: "#ff4d5a", accent2: "#5cb8ff" }]) {
+          const p = Theme.palette(t), a = Theme.contrast(p["--toast-act"], p["--text"]), f = Theme.contrast(p["--bg"], p["--danger"]);
+          if (a < 4.5 || f < 4.5) out.push(`${t.id} toast ${a.toFixed(2)} funnel ${f.toFixed(2)}`);
+        }
+        // and the page uses them: a toast's button, and the pill
+        const hexOf = (c) => "#" + c.match(/\d+/g).slice(0, 3).map((n) => (+n).toString(16).padStart(2, "0")).join("");
+        const p = Theme.palette(Theme.load());
+        const b = document.createElement("button"); b.className = "toast-act"; document.body.append(b);
+        const pill = document.createElement("span"); pill.className = "pill bw-funnel"; document.body.append(pill);
+        const got = { act: hexOf(getComputedStyle(b).color), pill: hexOf(getComputedStyle(pill).color), pillBg: hexOf(getComputedStyle(pill).backgroundColor) };
+        b.remove(); pill.remove();
+        if (got.act !== p["--toast-act"] || got.pill !== p["--bg"] || got.pillBg !== p["--danger"]) out.push("drawn " + JSON.stringify(got));
+        return out;
+      });
+      ok(!small.length, "a toast's Undo and the Funnel pill readable in every theme (4.5:1) " + JSON.stringify(small));
+    }
     // and a ring where the keyboard is, off a TV too: a menu row only changed its background
     const ring = await page.evaluate(() => { const b = document.createElement("button"); b.className = "menu-item"; b.textContent = "x"; document.body.append(b); return true; });
     await page.keyboard.press("Shift");
@@ -2230,6 +2266,81 @@ try {
   await page.click("#l-last");
   await page.waitForFunction(() => /Test News/.test(document.querySelector("#w-info .w-title")?.textContent || ""), null, { timeout: 40000 });
   ok(true, "Last channel: back to the one before");
+  {   // CH− in the TV app: the channel before, as CH+ is the next (the app's "previous" went back to the start of what's
+      // kept: the audit's change 9)
+    const lctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+    await lctx.addInitScript(FAKE);
+    const lt = await lctx.newPage();
+    lt.on("pageerror", (e) => problems.push("app, Live: " + e.message));
+    // (from Kids Fun, so the one before is Test News: from the first channel CH− goes round to the last, the test list's
+    // broken one, which never plays)
+    const chs = await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels.map((c) => [c.name, c.id])));
+    const kidsId = chs.find((c) => c[0] === "Kids Fun")[1], newsId = chs.find((c) => c[0] === "Test News")[1];
+    await lt.goto(BASE + "/#/play/" + encodeURIComponent(kidsId));
+    await lt.waitForFunction(() => Player.current?.type === "livetv" && window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 40000 });
+    const was = await lt.evaluate(() => Player.current.id);
+    await lt.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "previous" })));
+    await lt.waitForFunction((w) => Player.current?.type === "livetv" && Player.current.id !== w, was, { timeout: 40000 }).catch(() => {});
+    const now = await lt.evaluate(() => ({ id: Player.current?.id, seeks: window.__fake.log.filter((l) => l[0] === "seek").length, hash: location.hash }));
+    // casting first to a Chromecast: a channel says it can't go there and plays here, as a film does (it was an error page
+    // with no way to play it: the audit's change 12)
+    await lt.evaluate(() => Player.stop());
+    await lt.evaluate(() => { window.__fake.log.length = 0; Cast.start({ id: "chromecast", name: "Test Chromecast", chromecast: true }, {}); location.hash = "#/live"; });
+    await lt.waitForSelector("#l-rows .lcard");
+    await lt.click("#l-rows .lcard");
+    const ccSays = await lt.waitForFunction(() => /A Chromecast can't play Live TV/.test(document.querySelector("#toast")?.textContent || "")
+      && Player.current?.type === "livetv" && window.__fake.log.some((l) => l[0] === "play") && document.querySelector("#toast").textContent, null, { timeout: 40000 })
+      .then((h) => h.jsonValue()).catch(() => "");
+    await lt.evaluate(() => { try { Cast.end(); } catch { /* fine */ } Player.stop(); });
+    await lctx.close();
+    ok(was === kidsId && now.id === newsId && now.seeks === 0 && /^#\/play\/lt/.test(now.hash), `CH− in the app: the channel before (${was} → ${now.id}), not back to the start`);
+    ok(/playing it here/.test(ccSays), `a channel while casting to a Chromecast plays here, and says why ("${ccSays}")`);
+  }
+  {   // a channel picked while one plays takes its place in Back's history, as CH+ does (they piled up: the audit's change 10)
+    const other = await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels.find((c) => c.id !== Player.current?.id)?.id));
+    const before = await page.evaluate((o) => {
+      document.querySelector("#w-info").insertAdjacentHTML("beforeend", `<a id="t-other-ch" class="vcard lcard" href="#/play/${encodeURIComponent(o)}">another</a>`);
+      return { n: history.length, hash: location.hash };
+    }, other);
+    await page.click("#t-other-ch");
+    await page.waitForFunction((o) => Player.current?.id === o, other, { timeout: 40000 }).catch(() => {});
+    const after = await page.evaluate(() => ({ n: history.length, hash: location.hash, id: Player.current?.id }));
+    ok(after.id === other && after.hash !== before.hash && after.n === before.n, `a channel picked while one plays takes its place in the history (${before.n} → ${after.n} steps)`);
+  }
+  {   // a channel on a computer with Desk mode off, and in theater: no empty 380 px column beside the video (the audit's
+      // change 24)
+    const cols = () => page.evaluate(() => getComputedStyle(document.querySelector(".watch.alone")).gridTemplateColumns.split(" ").length);
+    const wasDesk = await page.evaluate(() => document.body.classList.contains("desk"));
+    await page.evaluate(() => document.body.classList.remove("desk"));
+    const plain = await cols();
+    await page.evaluate(() => document.body.classList.add("theater"));
+    const theater = await cols();
+    await page.evaluate((d) => { document.body.classList.remove("theater"); document.body.classList.toggle("desk", d); }, wasDesk);
+    ok(plain === 1 && theater === 1, `a channel's page is one column without Desk mode (${plain}) and in theater (${theater})`);
+  }
+  {   // the Guide on a TV: the remote lands on what's on now, not on the Watch tabs' Movies chip three presses away; after
+      // Later →, on Later → again (the audit's change 11)
+    const gctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+    await gctx.addInitScript(FAKE);
+    await gctx.addInitScript(() => { window.__isTV = true; window.EncoreTVAndroid.isTV = () => true; });
+    const gp = await gctx.newPage();
+    gp.on("pageerror", (e) => problems.push("TV, Guide: " + e.message));
+    await gp.goto(BASE + "/#/live/guide");
+    await gp.waitForSelector(".guide .g-prog");
+    await gp.evaluate(() => { if (document.querySelector("#who")) { document.querySelector("#who").remove(); SpatialNav.settle(); } });   // (Who's watching?, if it asked)
+    const focused = () => gp.evaluate(() => { const a = document.activeElement, cs = a && getComputedStyle(a);
+      const probe = document.createElement("i"); probe.style.color = "var(--accent)"; document.body.append(probe); const accent = getComputedStyle(probe).color; probe.remove();
+      return { prog: !!a?.matches(".guide .g-prog"), chip: !!a?.matches(".chip"), text: (a?.textContent || a?.tagName || "").trim().slice(0, 40),
+        ring: cs ? `${cs.outlineWidth} ${cs.outlineColor === accent ? "accent" : cs.outlineColor}` : "" }; });
+    await gp.waitForFunction(() => document.activeElement?.closest?.("#view"), null, { timeout: 8000 }).catch(() => {});
+    const first = await focused();
+    await gp.evaluate(() => [...document.querySelectorAll("#l-guide .actions a")].find((a) => /Later/.test(a.textContent)).click());
+    await gp.waitForFunction(() => /start=/.test(location.hash) && document.querySelector(".guide .g-prog") && document.activeElement?.closest?.("#view"), null, { timeout: 30000 }).catch(() => {});
+    const later = await focused();
+    await gctx.close();
+    ok(first.prog && !first.chip && /Later/.test(later.text), `the Guide on a TV lands on a programme (${first.text}); after Later →, on Later → (${later.text})`);
+    ok(/ accent$/.test(first.ring) && parseFloat(first.ring) >= 2.5, `the Guide on a TV: the same ring as everywhere else there, 3 px in the accent (${first.ring}: the audit's change 38)`);
+  }
   // Record it (§I item 10: hold OK, right-click or long-press a programme, one on now too): the shared tuner's pieces kept
   // on the server; Library → Recordings has it (Keep, Delete), and it plays from its start while it records
   await page.goto(BASE + "/#/live/guide");
@@ -2302,7 +2413,8 @@ try {
     .find((r) => /Late Movies/.test(r.querySelector(".g-ch")?.textContent || ""))?.querySelector(".g-line")?.textContent || ""), re, { timeout: 40000 });
   await page.goto(BASE + "/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
-  ok(/right-click its name to pick its guide/.test(await page.textContent(".g-tip")), "the Guide says how to pick a channel's guide");
+  const pickTip = await page.textContent(".g-tip");   // (in the words of the device: this page isn't on a computer's)
+  ok(/(hold OK on|right-click|long-press) its name to pick its guide/.test(pickTip), `the Guide says how to pick a channel's guide ("${pickTip}")`);
   const lateCh = '.guide .g-row:has(a.g-ch:has-text("Late Movies")) a.g-ch';
   await page.click(lateCh, { button: "right" });
   await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Pick its guide…")');
@@ -2312,7 +2424,8 @@ try {
   const pickSays = (await page.textContent("#menu")).replace(/\s+/g, " ");
   ok(/Its guide: Late Movies · 127\.0\.0\.1 guide1\.xml\.gz/.test(pickSays) && /Most like it in the guides read/.test(pickSays) && /its guide now/.test(pickSays),
     "Pick its guide…: the one it has, and the closest in the guides read (" + pickSays.slice(0, 160) + ")");
-  page.once("dialog", (d) => d.accept("sport"));
+  page.off("dialog", autoDialog);   // (this prompt's own answer: the one for every other prompt is set aside for it)
+  page.once("dialog", (d) => { page.on("dialog", autoDialog); return d.accept("sport"); });
   await page.click('#menu .menu-item:has-text("Look for another name…")');
   await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("sport.one")');
   ok(/Like “sport” in the guides read/.test(await page.textContent("#menu")), "Look for another name…: the guide channels like it");
@@ -2382,6 +2495,13 @@ try {
   ok(await page.$("#admin-page"), "and its changes are saved from Encore TV too (the page stays, redrawn in place)");
   ok(!(await page.$("#bw-panel")) && !(await page.$("#speed-panel")) && await page.getAttribute("#to-stats", "href") === "#/admin/stats",
     "Profiles & server: Health, Bandwidth, Speed and errors moved to Server stats (a link there)");
+  {   // yt-dlp's Check now when the server refuses: it says so and the button comes back (it threw, silently: the audit's change 27)
+    await page.route("**/api/admin/update-ytdlp", (r) => r.fulfill({ status: 500, json: { error: "updater busy" } }));
+    await page.click("#upd");
+    await page.waitForSelector("#toast:not([hidden]) >> text=Couldn't check for a new yt-dlp");
+    ok(!(await page.$eval("#upd", (b) => b.disabled)), "admin: yt-dlp's Check now says when the server refuses, and can be pressed again");
+    await page.unroute("**/api/admin/update-ytdlp");
+  }
   await shot(page, "tv-admin");
   await page.click("#to-stats");
   await page.waitForSelector("#speed-panel .sp-row");
@@ -2417,6 +2537,15 @@ try {
   await page.waitForSelector("#bw-panel .bw-row");
   const bwText = await page.textContent("#bw-panel");
   ok(/Speed test/.test(bwText) && /This server/.test(bwText) && /Per day/.test(bwText) && /Mbps/.test(bwText), "Server stats → Bandwidth: the speed test, its path and speed, today's total");
+  {   // one failed read keeps the figures, says so and tries again (it stopped updating for good: the audit's change 27)
+    let refused = 0;
+    await page.route("**/api/admin/bandwidth", (r) => (refused++ < 1 ? r.fulfill({ status: 500, json: { error: "a hiccup" } }) : r.continue()));
+    await page.waitForSelector("#bw-panel .bw-stale", { timeout: 10000 });
+    ok(await page.$("#bw-panel .stat-row") && /Couldn't update it/.test(await page.textContent("#bw-panel .bw-stale")), "Bandwidth: a failed read keeps the last figures and says it couldn't update");
+    await page.waitForFunction(() => !document.querySelector("#bw-panel .bw-stale") && document.querySelector("#bw-panel .stat-row"), null, { timeout: 20000 });
+    ok(true, "and it tries again, and goes on updating");
+    await page.unroute("**/api/admin/bandwidth");
+  }
   await page.$eval("#bw-panel", (e) => e.scrollIntoView());
   await shot(page, "tv-bandwidth");
   ok(problems.length === 0, "no page errors or blocked scripts" + (problems.length ? ": " + problems.join(" | ") : ""));
@@ -4119,6 +4248,20 @@ try {
   await kb.waitForFunction(() => /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(document.querySelector("#gate-code-n")?.textContent || ""));
   const code = await kb.textContent("#gate-code-n");
   ok(await kb.isVisible("#gate-code"), "TV sign-in: shows a code to enter on a phone");
+  await kb.waitForFunction(() => document.activeElement?.name === "username", null, { timeout: 5000 }).catch(() => {});
+  const gateFocus = await kb.evaluate(() => { const a = document.activeElement;
+    return { ok: a?.name === "username" && a.readOnly && !window.__fake.log.some((l) => l[0] === "showKeyboard"), on: a?.name || a?.id || a?.tagName, who: !!document.querySelector("#who") }; });
+  ok(gateFocus.ok, `TV sign-in: the profile name box has the focus, read-only until OK (no keyboard by itself: the audit's change 33) ${JSON.stringify(gateFocus)}`);
+  {   // the server out of reach as the TV starts: Try again has the focus, so OK tries again
+    const off = await kctx.newPage();
+    await off.addInitScript(() => { const real = window.fetch;
+      window.fetch = (u, o) => (/\/api\/auth\/state/.test(String(u)) ? Promise.reject(new TypeError("Failed to fetch")) : real(u, o)); });
+    await off.goto(BASE + "/");
+    await off.waitForSelector("#gate-retry", { timeout: 15000 });
+    const onRetry = await off.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+    ok(onRetry === "gate-retry", `TV: Can't reach your server has Try again in focus (the audit's change 33; on ${onRetry})`);
+    await off.close();
+  }
   await shot(kb, "tv-sign-in-code");
   await page.goto(BASE + "/#/account");
   await page.waitForSelector("#link-code");

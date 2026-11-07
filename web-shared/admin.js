@@ -319,7 +319,15 @@ window.AdminKit = (cfg) => {
   async function bandwidth(el) {
     const tick = async () => {
       if (!el.isConnected) return;
-      try { bwDraw(el, await api("/api/admin/bandwidth")); } catch (e) { el.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; return; }
+      // (one failed read keeps the last figures, says so and tries again; it used to stop updating until the page was opened again)
+      try { bwDraw(el, await api("/api/admin/bandwidth")); } catch (e) {
+        if (!el.isConnected) return;
+        const note = `<p class="muted small bw-stale">Couldn't update it: ${esc(e.message)}. Trying again…</p>`;
+        const old = el.querySelector(".bw-stale");
+        if (old) old.outerHTML = note; else if (el.querySelector(".stat-row")) el.insertAdjacentHTML("afterbegin", note); else el.innerHTML = note;
+        setTimeout(tick, 10000);
+        return;
+      }
       setTimeout(tick, 3000);
     };
     await tick();
@@ -516,7 +524,12 @@ window.AdminKit = (cfg) => {
           setTimeout(poll, 3000);
         } catch (er) { toast(er.message); e.target.disabled = false; }
       };
-      $("#upd").onclick = async () => { await api("/api/admin/update-ytdlp", { method: "POST" }); toast("Checking for a new yt-dlp…"); setTimeout(cfg.route, 4000); };
+      $("#upd").onclick = async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        try { await api("/api/admin/update-ytdlp", { method: "POST" }); toast("Checking for a new yt-dlp…"); setTimeout(cfg.route, 4000); }
+        catch (er) { toast(`Couldn't check for a new yt-dlp: ${er.message}`); b.disabled = false; }
+      };
     } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
   }
 

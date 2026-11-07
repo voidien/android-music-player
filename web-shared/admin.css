@@ -34,7 +34,8 @@
 .bw-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
 .bw-row:first-of-type { border-top: 0; }
 .bw-nums { text-align: right; }
-.pill.bw-funnel { background: var(--danger, #c0392b); color: #fff; }
+/* (the page's own colour on red: 4.5:1 or more in every theme, as red is on the page; white was 3.32:1: the audit's change 37) */
+.pill.bw-funnel { background: var(--danger, #e2675b); border-color: var(--danger, #e2675b); color: var(--bg, #0f0f10); }
 #bw-panel .panel h3 { margin: 0 0 4px; font-size: 1rem; }
 #bw-panel .warn { color: var(--danger, #e5534b); }
 #bw-panel .note { background: var(--card); border-left: 3px solid var(--danger, #e5534b); padding: 8px 12px; border-radius: 8px; margin: 10px 0; }

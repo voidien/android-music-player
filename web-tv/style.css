@@ -179,8 +179,12 @@ body.desk .menu-sheet.wide .menu-sub { white-space: normal; }
   body.desk-wide:not(.theater) .watch { --side: clamp(380px, 24vw, 480px); grid-template-columns: minmax(0, 1fr) var(--side);
     max-width: calc((100vh - 200px) * 16 / 9 + 24px + var(--side)); margin: 0 auto; }
 }
-@media (min-width: 1001px) {   /* (the watch page has a side from here: a movie has nothing for it) */
-  body.desk:not(.theater) .watch.addon-watch.alone { grid-template-columns: minmax(0, 1fr); max-width: max(640px, calc((100vh - 200px) * 16 / 9)); margin: 0 auto; }
+/* a film, an episode or a channel with nothing beside it (.alone): one column, sized to the window; with Desk mode off
+   too, and in theater (an empty 380 px column was left beside it: the audit's change 24) */
+.watch.addon-watch.alone { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1001px) {   /* (the watch page has a side from here) */
+  body:not(.theater):not([data-layout="app"]):not([data-layout="tv"]) .watch.addon-watch.alone { grid-template-columns: minmax(0, 1fr);
+    max-width: max(640px, calc((100vh - 200px) * 16 / 9)); margin: 0 auto; }
 }
 /* a show's next episodes beside the video: smaller stills, a line of each one's story */
 body.desk aside#w-season h2:first-child { margin-top: 0; }
@@ -522,7 +526,7 @@ body[data-layout="tv"] .grip { visibility: hidden; }   /* the remote moves video
 /* For you */
 .rec { position: relative; min-width: 0; }
 .rec-why { margin-top: 2px; }
-.toast-act { background: none; border: 0; color: var(--accent); font-weight: 800; cursor: pointer; margin-left: 8px; padding: 0; }
+.toast-act { background: none; border: 0; color: var(--toast-act, #c21d2a); font-weight: 800; cursor: pointer; margin-left: 8px; padding: 0; }
 .hid-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .bottom-nav a { min-width: 0; }
 
@@ -623,6 +627,7 @@ body[data-layout="text"] .avatar { background: var(--card); }
     height: min(56.25vw, calc(100vh - 150px)); margin: 0 -20px; border-radius: 0; }
   body.theater:not([data-layout="app"]):not([data-layout="tv"]):not(.native) #w-info { grid-area: info; }
   body.theater:not([data-layout="app"]):not([data-layout="tv"]):not(.native) .w-side { grid-area: side; }
+  body.theater:not([data-layout="app"]):not([data-layout="tv"]):not(.native) .watch.addon-watch.alone { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "info"; }
 }
 @media (min-width: 900px) and (max-width: 1000px) {
   body.theater:not([data-layout="app"]):not([data-layout="tv"]):not(.native) .watch { grid-template-columns: 1fr; grid-template-areas: "stage" "info" "side"; }
@@ -1216,6 +1221,9 @@ body.kid .kid-row .grid.posters.row { grid-auto-columns: 190px; }   /* bigger ca
 .rec-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .g-tip { margin: -4px 0 10px; }
 .guide .g-prog:focus-visible, .guide .g-ch:focus-visible, .guide .g-prog:hover { outline: 2px solid var(--accent2); outline-offset: -2px; }
+/* on a TV: the ring everything else there has (3 px, the accent), inside the cell as the cells touch; it was the thinner
+   blue one a computer has (the audit's change 38) */
+body.tvmode .guide .g-prog:focus, body.tvmode .guide .g-ch:focus { outline: 3px solid var(--accent); outline-offset: -3px; }
 .live-num { position: fixed; top: 24px; right: 32px; z-index: 50; font-size: 48px; font-weight: 700; background: var(--player-bg); padding: 8px 18px;
   border-radius: var(--radius); font-variant-numeric: tabular-nums; }
 

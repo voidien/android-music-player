@@ -115,6 +115,27 @@
   - (was 0.2.191) `toast()` in web-tv/app.js also calls `EncoreTVAndroid.note(text, ms)` when the app has it (the app
     part, `VideoNote.kt`, is on `roadie/video-notes-app`, not published: Q13, Q19). Page check in tv_web_test (fake
     app's `notes`).
+- **0.2.186:** the UI audit's 16 fix-now rows in one release, from the same full run as 0.2.185 (the owner: "Speed things up"), and a bug its first run found: `Player.stop()` in web/app.js tells its watchers itself (stopped while paused, a screen fired no "pause" and kept saying its song; check after Stop casting). The checks that had never run, fixed: music_cast_test's Clear history (the service worker answers GET /api/history out of page.route's sight), Cancel (#jobs attached, not visible), the queue going up (the phone's own sends watched for "playing"); tv_web_test's empty Library (the loading box is an .empty too):
+  - (planned as 0.2.192) the audit's fix-now rows 13, 15, 26, 32:
+    - (4051c86) music `prev()` (web/app.js): paused and >5 s in → seek 0, stays paused (audit row 13). Check in music_cast_test.
+    - (fa894b9) music `api()`: a timeout (`c.signal.aborted`) or an `X-Offline` saved copy asks `Net.verify()` (/healthz) instead of `Net.down()` (audit row 15). Check in music_cast_test (a fake fetch).
+    - (f8d6a75) music Clear history try/catch + toasts; `drawJobs` Cancel disabled while waiting, toast on failure (audit row 26). Checks in music_cast_test (routed 500 / 403).
+    - (ce93f87) empty-state text names real items: music On this device / Downloads, TV Library (audit row 32). Checks in music_cast_test (the names exist in `openDownloadMenu`/`openListMenu`) and tv_web_test (`/api/tv/playlists` → []).
+  - (planned as 0.2.193) the audit's fix-now rows 7, 9, 10, 11:
+    - (5cc5ade) TV `renderHome`: every row failed → one `failed(why)` row first (audit row 7). Check in tv_web_test (a rejecting `HomeRows.load`).
+    - (3af946d) TV `command` handler: `previous` on `livetv` → `Live.step(-1)` (audit row 9). The app's notification ⏮ >5 s in still seeks to 0 (`PlaybackService.goPrevious`): app-only, left for an app branch. Check in tv_web_test (fake app `lctx`).
+    - (22a22e9) TV: a click on `a[href^="#/play/lt"]` while on `#/play/lt…` (no modifier keys) → `location.replace` (audit row 10). Check in tv_web_test (`history.length` unchanged).
+    - (13585de) TV SpatialNav `landing()` for `#/live/guide`: the control just pressed (`Live.guideLand`), then the on-now `.g-prog` (audit row 11). Check in tv_web_test (a pretend TV box).
+  - (planned as 0.2.194) the audit's fix-now rows 12, 24, 27, 33:
+    - (100952d) TV `renderPlay` passes `qs` to `Live.renderPlay`; cast-first to a Chromecast toasts and plays here; `here=1` honoured (audit row 12). Check in tv_web_test (`lctx`).
+    - (072a438) TV style.css: `.watch.addon-watch.alone` one column everywhere, fit-to-window max-width at ≥1001 px outside the app/tv layouts, theater areas "stage" "info" (audit row 24). Check in tv_web_test.
+    - (c200b80) web-shared/admin.js: `#upd` disabled while asking, toast on failure; `bandwidth()` keeps the figures with a `.bw-stale` note and retries in 10 s (audit row 27). Checks in tv_web_test.
+    - (a1ea249 + 990da6c) TV gate: the first box focused after a tick (read-only by TextLock), not over Who's watching?; `#gate-retry` focused (audit row 33). Checks in tv_web_test ("a TV box with no keyboard"). Its checks say what had the focus instead of stopping the run.
+  - (planned as 0.2.195) the audit's fix-now rows 37, 38, 35, 39:
+    - (7f08b2c) web-shared/theme.js `--toast-act` (the accent made readable on `--text`, 4.6 target); web-tv `.toast-act` uses it; admin.css `.pill.bw-funnel` `--bg` on `--danger` (audit row 37). Check in tv_web_test after the themes' 4.5:1 check.
+    - (5d8b99e) TV style.css: `body.tvmode .guide .g-prog:focus, .g-ch:focus` 3 px `--accent`, offset −3 px (audit row 38). Check in tv_web_test (the pretend TV box).
+    - (be68da2) music: `dlBadge(n)` updates every `.dl-badge` (top bar's `#dl-badge` and the bottom nav's new one) (audit row 35). Check in music_cast_test (phone size).
+    - (f6e3b17) music remote: `#r-leave` (wired by `wireRemote` in web-shared/screens.js) (audit row 39). Check in music_cast_test before Stop casting (then `takeOver`).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

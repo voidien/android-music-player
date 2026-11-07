@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.185";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.186";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1214,7 +1214,12 @@ const Gate = (() => {
     $("#gate-code-show")?.addEventListener("click", (e) => {
       e.target.hidden = true; const box = $("#gate-code"); box.hidden = false; f.append(box); TvCode.begin(true);
     });
-    if (!tvMode) f.querySelector("input").focus();   // (on a TV, no keyboard pops up by itself)
+    // the first box has the focus, so a remote has somewhere to start (on a TV nothing had it: the audit's change 33). On a
+    // TV it's read-only until OK (TextLock), so no keyboard pops up by itself; a moment later, once TextLock has seen it,
+    // and not over Who's watching? or anything else that took the focus meanwhile
+    const first = f.querySelector("input");
+    if (!tvMode) first.focus();
+    else setTimeout(() => { const a = document.activeElement; if (first.isConnected && (!a || a === document.body)) first.focus({ preventScroll: true }); }, 0);
     f.onsubmit = async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(f));
@@ -1233,6 +1238,7 @@ const Gate = (() => {
     catch {
       app(false); gate.innerHTML = `<div class="gate-box">${logo}<h1>Can't reach your server</h1><p class="muted">Check your connection, then try again.</p><button class="btn" id="gate-retry">Try again</button></div>`;
       $("#gate-retry").onclick = () => location.reload();
+      $("#gate-retry").focus();   // (OK on a remote tries again: nothing had the focus, the audit's change 33)
       return;
     }
     state.musicUrl = st.music_url || null;
@@ -2496,7 +2502,9 @@ const Player = (() => {
   });
   E.on("command", (name, cmd) => {
     if (name === "next") next();
-    else if (name === "previous") { if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }
+    // (CH− and the app's ⏮ on a channel: the one before, as CH+ is the next; it went back to the start of what's kept:
+    // the audit's change 9)
+    else if (name === "previous") { if (cur?.type === "livetv") Live.step(-1); else if (qi > 0) go(queue[qi - 1].id); else E.time = 0; }
     else if (name === "back") {   // TV remote's Back while the video fills the screen (or its panel shows)
       if (Search.back()) return;   // (suggestions open: just close them)
       if (Who.back()) return;   // (over everything)
@@ -3661,6 +3669,14 @@ function toWatch(id) {
 document.addEventListener("click", (e) => {
   const a = e.target.closest?.('a[href^="#/watch/"]');
   if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || !replaceWatch() || !location.hash.startsWith("#/watch/")) return;
+  e.preventDefault();
+  location.replace(a.getAttribute("href"));
+});
+// a channel picked while one plays (the panel's Channels, More in its group) takes its place, as CH+ and Last channel
+// do: Back leaves Live TV, not back through every channel tried (the audit's change 10). Everywhere, browsers too
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.('a[href^="#/play/lt"]');
+  if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || !location.hash.startsWith("#/play/lt")) return;
   e.preventDefault();
   location.replace(a.getAttribute("href"));
 });
@@ -5259,6 +5275,14 @@ const Live = (() => {
       now.by === "hand" || now.by === "none" ? { label: "Back to the one found by itself", icon: "repeat", run: () => send({ auto: true }, `${c.name}: its guide is found by itself again (reading the guides…)`) } : null]);
   }
   // the Guide: channels down, time across, three hours at a time (OK on a programme plays its channel)
+  // the Guide's chip or ← Earlier / Now / Later → just pressed: the remote stays on it on the new page, so a second
+  // Later → is one press (the audit's change 11; else it lands on what's on now: SpatialNav's landing)
+  let guideKey = null;
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest?.("#l-guide .chips a, #l-guide .actions a");
+    guideKey = !a ? null : a.matches(".chip") ? "#l-guide .chips .chip.active" : `#l-guide .actions a:nth-child(${[...a.parentNode.children].indexOf(a) + 1})`;
+  }, true);
+  const guideLand = () => { const k = guideKey; guideKey = null; return k; };
   async function guide(tok, qs) {
     const now = Date.now() / 1000, half = 1800;
     const start = +qs.get("start") || Math.floor(now / half) * half, hours = 3, end = start + hours * 3600;
@@ -5401,17 +5425,22 @@ const Live = (() => {
     }
   }
   // a channel's playing page: what's on now and next, favourite, the Guide, the last channel, the others in its group
-  async function renderPlay(tok, id) {
+  async function renderPlay(tok, id, qs = new URLSearchParams()) {
     view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
     Player.place();
     await load().catch(() => null);
     if (stale(tok)) return;
     const c = known(id);
-    if (Cast.screen && !tvMode) {   // casting: it plays on the screen
-      $("#w-info").innerHTML = loading(`Sending to ${Cast.screen.name}…`);
-      try { await castTo(Cast.screen, { type: "livetv", id, name: c.name || "", title: c.name || "" }, 0); if (!stale(tok)) location.replace(`#/remote/${enc(Cast.screen.id)}`); }
-      catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); }
-      return;
+    // casting: it plays on the screen; a Chromecast can't, so here, as a film does (it was an error page with no way to
+    // play it: the audit's change 12)
+    if (Cast.screen && !tvMode && qs.get("here") !== "1") {
+      if (Cast.screen.chromecast) toast("A Chromecast can't play Live TV: playing it here");
+      else {
+        $("#w-info").innerHTML = loading(`Sending to ${Cast.screen.name}…`);
+        try { await castTo(Cast.screen, { type: "livetv", id, name: c.name || "", title: c.name || "" }, 0); if (!stale(tok)) location.replace(`#/remote/${enc(Cast.screen.id)}`); }
+        catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); }
+        return;
+      }
     }
     try { await Player.openChannel(id, c); }
     catch (e) { if (!stale(tok)) $("#w-info").innerHTML = failed(e); return; }
@@ -5458,7 +5487,7 @@ const Live = (() => {
     else return;
     e.preventDefault();
   });
-  return { on, note, render, guide, renderPlay, known, tuned, step, last, back, isFav, setFav, around, row, onNow, hm, digit, jump, typing,
+  return { on, note, render, guide, guideLand, renderPlay, known, tuned, step, last, back, isFav, setFav, around, row, onNow, hm, digit, jump, typing,
     recordings, record, renderRecordings, renderRecording };
 })();
 
@@ -6135,7 +6164,7 @@ async function renderFollows(tok) {
 
 // playing a movie or an episode (#/play/<key>?v=<version>): the player, and the way back to its page
 async function renderPlay(tok, k, qs) {
-  if (k.startsWith("lt:")) return Live.renderPlay(tok, k);   // a Live TV channel
+  if (k.startsWith("lt:")) return Live.renderPlay(tok, k, qs);   // a Live TV channel
   if (/^rec:\d+$/.test(k)) return Live.renderRecording(tok, k);   // a recording of one
   const p = Titles.parse(k);
   if (!p) { view.innerHTML = '<div class="empty">That isn\'t a movie or an episode.</div>'; return; }
@@ -6701,10 +6730,10 @@ async function renderHome(tok) {
   $("#home-edit").onclick = () => HomeRows.edit();
   setTimeout(() => { if (!stale(tok)) $("#home-more .home-edit").hidden = false; }, 8000);   // (a row that's very slow doesn't hide it)
   const shared = {};   // (rows that share one answer: the anime home)
-  let landed = false;
+  let landed = false, broke = 0, why = null;
   await Promise.all(rows.map(async (r) => {
     let html = "";
-    try { html = await HomeRows.load(r.id, shared); } catch (e) { html = r.id === "subs" ? failed(e) : ""; }
+    try { html = await HomeRows.load(r.id, shared); } catch (e) { broke++; why = e; html = r.id === "subs" ? failed(e) : ""; }
     if (stale(tok)) return;
     const box = $(`#home-more [data-row="${r.id}"]`);
     if (box) box.innerHTML = html;
@@ -6713,6 +6742,12 @@ async function renderHome(tok) {
     if (SpatialNav.on && html && !landed && YT_ROWS.has(r.id)) { landed = true; SpatialNav.settle(); }
   }));
   if (stale(tok)) return;
+  // every row failed (the server can't be reached, or is down): one "Couldn't load this" and Try again, not a blank
+  // Home; once the server answers, the Offline strip loads it again (the audit's change 7)
+  if (rows.length && broke === rows.length) {
+    $$("#home-more .home-row").forEach((b) => { b.innerHTML = ""; });
+    $("#home-more").insertAdjacentHTML("afterbegin", `<div class="home-row" data-row="failed">${failed(why)}</div>`);
+  }
   // (once the rows are in: while they load it was the only thing to land on, and the remote came back to it)
   $("#home-more .home-edit").hidden = false;
   if (SpatialNav.on) SpatialNav.settle();
@@ -7419,7 +7454,7 @@ async function renderLibrary(tok) {
       ? `<div class="grid">${state.playlists.map((p) => `<a class="vcard" href="#/mine/${p.id}">
           <div class="thumb"><img loading="lazy" src="${img(p.thumb, 544)}" alt=""><span class="badge">${p.count} video${p.count === 1 ? "" : "s"}</span></div>
           <div class="v-title">${esc(p.name)}</div></a>`).join("")}</div>`
-      : '<div class="empty">No playlists yet. Use Save on a video, or New playlist.</div>';
+      : '<div class="empty">No playlists yet. Use “Save to playlist” in a video’s menu, or New playlist.</div>';
   } catch (e) { if (!stale(tok)) $("#lib-pl").innerHTML = failed(e); }
 }
 
@@ -9080,7 +9115,12 @@ const SpatialNav = (() => {
         const el = $$(".grid a", row).find(visible); if (el) return el;
       }
     }
+    // (the Guide: what's on now on its first channel, not the Watch tabs' Movies chip three presses away: the audit's
+    // change 11; a chip or Earlier / Later just pressed there: that one)
+    const guideAt = location.hash.startsWith("#/live/guide") && Live.guideLand();
     const firsts = location.hash.startsWith("#/search") ? ["#view input[type=search]", "#view .grid a"]
+      : location.hash.startsWith("#/live/guide") ? [guideAt && `#view ${guideAt}`, "#view .guide .g-row:not(.g-head) .g-prog.on", "#view .guide .g-row:not(.g-head) .g-prog",
+        "#view .guide a.g-ch", "#view #l-guide .actions a"].filter(Boolean)
       : ["#view .title-page .actions .btn.accent", "#view .title-page .actions .btn", "#view .anime-page .actions .btn", "#view #st-range .chip.active",
         "#view .d-cards .d-card", "#view .grid a", "#view .spotlight .btn", "#view .chip", "#view input[type=search]"];   // (a show's page: its buttons, not More like this under its episodes; Your stats: its range, the numbers above in view)
     for (const q of firsts) { const el = $$(q).find(visible); if (el) return el; }

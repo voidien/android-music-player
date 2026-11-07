@@ -78,14 +78,41 @@ async function main() {
   await ph.waitForFunction((t) => document.querySelector("#r-title")?.textContent === t, alb.tracks[0].title, { timeout: 10000 });
   ok(true, "and it shows what the screen is playing");
 
+  // Leave it playing: this phone lets go, and the song carries on on the screen (the audit's change 39: only Encore TV's
+  // remote had it); then back in control of it, for Stop casting below
+  await ph.click("#r-leave");
+  await ph.waitForFunction(() => !Cast.screen && /keeps playing on Test TV/.test(document.querySelector("#toast").textContent), null, { timeout: 5000 });
+  await sleep(1500);
+  ok(await tv.evaluate((t) => !document.querySelector("#player").hidden && Player.info().track?.title === t, alb.tracks[0].title),
+    "the remote's Leave it playing: this phone lets go, the song keeps playing on the screen");
+  await ph.evaluate(async () => { const sc = (await api("/api/screens")).screens.find((x) => x.name === "Test TV"); await takeOver(sc); });
+  await ph.waitForFunction((t) => Cast.screen && document.querySelector("#r-title")?.textContent === t, alb.tracks[0].title, { timeout: 10000 });
   await ph.click("#r-stop");
   await tv.waitForFunction(() => document.querySelector("#player").hidden, null, { timeout: 8000 });
   await ph.waitForFunction(() => !Cast.screen && document.querySelector("#castbar").hidden, null, { timeout: 5000 });   // (the bar is hidden on the remote page even while connected)
   ok(true, "Stop casting ends it on the screen and here");
+  const tvNow = async () => (await get("/api/screens")).screens.find((x) => x.name === "Test TV")?.now?.track?.title || "";
+  for (let k = 0; k < 20 && (await tvNow()); k++) await sleep(250);
+  const stillSays = await tvNow();
+  ok(!stillSays, `and the screen says it has nothing on (a paused one kept saying its song: "${stillSays}")`);
   // not casting any more: a song plays here again
   await ph.evaluate((tracks) => Player.load(tracks, 0), alb.tracks);
   await ph.waitForFunction(() => !document.querySelector("#player").hidden, null, { timeout: 5000 });
   ok(true, "and songs play on this phone again");
+  {   // a phone: the Downloads count is on Library in the bottom bar (it was only in the top bar's links, hidden on a phone:
+      // the audit's change 35)
+    const n = await ph.evaluate(async () => {
+      const real = window.api;
+      window.api = (p, o) => (p === "/api/downloads" ? Promise.resolve({ jobs: [{ id: 98, state: "running" }, { id: 99, state: "queued" }] }) : real(p, o));
+      try { await pollDownloads(); } finally { window.api = real; clearTimeout(pollTimer); }
+      const b = document.querySelector(".bottom-nav .dl-badge"), r = b.getBoundingClientRect();
+      return { text: b.textContent, shown: !b.hidden && r.width > 0 && r.height > 0, top: document.querySelector("#dl-badge").offsetWidth };
+    });
+    ok(n.shown && n.text === "2" && n.top === 0, "a phone: the Downloads count shows on Library in the bottom bar (the audit's change 35) " + JSON.stringify(n));
+    await ph.evaluate(() => pollDownloads());
+    await ph.waitForFunction(() => document.querySelector(".bottom-nav .dl-badge").hidden, null, { timeout: 5000 });
+    ok(true, "and goes once they're done");
+  }
   // ← on the volume slider turns the volume down a step; it no longer seeks the song as well, which also stopped the
   // slider moving (the audit's change 36)
   await ph.setViewportSize({ width: 1280, height: 900 });   // (the bar's volume slider: wide screens only)
@@ -96,6 +123,82 @@ async function main() {
   await ph.waitForFunction((v) => Player.info().volume === v - 1, vol0, { timeout: 3000 }).catch(() => {});
   const vol1 = await ph.evaluate(() => Player.info().volume);
   ok(vol1 === vol0 - 1, `← on the volume slider: the volume a step down (${vol0} → ${vol1}), not a seek`);
+
+  // Previous on a paused song more than 5 s in: back to its start and still paused, past the stall check's 15 s (it
+  // started playing from where it was paused: the audit's change 13)
+  await ph.evaluate(() => { Player.seek(8); Player.pause(); });
+  await ph.waitForFunction(() => !Player.info().playing && Player.info().pos >= 7, null, { timeout: 5000 });
+  await ph.evaluate(() => Player.prev());
+  await ph.waitForTimeout(16500);
+  const pv = await ph.evaluate(() => Player.info());
+  ok(!pv.playing && pv.pos < 1, `Previous on a paused song: back to its start and still paused (${JSON.stringify({ playing: pv.playing, pos: pv.pos })})`);
+  await ph.evaluate(() => Player.resume());
+
+  // a call that only runs out of time says the server is slow and leaves the page online; one that can't connect is
+  // still offline (a slow answer put up the offline banner and the cached lists: the audit's change 15)
+  const slowSays = await ph.evaluate(async () => {
+    const rf = window.fetch;
+    window.fetch = (u, o) => (String(u).includes("/api/slow-test") ? new Promise((_, no) => o.signal.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))))
+      : String(u).includes("/api/gone-test") ? Promise.reject(new TypeError("Failed to fetch")) : rf(u, o));
+    const said = [];
+    try { await api("/api/slow-test", { timeout: 300 }); } catch (e) { said.push(e.message); }
+    await new Promise((r) => setTimeout(r, 800));   // (its /healthz answers)
+    said.push(Net.ok(), !!document.querySelector("#offline"));
+    try { await api("/api/gone-test"); } catch (e) { said.push(e.message); }
+    said.push(Net.ok());
+    window.fetch = rf;
+    await Net.verify();
+    said.push(Net.ok(), !!document.querySelector("#offline"));
+    return said;
+  });
+  ok(/slow to answer/.test(slowSays[0]) && slowSays[1] === true && slowSays[2] === false && slowSays[3] === "Can't reach your server" && slowSays[4] === false
+    && slowSays[5] === true && slowSays[6] === false, `a slow answer says so and stays online; no connection is offline (${JSON.stringify(slowSays)})`);
+
+  // Clear history and a download's Cancel say so when the server refuses (they failed silently: the audit's change 26)
+  // (a real song in the history: the service worker answers GET /api/history itself, out of page.route's sight; only the
+  // DELETE, which it leaves alone, is refused here)
+  await ph.evaluate((t) => api("/api/history", { method: "POST", body: { track: t } }), radio.tracks[0]);
+  await ph.route("**/api/history", (r) => (r.request().method() === "DELETE"
+    ? r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"Test: no"}' })
+    : r.fallback()));
+  await ph.goto(BASE + "/#/history");
+  await ph.click("#sl-more");
+  ph.once("dialog", (d) => d.accept());
+  await ph.click('#menu .menu-item:has-text("Clear history")');
+  const clearSays = await ph.waitForFunction(() => /Couldn't clear your history/.test(document.querySelector("#toast").textContent) && document.querySelector("#toast").textContent, null, { timeout: 5000 })
+    .then((h) => h.jsonValue()).catch(() => "");
+  await ph.unroute("**/api/history");
+  await ph.route("**/api/downloads/99", (r) => r.fulfill({ status: 403, contentType: "application/json", body: '{"error":"Test: not yours"}' }));
+  const jobsRead = ph.waitForResponse((r) => r.url().endsWith("/api/downloads"));
+  await ph.goto(BASE + "/#/downloads");
+  await jobsRead;
+  await ph.waitForSelector("#jobs", { state: "attached" });   // (empty, so not "visible", with no downloads)
+  await ph.waitForTimeout(300);   // (the page draws the real list first; the pretend job goes over it)
+  await ph.evaluate((t) => drawJobs([{ job: 99, state: "running", mine: true, track: t, fmt: "m4a", done_bytes: 1, total_bytes: 10 }]), radio.tracks[0]);
+  await ph.click('[data-cancel="99"]');
+  const cancelSays = await ph.waitForFunction(() => /Couldn't cancel it/.test(document.querySelector("#toast").textContent) && document.querySelector("#toast").textContent, null, { timeout: 5000 })
+    .then((h) => h.jsonValue()).catch(() => "");
+  await ph.unroute("**/api/downloads/99");
+  ok(/Test: no/.test(clearSays) && /Test: not yours/.test(cancelSays), `Clear history and Cancel say when the server refuses ("${clearSays}", "${cancelSays}")`);
+
+  // an empty Downloads names menu items that are there: a song's Download… → "Keep on your server", a list's "Download
+  // all to server" (it named "Download to server", which isn't anywhere: the audit's change 32)
+  await ph.route("**/api/server-library", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ tracks: [], size: 0, disk: { free: 1e9, total: 2e9 } }) }));
+  await ph.goto(BASE + "/#/");
+  await ph.goto(BASE + "/#/downloads");
+  const noDl = await ph.waitForSelector("#view .tracks .empty", { timeout: 8000 }).then((e) => e.textContent()).catch(() => "");
+  await ph.unroute("**/api/server-library");
+  const named = [...noDl.matchAll(/“([^”]+)”/g)].map((m) => m[1]);
+  const labels = await ph.evaluate(async (t) => {
+    const seen = [];
+    for (const open of [() => openDownloadMenu(t), () => openListMenu("Test", [t])]) {
+      open(); seen.push(...[...document.querySelectorAll("#menu .menu-item")].map((b) => b.textContent));
+      const back = new Promise((r) => addEventListener("popstate", r, { once: true }));
+      Menu.close(); await back;   // (its history step gone before the next)
+    }
+    return seen;
+  }, radio.tracks[0]);
+  ok(named.length === 2 && named.every((n) => labels.some((l) => l.includes(n))), `an empty Downloads names menu items that are there (${JSON.stringify(named)})`);
 
   // Shuffle on an album carries on with radio at the end, as Play does (the audit's change 31)
   await ph.goto(BASE + "/#/album/MPREb_fakealbum1");
@@ -165,14 +268,24 @@ async function main() {
 
   // music's queue on the server (the UI audit's Q2): another device opened takes up where the phone got to, paused
   const phoneId = await ph.evaluate(() => Screen.id());
+  // (the test's songs can't be decoded, so the phone starts each one again and again with a pause between, and the
+  // server holds "playing" only for a moment: what the phone sends is watched for it instead)
+  const sends = [];
+  const onSend = (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/queue") sends.push(r.postDataJSON()); };
+  ph.on("request", onSend);
   let sent = null;
   for (let k = 0; k < 60; k++) {   // (the queue goes up a second after it changes; radio may add to it meanwhile)
     const now = await ph.evaluate(() => { const i = Player.info(); return { id: i.track?.id, ids: i.queue.map((t) => t.id).join() }; });
     const q = await get("/api/queue");
-    if (q.device === phoneId && q.queue?.[q.idx]?.id === now.id && q.queue.map((t) => t.id).join() === now.ids) { sent = q; break; }
+    if (q.device === phoneId && q.queue?.[q.idx]?.id === now.id && q.queue.map((t) => t.id).join() === now.ids) {
+      sent = q;
+      if (sends.some((b) => b.playing === true && b.device === phoneId)) break;
+    }
     await sleep(250);
   }
-  ok(sent && sent.playing, `what the phone plays goes up to the server: its whole queue and the song it's on (${sent?.queue.length} songs, at ${sent?.idx})`);
+  ph.off("request", onSend);
+  ok(sent && sends.some((b) => b.playing === true && b.device === phoneId),
+    `what the phone plays goes up to the server: its whole queue and the song it's on, playing (${sent?.queue.length} songs, at ${sent?.idx}; ${sends.length} sends)`);
   const cctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await cctx.addCookies([{ name: cookie[0], value: cookie[1], url: BASE }]);
   const pc = await cctx.newPage();

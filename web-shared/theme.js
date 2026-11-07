@@ -53,6 +53,9 @@
     const text = readable(mix(fg, accent, 0.02), bg, 7);
     const muted = readable(readable(mix(text, bg, light ? 0.4 : 0.38), bg, 4.5), card, 4.5, bg);
     const danger = readable(hex(light ? "#b42318" : "#e2675b"), card, 4.5, bg);
+    // a toast's button (Undo, Watch now): the accent on the toast's own colour, the page's text (it was 2.88:1: the audit's
+    // change 37; 4.6, as the rounding to a colour can take a little off)
+    const toastAct = readable(accent, text, 4.6, text);
     return {
       "--bg": toHex(bg),
       "--bg2": toHex(mix(bg, fg, light ? 0.05 : 0.04)),
@@ -64,6 +67,7 @@
       "--accent2": toHex(accent2),
       "--on-accent": contrast([20, 16, 10], accent) >= contrast([255, 255, 255], accent) ? "#14100a" : "#ffffff",
       "--danger": toHex(danger),
+      "--toast-act": toHex(toastAct),
       "--topbar-bg": `rgba(${bg.map(Math.round).join(",")}, .92)`,
       "--player-bg": `rgba(${mix(bg, fg, 0.05).map(Math.round).join(",")}, .97)`,
       "--shadow": light ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.5)",
