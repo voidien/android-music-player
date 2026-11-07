@@ -3147,6 +3147,21 @@ try {
   ok(true, "remote: shows what the TV is playing");
   await phone.waitForSelector("#r-marks i", { timeout: 10000 });
   ok(await phone.$$eval("#r-marks i", (m) => m.length >= 2 && m.some((x) => /0, 212, 0|#00d400/i.test(x.style.background))), "remote: SponsorBlock's parts on its bar, in their colours");
+  // a Live TV channel on the TV: the remote doesn't ask SponsorBlock about its id (the audit's change 28)
+  {
+    const asked = [];
+    const spy = (r) => { if (/\/api\/tv\/segments\/lt(:|%3A)/i.test(r.url())) asked.push(r.url()); };
+    phone.on("request", spy);
+    await phone.evaluate(() => { window.__seen = []; window.__seenOff = Cast.on((s) => window.__seen.push(s?.video?.id)); });
+    await phone.evaluate(() => api(`/api/tv/screens/${location.hash.split("/")[2]}/state`, { method: "POST",
+      body: { video: { id: "lt:1:0123456789ab", name: "Test channel", title: "Test channel" }, playing: true, pos: 0, dur: 0 } }));
+    await phone.waitForFunction(() => window.__seen.includes("lt:1:0123456789ab"), null, { timeout: 10000 });   // (the remote drew it)
+    await phone.waitForTimeout(700);
+    phone.off("request", spy);
+    await phone.evaluate(() => window.__seenOff());
+    ok(asked.length === 0, "remote: a Live TV channel on the TV isn't looked up on SponsorBlock (" + asked.length + " asked)");
+    await phone.waitForFunction(() => document.querySelector("#r-title")?.textContent === "First Video", null, { timeout: 12000 });   // (the TV's next report)
+  }
   await shot(phone, "remote");
   await phone.click("#r-play");
   await tvp.waitForFunction(() => window.__fake.log.at(-1)?.[0] === "pause" || window.__fake.log.some((l) => l[0] === "pause"), null, { timeout: 10000 });

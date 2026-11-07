@@ -60,6 +60,9 @@
 - **0.2.175:** "No screen found" names Account → Use this device as a screen for a phone or computer (audit change 14;
   `cast.none` in web-tv/app.js). Change 6 (timeouts blamed YouTube) turned out fixed already (0.2.166's `api()`): check
   each of the audit's other "fix now" rows against the code before fixing it.
+- **0.2.176:** the phone remote asks for SponsorBlock marks only for a YouTube id (audit change 28; `loadMarks` in
+  `renderRemote`, web-tv/app.js). Its page check posts a Live TV channel as the TV's state from the phone and listens
+  with `Cast.on`, counting only `/api/tv/segments/lt:` requests (the TV's own 5-second report brings First Video back).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

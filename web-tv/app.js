@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.175";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.176";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -9696,7 +9696,8 @@ async function renderRemote(tok, sid) {
   // SponsorBlock on the remote's bar, in its colours (the kinds this profile skips or offers)
   async function loadMarks(id) {
     marksFor = id; marks = [];
-    if (String(id).startsWith("a:")) return drawMarks();   // (a movie or an episode: no SponsorBlock)
+    if (!/^[\w-]{11}$/.test(String(id))) return drawMarks();   // (only a YouTube video has SponsorBlock: not a movie,
+    // an episode, a Live TV channel or a recording)
     try {
       const p = { ...SB_DEFAULTS, ...(state.me?.settings?.sponsorblock || {}) };
       const items = (await api(`/api/tv/segments/${enc(id)}`)).items || [];

@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.176",
+  "date": "2026-11-06",
+  "title": "The phone remote asks SponsorBlock only about YouTube videos",
+  "notes": [
+   "With a Live TV channel (or a recording) on the TV, the phone remote no longer asks the server for SponsorBlock's parts of it: only a YouTube video has them, and the server refused the channel's id each time."
+  ]
+ },
+ {
   "version": "0.2.175",
   "date": "2026-11-06",
   "title": "\"No screen found\" says how a phone or computer becomes one",
@@ -413,20 +421,6 @@
    "A channel's page has a Related tab: channels like it, from what YouTube suggests next to its videos, the channels it features, and what its other subscribers on your server also follow (never who). The ones you subscribe to say so.",
    "Searching for a show you're partway through says the episode you'd watch next on its card (\"Next: S2 E3\").",
    "After the last episode of a show that's out, the card at the credits offers More like this (and Close) instead of a next episode, and nothing counts down."
-  ]
- },
- {
-  "version": "0.2.136",
-  "date": "2026-11-04",
-  "title": "The remote and the screen fixes from the box audit",
-  "notes": [
-   "On a TV, what's playing is now a small chip at the top right (play/pause, next, stop; OK opens the player) instead of a video over the page, so it no longer covers posters. Up from the page's top row reaches it; Right at the end of a row, Down past the page and Left from the side menu no longer fall into it.",
-   "Playing in the side menu keeps its place, dimmed and skipped when nothing plays, so the menu is always the same length. Left into the side menu lands on the page you're on.",
-   "Search: Up from the box goes to the section you search (it landed on Anime). The first YouTube results show at once, and the rest arrive while you look.",
-   "A focused card's picture no longer covers its title, and a page's header stays in view at the top.",
-   "The player's panel never opens with Subscribe picked, so one stray OK doesn't subscribe.",
-   "The app: its player buttons show the focus clearly, its menus (Quality, CC, Sound, Audio and subtitles) appear at once and in place, and Left or Right with nowhere to go stays on the page.",
-   "Groundwork for what's next (More like this, related channels, \"Next: S2 E3\" in search): the server's side, not used by the page yet."
   ]
  }
 ]
