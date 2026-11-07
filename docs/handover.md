@@ -67,6 +67,10 @@
   they seeked the song and `preventDefault` kept the slider still. Its check is at the end of tests/music_cast_test.mjs
   (the phone window widened to 1280, since the bar's slider is hidden under 1080). Still open from the audit, checked
   against the code: 30 (music's cast button says Chromecast in a browser).
+- **0.2.178:** music's Shuffle buttons (album `#a-shuffle`, YouTube playlist `#p-shuf`, yours `#m-shuf`, saved lists
+  `#sl-shuf`, the list menu's Shuffle play) pass `radio: settings().autoplay !== false`, as their Play does (audit
+  change 31); `#dl-shuf` stays without, like `#dl-play`. Its check is at the end of tests/music_cast_test.mjs (it wraps
+  `Player.load` and compares Play's options with Shuffle's on the fake album).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

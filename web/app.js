@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.177";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.178";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -567,7 +567,7 @@ function openDownloadMenu(t) {
 
 function openListMenu(title, tracks, extra = []) {
   Menu.show(`<div class="menu-head" style="grid-template-columns:1fr"><div class="t-title">${esc(title)}</div><div class="t-sub">${songs(tracks.length)}</div></div>`, [
-    { icon: "shuffle", label: "Shuffle play", run: () => Player.load(tracks, Math.floor(Math.random() * tracks.length), { shuffle: true }) },
+    { icon: "shuffle", label: "Shuffle play", run: () => Player.load(tracks, Math.floor(Math.random() * tracks.length), { shuffle: true, radio: settings().autoplay !== false }) },
     { icon: "queueNext", label: "Play next", run: () => { Player.playNext(tracks); toast("Playing next"); } },
     { icon: "queueAdd", label: "Add to queue", run: () => { Player.addToQueue(tracks); toast(`Added ${tracks.length} songs to the queue`); } },
     { icon: "plList", label: "Add all to a playlist", run: () => pickPlaylist(tracks) },
@@ -1521,7 +1521,7 @@ async function renderAlbum(tok, id) {
       <div class="tracks">${a.tracks.map((t, i) => trackRow(t, i, list, { numbered: true, album: false })).join("")}</div>
       ${a.others?.length ? shelf("Other versions", a.others) : ""}`;
     $("#a-play").onclick = () => Player.load(a.tracks, 0, { radio: settings().autoplay !== false });
-    $("#a-shuffle").onclick = () => Player.load(a.tracks, Math.floor(Math.random() * a.tracks.length), { shuffle: true });
+    $("#a-shuffle").onclick = () => Player.load(a.tracks, Math.floor(Math.random() * a.tracks.length), { shuffle: true, radio: settings().autoplay !== false });
     $("#a-more").onclick = () => openListMenu(a.title, a.tracks);
     const heart = $("#a-like");
     const drawHeart = () => { const on = state.albums.has(id); heart.innerHTML = svg(on ? "heartOn" : "heart"); heart.classList.toggle("on", on);
@@ -1601,7 +1601,7 @@ async function renderPlaylist(tok, id) {
           </div></div></div>
       <div class="tracks">${p.tracks.map((t, i) => trackRow(t, i, list)).join("") || '<div class="empty">This playlist is empty.</div>'}</div>`;
     $("#p-playall").onclick = () => p.tracks.length && Player.load(p.tracks, 0, { radio: settings().autoplay !== false });
-    $("#p-shuf").onclick = () => p.tracks.length && Player.load(p.tracks, Math.floor(Math.random() * p.tracks.length), { shuffle: true });
+    $("#p-shuf").onclick = () => p.tracks.length && Player.load(p.tracks, Math.floor(Math.random() * p.tracks.length), { shuffle: true, radio: settings().autoplay !== false });
     $("#p-more").onclick = () => openListMenu(p.title, p.tracks);
     $("#p-copy").onclick = async () => {
       try { await api("/api/playlists", { method: "POST", body: { name: p.title, tracks: p.tracks } }); await reloadPlaylists(); toast("Saved to your library"); }
@@ -1633,7 +1633,7 @@ async function renderMine(tok, id) {
     dragRows($("#mine-rows"), ".trow");
     $("#mine-rows").addEventListener("rowmove", (e) => moveInLocal(id, list, e.detail.from, e.detail.to));
     $("#m-play").onclick = () => Player.load(p.tracks, 0, { radio: settings().autoplay !== false });
-    $("#m-shuf").onclick = () => Player.load(p.tracks, Math.floor(Math.random() * p.tracks.length), { shuffle: true });
+    $("#m-shuf").onclick = () => Player.load(p.tracks, Math.floor(Math.random() * p.tracks.length), { shuffle: true, radio: settings().autoplay !== false });
     $("#m-more").onclick = () => openListMenu(p.name, p.tracks, [
       { icon: "edit", label: "Rename", run: async () => {
         const name = prompt("New name", p.name); if (!name?.trim()) return;
@@ -1696,7 +1696,7 @@ async function simpleList(tok, title, fetcher, opt = {}) {
       <div class="tracks">${tracks.map((t, i) => trackRow(t, i, list)).join("") || `<div class="empty">${opt.empty || "Nothing here yet."}</div>`}</div>`;
     if (tracks.length) {
       $("#sl-play").onclick = () => playFromList(Lists.get(list), 0, false);
-      $("#sl-shuf").onclick = () => Player.load(tracks, Math.floor(Math.random() * tracks.length), { shuffle: true });
+      $("#sl-shuf").onclick = () => Player.load(tracks, Math.floor(Math.random() * tracks.length), { shuffle: true, radio: settings().autoplay !== false });
       $("#sl-more").onclick = () => openListMenu(title, tracks, opt.menu || []);
     }
     opt.after?.(tracks);

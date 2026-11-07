@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.178",
+  "date": "2026-11-06",
+  "title": "Shuffle carries on with radio at the end, as Play does",
+  "notes": [
+   "In music, Shuffle on an album, a playlist, one of your playlists or a saved list now carries on with similar songs when the list runs out (with Autoplay on), as Play already did. Downloads' Shuffle is unchanged, as its Play has no radio either."
+  ]
+ },
+ {
   "version": "0.2.177",
   "date": "2026-11-06",
   "title": "← and → on the volume slider change the volume only",
@@ -405,19 +413,6 @@
    "Kids profiles get their own year.",
    "Encore (music) has your year in music too: minutes, songs and artists, your song of the year (playing quietly), and your top songs, artists and album. Its Home has the banner until you've seen it.",
    "Every play now counts towards the year, not only the last 500."
-  ]
- },
- {
-  "version": "0.2.138",
-  "date": "2026-11-04",
-  "title": "Your stats, Everyone's, a Sunday \"Your week\", your history as a file, and Pick back up? on Home",
-  "notes": [
-   "Library → Your stats: how long you've watched today, this week, month and year, your streak (days with 15 minutes or more), the last 30 days, and what you watched most (shows and movies, channels, videos, genres). It counts time really playing from now on, with an estimate of before from your history.",
-   "Admins see everyone's time there too (Everyone's), kids profiles included.",
-   "Your week, on Sundays: an alert with last week's time and what you watched most. It's off until you turn it on from Your stats.",
-   "Download your history (on a phone or a computer): every YouTube play and the time on each thing, as a spreadsheet file.",
-   "Home has a Pick back up? row: shows and movies you stopped partway over 3 weeks ago, each with how long ago (Edit Home can hide it).",
-   "On a TV, a show's page starts on its buttons again, not on More like this under the episodes."
   ]
  }
 ]

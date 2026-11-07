@@ -97,6 +97,17 @@ async function main() {
   const vol1 = await ph.evaluate(() => Player.info().volume);
   ok(vol1 === vol0 - 1, `← on the volume slider: the volume a step down (${vol0} → ${vol1}), not a seek`);
 
+  // Shuffle on an album carries on with radio at the end, as Play does (the audit's change 31)
+  await ph.goto(BASE + "/#/album/MPREb_fakealbum1");
+  await ph.waitForSelector("#a-shuffle");
+  await ph.evaluate(() => { const L = Player.load; window.__lo = null; Player.load = (t, i, o) => { window.__lo = o || {}; return L(t, i, o); }; });
+  await ph.click("#a-play");
+  const playOpt = await ph.evaluate(() => window.__lo);
+  await ph.click("#a-shuffle");
+  const shufOpt = await ph.evaluate(() => window.__lo);
+  ok(playOpt?.radio === true && shufOpt?.shuffle === true && shufOpt?.radio === true,
+    `an album's Shuffle carries on with radio, as Play does (Play ${JSON.stringify(playOpt)}, Shuffle ${JSON.stringify(shufOpt)})`);
+
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 }
 main().then(() => { console.log("\nALL MUSIC CAST TESTS PASSED"); }).catch((e) => { console.error(e); process.exitCode = 1; })
