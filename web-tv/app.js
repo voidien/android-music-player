@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.171";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.172";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2198,24 +2198,33 @@ const Player = (() => {
   // a show's next episode (Next, and the end of one while Autoplay is on), in the version most like this one's; its audio
   // and subtitles are the show's (Titles.picks)
   let nextSeq = 0;
-  async function nextEpisode(ended) {
+  async function nextEpisode(ended, before = false) {
     const from = cur, my = ++nextSeq;
-    if (from?.season == null) { if (!ended) toast("A movie: nothing plays after it"); return; }
-    if (!ended) toast("Finding the next episode…");
+    if (from?.season == null) { if (before) E.time = 0; else if (!ended) toast("A movie: nothing plays after it"); return; }
+    if (!ended) toast(before ? "Finding the episode before…" : "Finding the next episode…");
     let n, v;
     try {
-      n = await Titles.after(from);
+      n = await Titles.after(from, before);
       // (the version picked ahead, whose English is being got ready: the same one; else the one most like this one's)
-      if (n && aheadPick?.from === from.id && aheadPick.item === n.item) v = aheadPick.v;
+      if (n && !before && aheadPick?.from === from.id && aheadPick.item === n.item) v = aheadPick.v;
       else if (n) v = await Titles.similar("series", n.item).catch(() => null);
     } catch (e) { if (my === nextSeq) toast(e.message); return; }
     if (my !== nextSeq || cur?.id !== from.id) return;   // (something else started meanwhile)
-    if (!n) { toast("That was the last episode out"); return; }
+    if (!n) { if (before) E.time = 0; toast(before ? "That's the first episode: back to its start" : "That was the last episode out"); return; }
     const k = Titles.key("series", n.item);
     Titles.pending.set(k, n.show);
     const url = `#/play/${enc(k)}${v ? `?v=${v}` : ""}`;
     if ($("#stage-slot")) location.replace(url);   // (the watch page: the next episode takes this one's place, Back goes to the show)
     else openAddon(k, { kind: "series", item: n.item, v: v || undefined, show: n.show }, { force: true }).catch((e) => toast(e.message));
+  }
+  // the remote's Previous: back to the start, or within its first 5 s the one before (the episode before, the video
+  // before in the list you started from, the channel below)
+  function previous() {
+    if (cur?.type === "livetv") return Live.step(-1);
+    if (!cur || (E.time || 0) > 5) { E.time = 0; return; }
+    if (cur.type === "addon") return nextEpisode(false, true);
+    if (qi > 0) return go(queue[qi - 1].id);
+    E.time = 0;
   }
   function next(ended) {
     if (cur?.type === "livetv") return ended ? undefined : Live.step(1);   // (a channel: the next one up; one that stops: stays)
@@ -2614,7 +2623,7 @@ const Player = (() => {
     const music = !!m.soundOnly || E.audioOnly || /\s-\sTopic$/.test(cur.channel?.name || "");
     if (!music) stop();
   }
-  return { open, openAddon, openChannel, next, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+  return { open, openAddon, openChannel, next, previous, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
     upNext, playsOn };
 })();
 
@@ -3740,15 +3749,15 @@ const Titles = (() => {
     return best(vs, like)?.v || null;
   }
   // the episode after this one (Next, and the end of one), with what the player shows for it; null after the last one out
-  async function after(it) {
+  async function after(it, before = false) {   // (before: the episode before it, for the remote's Previous)
     const p = parse(it?.id);
     if (p?.kind !== "series") return null;
     const showId = it.show || known.get(it.id)?.show || showOf(p.item);
     const t = await api(`/api/tv/addon/meta/series/${enc(showId)}`, { timeout: 60000 });
     const eps = t.episodes || [], i = eps.findIndex((x) => x.id === p.item);
     if (i < 0) return null;
-    const e = eps.slice(i + 1).find((x) => eps[i].season === 0 || x.season !== 0);   // (specials come last: not after the last episode)
-    if (!e || (e.released && Date.parse(e.released) > Date.now())) return null;
+    const e = (before ? eps.slice(0, i).reverse() : eps.slice(i + 1)).find((x) => eps[i].season === 0 || x.season !== 0);   // (specials come last: not after the last episode)
+    if (!e || (!before && e.released && Date.parse(e.released) > Date.now())) return null;
     const back = pending.get(it.id)?.back || `#/title/series/${enc(t.id)}`;
     return { item: e.id, show: { title: `${t.name} · S${e.season} E${e.episode}${e.name ? ` · ${e.name}` : ""}`, name: t.name, show: t.id, season: e.season,
       episode: e.episode, episode_name: e.name, poster: t.poster, thumb: e.thumb || t.background || t.poster, back } };
@@ -9093,6 +9102,40 @@ function setScreenVolume(level) {
 // Type with your phone, the screen's side: a text box opened here (OK on it, with a TV remote; focused, in a browser)
 // is told to the phones controlling this screen, which then type into it, letter by letter ("type" commands, the
 // whole text each time). With no box open, a phone's typing opens Search here, with its words, as it types.
+// The phone remote's arrows, OK and Back, and its Audio and Subtitles (the UI audit's Q8, the owner's pick 2026-11-06). In
+// the app, Android gets them as this TV's own remote's presses (Bridge.remoteKey), so the page, the app's player and its
+// menus all take them; in a browser, the page's keys (SpatialNav): OK clicks what has the focus, Back closes a menu or
+// goes back. Audio and Subtitles open this screen's own menu (the app's for its player), to pick in with the arrows.
+const RemoteKeys = (() => {
+  const KEY = { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", ok: "Enter", back: "Escape" };
+  const B = () => window.EncoreTVAndroid;
+  function fire(t, key) {
+    const down = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
+    t.dispatchEvent(down);
+    t.dispatchEvent(new KeyboardEvent("keyup", { key, code: key, bubbles: true, cancelable: true }));
+    return down.defaultPrevented;
+  }
+  function press(k) {
+    if (!KEY[k]) return;
+    if (typeof B()?.remoteKey === "function") { try { B().remoteKey(k); return; } catch { /* an older app: the page's own */ } }
+    const a = document.activeElement, t = a && a !== document.body && a.isConnected ? a : document.body;
+    if (k === "back") {
+      const menu = Menu.isOpen();
+      if (fire(t, "Escape") || menu) return;
+      if (location.hash && location.hash !== "#/") history.back();
+      return;
+    }
+    if (!fire(t, KEY[k]) && k === "ok" && t !== document.body) t.click();
+  }
+  function tracks(kind) {
+    if (Player.current?.type !== "addon") return toast("Audio and Subtitles are for a movie or an episode");
+    if (NativeEngine && typeof B()?.openTracks === "function") { try { B().openTracks(kind); return; } catch { /* an older app */ } }
+    if (kind === "audio") { if (WebSound.choices) WebSound.menu(); else toast("This version has one sound track"); }
+    else if (AddonSubs.count) AddonSubs.menu(); else toast("No subtitles for this one");
+  }
+  return { press, tracks };
+})();
+
 const TypeIn = (() => {
   const TEXT = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden]):not([type=file]), textarea";
   const KINDS = ["search", "password", "email", "url", "number", "tel"];
@@ -9201,7 +9244,9 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
       else if (c.cmd === "resume") E.play();
       else if (c.cmd === "seek") E.time = c.at != null ? c.at : Math.max(0, E.time + (c.by || 0));
       else if (c.cmd === "next") Player.next();
-      else if (c.cmd === "previous") { if (Player.current?.type === "livetv") Live.step(-1); else E.time = 0; }
+      else if (c.cmd === "previous") Player.previous();
+      else if (c.cmd === "key") RemoteKeys.press(c.key);   // the remote's arrows, OK and Back
+      else if (c.cmd === "tracks") RemoteKeys.tracks(c.kind);   // its Audio or Subtitles: this screen's own menu
       else if (c.cmd === "stop") {
         await Player.stop(); stopDriving();
         const b = before && Date.now() - before.at <= BEFORE_KEEP ? before : null; before = null;   // casting's over: back to what it was doing
@@ -9404,7 +9449,8 @@ async function renderRemote(tok, sid) {
     <h1 id="r-title" class="w-title"></h1><div id="r-sub" class="muted"></div>
     <div class="remote-bar"><input id="r-seek" type="range" min="0" max="100" value="0" aria-label="Seek" class="remote-seek"><div id="r-marks" class="remote-marks"></div></div>
     <div class="remote-time"><span id="r-pos">0:00</span><span id="r-dur">0:00</span></div>
-    <div class="remote-row">
+    <div class="remote-row remote-transport">
+      <button class="ctl-btn big" id="r-prev" aria-label="Previous">${svg("prevch")}</button>
       <button class="ctl-btn big" id="r-back" aria-label="Back 10 seconds">−10</button>
       <button class="ctl-btn big" id="r-play" aria-label="Play or pause"></button>
       <button class="ctl-btn big" id="r-fwd" aria-label="Forward 10 seconds">+10</button>
@@ -9416,6 +9462,12 @@ async function renderRemote(tok, sid) {
       <button class="btn" id="r-volup" aria-label="Volume up">${svg("volume")} +</button>
       ${sc.chromecast && CastBackend.queueable() ? `<button class="btn" id="r-cc" aria-label="Subtitles">${svg("cc")} Subtitles</button>` : ""}
     </div>
+    ${sc.chromecast ? "" : `<div class="remote-pad" role="group" aria-label="${esc(sc.name)}'s arrows">
+      <button class="ctl-btn big" data-key="up" aria-label="Up">${svg("up")}</button><button class="ctl-btn big" data-key="left" aria-label="Left">${svg("left")}</button>
+      <button class="ctl-btn big r-ok" data-key="ok" aria-label="OK">OK</button><button class="ctl-btn big" data-key="right" aria-label="Right">${svg("right")}</button>
+      <button class="ctl-btn big" data-key="down" aria-label="Down">${svg("down")}</button></div>
+    <div class="remote-row"><button class="btn" data-key="back" aria-label="Back on ${esc(sc.name)}">${svg("left")} Back</button>
+      <button class="btn" id="r-audio" data-tracks="audio" hidden>${svg("audio")} Audio</button><button class="btn" id="r-subs" data-tracks="text" hidden>${svg("cc")} Subtitles</button></div>`}
     ${sc.chromecast ? "" : `<form class="remote-type" id="r-type" autocomplete="off" role="search"><label class="muted small" id="r-type-l" for="r-text"></label>
       <input class="field" id="r-text" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"></form>`}
     ${sc.chromecast ? "" : `<div class="remote-row"><button class="btn" id="r-sleep">${svg("clock")} <span id="r-sleep-t">Sleep timer</span></button></div>`}
@@ -9450,6 +9502,7 @@ async function renderRemote(tok, sid) {
     $("#r-pos").textContent = st.live ? "LIVE" : fmtTime(st.pos || 0); $("#r-dur").textContent = st.live ? "" : fmtTime(st.dur || 0);
     $("#r-seek").hidden = !!st.live;
     $("#r-play").innerHTML = svg(st.playing ? "pause" : "play");
+    for (const b of view.querySelectorAll("[data-tracks]")) b.hidden = v.type !== "addon";   // (a movie's or an episode's: the TV's own menu)
     $("#r-vol").textContent = st.volume != null ? `Volume ${Math.round(st.volume)}` : "";
     const sl = $("#r-sleep-t"); if (sl) sl.textContent = !st.sleep ? "Sleep timer" : st.sleep.mode === "end" ? "Sleep: at the end of this one" : `Sleep: ${Math.ceil((st.sleep.left || 0) / 60)} min left`;
     const lost = $("#r-lost"); lost.hidden = !Cast.lost; lost.textContent = Cast.lost ? `Reconnecting to ${sc.name}… (what's on keeps playing)` : "";
@@ -9489,6 +9542,13 @@ async function renderRemote(tok, sid) {
       await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}?here=1`;
     } });
   $("#r-back").onclick = () => cmd({ cmd: "seek", by: -10 });
+  $("#r-prev").onclick = () => cmd({ cmd: "previous" });   // (back to the start; at its start, the one before)
+  // the TV's arrows, OK and Back, as its own remote (the UI audit's Q8); Audio and Subtitles open its menu, to pick in with them
+  for (const b of view.querySelectorAll(".remote [data-key]")) b.onclick = () => cmd({ cmd: "key", key: b.dataset.key });
+  for (const b of view.querySelectorAll(".remote [data-tracks]")) b.onclick = () => {
+    cmd({ cmd: "tracks", kind: b.dataset.tracks });
+    toast(`${b.dataset.tracks === "audio" ? "Audio" : "Subtitles"} is open on ${sc.name}: pick with the arrows and OK`);
+  };
   $("#r-fwd").onclick = () => cmd({ cmd: "seek", by: 10 });
   if ($("#r-sleep")) $("#r-sleep").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">Sleep timer on ${esc(sc.name)}</div>
     <div class="t-sub">The sound fades out, the video pauses and the screen goes black. Any button on the TV's remote brings it back.</div></div></div>`,

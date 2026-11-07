@@ -597,6 +597,22 @@ def test_upcoming_stream_is_asked_again_soon(monkeypatch):
     assert kept["s"]["expire"] <= _t.time(), "kept only the shortest time (a minute), not until the links would expire"
 
 
+def test_remote_keys_and_tracks_commands():
+    """The phone remote's arrows, OK and Back, and its Audio and Subtitles (the UI audit's Q8): only those, Encore TV's."""
+    import pytest
+    for k in ("up", "down", "left", "right", "ok", "back"):
+        assert tv.clean_command({"cmd": "key", "key": k}) == {"cmd": "key", "key": k}
+    assert tv.clean_command({"cmd": "tracks", "kind": "audio"}) == {"cmd": "tracks", "kind": "audio"}
+    assert tv.clean_command({"cmd": "tracks", "kind": "text"})["kind"] == "text"
+    assert tv.clean_command({"cmd": "previous"}) == {"cmd": "previous"}
+    for bad in ({"cmd": "key", "key": "home"}, {"cmd": "key"}, {"cmd": "key", "key": ["up"]}, {"cmd": "tracks", "kind": "video"}, {"cmd": "tracks"}):
+        with pytest.raises(ValueError):
+            tv.clean_command(bad)
+    for c in ({"cmd": "key", "key": "up"}, {"cmd": "tracks", "kind": "audio"}):
+        with pytest.raises(ValueError):
+            tv.clean_command(c, app="music")
+
+
 def test_sleep_timer_command_and_state():
     """The sleep timer from a phone: only its choices, and only for Encore TV; the TV's state says what's left."""
     import pytest

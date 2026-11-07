@@ -561,6 +561,14 @@ docs/encore-tv-plan.md §I "The UI audit's answers".
   as well as on the device (`Titles.picks`). `Titles.syncPicks` fetches them at start, when the page comes back and
   before a play (waiting up to 2 s; at most once a minute): the server's win, except a pick not sent yet (`dirty`, sent
   again at the next look); a device's older local picks go up on its first look. `DeviceSettings` is unchanged.
+- **The phone remote** (0.2.172, with an app update): Previous (`Player.previous`: back to the start, or within its first 5 s
+  the one before: the episode before, `Titles.after(it, true)`; the video before in the list you started from; the
+  channel below). The TV's arrows, OK and Back (`{cmd: "key"}`, `RemoteKeys` on the TV): in the app `Bridge.remoteKey`
+  presses them as its own remote would, through `Instrumentation` into whichever of its windows has the focus (a player
+  menu's dialog too), else into the activity while it's in front; in a browser they're the page's keys (OK clicks what
+  has the focus; Back closes a menu, else goes back). A movie's or an episode's Audio and Subtitles (`{cmd: "tracks"}`)
+  open the TV's own menu (`Bridge.openTracks`; in a browser `WebSound`, `AddonSubs`), picked in with the arrows: the
+  phone doesn't list the tracks itself. Not tried on the box yet.
 
 ## The box test with a test profile (0.2.146, app 1.0.184; 2026-11-05)
 

@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.172",
+  "date": "2026-11-06",
+  "title": "The phone remote: Previous, the TV's arrows and OK, Audio and Subtitles",
+  "notes": [
+   "The phone remote has a Previous button: in the first few seconds it goes to the episode (or the video, or the channel) before; later it goes back to the start.",
+   "It has the TV's arrows, OK and Back, so you can move around the TV's whole page from the phone, menus included.",
+   "During a movie or an episode it has Audio and Subtitles: they open the TV's own menu, and you pick with the phone's arrows and OK.",
+   "The arrows in the Android TV app come with an app update. They haven't been tried on the box yet."
+  ]
+ },
+ {
   "version": "0.2.171",
   "date": "2026-11-06",
   "title": "A show's audio and subtitles follow you to every device",
@@ -416,18 +427,6 @@
    "A version that gives its length but not whether it's Ready, and plays a file far shorter than that, is taken for the \"not cached yet\" clip: not counted, and a Ready version plays instead.",
    "When Encore gets an episode or season ready by itself, or nobody is sharing one, it picks the Not Ready version the most people share.",
    "For Get it ready, add {?🔗 {stream.infoHash}?} as the last line of your AIOStreams format: Encore hides it from the version's text."
-  ]
- },
- {
-  "version": "0.2.132",
-  "date": "2026-11-04",
-  "title": "Who's watching? and TVs locked to a kids profile, playback fixes from the box audit, and Real-Debrid with your own key",
-  "notes": [
-   "Who's watching? when the app starts, with the profiles signed in on that TV and their kids. A TV can be locked to a kids profile: it always starts there, and your PIN takes it out for now. Your phone's remote can take over the kids' TV, with their rules still on. A kid's asks reach your phone even when Encore is closed.",
-   "Albums and playlists play every track in order, watched or not. Up next plays the video its card names. Music plays on behind the TV's home screen. Nothing plays by itself after a Short. Holding left or right seeks faster the longer you hold. Long videos show the hour. Server stats has a Playback health list.",
-   "A version Real-Debrid doesn't have yet no longer counts as watched when its \"not cached yet\" clip ends: a Ready version plays instead, and Encore picks Ready ones first.",
-   "With your Real-Debrid key (Account → Movies & shows): Get it ready in Versions… (a season pack: the whole season), with how far, how fast and how many share it, and a bell alert when it's done. What's on your account plays straight from Real-Debrid, with the file's details and a lighter copy. The next episode and the next season get ready while you watch. Premium alert, tidying, and a Your Real-Debrid page.",
-   "Trakt's live progress now goes in order, so it no longer thinks an episode still plays after you stopped."
   ]
  }
 ]

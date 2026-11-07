@@ -535,6 +535,14 @@ h2 .badge, .job .badge { position: static; display: inline-block; vertical-align
 .remote-seek { width: 100%; accent-color: var(--accent); }
 .remote-time { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; }
 .remote-row { display: flex; justify-content: center; align-items: center; gap: 14px; flex-wrap: wrap; }
+/* (Previous, −10, Play, +10, Next: one row on a phone) */
+.remote-transport { flex-wrap: nowrap; gap: 8px; }
+@media (max-width: 400px) { .remote-transport .ctl-btn.big { width: 56px; height: 56px; } }
+/* the TV's arrows and OK (the UI audit's Q8) */
+.remote-pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-areas: ". u ." "l o r" ". d ."; gap: 8px; justify-content: center; margin-top: 6px; }
+.remote-pad [data-key=up] { grid-area: u; } .remote-pad [data-key=left] { grid-area: l; } .remote-pad [data-key=ok] { grid-area: o; }
+.remote-pad [data-key=right] { grid-area: r; } .remote-pad [data-key=down] { grid-area: d; }
+.remote-pad .r-ok { background: var(--accent); color: var(--on-accent, #fff); }
 .ctl-btn.big { width: 64px; height: 64px; background: var(--card); color: var(--text); font-weight: 800; }
 .ctl-btn.big svg { width: 28px; height: 28px; }
 .remote .muted svg { width: 16px; height: 16px; display: inline; vertical-align: -3px; }

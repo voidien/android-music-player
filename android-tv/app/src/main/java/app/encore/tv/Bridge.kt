@@ -2,6 +2,7 @@ package app.encore.tv
 
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.webkit.JavascriptInterface
 import androidx.media3.common.util.UnstableApi
 import org.json.JSONObject
@@ -146,6 +147,40 @@ class Bridge(private val activity: MainActivity) {
     /** A Live TV reminder was set or taken off (the Guide): this phone looks now, so it knows when the next one starts. */
     @JavascriptInterface
     fun remindersChanged() = ui { if (!activity.isTV) Alerts.lookAt(activity, 0) }
+
+    /**
+     * The phone remote's arrows, OK and Back (the UI audit's Q8): pressed here as this TV's own remote would, into
+     * whichever of this app's windows has the focus, so the page, the player and its menus' dialogs all take them.
+     * Instrumentation waits for the press to land, so it runs on this bridge thread, never the UI thread. If it can't
+     * (the focus is on another app's window), the press goes to the activity itself, but only while it's in front.
+     */
+    @JavascriptInterface
+    fun remoteKey(name: String) {
+        if (!trusted()) return
+        val code = when (name) {
+            "up" -> KeyEvent.KEYCODE_DPAD_UP
+            "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "left" -> KeyEvent.KEYCODE_DPAD_LEFT
+            "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+            "ok" -> KeyEvent.KEYCODE_DPAD_CENTER
+            "back" -> KeyEvent.KEYCODE_BACK
+            else -> return
+        }
+        val sent = runCatching { android.app.Instrumentation().sendKeyDownUpSync(code) }
+            .onFailure { android.util.Log.w("EncoreTV", "remote key", it) }.isSuccess
+        if (!sent) ui {
+            if (activity.hasWindowFocus()) {
+                activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            }
+        }
+    }
+
+    /** The phone remote's Audio and Subtitles: the player's own menu for them, picked in with the remote's arrows. */
+    @JavascriptInterface
+    fun openTracks(kind: String) = ui {
+        if (kind == "audio") activity.quality.tracks.openAudio() else activity.quality.tracks.openSubtitles()
+    }
 
     @JavascriptInterface
     fun setAlerts(on: Boolean) = ui {

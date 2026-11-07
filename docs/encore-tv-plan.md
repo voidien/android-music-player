@@ -380,7 +380,7 @@ picks, in the order they're built (small first; each a release of its own):
 5. **A show's page: Resume S2 E5 (or Play S1 E1) at the top, and OK on an episode plays** (Q7): the version picked last time, or the best one; hold OK for Versions….
 6. **Built (0.2.170).** **Live TV's Remind me:** hold OK on a programme in the Guide → Remind me; at its start a phone notification and a note on Encore TV with Watch now (it's in New for you too, like Coming this week's).
 7. **Built (0.2.171).** **A show's audio and subtitle picks on the server, per profile** (Q14): picked on the TV, used on the phone too.
-8. **The phone remote** (Q8): Previous; the TV's subtitles and audio; arrows and OK for the TV's whole page.
+8. **Built (0.2.172).** **The phone remote** (Q8): Previous; the TV's subtitles and audio; arrows and OK for the TV's whole page.
 9. **Films keep playing as sound in a phone browser** (Q15) with the screen off, as YouTube videos do.
 10. **Recording from the Guide** (every profile; kept 30 days unless kept; from 2 min before to 5 after, through the shared tuner; in Library), then **Record a series** (every new airing by name).
 11. **Pairing by a code or QR on the TV** (Q5): anyone signed in to this Encore controls that TV, whichever profile it's on (not guests).

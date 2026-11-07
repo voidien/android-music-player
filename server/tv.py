@@ -1224,7 +1224,9 @@ def clean_state(st, app="tv", user=None):
     return out
 
 
-CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue", "sleep", "type")
+CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue", "sleep", "type",
+                 "key", "tracks")
+REMOTE_KEYS = ("up", "down", "left", "right", "ok", "back")   # (Encore TV: the remote's arrows, OK and Back, for the TV's whole page)
 FIELD_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")   # a text box on a screen, as it names it
 TEXT_KINDS = ("text", "search", "password", "email", "url", "number", "tel")
 TYPE_MAX = 300
@@ -1270,6 +1272,14 @@ def clean_command(c, app="tv", user=None):
         if isinstance(c.get("field"), str) and FIELD_RE.match(c["field"]):
             out["field"] = c["field"]
         out["enter"] = c.get("enter") is True
+    if c["cmd"] == "key":   # (Encore TV: a press of the remote's arrows, OK or Back, as the TV's own remote would)
+        if app == "music" or c.get("key") not in REMOTE_KEYS:
+            raise ValueError("key: up, down, left, right, ok or back")
+        out["key"] = c["key"]
+    if c["cmd"] == "tracks":   # (Encore TV: the TV opens its own Audio or Subtitles menu, picked with the remote's arrows)
+        if app == "music" or c.get("kind") not in ("audio", "text"):
+            raise ValueError("tracks: audio or text")
+        out["kind"] = c["kind"]
     if c["cmd"] == "sleep":   # (Encore TV: the sleep timer, from a phone)
         if app == "music" or c.get("value") not in SLEEP_CHOICES:
             raise ValueError("sleep: off, end, 15, 30, 60 or 90")

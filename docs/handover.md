@@ -48,6 +48,9 @@
   change: the APK went out with it.
 - **0.2.171:** a show's audio and subtitle picks are kept on the server per profile (Q14): `tv_track_picks`,
   `GET`/`POST /api/tv/tracks`, `Titles.syncPicks` (the server's win, except a pick not sent yet; old local ones go up).
+- **0.2.172:** the phone remote (Q8): Previous (`Player.previous`), the TV's arrows/OK/Back (`{cmd: "key"}`, `RemoteKeys`,
+  the app's `Bridge.remoteKey` through `Instrumentation`), Audio and Subtitles open the TV's own menu (`{cmd: "tracks"}`,
+  `Bridge.openTracks`). A Kotlin change: the APK went out with it. Not tried on the box.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

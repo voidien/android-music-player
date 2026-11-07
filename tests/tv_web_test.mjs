@@ -3129,6 +3129,44 @@ try {
   ok(true, "typing: the notification goes once the TV's box closes");
   await phone.evaluate(() => { delete document.hidden; delete window.EncoreTVAndroid; });
   await tvp.evaluate((h) => { location.hash = h; }, tvHash);
+  // the remote's Previous, the TV's arrows, OK and Back, its Audio and Subtitles (the UI audit's Q8)
+  {
+    const pad = await phone.evaluate(() => ({ prev: !!document.querySelector("#r-prev"), keys: [...document.querySelectorAll(".remote [data-key]")].map((b) => b.dataset.key).join(","),
+      wide: document.documentElement.scrollWidth, row: (() => { const r = [...document.querySelectorAll(".remote-transport button")].map((b) => b.getBoundingClientRect().top); return new Set(r.map(Math.round)).size; })(),
+      tracks: [...document.querySelectorAll(".remote [data-tracks]")].map((b) => b.hidden) }));
+    ok(pad.prev && pad.keys === "up,left,ok,right,down,back" && pad.wide <= 401 && pad.row === 1 && pad.tracks.every(Boolean),
+      "remote (Q8): Previous with the others on one row, the TV's arrows, OK and Back; no Audio or Subtitles for a YouTube video " + JSON.stringify(pad));
+    await tvp.evaluate(() => { window.__prev = 0; window.__prevWas = Player.previous; Player.previous = () => { window.__prev++; }; });
+    await phone.click("#r-prev");
+    await tvp.waitForFunction(() => window.__prev === 1, null, { timeout: 10000 });
+    await tvp.evaluate(() => { Player.previous = window.__prevWas; });
+    ok(true, "remote (Q8): Previous reaches the TV's player (back to the start, or the one before)");
+    // a TV in a browser: the page's own keys; OK clicks what has the focus
+    await tvp.evaluate(() => {
+      window.__keys = []; window.__clicked = 0;
+      document.addEventListener("keydown", (e) => window.__keys.push(e.key), true);
+      const b = document.createElement("button"); b.id = "q8-b"; b.textContent = "Q8"; b.onclick = () => { window.__clicked++; };
+      document.body.append(b); b.focus();
+    });
+    await phone.click('.remote [data-key="ok"]');
+    await tvp.waitForFunction(() => window.__clicked === 1 && window.__keys.includes("Enter"), null, { timeout: 10000 });
+    await phone.click('.remote [data-key="down"]');
+    await tvp.waitForFunction(() => window.__keys.includes("ArrowDown"), null, { timeout: 10000 });
+    ok(await tvp.evaluate(() => window.__keys.slice(0, 2).join(",") === "Enter,ArrowDown"), "remote (Q8): a TV in a browser: OK clicks what has the focus there, the arrows move it");
+    await tvp.evaluate(() => document.querySelector("#q8-b")?.remove());
+    // the app on the TV: Android gets the presses (its own remote's: the page, its player and their menus), and the menus
+    // (onto the TV's fake app, as the new app adds them: replacing it would make the TV a browser called "TV")
+    await tvp.evaluate(() => { window.__rk = []; window.__ot = []; const b = window.EncoreTVAndroid; b.remoteKey = (k) => window.__rk.push(k); b.openTracks = (k) => window.__ot.push(k); });
+    await phone.click('.remote [data-key="back"]');
+    await phone.click('.remote [data-key="left"]');
+    await tvp.waitForFunction(() => window.__rk.join(",") === "back,left", null, { timeout: 10000 });
+    ok(true, "remote (Q8): the TV app: Back and the arrows go to Android as its own remote's");
+    await phone.evaluate(() => Cast.cmd({ cmd: "tracks", kind: "audio" }));
+    await tvp.waitForFunction(() => /for a movie or an episode/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 10000 });
+    ok(await tvp.evaluate(() => !window.__ot.length), "remote (Q8): Audio on a YouTube video: the TV says it's for a movie or an episode");
+    await tvp.evaluate(() => { delete window.EncoreTVAndroid.remoteKey; delete window.EncoreTVAndroid.openTracks; });
+    await tvp.evaluate((h) => { location.hash = h; }, tvHash);
+  }
   // leaving the remote: a bar on every page brings it back (also after the page reloads)
   await phone.click('#bottom-nav a[href="#/"]');
   await phone.waitForSelector("#castbar:not([hidden])");
