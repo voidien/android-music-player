@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.178";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.179";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1977,7 +1977,9 @@ const Player = (() => {
   // Cast (the Android apps): the sound goes to a Chromecast, and the controls here keep working
   const syncCast = () => {
     const on = !tvMode;
-    both("#p-cast, #np-cast").forEach((b) => { b.hidden = !on; b.classList.toggle("on", !!audio.casting); b.title = audio.casting ? `Casting to ${CastBackend.name}` : "Cast to a Chromecast"; });
+    // (it opens Play on a screen: a Chromecast is in that list only in the apps, when one can be reached)
+    const say = audio.casting ? `Casting to ${CastBackend.name}` : CastBackend.available() ? "Play on a screen or a Chromecast" : "Play on a screen";
+    both("#p-cast, #np-cast").forEach((b) => { b.hidden = !on; b.classList.toggle("on", !!audio.casting); b.title = say; b.setAttribute("aria-label", say); });
   };
   audio.onsession = (name) => { syncCast(); toast(name ? `Casting to ${name}` : "Stopped casting: it's paused here"); };
   both("#p-cast, #np-cast").forEach((b) => b.addEventListener("click", () => {

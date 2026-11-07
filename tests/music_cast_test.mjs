@@ -108,6 +108,11 @@ async function main() {
   ok(playOpt?.radio === true && shufOpt?.shuffle === true && shufOpt?.radio === true,
     `an album's Shuffle carries on with radio, as Play does (Play ${JSON.stringify(playOpt)}, Shuffle ${JSON.stringify(shufOpt)})`);
 
+  // the player's cast button says what it opens in a browser: Play on a screen, not a Chromecast (the audit's change 30)
+  const castSays = await ph.evaluate(() => [...document.querySelectorAll("#p-cast, #np-cast")].map((b) => [b.title || "", b.getAttribute("aria-label")]));
+  ok(castSays.length === 2 && castSays.every(([t, a]) => a === "Play on a screen" && (t === "" || t === a)),
+    `in a browser the cast button says "Play on a screen" (${JSON.stringify(castSays)})`);
+
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 }
 main().then(() => { console.log("\nALL MUSIC CAST TESTS PASSED"); }).catch((e) => { console.error(e); process.exitCode = 1; })

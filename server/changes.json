@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.179",
+  "date": "2026-11-06",
+  "title": "The cast button says \"Play on a screen\" in a browser",
+  "notes": [
+   "In music, the player's cast button now says what it opens: \"Play on a screen\" in a browser (it said \"Cast to a Chromecast\", and there's no Chromecast there), \"Play on a screen or a Chromecast\" in the apps when one is in reach, and \"Casting to …\" while casting."
+  ]
+ },
+ {
   "version": "0.2.178",
   "date": "2026-11-06",
   "title": "Shuffle carries on with radio at the end, as Play does",
@@ -402,17 +410,6 @@
    "Movies and shows also get English subtitles from OpenSubtitles (no account needed). Profiles & server can turn it off.",
    "Encore now reads your AIOStreams format's languages properly: the flags after 🗣 are a version's sound, those after 📝 its subtitles. A 4K with English subtitles only no longer counts as dual audio (it was offered first to anime set to Dub).",
    "Pick back up? on Home: Not now takes a show or movie off that row until you play it again."
-  ]
- },
- {
-  "version": "0.2.139",
-  "date": "2026-11-04",
-  "title": "Your year, from 1 December, in both apps",
-  "notes": [
-   "From 1 December to the end of January, Encore TV's Home has a banner for your year, until you've watched it (then it's under Your stats). It's a few cards: how long you watched and on how many days, your longest streak, your show, movie, channel and video of the year, your genres, your biggest day and month, and your music year. Your top song of the year plays quietly under it, with Stop music.",
-   "Kids profiles get their own year.",
-   "Encore (music) has your year in music too: minutes, songs and artists, your song of the year (playing quietly), and your top songs, artists and album. Its Home has the banner until you've seen it.",
-   "Every play now counts towards the year, not only the last 500."
   ]
  }
 ]
