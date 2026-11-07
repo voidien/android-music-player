@@ -22,6 +22,7 @@ A self-hosted YouTube Music player, and **Encore TV**, a YouTube video client, o
 | Encore TV web page | `web-tv/` (served at `/` on Encore TV's own address: port 8082, Tailscale name `encore-tv`) | Plain JS like `web/`; shaka-player vendored in `web-tv/vendor/` |
 | Android app | `android/` | Kotlin. A WebView showing the server's page, plus a native Media3 player service |
 | Encore TV Android app | `android-tv/` (`app.encore.tv`) | Forked from `android/`: phones, tablets and TV boxes; native video view |
+| The player underneath both apps | `android-shared/player/` (`app.encore.player`), tests in `android-shared/player-test/` | Compiled into both apps (each `app/build.gradle.kts` adds the folder): the ExoPlayer and its session parts (`PlayerParts`), next/previous via the page (`PagePlayer`), the stand-in while casting (`CastRemote`). No app classes or `R` in it: what differs is handed in. Its tests run with Encore TV's `testDebugUnitTest` |
 
 Encore TV shares profiles, sessions, caches, limits, the stream relay and the download queue with
 the music app, and keeps its own lists (`tv_*` tables, `store.py` functions with `app="tv"`).
@@ -168,7 +169,7 @@ A runner for another repository (Gizz Tapes Home) on the same machine: `sudo env
 Minutes matter: push changes in batches when you can, and run the tests locally first.
 
 Both app workflows write `version.json` with `tools/apk_changes.py`: the first lines of the commits between
-published builds that touch the app's own code (`android/`, or `android-tv/`; page changes reach the apps
+published builds that touch the app's own code (`android/`, or `android-tv/`, and `android-shared/` for both; page changes reach the apps
 from the server, no app update needed), kept for 30 builds. A build with nothing of the app's own isn't
 published (exit 3), and the pages and apps don't offer newer builds that list nothing new. The app shows them under "What's new" before updating, and so does Account → "App & updates" in both web
 pages (`Updates` in web-shared/account.js, fed by `GET /api/updates?app=music|tv`, which adds the

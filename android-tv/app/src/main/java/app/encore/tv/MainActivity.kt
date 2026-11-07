@@ -151,6 +151,9 @@ class MainActivity : Activity() {
             video.player = c
             c.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) = keepAwake()
+                // its sound tracks and subtitles, for the phone remote's lists (the page passes them on: Bridge.pickTrack)
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = tellTracks(c)
+                override fun onTrackSelectionParametersChanged(parameters: androidx.media3.common.TrackSelectionParameters) = tellTracks(c)
             })
             c.addListener(captions.listener)
             c.addListener(cover.listener)
@@ -967,6 +970,11 @@ class MainActivity : Activity() {
     /** The passkey sheet's answer, back to the page (passkey.js). */
     fun passkeyDone(id: String, result: JSONObject) {
         web?.evaluateJavascript("window.__passkeyDone&&window.__passkeyDone(${JSONObject.quote(id)},${JSONObject.quote(result.toString())})", null)
+    }
+
+    private fun tellTracks(c: Player) {
+        val id = c.currentMediaItem?.mediaId ?: return
+        runCatching { toPage(quality.tracks.listJson().put("type", "tracklist").put("id", id)) }
     }
 
     fun toPage(msg: JSONObject) {

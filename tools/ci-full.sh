@@ -5,7 +5,7 @@
 # It watches the PC's memory, so it's never the run that gets stopped for it (the owner's pick, 2026-11-07):
 # - each suite starts only when there's room for it (ENCORE_CI_NEED_GB, 6 by default; 2 for the small ones), and
 #   says "waiting for memory" meanwhile (up to an hour);
-# - while a suite runs, if free memory drops under ENCORE_CI_LOW_GB (3), that suite is stopped, which gives its
+# - while a suite runs, if free memory drops under ENCORE_CI_LOW_GB (5: Claude Code stops a whole background run when the PC gets critically short, before 3 GB), that suite is stopped, which gives its
 #   memory back, and run again once there's room (up to 3 times). A suite that fails for itself is run once more alone
 #   (a flaky check says so) before the run fails.
 # Logs: $ENCORE_CI_LOGS/<tag>/ (default /tmp/encore-ci/<tag>). Run it from anywhere: it checks the tree it's in, or
@@ -19,7 +19,7 @@ mkdir -p "$LOG"
 [ -d "$HOME/.local/share/encore-node/node_modules" ] && export NODE_PATH=${NODE_PATH:-$HOME/.local/share/encore-node/node_modules}
 export FONTCONFIG_FILE=${FONTCONFIG_FILE:-$ROOT/tools/ci-fonts.conf}   # CI's look: DejaVu first (focus-ring checks)
 NEED=${ENCORE_CI_NEED_GB:-6}
-LOW=${ENCORE_CI_LOW_GB:-3}
+LOW=${ENCORE_CI_LOW_GB:-5}
 cd "$ROOT" || exit 1
 
 free_gb() { awk '/^MemAvailable/ { printf "%d", $2 / 1048576 }' /proc/meminfo; }

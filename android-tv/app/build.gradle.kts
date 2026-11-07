@@ -63,6 +63,9 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true   // (plain-Kotlin tests: SoundDspTest)
     }
+    // the player underneath both apps (the music app's too): android-shared/player; its tests run here
+    sourceSets["main"].java.srcDir("../../android-shared/player")
+    sourceSets["test"].java.srcDir("../../android-shared/player-test")
 }
 
 dependencies {

@@ -57,10 +57,12 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    // the player underneath both apps (Encore TV's too): android-shared/player
+    sourceSets["main"].java.srcDir("../../android-shared/player")
 }
 
 dependencies {
-    val media3 = "1.5.1"
+    val media3 = "1.8.0"   // (the same as Encore TV's: one player underneath both apps)
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.media3:media3-datasource:$media3")

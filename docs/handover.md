@@ -164,6 +164,10 @@
   buttons (`o_m3`: ControlsStyle `TONAL`, `lookAll` on phones too); TV app 1.0.192, music app 1.0.99. Also the page and
   server halves of the phone's track list (`n_remote_tracks`: state `tracks`, `{cmd: "tracks", pick}`; the app's half
   comes with the one-player update) and `tools/ci-full.sh` running a failed page test once more alone.
+- **0.2.192:** one player under both apps (`q1_apps`/`o_player`: `roadie/one-player` 2dc9ca2 media3 1.8.0 for the music
+  app, 20b2fad `android-shared/player`: PagePlayer, PlayerParts, CastRemote, its tests in android-tv's), the stall watch
+  shared (`StallWatch`, 218185b), the TV app's track list (`TracksMenu.listJson`/`pickFromPhone`, `Bridge.pickTrack`,
+  "tracklist" events, 01ddaab), and `ci-full.sh` stopping a suite under 5 GB. TV app 1.0.193, music app 1.0.100.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

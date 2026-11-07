@@ -1,27 +1,21 @@
 package app.encore.android
 
-import android.app.PendingIntent
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.datasource.DataSourceBitmapLoader
-import androidx.media3.session.CacheBitmapLoader
-import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import com.google.common.util.concurrent.MoreExecutors
-import java.util.concurrent.Executors
+import app.encore.player.StallWatch
+import app.encore.player.CastRemote
+import app.encore.player.PagePlayer
+import app.encore.player.PlayerParts
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,32 +24,24 @@ import org.json.JSONObject
  * Encore's music player. It keeps playing with the screen off and the app closed, shows the
  * notification / lock screen controls, and is what Android Auto and Bluetooth talk to.
  * The web page decides what plays (see NativeAudio in app.js); this plays it.
+ * Made of the player parts both apps share (android-shared/player: PlayerParts, PagePlayer, CastRemote).
  */
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private lateinit var exo: ExoPlayer
     private val main = Handler(Looper.getMainLooper())
+    private var stall: StallWatch? = null
 
     override fun onCreate() {
         super.onCreate()
-        exo = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(this)
-                    .setDataSourceFactory(OfflineCache.playbackFactory(this))
-                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6)),
-            )
-            .setLoadControl(
-                // keep up to ten minutes ahead, so a dropped connection with the screen off doesn't stop the song
-                DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 600_000, 1_500, 3_000).build(),
-            )
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
+        exo = PlayerParts.exo(
+            this,
+            PlayerParts.sources(this, OfflineCache.playbackFactory(this)),
+            // keep up to ten minutes ahead, so a dropped connection with the screen off doesn't stop the song
+            PlayerParts.ahead(60_000, 600_000),
+            C.AUDIO_CONTENT_TYPE_MUSIC,
+        )
         instance = this
         setOffload(true)
         VizTap.audioSession = exo.audioSessionId
@@ -73,26 +59,16 @@ class PlaybackService : MediaLibraryService() {
                 if (player.isPlaying) main.postDelayed(ticker, 2_000)
             }
         })
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        musicPlayer = EncorePlayer(exo)
+        // a song stuck loading for 12 s, or the network changed: loading again from the same spot (Encore TV's player
+        // had it: the owner's pick, 2026-11-07, one player underneath both)
+        stall = StallWatch(this, exo, main, "Encore") { _, _ -> }.also { it.start() }
+        // next / previous: the songs held here first, then the page's queue
+        musicPlayer = PagePlayer(exo, NativeEvents, holdsQueue = true)
         session = MediaLibrarySession.Builder(this, musicPlayer, Library(this))
-            .setSessionActivity(open)
-            // pictures for the notification and lock screen come from the server, which needs the sign-in cookie
-            .setBitmapLoader(
-                CacheBitmapLoader(
-                    DataSourceBitmapLoader(
-                        MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()),
-                        Http.dataSourceFactory(),
-                    ),
-                ),
-            )
+            .setSessionActivity(PlayerParts.openApp(this, MainActivity::class.java))
+            .setBitmapLoader(PlayerParts.pictures(Http.dataSourceFactory()))
             .build()
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
-        )
+        setMediaNotificationProvider(PlayerParts.notifications(this, R.drawable.ic_notification))
         updateSnapshot()
     }
 
@@ -101,20 +77,11 @@ class PlaybackService : MediaLibraryService() {
     // ---- casting to another screen: the session's player is swapped for one that stands for the screen,
     // so the notification and lock screen (the very same ones as for a song here) show and drive it.
     // The phone plays nothing meanwhile (the page stopped it); the music player comes back after.
-    private val castRemote by lazy { CastRemote() }
+    private val castRemote by lazy { CastRemote(NativeEvents, MediaMetadata.MEDIA_TYPE_MUSIC) }
     private lateinit var musicPlayer: Player
     val casting get() = session?.player === castRemote
 
-    fun castState(o: JSONObject?) {
-        val s = session ?: return
-        castRemote.set(o)
-        if (o != null && s.player !== castRemote) {
-            exo.pause()
-            s.player = castRemote
-        } else if (o == null && s.player === castRemote) {
-            s.player = musicPlayer
-        }
-    }
+    fun castState(o: JSONObject?) = castRemote.show(o, session, musicPlayer, exo)
 
     // ---- with the page closed (the app swiped away), Autoplay goes on here: when the queue runs low,
     // similar songs come from the server (the same radio the page asks for). The page takes them over when it opens.
@@ -157,14 +124,11 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** The app was swiped away: keep going if music is playing, otherwise stop. */
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!exo.playWhenReady || exo.mediaItemCount == 0 || exo.playbackState == Player.STATE_ENDED) {
-            stopSelf()
-        }
-    }
+    override fun onTaskRemoved(rootIntent: Intent?) = PlayerParts.swipedAway(this, exo)
 
     override fun onDestroy() {
         if (!casting) remember()
+        stall?.stop()
         main.removeCallbacksAndMessages(null)
         NativeEvents.snapshot = null
         VizTap.stop()
@@ -244,43 +208,5 @@ class PlaybackService : MediaLibraryService() {
         /** The page's Autoplay is on for what's queued (it says so with the songs it hands over). */
         @Volatile
         var radio = false
-    }
-
-    /**
-     * Previous/next from the notification, headphones or the car. The queue is the web page's:
-     * when the phone doesn't hold the song to go to, ask the page.
-     */
-    private class EncorePlayer(player: Player) : ForwardingPlayer(player) {
-        private val extra = listOf(
-            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-        )
-
-        override fun getAvailableCommands(): Player.Commands =
-            super.getAvailableCommands().buildUpon().addAll(*extra.toIntArray()).build()
-
-        override fun isCommandAvailable(command: Int) = command in extra || super.isCommandAvailable(command)
-
-        override fun seekToNext() = goNext()
-        override fun seekToNextMediaItem() = goNext()
-
-        private fun goNext() {
-            when {
-                hasNextMediaItem() -> super.seekToNextMediaItem()
-                NativeEvents.pageOpen -> NativeEvents.command("next")
-            }
-        }
-
-        override fun seekToPrevious() = goPrevious()
-        override fun seekToPreviousMediaItem() = goPrevious()
-
-        private fun goPrevious() {
-            when {
-                currentPosition > 5_000 -> seekTo(0)
-                NativeEvents.pageOpen -> NativeEvents.command("previous")
-                hasPreviousMediaItem() -> super.seekToPreviousMediaItem()
-                else -> seekTo(0)
-            }
-        }
     }
 }

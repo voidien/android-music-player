@@ -2,21 +2,25 @@ package app.encore.android
 
 import android.os.Handler
 import android.os.Looper
+import app.encore.player.Page
 import org.json.JSONObject
 
 /**
  * Messages from the music player to the web page, while the app is open. The player lives
  * in PlaybackService; the page in MainActivity.
  */
-object NativeEvents {
+object NativeEvents : Page {
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile
     var listener: ((JSONObject) -> Unit)? = null
 
     val pageOpen get() = listener != null
+    override val open get() = pageOpen
 
-    fun emit(msg: JSONObject) = main.post { listener?.invoke(msg) }
+    override fun emit(msg: JSONObject) {
+        main.post { listener?.invoke(msg) }
+    }
 
     fun command(name: String, extra: JSONObject.() -> Unit = {}) =
         emit(JSONObject().put("type", "command").put("name", name).apply(extra))

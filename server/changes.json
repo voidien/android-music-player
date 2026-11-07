@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.192",
+  "date": "2026-11-07",
+  "title": "One player under both apps, and the phone remote lists the TV's tracks",
+  "notes": [
+   "Both apps play through the same player underneath (its making, its notification, who may control it, next and previous through the page, and casting's stand-in). The music app moves to the same player library as Encore TV's, and gets Encore TV's fix for a next button that went grey on the last song.",
+   "The music app now starts a song loading again by itself after 12 seconds stuck, or when the phone changes networks, as Encore TV does. A phone that walks out of Wi-Fi carries on instead of waiting.",
+   "The phone remote's Audio and Subtitles list the TV's tracks on the phone; tap one and the TV switches to it."
+  ]
+ },
+ {
   "version": "0.2.191",
   "date": "2026-11-07",
   "title": "Material 3 in both apps, with tonal buttons on the player",
@@ -412,14 +422,6 @@
   "title": "A Size setting for the TV's layout",
   "notes": [
    "Account → Layout on this device now has Size, right under Layout: everything on the TV's screen from 70% to 130% of how it's drawn, in 5% steps. On the TV, press OK on its card, then ← and → to make it smaller or bigger; the screen changes as you go, and Back keeps it. It's kept on that TV only."
-  ]
- },
- {
-  "version": "0.2.152",
-  "date": "2026-11-05",
-  "title": "A long search no longer runs off the TV's screen",
-  "notes": [
-   "On Home, a long recent search now stops at the edge of the screen and ends in \"…\" instead of running off it. The same goes for any long chip in a row that wraps, on the TV, a phone or a computer."
   ]
  }
 ]

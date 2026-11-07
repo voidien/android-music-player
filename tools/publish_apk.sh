@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds an Android app on this computer and publishes it for Encore servers to hand to devices: what CI did on
 # GitHub, until a Forgejo runner does it. The app's own branch on origin (android-tv-apk or android-apk) gets the
-# signed APK and its version.json (the What's new list: the first lines of commits touching the app's folder).
+# signed APK and its version.json (the What's new list: the first lines of commits touching the app's folder, or
+# android-shared/, the player underneath both apps).
 #
 #   sh tools/publish_apk.sh tv [--dry-run]      Encore TV
 #   sh tools/publish_apk.sh phone [--dry-run]   Encore (the music app)
@@ -52,7 +53,7 @@ fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 rc=0
-python3 tools/apk_changes.py --branch "$BRANCH" --paths "$DIR" --code "$CODE" --commit "$SHA" > "$WORK/version.json" || rc=$?
+python3 tools/apk_changes.py --branch "$BRANCH" --paths "$DIR" android-shared --code "$CODE" --commit "$SHA" > "$WORK/version.json" || rc=$?
 if [ "$rc" = 3 ]; then echo "Nothing of the app's own changed since build $LAST: nothing to publish."; exit 0; fi
 [ "$rc" = 0 ] || die "Couldn't write version.json (tools/apk_changes.py exit $rc)."
 

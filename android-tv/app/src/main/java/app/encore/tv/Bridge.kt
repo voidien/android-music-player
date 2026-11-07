@@ -184,6 +184,11 @@ class Bridge(private val activity: MainActivity) {
         if (kind == "audio") activity.quality.tracks.openAudio() else activity.quality.tracks.openSubtitles()
     }
 
+    /** One picked from the phone's list of them (the owner's pick, 2026-11-07): [index] as the page's "tracklist" had
+     *  it; subtitles -1: off. */
+    @JavascriptInterface
+    fun pickTrack(kind: String, index: Int) = ui { activity.quality.tracks.pickFromPhone(kind, index) }
+
     @JavascriptInterface
     fun setAlerts(on: Boolean) = ui {
         Prefs.setAlerts(activity, on)

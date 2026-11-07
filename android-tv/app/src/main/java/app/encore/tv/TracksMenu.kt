@@ -113,6 +113,38 @@ class TracksMenu(private val activity: MainActivity, private val player: () -> P
     /** The player's Audio button. */
     fun openAudio() { player()?.let { pickAudio(choices(it, C.TRACK_TYPE_AUDIO, all = true)) } }
 
+    /** The phone remote's Audio and Subtitles as a list on the phone (the owner's pick, 2026-11-07): this video's sound
+     *  tracks and subtitles with this menu's names ({audio: [{label, on}], text: [...], textOff}); the page passes it on. */
+    fun listJson(): org.json.JSONObject {
+        val p = player() ?: return org.json.JSONObject()
+        fun arr(l: List<Choice>) = org.json.JSONArray().apply { l.forEach { put(org.json.JSONObject().put("label", it.name).put("on", it.selected)) } }
+        val text = choices(p, C.TRACK_TYPE_TEXT)
+        val off = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || text.none { it.selected }
+        return org.json.JSONObject().put("audio", arr(choices(p, C.TRACK_TYPE_AUDIO))).put("text", arr(text)).put("textOff", off)
+    }
+
+    /** A pick from the phone's list: [index] in listJson's order (subtitles -1: off), told to the page as a pick here is. */
+    fun pickFromPhone(kind: String, index: Int) {
+        val p = player() ?: return
+        if (kind == "audio") {
+            val c = choices(p, C.TRACK_TYPE_AUDIO).getOrNull(index) ?: return
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(c.group.mediaTrackGroup, c.index)).build()
+            tell(lang(c.group.getTrackFormat(c.index)) ?: "", null)
+            return
+        }
+        val b = p.trackSelectionParameters.buildUpon()
+        if (index < 0) {
+            p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            tell(null, "off")
+            return
+        }
+        val c = choices(p, C.TRACK_TYPE_TEXT).getOrNull(index) ?: return
+        p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(c.group.mediaTrackGroup, c.index)).build()
+        tell(null, lang(c.group.getTrackFormat(c.index)) ?: "und")
+    }
+
     /** The player's Subtitles button: the subtitles, plus their look and place. */
     fun openSubtitles() {
         val p = player() ?: return

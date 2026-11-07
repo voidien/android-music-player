@@ -11,7 +11,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.SessionCommands
+import app.encore.player.PlayerParts
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -55,28 +55,15 @@ class Library(private val context: Context) : MediaLibrarySession.Callback {
      * your library or history, or queue up songs.
      */
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-        // "trusted" alone also covers any app with notification access: only the phone's own (system) apps count
-        if (controller.packageName == context.packageName || (controller.isTrusted && isSystemApp(controller.packageName)) ||
-            controller.packageName in TRUSTED
-        ) {
-            return super.onConnect(session, controller)
-        }
+        if (PlayerParts.trusted(context, controller, TRUSTED)) return super.onConnect(session, controller)
         val player = Player.Commands.Builder().addAll(
             Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP,
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
             Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA,
         ).build()
-        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-            .setAvailableSessionCommands(SessionCommands.EMPTY)
-            .setAvailablePlayerCommands(player)
-            .build()
+        return PlayerParts.limited(session, player)
     }
-
-    /** Preinstalled on the phone (Bluetooth, the system's own media controls…). An app that connects is visible to us. */
-    private fun isSystemApp(pkg: String) = runCatching {
-        (context.packageManager.getApplicationInfo(pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-    }.getOrDefault(false)
 
     companion object {
         private val TRUSTED = setOf(

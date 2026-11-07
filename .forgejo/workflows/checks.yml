@@ -42,8 +42,9 @@ jobs:
           echo "$files"
           has() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
           has '^(server|web|web-shared|web-tv|tests|tools|dist|docker|Dockerfile|requirements)|^\.forgejo/' && s=true || s=false
-          has '^android/|^tools/(publish_apk\.sh|apk_changes\.py)$|^\.forgejo/' && a=true || a=false
-          has '^android-tv/|^tools/(publish_apk\.sh|apk_changes\.py)$|^\.forgejo/' && t=true || t=false
+          # (android-shared/: the player underneath both apps, built into each)
+          has '^android/|^android-shared/|^tools/(publish_apk\.sh|apk_changes\.py)$|^\.forgejo/' && a=true || a=false
+          has '^android-tv/|^android-shared/|^tools/(publish_apk\.sh|apk_changes\.py)$|^\.forgejo/' && t=true || t=false
           echo "server=$s android=$a tv=$t"
           { echo "server=$s"; echo "android=$a"; echo "tv=$t"; } >> "$GITHUB_OUTPUT"
       - name: Encore's CI image

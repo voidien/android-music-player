@@ -1,24 +1,18 @@
 package app.encore.tv
 
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
-import android.net.ConnectivityManager
-import android.net.Network
-import android.os.SystemClock
 import android.view.Display
 import android.os.Handler
 import android.os.Looper
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -28,21 +22,19 @@ import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.datasource.DataSourceBitmapLoader
-import androidx.media3.session.CacheBitmapLoader
-import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import com.google.common.util.concurrent.MoreExecutors
-import java.util.concurrent.Executors
+import app.encore.player.StallWatch
+import app.encore.player.CastRemote
+import app.encore.player.PagePlayer
+import app.encore.player.PlayerParts
 
 /**
  * Encore TV's video player (adapted from the Encore music app's PlaybackService). It keeps
  * going with the screen off and the app closed (as sound only), shows the notification and
  * lock-screen controls, and answers the TV remote's media keys. The web page decides what
  * plays (NativeEngine in web-tv/app.js); this plays it, with every byte from the server.
+ * Made of the player parts both apps share (android-shared/player: PlayerParts, PagePlayer, CastRemote).
  */
 @UnstableApi
 class PlaybackService : MediaSessionService() {
@@ -77,74 +69,36 @@ class PlaybackService : MediaSessionService() {
                 out.add(ShiftedText(TextRenderer(CueTidy.output(output), outputLooper)))
             }
         }.setMediaCodecSelector(Decoders.hardwareFirst).setEnableDecoderFallback(true)
-        exo = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(
-                // .mpd items play as DASH (all qualities); the rest as one plain file
-                // (and a version with English sound borrowed from another one: both merged, BorrowedAudio.kt)
-                // (and what's just played kept a while, for a jump back: KeepBehind.kt)
-                KeepBehind.Factory(
-                    BorrowingSourceFactory(
-                        DefaultMediaSourceFactory(this)
-                            .setDataSourceFactory(Http.dataSourceFactory())
-                            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6)),
-                    ),
-                ),
-            )
-            .setLoadControl(
-                // a minute ahead is plenty for video, and keeps memory in check on TV boxes; up to 20 s behind, so ⏪ plays
-                // from memory (KeepBehind: what's ahead comes first; always to a keyframe, so a jump back can start there)
-                DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_500, 3_000)
-                    .setBackBuffer(KeepBehind.BACK_MS, true).build(),
-            )
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-                true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        exo = PlayerParts.exo(
+            this,
+            // .mpd items play as DASH (all qualities); the rest as one plain file
+            // (and a version with English sound borrowed from another one: both merged, BorrowedAudio.kt)
+            // (and what's just played kept a while, for a jump back: KeepBehind.kt)
+            KeepBehind.Factory(BorrowingSourceFactory(PlayerParts.sources(this, Http.dataSourceFactory()))),
+            // a minute ahead is plenty for video, and keeps memory in check on TV boxes; up to 20 s behind, so ⏪ plays
+            // from memory (KeepBehind: what's ahead comes first; always to a keyframe, so a jump back can start there)
+            PlayerParts.ahead(30_000, 60_000, KeepBehind.BACK_MS),
+            C.AUDIO_CONTENT_TYPE_MOVIE,
+            renderers,
         )
         exo.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 main.removeCallbacks(sponsorTick)
                 main.post(sponsorTick)
-                if (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING) {
-                    main.removeCallbacks(stallCheck)
-                    main.postDelayed(stallCheck, 3_000)
-                }
-            }
-
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                // pressed play after the phone changed networks while paused: fresh connections first
-                if (playWhenReady && networkChanged) {
-                    networkChanged = false
-                    nudge("network changed while paused")
-                }
             }
         })
-        runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(netCallback) }
-        tvPlayer = TVPlayer(exo)
+        // a video stuck loading, or the network changed: loading again from the same spot (shared with the music app)
+        stall = StallWatch(this, exo, main, "EncoreTV") { id, why -> NativeEvents.stall(id, why) }.also { it.start() }
+        // next / previous: always the page's (one video at a time here)
+        tvPlayer = PagePlayer(exo, NativeEvents, holdsQueue = false)
         session = MediaSession.Builder(this, tvPlayer)
-            .setSessionActivity(open)
-            // pictures for the notification and lock screen come from the server, which needs the sign-in cookie
-            .setBitmapLoader(
-                CacheBitmapLoader(
-                    DataSourceBitmapLoader(
-                        MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()),
-                        Http.dataSourceFactory(),
-                    ),
-                ),
-            )
+            .setSessionActivity(PlayerParts.openApp(this, MainActivity::class.java))
+            .setBitmapLoader(PlayerParts.pictures(Http.dataSourceFactory()))
             .setCallback(Controllers())
             .build()
         instance = this
         watchTvPower()
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
-        )
+        setMediaNotificationProvider(PlayerParts.notifications(this, R.drawable.ic_notification))
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -152,76 +106,13 @@ class PlaybackService : MediaSessionService() {
     // ---- casting to a TV: the session's player is swapped for one that stands for the TV, so the
     // notification and lock screen (the very same ones as for a video here) show and drive the TV.
     // The phone plays nothing meanwhile (the page stopped it); the video player comes back after.
-    private val castRemote by lazy { CastRemote() }
+    private val castRemote by lazy { CastRemote(NativeEvents, MediaMetadata.MEDIA_TYPE_VIDEO) }
     private lateinit var tvPlayer: Player
     val casting get() = session?.player === castRemote
 
-    fun castState(o: org.json.JSONObject?) {
-        val s = session ?: return
-        castRemote.set(o)
-        if (o != null && s.player !== castRemote) {
-            exo.pause()
-            s.player = castRemote
-        } else if (o == null && s.player === castRemote) {
-            s.player = tvPlayer
-        }
-    }
+    fun castState(o: org.json.JSONObject?) = castRemote.show(o, session, tvPlayer, exo)
 
-    // ---- a connection that died (the phone changed networks, walked out of Wi-Fi, a weak signal):
-    // don't wait for it. Loads give up after 20 s (Http), and a video stuck loading for 12 s, or
-    // loading when the network changes, starts loading again from the same spot.
-    private var bufferingSince = 0L
-    private var lastNudge = 0L
-    private var networkChanged = false
-    private var firstNetwork = true
-
-    private val stallCheck = object : Runnable {
-        override fun run() {
-            val now = SystemClock.elapsedRealtime()
-            if (!exo.playWhenReady || exo.playbackState != Player.STATE_BUFFERING) {
-                bufferingSince = 0L
-                return
-            }
-            if (bufferingSince == 0L) bufferingSince = now
-            if (now - bufferingSince > 12_000 && now - lastNudge > 20_000) nudge("stuck loading for ${(now - bufferingSince) / 1000} s")
-            main.postDelayed(this, 3_000)
-        }
-    }
-
-    /** Start loading again from where the video is (new connections; what's buffered is kept where it can be). */
-    private fun nudge(why: String) {
-        if (exo.currentMediaItem == null) return
-        lastNudge = SystemClock.elapsedRealtime()
-        bufferingSince = 0L
-        val full = listOf(why, stallContext()).filter { it.isNotEmpty() }.joinToString(" · ")
-        android.util.Log.i("EncoreTV", "reloading the stream: $full")
-        if (exo.isCurrentMediaItemLive) exo.seekToDefaultPosition() else exo.seekTo(exo.currentPosition)
-        NativeEvents.stall(exo.currentMediaItem?.mediaId, full)
-    }
-
-    /** What the player had when it got stuck, for Profiles & server → Recent problems: the picture's quality (and its
-     *  bitrate), how much was loaded ahead, and the player's own estimate of the connection. A bitrate above the
-     *  estimate: the connection can't keep up with that quality. An estimate well above it: a download got stuck. */
-    private fun stallContext(): String = runCatching {
-        val f = exo.videoFormat
-        val ahead = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0) / 1000
-        val est = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(this).bitrateEstimate
-        listOfNotNull(
-            f?.let { "${it.height}p" + (if (it.bitrate > 0) " at ${it.bitrate / 1000} kbps" else "") },
-            "loaded ahead $ahead s",
-            if (est > 0) "speed estimate " + String.format(java.util.Locale.US, "%.1f", est / 1e6) + " Mbps" else null,
-        ).joinToString(" · ")
-    }.getOrDefault("")
-
-    private val netCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            main.post {
-                if (firstNetwork) { firstNetwork = false; return@post }   // (said once when registering)
-                if (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING) nudge("network changed")
-                else if (exo.currentMediaItem != null) networkChanged = true
-            }
-        }
-    }
+    private var stall: StallWatch? = null
 
     // ---- TV boxes: pause when the TV is switched off (no polling: Android tells us)
     private val isTV by lazy {
@@ -270,16 +161,12 @@ class PlaybackService : MediaSessionService() {
     private var watching = false
 
     /** The app was swiped away: keep going if something is playing, otherwise stop. */
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!exo.playWhenReady || exo.mediaItemCount == 0 || exo.playbackState == Player.STATE_ENDED) {
-            stopSelf()
-        }
-    }
+    override fun onTaskRemoved(rootIntent: Intent?) = PlayerParts.swipedAway(this, exo)
 
     override fun onDestroy() {
         instance = null
         main.removeCallbacksAndMessages(null)
-        runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(netCallback) }
+        stall?.stop()
         if (watching) {
             runCatching { unregisterReceiver(offReceiver) }
             runCatching { (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }
@@ -291,19 +178,13 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Next/previous from the notification, headphones or the TV remote. The queue is the web
-     * page's, so ask the page (as the music app does).
-     */
-    /**
      * Encore TV itself and the device's own apps (TV launcher, remote, Assistant, Bluetooth, system media
      * controls) get everything. Any other app may only play / pause / seek / skip what's on (like the
      * music app's Library.onConnect): it can't read the queue or start other videos.
      */
     private inner class Controllers : MediaSession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            if (controller.packageName == packageName || controller.packageName == "com.android.systemui" ||
-                (controller.isTrusted && isSystemApp(controller.packageName))
-            ) {
+            if (PlayerParts.trusted(this@PlaybackService, controller, setOf("com.android.systemui"))) {
                 return super.onConnect(session, controller)
             }
             val player = Player.Commands.Builder().addAll(
@@ -313,15 +194,8 @@ class PlaybackService : MediaSessionService() {
                 Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                 Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA,
             ).build()
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                .setAvailableSessionCommands(androidx.media3.session.SessionCommands.EMPTY)
-                .setAvailablePlayerCommands(player)
-                .build()
+            return PlayerParts.limited(session, player)
         }
-
-        private fun isSystemApp(pkg: String) = runCatching {
-            (packageManager.getApplicationInfo(pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-        }.getOrDefault(false)
     }
 
     /** Sound turned on or off (Sound.kt): a Dolby / DTS track this device can decode goes from being sent to the TV or
@@ -343,58 +217,5 @@ class PlaybackService : MediaSessionService() {
         /** The running service (MainActivity's Bridge tells it about casting). Main thread only. */
         var instance: PlaybackService? = null
             private set
-    }
-
-    private class TVPlayer(player: Player) : ForwardingPlayer(player) {
-        private val extra = listOf(
-            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-        )
-
-        override fun getAvailableCommands(): Player.Commands =
-            super.getAvailableCommands().buildUpon().addAll(*extra.toIntArray()).build()
-
-        override fun isCommandAvailable(command: Int) = command in extra || super.isCommandAvailable(command)
-
-        // Listeners (the session, and through it the player's controls) are told the wrapped player's own commands when they
-        // change, and with one video loaded that has no "next": the > button went grey. So after those, they hear ours too.
-        // This listener is kept the last one on the wrapped player, so it has the final word.
-        private val heard = mutableListOf<Player.Listener>()
-        private val ourCommands = object : Player.Listener {
-            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
-                val ours = this@TVPlayer.getAvailableCommands()
-                for (l in heard.toList()) l.onAvailableCommandsChanged(ours)
-            }
-        }
-
-        override fun addListener(listener: Player.Listener) {
-            super.addListener(listener)
-            heard.add(listener)
-            wrappedPlayer.removeListener(ourCommands)
-            wrappedPlayer.addListener(ourCommands)
-        }
-
-        override fun removeListener(listener: Player.Listener) {
-            heard.remove(listener)
-            super.removeListener(listener)
-        }
-
-        override fun seekToNext() = goNext()
-        override fun seekToNextMediaItem() = goNext()
-
-        private fun goNext() {
-            if (NativeEvents.pageOpen) NativeEvents.command("next")
-        }
-
-        override fun seekToPrevious() = goPrevious()
-        override fun seekToPreviousMediaItem() = goPrevious()
-
-        // (live, a Live TV channel above all: the page says what's before it, the channel before; "more than 5 s in" is
-        // always true there, and took it back to the start of what's kept: the UI audit's change 9)
-        private fun goPrevious() {
-            if (!NativeEvents.pageOpen) seekTo(0)
-            else if (isCurrentMediaItemLive || currentPosition <= 5_000) NativeEvents.command("previous")
-            else seekTo(0)
-        }
     }
 }

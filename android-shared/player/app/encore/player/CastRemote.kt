@@ -1,26 +1,31 @@
-package app.encore.tv
+package app.encore.player
 
 import android.net.Uri
 import android.os.Looper
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaSession
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONObject
 
 /**
- * Casting to a TV, as a "player" for the notification and lock screen: it shows what the TV is
- * playing (the page tells it: Cast in web-tv/app.js) and its buttons go back to the page, which
- * sends them to the TV. It plays nothing itself. Main thread only.
+ * Casting to another screen, as a "player" for the notification and lock screen: it shows what the screen is playing
+ * (the page tells it: Cast in web/app.js and web-tv/app.js) and its buttons go back to the page, which sends them to
+ * the screen. It plays nothing itself. Main thread only.
+ *
+ * mediaType: what the notification says it is (MediaMetadata.MEDIA_TYPE_MUSIC for songs, MEDIA_TYPE_VIDEO for videos).
  */
 @UnstableApi
-class CastRemote : SimpleBasePlayer(Looper.getMainLooper()) {
+class CastRemote(private val page: Page, private val mediaType: Int) : SimpleBasePlayer(Looper.getMainLooper()) {
     private var info: JSONObject? = null
 
-    /** From the page: {screen, title, channel, art, playing, pos, dur (ms), live}, or null (casting ended). */
+    /** From the page: {screen, title, artist (music) or channel (Encore TV), art, playing, pos, dur (ms), live}, or null
+     *  (casting ended). */
     fun set(o: JSONObject?) {
         info = o
         invalidateState()
@@ -28,10 +33,24 @@ class CastRemote : SimpleBasePlayer(Looper.getMainLooper()) {
 
     val active get() = info != null
 
+    /** The page's casting changed: while it casts, the session stands for the screen (so the notification and lock
+     *  screen, the very same ones as for something playing here, show and drive it) and the app's own player pauses;
+     *  after, the session has the app's player back. */
+    fun show(o: JSONObject?, session: MediaSession?, own: Player, local: Player) {
+        val s = session ?: return
+        set(o)
+        if (o != null && s.player !== this) {
+            local.pause()
+            s.player = this
+        } else if (o == null && s.player === this) {
+            s.player = own
+        }
+    }
+
     private fun send(cmd: String, at: Long? = null) {
         val m = JSONObject().put("type", "cast").put("cmd", cmd)
         if (at != null) m.put("at", at)
-        NativeEvents.emit(m)
+        page.emit(m)
     }
 
     override fun getState(): State {
@@ -46,15 +65,16 @@ class CastRemote : SimpleBasePlayer(Looper.getMainLooper()) {
             return State.Builder().setAvailableCommands(commands).setPlaybackState(Player.STATE_IDLE).build()
         }
         val live = o.optBoolean("live")
+        val by = o.optString("artist").ifBlank { o.optString("channel") }
         val meta = MediaMetadata.Builder()
             .setTitle(o.optString("title"))
-            .setArtist(listOf(o.optString("channel"), "on ${o.optString("screen")}").filter { it.isNotBlank() && it != "on " }.joinToString(" · "))
+            .setArtist(listOf(by, "on ${o.optString("screen")}").filter { it.isNotBlank() && it != "on " }.joinToString(" · "))
             .setArtworkUri(o.optString("art").takeIf { it.startsWith("http") }?.let { Uri.parse(it) })
-            .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
+            .setMediaType(mediaType)
             .build()
         val item = MediaItemData.Builder("cast")
             .setMediaItem(MediaItem.Builder().setMediaId("cast").setMediaMetadata(meta).build())
-            .setDurationUs(if (live || o.optLong("dur") <= 0) androidx.media3.common.C.TIME_UNSET else o.optLong("dur") * 1000)
+            .setDurationUs(if (live || o.optLong("dur") <= 0) C.TIME_UNSET else o.optLong("dur") * 1000)
             .setIsSeekable(!live)
             .setIsDynamic(live)
             .build()
