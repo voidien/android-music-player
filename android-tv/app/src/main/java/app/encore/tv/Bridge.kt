@@ -243,6 +243,11 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun setWatchNext(json: String) { if (trusted() && activity.isTV) WatchNext.set(activity, json) }
 
+    /** One of the page's notes (its toast, the text only) for [ms]: shown over the video while the video fills the screen
+     *  and the page is hidden (VideoNote). */
+    @JavascriptInterface
+    fun note(text: String, ms: Int) = ui { activity.showNote(text, ms) }
+
     /** Up next over the player: {id, title, sub, art, seconds}, or "null"; the answer comes back as {type: "upnext", id, go}. */
     @JavascriptInterface
     fun upNext(json: String) = ui { activity.upNext.set(if (json == "null") null else JSONObject(json)) }

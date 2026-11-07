@@ -134,6 +134,7 @@ class MainActivity : Activity() {
         captions = CaptionLook(this, video)
         cover = LoadingCover(this, video)
         upNext = UpNextCard(this, video)
+        note = VideoNote(this, video)
         Sound.onChange = { if (::style.isInitialized) style.drawButtons() }
         captions.set(Prefs.captionStyle(this).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() })
         applyDim()
@@ -327,6 +328,13 @@ class MainActivity : Activity() {
     lateinit var captions: CaptionLook
     lateinit var cover: LoadingCover
     lateinit var upNext: UpNextCard
+    private var note: VideoNote? = null
+
+    /** One of the page's notes: over the video while the video fills the screen and the page is hidden (not in the
+     *  little window: too small). Shown with the page, the page's own note is there. */
+    fun showNote(msg: String, ms: Int) {
+        if (videoShown && web?.visibility == View.GONE && !inPip() && msg.isNotBlank()) note?.show(msg, ms)
+    }
     val frameRate by lazy { FrameRate(this) }
 
     /** The sleep timer, as the page has it (it keeps the time): {mode: "end" | "time", until: ms since 1970}, or null. */
@@ -763,6 +771,7 @@ class MainActivity : Activity() {
         if (!full) gestures.resetBrightness()
         hdrBrightness()
         web?.visibility = if (full && !overlayShown) View.GONE else View.VISIBLE
+        if (web?.visibility != View.GONE || inPip()) note?.clear()   // (the page's own note shows with it)
         // over the video, the page is see-through: only its panel shows
         web?.setBackgroundColor(if (overlayShown) Color.TRANSPARENT else Color.parseColor("#0F0F10"))
         val bars = WindowInsetsControllerCompat(window, root)

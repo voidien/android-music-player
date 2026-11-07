@@ -389,8 +389,12 @@ class PlaybackService : MediaSessionService() {
         override fun seekToPrevious() = goPrevious()
         override fun seekToPreviousMediaItem() = goPrevious()
 
+        // (live, a Live TV channel above all: the page says what's before it, the channel before; "more than 5 s in" is
+        // always true there, and took it back to the start of what's kept: the UI audit's change 9)
         private fun goPrevious() {
-            if (currentPosition > 5_000 || !NativeEvents.pageOpen) seekTo(0) else NativeEvents.command("previous")
+            if (!NativeEvents.pageOpen) seekTo(0)
+            else if (isCurrentMediaItemLive || currentPosition <= 5_000) NativeEvents.command("previous")
+            else seekTo(0)
         }
     }
 }

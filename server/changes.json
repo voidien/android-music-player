@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.189",
+  "date": "2026-11-07",
+  "title": "⏮ on a channel goes to the one before, and notes show over the video",
+  "notes": [
+   "The TV app: ⏮ (in the notification and the player's controls) on a Live TV channel goes to the channel before. It went back to the start of what had been kept.",
+   "The TV app: notes about playback show over a full-screen video, at the top in the middle: trying another version, nothing plays after this one, the next episode, English audio, the sleep timer. Before, they were on the page behind the video, out of sight."
+  ]
+ },
+ {
   "version": "0.2.188",
   "date": "2026-11-07",
   "title": "Recordings remember where you stopped, the next episode carries on as sound, and music's screens pair by a code",
@@ -415,19 +424,6 @@
    "English audio borrowed from another version now plays in a browser too, not only on the TV and in the app.",
    "Versions whose sound browsers can't decode (DTS, TrueHD, Dolby Digital) play in a browser now, with the sound coming from your server, and no longer say \"plays in the Encore TV app\" for that reason.",
    "Mute, volume and Sound effects apply to the server's track the same way. Real-Debrid and your addon are still reached only by your server."
-  ]
- },
- {
-  "version": "0.2.149",
-  "date": "2026-11-05",
-  "title": "Encore TV on a computer, with pop-up menus, a wide Versions window, and clicks that play",
-  "notes": [
-   "Menus pop up right where you clicked, like a desktop app's, with no dark backdrop. Esc or a click elsewhere closes them. A right-click opens them at the pointer. The player's buttons open theirs above the button, over the video, in full screen too.",
-   "Versions… opens as a wide window: its chips on the left, the versions on the right, each on a line or two. A version's ⋮ (or a right-click on it) opens its English audio and Real-Debrid choices in a small pop-up beside it, and Versions… stays open behind it.",
-   "A click on a Continue watching card resumes it in the same version. A click on an episode, or an anime's Play, plays it straight away in the version most like the last one. Other versions…, Remove and marking how far you are are in its ⋮ and right-click menu.",
-   "Pointing at a video or Continue watching card, or at an episode, shows a ⋮ on it that opens its menu.",
-   "Ctrl-click, ⌘-click or middle-click an episode to open it in a new tab.",
-   "Account → Layout on this device → Menus and clicks: Automatic (a computer when there's a mouse or a trackpad), Computer or Phone."
   ]
  }
 ]
