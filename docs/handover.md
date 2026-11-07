@@ -63,6 +63,10 @@
 - **0.2.176:** the phone remote asks for SponsorBlock marks only for a YouTube id (audit change 28; `loadMarks` in
   `renderRemote`, web-tv/app.js). Its page check posts a Live TV channel as the TV's state from the phone and listens
   with `Cast.on`, counting only `/api/tv/segments/lt:` requests (the TV's own 5-second report brings First Video back).
+- **0.2.177:** music's keyboard handler leaves the arrows to the volume sliders (`#vol`, `#np-vol`; audit change 36):
+  they seeked the song and `preventDefault` kept the slider still. Its check is at the end of tests/music_cast_test.mjs
+  (the phone window widened to 1280, since the bar's slider is hidden under 1080). Still open from the audit, checked
+  against the code: 30 (music's cast button says Chromecast in a browser).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

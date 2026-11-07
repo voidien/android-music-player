@@ -1,6 +1,6 @@
 "use strict";
 // Encore - frontend. No build step, no dependencies.
-const APP_VERSION = "0.2.176";   // must match server/app.py and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.177";   // must match server/app.py and sw.js (tools/build_installer.py checks)
 
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
 const $ = (s, el = document) => el.querySelector(s);
@@ -2523,6 +2523,7 @@ const Player = (() => {
     if (e.target.matches("button, a, .trow, .card") && (e.key === " " || e.key === "Enter")) return;
     const k = e.key;
     if (tvMode && k.startsWith("Arrow")) return;   // (a TV: the arrows move around)
+    if (e.target.matches("#vol, #np-vol") && k.startsWith("Arrow")) return;   // (the volume slider's own arrows: the volume, not a seek as well)
     if (k === " " || k === "k") { e.preventDefault(); togglePlay(); }
     else if (k === "ArrowRight" && isFinite(audio.duration)) { e.preventDefault(); seekTo(Math.min(audio.duration - 0.5, audio.currentTime + 10)); }
     else if (k === "ArrowLeft") { e.preventDefault(); seekTo(audio.currentTime - 10); }

@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.177",
+  "date": "2026-11-06",
+  "title": "← and → on the volume slider change the volume only",
+  "notes": [
+   "In the music player, the arrow keys on the volume slider now move the volume a step. They used to seek the song 10 seconds instead, and the slider didn't move."
+  ]
+ },
+ {
   "version": "0.2.176",
   "date": "2026-11-06",
   "title": "The phone remote asks SponsorBlock only about YouTube videos",
@@ -410,17 +418,6 @@
    "Download your history (on a phone or a computer): every YouTube play and the time on each thing, as a spreadsheet file.",
    "Home has a Pick back up? row: shows and movies you stopped partway over 3 weeks ago, each with how long ago (Edit Home can hide it).",
    "On a TV, a show's page starts on its buttons again, not on More like this under the episodes."
-  ]
- },
- {
-  "version": "0.2.137",
-  "date": "2026-11-04",
-  "title": "More like this, related channels, and where you are in a show when you search",
-  "notes": [
-   "A movie's or a show's page ends with More like this: picks from TMDB and Trakt, with See all for a page of them. Kids profiles see only what they may watch.",
-   "A channel's page has a Related tab: channels like it, from what YouTube suggests next to its videos, the channels it features, and what its other subscribers on your server also follow (never who). The ones you subscribe to say so.",
-   "Searching for a show you're partway through says the episode you'd watch next on its card (\"Next: S2 E3\").",
-   "After the last episode of a show that's out, the card at the credits offers More like this (and Close) instead of a next episode, and nothing counts down."
   ]
  }
 ]

@@ -86,6 +86,16 @@ async function main() {
   await ph.evaluate((tracks) => Player.load(tracks, 0), alb.tracks);
   await ph.waitForFunction(() => !document.querySelector("#player").hidden, null, { timeout: 5000 });
   ok(true, "and songs play on this phone again");
+  // ← on the volume slider turns the volume down a step; it no longer seeks the song as well, which also stopped the
+  // slider moving (the audit's change 36)
+  await ph.setViewportSize({ width: 1280, height: 900 });   // (the bar's volume slider: wide screens only)
+  await ph.waitForFunction(() => document.querySelector("#vol").offsetWidth > 0 && Player.info().volume > 0, null, { timeout: 5000 });
+  const vol0 = await ph.evaluate(() => Player.info().volume);
+  await ph.focus("#vol");
+  await ph.keyboard.press("ArrowLeft");
+  await ph.waitForFunction((v) => Player.info().volume === v - 1, vol0, { timeout: 3000 }).catch(() => {});
+  const vol1 = await ph.evaluate(() => Player.info().volume);
+  ok(vol1 === vol0 - 1, `← on the volume slider: the volume a step down (${vol0} → ${vol1}), not a seek`);
 
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 }
