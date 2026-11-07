@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.173",
+  "date": "2026-11-06",
+  "title": "A film carries on as sound with a phone's screen off",
+  "notes": [
+   "Watching a movie or an episode in a phone's browser, turning the screen off (or switching apps) no longer stops it: its sound carries on from your server, in the language you picked, as YouTube videos already did.",
+   "Pause, play and moving through it work on the sound meanwhile. Turn the screen back on and the picture picks up from where the sound got to.",
+   "Not tried on a phone yet."
+  ]
+ },
+ {
   "version": "0.2.172",
   "date": "2026-11-06",
   "title": "The phone remote: Previous, the TV's arrows and OK, Audio and Subtitles",
@@ -416,17 +426,6 @@
   "notes": [
    "Encore finds which torrent a version is from the 🔗 line in your AIOStreams format, or, when a version doesn't have it, from its own link (Comet's, Torrentio's and Meteor's links name it). The link is only read, never opened.",
    "On your AIOStreams that's every Not Ready version: Get it ready on Real-Debrid is offered under each one in Versions… once your Real-Debrid key is in Account → Movies & shows."
-  ]
- },
- {
-  "version": "0.2.133",
-  "date": "2026-11-04",
-  "title": "Encore reads more of your AIOStreams format: FHD and HD, each file's length, and how many share a torrent",
-  "notes": [
-   "Versions named FHD or HD now count as 1080p and 720p, so the quality chips and \"the same kind of version as the last episode\" work for them.",
-   "A version that gives its length but not whether it's Ready, and plays a file far shorter than that, is taken for the \"not cached yet\" clip: not counted, and a Ready version plays instead.",
-   "When Encore gets an episode or season ready by itself, or nobody is sharing one, it picks the Not Ready version the most people share.",
-   "For Get it ready, add {?🔗 {stream.infoHash}?} as the last line of your AIOStreams format: Encore hides it from the version's text."
   ]
  }
 ]

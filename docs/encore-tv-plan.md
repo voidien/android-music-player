@@ -373,15 +373,15 @@ Not wanted: one search for everything. Not picked (for now): mark watched in bul
 https://claude.ai/artifact/9kRPaaND4od9RLfKtRoc2a).** The plain bugs are released as they're fixed (0.2.162 on). The owner's
 picks, in the order they're built (small first; each a release of its own):
 
-1. **Back hides the player's controls first** (Q11), then leaves the video. **Back from Live goes Home** (Q13), as from Movies and Shows.
-2. **"Can't reach your server"** (Q10): a strip at the top while it doesn't answer, with Try again, as music has.
-3. **A focus ring on computers, and light themes at 4.5:1** (Q9); a custom colour can't make the danger red unreadable.
-4. **One name for each thing** (Q12): the Library tab holds Your list (the watchlist, and anime's My list); music's Up next becomes Queue; For you and New for you stay.
-5. **A show's page: Resume S2 E5 (or Play S1 E1) at the top, and OK on an episode plays** (Q7): the version picked last time, or the best one; hold OK for Versions….
+1. **Built (0.2.165; the app update).** **Back hides the player's controls first** (Q11), then leaves the video. **Back from Live goes Home** (Q13), as from Movies and Shows.
+2. **Built (0.2.166).** **"Can't reach your server"** (Q10): a strip at the top while it doesn't answer, with Try again, as music has.
+3. **Built (0.2.167).** **A focus ring on computers, and light themes at 4.5:1** (Q9); a custom colour can't make the danger red unreadable.
+4. **Built (0.2.168).** **One name for each thing** (Q12): the Library tab holds Your list (the watchlist, and anime's My list); music's Up next becomes Queue; For you and New for you stay.
+5. **Built (0.2.169).** **A show's page: Resume S2 E5 (or Play S1 E1) at the top, and OK on an episode plays** (Q7): the version picked last time, or the best one; hold OK for Versions….
 6. **Built (0.2.170).** **Live TV's Remind me:** hold OK on a programme in the Guide → Remind me; at its start a phone notification and a note on Encore TV with Watch now (it's in New for you too, like Coming this week's).
 7. **Built (0.2.171).** **A show's audio and subtitle picks on the server, per profile** (Q14): picked on the TV, used on the phone too.
 8. **Built (0.2.172).** **The phone remote** (Q8): Previous; the TV's subtitles and audio; arrows and OK for the TV's whole page.
-9. **Films keep playing as sound in a phone browser** (Q15) with the screen off, as YouTube videos do.
+9. **Built (0.2.173).** **Films keep playing as sound in a phone browser** (Q15) with the screen off, as YouTube videos do.
 10. **Recording from the Guide** (every profile; kept 30 days unless kept; from 2 min before to 5 after, through the shared tuner; in Library), then **Record a series** (every new airing by name).
 11. **Pairing by a code or QR on the TV** (Q5): anyone signed in to this Encore controls that TV, whichever profile it's on (not guests).
 12. **A choice in Account on a computer** (Q3): the top pills and corner card, or a sidebar and a bottom player bar.

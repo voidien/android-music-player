@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.172";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.173";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1606,12 +1606,14 @@ const WebEngine = (() => {
         if (err) throw new Error(err.code === 4 ? "This version wouldn't play here" : `couldn't play this version (${err.message || "error " + err.code})`);
       });
     },
-    play: () => media().play().catch(() => {}),
-    pause: () => media().pause(),
-    get paused() { return media().paused; },
-    get buffering() { return media().readyState < 3 && !media().paused; },
-    get time() { return media().currentTime || 0; },
-    set time(v) { media().currentTime = v; },
+    // (a movie's or an episode's sound alone while a phone's screen is off: WebSound.background)
+    play: () => (WebSound.away ? WebSound.awayPlay(true) : media().play().catch(() => {})),
+    pause: () => (WebSound.away ? WebSound.awayPlay(false) : media().pause()),
+    get paused() { return (WebSound.away ? WebSound.el : media()).paused; },
+    get buffering() { const m = WebSound.away ? WebSound.el : media(); return m.readyState < 3 && !m.paused; },
+    get time() { return WebSound.away ? WebSound.awayTime : media().currentTime || 0; },
+    set time(v) { if (WebSound.away) WebSound.awayTo(v); else media().currentTime = v; },
+    relay: (name, ...a) => cb[name]?.(...a),   // (WebSound's events while it plays alone)
     get duration() { return plan?.live ? 0 : media().duration || 0; },
     get live() { return !!plan?.live; },
     // what can be seeked to: the whole video, or for a live stream the part YouTube keeps (DVR)
@@ -1633,14 +1635,16 @@ const WebEngine = (() => {
       try { sp.selectTextTrack(t || null); } catch (e) { console.warn("captions", e); }
     },
     // phone screen off / app in the background: carry on with just the sound
+    // (a movie's or an episode's version has no sound-only stream: its sound from the server instead, WebSound.background)
     setAudioOnly(on) {
-      if (on === audioOnly || !plan?.audio) return;
+      if (!plan?.audio) { if (plan && !plan.live) WebSound.background(!!on); return; }
+      if (on === audioOnly) return;
       const t = media().currentTime, playing = !media().paused;
       if (on) { audio.src = plan.audio; audio.currentTime = t; video.pause(); if (playing) audio.play().catch(() => {}); }
       else { video.currentTime = audio.currentTime || t; audio.pause(); if (playing) video.play().catch(() => {}); }
       audioOnly = on;
     },
-    get audioOnly() { return audioOnly; },
+    get audioOnly() { return audioOnly || WebSound.away; },
     get hasAudio() { return !!plan?.audio; },   // (a sound-only stream to switch to)
     // what's really playing (Stats), as the app's (QualityMenu.stats)
     stats() {
@@ -2733,7 +2737,9 @@ const WebSound = (() => {
   // Opus where the browser plays it (Chrome, Firefox, Edge: better for its size), else AAC (Safari)
   const FMT = (() => { try { return el.canPlayType('audio/ogg; codecs="opus"') ? "opus" : "aac"; } catch { return "aac"; } })();
   let tracks = null, cur = null, active = false, base = 0, seq = 0, timer = 0, holding = false, restartAt = 0, seekT = 0, vid = null;
+  let away = false, want = false, heard = 0, breaks = 0, awayX = null;   // (the sound alone: background())
   const name = (x) => x.label.split(" · ")[0];
+  const src = (x, t) => `${FMT === "opus" && x.opus ? x.opus : x.url}&t=${t.toFixed(2)}`;
   function stop() {
     clearInterval(timer); timer = 0; holding = false;
     el.pause(); el.removeAttribute("src"); try { el.load(); } catch { /* nothing loaded */ }
@@ -2744,24 +2750,70 @@ const WebSound = (() => {
     base = t; restartAt = Date.now();
     const playing = !video.paused;
     if (playing) { holding = true; video.pause(); }
-    el.src = `${FMT === "opus" && cur.opus ? cur.opus : cur.url}&t=${t.toFixed(2)}`;
+    el.src = src(cur, t);
     el.volume = video.volume; el.playbackRate = video.playbackRate;
     if (playing) el.play().catch(() => {});   // (paused: it waits for Play, loading meanwhile)
     timer = setInterval(sync, 400);
   }
   el.addEventListener("playing", () => {
-    if (!active || !holding) return;
+    if (!active || !holding || away) return;
     holding = false; base = video.currentTime - el.currentTime;
     video.play().catch(() => {});
   });
   el.addEventListener("error", () => {
-    if (!active || !el.getAttribute("src")) return;
+    if (!el.getAttribute("src")) return;
+    if (away) { if (breaks++ < 3) setTimeout(() => { if (away) awayTo(heard); }, 2000); return; }   // (again, a few times)
+    if (!active) return;
     toast(`Couldn't play ${name(cur)} here: the file's own sound instead`, 6000);
     use(tracks?.find((x) => x.browser) || null, { remember: false });
   });
+  // A phone's screen off (or its browser left) during a movie or an episode (Q15): the browser stops the picture, so its
+  // sound goes on alone from the server (the track playing, else the file's own) and the picture takes over from there
+  // when it's back. Meanwhile the player's play, pause, place and seeks are the sound's (WebEngine), its events the player's.
+  function awayTo(t) {
+    clearInterval(timer); timer = 0; holding = false; clearTimeout(seekT);
+    base = heard = Math.max(0, t);
+    el.src = src(awayX, base);
+    el.playbackRate = video.playbackRate;   // (a new source sets the rate back)
+    if (want) el.play().catch(() => {});
+  }
+  const awayTime = () => (el.getAttribute("src") && !el.error ? base + (el.currentTime || 0) : heard);
+  function background(on) {
+    if (!on === !away) return away;
+    if (on) {
+      const x = cur || tracks?.find((y) => y.browser) || tracks?.[0];
+      if (!x) return false;   // (its tracks not known yet: the browser stops it, as before)
+      awayX = x; want = !video.paused; breaks = 0;
+      if (!active) el.muted = video.muted;
+      el.volume = video.volume;
+      away = true;
+      const t = video.currentTime;
+      video.pause();
+      awayTo(t);
+      return true;
+    }
+    const t = awayTime(), play = want;
+    away = false; want = false; awayX = null;
+    video.currentTime = t;
+    if (!active) { stop(); video.muted = el.muted; }
+    if (play) video.play().catch(() => {});
+    if (active) start(t);   // (the picture waits for the sound again)
+    return false;
+  }
+  for (const [ev, what] of [["timeupdate", "time"], ["play", "state"], ["pause", "state"], ["playing", "state"], ["waiting", "state"]])
+    el.addEventListener(ev, () => { if (away) WebEngine.relay(what); });
+  el.addEventListener("timeupdate", () => { if (away && el.currentTime > 0) heard = base + el.currentTime; });
+  el.addEventListener("waiting", () => { if (away) WebEngine.relay("buffering", true); });
+  el.addEventListener("playing", () => { if (away) { breaks = 0; WebEngine.relay("buffering", false); } });
+  el.addEventListener("ended", () => {
+    if (!away) return;
+    if (video.duration && heard < video.duration - 30 && breaks++ < 3) return awayTo(heard);   // (it broke off: from there)
+    want = false;
+    WebEngine.relay("ended");
+  });
   // the sound follows the picture: a little faster or slower for a small drift, from the right place again for a big one
   function sync() {
-    if (!active || holding) return;
+    if (!active || holding || away) return;
     if (video.paused || video.ended) { if (!el.paused) el.pause(); return; }
     if (el.paused) el.play().catch(() => {});
     if (el.readyState < 3) return;
@@ -2769,21 +2821,22 @@ const WebSound = (() => {
     if (Math.abs(d) > 1.0 && Date.now() - restartAt > 3000) return start(video.currentTime);
     el.playbackRate = video.playbackRate * (Math.abs(d) < 0.03 ? 1 : 1 - Math.max(-0.05, Math.min(0.05, d * 0.5)));
   }
-  video.addEventListener("pause", () => { if (active && !holding) el.pause(); });
+  video.addEventListener("pause", () => { if (active && !holding && !away) el.pause(); });
   video.addEventListener("play", () => {   // (the sound not loaded yet: the picture waits for it)
-    if (!active || holding) return;
+    if (!active || holding || away) return;
     if (el.readyState < 3) { holding = true; video.pause(); }
     el.play().catch(() => {});
   });
-  video.addEventListener("waiting", () => { if (active && !holding) el.pause(); });
-  video.addEventListener("ratechange", () => { if (active && !holding) el.playbackRate = video.playbackRate; });
-  video.addEventListener("volumechange", () => { if (!active) return; el.volume = video.volume; if (!video.muted) { el.muted = false; video.muted = true; } });
+  video.addEventListener("waiting", () => { if (active && !holding && !away) el.pause(); });
+  video.addEventListener("ratechange", () => { if (active && !holding && !away) el.playbackRate = video.playbackRate; });
+  video.addEventListener("volumechange", () => { if (!active || away) return; el.volume = video.volume; if (!video.muted) { el.muted = false; video.muted = true; } });
   video.addEventListener("seeked", () => {   // (the place moved: the sound from there; a run of seeks, once)
-    if (!active || holding) return;
-    clearTimeout(seekT); seekT = setTimeout(() => { if (active) start(video.currentTime); }, 250);
+    if (!active || holding || away) return;
+    clearTimeout(seekT); seekT = setTimeout(() => { if (active && !away) start(video.currentTime); }, 250);
   });
   video.addEventListener("emptied", () => detach());   // (another video; stopping says so itself: WebEngine.stop)
   function detach() {
+    if (away) { away = false; want = false; awayX = null; if (!active) video.muted = el.muted; }
     if (active) { video.muted = el.muted; active = false; }
     stop(); tracks = null; cur = null; vid = null; seq++;
   }
@@ -2791,6 +2844,14 @@ const WebSound = (() => {
   function use(x, { remember = true } = {}) {
     if (remember && x && Player.current) Titles.remember(Player.current, { audio: x.n === "lent" ? "en" : x.lang });
     cur = x;
+    if (away) {   // (the sound alone: it goes on in the one picked, and the picture follows it when it's back)
+      active = !!x && !x.browser;
+      if (active) video.muted = true;
+      awayX = x || tracks?.find((y) => y.browser) || tracks?.[0];
+      if (awayX) awayTo(awayTime());
+      Controls.tick?.();
+      return;
+    }
     if (!x || x.browser) {
       if (active) { video.muted = el.muted; active = false; }
       stop();
@@ -2836,12 +2897,14 @@ const WebSound = (() => {
     })));
   }
   return {
-    attach, menu, use, el, detach,
+    attach, menu, use, el, detach, background, awayTo,
     get tracks() { return tracks; }, get active() { return active; }, get base() { return base; },
+    get away() { return away; }, get awayTime() { return awayTime(); },
+    awayPlay(on) { want = !!on; if (on) return el.play().catch(() => {}); el.pause(); },
     get label() { return cur ? name(cur) : tracks?.length ? name(tracks.find((x) => x.browser) || tracks[0]) : ""; },
     get choices() { return tracks?.length ? tracks.length > 1 || !tracks[0].browser : false; },
-    toggleMute() { if (active) el.muted = !el.muted; else video.muted = !video.muted; },
-    get muted() { return active ? el.muted : video.muted; },
+    toggleMute() { if (active || away) el.muted = !el.muted; else video.muted = !video.muted; },
+    get muted() { return active || away ? el.muted : video.muted; },
   };
 })();
 

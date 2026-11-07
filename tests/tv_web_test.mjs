@@ -1123,6 +1123,44 @@ try {
     const mute = await page.evaluate(() => ({ el: WebSound.el.muted, video: document.querySelector("#video").muted }));
     await page.click("#ctl-mute", { force: true });
     ok(mute.el && mute.video && await page.evaluate(() => !WebSound.el.muted && document.querySelector("#video").muted), "Mute mutes the sound you hear (the server's), and unmutes it");
+    {   // a phone's screen off during a film (the UI audit's Q15): its sound goes on alone, from the server, and the player
+        // follows it; with the screen back on the picture carries on from where the sound got to (as YouTube's Sound only)
+      const screen = (off) => page.evaluate((off) => {
+        if (off) {
+          window.__mm = window.matchMedia;
+          window.matchMedia = (q) => (/pointer: coarse/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : window.__mm(q));
+          Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+          Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        } else { window.matchMedia = window.__mm; delete document.hidden; delete document.visibilityState; }
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, off);
+      await screen(true);
+      await page.waitForFunction(() => WebSound.away && Player.engine.audioOnly && document.querySelector("#video").paused && !WebSound.el.paused
+        && WebSound.el.currentTime > 0.3 && /\/1\.(aac|opus)\?s=[^&]+&t=/.test(WebSound.el.src), null, { timeout: 20000 });
+      ok(true, "a phone's screen off during a film: the picture stops and its sound (English, from the server) goes on alone");
+      await page.evaluate(() => Player.engine.pause());
+      ok(await page.evaluate(() => WebSound.el.paused && Player.engine.paused), "…Pause pauses the sound");
+      await page.evaluate(() => { Player.engine.time = 4; Player.engine.play(); });
+      await page.waitForFunction(() => /&t=4\.00$/.test(WebSound.el.src) && !WebSound.el.paused && WebSound.el.currentTime > 0.3, null, { timeout: 20000 });
+      const at = await page.evaluate(() => Player.engine.time);
+      ok(at > 4.2 && at < 7 && await page.evaluate(() => document.querySelector("#video").paused), `…a seek: the sound from there, the player's place is the sound's (${at.toFixed(1)} s)`);
+      await screen(false);
+      await page.waitForFunction(() => !WebSound.away && !Player.engine.audioOnly && WebSound.active && !document.querySelector("#video").paused
+        && document.querySelector("#video").muted && !WebSound.el.paused && WebSound.el.currentTime > 0.2, null, { timeout: 20000 });
+      const back = await page.evaluate(() => document.querySelector("#video").currentTime);
+      ok(back >= at - 0.5 && back < 12, `…the screen back on: the picture carries on from where the sound got to (${back.toFixed(1)} s), with it again`);
+      // the file's own sound (Japanese, which the browser plays itself): from the server too while away, the video's again after
+      await page.evaluate(() => WebSound.use(WebSound.tracks[0], { remember: false }));
+      await page.waitForFunction(() => !WebSound.active && !document.querySelector("#video").muted && !WebSound.el.getAttribute("src"));
+      await screen(true);
+      await page.waitForFunction(() => WebSound.away && /\/0\.(aac|opus)\?s=[^&]+&t=/.test(WebSound.el.src) && !WebSound.el.paused && WebSound.el.currentTime > 0.2, null, { timeout: 20000 });
+      await screen(false);
+      await page.waitForFunction(() => !WebSound.away && !WebSound.active && !WebSound.el.getAttribute("src") && !document.querySelector("#video").paused
+        && !document.querySelector("#video").muted, null, { timeout: 20000 });
+      ok(true, "…in the file's own sound: from the server while the screen is off, the video's own again after");
+      await page.evaluate(() => WebSound.use(WebSound.tracks[1], { remember: false }));
+      await page.waitForFunction(() => WebSound.active && WebSound.el.currentTime > 0.2, null, { timeout: 20000 });
+    }
     {   // the corner player while you browse: back to the movie's own page, in the version playing, nothing loaded again (the
         // UI audit, 2026-11-06: it, the side menu's Playing and the app's corner video opened a YouTube page for a movie)
       const v0 = await page.evaluate(() => Player.version);

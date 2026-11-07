@@ -569,6 +569,15 @@ docs/encore-tv-plan.md §I "The UI audit's answers".
   has the focus; Back closes a menu, else goes back). A movie's or an episode's Audio and Subtitles (`{cmd: "tracks"}`)
   open the TV's own menu (`Bridge.openTracks`; in a browser `WebSound`, `AddonSubs`), picked in with the arrows: the
   phone doesn't list the tracks itself. Not tried on the box yet.
+- **A film's sound with a phone's screen off** (0.2.173, the page only): a phone browser stops a video in the background,
+  so a movie or an episode (a version's file, which has no sound-only stream as YouTube's do) goes on as its sound from
+  the server (`WebSound.background`, from `setAudioOnly` on the same screen-off rule as YouTube's Sound only): the
+  track playing, else the file's own, through `webaudio.py` from that place. Meanwhile the player's play, pause, place
+  and seeks are the sound's (`WebEngine` asks `WebSound.away`), its events the player's (`WebEngine.relay`); a sound that
+  breaks off early or fails starts again from where it got to (three times). Back on, the picture carries on from where
+  the sound got to, and a track from the server lines up with it again. At its end the player moves on as usual; the
+  next one is a video again, which the browser may hold until the screen is back (as with YouTube's). Not tried on a
+  phone yet: the page test fakes the screen going off.
 
 ## The box test with a test profile (0.2.146, app 1.0.184; 2026-11-05)
 

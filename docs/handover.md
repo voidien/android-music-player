@@ -51,6 +51,9 @@
 - **0.2.172:** the phone remote (Q8): Previous (`Player.previous`), the TV's arrows/OK/Back (`{cmd: "key"}`, `RemoteKeys`,
   the app's `Bridge.remoteKey` through `Instrumentation`), Audio and Subtitles open the TV's own menu (`{cmd: "tracks"}`,
   `Bridge.openTracks`). A Kotlin change: the APK went out with it. Not tried on the box.
+- **0.2.173:** a film's sound goes on with a phone's screen off (Q15): `WebSound.background` (the server's track via
+  `webaudio.py`) from `WebEngine.setAudioOnly`; while away the player's play/pause/place are the sound's (`WebSound.away`,
+  `WebEngine.relay`). Not tried on a phone: the page test fakes the screen.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 
