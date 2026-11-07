@@ -14,7 +14,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
@@ -30,12 +32,17 @@ import java.util.concurrent.TimeUnit
  *
  * Only what came after the last one notified here ("at", the server's clock); the first check on a phone notifies
  * nothing (no burst for the past week).
+ *
+ * Live TV programmes the profile asked to be reminded of (the Guide's Remind me) are told at their start, at night too:
+ * the server says when the next one starts ("remind_next") and a one-time check is booked for then; the page asks for a
+ * check at once when one is set ([lookAt] 0), so even one starting within the hour is told. Each is told once (its key).
  */
 object Alerts {
     private const val WORK = "encore-alerts"
     private const val CHANNEL = "alerts"
     private const val GROUP = "app.encore.tv.alerts"
     private const val MAX_EACH = 6
+    private const val REMIND = "encore-remind"
 
     fun isTV(c: Context): Boolean =
         (c.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
@@ -53,25 +60,54 @@ object Alerts {
         wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
+    /** A one-time check [delaySec] from now: the next reminded programme's start (0: now, one was just set). */
+    fun lookAt(c: Context, delaySec: Long) {
+        if (isTV(c) || !Prefs.alerts(c)) return
+        val req = OneTimeWorkRequestBuilder<AlertsWorker>()
+            .setInitialDelay(delaySec.coerceAtLeast(0), TimeUnit.SECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(c.applicationContext).enqueueUniqueWork(REMIND, ExistingWorkPolicy.REPLACE, req)
+    }
+
     /** One check (on WorkManager's thread). Returns how many it told. */
     fun check(c: Context): Int {
-        if (isTV(c) || !Prefs.alerts(c) || quiet(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))) return 0
+        if (isTV(c) || !Prefs.alerts(c)) return 0
         val server = Prefs.server(c)?.trimEnd('/') ?: return 0
         val o = Http.getJson(c, "/api/tv/alerts")
-        val since = Prefs.alertsSince(c)
-        if (since <= 0.0) { Prefs.setAlertsSince(c, o.optDouble("now", 0.0)); return 0 }   // (the first check here: from now on)
-        val items = o.optJSONArray("items") ?: return 0
-        val fresh = (0 until items.length()).map { items.getJSONObject(it) }
-            .filter { it.optDouble("at", 0.0) > since && it.optString("kind") != "kidask" }   // (a kid's ask: KidAsks, sooner)
-        if (fresh.isEmpty()) return 0
-        Prefs.setAlertsSince(c, fresh.maxOf { it.optDouble("at", 0.0) })
+        val now = o.optDouble("now", 0.0)
+        val next = o.optDouble("remind_next", 0.0)
+        if (now > 0 && next > now) lookAt(c, (next - now).toLong() + 15)   // (the next reminded programme: a look just after it starts)
+        val all = o.optJSONArray("items")?.let { items -> (0 until items.length()).map { items.getJSONObject(it) } } ?: return 0
         val nm = NotificationManagerCompat.from(c)
-        if (!nm.areNotificationsEnabled()) return 0
+        val reminded = programmes(c, nm, server, all, now)
+        if (quiet(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))) return reminded
+        val since = Prefs.alertsSince(c)
+        if (since <= 0.0) { Prefs.setAlertsSince(c, now); return reminded }   // (the first check here: from now on)
+        val fresh = all.filter { it.optDouble("at", 0.0) > since && it.optString("kind") != "kidask" && it.optString("kind") != "programme" }   // (a kid's ask: KidAsks, sooner)
+        if (fresh.isEmpty()) return reminded
+        Prefs.setAlertsSince(c, fresh.maxOf { it.optDouble("at", 0.0) })
+        if (!nm.areNotificationsEnabled()) return reminded
         channel(c)
         val shown = fresh.take(MAX_EACH)
         for (a in shown) post(c, nm, server, a, fresh.size > 1)
         if (fresh.size > 1) summary(c, nm, server, fresh)
-        return shown.size
+        return reminded + shown.size
+    }
+
+    /** Reminded Live TV programmes on now and not told here yet: told at any hour (they were asked for), once each. */
+    private fun programmes(c: Context, nm: NotificationManagerCompat, server: String, all: List<JSONObject>, now: Double): Int {
+        val told = Prefs.remindTold(c).toMutableSet()
+        val due = all.filter {
+            it.optString("kind") == "programme" && it.optString("key") !in told && (it.optJSONObject("item")?.optDouble("stop", 0.0) ?: 0.0) > now
+        }
+        if (due.isEmpty()) return 0
+        told += due.map { it.optString("key") }
+        Prefs.setRemindTold(c, told.sortedBy { it.substringAfterLast(':').toLongOrNull() ?: 0L }.takeLast(50).toSet())   // (keys end in the start)
+        if (!nm.areNotificationsEnabled()) return 0
+        channel(c)
+        for (a in due) post(c, nm, server, a, false)
+        return due.size
     }
 
     private fun channel(c: Context) {
@@ -93,6 +129,7 @@ object Alerts {
 
     private fun title(a: JSONObject) = when (a.optString("kind")) {
         "episode" -> "New episode: " + a.optString("title")
+        "programme" -> "On now: " + a.optString("title")
         else -> a.optString("title")
     }
 
@@ -126,9 +163,9 @@ object Alerts {
         try { nm.notify(GROUP.hashCode(), b.build()) } catch (e: SecurityException) { }
     }
 
-    /** The picture, through the server's own picture proxy (with the sign-in), small. */
+    /** The picture, through the server's own picture proxy (with the sign-in), small; the server's own (a channel's logo) as it is. */
     private fun picture(c: Context, url: String) = if (url.isEmpty()) null else runCatching {
-        val bytes = Http.getBytes(c, "/api/img?u=" + Uri.encode(url) + "&s=320", 1_000_000)
+        val bytes = Http.getBytes(c, if (url.startsWith("/api/")) url else "/api/img?u=" + Uri.encode(url) + "&s=320", 1_000_000)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }.getOrNull()
 }

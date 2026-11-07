@@ -10,9 +10,14 @@ Also episodes a profile asked to be reminded of (Remind me, on a show's or an an
 they're out, and Home's Coming this week (GET /api/tv/coming): followed shows' episodes, Watching anime and reminders
 in the next 7 days, soonest first.
 
+Live TV programmes a profile asked to be reminded of (Remind me in the Guide: hold OK on a later programme) are alerts
+from the minute they start, never from the 10-minute cache; /api/tv/alerts says when the next one starts
+("remind_next"), so the phone app checks then, and an open page shows a note with Watch now (docs/encore-tv-livetv.md).
+
 Only catalog and episode lists are read from the profile's addon (as for New episodes); never a stream.
 """
 import datetime
+import math
 import re
 import time
 import urllib.parse
@@ -142,6 +147,27 @@ def reminder_alert(r):
     return anime_alert(it, it["episode"]) if it.get("type") == "anime" else episode_alert(it)
 
 
+def is_programme(r):
+    return r["item"].get("type") == "programme"
+
+
+def programme_alert(r):
+    """A reminded Live TV programme, on from its start: OK plays its channel."""
+    it = r["item"]
+    return {"key": r["key"], "kind": "programme", "title": it.get("title") or "A programme", "sub": "On " + (it.get("name") or "Live TV"),
+            "thumb": it.get("logo"), "link": "#/play/" + urllib.parse.quote(it["channel"], safe=""), "item": it}
+
+
+def coming_programme(r):
+    it = r["item"]
+    return {"key": r["key"], "kind": "programme", "title": it.get("title") or "A programme", "sub": it.get("name") or "Live TV",
+            "thumb": it.get("logo"), "at": r["at"], "day": None, "timed": True, "link": "#/play/" + urllib.parse.quote(it["channel"], safe=""),
+            "group": r["key"], "reminder": True, "item": it}
+
+
+CHANNEL_RE = re.compile(r"^lt:\d{1,9}:[0-9a-f]{12}$")
+
+
 class AlertsRoutes:
     """Mixed into tv.TVRoutes."""
 
@@ -165,7 +191,8 @@ class AlertsRoutes:
             except (app.UpstreamError, LookupError, ValueError) as e:
                 app.log("alerts: anime skipped:", str(e)[:120])
         now = time.time()
-        out += [reminder_alert(r) for r in app.store.reminders(self.uid, now) if now - WINDOW < r["at"] <= now]   # (Remind me: out now)
+        out += [reminder_alert(r) for r in app.store.reminders(self.uid, now)
+                if now - WINDOW < r["at"] <= now and not is_programme(r)]   # (Remind me: out now; a programme's: api_tv_alerts, fresh)
         bells = app.user_settings(self.user).get("tv_bells") or []
         if bells:
             since = time.time() - WINDOW
@@ -196,7 +223,8 @@ class AlertsRoutes:
         for r in app.store.reminders(self.uid, now):
             if now < r["at"] <= end:
                 it = r["item"]
-                found.append(coming_anime(it, it["episode"], r["at"], True) if it.get("type") == "anime" else coming_episode(it, True))
+                found.append(coming_programme(r) if is_programme(r) else
+                             coming_anime(it, it["episode"], r["at"], True) if it.get("type") == "anime" else coming_episode(it, True))
         found = [x for x in found if x["at"] and now - 3600 < x["at"] <= end]
         found.sort(key=lambda x: (x["at"], x["key"]))
         shows, out = {}, []
@@ -212,11 +240,15 @@ class AlertsRoutes:
         self.send_json({"items": [{k: v for k, v in x.items() if k != "group"} for x in out[:30]]})
 
     def api_tv_reminders(self, qs):
-        self.send_json({"items": [{"key": r["key"], "at": r["at"]} for r in app.store.reminders(self.uid)]})
+        """{"items": [{key, at} (a programme's: its title, channel and channel name too)], "now"}"""
+        now = time.time()
+        prog = lambda r: {k: r["item"].get(k) for k in ("title", "channel", "name")} if is_programme(r) else {}  # noqa: E731
+        self.send_json({"items": [{"key": r["key"], "at": r["at"], **prog(r)} for r in app.store.reminders(self.uid, now)], "now": now})
 
     def api_tv_reminders_set(self, qs):
-        """Remind me: {"kind": "series", "show", "season", "episode"} or {"kind": "anime", "id", "episode"}; "remove": true
-        to take it off. The release time is Encore's own (the show's episode list; AniList's next airing), not the page's."""
+        """Remind me: {"kind": "series", "show", "season", "episode"}, {"kind": "anime", "id", "episode"} or a Live TV
+        programme {"kind": "programme", "channel": "lt:…", "start"}; "remove": true to take it off. The release time is
+        Encore's own (the show's episode list; AniList's next airing; the channel's guide), not the page's."""
         import tv
         b = self.read_body()
         num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 100000 else None  # noqa: E731
@@ -256,18 +288,42 @@ class AlertsRoutes:
             sc = anime.show_card(c)
             at, item = nxt["at"], {"type": "anime", "id": aid, "name": sc.get("show_name") or c.get("name"), "part": sc.get("part"),
                                    "poster": c.get("poster"), "episode": ep}
+        elif b.get("kind") == "programme":
+            import livetv
+            app.need_access(self.user, "tv_addons")
+            cid, start = b.get("channel"), b.get("start")
+            if (not isinstance(cid, str) or not CHANNEL_RE.match(cid) or not isinstance(start, (int, float)) or isinstance(start, bool)
+                    or not math.isfinite(start) or not 0 < start < 1e11):
+                raise ValueError("channel and start")
+            key = f"prog:{cid}:{int(start)}"
+            if b.get("remove") is True:
+                app.store.remove_reminder(self.uid, key)
+                return self.send_json({"ok": True, "key": key, "on": False})
+            row, s, c = livetv.find(self.uid, cid)
+            p = next((p for p in s.programmes(c["key"], start - 1, start + 1) if int(p["start"]) == int(start)), None)
+            if not p:
+                raise LookupError("that programme isn't in the channel's guide")
+            if p["start"] <= now:
+                raise ValueError("that programme has started: it's on now")
+            if not livetv.rating_ok(self.uid, p):
+                raise PermissionError("that programme isn't for this profile")
+            at, item = p["start"], {"type": "programme", "channel": cid, "name": c["name"], "logo": livetv.logo_of(row, c),
+                                    "title": p.get("title") or "", "sub": p.get("sub") or p.get("episode"), "start": p["start"], "stop": p["stop"]}
         else:
-            raise ValueError("kind: series or anime")
+            raise ValueError("kind: series, anime or programme")
         app.store.set_reminder(self.uid, key, item, at)
         app.CACHE.drop(("tvalerts", self.uid))
         self.send_json({"ok": True, "key": key, "on": True, "at": at})
 
     def api_tv_alerts(self, qs):
-        """{"items": [alert + "at"], "unread": count since the profile last looked, "seen", "now"}"""
+        """{"items": [alert + "at"], "unread": count since the profile last looked, "seen", "now", "remind_next": when the
+        next reminded Live TV programme starts (None: none), so a phone checks then}"""
         now = time.time()
         import debrid
         import kids
         items = self.alerts_collect() + kids.alerts_for(self.user)   # (what the adult's kids asked, and their week: fresh)
+        progs = [r for r in app.store.reminders(self.uid, now) if is_programme(r)]
+        items += [programme_alert(r) for r in progs if now - WINDOW < r["at"] <= now]   # (from the minute it starts)
         if not getattr(self, "kid", None):
             items += debrid.alerts_for(self.user)   # (versions Real-Debrid got ready for this profile)
             import stats
@@ -275,7 +331,8 @@ class AlertsRoutes:
         first = app.store.alerts_mark(self.uid, [a["key"] for a in items], now)
         items = sorted(({**a, "at": first.get(a["key"], now)} for a in items), key=lambda a: (-a["at"], a["key"]))
         seen = app.user_settings(self.user).get("alerts_seen") or 0
-        self.send_json({"items": items[:100], "unread": sum(1 for a in items if a["at"] > seen), "seen": seen, "now": now})
+        self.send_json({"items": items[:100], "unread": sum(1 for a in items if a["at"] > seen), "seen": seen, "now": now,
+                        "remind_next": min((r["at"] for r in progs if r["at"] > now), default=None)})
 
     def api_tv_alerts_seen(self, qs):
         """The profile looked at its alerts (the badge clears): {"at": the newest it saw} (default: now)."""

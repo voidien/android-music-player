@@ -31,6 +31,12 @@ side in `web-shared/admin.js` (`liveStatus`).
 - **The Live tab**: Favourites first (this profile's, in its order), then a row per group, each channel with its
   number, logo and what's on (a bar for how far in). **Guide**: channels down, time across, three hours at a time, now
   marked; a programme plays its channel.
+- **Remind me** (0.2.170, the owner's pick 2026-11-06): hold OK on a later programme in the Guide (right-click or the
+  menu key on a computer, a long-press on a phone) → Remind me when it starts (a bell on it; again to take it off). At
+  its start: a note on any open Encore TV page with Watch now (`LiveRemind`: it looks at the next one's start, by the
+  server's clock), a phone notification "On now: …" at any hour (quiet hours are for new things, not what you asked
+  for), and the alert in New for you. It's on Home's Coming this week too. A programme already on, one not in the guide
+  any more, or one above a kids profile's level can't be reminded of.
 - **A channel's page** (`#/play/lt:<addon>:<key>`): what's on now and next, Favourite, Last channel, more in its group.
   Changing channel: Page Up/Down or Channel Up/Down where the browser sees them, a number typed (1.5 s after the last
   digit, or Enter), the phone remote's next/previous, the overlay's **Channels** list (Down while watching on a TV;
@@ -118,6 +124,22 @@ side in `web-shared/admin.js` (`liveStatus`).
 - Kids profiles can reach only the Live routes in `kids.ALLOW`; starting a channel counts as starting something
   (`kids.STARTS`, for bedtime and asks).
 
+## Remind me: how it works
+
+- `POST /api/tv/reminders {"kind": "programme", "channel": "lt:…", "start"}` (`alerts.api_tv_reminders_set`): the
+  programme is looked up in the channel's guide (`livetv.find`, `Source.programmes`, by its start to the second); kept
+  as a reminder `prog:<channel>:<start>` (the same table as a show's or an anime's, `tv_reminders`) with its title, the
+  channel's name and logo, start and stop. `GET /api/tv/reminders` gives a programme's title, channel and name, and
+  the server's `now`.
+- A programme's alert is made fresh on each `GET /api/tv/alerts` (not from `alerts_collect`'s 10-minute cache), from
+  its start; `"remind_next"` is when the next one starts. Its link plays the channel (`#/play/lt:…`).
+- The phone app (`Alerts.kt`): each check books a one-time check (`lookAt`, WorkManager, unique `encore-remind`) 15 s
+  after `remind_next`; setting one in the page asks the app to look now (`EncoreTVAndroid.remindersChanged`), so one
+  starting within the hour is known. Programme alerts are told once each (`Prefs.remindTold`), while still on, at any
+  hour, apart from the hourly watermark. WorkManager may run it a little late when the phone is dozing.
+- Not on a TV box's own notifications (TV boxes don't check alerts); the open page's note is the TV's, and a
+  native player in front of the page hides it.
+
 ## Tests
 
 - `tests/test_iptv.py`: M3U (names with commas, headers, groups), XMLTV times and parsing (by name, cut short),
@@ -127,7 +149,10 @@ side in `web-shared/admin.js` (`liveStatus`).
   switching on, the tab and guide, favourites, a channel playing through the tuner (fMP4, AAC), shared between profiles,
   Bandwidth, kids groups and ratings, the Xtream limit, the nightly check leaving a busy service alone, the reaper,
   removal.
-- `tests/tv_web_test.mjs` (Live TV section): the Live tab, the Guide, a channel playing in the page (an AV1 file read
+- `tests/livetv_test.py` also: Remind me on a later programme (the next to start, Coming this week, refused for one on
+  now, not in the guide, another channel; not another profile's), its alert from the start despite the cache, removal.
+- `tests/tv_web_test.mjs` (Live TV section): the Live tab, the Guide (Remind me: the menu, the bell, the note at its
+  start with Watch now), a channel playing in the page (an AV1 file read
   with `-re` as if live; Playwright's Chromium has no H.264/AAC), Favourite, Page Up, Last channel.
 - After a run, `pgrep -c ffmpeg` should be 0.
 
@@ -135,6 +160,6 @@ side in `web-shared/admin.js` (`liveStatus`).
 
 - Xtream movies and series: matched to titles by their TMDB/IMDb ids as versions (through the iptv part's `streams` and
   `meta`), and in their own rows on the Live tab.
-- The six extras: record from the guide, Remind me, catch-up (Xtream `tv_archive`, M3U `catchup`), pause live (a longer
+- The other extras: record from the guide, catch-up (Xtream `tv_archive`, M3U `catchup`), pause live (a longer
   list of pieces), your teams, two channels at once.
 - The TV app: the remote's channel keys and numbers (the player is native).

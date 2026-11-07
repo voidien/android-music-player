@@ -544,11 +544,16 @@ def chan_id(aid, key):
     return f"lt:{aid}:{key}"
 
 
+def logo_of(r, c):
+    """A channel's logo, through this server (logos are often plain http), or None."""
+    return f"/api/tv/livetv/logo/{r['id']}/{c['key']}" if c.get("logo") else None
+
+
 def public_channel(r, s, c, now, uid):
     cur, nxt = s.now_next(c["key"], now)
     pub = lambda p: p and {k: p.get(k) for k in ("start", "stop", "title", "sub", "episode", "rating", "category")}  # noqa: E731
     return {"id": chan_id(r["id"], c["key"]), "name": c["name"], "group": c["group"], "number": c["number"],
-            "logo": f"/api/tv/livetv/logo/{r['id']}/{c['key']}" if c.get("logo") else None,   # (through this server: logos are often plain http)
+            "logo": logo_of(r, c),
             "source": r["name"], "now": pub(cur), "next": pub(nxt), "ok": rating_ok(uid, cur)}
 
 

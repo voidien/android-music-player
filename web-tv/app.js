@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.169";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.170";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -243,7 +243,7 @@ function toast(msg, ms = 2600, action = null) {
 
 // Text-only layout: no thumbnails, avatars or art are fetched at all (img() gives nothing to load)
 const textOnly = () => document.body.dataset.layout === "text";
-const img = (url, size = 544) => (textOnly() ? "data:," : url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");
+const img = (url, size = 544) => (textOnly() ? "data:," : url?.startsWith("/api/") ? url : url ? `/api/img?u=${enc(url)}&s=${size}` : "/logo.svg");   // (this server's own: a channel's logo)
 document.addEventListener("error", (e) => {
   const el = e.target; if (el.tagName !== "IMG" || el.src.endsWith("/logo.svg") || textOnly()) return;
   if (el.dataset.drop != null) { el.remove(); return; }   // (a channel's logo: its name is there already)
@@ -1344,6 +1344,7 @@ async function start(user) {
   Screen.start();   // a TV box (or a device switched on in Account) listens for its profile's phones
   document.body.classList.toggle("kid", !!user.kid);   // (a kids profile: what it can't use is hidden; the server refuses it anyway)
   if (!user.kid) Alerts.start();   // new episodes and videos: the badge on New (top bar)
+  LiveRemind.start();   // a Live TV programme reminded of: a note with Watch now at its start
   // (playing counts as use; so does controlling a TV: the notification's and lock screen's Play / Pause go through this page)
   PinLock.start({ playing: () => (!!Player.current && !Player.engine.paused) || !!Cast.screen, tv: tvMode, onUnlock: () => route(), signedOut: () => location.reload() });
   Cast.resume().then(() => TypeNote.pending());    // this phone was playing on a TV (and a reply typed meanwhile in the typing notification)
@@ -4167,6 +4168,39 @@ const Remind = {
     };
   },
 };
+// Live TV Remind me (the Guide: hold OK on a later programme): set or taken off here; at its start an open page shows a
+// note with Watch now, and the phone app notifies (Alerts.kt: told by the bridge when one is set, so it knows when to look)
+const LiveRemind = (() => {
+  let timer = 0;
+  const told = new Set();
+  const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  async function set(c, p, on) {
+    try {
+      await api("/api/tv/reminders", { method: "POST", body: { kind: "programme", channel: c.id, start: p.start, ...(on ? {} : { remove: true }) } });
+    } catch (e) { toast(e.message); return false; }
+    toast(on ? `You'll be told when ${p.title} starts, at ${clock(p.start)}` : "Reminder off");
+    try { window.EncoreTVAndroid?.remindersChanged?.(); } catch { /* an older app: its hourly look */ }
+    start();
+    return true;
+  }
+  // what's next, from the server's clock: a note for one that has just started; a look again at the next one's start
+  async function start() {
+    clearTimeout(timer);
+    if (!Features.has("tv_addons")) return;
+    let d;
+    try { d = await api("/api/tv/reminders"); } catch { timer = setTimeout(start, 15 * 60000); return; }
+    const now = d.now || Date.now() / 1000;
+    const progs = (d.items || []).filter((r) => r.key.startsWith("prog:") && r.channel && !told.has(r.key)).sort((x, y) => x.at - y.at);
+    for (const r of progs.filter((x) => x.at <= now && x.at > now - 180)) fire(r);
+    const next = progs.find((x) => x.at > now);
+    timer = setTimeout(start, next ? Math.min(6 * 3600e3, Math.max(1000, (next.at - now) * 1000 + 1500)) : 6 * 3600e3);
+  }
+  function fire(r) {
+    told.add(r.key);
+    toast(`${r.title || "Your programme"} is starting on ${r.name || "Live TV"}`, 60000, { label: "Watch now", run: () => { location.hash = `#/play/${enc(r.channel)}`; } });
+  }
+  return { set, start };
+})();
 // OK on a Continue watching card (or a new episode, or Next up): resume it (the same version), go to its page, another
 // version, or take it off Continue watching
 document.addEventListener("click", (e) => {
@@ -4912,12 +4946,15 @@ const Live = (() => {
     const only = qs.get("g") || "";
     view.innerHTML = `${watchTabs("live")}<div id="l-guide">${loading()}</div>`;
     let d, g, shown = [];
+    const rem = new Set();   // (this profile's Live TV reminders: "prog:<channel>:<start>")
     try {
+      const remP = api("/api/tv/reminders").then((r) => (r.items || []).forEach((x) => rem.add(x.key))).catch(() => {});
       d = await load();
       const favs = new Set(d.favourites);
       shown = (only === "fav" ? d.channels.filter((c) => favs.has(c.id)) : only ? d.channels.filter((c) => c.group === only) : d.channels).slice(0, 200);
       // (only the channels shown: a list can have thousands)
       g = shown.length ? await api(`/api/tv/livetv/guide?start=${start}&hours=${hours}&ids=${enc(shown.map((c) => c.id).join(","))}`, { timeout: 60000 }) : { programmes: {} };
+      await remP;
     } catch (e) { if (!stale(tok)) $("#l-guide").innerHTML = failed(e); return; }
     if (stale(tok)) return;
     if (!d.channels.length) { $("#l-guide").innerHTML = empty(); return; }
@@ -4928,9 +4965,12 @@ const Live = (() => {
     const ticks = Array.from({ length: hours * 2 }, (_, i) => start + i * half);
     const line = (c) => {
       const ps = (g.programmes[c.id] || []).filter((p) => p.stop > start && p.start < end);
-      const cells = ps.map((p) => `<a class="g-prog${p.start <= now && now < p.stop ? " on" : ""}${p.ok === false ? " not" : ""}" href="#/play/${enc(c.id)}"
-          style="left:${x(p.start)};width:calc(${x(p.stop)} - ${x(p.start)})" title="${esc(`${p.title} · ${hm(p.start)}–${hm(p.stop)}`)}">
-          <b>${esc(p.title)}</b><span>${hm(p.start)}–${hm(p.stop)}${p.episode ? ` · ${esc(p.episode)}` : ""}</span></a>`).join("");
+      const cells = ps.map((p) => {   // (a later one: hold OK, right-click or long-press for Remind me)
+        const set = rem.has(`prog:${c.id}:${Math.trunc(p.start)}`), later = p.start > Date.now() / 1000 && p.ok !== false;
+        return `<a class="g-prog${p.start <= now && now < p.stop ? " on" : ""}${p.ok === false ? " not" : ""}${set ? " rem" : ""}" href="#/play/${enc(c.id)}"${later ? ` data-hold data-start="${p.start}"` : ""}
+          style="left:${x(p.start)};width:calc(${x(p.stop)} - ${x(p.start)})" title="${esc(`${p.title} · ${hm(p.start)}–${hm(p.stop)}${set ? " · Reminder set" : ""}`)}">
+          <b>${set ? svg("bell") : ""}${esc(p.title)}</b><span>${hm(p.start)}–${hm(p.stop)}${p.episode ? ` · ${esc(p.episode)}` : ""}</span></a>`;
+      }).join("");
       return cells || `<a class="g-prog none" href="#/play/${enc(c.id)}" style="left:0;width:100%"><span>${reading ? "The guide is still being read…" : "No guide for this channel"}</span></a>`;
     };
     const rowOf = (c) => `<div class="g-row" data-ch="${esc(c.id)}"><a class="g-ch" href="#/play/${enc(c.id)}">${c.number != null ? `<span class="g-num">${c.number}</span>` : ""}${esc(c.name)}</a>
@@ -4941,8 +4981,33 @@ const Live = (() => {
       <div class="chips"><a class="chip ${!only ? "active" : ""}" href="${link({ start })}">All</a>${d.favourites.length ? `<a class="chip ${only === "fav" ? "active" : ""}" href="#/live/guide?g=fav&start=${start}">Favourites</a>` : ""}
         ${d.groups.map((n) => `<a class="chip ${only === n ? "active" : ""}" href="#/live/guide?${new URLSearchParams({ g: n, start })}">${esc(n || "Channels")}</a>`).join("")}</div>
       <div class="actions"><a class="btn" href="${link({ start: start - hours * 3600 })}">← Earlier</a><a class="btn" href="${link({})}">Now</a><a class="btn" href="${link({ start: end })}">Later →</a></div>
+      <p class="muted small g-tip">${tvMode ? "OK plays a channel; hold OK on a later programme to be reminded when it starts." : Desk.on
+        ? "Click a programme to play its channel; right-click a later one to be reminded when it starts." : "Tap a programme to play its channel; long-press a later one to be reminded when it starts."}</p>
       <div class="guide"><div class="g-row g-head"><span class="g-ch"></span><div class="g-line">${ticks.map((t) => `<span class="g-tick" style="left:${x(t)}">${hm(t)}</span>`).join("")}
         ${now >= start && now < end ? `<i class="g-now" style="left:${x(now)}"></i>` : ""}</div></div>${rows}</div>`;
+    // Remind me (the owner's pick, 2026-11-06): hold OK on a later programme, right-click it, long-press it or the menu key
+    const progAt = (e) => {
+      const a = e.target.closest?.(".g-prog[data-start]"), c = a && shown.find((y) => y.id === a.closest(".g-row")?.dataset.ch);
+      const p = c && (g.programmes[c.id] || []).find((y) => String(y.start) === a.dataset.start);
+      return p ? { a, c, p } : null;
+    };
+    const progMenu = (e) => {
+      const t = progAt(e); if (!t) return;
+      e.preventDefault();
+      const { a, c, p } = t, key = `prog:${c.id}:${Math.trunc(p.start)}`, on = rem.has(key);
+      Menu.show(`<div class="menu-head"><div><div class="t-title">${esc(p.title)}</div><div class="t-sub">${esc(c.name)} · ${hm(p.start)}–${hm(p.stop)}</div></div></div>`, [
+        { label: on ? "Reminder set: take it off" : "Remind me when it starts", icon: "bell", run: async () => {
+          if (!await LiveRemind.set(c, p, !on)) return;
+          if (on) rem.delete(key); else rem.add(key);
+          a.classList.toggle("rem", !on);
+          a.querySelector("b").innerHTML = (on ? "" : svg("bell")) + esc(p.title);
+        } },
+        { label: `Watch ${c.name} now`, icon: "play", run: () => { location.hash = `#/play/${enc(c.id)}`; } }]);
+    };
+    const box = $("#l-guide");
+    box.addEventListener("hold", progMenu);
+    box.addEventListener("contextmenu", progMenu);
+    box.addEventListener("keydown", (e) => { if (menuKey(e)) progMenu(e); });
     for (let i = FIRST; i < shown.length; i += 40) {
       await new Promise((ok) => setTimeout(ok, 0));
       if (stale(tok)) return;
@@ -6791,7 +6856,7 @@ const Alerts = (() => {
     if (!last || !last.unread) return;
     try { await api("/api/tv/alerts/seen", { method: "POST", body: { at: last.now } }); last = { ...last, seen: last.now, unread: 0 }; badge(); } catch { /* next time */ }
   }
-  const KIND = { episode: "New episode", anime: "Anime", video: "New video" };
+  const KIND = { episode: "New episode", anime: "Anime", video: "New video", programme: "On now (your reminder)" };
   function when(a) {
     const t = a.at || (a.item?.published) || (a.released ? Date.parse(a.released) / 1000 : 0);
     return t ? ago(t) : "";
@@ -6826,7 +6891,8 @@ const Alerts = (() => {
 
 async function renderAlerts(tok) {
   const head = `<h1>New for you</h1><p class="muted small">New episodes of shows you follow, anime you're watching, and new videos from
-    channels you put a bell on (on a channel's page). The Encore TV app on your phone tells you about them too, about once an hour, never between 10 pm and 8 am.</p>`;
+    channels you put a bell on (on a channel's page), and Live TV programmes you asked to be reminded of (in the Guide), as they start. The Encore TV app on
+    your phone tells you about them too: new things about once an hour, never between 10 pm and 8 am; a programme at its start, whatever the time.</p>`;
   view.innerHTML = head + loading();
   try {
     const r = await Alerts.load();
@@ -7935,7 +8001,7 @@ async function renderAccount(tok) {
       <label class="sb-row"><span>Be a keyboard for the TV (the notification)</span><input type="checkbox" id="acc-typing" ${window.EncoreTVAndroid.typeNotifyOn() ? "checked" : ""}></label></div>` : ""}
     <div class="panel"><h2 class="panel-h">Alerts</h2>
       <p class="muted small">New episodes of shows you follow, anime you're watching, and new videos from channels you put a bell on (on a
-        channel's page) show under the bell at the top. ${window.EncoreTVAndroid?.alertsOn && !tvMode ? "This phone tells you about them too, about once an hour, never between 10 pm and 8 am." : "The Encore TV app on your phone tells you about them too, about once an hour, never between 10 pm and 8 am."}</p>
+        channel's page) show under the bell at the top, and so do Live TV programmes you asked to be reminded of, as they start. ${window.EncoreTVAndroid?.alertsOn && !tvMode ? "This phone tells you about them too" : "The Encore TV app on your phone tells you about them too"}: new things about once an hour, never between 10 pm and 8 am; a programme at its start.</p>
       ${window.EncoreTVAndroid?.alertsOn && !tvMode ? `<label class="sb-row"><span>Tell me on this phone</span><input type="checkbox" id="acc-alerts" ${window.EncoreTVAndroid.alertsOn() ? "checked" : ""}></label>` : ""}
       <p><a class="btn small" href="#/alerts">${svg("bell")} New for you</a></p></div>
     ${CC.panel()}

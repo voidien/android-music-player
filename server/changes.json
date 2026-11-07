@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.170",
+  "date": "2026-11-06",
+  "title": "Remind me for a Live TV programme",
+  "notes": [
+   "In the Live tab's Guide, hold OK on a programme that's still to come (or long-press, right-click, or press the menu key) and pick Remind me when it starts. A bell shows on it in the Guide, and it's on Home's Coming this week.",
+   "When it starts, Encore TV shows a note with Watch now, and the phone app sends a notification at any hour, quiet hours or not (the phone may be a little late when it's asleep).",
+   "OK on a programme still plays its channel. Only programmes your profile may watch can be reminded, and the same menu takes a reminder off."
+  ]
+ },
+ {
   "version": "0.2.169",
   "date": "2026-11-06",
   "title": "Resume at the top of a show's page, and OK on an episode plays it",
@@ -421,11 +431,5 @@
    "In a search, a title over its level shows as just its name, with \"Ask to watch\". Yes is for a day, Always adds it to the allowed list, and No keeps it hidden.",
    "Your alerts: what your kids ask, and each one's week (how long, what) on Sundays."
   ]
- },
- {
-  "version": "0.2.130",
-  "date": "2026-11-04",
-  "title": "The server's own version, and the installer that holds this code (the last commit missed both)",
-  "notes": []
  }
 ]

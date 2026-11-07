@@ -42,6 +42,10 @@
 - **0.2.169:** a show's page (Q7): `#t-play` at the top says Resume S2 E5, Play S2 E6 or Play S1 E1 (the server's
   `resume`: `TvRoutes.resume_of`, else `next_in`); OK on an episode plays it (the version picked for it last, else
   `Titles.similar`, else the best), hold OK goes straight to Versions…; an anime's page works the same way.
+- **0.2.170:** Live TV Remind me: hold OK on a later programme in the Guide → Remind me when it starts (reminders kind
+  `programme`, `alerts.programme_alert`, `remind_next`); at its start a note with Watch now on the page (`LiveRemind`) and
+  the phone's notification at any hour (`Alerts.kt` `lookAt`, `Prefs.remindTold`); Coming this week lists them. A Kotlin
+  change: the APK went out with it.
 
 ## 2026-11-05 afternoon: a computer's browser, anime pictures, and sound tracks in a browser (0.2.147 – 0.2.156, app 1.0.186)
 

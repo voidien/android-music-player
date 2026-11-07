@@ -143,6 +143,10 @@ class Bridge(private val activity: MainActivity) {
         if (on && !was) activity.askNotificationsAgain()
     }
 
+    /** A Live TV reminder was set or taken off (the Guide): this phone looks now, so it knows when the next one starts. */
+    @JavascriptInterface
+    fun remindersChanged() = ui { if (!activity.isTV) Alerts.lookAt(activity, 0) }
+
     @JavascriptInterface
     fun setAlerts(on: Boolean) = ui {
         Prefs.setAlerts(activity, on)

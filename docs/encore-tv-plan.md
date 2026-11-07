@@ -378,7 +378,7 @@ picks, in the order they're built (small first; each a release of its own):
 3. **A focus ring on computers, and light themes at 4.5:1** (Q9); a custom colour can't make the danger red unreadable.
 4. **One name for each thing** (Q12): the Library tab holds Your list (the watchlist, and anime's My list); music's Up next becomes Queue; For you and New for you stay.
 5. **A show's page: Resume S2 E5 (or Play S1 E1) at the top, and OK on an episode plays** (Q7): the version picked last time, or the best one; hold OK for Versions….
-6. **Live TV's Remind me:** hold OK on a programme in the Guide → Remind me; at its start a phone notification and a note on Encore TV with Watch now (it's in New for you too, like Coming this week's).
+6. **Built (0.2.170).** **Live TV's Remind me:** hold OK on a programme in the Guide → Remind me; at its start a phone notification and a note on Encore TV with Watch now (it's in New for you too, like Coming this week's).
 7. **A show's audio and subtitle picks on the server, per profile** (Q14): picked on the TV, used on the phone too.
 8. **The phone remote** (Q8): Previous; the TV's subtitles and audio; arrows and OK for the TV's whole page.
 9. **Films keep playing as sound in a phone browser** (Q15) with the screen off, as YouTube videos do.

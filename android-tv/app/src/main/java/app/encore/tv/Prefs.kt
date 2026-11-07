@@ -45,6 +45,11 @@ object Prefs {
 
     fun setAlertsSince(c: Context, at: Double) = sp(c).edit().putString("alertsSince", at.toString()).apply()
 
+    /** Reminded Live TV programmes already told here (their keys, "prog:<channel>:<start>"). */
+    fun remindTold(c: Context): Set<String> = sp(c).getStringSet("remindTold", emptySet()) ?: emptySet()
+
+    fun setRemindTold(c: Context, keys: Set<String>) = sp(c).edit().putStringSet("remindTold", keys).apply()
+
     /** Their kids' asks as notifications here (KidAsks): this profile has kids profiles. */
     fun kidAsks(c: Context): Boolean = sp(c).getBoolean("kidAsks", false)
 

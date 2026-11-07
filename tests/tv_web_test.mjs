@@ -2104,6 +2104,33 @@ try {
   ok(/Morning News/.test(await page.textContent(".guide")) && /Cartoons/.test(await page.textContent(".guide")) && await page.$(".guide .g-now"),
     "the Guide: channels down, time across, now marked");
   await shot(page, "live-guide");
+  // Remind me (right-click, long-press or hold OK on a later programme): set and marked; at its start an open page shows a
+  // note with Watch now (the phone app notifies: Alerts.kt)
+  ok(/hold OK on a later programme|right-click a later one|long-press a later one/.test(await page.textContent(".g-tip")), "the Guide says how to be reminded");
+  await page.click(".guide .g-prog[data-start] >> nth=0", { button: "right" });
+  await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Remind me when it starts")');
+  await page.click('#menu .menu-item:has-text("Remind me when it starts")');
+  await page.waitForSelector(".guide .g-prog.rem[data-start] b svg");
+  const remSet = await page.evaluate(() => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.find((x) => x.key.startsWith("prog:"))));
+  ok(remSet && remSet.title && /^lt:/.test(remSet.channel) && /You'll be told when/.test(await page.textContent("#toast")), "the Guide: Remind me on a later programme, marked with a bell (" + remSet?.title + ")");
+  await page.evaluate((r) => {   // (as if it has just started)
+    window.__rf = window.fetch;
+    window.fetch = (u, o) => (/\/api\/tv\/reminders$/.test(String(u)) && !o?.method
+      ? Promise.resolve(new Response(JSON.stringify({ now: Date.now() / 1000, items: [{ ...r, at: Date.now() / 1000 - 5 }] }), { headers: { "Content-Type": "application/json" } }))
+      : window.__rf(u, o));
+    return LiveRemind.start();
+  }, remSet);
+  await page.waitForSelector("#toast:not([hidden]) .toast-act");
+  ok(new RegExp(`${remSet.title} is starting on`).test(await page.textContent("#toast")) && (await page.textContent("#toast .toast-act")) === "Watch now",
+    "at its start: a note with Watch now");
+  await page.evaluate(() => { window.fetch = window.__rf; });
+  await page.click("#toast .toast-act");
+  await page.waitForFunction((c) => location.hash === `#/play/${encodeURIComponent(c)}`, remSet.channel);
+  ok(true, "Watch now plays its channel");
+  await page.evaluate((r) => fetch("/api/tv/reminders", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "programme", channel: r.channel, start: +r.key.split(":").at(-1), remove: true }) }), remSet);
+  await page.goto(BASE + "/#/live/guide");
+  await page.waitForSelector(".guide .g-prog");
   await page.click(".guide .g-row:not(.g-head) a.g-ch >> nth=0");
   await page.waitForFunction(() => /Test News/.test(document.querySelector("#w-info .w-title")?.textContent || "") && /Morning News/.test(document.querySelector("#w-info").textContent), null, { timeout: 40000 });
   await page.waitForFunction(() => { const v = [...document.querySelectorAll("video")].find((x) => x.currentTime > 0); return v && v.currentTime > 1.5 && !v.paused; }, null, { timeout: 40000 });

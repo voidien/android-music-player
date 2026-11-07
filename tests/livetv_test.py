@@ -104,6 +104,37 @@ def main():
         g = a.j(f"/api/tv/livetv/guide?start={int(time.time()) - 600}&hours=2")["programmes"]
         check("the Guide: each channel's programmes in the window", [p["title"] for p in g[news["id"]]] == ["Morning News", "Weather"])
         check("a guide window is a number", a.req("/api/tv/livetv/guide?hours=lots")[0] == 400)
+
+        # --- Remind me (the Guide: hold OK on a later programme): an alert from the minute it starts, and when the next starts
+        on_now, wx = g[news["id"]]
+        a.j("/api/tv/alerts")   # (the alerts' 10-minute cache, filled before the reminder's start)
+        r = a.j("/api/tv/reminders", method="POST", body={"kind": "programme", "channel": news["id"], "start": wx["start"]})
+        al, rem = a.j("/api/tv/alerts"), a.j("/api/tv/reminders")
+        check("Remind me on a later programme: set, the next to start, not an alert yet " + json.dumps(r),
+              r["on"] and r["at"] == wx["start"] and r["key"] == f"prog:{news['id']}:{int(wx['start'])}" and al["remind_next"] == wx["start"]
+              and not any(x["kind"] == "programme" for x in al["items"])
+              and any(x["key"] == r["key"] and x["title"] == "Weather" and x["channel"] == news["id"] and x["name"] == "Test News" for x in rem["items"]))
+        cm = a.j("/api/tv/coming")["items"]
+        check("Coming this week has it, playing its channel", any(x["kind"] == "programme" and x["title"] == "Weather" and x["reminder"]
+                                                                   and x["link"] == "#/play/" + news["id"].replace(":", "%3A") for x in cm))
+        check("one on now: no reminder", a.req("/api/tv/reminders", "POST", {"kind": "programme", "channel": news["id"], "start": on_now["start"]})[0] == 400)
+        check("one not in the guide, or a channel not there: none",
+              a.req("/api/tv/reminders", "POST", {"kind": "programme", "channel": news["id"], "start": wx["start"] + 7})[0] == 404
+              and a.req("/api/tv/reminders", "POST", {"kind": "programme", "channel": "lt:999:aaaaaaaaaaaa", "start": wx["start"]})[0] == 404
+              and a.req("/api/tv/reminders", "POST", {"kind": "programme", "channel": news["id"], "start": float("inf")})[0] == 400)
+        check("another profile doesn't have it", not any(x["key"] == r["key"] for x in b.j("/api/tv/reminders")["items"]))
+        import sqlite3
+        db = sqlite3.connect(os.path.join(data, "encore.db"))
+        with db:
+            db.execute("UPDATE tv_reminders SET at=? WHERE key=?", (time.time() - 5, r["key"]))   # (as if it started)
+        db.close()
+        al = a.j("/api/tv/alerts")
+        pa = next((x for x in al["items"] if x["key"] == r["key"]), None)
+        check("from its start: an alert at once (not after the cache), OK plays its channel " + json.dumps(pa),
+              pa and pa["kind"] == "programme" and pa["title"] == "Weather" and pa["sub"] == "On Test News"
+              and pa["link"] == "#/play/" + news["id"].replace(":", "%3A") and pa["item"]["stop"] == wx["stop"] and al["remind_next"] is None)
+        off = a.j("/api/tv/reminders", method="POST", body={"kind": "programme", "channel": news["id"], "start": wx["start"], "remove": True})
+        check("taken off", off["on"] is False and not any(x["key"] == r["key"] for x in a.j("/api/tv/reminders")["items"]))
         st_ = a.j(f"/api/admin/livetv/{lid}/check?dead=1", method="POST")
         names = [c["name"] for c in a.j("/api/tv/livetv")["channels"]]
         check("a channel that doesn't play: hidden after the check " + json.dumps(st_), "Broken Channel" not in names and st_["hidden"] == 1
