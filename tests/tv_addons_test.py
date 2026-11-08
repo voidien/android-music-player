@@ -501,6 +501,12 @@ def main():
               bst.get("state") == "ready" and bst["matched"] is True and bst["audio"] and bst["subs"] == 1 and bst["progress"] == 100
               and bst["sound"]["codec"] == "aac" and bst["sound"]["channels"] == 2 and bst["sound"]["kbps"] > 0 and -70 < bst["sound"]["lufs"] < 0
               and bst["donor"] == dual["v"])
+        # pinned (the owner, 2026-11-07: "keep it at the top of the version list pinned"): first in Versions…, and the one
+        # that plays when none is picked
+        pv = a.j("/api/tv/addon/streams/movie/tt0000048")["versions"]
+        check("borrowed tracks: that version is pinned first in Versions… " + json.dumps([(x["height"], x.get("pinned")) for x in pv]),
+              pv[0]["v"] == raw4k["v"] and pv[0]["pinned"] is True and not any(x["pinned"] for x in pv[1:]))
+        check("and it's the one that plays when none is picked", a.j("/api/tv/addon/play/movie/tt0000048")["version"]["v"] == raw4k["v"])
         offer = a.j(f"/api/tv/addon/play/movie/tt0000048?v={dual['v']}")
         check("borrowed tracks: a version with English offers nothing; the 4K's plan offers it (the app's Audio menu) until it's ready",
               "lend" not in offer and "borrowed" not in offer)

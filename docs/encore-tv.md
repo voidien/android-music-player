@@ -937,6 +937,11 @@ based browsing." Answered on a decisions page (my pick on each, and all five ide
   Dub when the version playing has no English (and for the next episode's version like it); while it plays, Encore
   asks every 20 s and offers Switch when it's ready (the same place, with the English).
 
+- **Pinned (0.2.197; the owner, 2026-11-07: "After using a version of downloading english audio for it, can we keep it
+  at the top of the version list pinned?"):** a version this profile got English for (ready, or being made: not a
+  failed one) is first in Versions… with "📌 Pinned", shown whatever the chips say, and is the one that plays when none
+  is picked (before the fits-this-connection rule). Per movie or episode (`tv.pinned_first`; the versions' `pinned`).
+
   **0.2.146 (the box test with a test profile, 2026-11-05):** the next episode's English was got ready for one version
   and the player then opened another (the server guessed the version on its own; the page picks it with
   `Titles.similar`), so it started in Japanese. Now the page names it: half a minute into an episode that plays with

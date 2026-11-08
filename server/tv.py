@@ -2494,10 +2494,20 @@ class AddonRoutes:
             started += 1
         self.send_json({"ok": True, "started": started})
 
+    def pinned_first(self, type_, item, found):
+        """(versions, pinned): a version this profile got English audio for (borrow.py: ready, or being made) first,
+        the ready one before one on its way (the owner, 2026-11-07: "After using a version of downloading english
+        audio for it, can we keep it at the top of the version list pinned?"). A kids profile borrows none."""
+        rows = {} if getattr(self, "kid", None) else app.store.borrow_for_item(self.uid, type_, item)
+        pins = {v: r["status"] for v, r in rows.items() if r and r["status"] != "failed"}
+        if not pins:
+            return found, pins
+        return sorted(found, key=lambda s: (s["public"]["v"] not in pins, pins.get(s["public"]["v"]) != "ready")), pins
+
     def api_tv_addon_streams(self, qs, type_, item):
-        """The versions of a movie or an episode, best first (the addon's order)."""
+        """The versions of a movie or an episode, best first (the addon's order; one with English audio got for it, pinned first)."""
         a = self.addon()
-        found = anime.order_streams(self.user, item, self.addon_streams(a, type_, item, fresh=self.q1(qs, "fresh") == "1"))
+        found, pins = self.pinned_first(type_, item, anime.order_streams(self.user, item, self.addon_streams(a, type_, item, fresh=self.q1(qs, "fresh") == "1")))
         has = not getattr(self, "kid", None) and app.store.get_debrid(self.uid)
         mine, acct = (debrid.ready_hashes(self.uid), debrid.on_account(self.uid)) if has else (None, {})
 
@@ -2519,7 +2529,8 @@ class AddonRoutes:
         def fit(p):
             kbps = version_kbps(p, runtime)
             return {"kbps": kbps, "fits": fits(kbps, speed)}
-        self.send_json({"versions": [{**s["public"], **fit(s["public"]), **({"rd": rd(s.get("hash"))} if has else {}), **lend(s)} for s in found],
+        self.send_json({"versions": [{**s["public"], **fit(s["public"]), **({"rd": rd(s.get("hash"))} if has else {}), **lend(s),
+                                      "pinned": s["public"]["v"] in pins} for s in found],
                         "debrid": bool(has), "speed": speed})
 
     def device_speed(self):
@@ -2555,7 +2566,7 @@ class AddonRoutes:
         """How to play one version (?v=; the first one without it): always through the server, never the link itself
         (its "direct" is null for older apps): Real-Debrid and the addon only ever see the server's address."""
         a = self.addon()
-        found = anime.order_streams(self.user, item, self.addon_streams(a, type_, item))
+        found, pins = self.pinned_first(type_, item, anime.order_streams(self.user, item, self.addon_streams(a, type_, item)))
         v = self.q1(qs, "v")
         # (none picked: the addon's first, but one the debrid service has already before one it doesn't: that plays its
         # "not cached yet" clip)
@@ -2563,7 +2574,8 @@ class AddonRoutes:
         mine, acct = (debrid.ready_hashes(self.uid), debrid.on_account(self.uid)) if has else ({}, {})
         ready = [x for x in found if not x["public"].get("other") and (x["public"].get("cached") is not False
                  or (mine.get(x.get("hash") or "") or {}).get("done") or (x.get("hash") or "") in acct)]
-        if not v and ready:   # (and one this device keeps up with before one it doesn't, when that's known: the owner's pick)
+        if not v and ready and not (ready[0]["public"]["v"] in pins):   # (one this device keeps up with before one it doesn't, when that's
+            # known: the owner's pick; a pinned one, with the English audio got for it, whatever its speed)
             speed, runtime = self.device_speed(), self.runtime_of(a, type_, item)
             ready = [x for x in ready if fits(version_kbps(x["public"], runtime), speed) is not False] or ready
         s = next((x for x in found if x["public"]["v"] == v), None) if v else (ready[0] if ready else found[0] if found else None)

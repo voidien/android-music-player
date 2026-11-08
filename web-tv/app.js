@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.196";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.197";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3883,7 +3883,7 @@ const Titles = (() => {
     // (the addon's first, a Ready one before one that isn't, one this device keeps up with before one it doesn't: v.fits, the
     // server's measure of how fast video reaches it; the owner's pick, 2026-11-06)
     const ready = (v) => !v.other && (v.cached !== false || v.rd?.ready);
-    if (!like) return vs.find((v) => ready(v) && v.fits !== false) || vs.find(ready) || vs[0];
+    if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => ready(v) && v.fits !== false) || vs.find(ready) || vs[0];
     const exact = vs.find((v) => v.v === like.v);
     if (exact) return exact;
     let top = null, score = -Infinity;
@@ -3957,7 +3957,7 @@ const Titles = (() => {
   function sub(v) {
     let lines = v.lines.length ? v.lines : [v.name.trim() ? tags(v) : "", v.filename].filter(Boolean);
     if (v.rd?.ready) lines = lines.filter((x) => !/\bnot ready\b/i.test(x));   // (on Real-Debrid now: the addon's "Not Ready" is old news)
-    const rd = [v.rd?.ready ? "⚡ On RD" : v.rd && !v.rd.failed && !v.rd.dead ? `⏳ RD ${v.rd.progress}%` : "",
+    const rd = [v.pinned ? "📌 Pinned" : "", v.rd?.ready ? "⚡ On RD" : v.rd && !v.rd.failed && !v.rd.dead ? `⏳ RD ${v.rd.progress}%` : "",
       v.borrow?.state === "ready" ? "＋ English audio" : /^(queued|waiting|reading|aligning)$/.test(v.borrow?.state || "") ? `⏳ English audio ${v.borrow.progress}%`
         : v.borrow?.state === "can" ? (tvMode ? "English audio: hold OK" : "English audio: ⋮") : ""]
       .filter(Boolean).join(" · ");
@@ -4066,7 +4066,8 @@ const Titles = (() => {
       const tagged = vs.map((v) => VF.of(v));
       const count = (g, c) => tagged.filter((t) => t[g.k].includes(c.v) && groups.every((o) => o.k === g.k || !want[o.k].length || want[o.k].some((x) => t[o.k].includes(x)))).length;
       const hit = vs.filter((v) => { const t = VF.of(v); return groups.every((g) => !want[g.k].length || want[g.k].some((x) => t[g.k].includes(x))); });
-      const list = hit.length ? hit : vs;
+      // (one with English audio got for it: pinned at the top, whatever the chips say; the owner, 2026-11-07)
+      const list = [...vs.filter((v) => v.pinned), ...(hit.length ? hit : vs).filter((v) => !v.pinned)];
       const n = `${vs.length} version${vs.length === 1 ? "" : "s"}`;
       const line = !any ? n : hit.length ? `${hit.length} of ${n}` : `${n} · none match your chips, so here are all of them`;
       const chips = groups.length ? `<div class="vf" id="vf">${groups.map((g) => `<div class="chips wrap vf-row"><span class="muted small vf-lab">${g.name}</span>${g.chips.map((c) =>

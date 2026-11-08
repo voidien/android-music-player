@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.197",
+  "date": "2026-11-07",
+  "title": "A version you got English audio for stays at the top",
+  "notes": [
+   "Once you've had English audio added to a version (from another version), that version is pinned at the top of Versions… with \"📌 Pinned\", even when your chips would hide it.",
+   "It's also the version that plays when you press Play without picking one."
+  ]
+ },
+ {
   "version": "0.2.196",
   "date": "2026-11-07",
   "title": "The Anime tab no longer stops at \"AniList is busy\"",
@@ -411,19 +420,6 @@
    "Kids profiles see only the groups an admin allows for them, and nothing rated above their level.",
    "Your server reads each channel from the service once and everyone watching it shares that one connection. Your service's limit on channels at once is kept: one more says what's already on. Channels play only through your server.",
    "Not yet: the TV app's remote channel keys, Xtream movies and series, recording, catch-up and the other extras. They come next."
-  ]
- },
- {
-  "version": "0.2.157",
-  "date": "2026-11-06",
-  "title": "More than one addon for movies and shows",
-  "notes": [
-   "Admins can add addons for everyone on Profiles & server → Addons for movies & shows: a Stremio addon by its link (and, later, Encore's own, such as Live TV). Each one is off until a profile switches it on.",
-   "Each profile switches them on under Account → Movies & shows → More addons. Admins can do it for any profile there or on Profiles & server, kids profiles too. \"On for everyone\" leaves kids profiles out.",
-   "Rows, search, versions and subtitles come from your own addon and the ones you've switched on, together. Rows from an added addon say which one they're from, and so does a version in Versions… (\"From Free Films\").",
-   "Your own addon (your AIOStreams) stays first and is asked as before. An addon with titles of its own (its own kind of id) answers for those alone.",
-   "One addon failing doesn't stop the others' versions. Profiles & server says when each addon last answered, or since when it's been failing, and Server stats → Speed times each one under its own name.",
-   "Everything still plays only through your server."
   ]
  }
 ]
