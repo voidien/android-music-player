@@ -129,6 +129,14 @@ def main():
         check("sub: Japanese audio, English subtitles on", a.j("/api/tv/addon/play/series/kitsu:1:1")["tracks"] == {"audio": ["ja", "en"], "subs": "en"})
         check("another profile's order is its own", b.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"][0]["lang"] == "dual"
               and b.j("/api/tv/anime/1001")["entry"] is None)
+        # another season's versions (the owner, 2026-11-07: Reincarnated as a Sword S2 E3 played season 1's E3): kitsu 2 is
+        # season 2 in the id file, and the addon's dual-audio file says S01E01
+        v2 = a.j("/api/tv/addon/streams/series/kitsu:2:1")["versions"]
+        check("season 2: a version that says season 1 goes last, marked " + json.dumps([(x["filename"], x.get("other"), x.get("season_said")) for x in v2]),
+              v2[-1]["filename"] == "Test.Anime.S01E01.1080p.Dual.Audio.mkv" and v2[-1]["other"] is True and v2[-1]["season_said"] == 1
+              and not any(x.get("other") for x in v2[:-1]))
+        check("and isn't the one that plays", "S01E01" not in a.j("/api/tv/addon/play/series/kitsu:2:1")["version"]["filename"])
+        check("season 1: the same file is fine", not any(x.get("other") for x in a.j("/api/tv/addon/streams/series/kitsu:1:1")["versions"]))
         # Skip intro / recap / credits (AniSkip, by MyAnimeList id: kitsu 1 = AniList 1001 = MAL 5001)
         sk = a.j("/api/tv/anime/skips/series/kitsu:1:1?len=1420")["items"]
         check("anime skips: the intro and credits made for this cut (by its length), junk left out",

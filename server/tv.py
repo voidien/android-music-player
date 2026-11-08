@@ -383,7 +383,23 @@ def _addon_streams(uid, a, type_, item, fresh=False):
                 return busy.result(timeout=90)
             except Exception:
                 pass   # (it failed: ask now)
-    return app.CACHE.put(key, addonset.streams(a, type_, item, lambda p: part_call(p, "streams", type_, item)), 1800)
+    found = addonset.streams(a, type_, item, lambda p: part_call(p, "streams", type_, item))
+    if type_ == "series":   # (versions that say another season: last, never picked for you)
+        found = addons.other_seasons(found, season_asked(item))
+    return app.CACHE.put(key, found, 1800)
+
+
+def season_asked(item):
+    """The season an episode's id is of: "tt…:2:3" -> 2, "tmdb:…:2:3" -> 2, an anime's "kitsu:…:3" -> its entry's
+    TV season in the id file (animemap), else None."""
+    p = item.split(":")
+    if p[0].startswith("tt") and len(p) == 3 and p[1].isdigit():
+        return int(p[1]) or None
+    if p[0] == "tmdb" and len(p) == 4 and p[2].isdigit():
+        return int(p[2]) or None
+    if p[0] == "kitsu" and len(p) == 3 and p[1].isdigit():
+        return anime.animemap.season_of_kitsu(int(p[1]))
+    return None
 ROWS_FRESH, ROWS_KEEP = 1800, 6 * 3600   # an addon's rows: asked again after 30 min, in the background; shown up to 6 h old meanwhile
 SEARCH_POOL = concurrent.futures.ThreadPoolExecutor(12, "tv-search")   # movies & shows search: its own, so it never waits behind the rest
 SEARCH_GEN = {}                    # profile -> its latest search (older ones' catalogs not started yet are skipped)

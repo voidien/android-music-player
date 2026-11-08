@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.194";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.195";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3888,7 +3888,7 @@ const Titles = (() => {
     if (exact) return exact;
     let top = null, score = -Infinity;
     vs.forEach((v, i) => {   // (one the debrid service doesn't have yet plays its "not cached" clip: a Ready one first)
-      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0)
+      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) - (v.unsure_season ? 300 : 0)
         - (v.fits === false ? 400 : 0) + alike(v, like) - i * 0.5;   // (too big for this connection: one that fits first)
       if (n > score) { score = n; top = v; }
     });
@@ -3961,7 +3961,7 @@ const Titles = (() => {
       v.borrow?.state === "ready" ? "＋ English audio" : /^(queued|waiting|reading|aligning)$/.test(v.borrow?.state || "") ? `⏳ English audio ${v.borrow.progress}%`
         : v.borrow?.state === "can" ? (tvMode ? "English audio: hold OK" : "English audio: ⋮") : ""]
       .filter(Boolean).join(" · ");
-    const warn = v.other ? "⚠ maybe another title"   // (addons.other_titles: another year, or a show's episodes)
+    const warn = v.other ? (v.season_said ? `⚠ says season ${v.season_said}: maybe another season` : "⚠ maybe another title")   // (addons.other_titles: another year, or a show's episodes; other_seasons: another season)
       : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), inside(v.probe), v.from ? `From ${v.from}` : "", rd, warn].filter(Boolean).join("\n");   // (from: an added addon's)   // (the RD mark next to a warning, not instead of it)

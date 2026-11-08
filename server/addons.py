@@ -589,6 +589,47 @@ YEAR_RE = re.compile(r"(?<![\dx])(19[2-9]\d|20[0-4]\d)(?![\dpx])", re.I)
 EPISODE_RE = re.compile(r"\bS\d{1,2}[ ._-]?E\d{1,3}\b", re.I)
 
 
+# a season a version's text names: "S02E03", "S2", "S01-S03", "Season 2", "2nd Season"
+_SEASON_RES = (re.compile(r"(?<![A-Za-z0-9])S(\d{1,2})(?:\s*[-\u2013~]\s*S(\d{1,2}))?(?=E\d|[^A-Za-z0-9]|$)", re.I),
+               re.compile(r"\bSeasons?[ ._-]?(\d{1,2})(?:\s*[-\u2013~]\s*(\d{1,2}))?\b", re.I),
+               re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)[ ._-]Season\b", re.I))
+
+
+def seasons_said(p):
+    """The seasons a version says it is of, by its file name (else its name and lines): {2}, {1, 2, 3} for "S01-S03";
+    empty when it doesn't say (most anime releases of a first season don't)."""
+    for text in (p.get("filename") or "", " ".join([p.get("name") or ""] + list(p.get("lines") or []))):
+        out = set()
+        for rx in _SEASON_RES:
+            for m in rx.finditer(text):
+                a = int(m.group(1))
+                b = int(m.group(2)) if len(m.groups()) > 1 and m.group(2) else a
+                out |= set(range(a, min(b, a + 40) + 1)) if b >= a else {a}
+        if out:
+            return out
+    return set()
+
+
+def other_seasons(out, season):
+    """An episode's versions of another season (an anime addon that turns Kitsu's "season 2, episode 3" into IMDb's
+    season 1, episode 3; the owner, 2026-11-07: "a lot of season 1 episodes are playing for the season 2 listing"):
+    marked "other" with the season they say, after the rest, never picked for you. When some say the season asked
+    for, those that say none come after them (an anime's first season's releases name no season)."""
+    if not season or len(out) < 1:
+        return out
+    said = [seasons_said(c["public"]) for c in out]
+    for c, s in zip(out, said):
+        if s and season not in s:
+            c["public"]["other"] = True
+            c["public"]["season_said"] = min(s)
+    explicit = any(season in s for s in said)
+    for c, s in zip(out, said):
+        if season > 1 and explicit and not s and not c["public"].get("other"):
+            c["public"]["unsure_season"] = True
+    rank = lambda c: 2 if c["public"].get("other") else 1 if c["public"].get("unsure_season") else 0  # noqa: E731
+    return sorted(out, key=rank)
+
+
 def year_of(p):
     """The year a version's file name (else its text) says, or None."""
     for text in (p.get("filename") or "", " ".join([p.get("name") or ""] + list(p.get("lines") or []))):

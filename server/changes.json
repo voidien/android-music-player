@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.195",
+  "date": "2026-11-07",
+  "title": "An episode's versions from another season aren't picked any more",
+  "notes": [
+   "Some anime addons answer a later season's episode with season 1's episode of the same number: Reincarnated as a Sword season 2, episode 3 played season 1's episode 3. A version whose file says another season now goes to the end of Versions…, says \"⚠ says season 1: maybe another season\", and is never the one that plays by itself.",
+   "When some versions say the right season, those that don't say a season come after them. An anime's first season's files often name no season.",
+   "The same goes for regular shows: a version that says S01E03 isn't picked for season 2, episode 3."
+  ]
+ },
+ {
   "version": "0.2.194",
   "date": "2026-11-07",
   "title": "The Guide's Kind and Country chips",
@@ -414,17 +424,6 @@
    "Your server can now drive a Roku as one of your screens: a Roku asks it for what to play (it can't keep a line open the way the Encore TV app does), and your phone sees it in Play from your phone like any other TV.",
    "The Roku app itself is ready to try: you put the Roku in developer mode, and it's installed from the computer. On the Roku you type your server's address once and sign in with a code on your phone (Account, then Link a TV). Then you pick a movie, an episode or a video on your phone and choose the Roku; it plays through your server, with subtitles, and Continue watching knows where you stopped.",
    "Not tried on a real Roku yet. The full app with its own rows and menus comes after."
-  ]
- },
- {
-  "version": "0.2.155",
-  "date": "2026-11-06",
-  "title": "Subtitles from OpenSubtitles that fit the version you're watching",
-  "notes": [
-   "Encore now asks OpenSubtitles with the version's own fingerprint (its hash, size and file name), so subtitles made for that exact release come first.",
-   "Then it checks the first few against the version's sound: where people speak against where each subtitle's lines are. One that's late or early, or made for another frame rate (25 against 23.976), is moved and stretched to fit this version.",
-   "When English subtitles come on by themselves (sound in another language, or an anime on Sub) and the version has none of its own, the one that fits is the one that comes on. The subtitles menu says \"English (OpenSubtitles, fits)\" or \"timed to this version\".",
-   "The check takes a minute or two and runs when a version starts and for the next episode ahead, so from the next episode on (and the next time you play a movie) the right one is ready."
   ]
  }
 ]

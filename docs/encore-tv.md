@@ -652,6 +652,14 @@ for playing on the box only. Found and fixed:
   one most of them say ("The Dark Knight Rises (2012)" under The Dark Knight), or a show's episodes ("E01-50",
   S01E02), are marked `other`, go last, say "⚠ maybe another title", and are never picked for you (the plan's first
   Ready one, `Titles.best`, Real-Debrid's ahead). "COMPLETE" on a movie is its whole disc, not another title.
+- **Another season's versions** (`addons.other_seasons`, 0.2.195; the owner, 2026-11-07: "a lot of season 1 episodes
+  are playing for the season 2 listing", Reincarnated as a Sword S2 E3): an anime addon can turn Kitsu's season 2,
+  episode 3 into IMDb's season 1, episode 3. An episode's versions whose file name (else name) says another season
+  (S01E03, S1, Season 1, 1st Season, S01-S03 without it) are marked `other` with `season_said`, go last, say
+  "⚠ says season 1: maybe another season" and are never picked. When some say the season asked for, those that say
+  none (an anime's first season's releases name none) come after them (`unsure_season`; the page's `best` −300). The
+  season asked: the id's own (`tt…:2:3`), or for `kitsu:…` its entry's TMDB/TVDB season in the id file
+  (`animemap.season_of_kitsu`); not known: as they are. All of them another season: the first still plays.
 - **The corner player's ✕** hid it without putting the remote back, and the WebView put the focus on the logo:
   `Player.dockGone` puts it back where it was on the page.
 - **A dark band down every backdrop card**: the rating badge, pinned top and (from `.badge`) bottom.

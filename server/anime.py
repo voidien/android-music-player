@@ -459,7 +459,8 @@ def order_streams(user, item, found):
     aid = animemap.anilist_of_kitsu(int(parts[1])) if len(parts) > 1 and parts[1].isdigit() else None
     e = app.store.anime_entry(user["id"], aid) if aid else None
     rank = {k: i for i, k in enumerate(animelist.lang_order(audio_pref(user, e)))}
-    return sorted(found, key=lambda s: rank.get(s["public"].get("lang"), 2))
+    # (another season's last, and one that names no season after those that name this one: addons.other_seasons)
+    return sorted(found, key=lambda s: (bool(s["public"].get("other")), bool(s["public"].get("unsure_season")), rank.get(s["public"].get("lang"), 2)))
 
 
 # ------------------------------------------------------------ AniList sync (per profile, optional)

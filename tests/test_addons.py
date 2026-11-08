@@ -88,6 +88,33 @@ def test_streams_keep_links_with_a_url_only():
         assert addons.clean_stream(bad) is None
 
 
+def test_another_seasons_versions_go_last():
+    """The owner, 2026-11-07: Reincarnated as a Sword season 2, episode 3 played season 1's episode 3 (an anime addon
+    that turns Kitsu's season 2 into IMDb's season 1)."""
+    def v(filename, name="AIO", lines=""):
+        return addons.clean_stream({"name": name, "description": lines, "url": f"https://cdn.example/{abs(hash(filename + name + lines))}.mkv",
+                                    "behaviorHints": {"filename": filename}})
+    s = addons.seasons_said
+    assert s({"filename": "Show.S02E03.1080p.mkv"}) == {2} and s({"filename": "[SubsPlease] Tensei Shitara Ken Deshita S2 - 03 (1080p).mkv"}) == {2}
+    assert s({"filename": "Tensei Shitara Ken Deshita 2nd Season - 03.mkv"}) == {2} and s({"filename": "Show Season 2 Episode 3.mkv"}) == {2}
+    assert s({"filename": "", "name": "Show S01-S03 1080p"}) == {1, 2, 3} and s({"filename": "[SubsPlease] Tensei Shitara Ken Deshita - 03 (1080p).mkv"}) == set()
+    assert s({"filename": "Movie.DTS-HD.MA.5.1.x265.HDR10.mkv"}) == set() and s({"filename": "Show.S02E03.mkv", "name": "S01"}) == {2}, "the file name first"
+    out = [v("[SubsPlease] Tensei Shitara Ken Deshita - 03 (1080p) [ABC123].mkv"),   # (season 1's: names no season)
+           v("Reincarnated.as.a.Sword.S01E03.1080p.WEB.x264.mkv"),
+           v("[Erai-raws] Tensei Shitara Ken Deshita 2nd Season - 03 [720p].mkv"),
+           v("Reincarnated.as.a.Sword.S02E03.1080p.WEB.x264.mkv"),
+           v("", "AIO", "Tensei Shitara Ken Deshita S01 1080p Batch")]
+    got = addons.other_seasons(list(out), 2)
+    names = [c["public"]["filename"] or c["public"]["lines"][0] for c in got]
+    assert names[:2] == ["[Erai-raws] Tensei Shitara Ken Deshita 2nd Season - 03 [720p].mkv", "Reincarnated.as.a.Sword.S02E03.1080p.WEB.x264.mkv"], names
+    assert got[2]["public"].get("unsure_season") and not got[2]["public"].get("other"), "naming no season: after those that say season 2"
+    assert [c["public"].get("season_said") for c in got[3:]] == [1, 1] and all(c["public"]["other"] for c in got[3:])
+    one = [v("Show.S01E03.mkv"), v("[SubsPlease] Show - 03 (1080p).mkv"), v("Show.S02E03.mkv")]
+    got1 = addons.other_seasons(list(one), 1)
+    assert not any(c["public"].get("unsure_season") for c in got1) and [bool(c["public"].get("other")) for c in got1] == [False, False, True]
+    assert addons.other_seasons(list(one), None) == one, "a season not known: as they are"
+
+
 def test_another_titles_versions_go_last():
     """The box test of 2026-11-05: "The Dark Knight Rises (2012)" and an "E01-50" pack under The Dark Knight (2008)."""
     def v(filename, desc=""):

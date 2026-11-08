@@ -174,6 +174,14 @@ def group_members(key):
     return list(_STATE["by_group"].get(key) or [])
 
 
+def season_of_kitsu(kitsu_id):
+    """The TV season (TMDB's, else TVDB's) a Kitsu entry is, from the id file: 2 for a second season; None when the
+    file doesn't say or it's a special (season 0)."""
+    refresh()
+    e = _STATE["by_kitsu"].get(kitsu_id)
+    return e["season"] if e and isinstance(e.get("season"), int) and e["season"] > 0 else None
+
+
 def anilist_of_kitsu(kitsu_id):
     refresh()
     e = _STATE["by_kitsu"].get(kitsu_id)
