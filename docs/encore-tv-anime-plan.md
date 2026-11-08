@@ -43,7 +43,13 @@ profile's AIOStreams; the Anime tab's browsing and lists work without it.
   no key; a profile's list needs its AniList sign-in.
   - **The rate limit is shared by the whole server**: 90 requests a minute, cut to **30 a minute** while AniList
     is in its current degraded state. So:
-    - one server-wide limiter, about 25 a minute, which queues requests and honours `Retry-After`
+    - one server-wide limiter, about 25 a minute and at most 6 in any 10 seconds (AniList limits bursts too), which
+      queues requests, honours `Retry-After` and waits for `X-RateLimit-Reset` when `X-RateLimit-Remaining` is 0
+    - **answers kept apart** (`server/alcache.py`, 0.2.196; the owner, 2026-11-07: "I keep getting anilist is
+      busy"): cards, relations, a show's seasons, the charts and searches, saved to `DATA_DIR/anilist-cache.json`
+      every minute so a restart (each release) doesn't start by asking for everything again; when AniList is busy
+      or can't be reached, the last answer (up to two weeks old) is given instead of an error. They used to share
+      the server's 2000-entry cache with everything else, one entry per card, and were pushed out quickly.
     - batched queries (`Page { media(id_in: [...]) }`, up to 50 at a time)
     - caches: details for a day, season charts 6 h, airing 1 h, a list pull at most every 15 min per profile
     - nothing polled by devices (the standing energy rule)

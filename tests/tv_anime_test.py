@@ -54,7 +54,7 @@ def main():
            "STREAM_HOSTS": "127.0.0.1", "IMG_HOSTS": "ytimg.com", "TV_ADDON_IMG_HOSTS": "127.0.0.1", "STREAM_CHUNK_KB": "64",
            "MIN_FREE_GB": "0", "YTDLP_AUTO_UPDATE": "0", "RATE_PER_SEC": "1000", "RATE_BURST": "100000", "TV_LIVE_CHECK": "0",
            "ENCORE_FEATURES": "tv_addons,tv_anime", "TV_ADDON_HOSTS": f"127.0.0.1:{MEDIA}", "TV_ADDON_META_URL": "", "TV_OPENSUBTITLES_URL": "",
-           "ANILIST_URL": f"{m}/anilist/graphql", "ANILIST_OAUTH_URL": f"{m}/anilist/oauth", "ANILIST_RATE": "1000",
+           "ANILIST_URL": f"{m}/anilist/graphql", "ANILIST_OAUTH_URL": f"{m}/anilist/oauth", "ANILIST_RATE": "1000", "ANILIST_BURST": "1000", "ANILIST_CACHE_SAVE": "1",
            "ANILIST_CLIENT_ID": "alid", "ANILIST_CLIENT_SECRET": "alsecret", "ANILIST_REDIRECT_URL": f"http://127.0.0.1:{TV}/al/done",
            "ANIME_MAP_URL": f"{m}/anime-map.json", "KITSU_URL": f"{m}/kitsu", "ANISKIP_URL": f"{m}/aniskip",
            "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"{m}/trakt", "TRAKT_IMPORT_EVERY": "1"}
@@ -296,12 +296,28 @@ def main():
 
         # --- .env is copied once: a restart with other .env values keeps what the admin page has
         a.j("/api/admin/settings", method="POST", body={"anilist_client_id": "changed-on-page"})
+        time.sleep(2.5)   # (AniList's answers saved: ANILIST_CACHE_SAVE)
         procs[1].terminate()
         procs[1].wait(10)
         procs[1] = subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env={**env, "ANILIST_CLIENT_ID": "from-env", "ENCORE_FEATURES": ""})
         st.wait(lambda: anon.j("/api/auth/state"))
         conf = a.j("/api/admin/settings")["settings"]
         check("after a restart: the admin page's values, not .env's", conf["anilist_client_id"] == "changed-on-page" and conf["features"] == ["tv_addons", "tv_anime"])
+        # AniList busy (the owner, 2026-11-07: "I keep getting anilist is busy"): after a restart, an anime seen before
+        # comes from what was kept on disk, without asking AniList; one never seen says AniList is busy
+        calls()
+        st.media("/anilist-busy/on", "POST")
+        try:
+            code, _, body = a.req("/api/tv/anime/1001")
+            shown = json.loads(body) if code == 200 else {}
+            check(f"AniList busy after a restart: an anime seen before still opens ({code})", code == 200 and shown["anime"]["name"] == "Test Anime"
+                  and [c["id"] for c in shown["show"]["seasons"]] == [1001, 1002])
+            h = a.j("/api/tv/anime/home")
+            check("and Home's rows are still there", bool(h["season"]) and h["error"] is None)
+            code2, _, body2 = a.req("/api/tv/anime/search?q=never-asked-before")
+            check(f"one never seen: AniList is busy ({code2})", code2 >= 500 and b"AniList is busy" in body2)
+        finally:
+            st.media("/anilist-busy/off", "POST")
     finally:
         for p in procs:
             p.terminate()

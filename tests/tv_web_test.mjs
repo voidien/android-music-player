@@ -72,7 +72,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "", TV_PROBE_ITEMS: "^movie:tt0000047$", TV_OPENSUBTITLES_URL: "",
   TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US",   // a fake TMDB and Trakt, on the media host
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
-  ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000",   // a fake AniList
+  ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000", ANILIST_BURST: "1000",   // a fake AniList
   ANILIST_CLIENT_ID: "alid", ANILIST_CLIENT_SECRET: "alsecret", ANILIST_REDIRECT_URL: `http://127.0.0.1:${TV}/al/done`,
   ANIME_MAP_URL: `http://127.0.0.1:${MEDIA}/anime-map.json`, KITSU_URL: `http://127.0.0.1:${MEDIA}/kitsu`, ANISKIP_URL: `http://127.0.0.1:${MEDIA}/aniskip`,
   THEINTRODB_URL: `http://127.0.0.1:${MEDIA}/theintrodb`, INTRODB_URL: `http://127.0.0.1:${MEDIA}/introdb`,

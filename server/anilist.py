@@ -7,7 +7,9 @@ the redirect (as a phone reaches it), entered on Profiles & server with the app'
 on the server (store.tv_anilist), never sent to a page.
 
 AniList's rate limit is for the whole server (90 a minute, 30 while AniList is "degraded"), so every call goes
-through one limiter (RATE a minute) that honours Retry-After; a page's call waits a few seconds at most.
+through one limiter (RATE a minute, at most BURST in any 10 seconds: AniList also limits bursts) that honours
+Retry-After and AniList's own count (X-RateLimit-Remaining: none left waits for X-RateLimit-Reset); a page's call
+waits a few seconds at most, and the Anime tab gives its older answers when AniList is busy (alcache.py).
 """
 import json
 import os
@@ -26,6 +28,7 @@ CLIENT_ID = ""       # set on Profiles & server (settings.py)
 CLIENT_SECRET = ""
 REDIRECT = ""
 RATE = max(1, int(os.environ.get("ANILIST_RATE", "25") or 25))   # a minute, for the whole server
+BURST = max(1, int(os.environ.get("ANILIST_BURST", "6") or 6))   # in any 10 seconds
 TIMEOUT = 15
 UA = "Encore TV (self-hosted)"
 
@@ -62,7 +65,8 @@ def _slot(wait):
             now = time.time()
             while _SENT and now - _SENT[0] > 60:
                 _SENT.pop(0)
-            free_at = max(_BLOCKED[0], _SENT[0] + 60 if len(_SENT) >= RATE else 0)
+            recent = [t for t in _SENT if now - t < 10]
+            free_at = max(_BLOCKED[0], _SENT[0] + 60 if len(_SENT) >= RATE else 0, recent[0] + 10 if len(recent) >= BURST else 0)
             if free_at <= now:
                 _SENT.append(now)
                 return
@@ -92,6 +96,7 @@ def _gql(query, variables=None, token=None, wait=8):
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             data = r.read(8_000_001)
+            _count(r.headers)
     except urllib.error.HTTPError as e:
         if e.code == 429:
             try:
@@ -117,6 +122,23 @@ def _gql(query, variables=None, token=None, wait=8):
         status = errs[0].get("status") if isinstance(errs, list) and errs and isinstance(errs[0], dict) else None
         raise AniListError("AniList doesn't know that anime" if status == 404 else "AniList's answer didn't look right", status)
     return out["data"]
+
+
+def _count(headers):
+    """AniList's own count of what's left this minute: none left, no more calls until its reset (else a minute)."""
+    try:
+        left = int(headers.get("X-RateLimit-Remaining"))
+    except (TypeError, ValueError):
+        return
+    if left > 0:
+        return
+    now = time.time()
+    try:
+        reset = float(headers.get("X-RateLimit-Reset"))
+    except (TypeError, ValueError):
+        reset = 0
+    with _LOCK:
+        _BLOCKED[0] = max(_BLOCKED[0], reset if now < reset < now + 120 else now + 60)
 
 
 # ------------------------------------------------------------ shapes

@@ -123,6 +123,66 @@ def test_the_rate_limit(monkeypatch):
     with pytest.raises(anilist.AniListError):
         anilist._slot(0.2)
     anilist.reset_limiter()
+    # bursts (AniList limits them too): BURST in any 10 seconds
+    monkeypatch.setattr(anilist, "RATE", 25)
+    monkeypatch.setattr(anilist, "BURST", 2)
+    anilist._slot(0)
+    anilist._slot(0)
+    with pytest.raises(anilist.AniListError):
+        anilist._slot(0.2)
+    anilist.reset_limiter()
+    # AniList's own count: none left waits for its reset
+    anilist._count({"X-RateLimit-Remaining": "3"})
+    assert anilist._BLOCKED[0] == 0
+    anilist._count({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 30)})
+    assert time.time() + 25 < anilist._BLOCKED[0] <= time.time() + 31
+    anilist.reset_limiter()
+    anilist._count({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "nonsense"})
+    assert time.time() + 55 < anilist._BLOCKED[0] <= time.time() + 61
+    anilist.reset_limiter()
+
+
+def test_answers_kept_and_given_when_busy(tmp_path, monkeypatch):
+    """The owner, 2026-11-07: "I keep getting anilist is busy". Kept answers (alcache.py): fresh, then old ones
+    when AniList is busy, saved across a restart."""
+    import types
+    import alcache
+    import anime
+    alcache.clear()
+    alcache.PATH[0] = str(tmp_path / "anilist-cache.json")
+    alcache.put(("alcard", 1), {"id": 1, "name": "One"})
+    alcache.put(("alrel", 1), [("SEQUEL", {"id": 2, "name": "Two"})])
+    assert alcache.get(("alcard", 1), 60)["name"] == "One"
+    alcache.save()
+    alcache.clear()
+    assert alcache.get(("alcard", 1), 60) is None
+    alcache.load()
+    assert alcache.get(("alcard", 1), 60)["name"] == "One", "back after a restart"
+    assert [tuple(e) for e in alcache.get(("alrel", 1), 60)] == [("SEQUEL", {"id": 2, "name": "Two"})]
+    for k in list(alcache._D):   # (a day old: no longer fresh, still kept)
+        alcache._D[k][0] -= 86400
+    assert alcache.get(("alcard", 1), 3600) is None and alcache.stale(("alcard", 1))["name"] == "One"
+
+    class Upstream(Exception):
+        pass
+    monkeypatch.setattr(anime, "app", types.SimpleNamespace(UpstreamError=Upstream))
+
+    def busy(*a, **kw):
+        raise anilist.AniListError("AniList is busy: try again in a minute", 429)
+    monkeypatch.setattr(anilist, "medias", busy)
+    monkeypatch.setattr(anilist, "related", busy)
+    assert anime.cards_of([1])[1]["name"] == "One", "busy: the older card"
+    assert anime.relations_of([1])[1][0][1]["name"] == "Two"
+    assert anime.cached(("alsearch", "x"), 60, lambda: {"items": [3]}) == {"items": [3]}
+    for k in list(alcache._D):
+        alcache._D[k][0] -= 86400
+    assert anime.cached(("alsearch", "x"), 60, busy) == {"items": [3]}, "busy: the older answer"
+    with pytest.raises(Upstream):
+        anime.cached(("alsearch", "never"), 60, busy)
+    with pytest.raises(Upstream):
+        anime.cards_of([99])
+    alcache.clear()
+    alcache.PATH[0] = None
 
 
 def test_one_show_many_seasons():

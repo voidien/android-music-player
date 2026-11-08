@@ -443,6 +443,7 @@ ANISKIP_CALLS = []   # what Encore asked the fake AniSkip (mal, episode, query)
 INTRODB_SUBMITS = []   # what Encore sent the fake TheIntroDB (its key, the body)
 CORS = {"Access-Control-Allow-Origin": "*"}   # (the fake intro databases are asked from the page, like the real ones)
 ANILIST_CALLS = []   # what Encore asked the fake AniList (operation, variables), for tests to check
+ANILIST_BUSY = [False]   # POST /anilist-busy/on: it answers 429 Too Many Requests (Retry-After 1) until /anilist-busy/off
 AL_RELATIONS = {1001: [("SEQUEL", 1002)], 1002: [("PREQUEL", 1001), ("SIDE_STORY", 1003)], 1003: [("PARENT", 1002)]}
 
 
@@ -476,6 +477,8 @@ def anilist_api(body, headers, host):
     m = re.search(r"\b(query|mutation)\s+(\w+)", q)
     op = m.group(2) if m else ""
     ANILIST_CALLS.append({"op": op, "vars": v, "auth": headers.get("authorization")})
+    if ANILIST_BUSY[0]:
+        return 429, json.dumps({"errors": [{"message": "Too Many Requests.", "status": 429}]}).encode(), "application/json", {"Retry-After": "1"}
     ok = lambda d: (200, json.dumps({"data": d}).encode(), "application/json")  # noqa: E731
     page = lambda ids: ok({"Page": {"pageInfo": {"hasNextPage": False}, "media": [x for x in (_al_media(i, host) for i in ids) if x]}})  # noqa: E731
     if op == "Season":
@@ -916,6 +919,9 @@ class H(BaseHTTPRequestHandler):
             body = json.dumps(INTRODB_SUBMITS).encode()
             INTRODB_SUBMITS.clear()
             return self.send(200, body, "application/json")
+        if path in ("/anilist-busy/on", "/anilist-busy/off"):
+            ANILIST_BUSY[0] = path.endswith("/on")
+            return self.send(200, b"{}", "application/json")
         if path in ("/tmdb-calls", "/trakt-calls", "/anilist-calls", "/free-calls"):   # what Encore asked them (and forget it)
             import json
             calls = {"/tmdb-calls": TMDB_CALLS, "/trakt-calls": TRAKT_CALLS, "/anilist-calls": ANILIST_CALLS, "/free-calls": FREE_CALLS}[path]

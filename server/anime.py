@@ -11,6 +11,7 @@ import time
 import urllib.parse
 
 import anilist
+import alcache
 import aniskip
 import animelist
 import animemap
@@ -27,6 +28,7 @@ def setup(app_module):
     global app
     app = app_module
     animemap.setup(app.DATA_DIR, app.log)
+    alcache.setup(app.DATA_DIR, app.log)
     if "tv_anime" in app.FEATURES:
         app.background(animemap.refresh)
 
@@ -47,24 +49,43 @@ def call(fn, *a, **kw):
 
 
 def cached(key, ttl, fn, *a, **kw):
-    hit = app.CACHE.get(key)
+    """AniList's answer: kept for ttl (alcache.py), and an older one when AniList is busy or can't be reached."""
+    hit = alcache.get(key, ttl)
     if hit is not None:
-        return hit[0]
-    return app.CACHE.put(key, (call(fn, *a, **kw),), ttl)[0]
+        return hit
+    try:
+        return alcache.put(key, call(fn, *a, **kw))
+    except app.UpstreamError:
+        old = alcache.stale(key)
+        if old is None:
+            raise
+        return old
+
+
+CARD_TTL = 3 * 3600
 
 
 def cards_of(ids, wait_ok=True):
-    """Anime cards by id: from the cache, the rest in one AniList call (50 at a time)."""
+    """Anime cards by id: kept ones, the rest in one AniList call (50 at a time); AniList busy: the older ones kept
+    (the error only when there's none of them)."""
     out, missing = {}, []
     for i in dict.fromkeys(ids):
-        hit = app.CACHE.get(("alcard", i))
+        hit = alcache.get(("alcard", i), CARD_TTL)
         if hit is not None:
             out[i] = hit
         else:
             missing.append(i)
     if missing and wait_ok:
-        for i, c in call(anilist.medias, missing).items():
-            out[i] = app.CACHE.put(("alcard", i), c, 3 * 3600)
+        try:
+            got = call(anilist.medias, missing)
+        except app.UpstreamError:
+            old = {i: c for i in missing if (c := alcache.stale(("alcard", i))) is not None}
+            if not old and not out:
+                raise
+            out.update(old)
+            return out
+        for i, c in got.items():
+            out[i] = alcache.put(("alcard", i), c)
     return out
 
 
@@ -105,18 +126,25 @@ def relations_of(ids):
     """{id: [(relation, card)]}: from the cache, the rest in one AniList call. The cards are kept too."""
     out, missing = {}, []
     for i in dict.fromkeys(ids):
-        hit = app.CACHE.get(("alrel", i))
+        hit = alcache.get(("alrel", i), 86400)
         if hit is not None:
             out[i] = hit
         else:
             missing.append(i)
     if missing:
-        got = call(anilist.related, missing)
+        try:
+            got = call(anilist.related, missing)
+        except app.UpstreamError:   # (AniList busy: the older ones kept, the error only when there's none)
+            old = {i: r for i in missing if (r := alcache.stale(("alrel", i))) is not None}
+            if not old and not out:
+                raise
+            out.update(old)
+            return out
         for i in missing:
-            out[i] = app.CACHE.put(("alrel", i), got.get(i, []), 86400)
+            out[i] = alcache.put(("alrel", i), got.get(i, []))
             for _t, c in out[i]:
-                if app.CACHE.get(("alcard", c["id"])) is None:
-                    app.CACHE.put(("alcard", c["id"]), c, 3 * 3600)
+                if alcache.get(("alcard", c["id"]), CARD_TTL) is None:
+                    alcache.put(("alcard", c["id"]), c)
     return out
 
 
@@ -124,9 +152,19 @@ def show_group(aid):
     """An anime's show: its seasons in order (the TV series in the id file, and AniList's sequel / prequel chain), and
     everything else AniList relates to them (films, OVAs, specials, spin-offs, side stories) as extras."""
     key = show_key(aid)
-    hit = app.CACHE.get(("alshow", key))
+    hit = alcache.get(("alshow", key), 12 * 3600)
     if hit is not None and (aid in hit["ids"]):
         return hit
+    try:
+        return _show_group(aid, key)
+    except app.UpstreamError:   # (AniList busy: the show as it was last put together)
+        old = alcache.stale(("alshow", key))
+        if old is None or aid not in old["ids"]:
+            raise
+        return old
+
+
+def _show_group(aid, key):
     start = cards_of([aid]).get(aid)
     if start and start.get("format") not in SEASON_FORMATS:   # a film or OVA: the show it's of, when AniList says so
         for t, c in relations_of([aid]).get(aid, []):
@@ -166,8 +204,8 @@ def show_group(aid):
          "extras": [{**c, "label": f"{FORMAT_NAMES.get(c.get('format'), 'Extra')}" + (f" · {c['relation']}" if c["relation"] not in ("Related", "Special") else "")}
                     for c in ex]}
     for c in seasons:
-        app.CACHE.put(("alshow", show_key(c["id"])), g, 12 * 3600)
-    return app.CACHE.put(("alshow", key), g, 12 * 3600)
+        alcache.put(("alshow", show_key(c["id"])), g)
+    return alcache.put(("alshow", key), g)
 
 
 def title_of(card, kitsu=None):
@@ -519,7 +557,7 @@ def pull(uid):
         for r in remote:
             aid = r["anilist_id"]
             seen.add(aid)
-            app.CACHE.put(("alcard", aid), r["card"], 3 * 3600)
+            alcache.put(("alcard", aid), r["card"])
             won, local_wins = animelist.merge(local.get(aid), r)
             if local_wins:
                 app.store.set_anime_entry(uid, aid, won, {}, dirty=True, remote_id=r["remote_id"])
@@ -684,7 +722,7 @@ class AnimeRoutes:
         self.anime_need()
         aid = int(aid)
         card = cached(("alanime", aid), 12 * 3600, anilist.media, aid)
-        app.CACHE.put(("alcard", aid), {k: v for k, v in card.items() if k not in ("relations", "recommendations")}, 3 * 3600)
+        alcache.put(("alcard", aid), {k: v for k, v in card.items() if k not in ("relations", "recommendations")})
         e = app.store.anime_entry(self.uid, aid)
         mine = {x["anilist_id"]: x for x in app.store.anime_list(self.uid)}
         try:
