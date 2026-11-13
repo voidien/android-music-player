@@ -72,7 +72,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "", TV_PROBE_ITEMS: "^movie:tt0000047$", TV_OPENSUBTITLES_URL: "",
   TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US",   // a fake TMDB and Trakt, on the media host
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
-  ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000", ANILIST_BURST: "1000",   // a fake AniList
+  ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000", ANILIST_BURST: "1000", FILLER_URL: `http://127.0.0.1:${MEDIA}/afl`,   // a fake AniList
   ANILIST_CLIENT_ID: "alid", ANILIST_CLIENT_SECRET: "alsecret", ANILIST_REDIRECT_URL: `http://127.0.0.1:${TV}/al/done`,
   ANIME_MAP_URL: `http://127.0.0.1:${MEDIA}/anime-map.json`, KITSU_URL: `http://127.0.0.1:${MEDIA}/kitsu`, ANISKIP_URL: `http://127.0.0.1:${MEDIA}/aniskip`,
   THEINTRODB_URL: `http://127.0.0.1:${MEDIA}/theintrodb`, INTRODB_URL: `http://127.0.0.1:${MEDIA}/introdb`,
@@ -2073,6 +2073,20 @@ try {
   await page.waitForSelector('#an-eps .ep-block[aria-expanded="true"][data-block="51"]');
   hs = await heads();
   ok(hs[0].endsWith("|false|✓ All watched") && hs[1].endsWith("|true|10 of 50 watched"), "the block with your next episode open; how far you are on each " + JSON.stringify(hs));
+  // filler marks (Anime Filler List, read by the server in the background the first time): a mark on each; Skip filler
+  // leaves them out of the list and out of Play's next episode
+  await waitFor(page, () => fetch("/api/tv/anime/1100").then((r) => r.json()).then((d) => d.episodes.some((x) => x.filler === "filler")));
+  await page.evaluate(() => { document.querySelector("#an-eps").dataset.old = "1"; });
+  await page.goto(BASE + "/#/anime/1100?filler");
+  await page.waitForSelector('#an-eps:not([data-old]) .episode[data-ep="55"] .ep-filler');
+  ok(/Filler/.test(await page.textContent('#an-eps .episode[data-ep="55"] .ep-filler')) && /Mixed/.test(await page.textContent('#an-eps .episode[data-ep="60"] .ep-filler'))
+    && /Play episode 61/.test(await page.textContent("#an-play")) && await page.$('.ep-opts [data-opt="skipfill"]'), "filler marks on a long anime's episodes, and a Skip filler switch");
+  await page.click('.ep-opts [data-opt="skipfill"]');
+  await page.waitForFunction(() => /Play episode 62/.test(document.querySelector("#an-play")?.textContent || ""));
+  ok(!(await page.$('#an-eps .episode[data-ep="55"]')) && await page.$('#an-eps .episode[data-ep="60"]') && !(await page.$('#an-eps .episode[data-ep="61"]')),
+    "Skip filler: filler out of the list (mixed ones stay) and out of Play's next episode (62, not 61)");
+  await page.click('.ep-opts [data-opt="skipfill"]');
+  await page.waitForFunction(() => /Play episode 61/.test(document.querySelector("#an-play")?.textContent || ""));
   await page.click('#an-eps .ep-block[data-block="101"]');
   await page.waitForSelector('#an-eps .ep-block[aria-expanded="true"][data-block="101"]');
   ok((await page.$$("#an-eps .episodes")).length === 1 && (await page.$$("#an-eps .episodes .episode")).length === 20

@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.202";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.203";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -6653,6 +6653,9 @@ async function renderAnimeShow(tok, id) {
   // each saying how far you are; jump to an episode by its number; Hide watched and Newest first. Only the open block
   // is drawn. (Story arcs from TMDB, where it has them, come next.)
   const LONG = 50, BLOCK = 50, long = !movie && p.episodes.length > LONG;
+  // filler marks (Anime Filler List, from the server; the owner's pick): a mark on each, and Skip filler leaves them out of
+  // the list and out of Play's next episode
+  const hasFiller = long && p.episodes.some((x) => x.filler === "filler");
   let openAt = null;   // (the open block's first episode; null: the one with your next episode; -1: none)
   const optOn = (k) => !!store.get(ukey(`anEps.${k}`), false);
   // the blocks: the story arcs where the server has them from TMDB (One Piece's "East Blue", "Alabasta"…; the owner's pick),
@@ -6677,7 +6680,7 @@ async function renderAnimeShow(tok, id) {
   };
   const epButton = (x, prog) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-epid="${esc(x.id || "")}" data-hold ${p.playable && x.id ? "" : "disabled"}>
           <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
-          <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
+          <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b>${x.filler ? ` <span class="badge ep-filler">${x.filler === "filler" ? "Filler" : "Mixed: some filler"}</span>` : ""}<span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
           <span class="small">${esc(x.overview || "")}</span></span></button>`;
   // the list itself, into #an-eps (keep: an episode that must show even when watched ones are hidden: a jump to it)
   function drawEps(focus, keep) {
@@ -6685,7 +6688,7 @@ async function renderAnimeShow(tok, id) {
     if (!box) return;
     const prog = e?.progress || 0;
     if (!long) { box.innerHTML = `<div class="episodes">${p.episodes.map((x) => epButton(x, prog)).join("")}</div>`; return; }
-    const hide = optOn("hide"), newest = optOn("newest");
+    const hide = optOn("hide"), newest = optOn("newest"), skipFill = hasFiller && optOn("skipfill");
     let blocks = blocksOf();
     const next = blocks.find((b) => b.to > prog) || blocks.at(-1);
     const open = openAt === -1 ? null : blocks.find((b) => b.from === openAt) || (openAt == null ? next : null);
@@ -6694,6 +6697,7 @@ async function renderAnimeShow(tok, id) {
     box.innerHTML = blocks.map((b) => {
       const seen = b.eps.filter((x) => x.n <= prog).length, isOpen = b === open;
       let eps = hide ? b.eps.filter((x) => x.n > prog || x.n === keep) : b.eps;
+      if (skipFill) eps = eps.filter((x) => x.filler !== "filler" || x.n === keep);
       if (newest) eps = [...eps].reverse();
       return `<button class="ep-block${isOpen ? " open" : ""}" data-block="${b.from}" aria-expanded="${isOpen}">${svg(isOpen ? "down" : "right")}
           <b>${b.name ? esc(b.name) : `Episodes ${b.from}–${b.to}`}</b><span class="muted small">${b.name ? `${b.from}–${b.to} · ` : ""}${seen === b.eps.length ? "✓ All watched" : seen ? `${seen} of ${b.eps.length} watched` : `${b.eps.length} episodes`}</span></button>
@@ -6729,7 +6733,9 @@ async function renderAnimeShow(tok, id) {
   const remindable = () => a.next?.at && a.next.at * 1000 > Date.now() && !["CURRENT", "REPEATING"].includes(e?.status);
   const draw = () => {
     const prog = e?.progress || 0;
-    const nextEp = movie ? null : p.episodes.find((x) => x.n === prog + 1) || (!e ? p.episodes[0] : null);
+    const skipping = hasFiller && optOn("skipfill");   // (Skip filler: the next one that isn't)
+    const nextEp = movie ? null : (skipping ? p.episodes.find((x) => x.n > prog && x.filler !== "filler") : p.episodes.find((x) => x.n === prog + 1))
+      || (!e ? p.episodes[0] : null);
     const audio = e?.audio || p.audio;
     view.innerHTML = `<div class="title-page anime-page">
       ${a.banner ? `<div class="t-backdrop" style="background-image:url('${esc(img(a.banner, 1080))}')"></div>` : ""}
@@ -6756,7 +6762,7 @@ async function renderAnimeShow(tok, id) {
         `<a class="chip an-tab ${x.id === a.id ? "active" : ""}" href="#/anime/${x.id}" data-keep-scroll aria-current="${x.id === a.id}"><b>${esc(x.label)}</b>
           <small>${esc(x.name)}${x.entry ? ` · ${esc(x.entry.status === "CURRENT" || x.entry.status === "REPEATING" ? `Ep ${x.entry.progress}` : Anime.STATUS[x.entry.status])}` : ""}</small></a>`).join("")}</div>` : ""}
       ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2>${tvMode ? "" : `<p class="muted small ep-tip">${Desk.on ? "Click an episode to play it; right-click it (or its ⋮) for other versions, or to mark how far you are." : "Tap an episode to play it; long-press it (right-click with a mouse) for other versions, or to mark how far you are."}</p>`}
-        ${long ? `<div class="chips ep-opts">${[["hide", "Hide watched"], ["newest", "Newest first"]].map(([k, n]) => `<button class="chip" data-opt="${k}" aria-pressed="${optOn(k)}">${n}</button>`).join("")}
+        ${long ? `<div class="chips ep-opts">${[["hide", "Hide watched"], ["newest", "Newest first"], ...(hasFiller ? [["skipfill", "Skip filler"]] : [])].map(([k, n]) => `<button class="chip" data-opt="${k}" aria-pressed="${optOn(k)}">${n}</button>`).join("")}
           ${tvMode ? "" : `<form class="ep-jump" role="search"><input type="number" id="an-jump" min="1" max="${p.episodes.at(-1).n}" placeholder="Go to episode" aria-label="Go to episode" enterkeyhint="go"></form>`}</div>
           ${tvMode ? `<p class="muted small ep-tip">Type an episode's number with the remote to go to it.</p>` : ""}` : ""}
         <div id="an-eps"></div>`}
@@ -6794,6 +6800,7 @@ async function renderAnimeShow(tok, id) {
       const k = c.dataset.opt, on = !optOn(k);
       store.set(ukey(`anEps.${k}`), on);
       c.setAttribute("aria-pressed", String(on));
+      if (k === "skipfill") { draw(); $(`.ep-opts [data-opt="${k}"]`)?.focus(); return; }   // (Play's next episode changes too)
       drawEps();
     }));
     $("#an-jump")?.closest("form").addEventListener("submit", (ev) => { ev.preventDefault(); const n = +$("#an-jump").value; if (n) jumpTo(n); });

@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.203",
+  "date": "2026-11-13",
+  "title": "Filler marks on long anime, and Skip filler",
+  "notes": [
+   "Long anime like One Piece, Naruto and Bleach now show which episodes are filler, and which are part filler, using Anime Filler List.",
+   "A Skip filler switch leaves filler episodes out of the list, and the Play button goes to the next episode that isn't filler.",
+   "The first time you open a show, its filler list is fetched in the background, so the marks show from your next visit."
+  ]
+ },
+ {
   "version": "0.2.202",
   "date": "2026-11-13",
   "title": "One Piece and other long anime grouped by story arc",
@@ -406,15 +416,6 @@
   "notes": [
    "The corner player, the side menu's Playing and a tap on the app's corner video now open what's playing on its own page: a movie's, an episode's or a Live TV channel's, in the version that's playing and from where it is. They used to open the YouTube video page, which couldn't find a movie and showed nothing to play.",
    "On a phone's remote, Continue here with a Live TV channel now opens the channel on the phone. It used to open the YouTube video page."
-  ]
- },
- {
-  "version": "0.2.163",
-  "date": "2026-11-06",
-  "title": "The panel's Other versions…, and playback errors in the TV app",
-  "notes": [
-   "In the TV app, Other versions… on the panel under a playing movie or episode now opens the list of versions over the panel. It used to close the panel first, and with it the page the list is drawn on, so nothing showed.",
-   "In the TV app, when a video can't play (after trying once more by itself), the message and its Try again now show, with the remote on Try again. They were drawn where the app hides the page's own video, so you saw a stopped picture and nothing else."
   ]
  }
 ]

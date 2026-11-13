@@ -169,6 +169,24 @@ def arcs_of(aid, episodes):
     return [{**a, "to": min(a["to"], last)} for a in arcs if a["from"] <= last]
 
 
+def filler_of(card, episodes):
+    """A long anime's filler and mixed episodes (filler.py: Anime Filler List, by its name): {n: "filler" | "mixed"},
+    as kept; not read yet or a week old: read in the background for next time (this page doesn't wait on that site)."""
+    import filler
+    if len(episodes) <= LONG:
+        return {}
+    names = [card.get("name"), card.get("romaji")]
+    got, fresh = filler.known(names)
+    if not fresh:
+        def read():
+            try:
+                filler.marks(names)
+            except filler.FillerError as e:
+                app.log("filler marks skipped:", str(e)[:120])
+        app.background(read)
+    return got or {}
+
+
 def show_group(aid):
     """An anime's show: its seasons in order (the TV series in the id file, and AniList's sequel / prequel chain), and
     everything else AniList relates to them (films, OVAs, specials, spin-offs, side stories) as extras."""
@@ -770,6 +788,9 @@ class AnimeRoutes:
                         for n in range(1, min(count, 2000) + 1)]
         in_show = {c["id"] for c in g["seasons"] + g["extras"]}
         arcs = arcs_of(aid, episodes) if kind == "series" else []
+        fill = filler_of(card, episodes) if kind == "series" else {}
+        for x in episodes:
+            x["filler"] = fill.get(x["n"])
         self.send_json({"anime": {**card, "relations": [with_entry(c, mine.get(c["id"])) for c in card["relations"]],
                                   "recommendations": [with_entry(c, mine.get(c["id"])) for c in dedupe(card["recommendations"]) if c["id"] not in in_show]},
                         "show": {"name": g["name"], "seasons": [tab(c) for c in g["seasons"]], "extras": [tab(c) for c in g["extras"]]},

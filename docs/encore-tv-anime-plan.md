@@ -293,6 +293,13 @@ https://claude.ai/artifact/2nq2cXpMUbw6bmwLytUxt5 (`picks`).
   (specials left out; an arc overlapping the one before left out) (`tmdb.story_arcs`, `anime.arcs_of`, the show's
   `arcs`); what no arc holds (the newest episodes) goes in blocks of 50. Kept a week (`alcache` "tmdbarcs"); TMDB
   down: the last ones. A show split into several AniList entries keeps blocks of 50 (its numbers aren't the show's).
-- Still to come from the same page: filler marks (MyAnimeList's through Jikan, which didn't answer on 2026-11-13;
-  else Anime Filler List's pages, which did).
+- **Filler marks (0.2.203):** `server/filler.py` reads Anime Filler List (animefillerlist.com; `FILLER_URL`): its index
+  of shows, matched by the anime's English or romaji name exactly (a show's own name before another's bracketed one:
+  "One Pace (One Piece)"), and the show's table (Filler, Mixed canon/filler; canon left out). Only for a list over 50
+  episodes (its numbers run from 1 across the show). Kept a week in alcache; the site down: the last ones. A page
+  never waits on it: not read yet or a week old, `anime.filler_of` reads it in the background for next time
+  (`filler.known`). The page marks each ("Filler", "Mixed: some filler") and a **Skip filler** switch (shown when there
+  is filler) leaves filler out of the list and out of Play's next episode (mixed ones stay). MyAnimeList's episode list
+  (Jikan) also marks filler, but Jikan didn't answer on 2026-11-13. Not yet: the player's own next episode (Up next)
+  skipping filler.
 

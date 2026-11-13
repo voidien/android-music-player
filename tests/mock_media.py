@@ -1014,6 +1014,13 @@ class H(BaseHTTPRequestHandler):
         if u.path.startswith("/anilist/oauth/"):
             code, body, ctype, extra = anilist_oauth("GET", u.path, u.query, {})
             return self.send(code, body, ctype, extra)
+        if u.path in ("/afl/shows", "/afl/shows/long-anime"):   # a fake Anime Filler List (filler.py)
+            if u.path == "/afl/shows":
+                page = '<a href="https://www.animefillerlist.com/shows/long-anime">Long Anime</a><a href="/shows/other">Other Show (Long Anime)</a>'
+            else:
+                kind = {55: "filler", 56: "filler", 60: "mixed_canon/filler", 61: "filler"}
+                page = "<table>" + "".join(f'<tr class="{kind.get(n, "manga_canon")} odd"><td class="Number">{n}</td></tr>' for n in range(1, 121)) + "</table>"
+            return self.send(200, page.encode(), "text/html")
         if u.path == "/anime-map.json":
             return self.send(200, anime_map(), "application/json")
         if u.path == "/kitsu/mappings":
