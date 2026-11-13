@@ -944,6 +944,17 @@ based browsing." Answered on a decisions page (my pick on each, and all five ide
   starts over (`borrow.resume`, its half-made files gone): all of them 20 s after a start (`_resume_all`), and any when
   asked again, by itself or ahead. A profile with no addon any more: failed, saying so. And a version marked `other`
   (another title's or another season's, `addons.other_seasons`) never lends its sound: it's another episode's.
+- **When a version can't lend (0.2.199; the owner's server log, 2026-11-13: Reincarnated as a Sword S2's episodes
+  ended in "Real-Debrid won't fetch this one", "The other version isn't ready on Real-Debrid", "The other version
+  has no English audio after all"):** `borrow._donor` tries the next version with English (up to `DONORS_TRIED`, 3) and
+  the job names the one used. This version itself, not on Real-Debrid yet, is fetched there and waited for, as the
+  donor is ("This version isn't ready on Real-Debrid" otherwise). Real-Debrid's own reason is said on the version (a
+  `DebridError` said "Something went wrong getting it ready"). Its file details and lighter copy are asked only for a
+  file it streams (`streamable`), and a refusal isn't asked again for an hour (`debrid._refused`: "wrong_parameter" on
+  every Versions… in the log).
+- **"Can't reach your server" (the owner: "several times recently ... but continues to work"):** the server's log has
+  nothing then (no restarts but one, no errors); the TV's Tailscale (userspace) opened and closed ~180 relay links in
+  three days. A read (GET) that doesn't get through is tried once more a second later before the page says so (`api`).
 - **Pinned (0.2.197; the owner, 2026-11-07: "After using a version of downloading english audio for it, can we keep it
   at the top of the version list pinned?"):** a version this profile got English for (ready, or being made: not a
   failed one) is first in Versions… with "📌 Pinned", shown whatever the chips say, and is the one that plays when none

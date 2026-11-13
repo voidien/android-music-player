@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.198";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.199";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -197,9 +197,18 @@ async function api(path, opts = {}) {
   const { timeout = 20000, body, ...rest } = opts;
   const c = new AbortController(), t = setTimeout(() => c.abort(), timeout);
   const t0 = performance.now();
+  const get = !rest.method || rest.method === "GET";
   let r;
   try {
-    r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...rest, body: body === undefined ? undefined : JSON.stringify(body), signal: c.signal });
+    const go = () => fetch(path, { headers: { "Content-Type": "application/json" }, ...rest, body: body === undefined ? undefined : JSON.stringify(body), signal: c.signal });
+    try { r = await go(); } catch (e) {
+      // (a read that didn't get through: once more a second later before saying so; the network between here and the
+      // server blinks now and then and the next one gets through: the owner, 2026-11-13, "cannot connect to your server"
+      // several times, "but continues to work")
+      if (!get || c.signal.aborted) throw e;
+      await new Promise((ok) => setTimeout(ok, 1000));
+      r = await go();
+    }
     Speed.req(rest.method || "GET", path, performance.now() - t0, r.ok);
   } catch (e) {
     Speed.req(rest.method || "GET", path, performance.now() - t0, false);

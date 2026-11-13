@@ -40,6 +40,7 @@ PLACES = (0.08, 0.3, 0.5, 0.7, 0.92)
 R_MIN = 0.5            # a stretch counts as found when the loudness matches at least this well (Pearson's r)
 STEADY_S = 0.08        # the offsets agree within this: one offset (lips stay in sync)
 WAIT_RD = int(os.environ.get("BORROW_WAIT_S", "3600"))   # how long a donor being got ready on Real-Debrid is waited for
+DONORS_TRIED = 3   # the versions tried in turn when one can't lend (Real-Debrid won't fetch it, or no English after all)
 POOL = concurrent.futures.ThreadPoolExecutor(2, "borrow")
 _BUSY, _LOCK = set(), threading.Lock()
 TEXT_SUBS = {"ass", "ssa", "subrip", "srt", "webvtt", "mov_text", "text"}
@@ -438,7 +439,9 @@ def _run(jid, uid, a, kind, item, v):
     try:
         _work(jid, uid, a, kind, item, v)
     except Exception as e:   # (whatever it was: said on the version, and it can be asked for again)
-        msg = str(e) if isinstance(e, (BorrowError, LookupError, PermissionError)) else "Something went wrong getting it ready"
+        import debrid
+        # (Real-Debrid's own reason too: it said "Something went wrong" for "Real-Debrid won't fetch this one", the log of 2026-11-13)
+        msg = str(e) if isinstance(e, (BorrowError, LookupError, PermissionError, debrid.DebridError)) else "Something went wrong getting it ready"
         app.log("borrowed tracks failed:", f"{kind}:{item}", str(e)[:200])
         _set(jid, status="failed", error=msg[:200])
         shutil.rmtree(_dir(uid, jid), ignore_errors=True)
@@ -451,7 +454,7 @@ def _dir(uid, jid):
     return os.path.join(ROOT, str(int(uid)), str(int(jid)))
 
 
-def _source(uid, a, kind, item, v, jid=None, wait=False):
+def _source(uid, a, kind, item, v, jid=None, wait=False, who="The other version"):
     """Where to read a version from; waits (up to an hour) for one being got ready on Real-Debrid."""
     import debrid
     import tv
@@ -468,31 +471,65 @@ def _source(uid, a, kind, item, v, jid=None, wait=False):
             if jid:
                 _set(jid, status="waiting", progress=0)
         if not asked or time.time() - t0 > WAIT_RD:
-            raise BorrowError("The other version isn't ready on Real-Debrid")
+            raise BorrowError(f"{who} isn't ready on Real-Debrid")
         time.sleep(60)
+
+
+def _english(d_audio):
+    return next(((n, st) for n, st in d_audio if lang(st) == "en" and not SPECIAL.search((st.get("tags") or {}).get("title") or "")), None)
+
+
+def _donor(jid, uid, a, kind, item, v, info, tdur):
+    """The version to take English from, read: (its source, its streams, its length, its sound tracks, its English
+    one). The one picked first; when it can't lend (Real-Debrid won't fetch it or it isn't there to fetch, it's not the
+    whole episode, it has no English after all: the log of 2026-11-13), the next with English, up to DONORS_TRIED; info
+    then names the one used."""
+    import debrid
+    import tv
+    found = tv.addon_streams_for(uid, a, kind, item)
+    s = next((x for x in found if x["public"]["v"] == v), None)
+    order = [info["donor"]] + [x["public"]["v"] for x in (donors(found, s) if s else []) if x["public"]["v"] != info["donor"]]
+    first = None
+    for dv in order[:DONORS_TRIED]:
+        try:
+            ds, dsrc = _source(uid, a, kind, item, dv, jid, wait=True)
+            _set(jid, status="reading", progress=1)
+            dst, ddur = probe(dsrc)
+            if not ddur:
+                raise BorrowError("Couldn't tell how long the other version is")
+            if ddur < tdur * 0.5:   # (a debrid service's "not cached yet" clip, or a different episode)
+                raise BorrowError("The other version isn't the whole episode")
+            d_audio = tracks(dst, "audio")
+            eng = _english(d_audio)
+            if not eng:
+                raise BorrowError("The other version has no English audio after all")
+        except (BorrowError, LookupError, PermissionError, debrid.DebridError) as e:
+            first = first or e
+            app.log("borrowed tracks: another version can't lend,", f"{kind}:{item}", str(e)[:120])
+            continue
+        if dv != info["donor"]:   # (the one used instead: its name on the track, and what the next episode's is like)
+            p = ds["public"]
+            info.update({"donor": dv, "from": label_of(p), "donor_like": {k: p.get(k) for k in ("height", "source", "audio", "channels")}})
+            _set(jid, info=info)
+        return dsrc, dst, ddur, d_audio, eng
+    raise first or LookupError("No other version of this one has English audio")
 
 
 def _work(jid, uid, a, kind, item, v):
     row = app.store.borrow_by_id(jid)
     info = dict(row["info"])
-    donor_v = info["donor"]
     if shutil.disk_usage(app.DATA_DIR).free < app.MIN_FREE_GB * 1024 ** 3 + 2 * 1024 ** 3:
         raise BorrowError(f"Less than {app.MIN_FREE_GB:g} GB free on the server")
-    _, tsrc = _source(uid, a, kind, item, v)
-    _, dsrc = _source(uid, a, kind, item, donor_v, jid, wait=True)
+    # (this version too: not on Real-Debrid yet, it's fetched there and waited for, as the donor is)
+    _, tsrc = _source(uid, a, kind, item, v, jid, wait=True, who="This version")
     _set(jid, status="reading", progress=1)
     tst, tdur = probe(tsrc)
-    dst, ddur = probe(dsrc)
-    if not tdur or not ddur:
-        raise BorrowError("Couldn't tell how long the two versions are")
-    if ddur < tdur * 0.5:   # (a debrid service's "not cached yet" clip, or a different episode)
-        raise BorrowError("The other version isn't the whole episode")
-    t_audio, d_audio = tracks(tst, "audio"), tracks(dst, "audio")
+    if not tdur:
+        raise BorrowError("Couldn't tell how long this version is")
+    t_audio = tracks(tst, "audio")
     if any(lang(st) == "en" and not SPECIAL.search((st.get("tags") or {}).get("title") or "") for _, st in t_audio):
         raise BorrowError("This version has English audio already")
-    eng = next(((n, st) for n, st in d_audio if lang(st) == "en" and not SPECIAL.search((st.get("tags") or {}).get("title") or "")), None)
-    if not eng:
-        raise BorrowError("The other version has no English audio after all")
+    dsrc, dst, ddur, d_audio, eng = _donor(jid, uid, a, kind, item, v, info, tdur)
     anchor_t = next((n for n, st in t_audio if lang(st) == "ja"), t_audio[0][0] if t_audio else None)
     anchor_d = next((n for n, st in d_audio if lang(st) == "ja"), None)
     subs = [(n, st) for n, st in tracks(dst, "subtitle") if lang(st) == "en" and st.get("codec_name") in TEXT_SUBS][:3]

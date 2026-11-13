@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.199",
+  "date": "2026-11-13",
+  "title": "English audio tries another version when the first can't lend",
+  "notes": [
+   "When the version English audio would come from can't be used (Real-Debrid won't fetch it, it isn't on Real-Debrid, or it has no English after all), the next version with English is tried, up to three. The track says which version it came from.",
+   "A version you're adding English audio to that isn't on Real-Debrid yet is fetched there first, as the other version already was.",
+   "When it still can't be done, the version says Real-Debrid's own reason instead of \"Something went wrong\".",
+   "Real-Debrid's file details and lighter copy are only asked for files it can stream, and not asked again for an hour after it says no.",
+   "When a page can't reach your server, it tries once more a second later before saying so."
+  ]
+ },
+ {
   "version": "0.2.198",
   "date": "2026-11-13",
   "title": "English audio that got stuck gets ready again",
@@ -405,17 +417,6 @@
    "The same list can't be added twice: it says which one already has it. A list with no name given is named after where it's from (\"Free-TV: the US\"), not \"Live TV (IPTV)\".",
    "Two lists with the same channel show it once.",
    "The Guide asks only for the channels it shows, so a list of thousands stays quick."
-  ]
- },
- {
-  "version": "0.2.159",
-  "date": "2026-11-06",
-  "title": "Live TV's free lists that work",
-  "notes": [
-   "The free Pluto TV, Samsung TV Plus and Plex lists are gone: their site was taken down in 2024 and they only answered \"not found\". In their place: Free-TV (every country, the US or the UK: channels their broadcasters give away) and iptv-org (the US, the UK, English-language or news channels: publicly available ones).",
-   "A list that names several guides now uses them. Free-TV names one for each country: Encore reads the ones for your list's channels (up to four), instead of only the first (Albania's). A guide that's missing is passed over.",
-   "Adding Live TV shows only the fields for what it reads. A free list needs nothing else (the kids' groups if you want them).",
-   "Profiles & server says how many channels have a guide."
   ]
  }
 ]

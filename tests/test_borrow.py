@@ -116,3 +116,43 @@ def test_jobs_a_restart_left_behind(monkeypatch, tmp_path):
     import tv
     monkeypatch.setattr(tv, "addon_streams_for", lambda uid, a, kind, item: [s], raising=False)
     assert borrow.start(7, {"key": "x"}, "series", "kitsu:1:3", "a" * 16)["status"] == "queued" and [w[0] for w in went] == [1]
+
+
+def test_the_next_version_lends_when_one_cant(monkeypatch):
+    """The log of 2026-11-13: "Real-Debrid won't fetch this one", "The other version isn't ready on Real-Debrid",
+    "The other version has no English audio after all", each ending the job. Now the next version with English is
+    tried (up to DONORS_TRIED), and the job names the one used."""
+    import types
+    import debrid
+    import tv
+
+    def said(v, height):
+        return {"public": {"v": v, "lang": None, "height": height, "cached": True, "name": v, "audio_langs": ["ja", "en"]}}
+    target = {"public": {"v": "t", "lang": None, "height": 2160, "cached": True, "name": "t", "audio_langs": ["ja"]}}
+    a1, a2, a3 = said("d1", 1080), said("d2", 1080), said("d3", 720)
+    monkeypatch.setattr(tv, "addon_streams_for", lambda uid, a, kind, item: [target, a1, a2, a3], raising=False)
+    sets = []
+    monkeypatch.setattr(borrow, "_set", lambda jid, **kw: sets.append(kw))
+    monkeypatch.setattr(borrow, "app", types.SimpleNamespace(log=lambda *a: None))
+    eng = [{"codec_type": "audio", "tags": {"language": "jpn"}}, {"codec_type": "audio", "tags": {"language": "eng"}}]
+    jp_only = [{"codec_type": "audio", "tags": {"language": "jpn"}}]
+
+    def source(uid, a, kind, item, v, jid=None, wait=False, who="The other version"):
+        if v == "d1":
+            raise debrid.DebridError("Real-Debrid won't fetch this one")
+        return {"d1": a1, "d2": a2, "d3": a3}[v], {"url": v, "headers": {}}
+    monkeypatch.setattr(borrow, "_source", source)
+    monkeypatch.setattr(borrow, "probe", lambda src: (jp_only if src["url"] == "d2" else eng, 1440.0))
+    info = {"donor": "d1", "from": "the 1080p version"}
+    dsrc, dst, ddur, d_audio, e = borrow._donor(5, 1, {}, "series", "kitsu:46917:3", "t", info, 1440.0)
+    assert dsrc["url"] == "d3" and e[0] == 1 and ddur == 1440.0
+    assert info["donor"] == "d3" and info["from"] == "the 720p version" and info["donor_like"]["height"] == 720, "the job names the one used"
+    assert any("info" in kw for kw in sets)
+    # none can: the first one's reason
+    monkeypatch.setattr(borrow, "probe", lambda src: (jp_only, 1440.0))
+    info = {"donor": "d1", "from": "x"}
+    try:
+        borrow._donor(5, 1, {}, "series", "kitsu:46917:3", "t", info, 1440.0)
+        raise AssertionError("it should have failed")
+    except debrid.DebridError as er:
+        assert "won't fetch" in str(er)

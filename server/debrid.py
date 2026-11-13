@@ -388,7 +388,7 @@ def direct(uid, h, type_, item):
         if not (isinstance(url, str) and url.startswith(("https://", "http://"))):
             return None
         return {"url": url, "id": str(u.get("id") or ""), "size": int(u.get("filesize") or 0), "mime": str(u.get("mimeType") or ""),
-                "file": os.path.basename(str(f.get("path", "")))[:200]}
+                "file": os.path.basename(str(f.get("path", "")))[:200], "streamable": u.get("streamable")}
     try:
         return _cached(("direct", uid, h, type_, item), 3 * 3600, make)
     except DebridError as e:
@@ -396,12 +396,28 @@ def direct(uid, h, type_, item):
         return None
 
 
+def _refused(key, set_=False, ttl=3600):
+    """Real-Debrid said no to this (its file details or lighter copy): not asked again for an hour (it was asked on every
+    Versions…, "Real-Debrid said no (wrong_parameter)" in the log of 2026-11-13)."""
+    with _CACHE_LOCK:
+        if set_:
+            _CACHE[("refused", *key)] = (time.time(), True)
+            return True
+        hit = _CACHE.get(("refused", *key))
+    return bool(hit and time.time() - hit[0] < ttl)
+
+
+def _streams(d):
+    """Real-Debrid streams this file (its file details and lighter copy are only for those: streamable 1)."""
+    return bool(d and d["id"]) and d.get("streamable") not in (0, "0", False)
+
+
 def details(uid, h, type_, item):
     """What Real-Debrid read from the file: {"length", "audio": [languages], "subtitles": n, "hdr", "height", "codec"},
     or None. Kept a day."""
     d = direct(uid, h, type_, item)
     me = app.store.get_debrid(uid)
-    if not d or not d["id"] or not me:
+    if not _streams(d) or not me or _refused(("details", uid, h, type_, item)):
         return None
 
     def make():
@@ -425,6 +441,7 @@ def details(uid, h, type_, item):
     try:
         return _cached(("details", uid, h, type_, item), 86400, make)
     except DebridError as e:
+        _refused(("details", uid, h, type_, item), set_=True)
         app.log("Real-Debrid file details skipped:", str(e)[:120])
         return None
 
@@ -433,7 +450,7 @@ def light(uid, h, type_, item):
     """Real-Debrid's own lighter copy of the file (its streaming transcode, an MP4), or None where it has none."""
     d = direct(uid, h, type_, item)
     me = app.store.get_debrid(uid)
-    if not d or not d["id"] or not me:
+    if not _streams(d) or not me or _refused(("light", uid, h, type_, item)):
         return None
 
     def make():
@@ -447,6 +464,7 @@ def light(uid, h, type_, item):
     try:
         return _cached(("light", uid, h, type_, item), 3 * 3600, make)
     except DebridError as e:
+        _refused(("light", uid, h, type_, item), set_=True)
         app.log("Real-Debrid lighter copy skipped:", str(e)[:120])
         return None
 
