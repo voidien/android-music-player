@@ -57,6 +57,16 @@ def test_which_version_lends():
     assert borrow.donor_for([raw4k, dub720], raw4k) is dub720
     assert borrow.donor_for([raw4k, st("e", "sub")], raw4k) is None
     assert borrow.donor_for([raw4k, dual1080], dual1080) is None                       # (it has English already)
+    # the smallest (the owner, 2026-11-13, "Smallest always": only the English sound is kept, the whole file is read);
+    # the picture's quality doesn't count; ready before not; a size not known after the known ones
+    def sized(v, height, size, cached=True):
+        return {"public": {"v": v, "lang": "dual", "height": height, "cached": cached, "name": v, "size": size}}
+    remux4k, web1080, web720, unknown, fetch = sized("r", 2160, 60e9, ), sized("w", 1080, 1.4e9), sized("s", 720, 0.7e9), sized("u", 1080, None), sized("f", 480, 0.3e9, cached=False)
+    assert [x["public"]["v"] for x in borrow.donors([raw4k, remux4k, unknown, web1080, fetch, web720], raw4k)] == ["s", "w", "r", "u", "f"]
+    assert borrow.donor_for([raw4k, remux4k, web1080], raw4k) is web1080, "not the 4K for a 4K: the smaller one"
+    # the next episodes follow a version picked by hand, not one Encore picked
+    assert borrow._picked_like({"info": {"picked": True, "donor_like": {"height": 2160}}}) == {"height": 2160}
+    assert borrow._picked_like({"info": {"donor_like": {"height": 2160}}}) is None and borrow._picked_like(None) is None
     # the owner's 4K (sound: Japanese; English only in its subtitles) and the BluRay remux with Japanese and English sound
     def said(v, audio, height):
         return {"public": {"v": v, "lang": None, "height": height, "cached": True, "name": v, "audio_langs": audio}}

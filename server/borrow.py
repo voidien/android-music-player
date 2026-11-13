@@ -114,21 +114,31 @@ def _has_english(p):
     return "en" in said if said else p.get("lang") in ("dual", "dub")
 
 
-def donor_for(found, s, maybe=False):
-    """The version to borrow from for s: one with English sound and a track in s's own language to line up with (dual
-    audio) before an English-only one, ready before not, the closest in quality. None when there's none. maybe: s's own
-    languages may be unknown too (asked for by hand: the job checks it has no English first)."""
-    if not (wants_english(s["public"]) or (maybe and unknown(s["public"]))):
-        return None
+def _order(found, s):
+    """The versions s can take English sound from, best first: one with a track in s's own language to line up with
+    (dual audio) before an English-only one, ready now before one Real-Debrid has to fetch, then the smallest file (the
+    owner's pick, 2026-11-13, "Smallest always": only its English sound is kept, but the whole file is read, so a 4K
+    remux took many times longer than a WEB-DL with the same English track; the picture's quality no longer counts); a
+    size not known after the known ones. Another title's or season's never (addons.other_seasons)."""
     own = s["public"].get("audio_langs") or ["ja"]
 
     def anchor(p):
         said = p.get("audio_langs") or []
         return any(x in said for x in own) if said else p.get("lang") == "dual"
-    cands = [x for x in found if x is not s and _has_english(x["public"]) and not x["public"].get("other")]   # (not another title's or season's)
-    h = s["public"].get("height") or 1080
-    cands.sort(key=lambda x: (not anchor(x["public"]), x["public"].get("cached") is False,
-                              abs((x["public"].get("height") or 1080) - h)))
+
+    def rank(x):
+        p = x["public"]
+        size = p.get("size") or 0
+        return (not anchor(p), p.get("cached") is False, size <= 0, size)
+    return sorted((x for x in found if x is not s and _has_english(x["public"]) and not x["public"].get("other")), key=rank)
+
+
+def donor_for(found, s, maybe=False):
+    """The version to borrow from for s (_order's first), or None. maybe: s's own languages may be unknown too (asked
+    for by hand: the job checks it has no English first)."""
+    if not (wants_english(s["public"]) or (maybe and unknown(s["public"]))):
+        return None
+    cands = _order(found, s)
     return cands[0] if cands else None
 
 
@@ -148,17 +158,9 @@ def public(row):
 
 
 def donors(found, s):
-    """Every other version with English sound, the one Encore would pick first: what each is like, as its text says
-    (codec, channels, source, size), to pick from (the owner, 2026-11-04: "some sound better than others")."""
-    out = [x for x in found if x is not s and _has_english(x["public"]) and not x["public"].get("other")]   # (not another title's or season's)
-    own = s["public"].get("audio_langs") or ["ja"]
-    h = s["public"].get("height") or 1080
-
-    def anchor(p):
-        said = p.get("audio_langs") or []
-        return any(x in said for x in own) if said else p.get("lang") == "dual"
-    out.sort(key=lambda x: (not anchor(x["public"]), x["public"].get("cached") is False, abs((x["public"].get("height") or 1080) - h)))
-    return out
+    """Every other version with English sound, the one Encore would pick first first (_order): what each is like, as its
+    text says (codec, channels, source, size), to pick from (the owner, 2026-11-04: "some sound better than others")."""
+    return _order(found, s)
 
 
 def loudness(path):
@@ -390,7 +392,7 @@ def retime_vtt(text, a, b):
 
 
 # ----------------------------------------------------------------- the job
-def start(uid, a, kind, item, v, auto=False, donor=None):
+def start(uid, a, kind, item, v, auto=False, donor=None, picked=False):
     """Get English sound (and subtitles) ready for this version, from the best other one, or the one asked for
     (donor: a version's id; a track from another one is replaced): its job's row (an existing one as it is, unless it
     failed)."""
@@ -416,7 +418,7 @@ def start(uid, a, kind, item, v, auto=False, donor=None):
         d = donor_for(found, s, maybe=not auto)
     if not d:
         raise LookupError("No other version of this one has English audio")
-    info = {"from": label_of(d["public"]), "donor": d["public"]["v"], "auto": auto, "target_name": s["public"].get("name") or "",
+    info = {"from": label_of(d["public"]), "donor": d["public"]["v"], "auto": auto, "picked": picked, "target_name": s["public"].get("name") or "",
             "donor_like": {k: d["public"].get(k) for k in ("height", "source", "audio", "channels")}}
     row = app.store.borrow_put(uid, kind, item, v, status="queued", progress=0, info=info, error="")
     _go(row["id"], uid, a, kind, item, v)
@@ -664,14 +666,21 @@ def show_lent(uid, show):
 
 
 def _like(found, s, like):
-    """The donor most like the one used before for this show (the same quality, source and sound: the owner picks the
-    one that sounds best), else the usual pick."""
+    """The donor most like the one picked by hand before for this show (the same quality, source and sound: the owner
+    picks the one that sounds best), else the usual pick (_order: the smallest)."""
     cands = donors(found, s)
     if not cands or not like:
         return None
     score = lambda x: sum(x["public"].get(k) == like.get(k) for k in ("height", "source", "audio", "channels"))  # noqa: E731
     best = max(cands, key=score)
     return best if score(best) else None
+
+
+def _picked_like(prev):
+    """What the version picked by hand for this show's last episode was like (followed for the next ones), or None:
+    picked by Encore, the next one is _order's pick again (the smallest; the owner, 2026-11-13)."""
+    i = (prev or {}).get("info") or {}
+    return i.get("donor_like") if i.get("picked") else None
 
 
 def auto(uid, a, kind, item, s, found, maybe=False):
@@ -686,7 +695,7 @@ def auto(uid, a, kind, item, s, found, maybe=False):
             if stuck(row):
                 resume(row, a)
             elif not row and donor_for(found, s, maybe=maybe):
-                d = _like(found, s, (prev or {}).get("info", {}).get("donor_like"))
+                d = _like(found, s, _picked_like(prev))
                 start(uid, a, kind, item, v, auto=not maybe, donor=d["public"]["v"] if d else None)
         except (LookupError, BorrowError, ValueError, app.UpstreamError) as e:
             app.log("borrowed tracks (by itself) skipped:", str(e)[:120])
@@ -721,7 +730,7 @@ def ahead(uid, a, user, kind, item, v):
     if not donor_for(found, s, maybe=bool(before)):
         return None, "no other version has English"
     prev = app.store.borrow_show_latest(uid, kind, show)
-    d = _like(found, s, (prev or {}).get("info", {}).get("donor_like"))
+    d = _like(found, s, _picked_like(prev))
     return start(uid, a, kind, item, v, auto=not before, donor=d["public"]["v"] if d else None), "started"
 
 
@@ -757,7 +766,7 @@ class BorrowRoutes:
                 row, why = None, str(e)[:200]
             return self.send_json({"borrow": public(row) if row else None, "why": why})
         donor = body.get("donor") if isinstance(body.get("donor"), str) and addons.VERSION_RE.match(body.get("donor")) else None
-        self.send_json({"borrow": public(start(self.uid, self.addon(), kind, item, v, donor=donor))})
+        self.send_json({"borrow": public(start(self.uid, self.addon(), kind, item, v, donor=donor, picked=bool(donor)))})
 
     def api_tv_addon_borrow_donors(self, qs):
         """?kind=&item=&v=: the versions this one can take English sound from, each as its text says it is, and which

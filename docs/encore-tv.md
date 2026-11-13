@@ -944,6 +944,13 @@ based browsing." Answered on a decisions page (my pick on each, and all five ide
   starts over (`borrow.resume`, its half-made files gone): all of them 20 s after a start (`_resume_all`), and any when
   asked again, by itself or ahead. A profile with no addon any more: failed, saying so. And a version marked `other`
   (another title's or another season's, `addons.other_seasons`) never lends its sound: it's another episode's.
+- **Which version lends: the smallest (0.2.200; the owner, 2026-11-13: "I want it to choose the best but the fastest
+  download possible", then "Smallest always"):** `borrow._order`: a track in this version's own language to line up
+  with (dual audio) first, ready now before one Real-Debrid has to fetch, then the smallest file (only its English
+  sound is kept, but the whole file is read: a 4K remux took many times longer than a WEB-DL with the same English); a
+  size not known last. The picture's quality no longer counts (it was the closest height, so a 4K picked a 4K). The
+  next episodes follow a version only when it was picked by hand (`info.picked`, `_picked_like`); otherwise the
+  smallest again. The list to pick from (`donors`) is in the same order.
 - **When a version can't lend (0.2.199; the owner's server log, 2026-11-13: Reincarnated as a Sword S2's episodes
   ended in "Real-Debrid won't fetch this one", "The other version isn't ready on Real-Debrid", "The other version
   has no English audio after all"):** `borrow._donor` tries the next version with English (up to `DONORS_TRIED`, 3) and
