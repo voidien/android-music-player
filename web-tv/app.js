@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.200";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.201";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -6648,6 +6648,68 @@ async function renderAnimeShow(tok, id) {
   const epShow = (x) => ({ title: `${a.name} · Ep ${x.n}${x.name ? ` · ${x.name}` : ""}`, name: a.name, show: p.item, season: 1, episode: x.n, episode_name: x.name,
     poster: a.poster, thumb: x.thumb || a.banner || a.poster, back: `#/anime/${a.id}` });
   const movieShow = () => ({ title: a.name, name: a.name, poster: a.poster, thumb: a.banner || a.poster, back: `#/anime/${a.id}` });
+  // a long list (the owner's picks on the Long episode lists page, 2026-11-13: One Piece's 1,100+ episodes): over LONG,
+  // blocks of BLOCK under headings that fold open and shut, one open at a time (the one with your next episode first),
+  // each saying how far you are; jump to an episode by its number; Hide watched and Newest first. Only the open block
+  // is drawn. (Story arcs from TMDB, where it has them, come next.)
+  const LONG = 50, BLOCK = 50, long = !movie && p.episodes.length > LONG;
+  let openAt = null;   // (the open block's first episode; null: the one with your next episode; -1: none)
+  const optOn = (k) => !!store.get(ukey(`anEps.${k}`), false);
+  const blocksOf = () => {
+    const out = [];
+    for (let i = 0; i < p.episodes.length; i += BLOCK) { const eps = p.episodes.slice(i, i + BLOCK); out.push({ from: eps[0].n, to: eps.at(-1).n, eps }); }
+    return out;
+  };
+  const epButton = (x, prog) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-epid="${esc(x.id || "")}" data-hold ${p.playable && x.id ? "" : "disabled"}>
+          <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
+          <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
+          <span class="small">${esc(x.overview || "")}</span></span></button>`;
+  // the list itself, into #an-eps (keep: an episode that must show even when watched ones are hidden: a jump to it)
+  function drawEps(focus, keep) {
+    const box = $("#an-eps");
+    if (!box) return;
+    const prog = e?.progress || 0;
+    if (!long) { box.innerHTML = `<div class="episodes">${p.episodes.map((x) => epButton(x, prog)).join("")}</div>`; return; }
+    const hide = optOn("hide"), newest = optOn("newest");
+    let blocks = blocksOf();
+    const next = blocks.find((b) => b.to > prog) || blocks.at(-1);
+    const open = openAt === -1 ? null : blocks.find((b) => b.from === openAt) || (openAt == null ? next : null);
+    if (hide) blocks = blocks.filter((b) => b === open || b.to > prog);   // (a block you've finished: out of the way)
+    if (newest) blocks = [...blocks].reverse();
+    box.innerHTML = blocks.map((b) => {
+      const seen = b.eps.filter((x) => x.n <= prog).length, isOpen = b === open;
+      let eps = hide ? b.eps.filter((x) => x.n > prog || x.n === keep) : b.eps;
+      if (newest) eps = [...eps].reverse();
+      return `<button class="ep-block${isOpen ? " open" : ""}" data-block="${b.from}" aria-expanded="${isOpen}">${svg(isOpen ? "down" : "right")}
+          <b>Episodes ${b.from}–${b.to}</b><span class="muted small">${seen === b.eps.length ? "✓ All watched" : seen ? `${seen} of ${b.eps.length} watched` : `${b.eps.length} episodes`}</span></button>
+        ${isOpen ? `<div class="episodes">${eps.map((x) => epButton(x, prog)).join("") || '<p class="muted small">All watched.</p>'}</div>` : ""}`;
+    }).join("");
+    if (focus) $(`#an-eps ${focus}`)?.focus({ preventScroll: false });
+  }
+  function jumpTo(n) {
+    const x = p.episodes.find((y) => y.n === n);
+    if (!x) { toast(`There's no episode ${n}`); return; }
+    openAt = blocksOf().find((b) => b.from <= n && n <= b.to).from;
+    drawEps(`[data-ep="${n}"]`, n);
+    $(`#an-eps [data-ep="${n}"]`)?.scrollIntoView({ block: "center" });
+  }
+  // the number keys (a remote's digits, or a keyboard): an episode's number, 1.5 s after the last one, or Enter
+  let typed = "", typedT = null;
+  const onDigit = (ev) => {
+    if (stale(tok) || !location.hash.startsWith(`#/anime/${a.id}`)) { document.removeEventListener("keydown", onDigit); return; }
+    if (!long || ev.target.closest?.("input, textarea, select") || $("#menu:not([hidden])")) return;
+    if (/^[0-9]$/.test(ev.key)) {
+      typed = (typed + ev.key).slice(-5);
+      let tag = $("#an-num");
+      if (!tag) { tag = document.createElement("div"); tag.id = "an-num"; tag.className = "live-num"; tag.setAttribute("role", "status"); document.body.append(tag); }
+      tag.textContent = `Episode ${typed}`;
+      clearTimeout(typedT);
+      typedT = setTimeout(go, 1500);
+      ev.preventDefault();
+    } else if (ev.key === "Enter" && typed) { ev.preventDefault(); go(); }
+    function go() { clearTimeout(typedT); $("#an-num")?.remove(); const n = +typed; typed = ""; if (n) jumpTo(n); }
+  };
+  document.addEventListener("keydown", onDigit);   // (anywhere on the page: with nothing focused yet too, as a TV can be)
   // Remind me: its next episode's airing time (AniList's), when it's not on your Watching list (that tells you anyway)
   const remindable = () => a.next?.at && a.next.at * 1000 > Date.now() && !["CURRENT", "REPEATING"].includes(e?.status);
   const draw = () => {
@@ -6678,12 +6740,14 @@ async function renderAnimeShow(tok, id) {
       ${p.show.seasons.length + p.show.extras.length > 1 ? `<div class="chips an-seasons" id="an-seasons">${[...p.show.seasons, ...p.show.extras].map((x) =>
         `<a class="chip an-tab ${x.id === a.id ? "active" : ""}" href="#/anime/${x.id}" data-keep-scroll aria-current="${x.id === a.id}"><b>${esc(x.label)}</b>
           <small>${esc(x.name)}${x.entry ? ` · ${esc(x.entry.status === "CURRENT" || x.entry.status === "REPEATING" ? `Ep ${x.entry.progress}` : Anime.STATUS[x.entry.status])}` : ""}</small></a>`).join("")}</div>` : ""}
-      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2>${tvMode ? "" : `<p class="muted small ep-tip">${Desk.on ? "Click an episode to play it; right-click it (or its ⋮) for other versions, or to mark how far you are." : "Tap an episode to play it; long-press it (right-click with a mouse) for other versions, or to mark how far you are."}</p>`}<div class="episodes">${p.episodes.map((x) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-epid="${esc(x.id || "")}" data-hold ${p.playable && x.id ? "" : "disabled"}>
-          <img loading="lazy" src="${img(x.thumb || a.banner || a.poster, 544)}" alt="">
-          <span class="ep-text"><b>${x.n}. ${esc(x.name || `Episode ${x.n}`)}</b><span class="muted small">${x.n <= prog ? "✓ watched" : esc(x.released || "")}</span>
-          <span class="small">${esc(x.overview || "")}</span></span></button>`).join("")}</div>`}
+      ${movie || !p.episodes.length ? "" : `<h2>Episodes</h2>${tvMode ? "" : `<p class="muted small ep-tip">${Desk.on ? "Click an episode to play it; right-click it (or its ⋮) for other versions, or to mark how far you are." : "Tap an episode to play it; long-press it (right-click with a mouse) for other versions, or to mark how far you are."}</p>`}
+        ${long ? `<div class="chips ep-opts">${[["hide", "Hide watched"], ["newest", "Newest first"]].map(([k, n]) => `<button class="chip" data-opt="${k}" aria-pressed="${optOn(k)}">${n}</button>`).join("")}
+          ${tvMode ? "" : `<form class="ep-jump" role="search"><input type="number" id="an-jump" min="1" max="${p.episodes.at(-1).n}" placeholder="Go to episode" aria-label="Go to episode" enterkeyhint="go"></form>`}</div>
+          ${tvMode ? `<p class="muted small ep-tip">Type an episode's number with the remote to go to it.</p>` : ""}` : ""}
+        <div id="an-eps"></div>`}
       ${a.recommendations.length ? `<h2>More like this</h2>${Anime.row(a.recommendations)}` : ""}
     </div>`;
+    drawEps();
     if (p.playable) Titles.prefetch([movie ? { kind: "movie", item: p.item } : nextEp?.id && { kind: "series", item: nextEp.id }]);   // (ready to play)
     const set = async (change, say) => {
       try { e = await Anime.save(a.id, change); if (say) toast(say); draw(); }
@@ -6711,7 +6775,20 @@ async function renderAnimeShow(tok, id) {
     Kids.wireAllow(`anime:${a.id}`, p.show.name || a.name);
     if (remindable()) Remind.wire($("#an-remind"), { kind: "anime", id: a.id, episode: a.next.episode }, `anime:${a.id}:${a.next.episode}`,
       `Episode ${a.next.episode} · ${comingWhen({ at: a.next.at, timed: true })}`);
-    view.querySelector(".episodes")?.addEventListener("click", (ev) => {
+    $$(".ep-opts [data-opt]").forEach((c) => c.addEventListener("click", () => {
+      const k = c.dataset.opt, on = !optOn(k);
+      store.set(ukey(`anEps.${k}`), on);
+      c.setAttribute("aria-pressed", String(on));
+      drawEps();
+    }));
+    $("#an-jump")?.closest("form").addEventListener("submit", (ev) => { ev.preventDefault(); const n = +$("#an-jump").value; if (n) jumpTo(n); });
+    $("#an-eps")?.addEventListener("click", (ev) => {
+      const h = ev.target.closest(".ep-block");
+      if (h) {   // (a heading: its block opens, the one open closes; open: it closes)
+        openAt = h.getAttribute("aria-expanded") === "true" ? -1 : +h.dataset.block;
+        drawEps(`.ep-block[data-block="${h.dataset.block}"]`);
+        return;
+      }
       const b = ev.target.closest("[data-ep]"); if (!b) return;
       const x = p.episodes.find((y) => y.n === +b.dataset.ep);
       if (x?.id) Titles.play("series", x.id, epShow(x), Titles.lastVersion("series", x.id) || undefined);   // (OK plays; its versions are in its menu)
@@ -6723,9 +6800,9 @@ async function renderAnimeShow(tok, id) {
       ...(n <= prog ? [{ label: `Not watched from episode ${n}`, icon: "close", run: () => set({ progress: n - 1, reset: true }, `Episode ${n} is next`) }] : []),
     ]);
     const epAt = (ev) => +ev.target.closest?.("[data-ep]")?.dataset.ep || 0;
-    view.querySelector(".episodes")?.addEventListener("hold", (ev) => { const n = epAt(ev); if (n) epMenu(n); });
-    view.querySelector(".episodes")?.addEventListener("contextmenu", (ev) => { const n = epAt(ev); if (n) { ev.preventDefault(); epMenu(n); } });
-    view.querySelector(".episodes")?.addEventListener("keydown", (ev) => { const n = menuKey(ev) && epAt(ev); if (n) { ev.preventDefault(); epMenu(n); } });
+    $("#an-eps")?.addEventListener("hold", (ev) => { const n = epAt(ev); if (n) epMenu(n); });
+    $("#an-eps")?.addEventListener("contextmenu", (ev) => { const n = epAt(ev); if (n) { ev.preventDefault(); epMenu(n); } });
+    $("#an-eps")?.addEventListener("keydown", (ev) => { const n = menuKey(ev) && epAt(ev); if (n) { ev.preventDefault(); epMenu(n); } });
   };
   draw();
 }

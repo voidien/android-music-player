@@ -270,3 +270,22 @@ offered the episode already in progress under the other id.
   over to it, the Continue menu's "Go to" and the player's "Back to" lead there.
 - Rows (the owner's choice: merged): anime stay in Shows' rows, search and See all, each once across a page's rows
   (`anime.unify`, its seasons together).
+
+## Long episode lists (0.2.201; the owner's picks on the Long episode lists page, 2026-11-13)
+
+The owner: "When an anime (such as one piece) has so many episodes for a single shows/series/season, we need a way to
+group and collapse the episodes. Scrolling through hundreds of episodes is not the way." Answers:
+https://claude.ai/artifact/2nq2cXpMUbw6bmwLytUxt5 (`picks`).
+
+- **Where:** the Anime tab's pages only (`renderAnimeShow`), for a list over 50 episodes; a shorter one is as before.
+- **Blocks of 50** (story arcs from TMDB where it has them come in the next release, else these) under headings that
+  fold open and shut, one open at a time: the one with your next episode first (all watched: the last). Each heading
+  says how far you are ("10 of 50 watched", "✓ All watched"). Only the open block's episodes are drawn, so One Piece's
+  page doesn't draw 1,100 buttons.
+- **Go to an episode:** its number with the remote's digits (or a keyboard; 1.5 s after the last digit, or Enter), or the
+  Go to episode box on a computer or phone: its block opens on it.
+- **Hide watched** (a finished block leaves too) and **Newest first** (blocks and episodes turned round): switches kept
+  per profile on the device (`anEps.hide`, `anEps.newest`).
+- The episodes' click, hold and menu-key handlers are on `#an-eps`, which stays while the list inside is drawn again.
+- Still to come from the same page: story arcs (TMDB episode groups), filler marks (MyAnimeList's, through Jikan).
+

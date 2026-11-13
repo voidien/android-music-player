@@ -456,7 +456,8 @@ def _al_media(i, host):
          1003: ("Anime Film", "MOVIE", "FINISHED", 1, None, ["Drama"]),
          1004: ("Trending Anime", "TV", "RELEASING", None, {"episode": 3, "airingAt": now + 5 * 86400}, ["Comedy"]),
          1006: ("Test Show (anime)", "TV", "FINISHED", 4, None, ["Drama"]),
-         1066: ("Trakt Anime", "TV", "FINISHED", 12, None, ["Action"])}.get(i)
+         1066: ("Trakt Anime", "TV", "FINISHED", 12, None, ["Action"]),
+         1100: ("Long Anime", "TV", "FINISHED", 120, None, ["Adventure"])}.get(i)   # (a long list: blocks of 50)
     if not d:
         return None
     name, fmt, status, eps, nxt, genres = d
@@ -555,7 +556,8 @@ def anime_map():
         {"type": "TV", "anilist_id": 1006, "kitsu_id": 6, "imdb_id": "tt0000002", "themoviedb_id": 301, "season": {"tmdb": 2, "tvdb": 2}},
         {"type": "TV", "anilist_id": 1007, "kitsu_id": 7, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}},
         {"type": "TV", "anilist_id": 1008, "kitsu_id": 8, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}},
-        {"type": "TV", "anilist_id": 1066, "kitsu_id": 66, "imdb_id": "tt0000066", "season": {"tmdb": 1}}]).encode()
+        {"type": "TV", "anilist_id": 1066, "kitsu_id": 66, "imdb_id": "tt0000066", "season": {"tmdb": 1}},
+        {"type": "TV", "anilist_id": 1100, "kitsu_id": 100, "mal_id": 5100}]).encode()
 
 
 def kitsu_mappings(query):

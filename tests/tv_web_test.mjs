@@ -2060,6 +2060,51 @@ try {
   await page.click('#menu .menu-item:has-text("Plan to watch")');
   await page.waitForFunction(() => /Plan to watch/.test(document.querySelector("#an-status")?.textContent || ""));
   ok(true, "Status: Plan to watch");
+  { // a long list (the owner's picks, 2026-11-13: One Piece): blocks of 50 under folding headings, the one with your next
+  // episode open, how far you are on each, Go to episode, Hide watched, Newest first; a short list as it was
+  await page.goto(BASE + "/#/anime/1100");
+  await page.waitForSelector("#an-eps .ep-block");
+  const heads = () => page.$$eval("#an-eps .ep-block", (h) => h.map((x) => `${x.querySelector("b").textContent}|${x.getAttribute("aria-expanded")}|${x.querySelector(".small").textContent}`));
+  let hs = await heads();
+  ok(JSON.stringify(hs) === JSON.stringify(["Episodes 1–50|true|50 episodes", "Episodes 51–100|false|50 episodes", "Episodes 101–120|false|20 episodes"])
+    && (await page.$$("#an-eps .episodes .episode")).length === 50, "a long anime: blocks of 50 under headings, the first open, only its episodes drawn " + JSON.stringify(hs));
+  await page.evaluate(() => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1100, status: "CURRENT", progress: 60 }) }));
+  await page.goto(BASE + "/#/anime/1100?again");
+  await page.waitForSelector('#an-eps .ep-block[aria-expanded="true"][data-block="51"]');
+  hs = await heads();
+  ok(hs[0].endsWith("|false|✓ All watched") && hs[1].endsWith("|true|10 of 50 watched"), "the block with your next episode open; how far you are on each " + JSON.stringify(hs));
+  await page.click('#an-eps .ep-block[data-block="101"]');
+  await page.waitForSelector('#an-eps .ep-block[aria-expanded="true"][data-block="101"]');
+  ok((await page.$$("#an-eps .episodes")).length === 1 && (await page.$$("#an-eps .episodes .episode")).length === 20
+    && await page.evaluate(() => document.activeElement?.dataset?.block === "101"), "a heading opens its block, the open one folds, focus stays on it");
+  await page.fill("#an-jump", "77");
+  await page.press("#an-jump", "Enter");
+  await page.waitForSelector('#an-eps .ep-block[aria-expanded="true"][data-block="51"]');
+  ok(await page.evaluate(() => document.activeElement?.dataset?.ep === "77"), "Go to episode: its block opens on it");
+  await page.evaluate(() => { document.querySelector("#an-eps").dataset.old = "1"; });   // (the page drawn again, not this one)
+  await page.goto(BASE + "/#/anime/1100?keys");
+  await page.waitForSelector("#an-eps:not([data-old]) .ep-block");
+  await page.evaluate(() => document.activeElement?.blur());   // (nothing focused: the keys work anywhere on the page)
+  for (const k of ["1", "1", "5"]) await page.keyboard.press(k);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement?.dataset?.ep === "115");
+  ok(true, "the number keys go to an episode (115)");
+  await page.click('.ep-opts [data-opt="hide"]');
+  await page.waitForFunction(() => !document.querySelector('#an-eps .ep-block[data-block="1"]'));
+  hs = await heads();
+  ok(await page.$('.ep-opts [data-opt="hide"][aria-pressed="true"]') && hs.length === 2 && hs[0].startsWith("Episodes 51–100"),
+    "Hide watched: a finished block goes " + JSON.stringify(hs));
+  await page.click('.ep-opts [data-opt="hide"]');
+  await page.click('.ep-opts [data-opt="newest"]');
+  await page.waitForFunction(() => document.querySelector("#an-eps .ep-block")?.dataset.block === "101");
+  ok(true, "Newest first: the last block first");
+  await page.click('.ep-opts [data-opt="newest"]');
+  await page.evaluate(() => { document.querySelector("#an-eps").dataset.old = "1"; });
+  await page.goto(BASE + "/#/anime/1001?short");
+  await page.waitForSelector("#an-eps:not([data-old]) .episodes .episode");
+  ok(!(await page.$("#an-eps .ep-block")) && !(await page.$(".ep-opts")), "a short list stays as it was: no blocks, no switches");
+  await page.evaluate(() => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1100, remove: true }) }));
+  }
   // an episode's menu (right-click, long-press, hold OK): where you are, set by hand (the owner: "an easy option to reset")
   await page.click('.episodes .episode[data-ep="2"]', { button: "right" });
   await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Watched up to episode 2")');

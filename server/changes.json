@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.201",
+  "date": "2026-11-13",
+  "title": "Long anime lists in blocks you can fold",
+  "notes": [
+   "An anime with more than 50 episodes in one season, like One Piece, now shows them in blocks of 50 under headings that fold open and shut. The block with your next episode is open, and each heading says how far you are.",
+   "Go straight to an episode by typing its number with the remote, or in the Go to episode box on a computer or phone.",
+   "Hide watched and Newest first switches sit above the list.",
+   "Only the open block is drawn, so these pages open much faster on the TV."
+  ]
+ },
+ {
   "version": "0.2.200",
   "date": "2026-11-13",
   "title": "English audio comes from the smallest version that has it",
@@ -404,17 +415,6 @@
   "notes": [
    "In the TV app, Back with a menu open (holding OK on a card, Continue watching's choices, Edit Home, an Account card's choices) now closes the menu. It used to fall through: on a tab it went to Home, and on Home it asked to press Back again to leave.",
    "Back on Who's watching? goes back from the PIN to the profiles, and otherwise is Not now (who's watching stays). It used to do nothing."
-  ]
- },
- {
-  "version": "0.2.161",
-  "date": "2026-11-06",
-  "title": "Live TV's guide finds your channels, and fills in by itself",
-  "notes": [
-   "Channels with no programmes: guides spell channels their own way (\"BUZZR.Stream.us2\" for \"Buzzr\"), so most didn't match. They're now matched loosely (case, signs, HD, TV, Stream and the like set aside), only within the same country: Free-TV's US list goes from 4 of 28 channels with a guide to 12.",
-   "A list with every country (Free-TV's has 2053 channels in 97) read the guides of its biggest countries only, never the US one. Now the Guide, and playing a channel, asks for the guides of the countries you're looking at: read at once, and kept for two weeks.",
-   "The Guide no longer waits: it draws the first rows at once and the rest just after, says \"The guide is still being read…\" on channels whose guide is on its way, and fills them in by itself. The Live tab shows its first groups at once too.",
-   "Reading a big guide takes half the memory it did."
   ]
  }
 ]
