@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.198",
+  "date": "2026-11-13",
+  "title": "English audio that got stuck gets ready again",
+  "notes": [
+   "English audio being added to a version could get stuck at \"⏳ English audio\" when the server restarted (each update restarts it), and asking again didn't help. Jobs cut short like that now carry on by themselves, and asking again starts them over.",
+   "Anime set to Dub, and the next episode of a show you added English to, get their English again instead of skipping an episode that was stuck.",
+   "English sound is no longer taken from a version that says it's another season."
+  ]
+ },
+ {
   "version": "0.2.197",
   "date": "2026-11-07",
   "title": "A version you got English audio for stays at the top",
@@ -406,20 +416,6 @@
    "A list that names several guides now uses them. Free-TV names one for each country: Encore reads the ones for your list's channels (up to four), instead of only the first (Albania's). A guide that's missing is passed over.",
    "Adding Live TV shows only the fields for what it reads. A free list needs nothing else (the kids' groups if you want them).",
    "Profiles & server says how many channels have a guide."
-  ]
- },
- {
-  "version": "0.2.158",
-  "date": "2026-11-06",
-  "title": "Live TV",
-  "notes": [
-   "An admin adds Live TV on Profiles & server → Addons for movies & shows: an M3U playlist (its link, or pasted), an IPTV service's Xtream Codes login, or one of the free lists (Free-TV, Pluto TV, Samsung TV Plus, Plex's live channels). Each profile switches it on like any other addon.",
-   "Watch gets a Live tab: your favourites, then a row per group, each channel with what's on now. The Guide shows channels down and time across, three hours at a time.",
-   "Change channel with Page Up/Down or a number on a keyboard, next/previous on your phone's remote, or the Channels list while watching. Last channel takes you back to the one before.",
-   "Channels that don't play are checked each night and hidden until they work again.",
-   "Kids profiles see only the groups an admin allows for them, and nothing rated above their level.",
-   "Your server reads each channel from the service once and everyone watching it shares that one connection. Your service's limit on channels at once is kept: one more says what's already on. Channels play only through your server.",
-   "Not yet: the TV app's remote channel keys, Xtream movies and series, recording, catch-up and the other extras. They come next."
   ]
  }
 ]

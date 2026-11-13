@@ -937,6 +937,13 @@ based browsing." Answered on a decisions page (my pick on each, and all five ide
   Dub when the version playing has no English (and for the next episode's version like it); while it plays, Encore
   asks every 20 s and offers Switch when it's ready (the same place, with the English).
 
+- **Jobs a restart cut short (0.2.198; the owner, 2026-11-13: "the audio downloading for anime versions has stopped
+  working"):** which jobs run is only known in memory (`_BUSY`), so a job queued, waiting, reading or aligning when the
+  server restarted (each release) stayed so for good at "⏳ English audio N%": asking again gave the row back, and the
+  automatic ones (Dub, the next episode) skipped it. Now one that isn't finished and no one works on (`borrow.stuck`)
+  starts over (`borrow.resume`, its half-made files gone): all of them 20 s after a start (`_resume_all`), and any when
+  asked again, by itself or ahead. A profile with no addon any more: failed, saying so. And a version marked `other`
+  (another title's or another season's, `addons.other_seasons`) never lends its sound: it's another episode's.
 - **Pinned (0.2.197; the owner, 2026-11-07: "After using a version of downloading english audio for it, can we keep it
   at the top of the version list pinned?"):** a version this profile got English for (ready, or being made: not a
   failed one) is first in Versions… with "📌 Pinned", shown whatever the chips say, and is the one that plays when none

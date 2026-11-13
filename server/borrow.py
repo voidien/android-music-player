@@ -55,6 +55,44 @@ def setup(app_module):
     app = app_module
     ROOT = os.path.join(app.DATA_DIR, "borrowed")
     threading.Thread(target=_tidy_loop, name="borrow-tidy", daemon=True).start()
+    threading.Thread(target=_resume_all, name="borrow-resume", daemon=True).start()
+
+
+# ----------------------------------------------------------------- jobs a restart left behind
+# (the owner, 2026-11-13: "the audio downloading for anime versions has stopped working". Which jobs are running is
+# only known in memory (_BUSY): a restart (each release) left a job queued or half-read for good, at "⏳ English audio
+# N%" on its version; asking again gave that row back, and the automatic ones (Dub, the next episode) skipped it.)
+LIVE = ("queued", "waiting", "reading", "aligning")
+RESUME_AFTER = float(os.environ.get("BORROW_RESUME_AFTER_S", "20"))   # after a start, once the rest is up
+
+
+def stuck(row):
+    """A job no one is working on that isn't finished: a restart cut it short."""
+    return bool(row) and row["status"] in LIVE and row["id"] not in _BUSY
+
+
+def resume(row, a=None):
+    """A job a restart cut short, from the start again (its half-made files go); its row as it now is."""
+    import addonset
+    a = a or addonset.combined(row["user_id"])
+    if not a:
+        _set(row["id"], status="failed", error="Add your addon (AIOStreams) link on the Account page first")
+        return app.store.borrow_by_id(row["id"])
+    shutil.rmtree(_dir(row["user_id"], row["id"]), ignore_errors=True)
+    _set(row["id"], status="queued", progress=0, error="")
+    _go(row["id"], row["user_id"], a, row["kind"], row["item"], row["v"])
+    return app.store.borrow_by_id(row["id"])
+
+
+def _resume_all():
+    time.sleep(RESUME_AFTER)
+    for r in app.store.borrow_all():
+        try:
+            if stuck(r):
+                app.log("borrowed tracks: carrying on after a restart:", f"{r['kind']}:{r['item']}")
+                resume(r)
+        except Exception as e:   # (one that can't: the next one still goes)
+            app.log("borrowed tracks not carried on:", str(e)[:120])
 
 
 # ----------------------------------------------------------------- which versions, and from which
@@ -86,7 +124,7 @@ def donor_for(found, s, maybe=False):
     def anchor(p):
         said = p.get("audio_langs") or []
         return any(x in said for x in own) if said else p.get("lang") == "dual"
-    cands = [x for x in found if x is not s and _has_english(x["public"])]
+    cands = [x for x in found if x is not s and _has_english(x["public"]) and not x["public"].get("other")]   # (not another title's or season's)
     h = s["public"].get("height") or 1080
     cands.sort(key=lambda x: (not anchor(x["public"]), x["public"].get("cached") is False,
                               abs((x["public"].get("height") or 1080) - h)))
@@ -111,7 +149,7 @@ def public(row):
 def donors(found, s):
     """Every other version with English sound, the one Encore would pick first: what each is like, as its text says
     (codec, channels, source, size), to pick from (the owner, 2026-11-04: "some sound better than others")."""
-    out = [x for x in found if x is not s and _has_english(x["public"])]
+    out = [x for x in found if x is not s and _has_english(x["public"]) and not x["public"].get("other")]   # (not another title's or season's)
     own = s["public"].get("audio_langs") or ["ja"]
     h = s["public"].get("height") or 1080
 
@@ -368,12 +406,12 @@ def start(uid, a, kind, item, v, auto=False, donor=None):
         if row and row["status"] != "failed" and (row["info"].get("donor") == donor or row["id"] in _BUSY):
             if row["id"] in _BUSY and row["info"].get("donor") != donor:
                 raise BorrowError("English audio is being got ready right now: pick another when it's done")
-            return row
+            return resume(row, a) if stuck(row) else row
         if row:
             shutil.rmtree(_dir(uid, row["id"]), ignore_errors=True)   # (the one it replaces)
     else:
         if row and row["status"] != "failed":
-            return row
+            return resume(row, a) if stuck(row) else row
         d = donor_for(found, s, maybe=not auto)
     if not d:
         raise LookupError("No other version of this one has English audio")
@@ -607,7 +645,10 @@ def auto(uid, a, kind, item, s, found, maybe=False):
         try:
             prev = app.store.borrow_show_latest(uid, kind, tv_show(item)) if kind == "series" else None
             v = s["public"]["v"]
-            if not app.store.borrow_get(uid, kind, item, v) and donor_for(found, s, maybe=maybe):
+            row = app.store.borrow_get(uid, kind, item, v)
+            if stuck(row):
+                resume(row, a)
+            elif not row and donor_for(found, s, maybe=maybe):
                 d = _like(found, s, (prev or {}).get("info", {}).get("donor_like"))
                 start(uid, a, kind, item, v, auto=not maybe, donor=d["public"]["v"] if d else None)
         except (LookupError, BorrowError, ValueError, app.UpstreamError) as e:
@@ -636,6 +677,8 @@ def ahead(uid, a, user, kind, item, v):
     if not (wants_english(s["public"]) or (before and unknown(s["public"]))):
         return None, "it has English"
     row = app.store.borrow_get(uid, kind, item, v)
+    if stuck(row):
+        return resume(row, a), "carried on"
     if row and row["status"] != "failed":
         return row, "asked already"
     if not donor_for(found, s, maybe=bool(before)):

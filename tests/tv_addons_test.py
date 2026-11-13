@@ -507,6 +507,21 @@ def main():
         check("borrowed tracks: that version is pinned first in Versions… " + json.dumps([(x["height"], x.get("pinned")) for x in pv]),
               pv[0]["v"] == raw4k["v"] and pv[0]["pinned"] is True and not any(x["pinned"] for x in pv[1:]))
         check("and it's the one that plays when none is picked", a.j("/api/tv/addon/play/movie/tt0000048")["version"]["v"] == raw4k["v"])
+        # a job a restart cut short (the owner, 2026-11-13: "the audio downloading for anime versions has stopped
+        # working": it stayed half-read for good): asked again, it starts over and gets ready
+        import sqlite3
+        db = sqlite3.connect(os.path.join(data, "encore.db"), timeout=15)
+        db.execute("UPDATE tv_borrowed SET status='reading', progress=40 WHERE item='tt0000048'")
+        db.commit()
+        db.close()
+        again = a.j("/api/tv/addon/borrow", method="POST", body=body)["borrow"]
+        for _ in range(300):
+            bst2 = a.j("/api/tv/addon/borrow?kind=movie&item=tt0000048")["versions"].get(raw4k["v"]) or {}
+            if bst2.get("state") in ("ready", "failed"):
+                break
+            time.sleep(0.2)
+        check("borrowed tracks: one a restart left half-read starts over when asked again, and gets ready " + json.dumps([again.get("state"), bst2.get("state")]),
+              again["state"] in ("queued", "reading", "aligning") and bst2.get("state") == "ready" and bst2["matched"] is True)
         offer = a.j(f"/api/tv/addon/play/movie/tt0000048?v={dual['v']}")
         check("borrowed tracks: a version with English offers nothing; the 4K's plan offers it (the app's Audio menu) until it's ready",
               "lend" not in offer and "borrowed" not in offer)

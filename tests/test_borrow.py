@@ -63,3 +63,56 @@ def test_which_version_lends():
     web4k, remux, fr = said("w", ["ja"], 2160), said("r", ["ja", "en"], 1080), said("f", ["fr"], 1080)
     assert borrow.wants_english(web4k["public"]) and not borrow.wants_english(remux["public"])
     assert borrow.donor_for([web4k, fr, remux], web4k) is remux and borrow.donor_for([web4k, fr], web4k) is None
+    # a version that says another season (addons.other_seasons) or is another title lends nothing: it's another episode's sound
+    s1 = said("s1", ["ja", "en"], 2160)
+    s1["public"]["other"] = True
+    assert borrow.donor_for([web4k, s1, remux], web4k) is remux and borrow.donor_for([web4k, s1], web4k) is None
+    assert [x["public"]["v"] for x in borrow.donors([web4k, s1, remux], web4k)] == ["r"]
+
+
+def test_jobs_a_restart_left_behind(monkeypatch, tmp_path):
+    """The owner, 2026-11-13: "the audio downloading for anime versions has stopped working". A job queued or
+    half-read when the server restarted stayed so for good (which jobs run is only known in memory): it carries on at
+    start, and asking again (or the automatic Dub and next-episode ones) restarts it instead of giving it back."""
+    import types
+    rows = {1: {"id": 1, "user_id": 7, "kind": "series", "item": "kitsu:1:3", "v": "a" * 16, "status": "reading", "progress": 40, "info": {}},
+            2: {"id": 2, "user_id": 7, "kind": "series", "item": "kitsu:1:4", "v": "b" * 16, "status": "ready", "progress": 100, "info": {}},
+            3: {"id": 3, "user_id": 7, "kind": "series", "item": "kitsu:1:5", "v": "c" * 16, "status": "queued", "progress": 0, "info": {}},
+            4: {"id": 4, "user_id": 7, "kind": "series", "item": "kitsu:1:6", "v": "d" * 16, "status": "failed", "progress": 0, "info": {}}}
+    sets, went = [], []
+
+    def update(jid, **kw):
+        sets.append((jid, kw))
+        rows[jid].update(kw)
+    store = types.SimpleNamespace(borrow_all=lambda: [dict(r) for r in rows.values()], borrow_by_id=lambda j: dict(rows[j]),
+                                  borrow_update=update, borrow_get=lambda u, k, i, v: next((dict(r) for r in rows.values() if r["item"] == i), None))
+    monkeypatch.setattr(borrow, "app", types.SimpleNamespace(store=store, log=lambda *a: None, DATA_DIR=str(tmp_path)))
+    monkeypatch.setattr(borrow, "ROOT", str(tmp_path / "borrowed"))
+    monkeypatch.setattr(borrow, "_go", lambda jid, uid, a, kind, item, v: went.append((jid, a, item)))
+    import addonset
+    monkeypatch.setattr(addonset, "combined", lambda uid: {"key": "addon-of-7"} if uid == 7 else None)
+    monkeypatch.setattr(borrow, "RESUME_AFTER", 0)
+    os.makedirs(borrow._dir(7, 1))
+    open(os.path.join(borrow._dir(7, 1), "raw.mka"), "w").close()
+
+    assert borrow.stuck(rows[1]) and borrow.stuck(rows[3]) and not borrow.stuck(rows[2]) and not borrow.stuck(rows[4]) and not borrow.stuck(None)
+    borrow._BUSY.add(3)
+    try:
+        assert not borrow.stuck(rows[3]), "one being worked on isn't stuck"
+    finally:
+        borrow._BUSY.discard(3)
+    borrow._resume_all()
+    assert [w[0] for w in went] == [1, 3] and went[0][1] == {"key": "addon-of-7"}, went
+    assert rows[1]["status"] == "queued" and rows[1]["progress"] == 0 and not os.path.exists(borrow._dir(7, 1)), "from the start, its half-made files gone"
+    assert rows[2]["status"] == "ready" and rows[4]["status"] == "failed", "finished ones as they were"
+    # a profile whose addon is gone: failed, with what to do
+    rows[1]["status"], rows[1]["user_id"] = "reading", 8
+    borrow._resume_all()
+    assert rows[1]["status"] == "failed" and "Account page" in rows[1]["error"]
+    # asked again: the stuck one restarts (start() needs the versions: tv.addon_streams_for)
+    rows[1].update(status="aligning", user_id=7)
+    went.clear()
+    s = {"public": {"v": "a" * 16, "lang": "sub"}}
+    import tv
+    monkeypatch.setattr(tv, "addon_streams_for", lambda uid, a, kind, item: [s], raising=False)
+    assert borrow.start(7, {"key": "x"}, "series", "kitsu:1:3", "a" * 16)["status"] == "queued" and [w[0] for w in went] == [1]
