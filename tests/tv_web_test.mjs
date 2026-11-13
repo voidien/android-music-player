@@ -2104,6 +2104,15 @@ try {
   await page.waitForSelector("#an-eps:not([data-old]) .episodes .episode");
   ok(!(await page.$("#an-eps .ep-block")) && !(await page.$(".ep-opts")), "a short list stays as it was: no blocks, no switches");
   await page.evaluate(() => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1100, remove: true }) }));
+  // story arcs (TMDB's episode groups, the owner's pick): the blocks follow them, then blocks of 50 for the rest
+  await page.goto(BASE + "/#/anime/1101");
+  await page.waitForSelector("#an-eps .ep-block");
+  hs = await heads();
+  ok(JSON.stringify(hs) === JSON.stringify(["Alpha Arc|true|1–30 · 30 episodes", "Beta Arc|false|31–70 · 40 episodes", "Episodes 71–120|false|50 episodes"]),
+    "story arcs from TMDB as the blocks, then blocks of 50 " + JSON.stringify(hs));
+  await page.evaluate(() => { document.querySelector("#an-eps").dataset.old = "1"; });   // (back to Test Anime for what follows)
+  await page.goto(BASE + "/#/anime/1001?back");
+  await page.waitForSelector("#an-eps:not([data-old]) .episodes .episode");
   }
   // an episode's menu (right-click, long-press, hold OK): where you are, set by hand (the owner: "an easy option to reset")
   await page.click('.episodes .episode[data-ep="2"]', { button: "right" });

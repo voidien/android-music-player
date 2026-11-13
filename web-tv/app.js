@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.201";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.202";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -6655,9 +6655,24 @@ async function renderAnimeShow(tok, id) {
   const LONG = 50, BLOCK = 50, long = !movie && p.episodes.length > LONG;
   let openAt = null;   // (the open block's first episode; null: the one with your next episode; -1: none)
   const optOn = (k) => !!store.get(ukey(`anEps.${k}`), false);
+  // the blocks: the story arcs where the server has them from TMDB (One Piece's "East Blue", "Alabasta"…; the owner's pick),
+  // and what no arc holds (an arc TMDB hasn't named yet, the newest episodes) in blocks of BLOCK
   const blocksOf = () => {
-    const out = [];
-    for (let i = 0; i < p.episodes.length; i += BLOCK) { const eps = p.episodes.slice(i, i + BLOCK); out.push({ from: eps[0].n, to: eps.at(-1).n, eps }); }
+    const out = [], eps = p.episodes, arcs = p.arcs || [];
+    let loose = [];
+    const flush = () => {
+      for (let i = 0; i < loose.length; i += BLOCK) { const part = loose.slice(i, i + BLOCK); out.push({ from: part[0].n, to: part.at(-1).n, eps: part }); }
+      loose = [];
+    };
+    for (let i = 0; i < eps.length;) {
+      const arc = arcs.find((x) => x.from <= eps[i].n && eps[i].n <= x.to);
+      if (!arc) { loose.push(eps[i++]); continue; }
+      flush();
+      const part = [];
+      while (i < eps.length && eps[i].n <= arc.to) part.push(eps[i++]);
+      out.push({ from: part[0].n, to: part.at(-1).n, eps: part, name: arc.name });
+    }
+    flush();
     return out;
   };
   const epButton = (x, prog) => `<button class="episode ${x.n <= prog ? "seen" : ""}" data-ep="${x.n}" data-epid="${esc(x.id || "")}" data-hold ${p.playable && x.id ? "" : "disabled"}>
@@ -6681,7 +6696,7 @@ async function renderAnimeShow(tok, id) {
       let eps = hide ? b.eps.filter((x) => x.n > prog || x.n === keep) : b.eps;
       if (newest) eps = [...eps].reverse();
       return `<button class="ep-block${isOpen ? " open" : ""}" data-block="${b.from}" aria-expanded="${isOpen}">${svg(isOpen ? "down" : "right")}
-          <b>Episodes ${b.from}–${b.to}</b><span class="muted small">${seen === b.eps.length ? "✓ All watched" : seen ? `${seen} of ${b.eps.length} watched` : `${b.eps.length} episodes`}</span></button>
+          <b>${b.name ? esc(b.name) : `Episodes ${b.from}–${b.to}`}</b><span class="muted small">${b.name ? `${b.from}–${b.to} · ` : ""}${seen === b.eps.length ? "✓ All watched" : seen ? `${seen} of ${b.eps.length} watched` : `${b.eps.length} episodes`}</span></button>
         ${isOpen ? `<div class="episodes">${eps.map((x) => epButton(x, prog)).join("") || '<p class="muted small">All watched.</p>'}</div>` : ""}`;
     }).join("");
     if (focus) $(`#an-eps ${focus}`)?.focus({ preventScroll: false });

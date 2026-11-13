@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.202",
+  "date": "2026-11-13",
+  "title": "One Piece and other long anime grouped by story arc",
+  "notes": [
+   "Where TMDB has a long anime's story arcs, like One Piece's East Blue and Alabasta, its episodes are grouped by arc instead of in blocks of 50. Episodes no arc covers yet, usually the newest, still come in blocks of 50.",
+   "This applies when the anime is a single entry numbered from episode 1, as One Piece is. Shows split into separate seasons keep their blocks of 50."
+  ]
+ },
+ {
   "version": "0.2.201",
   "date": "2026-11-13",
   "title": "Long anime lists in blocks you can fold",
@@ -406,15 +415,6 @@
   "notes": [
    "In the TV app, Other versions… on the panel under a playing movie or episode now opens the list of versions over the panel. It used to close the panel first, and with it the page the list is drawn on, so nothing showed.",
    "In the TV app, when a video can't play (after trying once more by itself), the message and its Try again now show, with the remote on Try again. They were drawn where the app hides the page's own video, so you saw a stopped picture and nothing else."
-  ]
- },
- {
-  "version": "0.2.162",
-  "date": "2026-11-06",
-  "title": "Back closes an open menu, and Who's watching?",
-  "notes": [
-   "In the TV app, Back with a menu open (holding OK on a card, Continue watching's choices, Edit Home, an Account card's choices) now closes the menu. It used to fall through: on a tab it went to Home, and on Home it asked to press Back again to leave.",
-   "Back on Who's watching? goes back from the PIN to the profiles, and otherwise is Not now (who's watching stays). It used to do nothing."
   ]
  }
 ]

@@ -254,6 +254,35 @@ def story_number(title):
     return int(w) if w.isdigit() else ROMAN.get(w) or WORDS.get(w)
 
 
+GROUP_ID_RE = re.compile(r"^[0-9a-f]{24}$")
+
+
+def story_arcs(tv_id):
+    """A show's story arcs from TMDB's episode groups (type 5, "Story arc"; the one covering the most episodes):
+    [{"name", "from", "to"}] by absolute episode number (counted over its seasons, specials left out), in order; [] when
+    TMDB has none. (The owner's pick, 2026-11-13: One Piece's arcs on its Anime page.)"""
+    groups = [g for g in (_get(f"/tv/{int(tv_id)}/episode_groups").get("results") or [])
+              if isinstance(g, dict) and g.get("type") == 5 and GROUP_ID_RE.match(str(g.get("id") or ""))]
+    if not groups:
+        return []
+    g = max(groups, key=lambda x: x.get("episode_count") or 0)
+    d = _get(f"/tv/episode_group/{g['id']}")
+    show = _get(f"/tv/{int(tv_id)}")
+    start, total = {}, 0
+    for s in sorted((s for s in show.get("seasons") or [] if isinstance(s, dict) and (s.get("season_number") or 0) > 0),
+                    key=lambda s: s["season_number"]):
+        start[s["season_number"]] = total
+        total += int(s.get("episode_count") or 0)
+    out = []
+    for grp in sorted((x for x in d.get("groups") or [] if isinstance(x, dict)), key=lambda x: x.get("order") or 0):
+        nums = [start[e["season_number"]] + int(e["episode_number"]) for e in grp.get("episodes") or []
+                if isinstance(e, dict) and e.get("season_number") in start and isinstance(e.get("episode_number"), int) and e["episode_number"] > 0]
+        if nums:
+            out.append({"name": _s(grp.get("name"), 80) or f"Episodes {min(nums)}–{max(nums)}", "from": min(nums), "to": max(nums)})
+    out.sort(key=lambda a: a["from"])
+    return [a for i, a in enumerate(out) if not i or a["from"] > out[i - 1]["to"]]   # (arcs that overlap one before: left out)
+
+
 def collection(tmdb_id):
     """The collection a movie is part of (TMDB's: Star Wars, Toy Story…): {id, name, overview, poster, items: [cards,
     each with "released" and "story"]} in release order, or None."""

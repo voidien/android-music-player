@@ -148,6 +148,27 @@ def relations_of(ids):
     return out
 
 
+LONG = 50   # an anime's list longer than this is shown in blocks (the page), story arcs where TMDB has them
+
+
+def arcs_of(aid, episodes):
+    """A long anime's story arcs (tmdb.story_arcs), when it alone is its TMDB show (its numbers are the show's) and TMDB
+    has them: [{"name", "from", "to"}] within its episodes; else []. Kept a week; TMDB down: the last ones."""
+    import tmdb
+    tv_id = animemap.whole_show(aid) if len(episodes) > LONG and animemap.loaded() else None
+    if not tv_id or not tmdb.available():
+        return []
+    try:
+        arcs = cached(("tmdbarcs", tv_id), 7 * 86400, tmdb.story_arcs, tv_id)
+    except (app.UpstreamError, LookupError, tmdb.TmdbError) as e:
+        arcs = alcache.stale(("tmdbarcs", tv_id))
+        if arcs is None:
+            app.log("story arcs skipped:", str(e)[:120])
+            return []
+    last = episodes[-1]["n"] if episodes else 0
+    return [{**a, "to": min(a["to"], last)} for a in arcs if a["from"] <= last]
+
+
 def show_group(aid):
     """An anime's show: its seasons in order (the TV series in the id file, and AniList's sequel / prequel chain), and
     everything else AniList relates to them (films, OVAs, specials, spin-offs, side stories) as extras."""
@@ -748,11 +769,12 @@ class AnimeRoutes:
             episodes = [{"n": n, "id": f"kitsu:{kitsu}:{n}" if kitsu else None, "name": "", "released": "", "thumb": None, "overview": ""}
                         for n in range(1, min(count, 2000) + 1)]
         in_show = {c["id"] for c in g["seasons"] + g["extras"]}
+        arcs = arcs_of(aid, episodes) if kind == "series" else []
         self.send_json({"anime": {**card, "relations": [with_entry(c, mine.get(c["id"])) for c in card["relations"]],
                                   "recommendations": [with_entry(c, mine.get(c["id"])) for c in dedupe(card["recommendations"]) if c["id"] not in in_show]},
                         "show": {"name": g["name"], "seasons": [tab(c) for c in g["seasons"]], "extras": [tab(c) for c in g["extras"]]},
                         "entry": public_entry(e), "kitsu": kitsu, "kind": kind, "item": f"kitsu:{kitsu}" if kitsu else None,
-                        "playable": playable, "episodes": episodes, "episodes_from_addon": from_addon,
+                        "playable": playable, "episodes": episodes, "episodes_from_addon": from_addon, "arcs": arcs,
                         "sites": watchsites.mark(card.get("sites") or [], app.user_settings(self.user).get("tv_services")),
                         "audio": audio_pref(self.user, e), "statuses": [{"id": s, "name": animelist.NAMES[s]} for s in animelist.STATUSES]})
 

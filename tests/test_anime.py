@@ -225,3 +225,42 @@ def test_aniskip_settings_and_ids():
     for bad in ((0, 1), (5001, 0), ("5001", 1), (True, 1)):
         with pytest.raises(ValueError):
             aniskip.fetch(*bad)
+
+
+def test_story_arcs_from_tmdb(monkeypatch):
+    """The owner's pick (2026-11-13): One Piece's arcs on its Anime page, from TMDB's episode groups (type 5), by
+    absolute episode number over TMDB's seasons (specials left out); an arc overlapping the one before is left out."""
+    import tmdb
+    gid = "a" * 24
+    answers = {
+        "/tv/900/episode_groups": {"results": [{"id": "b" * 24, "type": 1, "episode_count": 120},
+                                               {"id": gid, "type": 5, "episode_count": 70}, {"id": "bad", "type": 5, "episode_count": 999}]},
+        f"/tv/episode_group/{gid}": {"groups": [
+            {"name": "Beta Arc", "order": 1, "episodes": [{"season_number": 1, "episode_number": n} for n in range(31, 51)]
+             + [{"season_number": 2, "episode_number": n} for n in range(1, 21)]},
+            {"name": "Alpha Arc", "order": 0, "episodes": [{"season_number": 1, "episode_number": n} for n in range(1, 31)]},
+            {"name": "Overlap", "order": 2, "episodes": [{"season_number": 2, "episode_number": 5}]},
+            {"name": "Specials", "order": 3, "episodes": [{"season_number": 0, "episode_number": 1}]}]},
+        "/tv/900": {"seasons": [{"season_number": 0, "episode_count": 2}, {"season_number": 1, "episode_count": 50},
+                                {"season_number": 2, "episode_count": 70}]},
+    }
+    monkeypatch.setattr(tmdb, "_get", lambda path, **kw: answers[path])
+    assert tmdb.story_arcs(900) == [{"name": "Alpha Arc", "from": 1, "to": 30}, {"name": "Beta Arc", "from": 31, "to": 70}]
+    answers["/tv/900/episode_groups"] = {"results": [{"id": "b" * 24, "type": 1}]}
+    assert tmdb.story_arcs(900) == [], "no story-arc group: none"
+
+
+def test_one_entry_is_the_whole_show():
+    rows = [{"type": "TV", "anilist_id": 1, "kitsu_id": 10, "themoviedb_id": {"tv": 37854}},        # (One Piece: one entry)
+            {"type": "TV", "anilist_id": 2, "kitsu_id": 20, "themoviedb_id": 500, "season": {"tmdb": 1}},
+            {"type": "TV", "anilist_id": 3, "kitsu_id": 30, "themoviedb_id": 500, "season": {"tmdb": 2}},
+            {"type": "MOVIE", "anilist_id": 4, "themoviedb_id": {"movie": [9]}},
+            {"type": "MOVIE", "anilist_id": 5, "themoviedb_id": {"tv": 37854}}]                     # (a film of the show: not a TV entry)
+    by_a, by_k, by_i = animemap.index(rows)
+    animemap._STATE.update(by_anilist=by_a, by_kitsu=by_k, by_imdb=by_i, loaded=time.time())
+    try:
+        assert animemap.whole_show(1) == 37854
+        assert animemap.whole_show(2) is None and animemap.whole_show(3) is None, "a show in several entries: its numbers aren't the show's"
+        assert animemap.whole_show(4) is None and animemap.whole_show(99) is None
+    finally:
+        animemap._STATE.update(by_anilist={}, by_kitsu={}, by_imdb={}, loaded=0)

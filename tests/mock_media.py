@@ -457,7 +457,8 @@ def _al_media(i, host):
          1004: ("Trending Anime", "TV", "RELEASING", None, {"episode": 3, "airingAt": now + 5 * 86400}, ["Comedy"]),
          1006: ("Test Show (anime)", "TV", "FINISHED", 4, None, ["Drama"]),
          1066: ("Trakt Anime", "TV", "FINISHED", 12, None, ["Action"]),
-         1100: ("Long Anime", "TV", "FINISHED", 120, None, ["Adventure"])}.get(i)   # (a long list: blocks of 50)
+         1100: ("Long Anime", "TV", "FINISHED", 120, None, ["Adventure"]),   # (a long list: blocks of 50)
+         1101: ("Arc Anime", "TV", "FINISHED", 120, None, ["Adventure"])}.get(i)   # (a long list with TMDB's story arcs)
     if not d:
         return None
     name, fmt, status, eps, nxt, genres = d
@@ -557,7 +558,8 @@ def anime_map():
         {"type": "TV", "anilist_id": 1007, "kitsu_id": 7, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}},
         {"type": "TV", "anilist_id": 1008, "kitsu_id": 8, "imdb_id": ["tt0000005"], "season": {"tmdb": 1}},
         {"type": "TV", "anilist_id": 1066, "kitsu_id": 66, "imdb_id": "tt0000066", "season": {"tmdb": 1}},
-        {"type": "TV", "anilist_id": 1100, "kitsu_id": 100, "mal_id": 5100}]).encode()
+        {"type": "TV", "anilist_id": 1100, "kitsu_id": 100, "mal_id": 5100},
+        {"type": "TV", "anilist_id": 1101, "kitsu_id": 101, "mal_id": 5101, "themoviedb_id": {"tv": 900}}]).encode()
 
 
 def kitsu_mappings(query):
@@ -590,6 +592,15 @@ def tmdb(path, query, host):
         return {"id": i, "name": n, "first_air_date": "2019-03-01", "poster_path": f"/t{i}.jpg", "vote_average": 8.1, "vote_count": 500,
                 "genre_ids": list(g), "original_language": lang}
     p = path[len("/tmdb/3"):]
+    if p == "/tv/900/episode_groups":   # (Arc Anime: TMDB's story arcs, over two of its seasons)
+        return ok({"results": [{"id": "c" * 24, "type": 5, "episode_count": 70, "name": "Story Arcs"}]})
+    if p == "/tv/episode_group/" + "c" * 24:
+        return ok({"groups": [{"name": "Alpha Arc", "order": 0, "episodes": [{"season_number": 1, "episode_number": n} for n in range(1, 31)]},
+                              {"name": "Beta Arc", "order": 1, "episodes": [{"season_number": 1, "episode_number": n} for n in range(31, 51)]
+                               + [{"season_number": 2, "episode_number": n} for n in range(1, 21)]}]})
+    if p == "/tv/900":
+        return ok({"id": 900, "name": "Arc Anime", "seasons": [{"season_number": 0, "episode_count": 2}, {"season_number": 1, "episode_count": 50},
+                                                               {"season_number": 2, "episode_count": 70}]})
     if p in ("/genre/movie/list", "/genre/tv/list"):
         return ok({"genres": [{"id": 18, "name": "Drama"}, {"id": 35, "name": "Comedy"}, {"id": 16, "name": "Animation"}]})
     if p in ("/watch/providers/movie", "/watch/providers/tv"):

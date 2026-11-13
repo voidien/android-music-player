@@ -287,5 +287,12 @@ https://claude.ai/artifact/2nq2cXpMUbw6bmwLytUxt5 (`picks`).
 - **Hide watched** (a finished block leaves too) and **Newest first** (blocks and episodes turned round): switches kept
   per profile on the device (`anEps.hide`, `anEps.newest`).
 - The episodes' click, hold and menu-key handlers are on `#an-eps`, which stays while the list inside is drawn again.
-- Still to come from the same page: story arcs (TMDB episode groups), filler marks (MyAnimeList's, through Jikan).
+- **Story arcs (0.2.202):** where TMDB has a "Story arc" episode group (type 5; the one with the most episodes) for an
+  anime that alone is its TMDB show (`animemap.whole_show`: One Piece's one AniList entry, numbered from 1 across
+  TMDB's seasons), the blocks are its arcs ("East Blue", "Alabasta"…), by absolute number counted over TMDB's seasons
+  (specials left out; an arc overlapping the one before left out) (`tmdb.story_arcs`, `anime.arcs_of`, the show's
+  `arcs`); what no arc holds (the newest episodes) goes in blocks of 50. Kept a week (`alcache` "tmdbarcs"); TMDB
+  down: the last ones. A show split into several AniList entries keeps blocks of 50 (its numbers aren't the show's).
+- Still to come from the same page: filler marks (MyAnimeList's through Jikan, which didn't answer on 2026-11-13;
+  else Anime Filler List's pages, which did).
 

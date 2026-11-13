@@ -68,7 +68,9 @@ def index(rows):
         season = r.get("season") if isinstance(r.get("season"), dict) else {}
         s = season.get("tmdb") if isinstance(season.get("tmdb"), int) else season.get("tvdb") if isinstance(season.get("tvdb"), int) else None
         imdbs = [x for x in _strs(r.get("imdb_id")) if x.startswith("tt")]
-        e = {"anilist": a, "kitsu": k, "mal": (_ints(r.get("mal_id")) or [None])[0], "imdb": imdbs[:3],
+        t = r.get("themoviedb_id")
+        tv = (_ints(t.get("tv")) or [None])[0] if isinstance(t, dict) else (t if isinstance(t, int) and not isinstance(t, bool) and r.get("type") != "MOVIE" else None)
+        e = {"anilist": a, "kitsu": k, "mal": (_ints(r.get("mal_id")) or [None])[0], "imdb": imdbs[:3], "tmdb": tv,
              "type": r.get("type") if isinstance(r.get("type"), str) else None, "season": s, "group": group_key(r)}
         by_anilist.setdefault(a, e)
         if k:
@@ -162,6 +164,16 @@ def kitsu_of(anilist_id):
     k = _kitsu_lookup(anilist_id)
     _EXTRA[anilist_id] = k
     return k
+
+
+def whole_show(anilist_id):
+    """The TMDB TV id when this AniList entry is the only TV one of its TMDB show (One Piece: one entry, 1,100+
+    episodes numbered from 1 across TMDB's seasons), so its episode numbers are the show's; else None."""
+    e = _STATE["by_anilist"].get(anilist_id)
+    if not e or not e.get("tmdb") or e.get("type") not in ("TV", "TV_SHORT", "ONA", None):
+        return None
+    same = [x for x in _STATE["by_anilist"].values() if x.get("tmdb") == e["tmdb"] and x.get("type") in ("TV", "TV_SHORT", "ONA", None)]
+    return e["tmdb"] if len(same) == 1 else None
 
 
 def group_of(anilist_id):
