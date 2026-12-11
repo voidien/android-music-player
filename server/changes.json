@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.209",
+  "date": "2026-12-10",
+  "title": "Wrong episodes put right, not just skipped",
+  "notes": [
+   "Some releases number a season differently from your show's list (often a two-part episode packed into one file, so every file after it is one lower). Encore now plays that release's right file for each episode instead of the wrong one.",
+   "Wrong episode? asks which episode it really was (the next and the one before first). Encore then knows how that release numbers the season, for everyone on the server, and plays its right file for this episode from the start. Not sure? just stops using that version.",
+   "Encore also finds these by itself: a file whose name gives another episode's title; once a week per season you watch, a release with one file about twice the size of the others and none for the last episode; and a file about twice as long as its episode.",
+   "Versions say when a file is under another number: \"its file says E7: this release numbers the season one lower, so it's this episode\".",
+   "From the episode's versions on the TV, Wrong episode? goes straight to the version you played last, with No, go back."
+  ]
+ },
+ {
   "version": "0.2.208",
   "date": "2026-12-10",
   "title": "Wrong episode? where you hold OK on an episode",
@@ -413,16 +425,6 @@
    "In the Live tab's Guide, hold OK on a programme that's still to come (or long-press, right-click, or press the menu key) and pick Remind me when it starts. A bell shows on it in the Guide, and it's on Home's Coming this week.",
    "When it starts, Encore TV shows a note with Watch now, and the phone app sends a notification at any hour, quiet hours or not (the phone may be a little late when it's asleep).",
    "OK on a programme still plays its channel. Only programmes your profile may watch can be reminded, and the same menu takes a reminder off."
-  ]
- },
- {
-  "version": "0.2.169",
-  "date": "2026-11-06",
-  "title": "Resume at the top of a show's page, and OK on an episode plays it",
-  "notes": [
-   "A show's page now has one button at the top that says where you are: Resume S2 E5 when you left an episode partway (it carries on from there), Play S2 E6 when you finished the one before, or Play S1 E1. The season shown is that episode's.",
-   "OK on an episode plays it, in the version you picked for that episode last, else the one most like the last episode's, else the best. To choose a version yourself, hold OK (it goes straight to the versions), or long-press, right-click or press the menu key for Play and Other versions….",
-   "An anime's page works the same way: its Play and its episodes play when picked, and holding OK opens the versions."
   ]
  }
 ]

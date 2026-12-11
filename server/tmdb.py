@@ -283,6 +283,13 @@ def story_arcs(tv_id):
     return [a for i, a in enumerate(out) if not i or a["from"] > out[i - 1]["to"]]   # (arcs that overlap one before: left out)
 
 
+def season_runtimes(tv_id, season):
+    """{episode number: runtime in minutes} for a show's season (None where TMDB doesn't say)."""
+    d = _get(f"/tv/{int(tv_id)}/season/{int(season)}")
+    return {e["episode_number"]: e["runtime"] if isinstance(e.get("runtime"), int) and 0 < e["runtime"] < 600 else None
+            for e in d.get("episodes") or [] if isinstance(e, dict) and isinstance(e.get("episode_number"), int)}
+
+
 def collection(tmdb_id):
     """The collection a movie is part of (TMDB's: Star Wars, Toy Story…): {id, name, overview, poster, items: [cards,
     each with "released" and "story"]} in release order, or None."""

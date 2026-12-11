@@ -34,6 +34,7 @@ import alerts
 import anime
 import introdb
 import debrid
+import epshift
 import borrow
 import probe
 import subsync
@@ -99,6 +100,7 @@ def setup(app_module):
     alerts.setup(app_module)
     addonset.setup(app_module)
     introdb.setup(app_module)
+    epshift.setup(app_module)
     tvp = importlib.import_module(os.environ.get("TV_PROVIDER_MODULE", "ytv"))
     TV_LIB_DIR = os.path.join(app.DATA_DIR, "videos")
     os.makedirs(TV_LIB_DIR, exist_ok=True)
@@ -363,7 +365,7 @@ def addon_streams_for(uid, a, type_, item, fresh=False):
     """A movie's or an episode's versions, kept 30 min per profile; one being got ready early is waited for. A version
     read once (probe.py) says what's really in it (its sound's languages, its picture) over what its name says, for the
     page and for every choice made here (borrowed English, the default pick)."""
-    found = mark_episodes(a, type_, item, _addon_streams(uid, a, type_, item, fresh))
+    found = mark_episodes(a, type_, item, _addon_streams(uid, a, type_, item, fresh), uid)
     known = probe.many(type_, item) if found else {}
     if not known:
         return found
@@ -384,10 +386,11 @@ def episode_in_list(a, item):
     return show, me["season"], me["episode"], {e["episode"]: e["name"] for e in eps if e["season"] == me["season"] and e["name"]}
 
 
-def mark_episodes(a, type_, item, found):
+def mark_episodes(a, type_, item, found, uid=None):
     """An episode's versions of another episode (addons.other_episodes): its file's name says another episode's title,
-    or its release was said to be numbered another way ("Wrong episode?"). Nothing is marked when the show's list can't
-    be had."""
+    or its release was said to be numbered another way ("Wrong episode?"). Then a release known to number the season
+    another way gives its right file for this episode (epshift.remap), and the season's versions are looked through
+    once a week for releases like that (epshift.maybe_scan). Nothing is marked when the show's list can't be had."""
     if type_ != "series" or not found:
         return found
     try:
@@ -397,7 +400,33 @@ def mark_episodes(a, type_, item, found):
     if not at:
         return found
     show, season, episode, titles = at
-    return addons.other_episodes(found, season, episode, titles, app.store.wrong_releases(show, season))
+    found = addons.other_episodes(found, season, episode, titles, app.store.wrong_releases(show, season))
+    if uid is None or not epshift.ITEM_RE.match(item):
+        return found
+    fetch = lambda i: _addon_streams(uid, a, "series", i)  # noqa: E731
+    try:
+        epshift.learn_from_names(show, season, episode, found)
+        found = epshift.remap(found, show, season, episode, item, fetch)
+        epshift.maybe_scan(uid, a, show, season, season_items(a, item), fetch)
+    except Exception as e:   # (never in the way of playing: the versions as the addon gave them)
+        app.log("putting a release's numbering right failed:", str(e)[:160])
+    return found
+
+
+def season_items(a, item):
+    """{episode number: its id} for the season this episode is in, from the show's list."""
+    t = show_meta_for(a, "series", show_of(item))
+    eps = t.get("episodes") or []
+    me = next((e for e in eps if e["id"] == item), None)
+    if not me or not me["season"]:
+        return {}
+    return {e["episode"]: e["id"] for e in eps if e["season"] == me["season"] and e.get("episode")}
+
+
+def file_item(s, item):
+    """The episode id a version's file is under (Real-Debrid's pick of a file in a season pack): a remapped one's own
+    (epshift.remap), else the episode's."""
+    return s.get("file_item") or item
 
 
 def _addon_streams(uid, a, type_, item, fresh=False):
@@ -1735,7 +1764,7 @@ def version_source(uid, a, kind, item, v):
         raise LookupError("that version is gone")
     h = s.get("hash")
     if h and app.store.get_debrid(uid) and h in debrid.on_account(uid):
-        d = debrid.direct(uid, h, kind, item)
+        d = debrid.direct(uid, h, kind, file_item(s, item))
         if d and addons.url_ok(d["url"]):
             return s, {"url": d["url"], "headers": {}}
     if s["public"].get("cached") is False:
@@ -2591,31 +2620,54 @@ class AddonRoutes:
         return show_meta_for(a, type_, item)
 
     def api_tv_addon_wrong_episode(self, qs):
-        """{"item": an episode's id, "v": the version that played, "on": true (default) / false}: its release is numbered
-        another way than the show's list this season ("Wrong episode?" under the player): marked for everyone, so it's
-        never picked for this season's episodes again (addons.other_episodes); "on": false takes the mark back.
-        Answers {"ok", "marked"}."""
+        """{"item": an episode's id, "v": the version that played, "on": true (default) / false, "was": the list's episode
+        it really was (optional)}: its release is numbered another way than the show's list this season ("Wrong
+        episode?"). With "was": by how much (epshift.py: from then on its right file plays for each episode, the owner's
+        "better fix", 2026-12-10); without: only marked, so it's never picked for this season's episodes again
+        (addons.other_episodes). "on": false takes either back. Answers {"ok", "marked", "shift", "play"}: "play" is the
+        version that is this episode now (the same release's right file), else null."""
         app.need_access(self.user, "tv_addons")
         if getattr(self, "kid", None):
             raise app.HTTPError(403, "A grown-up can say that")
         body = self.read_body()
-        item, v, on = body.get("item"), body.get("v"), body.get("on", True) is not False
+        item, v, on, was = body.get("item"), body.get("v"), body.get("on", True) is not False, body.get("was")
         if not isinstance(item, str) or not addons.ITEM_ID_RE.match(item) or not isinstance(v, str) or not addons.VERSION_RE.match(v):
             raise ValueError("item and v")
+        if was is not None and (not isinstance(was, int) or isinstance(was, bool) or not 1 <= was <= 9999):
+            raise ValueError("was: an episode number")
         a = self.addon()
         at = episode_in_list(a, item)
         if not at:
             raise ValueError("That isn't an episode of a show's list")
-        show, season, _, _ = at
-        ver = next((s["public"] for s in _addon_streams(self.uid, a, "series", item) if s["public"]["v"] == v), None)
+        show, season, episode, _ = at
+        ver = next((s["public"] for s in addon_streams_for(self.uid, a, "series", item) if s["public"]["v"] == v), None)
         if ver is None:
             raise app.HTTPError(404, "That version isn't one of this episode's now")
         key = addons.release_key(ver, season)
         if not key:
             raise ValueError("This version's name doesn't say which episode it is, so it can't be told apart: pick another in Versions…")
-        app.store.wrong_release_set(show, season, key, self.uid, on)
-        app.log(f"{self.user['username']} {'marked' if on else 'unmarked'} a release as numbered another way:", show, f"S{season}", key[:120])
-        self.send_json({"ok": True, "marked": on})
+        shift = None
+        if not on:
+            app.store.wrong_release_set(show, season, key, self.uid, False)
+            app.store.release_shift_del(show, season, key)
+        elif was is not None and was != episode and epshift.ITEM_RE.match(item):
+            fe = ver.get("remapped") or addons.file_episode(ver)[0]
+            shift = (fe - was) if fe else 0
+            if not shift:   # (its file says this episode's number and it was another: no numbering to put right)
+                app.store.wrong_release_set(show, season, key, self.uid, True)
+            else:
+                app.store.release_shift_del(show, season, key)   # (what was said last counts)
+                app.store.release_shift_set(show, season, key, shift, min(episode, was), "said", self.uid)
+                app.store.wrong_release_set(show, season, key, self.uid, False)
+        else:
+            app.store.wrong_release_set(show, season, key, self.uid, True)
+        play = None
+        if on and shift:
+            play = next((s["public"]["v"] for s in addon_streams_for(self.uid, a, "series", item)
+                         if s["public"].get("remapped") and addons.release_key(s["public"], season) == key), None)
+        app.log(f"{self.user['username']} {'marked' if on else 'unmarked'} a release as numbered another way:", show, f"S{season}",
+                f"shift {shift}" if shift else "", key[:120])
+        self.send_json({"ok": True, "marked": on, "shift": shift or None, "play": play})
 
     def addon_streams(self, a, type_, item, fresh=False):
         return addon_streams_for(self.uid, a, type_, item, fresh)
@@ -2745,8 +2797,8 @@ class AddonRoutes:
         probe.start(self.uid, a, type_, item, p["v"], then=check_subs(self.uid, self.user, a, type_, item, p["v"]))
         # on the profile's Real-Debrid account: straight from there (debrid.direct; the relay falls back to the addon's link);
         # ?light=1: Real-Debrid's lighter copy (a slow connection)
-        rdl = debrid.direct(self.uid, s.get("hash"), type_, item) if has and (s.get("hash") or "") in acct else None
-        light = bool(rdl) and self.q1(qs, "light") == "1" and bool(debrid.light(self.uid, s.get("hash"), type_, item))
+        rdl = debrid.direct(self.uid, s.get("hash"), type_, file_item(s, item)) if has and (s.get("hash") or "") in acct else None
+        light = bool(rdl) and self.q1(qs, "light") == "1" and bool(debrid.light(self.uid, s.get("hash"), type_, file_item(s, item)))
         relay = f"/api/tv/addon/media/{type_}/{urllib.parse.quote(item, safe=':')}/{p['v']}?s={addon_sig(self.uid, type_, item, p['v'])}" + ("&light=1" if light else "")
         plan = {"type": "progressive", "url": relay, "direct": None,
                 "realdebrid": "light" if light else ("direct" if rdl else None),
@@ -2873,8 +2925,8 @@ class AddonRoutes:
             debrid.played(uid, h)   # (its two weeks to tidying away start again)
             # on the profile's Real-Debrid account: straight from there; a link that fails (fresh) goes back to the addon's
             if rd_ok and h and not fresh:
-                u = debrid.light(uid, h, type_, item) if light else None
-                d = None if u else debrid.direct(uid, h, type_, item)
+                u = debrid.light(uid, h, type_, file_item(s, item)) if light else None
+                d = None if u else debrid.direct(uid, h, type_, file_item(s, item))
                 if (u or d) and addons.url_ok(u or d["url"]):
                     return {"url": u or d["url"], "headers": {}, "mime": "video/mp4" if u else s["mime"], "hosts": addons.url_ok, "piece": 0}
             if not addons.url_ok(s["url"]):

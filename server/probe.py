@@ -200,7 +200,14 @@ def _run(uid, a, kind, item, v, then=None):
                             *borrow._hdr(src["headers"]), src["url"]], capture_output=True, text=True, timeout=TIMEOUT_S)
         if r.returncode:
             raise RuntimeError((r.stderr or "ffprobe failed").strip()[-200:])
-        app.store.probe_put(kind, item, v, summary(json.loads(r.stdout or "{}")))
+        info = summary(json.loads(r.stdout or "{}"))
+        app.store.probe_put(kind, item, v, info)
+        if kind == "series":   # (a file twice its episode's runtime: two episodes under one number, epshift.py)
+            try:
+                import epshift
+                epshift.after_probe(item, _s["public"], info)
+            except Exception as e:
+                app.log("a file's length couldn't be checked against its episode's:", str(e)[:120])
         if then:
             then()
     except Exception as e:   # (a link that went, the addon's or Real-Debrid's trouble: the version plays as before)

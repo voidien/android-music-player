@@ -3967,41 +3967,46 @@ try {
       ok(!(await ended()), "Next episode after: Wait for me, nothing plays at the end");
       await setWait(30);
     }
-    {   // Wrong episode? (the owner, 2026-12-10: The Middle's S3 E8 played E9): the release marked for the season, for
-      // everyone; the episode again from the start in another version; Undo takes the mark back
+    {   // Wrong episode? (the owner, 2026-12-10: The Middle's S3 E8 played E9; then "I need a better fix other than just
+      // choosing a different version"): which episode it was; Encore learns how the release numbers the season and plays
+      // its right file for this episode (epshift.py), from the start; Undo takes it back
       await playEp();
       await tvp.waitForSelector("#w-wrongep");
+      const e1 = (await vers("tt0000002:1:1")).find((v) => /FHD/.test(v.name));
       await tvp.evaluate(() => { window.__fake.log.length = 0; });
       await tvp.click("#w-wrongep");
-      await tvp.click(`#menu .menu-item:has-text("Yes, it's another episode")`);
-      await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 20000 });
+      await tvp.waitForSelector(`#menu .menu-item:has-text("It was E3 · Episode 3")`, { timeout: 20000 });
+      const rows = await tvp.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()));
+      ok(/^It was E3/.test(rows[0]) && /^It was E1/.test(rows[1]) && rows.some((r) => /^Not sure: just stop using this version/.test(r)) && /Which episode did it play instead of S1 E2/.test(await tvp.textContent("#menu .t-sub")),
+        "Wrong episode?: which episode it was, the next and the one before first, and Not sure " + JSON.stringify(rows));
+      await tvp.click(`#menu .menu-item:has-text("It was E3 · Episode 3")`);
+      await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 30000 });
       const pl = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]));
-      ok(pl.length === 1 && pl[0].id === E2 && !pl[0].url.includes(e2.v) && !pl[0].startMs && /Marked: playing/.test(await tvp.textContent("#toast")),
-        "Wrong episode?: the episode again, from the start, in another version " + JSON.stringify({ n: pl.length, start: pl[0]?.startMs }));
-      const fhd3 = (await vers("tt0000002:1:3")).find((v) => /FHD/.test(v.name));
-      ok(fhd3.wrong_release && fhd3.other, "Wrong episode?: that release is marked for the season's other episodes (never picked for them)");
+      ok(pl.length === 1 && pl[0].id === E2 && pl[0].url.includes(e1.v) && !pl[0].startMs && /Fixed: this release numbers season 1 one lower/.test(await tvp.textContent("#toast")),
+        "Wrong episode?: the release's right file for this episode (its E1 file), from the start " + JSON.stringify({ n: pl.length, start: pl[0]?.startMs }));
+      const v2 = await vers("tt0000002:1:2");
+      ok(v2.find((v) => v.v === e1.v)?.remapped === 1 && v2.find((v) => v.v === e2.v)?.episode_said === 3, "Wrong episode?: the release's numbering put right for the season, for everyone");
       await tvp.click("#toast .toast-act");   // (Undo)
-      await waitFor(tvp, async () => !(await (await fetch("/api/tv/addon/streams/series/tt0000002:1:3")).json()).versions.some((v) => v.other));
-      ok(true, "Wrong episode?: Undo takes the mark back");
-      // on the TV, hold OK on an episode opens its Versions… (the owner, 2026-12-10: "no other options"): Wrong episode?
-      // is its last row; it asks which version (the one played last first), marks it and comes back to Versions…
-      await tvp.evaluate(() => { window.__fake.log.length = 0; });
-      await tvp.evaluate(() => Titles.pick("series", "tt0000002:1:3", { title: "Test show · S1 E3", name: "Test show", season: 1, episode: 3, back: "#/" }));
+      await waitFor(tvp, async () => !(await (await fetch("/api/tv/addon/streams/series/tt0000002:1:2")).json()).versions.some((v) => v.other || v.remapped));
+      ok(true, "Wrong episode?: Undo takes it back");
+      // on the TV, hold OK on an episode opens its Versions… (the owner, 2026-12-10: "no other options"): Wrong episode?,
+      // its last row, goes straight to the version played last; Not sure marks it and plays the episode in another version
+      const E3 = "a:series:tt0000002:1:3", f3 = (await vers("tt0000002:1:3")).find((v) => /FHD/.test(v.name));
+      await tvp.evaluate((v) => { Titles.noteVersion("series", "tt0000002:1:3", { v }); window.__fake.log.length = 0; }, f3.v);
+      await tvp.evaluate(() => Titles.pick("series", "tt0000002:1:3", { title: "Test show · S1 E3", name: "Test show", show: "tt0000002", season: 1, episode: 3, back: "#/" }));
       await tvp.click(`#menu .menu-item:has-text("Wrong episode?")`, { timeout: 20000 });
-      await tvp.waitForSelector(`#menu .t-title:has-text("Which version played another episode?")`);
-      await tvp.click(`#menu .menu-item:has-text("FHD")`);
-      await tvp.click(`#menu .menu-item:has-text("Yes, it's another episode")`);
-      await waitFor(tvp, async () => (await (await fetch("/api/tv/addon/streams/series/tt0000002:1:2")).json()).versions.some((v) => v.wrong_release));
-      // (the earlier Undo plays E2's version again meanwhile: only this episode, the one marked, mustn't play)
-      const toastNow = await tvp.textContent("#toast"), played = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].id));
-      ok(/Marked: that version isn't picked for season 1/.test(toastNow) && !played.includes("a:series:tt0000002:1:3"),
-        "Wrong episode? in Versions…: the version picked there is marked, and it doesn't play " + JSON.stringify({ toastNow, played }));
-      await tvp.waitForSelector(`#menu .menu-item:has-text("Wrong episode?")`, { timeout: 20000 });
-      ok(true, "Wrong episode? in Versions…: back to the episode's versions");
+      await tvp.waitForSelector(`#menu .menu-item:has-text("It was E2 · Episode 2")`, { timeout: 20000 });
+      const says = await tvp.textContent("#menu .t-sub");
+      ok(/FHD/.test(says) && /instead of S1 E3/.test(says), "Wrong episode? in Versions…: the version played last, named, with no second list " + JSON.stringify(says));
+      await tvp.click(`#menu .menu-item:has-text("Not sure: just stop using this version")`);
+      await tvp.waitForFunction((id) => window.__fake.log.some((l) => l[0] === "play" && l[1].id === id), E3, { timeout: 20000 });
+      const p3 = await tvp.evaluate((id) => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === id).map((l) => l[1]), E3);
+      ok(!p3[0].url.includes(f3.v) && /^#\/play\//.test(await tvp.evaluate(() => location.hash)) && /Marked: playing/.test(await tvp.textContent("#toast")),
+        "Wrong episode? in Versions…: Not sure marks it, and the episode plays on its page in another version");
+      ok((await vers("tt0000002:1:2")).find((v) => /FHD/.test(v.name)).wrong_release, "Wrong episode? in Versions…: the release marked for the season");
       await tvp.click("#toast .toast-act");   // (Undo)
       await waitFor(tvp, async () => !(await (await fetch("/api/tv/addon/streams/series/tt0000002:1:2")).json()).versions.some((v) => v.other));
       ok(true, "Wrong episode? in Versions…: Undo takes the mark back");
-      await tvp.evaluate(() => Menu.close());
     }
     {   // the last episode out (S2 E3: E4 comes next week): More like this instead, nothing counting down (the owner's pick, 2026-11-04)
       const E23 = "a:series:tt0000002:2:3", e23 = (await vers("tt0000002:2:3")).find((v) => /FHD/.test(v.name));

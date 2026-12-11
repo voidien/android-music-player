@@ -666,6 +666,15 @@ def title_said(p):
     return _plain(tail[:stop.start()] if stop else re.sub(r"\.[A-Za-z0-9]{2,4}$", "", tail))
 
 
+def file_episode(p):
+    """(the episode number a version's file name gives, whether it names more than one: S01E01E02, S01E01-E02), else
+    (None, False)."""
+    text, m = _marked_text(p)
+    if not m:
+        return None, False
+    return int(m.group(2)), len(re.findall(r"e\d{1,3}", m.group(0), re.I)) > 1
+
+
 def release_key(p, season):
     """What stays the same in a release's file names from one episode to the next: the show's name, the season, and
     what's said after the episode's title ("the middle|s3|1080p web dl x264 group mkv"); None when no file name says

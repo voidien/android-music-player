@@ -691,12 +691,41 @@ for playing on the box only. Found and fixed:
     says after the episode's title, the same for each of its episodes), and the episode plays from the start in the best
     other version (`wrongEpisode`); Undo on the note takes the mark back (`on: false`).
     Also in an episode's Versions… (on the TV, hold OK on an episode opens it, so it's where the owner looked:
-    2026-12-10, "no other options"): its last row, Wrong episode?, asks which version (the one played last first:
-    `wrongWhich`), and holding a version has it in that version's own menu (`rdMenu`, `canWrong`); a version that isn't
-    the one playing is only marked, with Undo, and Versions… comes back showing it marked. A version whose name says no
+    2026-12-10, "no other options"): its last row, Wrong episode?, goes straight to the version played last (a list of
+    them only when none was: `wrongWhich`), and holding a version has it in that version's own menu (`rdMenu`,
+    `canWrong`). One screen names the version and says what happens; Yes marks it and plays the episode from the start
+    in the best other version, here if it's the one playing, else on its page (`Titles.play`). Undo only takes the mark
+    back. (0.2.208 marked it and went back to Versions…, after a second list that looked the same: the owner, "the menu
+    messes up, it goes back to choosing … doesn't say what to do about fixing the wrong episode".) A version whose name says no
     episode can't be told apart: said so. Its versions: `other`, `wrong_release`, "⚠ plays another episode: its release
     numbers this season another way". `Titles.best` no longer goes back to the very version picked last when it's
     `other` now.
+- **Releases numbered another way, put right** (0.2.209; the owner, 2026-12-10: "I need a better fix other than just
+  choosing a different version. Can we not double check names and ids from the episodes vs the listing that shows?").
+  The Middle S3: Cinemeta's list and TVmaze/TVDB's agree, so the shift is the release's own: a two-part premiere in one
+  file makes every file after it one lower. The owner's picks: remap, the season's versions, a file's length (not the
+  speech-against-subtitles check). `server/epshift.py`:
+  - **A shift** per release and season (`tv_release_shifts`: from the list's episode `start` on, the release's file
+    numbered episode + shift is that episode). `epshift.remap` (from `tv.mark_episodes`, for "tt…:s:e" and
+    "tmdb:…:s:e" ids, not anime's): the release's file of this number is marked `other`, `shifted`, `episode_said`; its
+    file that is this episode is asked of the addon under its own number (raw, kept 30 min) and added, `remapped` (its
+    file's number), `shift`, `file_item` (Real-Debrid's pick of a file in a pack: `tv.file_item` at every
+    `debrid.direct`/`light`/`details`). Versions… says "✓ its file says E7: this release numbers the season one lower,
+    so it's this episode".
+  - **Wrong episode?** asks which episode it was (the next and the one before first, Another episode…, Not sure: just
+    stop using this version, No, go back): `POST /api/tv/addon/wrong-episode {…, was}` keeps the shift (source "said",
+    never replaced by a guess; the same shift said again moves its start earlier) and answers `play`, the release's
+    right file, which plays from the start; Undo (`on: false`) takes the shift and the mark back. Not sure, and anime,
+    only mark it (`tv_wrong_releases`), as before.
+  - **Names:** a file numbered like this episode whose name gives a near episode's title (`other_episodes`'
+    `episode_said`, at most 3 off): a shift, source "names" (`learn_from_names`).
+  - **The season's versions** (`maybe_scan`, once a week per show and season, 5 to 40 episodes, in the background, one
+    addon answer every 1.5 s): per release, its files' sizes by number; one file at least 1.7x its usual size and none
+    for the list's last episode: two episodes in that file, shift -1 from the next (`pack_shifts`), unless TMDB's
+    runtime for that episode is itself 1.5x the season's (`tmdb.season_runtimes`). `tv_season_checks` keeps when.
+  - **A file's length** (`after_probe`, after probe.py reads a version): about 1.7x its episode's TMDB runtime under one
+    number, its name not saying two (S03E01E02): shift -1 from the next, source "length".
+  - Tests: tests/test_epshift.py, tv_addons_test ("which episode was it"), tv_web_test (Wrong episode?).
 - **Continue watching and a show's Resume after autoplay** (0.2.206; the owner, 2026-12-10: "Whenever I hit continue
   watching it has like season 1 for this show, I'm on season 3 … it's not tracking episodes properly"). Two causes:
   - Up next moves on at the credits (`UpNext.watchedAt`: the credits past halfway, else 30 s before the end), so the

@@ -409,6 +409,19 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_wrong_releases (show TEXT NOT NULL, season INTEGER NOT NULL, rkey TEXT NOT NULL, "
      "user_id INTEGER, at REAL NOT NULL, PRIMARY KEY (show, season, rkey))",
      "DROP TABLE IF EXISTS tv_wrong_releases"),
+    # releases numbered another way than the show's list, by how much (epshift.py; the owner, 2026-12-10: "I need a
+    # better fix other than just choosing a different version"): from the list's episode `start` on, the release's file
+    # numbered episode + shift is that episode (shift -1: its file E7 is the list's E8). Learned from Wrong episode?'s
+    # "which episode was it?" (source "said"), the season's versions (a file twice the others', the last one missing:
+    # "pack") or a file's real length (a double episode under one number: "length")
+    ("CREATE TABLE IF NOT EXISTS tv_release_shifts (show TEXT NOT NULL, season INTEGER NOT NULL, rkey TEXT NOT NULL, "
+     "shift INTEGER NOT NULL, start INTEGER NOT NULL, source TEXT NOT NULL, user_id INTEGER, at REAL NOT NULL, "
+     "PRIMARY KEY (show, season, rkey))",
+     "DROP TABLE IF EXISTS tv_release_shifts"),
+    # a season whose versions were looked through for shifted releases (epshift.scan): when, and what it found
+    ("CREATE TABLE IF NOT EXISTS tv_season_checks (show TEXT NOT NULL, season INTEGER NOT NULL, at REAL NOT NULL, "
+     "found TEXT NOT NULL DEFAULT '', PRIMARY KEY (show, season))",
+     "DROP TABLE IF EXISTS tv_season_checks"),
 ]
 
 
@@ -2212,6 +2225,41 @@ def wrong_release_set(show, season, rkey, user_id, on=True):
             "DO UPDATE SET user_id=excluded.user_id, at=excluded.at", (show, int(season), rkey, user_id, time.time()))
     else:
         _tx("DELETE FROM tv_wrong_releases WHERE show=? AND season=? AND rkey=?", (show, int(season), rkey))
+
+
+def release_shifts(show, season):
+    """{release key: {"shift", "start", "source"}} for this show's season (epshift.py)."""
+    return {r["rkey"]: {"shift": r["shift"], "start": r["start"], "source": r["source"]}
+            for r in conn().execute("SELECT rkey, shift, start, source FROM tv_release_shifts WHERE show=? AND season=?", (show, int(season)))}
+
+
+def release_shift_set(show, season, rkey, shift, start, source, user_id=None):
+    """Keeps a release's shift; the same shift said again only moves its start earlier. One someone said isn't replaced
+    by one Encore worked out."""
+    row = conn().execute("SELECT shift, start, source FROM tv_release_shifts WHERE show=? AND season=? AND rkey=?",
+                         (show, int(season), rkey)).fetchone()
+    if row and row["source"] == "said" and source != "said":
+        return False
+    if row and row["shift"] == int(shift):
+        start = min(int(start), row["start"])
+    _tx("INSERT INTO tv_release_shifts (show, season, rkey, shift, start, source, user_id, at) VALUES (?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(show, season, rkey) DO UPDATE SET shift=excluded.shift, start=excluded.start, source=excluded.source, "
+        "user_id=excluded.user_id, at=excluded.at", (show, int(season), rkey, int(shift), int(start), source, user_id, time.time()))
+    return True
+
+
+def release_shift_del(show, season, rkey):
+    _tx("DELETE FROM tv_release_shifts WHERE show=? AND season=? AND rkey=?", (show, int(season), rkey))
+
+
+def season_checked(show, season):
+    r = conn().execute("SELECT at, found FROM tv_season_checks WHERE show=? AND season=?", (show, int(season))).fetchone()
+    return {"at": r["at"], "found": r["found"]} if r else None
+
+
+def season_check_put(show, season, found=""):
+    _tx("INSERT INTO tv_season_checks (show, season, at, found) VALUES (?,?,?,?) ON CONFLICT(show, season) "
+        "DO UPDATE SET at=excluded.at, found=excluded.found", (show, int(season), time.time(), found[:2000]))
 
 
 def probe_get(kind, item, v):

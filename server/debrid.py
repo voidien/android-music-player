@@ -575,7 +575,8 @@ class DebridRoutes:
         """?kind&item&v: what Real-Debrid read from that version's file (on the account): {"details"} or null."""
         self._not_kid()
         kind, item, s = self._version({"kind": self.q1(qs, "kind"), "item": self.q1(qs, "item"), "v": self.q1(qs, "v")})
-        self.send_json({"details": details(self.uid, s.get("hash"), kind, item), "light": bool(light(self.uid, s.get("hash"), kind, item))})
+        fi = s.get("file_item") or item   # (a remapped version's file is under another episode's number: epshift.py)
+        self.send_json({"details": details(self.uid, s.get("hash"), kind, fi), "light": bool(light(self.uid, s.get("hash"), kind, fi))})
 
     def api_tv_debrid_torrents(self, qs):
         """Your Real-Debrid: the account's torrents, newest first (each: id, name, size, status, progress, added, ours)."""

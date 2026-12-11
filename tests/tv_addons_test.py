@@ -258,6 +258,26 @@ def main():
         check("Wrong episode?: not another season's", not any(v.get("other") for v in eps(a, "tt0000002:2:1")))
         check("Wrong episode?: taken back", we(a, {"item": "tt0000002:1:2", "v": fhd(eps(a, "tt0000002:1:2"))["v"], "on": False})[0] == 200
               and not any(v.get("other") for v in eps(b, "tt0000002:1:3")))
+        # "which episode was it?" (the owner, 2026-12-10: "I need a better fix other than just choosing a different version"):
+        # the list's E2 played its E3, so this release numbers season 1 one lower from E2 on (epshift.py): its file E1 is
+        # E2, its file E2 is E3; its E2 file plays for E2 (Real-Debrid asked for that file), and other releases are as they were
+        e1v, e2v = fhd(eps(a, "tt0000002:1:1"))["v"], fhd(eps(a, "tt0000002:1:2"))["v"]
+        code, _, r = we(a, {"item": "tt0000002:1:2", "v": e2v, "was": 3})
+        r = json.loads(r) if code == 200 else {"error": r[:200]}
+        check(f"which episode was it: said, and the release's right file to play {r}", code == 200 and r.get("shift") == -1 and r.get("play") == e1v)
+        e2 = eps(b, "tt0000002:1:2")
+        mine = next((v for v in e2 if v["v"] == e1v), {})
+        check(f"its file E1 is E2 now (for everyone), not marked {mine}", mine.get("remapped") == 1 and not mine.get("other"))
+        was = next(v for v in e2 if v["v"] == e2v)
+        check("its file E2 is E3: last, marked", was.get("other") and was.get("episode_said") == 3 and e2[-1]["v"] == e2v)
+        check("its file E2 is E3's version now", any(v.get("remapped") == 2 for v in eps(a, "tt0000002:1:3")))
+        check("before its start, as it was", not any(v.get("remapped") or v.get("other") for v in eps(a, "tt0000002:1:1")))
+        check("another release, as it was", all(not v.get("other") for v in e2 if v["v"] not in (e2v,)))
+        pl = a.j("/api/tv/addon/play/series/" + urllib.parse.quote("tt0000002:1:2") + f"?v={e1v}")
+        check("it plays for E2", a.req(pl["url"], headers={"Range": "bytes=0-9"})[0] == 206)
+        check("which episode was it: taken back", we(a, {"item": "tt0000002:1:2", "v": e2v, "on": False})[0] == 200
+              and not any(v.get("remapped") or v.get("other") for v in eps(a, "tt0000002:1:2")))
+        check("which episode was it: a number", we(a, {"item": "tt0000002:1:2", "v": e2v, "was": "3"})[0] == 400)
 
         # --- a big film (5 GB): its size is read right (more than 9 digits), it's fetched on one connection to the
         # end of what the player asked for (not in pieces), and a source that drops out is picked up where it stopped
