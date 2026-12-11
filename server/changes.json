@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.204",
+  "date": "2026-12-10",
+  "title": "Live recordings from the stream's start, and Delete for each",
+  "notes": [
+   "YouTube live recordings now start from the very beginning of the stream (up to 120 hours back), not just the last hour or so. If YouTube won't give a stream from its start, it's recorded the old way and the server's log says why.",
+   "Each recording on Live recording says whether it has the start: \"From the start\", or \"Missed the first 1 h 12 min\".",
+   "Each recording on Live recording has a Delete button (press it twice). Delete, and Remove on Downloads, now remove only that one recording, not every copy of the video.",
+   "Recordings cut short when the server restarted (each update does) used to stay on the disk where nothing showed them. They now appear on Live recording, marked \"Cut short by a restart\", so you can watch or delete them.",
+   "In Chrome on a computer, Pop out no longer closes the moment it opens: the player stays in its own window."
+  ]
+ },
+ {
   "version": "0.2.203",
   "date": "2026-11-13",
   "title": "Filler marks on long anime, and Skip filler",
@@ -407,15 +419,6 @@
   "notes": [
    "In the TV app, Back with the player's controls showing now hides them, and a second Back leaves the video. It used to leave the video at once.",
    "Back on the Live tab now goes Home, as it does from Movies, Shows and the other tabs. It used to go back through every page you'd been on before it."
-  ]
- },
- {
-  "version": "0.2.164",
-  "date": "2026-11-06",
-  "title": "The corner player opens a movie's or channel's own page",
-  "notes": [
-   "The corner player, the side menu's Playing and a tap on the app's corner video now open what's playing on its own page: a movie's, an episode's or a Live TV channel's, in the version that's playing and from where it is. They used to open the YouTube video page, which couldn't find a movie and showed nothing to play.",
-   "On a phone's remote, Continue here with a Live TV channel now opens the channel on the phone. It used to open the YouTube video page."
   ]
  }
 ]

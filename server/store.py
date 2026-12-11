@@ -868,6 +868,11 @@ def download_files(video_id, app=""):
     return [dict(r) for r in conn().execute(f"SELECT * FROM {_t('downloads', app)} WHERE video_id=?", (video_id,))]
 
 
+def download_paths(app=""):
+    """Every file the library knows of (its paths)."""
+    return {r[0] for r in conn().execute(f"SELECT path FROM {_t('downloads', app)}")}
+
+
 def downloaded_ids(app=""):
     return {r[0]: r[1] for r in conn().execute(f"SELECT video_id, fmt FROM {_t('downloads', app)}")}
 

@@ -355,12 +355,26 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
   / "Coming up live" from that when they load (no polling); results older than 30 minutes aren't shown.
 - **Live recording (admins only, for now):** "Record live streams" on a channel page, managed under Account → Live
   recording (quality, how many to keep, on/off, Stop). `Recorder` runs each in its own thread (not the download
-  queue), `ytv.record_live`: ffmpeg copies the best variant up to the chosen height plus its audio from as far
-  back as YouTube keeps (`-live_start_index -720`), Matroska while recording (playable if stopped part-way), MP4
-  when done; stops when the stream ends, after `TV_RECORD_MAX_HOURS` (12), on Stop, or when free disk is under
-  `MIN_FREE_GB`. Saved to the server library as fmt `live-<height>-<start>`, hidden from other profiles; the
-  newest N per channel are kept. A stream interrupted (e.g. YouTube's address expiring after ~6 h) is picked up
-  again as a second part on a later check; one stopped by an admin isn't.
+  queue), `ytv.record_live`: **from the stream's very start** (0.2.204, the owner: "test that it does in fact start
+  from the beginning"): yt-dlp's `live_from_start` (YouTube's pieces from `sq=0`, as far as 120 hours back; H.264 +
+  AAC first), the video and sound parts put together by ffmpeg if it's stopped part-way. Only when yt-dlp can't
+  (no formats from the start) and nothing was written: ffmpeg on the HLS playlist, which reaches back only as far
+  as it lists (`-live_start_index -720`, about an hour; the server's log says why). MP4 when done; stops when the
+  stream ends, after `TV_RECORD_MAX_HOURS` (12), on Stop, or when free disk is under `MIN_FREE_GB`. Saved to the
+  server library as fmt `live-<height>-<start>`, hidden from other profiles; the newest N per channel are kept. A
+  stream interrupted is picked up again as a second part on a later check (from the start again, so it has the
+  first part too); one stopped by an admin isn't.
+  - **Does it have the start?** `tv.start_check`: the stream's own start (yt-dlp's `release_timestamp`, `began`)
+    against the file's length (ffprobe) and when it ended; the track keeps `how`, `began`, `secs`, `missed`, and
+    Live recording says "From the start" or "Missed the first 1 h 12 min". Tests: tests/test_live_record.py (real
+    ffmpeg on a live HLS stream served from files; yt-dlp a stand-in: YouTube itself only shows on a real one).
+  - **Delete (0.2.204):** each recording on Live recording has Delete (pressed twice); `DELETE
+    /api/tv/server-library/<id>?fmt=` removes that copy only (Downloads' Remove too), so a part 2 or a download of
+    the same video stays. **Recordings a restart cut short** (every update restarts the server) were left in
+    `videos/Live recordings/` outside the library, where nothing showed or deleted them: `Recorder.adopt_leftovers`
+    puts them in the library at start ("Cut short by a restart"): yt-dlp's video and sound `.part` files put together
+    first (`ytv.join_parts`, as a Stop does), a Matroska as it is (a half-made MP4 beside it goes); a video recording
+    now is left alone.
 - **Cast phone → TV (step 6):** not Google Cast (needs a registered receiver app); the server passes messages.
   A screen is an Encore TV page that's open and listening on one server-sent event stream (`/api/tv/screens/events`,
   a ping every 20 s): TV boxes by default, other devices if switched on (Account → Play from your phone). Only the

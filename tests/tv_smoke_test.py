@@ -615,6 +615,13 @@ def main():
         check("the server's download list is for admins", other.req("/api/tv/server-library")[0] == 403 and me.req("/api/tv/server-library")[0] == 200)
         check("a recording plays for the admin", me.req("/api/tv/file/lllllllll01")[0] == 200 and other.req("/api/tv/file/lllllllll01")[0] == 404)
         check("others still get the live stream", other.j("/api/tv/play/lllllllll01")["type"] == "hls")
+        r0 = a["recordings"][0]
+        check("a recording from the stream's start says so", r0["how"] == "start" and r0["missed"] == 0 and r0["began"] and r0["secs"])
+        check("delete: another copy than the one asked for is not there", me.req("/api/tv/server-library/lllllllll01?fmt=live-720-1", method="DELETE")[0] == 404
+              and "lllllllll01" in me.j("/api/tv/server-library/ids")["ids"])
+        check("delete: a recording is for admins to delete", other.req(f"/api/tv/server-library/lllllllll01?fmt={r0['fmt']}", method="DELETE")[0] == 404)
+        me.j(f"/api/tv/server-library/lllllllll01?fmt={r0['fmt']}", method="DELETE")
+        check("delete: that recording is gone", me.j("/api/tv/admin/live")["recordings"] == [] and "lllllllll01" not in me.j("/api/tv/server-library/ids")["ids"])
         me.j("/api/tv/admin/live", method="POST", body={"channel": {"id": CH}, "remove": True})
         check("admin: channel removed", me.j("/api/tv/admin/live")["channels"] == [])
         me.j("/api/tv/subscriptions", method="POST", body={"channel": {"id": CH}, "on": False})

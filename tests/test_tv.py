@@ -476,10 +476,10 @@ def test_record_live_with_ffmpeg(tmp_path):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         seen = []
-        out = ytv.record_live(f"http://127.0.0.1:{srv.server_port}/master.m3u8", 720, str(tmp_path / "rec"), progress=lambda d, t: seen.append(d))
+        out, how, _ = ytv.record_live(f"http://127.0.0.1:{srv.server_port}/master.m3u8", 720, str(tmp_path / "rec"), progress=lambda d, t: seen.append(d))
     finally:
         srv.shutdown()
-    assert out.endswith(".mp4") and os.path.getsize(out) > 10_000 and not os.path.exists(str(tmp_path / "rec.mkv"))
+    assert how == "hls" and out.endswith(".mp4") and os.path.getsize(out) > 10_000 and not os.path.exists(str(tmp_path / "rec.mkv"))
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", out], capture_output=True, text=True).stdout.split()
     assert sorted(probe) == ["audio", "video"], probe
 

@@ -107,6 +107,7 @@ def setup(app_module):
     shutil.rmtree(EXPORT_DIR, ignore_errors=True)
     os.makedirs(EXPORT_DIR, exist_ok=True)
     threading.Thread(target=export_janitor, daemon=True).start()
+    threading.Thread(target=RECORDER.adopt_leftovers, daemon=True).start()
     anime.setup(app_module)
     if os.environ.get("TV_LIVE_CHECK", "1") != "0":   # go-live checks (tests run them by hand)
         threading.Thread(target=LIVE.loop, daemon=True).start()
@@ -996,6 +997,22 @@ class LiveWatch:
         return {"live": live, "upcoming": sorted(upcoming, key=lambda v: v.get("starts") or 0)}
 
 
+def start_check(began, secs, ended, how, stopped):
+    """Does a live recording have its stream's start? {"began", "secs", "missed"}: missed 0 (it does, within a few
+    minutes: the end is seen a little late), the seconds it lacks, or None (can't tell). The recording ends at the
+    stream's live edge (it ended, or it was stopped there), so it starts at ended - secs; one from the start that was
+    stopped while still catching up ends behind the edge, so only how it was made says (yt-dlp asks for piece 0)."""
+    out = {"began": began, "secs": round(secs) if secs else None, "missed": None}
+    if not (began and secs):
+        return out
+    if how == "start" and stopped:
+        out["missed"] = 0
+        return out
+    gap = (ended - secs) - began
+    out["missed"] = 0 if gap <= max(180, 0.02 * (ended - began)) else int(gap)
+    return out
+
+
 class Recorder:
     """Live recordings, each in its own thread (a 12-hour stream mustn't hold up the download
     queue). Saved in the server library as fmt "live-<height>-<start>" (admins only), keeping the
@@ -1038,14 +1055,20 @@ class Recorder:
 
             def progress(done, total):
                 rec["bytes"] = done
-            path = tvp.record_live(s["hls"], rec["height"], base, progress=progress, cancelled=lambda: rec["stop"],
-                                   max_seconds=RECORD_MAX_SECS,
-                                   room=lambda: shutil.disk_usage(TV_LIB_DIR).free >= app.MIN_FREE_GB * 1024 ** 3)
+            uid = rec["uid"]
+            path, how, why = tvp.record_live(s["hls"], rec["height"], base, progress=progress, cancelled=lambda: rec["stop"],
+                                             max_seconds=RECORD_MAX_SECS,
+                                             room=lambda: shutil.disk_usage(TV_LIB_DIR).free >= app.MIN_FREE_GB * 1024 ** 3,
+                                             vid=v["id"], cookiefile=app.cookie_file(uid) if uid and app.youtube_auth(uid) else None)
+            if how != "start":
+                app.log("live recording not from the start (from the playlist: about the last hour)", v["id"], why or "")
             real = os.path.realpath(path)
             if not real.startswith(os.path.realpath(TV_LIB_DIR) + os.sep):
                 raise RuntimeError("recording landed outside the library")
             size = os.path.getsize(real)
-            track = {**clean_video({**v, "live": False}), "recorded": stamp}
+            began = (s.get("details") or {}).get("began")
+            track = {**clean_video({**v, "live": False}), "recorded": stamp, "how": how,
+                     **start_check(began, tvp.media_seconds(real), time.time(), how, bool(rec["stop"]))}
             app.store.add_download(v["id"], f"live-{rec['height']}-{stamp}", real, size, track, rec["uid"], app="tv")
             rec["state"] = "stopped" if rec["stop"] else "done"
             self.prune(rec["channel"], rec["keep"])
@@ -1059,6 +1082,67 @@ class Recorder:
                 self.active.pop(v["id"], None)
                 self.done = [rec, *self.done][:30]
                 self.ended[v["id"]] = (time.time(), rec["state"])
+
+    LEFTOVER_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}\.\d{2}) (.*) \[([A-Za-z0-9_-]{11})\](\.mkv|\.mp4|\.f[\w-]+\.\w+\.part.*|\.f[\w-]+\.\w+\.ytdl)$")
+
+    def adopt_leftovers(self):
+        """A restart (each update) stops a recording mid-way: what it had written stays in "Live recordings" but never
+        reached the library, so no page showed it and nothing could delete it. Each file there the library doesn't
+        know, of a video not recording now, is one of those: yt-dlp's video and sound parts (a recording from the
+        start) are put together first; then it goes into the library (playable to where it stopped; marked "cut"),
+        where it can be watched or deleted. A half-made MP4 beside its Matroska (the remux cut short) goes."""
+        root = os.path.join(TV_LIB_DIR, "Live recordings")
+        if not os.path.isdir(root):
+            return
+        lib = os.path.realpath(TV_LIB_DIR) + os.sep
+        try:
+            known = {os.path.realpath(p) for p in app.store.download_paths(app="tv")}
+            watch = {app.safe_part(w.get("title") or "", 60): w for w in app.store.live_watch()}
+            for folder in sorted(os.listdir(root)):
+                d = os.path.join(root, folder)
+                if not os.path.isdir(d) or not os.path.realpath(d).startswith(lib):
+                    continue
+                found = {}   # (each recording's name without its ending -> its files' endings)
+                for name in os.listdir(d):
+                    m = self.LEFTOVER_RE.match(name)
+                    if m and os.path.isfile(os.path.join(d, name)):
+                        found.setdefault(name[:-len(m[4])], (m, []))[1].append(m[4])
+                for base_name, (m, ends) in sorted(found.items()):
+                    with self.lock:
+                        if m[3] in self.active:   # (recording now: its files are on their way)
+                            continue
+                    base = os.path.join(os.path.realpath(d), base_name)
+                    if any(base + e in known for e in (".mkv", ".mp4")):
+                        continue
+                    path = None
+                    if any(e.startswith(".f") for e in ends):
+                        try:
+                            path = tvp.join_parts(base, "cut by a restart")
+                        except Exception as e:
+                            app.log("live recording left over: its parts wouldn't go together", m[3], repr(e)[:300])
+                    if not path and os.path.exists(base + ".mkv"):
+                        path = base + ".mkv"
+                        if os.path.exists(base + ".mp4"):   # (the remux was cut short: the Matroska is the whole one)
+                            os.remove(base + ".mp4")
+                    if not path and os.path.exists(base + ".mp4"):
+                        path = base + ".mp4"
+                    if not path:
+                        continue
+                    size = os.path.getsize(path)
+                    if size < 1024:
+                        os.remove(path)
+                        continue
+                    try:
+                        stamp = int(time.mktime(time.strptime(m[1], "%Y-%m-%d %H.%M")))
+                    except ValueError:
+                        stamp = int(os.path.getmtime(path))
+                    w = watch.get(folder) or {}
+                    track = {**clean_video({"id": m[3], "title": m[2], "channel": {"name": folder, "id": w.get("id")}}),
+                             "recorded": stamp, "cut": True}
+                    app.store.add_download(m[3], f"live-{w.get('height') or 0}-{stamp}", path, size, track, w.get("added_by"), app="tv")
+                    app.log("live recording cut short by a restart, kept in the library", m[3], os.path.basename(path))
+        except Exception as e:
+            app.log("live recordings left over: not looked at", repr(e)[:300])
 
     def prune(self, channel_id, keep):
         """Keep the newest `keep` recordings of a channel."""
@@ -4398,7 +4482,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
 
     def api_tv_server_library_delete(self, qs, vid):
         app.need_video_id(vid)
-        files = [f for f in app.store.download_files(vid, app="tv") if self.user["is_admin"] or not is_recording(f["fmt"])]
+        fmt = self.q1(qs, "fmt")   # (one copy: a live recording's part 2, or a download of the same video, stays)
+        files = [f for f in app.store.download_files(vid, app="tv") if (self.user["is_admin"] or not is_recording(f["fmt"])) and (not fmt or f["fmt"] == fmt)]
         if not files:
             raise LookupError("not on the server")
         if not self.user["is_admin"] and any(f["added_by"] != self.uid for f in files):

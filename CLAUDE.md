@@ -1,5 +1,7 @@
 See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new session carrying on the work: read `docs/handover.md` first.
 
+**Releases are pre-approved, always** (the owner, 2026-12-10: "auto release on green, make that a rule"): once `tools/ci-full.sh <tag>` ends "CYCLE GREEN" on the committed tree, release it with `tools/release.sh` without asking, one release at a time, then say what went out. Read the run's last line, not the job's exit code.
+
 ## Unattended stretches (/solo)
 
 A stretch (`/solo 3h`, "go autonomous for 3 hours") opens with a briefing: interview the owner then, as usual, on a decisions page if there are three or more questions. After that they are away:

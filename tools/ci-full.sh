@@ -15,6 +15,11 @@ ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 TAG=${1:-run}
 LOG=${ENCORE_CI_LOGS:-/tmp/encore-ci}/$TAG
 mkdir -p "$LOG"
+# the tools it needs (pyflakes, Playwright and its Chromium...), on any PC this repo is cloned on
+if ! "$ROOT/tools/setup-checks.sh" > "$LOG/setup.log" 2>&1; then
+  tail -5 "$LOG/setup.log"; echo "CYCLE FAILED: the tools aren't ready (tools/setup-checks.sh)"; exit 1
+fi
+grep -v "^setup-checks: ready" "$LOG/setup.log" || true
 [ -d "$HOME/.local/share/encore-venv/bin" ] && export PATH=$HOME/.local/share/encore-venv/bin:$PATH
 [ -d "$HOME/.local/share/encore-node/node_modules" ] && export NODE_PATH=${NODE_PATH:-$HOME/.local/share/encore-node/node_modules}
 export FONTCONFIG_FILE=${FONTCONFIG_FILE:-$ROOT/tools/ci-fonts.conf}   # CI's look: DejaVu first (focus-ring checks)

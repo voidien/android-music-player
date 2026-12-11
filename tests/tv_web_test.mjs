@@ -3,7 +3,7 @@
 // background, and the Android app's bridge (a pretend window.EncoreTVAndroid).
 //   node tests/tv_web_test.mjs        (needs Playwright and ffmpeg; starts its own server: music site 8296,
 //                                      Encore TV's site 8294, media 9296)
-// Test clips are AV1 + Opus: Playwright's Chromium has no H.264/AAC (real Chrome has both).
+// Test clips are AV1 + Opus: Playwright's Chromium had no H.264 until 1.65 (real Chrome has H.264 and AAC).
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, copyFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -191,7 +191,8 @@ try {
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
   ok(true, "the video plays (manifest, byte ranges, decode)");
   await page.hover("#stage video"); await page.click("#ctl-settings");
-  ok(/caps=av1%3A720p30%2Cvp9%3A720p30%2Copus/.test(playUrls.at(-1)) && /AV1/.test(await page.textContent("#ctl-menu .ctl-menu-h")),
+  // (Playwright's Chromium plays H.264 since 1.65's Chromium 159: it's in the list too, after AV1 and VP9)
+  ok(/caps=av1%3A720p30%2Cvp9%3A720p30(%2Ch264%3A720p30)?%2Copus/.test(playUrls.at(-1)) && /AV1/.test(await page.textContent("#ctl-menu .ctl-menu-h")),
     "no hardware decoding here: what plays smoothly, capped at the 720p screen (AV1 + Opus)");
   ok(await page.$$eval("#ctl-marks i", (i) => i.length) === 3, "sponsorblock: segments marked along the video");
   await page.waitForFunction(() => /Skipped sponsor/.test(document.querySelector("#toast").textContent) && document.querySelector("#video").currentTime >= 2.7, null, { timeout: 8000 });
@@ -782,12 +783,20 @@ try {
   await page.waitForSelector("#lr-check");
   ok(await page.$$eval(".lr-ch", (r) => r.length) === 1, "admin: the channel is on the Live recording page");
   await page.click("#lr-check");
-  await page.waitForFunction(() => /Recording now|REC/.test(document.querySelector("#view").textContent) || document.querySelector("#view .grid .vcard"), null, { timeout: 15000 });
+  await page.waitForFunction(() => /Recording now|REC/.test(document.querySelector("#view").textContent) || document.querySelector("#lr-recs .lr-rec"), null, { timeout: 15000 });
   ok(true, "admin: Check now finds it live and records");
+  for (let i = 0; i < 30 && !(await page.$("#lr-recs .lr-rec")); i++) { await sleep(300); await page.reload(); await page.waitForSelector("#lr-check"); }
+  if (!(await page.$("#lr-recs .lr-rec"))) console.log("LIVE PAGE:", (await page.textContent("#view")).slice(0, 600));
   await shot(page, "live-recording");
-  for (let i = 0; i < 30 && !(await page.$("#view .grid .vcard")); i++) { await sleep(300); await page.reload(); await page.waitForSelector("#lr-check"); }
-  if (!(await page.$("#view .grid .vcard"))) console.log("LIVE PAGE:", (await page.textContent("#view")).slice(0, 600));
-  ok(await page.$('#view .grid a[href^="#/watch/lllllllll01"]'), "admin: the recording is listed");
+  ok(await page.$('#lr-recs .lr-rec a[href^="#/watch/lllllllll01"]'), "admin: the recording is listed");
+  // (the fake stream went live 3 hours before and its recording is as long: it has the start)
+  ok(/From the start/.test(await page.textContent("#lr-recs .lr-rec")), "admin: a recording says it has the stream's start");
+  // Delete: pressed twice, and only that recording goes (the owner, 2026-12-10: they couldn't be deleted)
+  await page.click("#lr-recs .lr-rec [data-del]");
+  ok(/Sure\? Press again/.test(await page.textContent("#lr-recs .lr-rec [data-del]")) && await page.$("#lr-recs .lr-rec"), "admin: Delete asks once more first");
+  await page.click("#lr-recs .lr-rec [data-del]");
+  await page.waitForFunction(() => !document.querySelector("#lr-recs .lr-rec") && /Deleted Live Now/.test(document.querySelector("#toast").textContent));
+  ok(!("lllllllll01" in (await page.evaluate(() => fetch("/api/tv/server-library/ids").then((r) => r.json()))).ids), "admin: Delete takes the recording off the server");
   await page.goto(BASE + "/#/");
   await page.waitForFunction(() => [...document.querySelectorAll("#home-more h2")].some((h) => /Live now/.test(h.textContent)));
   ok(await page.$('#home-more a[href^="#/watch/lllllllll01"]') && [...await page.$$eval("#home-more h2", (h) => h.map((x) => x.textContent))].some((t) => /Coming up live/.test(t)),

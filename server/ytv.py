@@ -353,6 +353,8 @@ def norm_watch(info):
     streams["hls"] = hls[0]["manifest_url"] if hls and details.get("live") else None
     if details.get("upcoming") and isinstance(info.get("release_timestamp"), (int, float)):
         details["starts"] = int(info["release_timestamp"])
+    if details.get("live") and isinstance(info.get("release_timestamp"), (int, float)):
+        details["began"] = int(info["release_timestamp"])   # (when it went live: a recording says if it has the start)
     details["storyboards"] = storyboard_levels(streams["storyboards"])
     expire = None
     for f in (f for k in STREAM_KINDS for f in streams[k]):
@@ -674,11 +676,126 @@ def pick_variant(master, base, height):
     return best[2], audio.get(best[3])
 
 
-def record_live(master_url, height, out_base, progress=None, cancelled=None, max_seconds=12 * 3600, room=None):
-    """Record a live stream to a file with ffmpeg, from as far back as YouTube keeps (about an
-    hour) until it ends, max_seconds pass, cancelled() or not room() (disk). Copies the streams
-    (no re-encoding: little CPU). Matroska while recording (playable even if stopped part-way),
-    then remuxed to MP4. Returns the file's path."""
+def record_live(master_url, height, out_base, progress=None, cancelled=None, max_seconds=12 * 3600, room=None,
+                vid=None, cookiefile=None):
+    """Record a live stream until it ends, max_seconds pass, cancelled() or not room() (disk).
+    From its very start first (how "start": yt-dlp's live_from_start, YouTube's pieces from the first, as far as
+    120 hours back); when YouTube won't give it that way, ffmpeg on the HLS playlist (how "hls": only as far back as
+    the playlist lists, about an hour; why: what kept it from the start). Copies the streams (no re-encoding: little CPU);
+    an MP4 at the end. Returns (path, how, why)."""
+    t0 = time.time()
+
+    def stop():
+        return bool((cancelled and cancelled()) or (room and not room()) or time.time() - t0 > max_seconds)
+    why = "no video id"
+    if vid:
+        try:
+            return _record_from_start(vid, height, out_base, cookiefile, progress, stop), "start", None
+        except _NoStart as e:
+            if stop():
+                raise ProviderError("stopped before anything was recorded") from None
+            why = str(e)[:300]
+    return _record_hls(master_url, height, out_base, progress, stop, max(1, max_seconds - (time.time() - t0))), "hls", why
+
+
+class _NoStart(Exception):
+    """yt-dlp couldn't record it from the start and nothing was written."""
+
+
+def _record_from_start(vid, height, out_base, cookiefile, progress, stop):
+    import yt_dlp
+    if not VIDEO_ID_RE.match(vid):
+        raise _NoStart("bad video id")
+    opts = _opts(cookiefile)
+    for k in ("skip_download", "ignore_no_formats_error"):
+        opts.pop(k, None)
+    opts.update({
+        "live_from_start": True,
+        # H.264 + AAC first, as downloads are (plays everywhere); else whatever it has
+        "format": f"bv*[vcodec^=avc1][height<={height}]+ba[ext=m4a]/bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b",
+        "merge_output_format": "mp4/mkv",
+        "outtmpl": out_base.replace("%", "%%") + ".%(ext)s",   # titles may contain "%(": keep them literal
+    })
+    got = {}   # (video and audio come down side by side: each part's bytes)
+
+    def hook(d):
+        if stop():   # (raised in each part's own thread: both end, and what they had stays in their .part files)
+            raise yt_dlp.utils.DownloadCancelled("stopped")
+        if progress and d.get("status") == "downloading":
+            got[d.get("filename") or ""] = d.get("downloaded_bytes") or 0
+            progress(sum(got.values()), 0)
+
+    opts["progress_hooks"] = [hook]
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+        path = ((info.get("requested_downloads") or [{}])[0]).get("filepath") if info else None
+        if path and os.path.exists(path) and os.path.getsize(path) > 1024:
+            return _to_mp4(path)
+        raise ProviderError("finished, but the file is missing")
+    except Exception as e:
+        # stopped (by hand, the time limit, the disk) or broken off part-way: the parts it has, put together
+        path = join_parts(out_base, str(e))
+        if not path:
+            raise _NoStart(str(e) or type(e).__name__) from None
+        return path
+
+
+def _parts(out_base):
+    import glob
+    return [f for f in glob.glob(glob.escape(out_base) + ".f*") if os.path.isfile(f)]
+
+
+def join_parts(out_base, why=""):
+    """What yt-dlp left of a recording from the start (stopped, broken off, or cut by a restart): its video and sound
+    .part files put together (the streams copied) into one file, its path; None when there was nothing in them. The
+    parts go either way."""
+    import subprocess
+    pieces = sorted(f for f in _parts(out_base) if f.endswith(".part") and os.path.getsize(f) > 1024)
+    if not pieces:
+        for f in _parts(out_base):
+            _rm(f)
+        return None
+    mkv = out_base + ".mkv"
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
+    for f in pieces:
+        cmd += ["-i", f]
+    for i in range(len(pieces)):
+        cmd += ["-map", str(i)]
+    r = subprocess.run(cmd + ["-c", "copy", mkv], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    for f in _parts(out_base):
+        _rm(f)
+    if r.returncode != 0 or not os.path.exists(mkv) or os.path.getsize(mkv) < 1024:
+        _rm(mkv)
+        raise ProviderError("the recording failed: " + ((r.stderr or b"").decode("utf-8", "replace").strip()[-300:] or why))
+    return _to_mp4(mkv)
+
+
+def _rm(f):
+    try:
+        os.remove(f)
+    except OSError:
+        pass
+
+
+def _to_mp4(path):
+    """Matroska -> MP4 (the streams copied); on failure the Matroska stays (it plays too)."""
+    import subprocess
+    if path.endswith(".mp4"):
+        return path
+    mp4 = os.path.splitext(path)[0] + ".mp4"
+    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", path, "-map", "0", "-c", "copy",
+                        "-movflags", "+faststart", mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if r.returncode == 0 and os.path.exists(mp4) and os.path.getsize(mp4) > 1024:
+        _rm(path)
+        return mp4
+    _rm(mp4)
+    return path
+
+
+def _record_hls(master_url, height, out_base, progress, stop, max_seconds):
+    """ffmpeg on the HLS playlist, from as far back as it lists (720 pieces, about an hour). Matroska while
+    recording (playable even if stopped part-way)."""
     import subprocess
     with urllib.request.urlopen(urllib.request.Request(master_url, headers={"User-Agent": USER_AGENT}), timeout=30) as r:
         master = r.read(5_000_000).decode("utf-8", "replace")
@@ -700,27 +817,25 @@ def record_live(master_url, height, out_base, progress=None, cancelled=None, max
             pass
         if progress and os.path.exists(mkv):
             progress(os.path.getsize(mkv), 0)
-        if not stopped and ((cancelled and cancelled()) or (room and not room())):
+        if not stopped and stop():
             stopped = True
             proc.terminate()   # ffmpeg finishes the file properly on SIGTERM
     err = (proc.stderr.read() or b"").decode("utf-8", "replace")[-400:]
     if not os.path.exists(mkv) or os.path.getsize(mkv) < 1024:
-        try:
-            os.remove(mkv)
-        except OSError:
-            pass
+        _rm(mkv)
         raise ProviderError("the recording failed" + (f": {err.strip()}" if err.strip() else ""))
-    mp4 = out_base + ".mp4"
-    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", mkv, "-map", "0", "-c", "copy",
-                        "-movflags", "+faststart", mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if r.returncode == 0 and os.path.exists(mp4) and os.path.getsize(mp4) > 1024:
-        os.remove(mkv)
-        return mp4
+    return _to_mp4(mkv)
+
+
+def media_seconds(path):
+    """A file's length in seconds (ffprobe), or None."""
+    import subprocess
     try:
-        os.remove(mp4)
-    except OSError:
-        pass
-    return mkv
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                           capture_output=True, text=True, timeout=60)
+        return float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
 
 
 def watch_later(cookiefile):

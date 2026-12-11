@@ -71,9 +71,9 @@ jobs:
       - name: Install
         run: |
           pip install "ytmusicapi==1.12.3" "yt-dlp==2026.8.19" pytest pyflakes cryptography   # (cryptography: only the tests use it, as an independent check of passkey signatures)
-          mkdir -p "$RUNNER_TEMP/node" && cd "$RUNNER_TEMP/node" && npm init -y >/dev/null && npm i playwright@1.56.1 >/dev/null
+          mkdir -p "$RUNNER_TEMP/node" && cd "$RUNNER_TEMP/node" && npm init -y >/dev/null && npm i playwright@1.65.2 >/dev/null
           # Chromium's system libraries need sudo: on your own runner without it, install them once
-          # by hand (sudo npx playwright@1.56.1 install-deps chromium)
+          # by hand (sudo npx playwright@1.65.2 install-deps chromium)
           if sudo -n true 2>/dev/null; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
       - name: Lint (pyflakes)
         run: python -m pyflakes server/ tests/

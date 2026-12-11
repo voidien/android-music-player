@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.203";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.204";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1139,7 +1139,13 @@ function downloadMenu(v) {
   ]);
 }
 async function removeFromServer(v) {
-  try { await api(`/api/tv/server-library/${enc(v.id)}`, { method: "DELETE" }); delete state.server[v.id]; toast("Removed from the server"); return true; }
+  // (with v.fmt only that copy: a live recording's part 2, or a download of the same video, stays)
+  try {
+    await api(`/api/tv/server-library/${enc(v.id)}${v.fmt ? `?fmt=${enc(v.fmt)}` : ""}`, { method: "DELETE" });
+    if (v.fmt) { const { ids } = await api("/api/tv/server-library/ids").catch(() => ({ ids: {} })); if (ids[v.id]) state.server[v.id] = ids[v.id]; else delete state.server[v.id]; }
+    else delete state.server[v.id];
+    toast("Removed from the server"); return true;
+  }
   catch (e) { toast(e.message); return false; }
 }
 // Save to this device, without it being kept on the server: the server fetches it into a temporary file,
@@ -2206,7 +2212,9 @@ const Player = (() => {
   function place() {
     const slot = $("#stage-slot"), popped = Pop.active, inDock = dock.contains(document.activeElement);
     if (popped && !cur) return Pop.close();   // stopped: the pop-out closes (and calls this again)
-    if (slot) { slot.classList.toggle("popped", popped); slot.onclick = popped ? () => Pop.close() : null; }
+    // (a click on the empty slot brings it back; not the click that popped it out, which Chrome 159 still carries up to
+    // the slot: its pop-out window is ready before that click has finished, so it closed at once)
+    if (slot) { slot.classList.toggle("popped", popped); slot.onclick = popped ? (e) => { if (!e.target.closest?.("#stage")) Pop.close(); } : null; }
     if (popped) { /* the player stays in the pop-out window */ }
     else if (slot) { if (stage.parentNode !== slot) slot.appendChild(stage); }
     else if (stage.parentNode !== dock) dock.prepend(stage);
@@ -7587,6 +7595,13 @@ async function renderPlaylist(tok, id) {
   } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
 }
 
+// Does a live recording have its stream's start? (the server measures it: its length against when the stream went live)
+function startSaid(d) {
+  const span = (s) => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
+  if (d.missed === 0) return " · From the start";
+  if (d.missed > 0) return ` · Missed the first ${span(d.missed)}${d.how === "hls" ? " (YouTube wouldn't give it from the start)" : ""}`;
+  return "";
+}
 // Admins: channels recorded whenever they go live (the server checks; recordings are admins-only)
 async function renderAdminLive(tok) {
   if (!state.me.is_admin) { view.innerHTML = '<div class="empty">Live recording is for admins.</div>'; return; }
@@ -7594,7 +7609,7 @@ async function renderAdminLive(tok) {
   const draw = (a) => {
     const ago2 = (t) => (t ? ago(t) : "not yet");
     view.innerHTML = `<div class="shelf-head"><h1>Live recording</h1><button class="btn small" id="lr-check">Check now</button></div>
-      <p class="muted small">Channels below are checked every ${Math.round(a.every_min * 10) / 10} minutes. When one goes live, it's recorded from as far back as YouTube keeps (about an hour), up to ${a.max_hours} hours, to the server. Recordings are only shown to admins. Add channels with "Record live streams" on a channel's page.</p>
+      <p class="muted small">Channels below are checked every ${Math.round(a.every_min * 10) / 10} minutes. When one goes live, it's recorded from its start (as far as 120 hours back), up to ${a.max_hours} hours, to the server; each recording says whether it has the start. Recordings are only shown to admins. Add channels with "Record live streams" on a channel's page.</p>
       ${a.active.length ? `<h2>Recording now</h2>${a.active.map((r) => `<div class="job"><span class="badge live">REC</span><span class="v-title">${esc(r.video.title)}</span>
         <span class="muted small">${fmtBytes(r.bytes)} · since ${new Date(r.started * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
         <button class="btn small" data-stop="${esc(r.video.id)}">Stop</button></div>`).join("")}` : ""}
@@ -7608,7 +7623,11 @@ async function renderAdminLive(tok) {
         <label class="toggle small"><input type="checkbox" ${c.enabled ? "checked" : ""} data-ch="${esc(c.id)}" data-k="on"> On</label>
         <button class="icon-btn" data-rm="${esc(c.id)}" aria-label="Stop recording ${esc(c.title || "")}">${svg("close")}</button></div>`).join("")
         : '<div class="empty">No channels yet.</div>'}
-      <h2>Recordings</h2>${grid(a.recordings.map((d) => ({ ...d, type: "video" })), { empty: "None yet." })}
+      <h2>Recordings</h2>${a.recordings.length ? `<p class="muted small">${a.recordings.length} recording${a.recordings.length === 1 ? "" : "s"}, ${fmtBytes(a.recordings.reduce((n, d) => n + (d.size || 0), 0))}. Each channel keeps its newest ones (Keep, above); Delete one to free its space now.</p>
+        <div id="lr-recs">${a.recordings.map((d) => `<div class="job lr-rec" data-vid="${esc(d.id)}" data-fmt="${esc(d.fmt)}">
+          <a class="v-title" href="#/watch/${enc(d.id)}">${esc(d.title)}</a>
+          <span class="muted small">${esc([d.channel?.name, d.recorded ? new Date(d.recorded * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "", fmtBytes(d.size)].filter(Boolean).join(" · "))}${d.cut ? " · Cut short by a restart" : ""}${startSaid(d)}</span>
+          <button class="btn small danger" data-del>${svg("trash")} Delete</button></div>`).join("")}</div>` : '<div class="empty">None yet.</div>'}
       ${a.recent.filter((r) => r.state === "error").map((r) => `<p class="note">${esc(r.video.title)}: ${esc(r.error || "failed")}</p>`).join("")}`;
     const chOf = (id) => a.channels.find((c) => c.id === id);
     const save = async (c, patch) => {
@@ -7620,6 +7639,28 @@ async function renderAdminLive(tok) {
       save(c, k === "height" ? { height: el.value } : k === "keep" ? { keep: Math.max(1, Math.min(100, +el.value || 1)) } : { on: el.checked });
     }));
     view.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => save(chOf(b.dataset.rm), { remove: true })));
+    // Delete: pressed twice (nothing brings a recording back), as Live TV's recordings are
+    let sure = null;
+    view.querySelectorAll(".lr-rec [data-del]").forEach((b) => b.addEventListener("click", async () => {
+      const row = b.closest(".lr-rec"), at = [...view.querySelectorAll("#lr-recs .lr-rec")].indexOf(row), d = a.recordings[at];
+      if (sure?.row !== row) {
+        clearTimeout(sure?.t);
+        if (sure) sure.b.innerHTML = `${svg("trash")} Delete`;
+        sure = { row, b, t: setTimeout(() => { b.innerHTML = `${svg("trash")} Delete`; sure = null; }, 5000) };
+        b.innerHTML = `${svg("trash")} Sure? Press again`;
+        return;
+      }
+      clearTimeout(sure.t); sure = null;
+      b.disabled = true;
+      try {
+        await api(`/api/tv/server-library/${enc(row.dataset.vid)}?fmt=${enc(row.dataset.fmt)}`, { method: "DELETE" });
+        toast(`Deleted ${d?.title || "the recording"}`);
+        draw(await api("/api/tv/admin/live"));
+        // (the remote stays about where it was: the next recording's Delete, else the page's first button)
+        const rows = [...view.querySelectorAll("#lr-recs .lr-rec")], near = rows[Math.min(at, rows.length - 1)];
+        (near?.querySelector("[data-del]") || view.querySelector("#lr-check"))?.focus({ preventScroll: true });
+      } catch (e) { b.disabled = false; toast(e.message); }
+    }));
     view.querySelectorAll("[data-stop]").forEach((b) => b.addEventListener("click", async () => {
       try { await api("/api/tv/admin/live/stop", { method: "POST", body: { video: b.dataset.stop } }); toast("Stopping: the recording is kept"); setTimeout(() => route(), 1500); }
       catch (e) { toast(e.message); }
@@ -7995,7 +8036,7 @@ async function renderDownloads(tok) {
       ${lib.items.map((v) => `<div class="job"><a class="v-title" href="#/watch/${enc(v.id)}">${esc(v.title)}</a>
         <span class="muted small">${esc(v.channel?.name || "")} · ${esc(v.fmt)}${/^\d+$/.test(v.fmt) ? "p" : ""} · ${fmtBytes(v.size)}</span>
         <a class="btn small" href="/api/tv/file/${enc(v.id)}?dl=1" download>${svg("phone")} Save</a>
-        ${admin ? `<button class="btn small danger" data-rm="${esc(v.id)}">${svg("trash")} Remove</button>` : ""}</div>`).join("")}`;
+        ${admin ? `<button class="btn small danger" data-rm="${esc(v.id)}" data-fmt="${esc(v.fmt)}">${svg("trash")} Remove</button>` : ""}</div>`).join("")}`;
     state.server = Object.fromEntries(lib.items.map((v) => [v.id, v.fmt]));
     view._dl = lib.items;
     return jobs.some((j) => j.state === "queued" || j.state === "running");
@@ -8009,7 +8050,7 @@ async function renderDownloads(tok) {
       if (c) await api(`/api/tv/downloads/${c.dataset.cancel}`, { method: "DELETE" });
       else if (sv) { saveExport({ job: sv.dataset.save, track: { title: sv.closest(".job").querySelector(".v-title").textContent } }); return; }
       else if (dc) await api(`/api/tv/downloads/${dc.dataset.discard}`, { method: "DELETE" });
-      else if (rm) { if (!(await removeFromServer({ id: rm.dataset.rm }))) return; }
+      else if (rm) { if (!(await removeFromServer({ id: rm.dataset.rm, fmt: rm.dataset.fmt }))) return; }
       else if (all) {
         const n = (view._dl || []).length;
         if (!confirm(`Remove all ${n} video${n === 1 ? "" : "s"} from the server? They can be downloaded again.`)) return;

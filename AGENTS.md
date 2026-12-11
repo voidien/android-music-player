@@ -93,6 +93,10 @@ updates): each version's title and "- " lines from its release commit. Write the
 All server tests use `tests/fake_provider.py` (a fake YouTube) and `tests/mock_media.py` (a fake
 googlevideo host). No network is needed.
 
+**On a new PC or a fresh clone:** `tools/setup-checks.sh` installs what the checks need (a venv with the pinned
+Python packages, Playwright 1.65.2 and its Chromium, under `~/.local/share/encore-*`); `tools/ci-full.sh` runs it by
+itself first. It needs python3, node/npm and ffmpeg from the system.
+
 ```sh
 pip install "ytmusicapi==1.12.3" "yt-dlp==2026.8.19" pytest pyflakes
 python3 -m pyflakes server/ tests/                 # lint (CI fails on any warning)
@@ -121,7 +125,8 @@ node tests/passkey_test.mjs                        # passkeys in Chromium with a
 bash tests/failover_test.sh                        # the backup server (tools/failover) on two pretend machines
 ```
 
-- The bridge test needs Playwright **1.56.1** (CI installs it; the cloud sandbox has it at
+- The tests use Playwright **1.65.2** (2026-12-10; was 1.56.1, whose browser install hangs unpacking Chromium under
+  Node 26). The bridge test needs 1.56 or newer (CI installs it; the cloud sandbox has it at
   `/opt/node-tools/node_modules`, found automatically). Older Playwright (1.49) fails because its
   `waitForFunction` uses eval, which the page's CSP blocks.
 - Fixed ports: smoke 8299/9299, bridge 8298/9298, audit 8399/8400/9399, security 8593-8599/9599,

@@ -114,6 +114,9 @@ def _f(vid, itag, kind, codecs, h=None, bitrate=100_000, ext="mp4", fps=30):
             "bitrate": bitrate, "size": 0, "lang": None if h else "en"}
 
 
+BEGAN = time.time() - 3 * 3600   # (the live stream went live 3 hours before the tests)
+
+
 def watch(vid, cookiefile=None):
     _auth_check(cookiefile)
     CALLS["watch"] += 1
@@ -122,6 +125,7 @@ def watch(vid, cookiefile=None):
         raise ProviderError("This video isn't available.")
     details = {**v, "description": f"About {v['title']}", "likes": 10, "subscribers": 1000,
                "chapters": [{"start": 0, "title": "Start"}, {"start": 3, "title": "Middle"}], "upcoming": False,
+               **({"began": int(BEGAN)} if v.get("live") else {}),
                "storyboards": [{"level": "sb1", "width": 160, "height": 90, "cols": 5, "rows": 5, "interval": 2.0, "count": 3}]}
     # like a real video (tests/fixtures/tv/watch_4k.json, smaller): H.264 ("video"), VP9 (WebM, up to
     # 1080p60) and AV1 ladders, AAC ("audio") and Opus, a muxed copy
@@ -247,8 +251,8 @@ def live_now(cid):
     return {"live": [], "upcoming": []}
 
 
-def record_live(master_url, height, out_base, progress=None, cancelled=None, max_seconds=43200, room=None):
-    """Pretends to record: a small file, a moment, honours cancel (see ytv.record_live)."""
+def record_live(master_url, height, out_base, progress=None, cancelled=None, max_seconds=43200, room=None, vid=None, cookiefile=None):
+    """Pretends to record from the start: a small file, a moment, honours cancel (see ytv.record_live)."""
     path = out_base + ".mp4"
     for _ in range(int(os.environ.get("FAKE_TV_RECORD_TICKS", "3"))):
         if cancelled and cancelled():
@@ -258,7 +262,12 @@ def record_live(master_url, height, out_base, progress=None, cancelled=None, max
         f.write(b"\0\0\0\x18ftypmp42" + b"\0" * 4000)
     if progress:
         progress(4012, 0)
-    return path
+    return path, "start", None
+
+
+def media_seconds(path):
+    """The fake recording's length: as long as its stream has been live (BEGAN), so it has the start."""
+    return time.time() - BEGAN if os.path.exists(path) else None
 
 
 FEATURED = "UCfeatured00000000000001"
@@ -267,3 +276,8 @@ FEATURED = "UCfeatured00000000000001"
 def featured_channels(cid, cookiefile=None):
     """The fake channel features one other channel (its Channels tab)."""
     return [{"type": "channel", "id": FEATURED, "title": "Featured Friend", "thumb": THUMB, "subtitle": ""}] if cid == CH else []
+
+
+def join_parts(out_base, why=""):
+    """The fake records in one go: never parts to put together (see ytv.join_parts)."""
+    return None
