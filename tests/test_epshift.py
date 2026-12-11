@@ -110,3 +110,33 @@ def test_length(monkeypatch):
     two = {"public": {**pub, "filename": "The.Middle.S03E01E02.720p.WEB-DL.x264-TWO.mkv"}}
     assert epshift.after_probe(f"{SHOW}:3:1", two["public"], {"duration": 43 * 60}) is None, "it says it's two: right as it is"
     store.release_shift_del(SHOW, SEASON, k)
+
+
+def test_whole_season_and_undo():
+    # "It was E9" said on E8 counts for the whole season (the owner's pick, 2026-12-11): from E2, its file one lower;
+    # E1 has no file before it, so its own file (E1 and E2 in one) stays E1's
+    use_app()
+    eps = {e: [ver(e)] for e in range(1, 25)}
+    k = addons.release_key(ver(8)["public"], SEASON)
+    fetch = lambda i: eps[int(i.rsplit(":", 1)[1])]  # noqa: E731
+    store.release_shift_set(SHOW, SEASON, k, -1, 1, "said", 1)
+    assert epshift.remap(eps[1], SHOW, SEASON, 1, f"{SHOW}:3:1", fetch) == eps[1], "E1: as it was"
+    out = epshift.remap(eps[3], SHOW, SEASON, 3, f"{SHOW}:3:3", fetch)
+    assert any(c["public"].get("remapped") == 2 for c in out), "E3 plays its file E2"
+    # Server stats → Put right by itself lists it; Undo plays it as numbered, and Encore's guesses don't bring it back
+    store.release_shift_set(SHOW, SEASON, k, -1, 1, "pack")
+    fx = epshift.fixes(lambda show: "The Middle", lambda uid: "Alex")
+    mine = next(f for f in fx if f["rkey"] == k)
+    assert mine["name"] == "The Middle" and mine["source"] == "said" and mine["who"] == "Alex" and mine["start"] == 1
+    assert mine["release"] == k.split("|", 2)[2] and mine["why"] == epshift.WHY["said"]
+    assert store.release_shift_undo(SHOW, SEASON, k, 1) and not store.release_shift_undo(SHOW, SEASON, k, 1), "once"
+    assert not any(f["rkey"] == k for f in epshift.fixes(lambda show: None, lambda uid: None)), "off the list"
+    assert epshift.remap(eps[3], SHOW, SEASON, 3, f"{SHOW}:3:3", fetch) == eps[3], "plays as numbered"
+    assert store.release_shift_set(SHOW, SEASON, k, -1, 2, "pack") is False, "not worked out again"
+    assert store.release_shift_set(SHOW, SEASON, k, -1, 1, "said", 1), "someone saying it still counts"
+    store.release_shift_del(SHOW, SEASON, k)
+    # the show's name from the release's own when the show's details can't be had
+    store.release_shift_set(SHOW, SEASON, k, -1, 2, "pack")
+    f = next(f for f in epshift.fixes(lambda show: 1 / 0, lambda uid: None) if f["rkey"] == k)
+    assert f["name"] == "The Middle" and f["who"] is None and f["why"] == "the season's versions"
+    store.release_shift_del(SHOW, SEASON, k)

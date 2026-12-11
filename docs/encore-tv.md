@@ -716,7 +716,9 @@ for playing on the box only. Found and fixed:
     stop using this version, No, go back): `POST /api/tv/addon/wrong-episode {…, was}` keeps the shift (source "said",
     never replaced by a guess; the same shift said again moves its start earlier) and answers `play`, the release's
     right file, which plays from the start; Undo (`on: false`) takes the shift and the mark back. Not sure, and anime,
-    only mark it (`tv_wrong_releases`), as before.
+    only mark it (`tv_wrong_releases`), as before. What's said counts for the whole season (start 1; the owner's pick
+    on the decisions page, 2026-12-11, over "from the earlier of the two"); an episode with no file of the release
+    before it (E1 with shift -1: its file E1 has E1 and E2) keeps its own (`remap`).
   - **Names:** a file numbered like this episode whose name gives a near episode's title (`other_episodes`'
     `episode_said`, at most 3 off): a shift, source "names" (`learn_from_names`).
   - **The season's versions** (`maybe_scan`, once a week per show and season, 5 to 40 episodes, in the background, one
@@ -725,7 +727,15 @@ for playing on the box only. Found and fixed:
     runtime for that episode is itself 1.5x the season's (`tmdb.season_runtimes`). `tv_season_checks` keeps when.
   - **A file's length** (`after_probe`, after probe.py reads a version): about 1.7x its episode's TMDB runtime under one
     number, its name not saying two (S03E01E02): shift -1 from the next, source "length".
-  - Tests: tests/test_epshift.py, tv_addons_test ("which episode was it"), tv_web_test (Wrong episode?).
+  - **Server stats → Put right by itself** (0.2.210; the owner's pick, 2026-12-11: "You can see and undo what it
+    changed"): every release put right, latest first, with how ("Numbered one lower from E8: its file E7 plays for
+    E8"), its name after the episode, why (someone said / its file names / the season's versions / a file's length) and
+    who (`GET /api/admin/tv/autofixes`, `epshift.fixes`; admin.js `fixes`). Undo (`POST /api/admin/tv/autofixes/undo
+    {show, season, rkey}`, `store.release_shift_undo`): shift 0, source "undone", so the release plays as numbered and
+    Encore's names/pack/length don't work it out again; Wrong episode?'s "It was E…" still can.
+  - Not picked (2026-12-11): the same fix for anime; reading Real-Debrid's file list; daily checks; 1.5x.
+  - Tests: tests/test_epshift.py, tv_addons_test ("which episode was it", "Put right by itself"), tv_web_test (Wrong
+    episode?, Server stats: Put right by itself).
 - **Continue watching and a show's Resume after autoplay** (0.2.206; the owner, 2026-12-10: "Whenever I hit continue
   watching it has like season 1 for this show, I'm on season 3 … it's not tracking episodes properly"). Two causes:
   - Up next moves on at the credits (`UpNext.watchedAt`: the credits past halfway, else 30 s before the end), so the

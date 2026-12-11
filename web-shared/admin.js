@@ -350,6 +350,36 @@ window.AdminKit = (cfg) => {
     box.querySelectorAll("[data-wrong]").forEach((b) => { b.onclick = () => wrong(box, d, b.dataset.wrong); });
   }
 
+  // Put right by itself (server/epshift.py; the owner's pick, 2026-12-11: "You can see and undo what it changed"): the
+  // releases numbered another way than a show's list that Encore plays each episode's right file of, why, and Undo
+  function fixes(box, d) {
+    if (!box?.isConnected) return;
+    const words = ["", "one", "two", "three"];
+    const how = (f) => {
+      const n = Math.abs(f.shift), by = `${words[n] || n} ${f.shift < 0 ? "lower" : "higher"}`;
+      const ex = Math.max(f.start, 1 - f.shift);   // (the first episode it has a file for)
+      return `Numbered ${by} ${f.start > 1 ? `from E${f.start}` : "all season"}: its file E${ex + f.shift} plays for E${ex}`;
+    };
+    const when = (t) => new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
+    const list = d.fixes || [];
+    box.innerHTML = `<div class="panel">${list.length ? list.map((f, i) => `<div class="problem fix-row" data-fix="${i}">
+        <div class="fix-text"><div><b>${esc(f.name)}</b> · Season ${f.season} <span class="muted small">${esc(when(f.at))}</span></div>
+        <div class="small">${esc(how(f))}</div>
+        <div class="muted small">${esc(f.release)} · ${esc(f.why)}${f.who ? ` (${esc(f.who)})` : ""}</div></div>
+        <button class="btn small" data-undo="${i}">Undo</button></div>`).join("")
+      : '<p class="muted small">Nothing yet. When a release numbers a season another way than the show\'s list, it shows here.</p>'}</div>`;
+    box.querySelectorAll("[data-undo]").forEach((b) => {
+      b.onclick = async () => {
+        const f = list[+b.dataset.undo];
+        try {
+          await api("/api/admin/tv/autofixes/undo", { method: "POST", body: { show: f.show, season: f.season, rkey: f.rkey } });
+          toast(`Undone: ${f.name} season ${f.season} plays that release as numbered`);
+          fixes(box, { fixes: list.filter((x) => x !== f) });
+        } catch (er) { toast(er.message); }
+      };
+    });
+  }
+
   async function serverStats(el) {
     if (!el) return;
     el.innerHTML = `<h2>Health</h2><div id="ss-health"><p class="muted small">Loading…</p></div>
@@ -357,6 +387,10 @@ window.AdminKit = (cfg) => {
       <p class="muted small">Counted each day and kept 60 days: the server's errors, the pages', other services that failed, playback that didn't start or stopped,
         Live TV lists and guides not read, and recordings that failed. From Sunday to Tuesday, admins get "What went wrong last week" in Alerts when anything did.</p>
       <div id="ss-wrong"><p class="muted small">Loading…</p></div>
+      <h2>Put right by itself</h2>
+      <p class="muted small">Releases that number a season another way than the show's list (most often a two-part episode in one file, so every file after it is one lower).
+        Encore plays each episode's right file from them, for everyone. Undo plays a release as it's numbered again, and Encore won't work that one out again.</p>
+      <div id="ss-fixes"><p class="muted small">Loading…</p></div>
       <h2>Bandwidth</h2>
       <div id="bw-panel"><p class="muted small">Loading…</p></div>
       <div class="shelf-head"><h2>Speed</h2><span><button class="btn small" id="sp-refresh">Refresh</button> <button class="btn small" id="sp-clear">Start again</button>
@@ -388,6 +422,7 @@ window.AdminKit = (cfg) => {
     };
     tick();
     api("/api/admin/problems").then((d) => wrong($("#ss-wrong"), d)).catch((e) => { $("#ss-wrong").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
+    api("/api/admin/tv/autofixes").then((d) => fixes($("#ss-fixes"), d)).catch((e) => { $("#ss-fixes").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
     bandwidth($("#bw-panel"));
     speed($("#speed-panel"));
     $("#sp-refresh").onclick = () => speed($("#speed-panel"));

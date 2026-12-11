@@ -10,12 +10,14 @@ file numbered episode + shift is that episode. Then an episode's versions (remap
   plays like any other version (Real-Debrid is asked for that file: the stream's `file_item`).
 
 A shift comes from (the owner's picks: remap, the season's versions, a file's length; not the speech check):
-- Wrong episode?'s "which episode was it?" (tv.api_tv_addon_wrong_episode: source "said", never replaced by a guess);
+- Wrong episode?'s "which episode was it?" (tv.api_tv_addon_wrong_episode: source "said", never replaced by a guess;
+  for the whole season, the owner's pick 2026-12-11);
 - a file's name giving another episode's title (addons.other_episodes): "names";
 - the season's versions looked through once a week when one of its episodes is listed (scan): a release with one file
   about twice the size of its others and no file for the list's last episode packed two episodes into that file
   ("pack"), unless the list's own runtime says that episode is a long one;
 - a version read with ffprobe (probe.py) lasting about twice its episode's runtime on TMDB: "length".
+Admins see them all on Server stats → Put right by itself, each with an Undo (source "undone": not worked out again).
 """
 import concurrent.futures
 import os
@@ -81,8 +83,10 @@ def learn_from_names(show, season, episode, found):
 def remap(found, show, season, episode, item, fetch):
     """An episode's versions with its season's shifted releases put right: their file numbered like this episode marked
     as the episode it is, and their file that is this episode added from fetch(that file's episode id) (the addon's raw
-    answer, kept 30 min). Nothing changes for an episode before a release's start."""
-    live = {k: x for k, x in app.store.release_shifts(show, season).items() if episode >= x["start"] and x["shift"]}
+    answer, kept 30 min). Nothing changes for an episode before a release's start, nor for one with no file of the
+    release to be (shift -1 said for the whole season: E1 is in its file E1, with E2)."""
+    live = {k: x for k, x in app.store.release_shifts(show, season).items()
+            if episode >= x["start"] and x["shift"] and episode + x["shift"] >= 1}
     if not live or not found and not item_at(item, episode):
         return found
     out = []
@@ -184,6 +188,30 @@ def _scan(show, season, items, fetch):
     finally:
         with LOCK:
             BUSY.discard((show, season))
+
+
+# --- Server stats → Put right by itself (the owner's pick, 2026-12-11: "You can see and undo what it changed")
+
+WHY = {"said": "someone said which episode it was", "names": "its file names", "pack": "the season's versions",
+       "length": "a file's length"}
+
+
+def fixes(name_of, user_of, limit=100):
+    """The releases put right, latest first, for the page: show (name_of(show id) or the release's own name for it),
+    season, release (what's after the episode in its file names), how (shift, from which episode), why, who, when."""
+    out = []
+    for r in app.store.release_shifts_all(limit):
+        head, _, rest = r["rkey"].partition("|")
+        rest = rest.partition("|")[2] or rest
+        try:
+            name = name_of(r["show"])
+        except Exception:
+            name = None
+        u = user_of(r["user_id"]) if r["user_id"] else None
+        out.append({"show": r["show"], "season": r["season"], "rkey": r["rkey"], "name": name or head.title() or r["show"],
+                    "release": rest, "shift": r["shift"], "start": r["start"], "source": r["source"],
+                    "why": WHY.get(r["source"], r["source"]), "who": u, "at": r["at"]})
+    return out
 
 
 # --- a file's real length (the owner's "Compare each file's length")

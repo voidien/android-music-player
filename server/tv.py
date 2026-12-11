@@ -2657,7 +2657,7 @@ class AddonRoutes:
                 app.store.wrong_release_set(show, season, key, self.uid, True)
             else:
                 app.store.release_shift_del(show, season, key)   # (what was said last counts)
-                app.store.release_shift_set(show, season, key, shift, min(episode, was), "said", self.uid)
+                app.store.release_shift_set(show, season, key, shift, 1, "said", self.uid)   # (the whole season: the owner's pick, 2026-12-11)
                 app.store.wrong_release_set(show, season, key, self.uid, False)
         else:
             app.store.wrong_release_set(show, season, key, self.uid, True)
@@ -2668,6 +2668,34 @@ class AddonRoutes:
         app.log(f"{self.user['username']} {'marked' if on else 'unmarked'} a release as numbered another way:", show, f"S{season}",
                 f"shift {shift}" if shift else "", key[:120])
         self.send_json({"ok": True, "marked": on, "shift": shift or None, "play": play})
+
+    def api_admin_tv_autofixes(self, qs):
+        """Server stats → Put right by itself: the releases numbered another way than a show's list that Encore plays
+        the right file of for each episode (epshift.fixes), latest first."""
+        a = addonset.combined(self.uid) if app.store.tv_access(self.user)["tv_addons"] else None
+        names = {}
+
+        def name_of(show):
+            if show not in names:   # (the show's details: kept a day, so seldom asked)
+                names[show] = (show_meta_for(a, "series", show).get("name") if a else None)
+            return names[show]
+
+        def user_of(uid):
+            u = app.store.get_user(uid)
+            return u["username"] if u else None
+        self.send_json({"fixes": epshift.fixes(name_of, user_of)})
+
+    def api_admin_tv_autofix_undo(self, qs):
+        """{"show", "season", "rkey"}: that release plays as its files are numbered again, for everyone; Encore won't
+        work its numbering out again (Wrong episode?'s "It was E…" still can)."""
+        body = self.read_body()
+        show, season, rkey = body.get("show"), body.get("season"), body.get("rkey")
+        if not isinstance(show, str) or not isinstance(rkey, str) or not isinstance(season, int) or isinstance(season, bool):
+            raise ValueError("show, season and rkey")
+        if not app.store.release_shift_undo(show, season, rkey, self.uid):
+            raise app.HTTPError(404, "That one isn't put right now")
+        app.log(f"{self.user['username']} undid a release's numbering put right:", show, f"S{season}", rkey[:120])
+        self.send_json({"ok": True})
 
     def addon_streams(self, a, type_, item, fresh=False):
         return addon_streams_for(self.uid, a, type_, item, fresh)
@@ -4851,6 +4879,8 @@ ROUTES = [
     ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
     ("POST", r"^/api/admin/users/(\d{1,9})/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_profile, True),
+    ("GET", r"^/api/admin/tv/autofixes$", TVRoutes.api_admin_tv_autofixes, True),
+    ("POST", r"^/api/admin/tv/autofixes/undo$", TVRoutes.api_admin_tv_autofix_undo, True),
     ("GET", r"^/api/admin/tv/addons$", TVRoutes.api_admin_tv_addons, True),
     ("POST", r"^/api/admin/tv/addons$", TVRoutes.api_admin_tv_addon_add, True),
     ("POST", r"^/api/admin/tv/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_edit, True),

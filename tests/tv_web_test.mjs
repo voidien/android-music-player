@@ -2656,6 +2656,12 @@ try {
     await page.unroute("**/api/admin/update-ytdlp");
   }
   await shot(page, "tv-admin");
+  // Put right by itself (epshift.py; the owner's pick, 2026-12-11): what Encore put right, why, and Undo
+  let undone = null;
+  const fakeFix = { show: "tt1442464", season: 3, rkey: "the middle|s3|720p web dl x264 ntb mkv", name: "The Middle", release: "720p web dl x264 ntb mkv",
+    shift: -1, start: 2, source: "pack", why: "the season's versions", who: null, at: Date.now() / 1000 };
+  await page.route("**/api/admin/tv/autofixes", (r) => r.fulfill({ json: { fixes: [fakeFix] } }));
+  await page.route("**/api/admin/tv/autofixes/undo", (r) => { undone = r.request().postDataJSON(); r.fulfill({ json: { ok: true } }); });
   await page.click("#to-stats");
   await page.waitForSelector("#speed-panel .sp-row");
   await page.waitForSelector("#ss-health .stat");
@@ -2667,6 +2673,16 @@ try {
     "Server stats: What went wrong in the last 7 days, by kind (Trakt's 401s among other services) (" + wrongSays.slice(0, 200) + ")");
   await page.click('#ss-wrong [data-wrong="week"]');
   ok(await page.$('#ss-wrong [data-wrong="week"].active') && /Nothing went wrong last week|: \d+/.test(await page.textContent("#ss-wrong")), "and last week, Sunday to Saturday");
+  await page.waitForSelector("#ss-fixes .fix-row");
+  const fixSays = (await page.textContent("#ss-fixes")).replace(/\s+/g, " ");
+  ok(/The Middle · Season 3/.test(fixSays) && /Numbered one lower from E2: its file E1 plays for E2/.test(fixSays) && /the season's versions/.test(fixSays),
+    "Server stats: Put right by itself, what and why (" + fixSays.slice(0, 200) + ")");
+  await page.click("#ss-fixes [data-undo]");
+  await page.waitForFunction(() => !document.querySelector("#ss-fixes .fix-row"));
+  ok(undone?.show === "tt1442464" && undone.season === 3 && undone.rkey === fakeFix.rkey && /Nothing yet/.test(await page.textContent("#ss-fixes")),
+    "Put right by itself: Undo takes it off " + JSON.stringify(undone));
+  await page.unroute("**/api/admin/tv/autofixes");
+  await page.unroute("**/api/admin/tv/autofixes/undo");
   const sp = await page.textContent("#speed-panel");
   ok(/Server/.test(sp) && /Your addon/.test(sp) && /Device ·/.test(sp) && /play: an? (movie|video|episode)/.test(sp) && /GET \/api\/tv\/addon\/home/.test(sp),
     "Speed: the server's work, your addon's, and this device's (there and back, and Play to the picture)");

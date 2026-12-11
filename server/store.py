@@ -2238,8 +2238,8 @@ def release_shift_set(show, season, rkey, shift, start, source, user_id=None):
     by one Encore worked out."""
     row = conn().execute("SELECT shift, start, source FROM tv_release_shifts WHERE show=? AND season=? AND rkey=?",
                          (show, int(season), rkey)).fetchone()
-    if row and row["source"] == "said" and source != "said":
-        return False
+    if row and row["source"] in ("said", "undone") and source != "said":
+        return False   # (and one an admin undid on Server stats isn't worked out again)
     if row and row["shift"] == int(shift):
         start = min(int(start), row["start"])
     _tx("INSERT INTO tv_release_shifts (show, season, rkey, shift, start, source, user_id, at) VALUES (?,?,?,?,?,?,?,?) "
@@ -2250,6 +2250,19 @@ def release_shift_set(show, season, rkey, shift, start, source, user_id=None):
 
 def release_shift_del(show, season, rkey):
     _tx("DELETE FROM tv_release_shifts WHERE show=? AND season=? AND rkey=?", (show, int(season), rkey))
+
+
+def release_shift_undo(show, season, rkey, user_id=None):
+    """Server stats → Put right by itself's Undo: the release plays as its files are numbered again, and Encore doesn't
+    work its shift out again (shift 0, source "undone"; Wrong episode?'s "It was E…" still can). False when none."""
+    return _tx("UPDATE tv_release_shifts SET shift=0, source='undone', user_id=?, at=? WHERE show=? AND season=? AND rkey=? "
+               "AND shift != 0", (user_id, time.time(), show, int(season), rkey)).rowcount > 0
+
+
+def release_shifts_all(limit=200):
+    """Every release put right, the latest first: [{show, season, rkey, shift, start, source, user_id, at}]."""
+    return [dict(r) for r in conn().execute("SELECT show, season, rkey, shift, start, source, user_id, at FROM tv_release_shifts "
+                                            "WHERE shift != 0 ORDER BY at DESC LIMIT ?", (int(limit),))]
 
 
 def season_checked(show, season):

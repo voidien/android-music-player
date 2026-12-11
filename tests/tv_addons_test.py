@@ -271,10 +271,21 @@ def main():
         was = next(v for v in e2 if v["v"] == e2v)
         check("its file E2 is E3: last, marked", was.get("other") and was.get("episode_said") == 3 and e2[-1]["v"] == e2v)
         check("its file E2 is E3's version now", any(v.get("remapped") == 2 for v in eps(a, "tt0000002:1:3")))
-        check("before its start, as it was", not any(v.get("remapped") or v.get("other") for v in eps(a, "tt0000002:1:1")))
+        check("for the whole season (the owner's pick): E1 has no file before it, so as it was",
+              not any(v.get("remapped") or v.get("other") for v in eps(a, "tt0000002:1:1")))
         check("another release, as it was", all(not v.get("other") for v in e2 if v["v"] not in (e2v,)))
         pl = a.j("/api/tv/addon/play/series/" + urllib.parse.quote("tt0000002:1:2") + f"?v={e1v}")
         check("it plays for E2", a.req(pl["url"], headers={"Range": "bytes=0-9"})[0] == 206)
+        # Server stats → Put right by itself (admins): listed with why and who, and Undo plays it as numbered again
+        fx = [f for f in a.j("/api/admin/tv/autofixes")["fixes"] if f["show"] == "tt0000002"]
+        check(f"Put right by itself: listed {fx[:1]}", len(fx) == 1 and fx[0]["shift"] == -1 and fx[0]["start"] == 1
+              and fx[0]["source"] == "said" and fx[0]["who"] == "Alex" and fx[0]["season"] == 1 and fx[0]["name"])
+        check("Put right by itself: admins only", b.req("/api/admin/tv/autofixes")[0] == 403)
+        undo = {"show": "tt0000002", "season": 1, "rkey": fx[0]["rkey"] if fx else ""}
+        check("Put right by itself: Undo", a.req("/api/admin/tv/autofixes/undo", "POST", undo)[0] == 200
+              and not any(v.get("remapped") for v in eps(a, "tt0000002:1:2"))
+              and not any(f["show"] == "tt0000002" for f in a.j("/api/admin/tv/autofixes")["fixes"]))
+        check("Put right by itself: Undo once", a.req("/api/admin/tv/autofixes/undo", "POST", undo)[0] == 404)
         check("which episode was it: taken back", we(a, {"item": "tt0000002:1:2", "v": e2v, "on": False})[0] == 200
               and not any(v.get("remapped") or v.get("other") for v in eps(a, "tt0000002:1:2")))
         check("which episode was it: a number", we(a, {"item": "tt0000002:1:2", "v": e2v, "was": "3"})[0] == 400)

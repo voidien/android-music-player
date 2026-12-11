@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.210",
+  "date": "2026-12-11",
+  "title": "See and undo what Encore put right by itself",
+  "notes": [
+   "Server stats has a new list, Put right by itself: every release Encore found numbered differently from a show's list, how (\"Numbered one lower from E8: its file E7 plays for E8\"), why (someone said which episode it was, its file names, the season's versions, or a file's length) and who. Undo plays that release as it's numbered again, for everyone, and Encore won't work that one out again.",
+   "Wrong episode?'s \"It was E…\" now puts the release right for the whole season, not only from that episode on. The first episode keeps its own file when there's none before it."
+  ]
+ },
+ {
   "version": "0.2.209",
   "date": "2026-12-10",
   "title": "Wrong episodes put right, not just skipped",
@@ -415,16 +424,6 @@
   "notes": [
    "The audio and subtitles you pick for a show or film (and its picture and sound settings) are now kept on the server for your profile, so the TV, the phone and a browser all start it the same way. Before, each device remembered its own.",
    "What a device had already remembered is sent up the first time it opens, so nothing is lost. Each profile keeps its own picks."
-  ]
- },
- {
-  "version": "0.2.170",
-  "date": "2026-11-06",
-  "title": "Remind me for a Live TV programme",
-  "notes": [
-   "In the Live tab's Guide, hold OK on a programme that's still to come (or long-press, right-click, or press the menu key) and pick Remind me when it starts. A bell shows on it in the Guide, and it's on Home's Coming this week.",
-   "When it starts, Encore TV shows a note with Watch now, and the phone app sends a notification at any hour, quiet hours or not (the phone may be a little late when it's asleep).",
-   "OK on a programme still plays its channel. Only programmes your profile may watch can be reminded, and the same menu takes a reminder off."
   ]
  }
 ]
