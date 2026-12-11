@@ -363,12 +363,41 @@ def addon_streams_for(uid, a, type_, item, fresh=False):
     """A movie's or an episode's versions, kept 30 min per profile; one being got ready early is waited for. A version
     read once (probe.py) says what's really in it (its sound's languages, its picture) over what its name says, for the
     page and for every choice made here (borrowed English, the default pick)."""
-    found = _addon_streams(uid, a, type_, item, fresh)
+    found = mark_episodes(a, type_, item, _addon_streams(uid, a, type_, item, fresh))
     known = probe.many(type_, item) if found else {}
     if not known:
         return found
     return [{**s, "public": probe.overlay(type_, item, s["public"], known[s["public"]["v"]])} if s["public"]["v"] in known else s
             for s in found]
+
+
+def episode_in_list(a, item):
+    """(show, season, episode, {episode: title} for that season) from the show's list (its details, kept a day), or None."""
+    if ":" not in item:
+        return None
+    show = show_of(item)
+    t = show_meta_for(a, "series", show)
+    eps = t.get("episodes") or []
+    me = next((e for e in eps if e["id"] == item), None)
+    if not me or not me["season"]:
+        return None
+    return show, me["season"], me["episode"], {e["episode"]: e["name"] for e in eps if e["season"] == me["season"] and e["name"]}
+
+
+def mark_episodes(a, type_, item, found):
+    """An episode's versions of another episode (addons.other_episodes): its file's name says another episode's title,
+    or its release was said to be numbered another way ("Wrong episode?"). Nothing is marked when the show's list can't
+    be had."""
+    if type_ != "series" or not found:
+        return found
+    try:
+        at = episode_in_list(a, item)
+    except (app.UpstreamError, addons.AddonError):
+        return found
+    if not at:
+        return found
+    show, season, episode, titles = at
+    return addons.other_episodes(found, season, episode, titles, app.store.wrong_releases(show, season))
 
 
 def _addon_streams(uid, a, type_, item, fresh=False):
@@ -388,6 +417,26 @@ def _addon_streams(uid, a, type_, item, fresh=False):
     if type_ == "series":   # (versions that say another season: last, never picked for you)
         found = addons.other_seasons(found, season_asked(item))
     return app.CACHE.put(key, found, 1800)
+
+
+def moved_past(c, w):
+    """An episode left partway (c: a Continue watching row) of a show you've since finished a later episode of (w: its
+    title_watches row): it's not where you are any more (the owner, 2026-12-10: "Whenever I hit continue watching it
+    has like season 1 for this show, I'm on season 3"). One played again after that later one was finished still is."""
+    last = (w or {}).get("last_episode") or {}
+    if c.get("kind") != "series" or c.get("season") is None or last.get("season") is None:
+        return False
+    if (c["season"], c.get("episode") or 0) >= (last["season"], last.get("episode") or 0):
+        return False
+    return not last.get("at") or (c.get("updated") or 0) < last["at"]
+
+
+def show_meta_for(a, type_, item):
+    """A title's details: at once when Encore has them (up to a day old; over an hour, asked again in the background)."""
+    p = addonset.meta_part(a, type_, item)
+    if p is None:   # (only addons without details, such as a Live TV list)
+        raise app.UpstreamError("None of your addons gives details for movies and shows")
+    return swr(("addonmeta", p["key"], type_, item), 3600, 86400, part_call, p, "meta", type_, item, p["manifest"].get("meta", True))
 
 
 def season_asked(item):
@@ -2531,19 +2580,42 @@ class AddonRoutes:
         ids = {e["id"] for e in t.get("episodes") or []}
         if not ids:
             return None
-        for c in app.store.continue_watching(self.uid, 200, titles=True):
-            if c.get("kind") == "series" and c.get("item") in ids:
-                return {"id": c["item"], "pos": c.get("pos") or 0}
         w = app.store.title_watch(self.uid, f"series:{t['id']}")
+        for c in app.store.continue_watching(self.uid, 200, titles=True):
+            if c.get("kind") == "series" and c.get("item") in ids and not moved_past(c, w):
+                return {"id": c["item"], "pos": c.get("pos") or 0}
         hit = w and w.get("last_episode") and self.next_in(t, w, time.strftime("%Y-%m-%d", time.gmtime()))
         return {"id": hit[1]["id"], "pos": 0} if hit else None
 
     def show_meta(self, a, type_, item):
-        """A title's details: at once when Encore has them (up to a day old; over an hour, asked again in the background)."""
-        p = addonset.meta_part(a, type_, item)
-        if p is None:   # (only addons without details, such as a Live TV list)
-            raise app.UpstreamError("None of your addons gives details for movies and shows")
-        return swr(("addonmeta", p["key"], type_, item), 3600, 86400, part_call, p, "meta", type_, item, p["manifest"].get("meta", True))
+        return show_meta_for(a, type_, item)
+
+    def api_tv_addon_wrong_episode(self, qs):
+        """{"item": an episode's id, "v": the version that played, "on": true (default) / false}: its release is numbered
+        another way than the show's list this season ("Wrong episode?" under the player): marked for everyone, so it's
+        never picked for this season's episodes again (addons.other_episodes); "on": false takes the mark back.
+        Answers {"ok", "marked"}."""
+        app.need_access(self.user, "tv_addons")
+        if getattr(self, "kid", None):
+            raise app.HTTPError(403, "A grown-up can say that")
+        body = self.read_body()
+        item, v, on = body.get("item"), body.get("v"), body.get("on", True) is not False
+        if not isinstance(item, str) or not addons.ITEM_ID_RE.match(item) or not isinstance(v, str) or not addons.VERSION_RE.match(v):
+            raise ValueError("item and v")
+        a = self.addon()
+        at = episode_in_list(a, item)
+        if not at:
+            raise ValueError("That isn't an episode of a show's list")
+        show, season, _, _ = at
+        ver = next((s["public"] for s in _addon_streams(self.uid, a, "series", item) if s["public"]["v"] == v), None)
+        if ver is None:
+            raise app.HTTPError(404, "That version isn't one of this episode's now")
+        key = addons.release_key(ver, season)
+        if not key:
+            raise ValueError("This version's name doesn't say which episode it is, so it can't be told apart: pick another in Versions…")
+        app.store.wrong_release_set(show, season, key, self.uid, on)
+        app.log(f"{self.user['username']} {'marked' if on else 'unmarked'} a release as numbered another way:", show, f"S{season}", key[:120])
+        self.send_json({"ok": True, "marked": on})
 
     def addon_streams(self, a, type_, item, fresh=False):
         return addon_streams_for(self.uid, a, type_, item, fresh)
@@ -2847,9 +2919,10 @@ class AddonRoutes:
         out, shows = [], set()
         hidden = app.user_settings(self.user).get("tv_pickup_hidden") or {}   # (Not now: until it's played again)
         gone = lambda key, last: (hidden.get(key) or 0) >= last  # noqa: E731
+        watch = {w["key"]: w for w in app.store.title_watches(self.uid, 200) if w["kind"] == "series"}
         for c in app.store.continue_watching(self.uid, 200, titles=True):
             u, pos, dur = c.get("updated") or 0, c.get("pos") or 0, c.get("dur") or 0
-            if not (too_old < u < old) or not dur or not (0.03 < pos / dur < 0.9):
+            if not (too_old < u < old) or not dur or not (0.03 < pos / dur < 0.9) or moved_past(c, watch.get(f"series:{c.get('show')}")):
                 continue
             show = c.get("show") or (anime.addon_show(c.get("item", "")) if c.get("kind") == "series" else None)
             if show:
@@ -2875,6 +2948,8 @@ class AddonRoutes:
         """Where you stopped (movies, episodes), then Next Up: for shows you finished an episode of lately, the next
         one, once it's out (marked "next")."""
         going = app.store.continue_watching(self.uid, titles=True)
+        watch = {w["key"]: w for w in app.store.title_watches(self.uid, 200) if w["kind"] == "series"}
+        going = [c for c in going if not moved_past(c, watch.get(f"series:{c.get('show')}"))]
         # a show in progress (by its own id, and an anime by its AniList id: the same anime can be under a Kitsu and an
         # IMDb id) gets no Next up as well
         canon = lambda show: f"al:{anime.anime_of(show)}" if anime.anime_of(show) else show  # noqa: E731
@@ -4700,6 +4775,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/discover$", TVRoutes.api_tv_addon_discover, False),
     ("GET", r"^/api/tv/addon/foryou$", TVRoutes.api_tv_addon_foryou, False),
     ("POST", r"^/api/tv/addon/prefetch$", TVRoutes.api_tv_addon_prefetch, False),
+    ("POST", r"^/api/tv/addon/wrong-episode$", TVRoutes.api_tv_addon_wrong_episode, False),
     ("POST", r"^/api/tv/addon/probe$", TVRoutes.api_tv_addon_probe, False),
     ("GET", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library, False),
     ("POST", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library_set, False),

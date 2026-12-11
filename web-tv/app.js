@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.205";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.206";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1837,7 +1837,11 @@ const Player = (() => {
   function savePos(sync = true) {
     if (!cur || shown !== cur.id || cur.live || E.live || (!E.time && !sync) || clipNow()) return;   // (a recording's too: the owner's pick, 2026-11-07)
     if (sync) lastSync = Date.now();
-    Positions.save(cur, E.time, E.duration || cur.duration, sync);
+    // an episode left at its credits (Up next moves on there; the owner, 2026-12-10: "it's not tracking episodes
+    // properly"): watched, not left "in progress" at its credits in Continue watching and the show's Resume
+    const d = E.duration || cur.duration;
+    const done = cur.type === "addon" && cur.season != null && d > 60 && E.time >= UpNext.watchedAt(cur, d);
+    Positions.save(cur, done ? d : E.time, d, sync);
   }
   const savedPos = (id) => Positions.get(id);
 
@@ -2424,7 +2428,8 @@ const Player = (() => {
     try {
       B.setVideoMeta(JSON.stringify({ id: cur.id, title: cur.title || "", sub: [cur.channel?.name, meta(cur)].filter(Boolean).join(" • "),
         liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id, shuffle: shuffled, live: !!cur.live,
-        addon: cur.type === "addon" || cur.type === "livetv" || cur.type === "recording" }));   // (a movie, an episode, a channel or a recording: no YouTube buttons)
+        addon: cur.type === "addon" || cur.type === "livetv" || cur.type === "recording",   // (a movie, an episode, a channel or a recording: no YouTube buttons)
+        wrongep: cur.type === "addon" && cur.season != null && !kidMode() }));   // (an episode: Wrong episode? in More)
     } catch { /* older app */ }
   }
   function forget(match) { related = related.filter((x) => !match(x)); }   // hidden: not played next either
@@ -2566,6 +2571,9 @@ const Player = (() => {
         el?.scrollIntoView({ block: "start", behavior: "smooth" });
       }
       else if (w === "shuffle") { shuffle(!shuffled); Overlay.redrawUpNext(); }
+      else if (w === "wrongep" && cur.type === "addon" && cur.season != null && !kidMode()) {   // the app's More → Wrong episode? (over the panel it just opened)
+        const it = cur; setTimeout(() => wrongEpisode(it.id, Titles.parse(it.id), Titles.pending.get(it.id) || it), 150);
+      }
     }   // TV: OK held down (told by the app)
     else if (name === "hdr") {   // the switch on the app's player: this device's setting, and this video again from here
       Caps.setHdr(!!cmd?.on);
@@ -3531,6 +3539,7 @@ const Controls = (() => {
         v.season != null ? { k: "next", top: true, icon: "next", label: "Next episode", run: () => Player.next(), only: "big" } : null,
         Pop.can() || document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: Pop.active ? "Back into the page" : "Pop out the player", run: () => $("#ctl-pip").click() } : null,
         { k: "versions", icon: "film", label: "Other versions…", run: () => Titles.pick(p.kind, p.item, Titles.pending.get(v.id) || { title: v.title, name: v.name }) },
+        v.season != null && !kidMode() ? { k: "wrongep", icon: "refresh", label: "Wrong episode?", run: () => wrongEpisode(v.id, p, Titles.pending.get(v.id) || v) } : null,
         WebSound.choices ? { k: "audio", icon: "audio", label: `Audio: ${WebSound.label}`, run: () => WebSound.menu() } : null,
         AddonSubs.count ? { k: "cc", icon: "cc", on: AddonSubs.on, label: "Subtitles", run: () => AddonSubs.menu() } : null,
         { k: "picture", top: true, icon: "aspect", on: Picture.mode !== "fit", label: `Picture size: ${Picture.name}`, run: () => Picture.menu() },
@@ -3902,7 +3911,7 @@ const Titles = (() => {
     // server's measure of how fast video reaches it; the owner's pick, 2026-11-06)
     const ready = (v) => !v.other && (v.cached !== false || v.rd?.ready);
     if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => ready(v) && v.fits !== false) || vs.find(ready) || vs[0];
-    const exact = vs.find((v) => v.v === like.v);
+    const exact = vs.find((v) => v.v === like.v && !v.other);   // (not one marked since: another episode's, Wrong episode?)
     if (exact) return exact;
     let top = null, score = -Infinity;
     vs.forEach((v, i) => {   // (one the debrid service doesn't have yet plays its "not cached" clip: a Ready one first)
@@ -3979,7 +3988,9 @@ const Titles = (() => {
       v.borrow?.state === "ready" ? "＋ English audio" : /^(queued|waiting|reading|aligning)$/.test(v.borrow?.state || "") ? `⏳ English audio ${v.borrow.progress}%`
         : v.borrow?.state === "can" ? (tvMode ? "English audio: hold OK" : "English audio: ⋮") : ""]
       .filter(Boolean).join(" · ");
-    const warn = v.other ? (v.season_said ? `⚠ says season ${v.season_said}: maybe another season` : "⚠ maybe another title")   // (addons.other_titles: another year, or a show's episodes; other_seasons: another season)
+    const warn = v.other ? (v.episode_said ? `⚠ its file says ${v.title_said ? `"${v.title_said}"` : "another title"}: episode ${v.episode_said}, not this one`   // (addons.other_episodes)
+      : v.wrong_release ? "⚠ plays another episode: its release numbers this season another way (Wrong episode?)"
+      : v.season_said ? `⚠ says season ${v.season_said}: maybe another season` : "⚠ maybe another title")   // (addons.other_titles: another year, or a show's episodes; other_seasons: another season)
       : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), inside(v.probe), v.from ? `From ${v.from}` : "", rd, warn].filter(Boolean).join("\n");   // (from: an added addon's)   // (the RD mark next to a warning, not instead of it)
@@ -4752,6 +4763,9 @@ const UpNext = (() => {
   const COUNT = 10;
   const WAITS = [0, 10, 30, 60];
   const episodeWait = () => { const w = state.me?.settings?.tv_next_wait; return WAITS.includes(w) ? w : 30; };
+  // an episode's credits (past halfway), else 30 s before the end: where Up next comes, and from where it counts as
+  // watched (the player's savePos: Up next moves on there, so the end is never reached)
+  function watchedAt(cur, dur) { const cr = Sponsor.creditsAt(cur.id); return cr != null && cr > dur * 0.5 ? cr : dur - 30; }
   let forId = null, held = null, next = null, left = 0, timer = 0, seq = 0, native = false;
   const card = () => $("#upnext");
   function clear() {
@@ -4768,8 +4782,7 @@ const UpNext = (() => {
     if (!cur || E.live || !(E.duration > 60) || Sleep.ending(cur)) return;
     const episode = cur.type === "addon";
     if (episode && cur.season == null) return;   // (a movie: nothing after it)
-    const cr = Sponsor.creditsAt(cur.id);
-    const at = episode ? (cr != null && cr > E.duration * 0.5 ? cr : E.duration - 30) : E.duration - COUNT;   // (credits only past halfway)
+    const at = episode ? watchedAt(cur, E.duration) : E.duration - COUNT;
     if (E.time < at - 5 && (forId === cur.id || held === cur.id)) { clear(); held = null; return; }   // (rewound, or started again: it comes again at the credits)
     // showing: what plays next can change meanwhile (a video found to be watched, with Hide watched on): the card
     // follows, so it names the one that plays (the QA report: it named one, another played)
@@ -4845,7 +4858,7 @@ const UpNext = (() => {
   }, true);
   // an episode's end: does Up next say what happens (its countdown still running, or Wait for me), not the ending?
   const decides = (vid) => forId === vid && !!next && !next.end && (left > 0 || episodeWait() === 0);
-  return { tick, clear, answer, held: (vid) => held === vid, decides, episodeWait, WAITS, get showing() { return !!forId && !!next; } };
+  return { tick, clear, answer, held: (vid) => held === vid, decides, episodeWait, watchedAt, WAITS, get showing() { return !!forId && !!next; } };
 })();
 
 // The sleep timer (roadmap §I.2): at the end of this episode or video, or after 15 / 30 / 60 / 90 minutes. Over its
@@ -6441,12 +6454,40 @@ async function renderPlay(tok, k, qs) {
     <div id="w-about"></div>
     <div id="w-ver">${versionLine(ver)}</div>
     <div class="actions"><a class="btn" href="${show.back}">Back to ${esc(show.name)}</a><button class="btn" id="w-versions">Other versions…</button>
+      ${p.kind === "series" && show.season && !kidMode() ? '<button class="btn" id="w-wrongep">Wrong episode?</button>' : ""}
       ${tvMode ? "" : `<button class="btn" id="w-cast" aria-label="Play on your TV">${svg("cast")} Play on your TV</button>`}</div>
     ${$("aside#w-season") ? "" : '<div id="w-season"></div>'}`;
   aboutPlay(tok, k, p, show);
   $("#w-versions").onclick = () => Titles.pick(p.kind, p.item, show);
+  $("#w-wrongep")?.addEventListener("click", () => wrongEpisode(k, p, show));
   $("#w-cast")?.addEventListener("click", () => castMenu({ type: "addon", id: k, kind: p.kind, item: p.item, title: show.title, name: show.name, show: show.show,
     season: show.season, episode: show.episode, episode_name: show.episode_name, poster: show.poster, thumb: show.thumb, version: ver?.v }));
+}
+
+// "Wrong episode?" (the owner, 2026-12-10: The Middle's S3 E8 played "The Play", E9: a release that makes the season's
+// two-part premiere one file, so its every number after it is one less than the list's): this version's release is
+// marked as numbered another way for the season, for everyone (addons.other_episodes: never picked for it again), and
+// the episode plays from the start in the best other version. Undo, on the note, takes the mark back
+function wrongEpisode(k, p, show) {
+  const was = Titles.lastVersion(p.kind, p.item);   // (the version playing: noted when it opened)
+  const said = `S${show.season} E${show.episode}${show.episode_name ? ` · ${show.episode_name}` : ""}`;
+  const mark = (on) => api("/api/tv/addon/wrong-episode", { method: "POST", body: { item: p.item, v: was, on } });
+  const play = async (v, note) => {
+    const plan = await Player.openAddon(k, { kind: p.kind, item: p.item, v, show }, { force: true, start: 0 });
+    const el = $("#w-ver"); if (el && Player.current?.id === k && plan?.version) el.innerHTML = versionLine(plan.version);
+    if (note) toast(note[0], 10000, note[1]);
+  };
+  Menu.show(`<div class="menu-head"><div><div class="t-title">Wrong episode?</div><div class="t-sub">If this isn't ${esc(said)}, this version's release numbers season ${show.season} another way. It won't be picked for season ${show.season} again (for everyone here), and the episode plays from the start in another version.</div></div></div>`, [
+    { label: "Yes, it's another episode", icon: "check", run: async () => {
+      if (!was) { toast("Play it first, then say so"); return; }
+      try {
+        await mark(true);
+        const vs = (await api(`/api/tv/addon/streams/${p.kind}/${enc(p.item)}`, { timeout: 60000 })).versions || [];
+        const next = Titles.best(vs.filter((v) => v.v !== was && !v.other && Titles.webOk(v)), vs.find((v) => v.v === was) || null);
+        if (!next) { toast(`Marked. No other version of ${said} plays here: pick one in Other versions…`, 10000); return; }
+        await play(next.v, [`Marked: playing ${Titles.label(next)} from the start`, { label: "Undo", run: () => mark(false).then(() => play(was)).catch((er) => toast(er.message)) }]);
+      } catch (er) { toast(er.message); }
+    } }]);
 }
 
 // the play page's version, in one line ("Version: FHD · 1080p · HEVC · 430 MB"), its addon's own lines when opened (drawn

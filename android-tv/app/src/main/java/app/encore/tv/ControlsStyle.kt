@@ -108,6 +108,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private var hasChannel = false
     private var addon = false   // a movie or an episode (from the profile's addon), not a YouTube video
     private var metaId: String? = null
+    private var wrongEp = false   // an episode (not a kids profile's): More → Wrong episode? (the page's menu: the owner, 2026-12-10)
 
     /** An icon button's look, Material 3's tonal icon button (the owner's pick, 2026-11-07): a soft disc always; on
      *  focus a light disc with a white ring, plain to see across the room (Media3's own was a faint grey circle: the QA
@@ -284,6 +285,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         later = o.optBoolean("later")
         hasChannel = o.optBoolean("channel")
         addon = o.optBoolean("addon")
+        wrongEp = o.optBoolean("wrongep")
         shuffled = o.optBoolean("shuffle")
         live = o.optBoolean("live")
         view.setShowSubtitleButton(!addon)   // (a movie or an episode has its own Subtitles button)
@@ -305,6 +307,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "Screen off (the sound plays on)" to "screenoff",
             activity.sleepLabel() to "sleep",
             (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly",
+            if (wrongEp && (tv || page)) "Wrong episode?" to "wrongep" else null,
             "Stats" to "stats",
         ) else listOfNotNull(
             if (!live) "Sound: " + Sound.name(Sound.settings.mode) to "sound" else null,
@@ -381,7 +384,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "sound" -> activity.soundMenu.open()
             "upnext" -> activity.openOverlay()
             // the panel over the video on TV boxes; on a phone the page (below the video) shows them
-            "more", "playlist", "queue", "info", "comments" -> { if (activity.isTV) activity.openOverlay(); page() }
+            "more", "playlist", "queue", "info", "comments", "wrongep" -> { if (activity.isTV) activity.openOverlay(); page() }
             "repeat" -> activity.player.controller?.let { c ->
                 c.repeatMode = if (c.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) androidx.media3.common.Player.REPEAT_MODE_OFF
                 else androidx.media3.common.Player.REPEAT_MODE_ONE

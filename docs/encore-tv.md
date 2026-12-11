@@ -674,6 +674,35 @@ for playing on the box only. Found and fixed:
   none (an anime's first season's releases name none) come after them (`unsure_season`; the page's `best` −300). The
   season asked: the id's own (`tt…:2:3`), or for `kitsu:…` its entry's TMDB/TVDB season in the id file
   (`animemap.season_of_kitsu`); not known: as they are. All of them another season: the first still plays.
+- **Another episode's versions** (`addons.other_episodes`, 0.2.206; the owner, 2026-12-10: The Middle's S3 E8, "Heck's
+  Best Thing", played E9, "The Play", and every episode after it was one off): the season's two-part premiere is two
+  episodes in the list (IMDb's and TheTVDB's) and one file in some releases, so their every number after it is one less
+  than the list's. Autoplay keeps it going: the next episode's version is the one most like this one's, the same release.
+  Two ways to tell, applied after the 30-min cache (`tv.mark_episodes`, so a mark counts at once):
+  - the file's name gives another episode's title of the season after its S03E08 ("The.Middle.S03E08.The.Play.1080p…":
+    `addons.title_said`, up to the first word about the copy) and not this one's: `other`, `episode_said`/`title_said`,
+    "⚠ its file says "The Play": episode 9, not this one". Titles from the show's list (its details, kept a day);
+    "Episode 3" and titles under 4 letters say nothing; a title that only begins another's isn't it.
+  - **Wrong episode?** under the player (an episode's page), in the browser player's More and in the app's More (the
+    app sends the `wrongep` action, as Save to playlist does; `setVideoMeta` tells it `wrongep` for an episode, not a
+    kids profile; the app's part needs the TV app update): its menu says what happens, then
+    `POST /api/tv/addon/wrong-episode {item, v, on}` marks the version's release for the show's season, for everyone
+    (`tv_wrong_releases`: the release's key, `addons.release_key`: the show's name, the season and what its file name
+    says after the episode's title, the same for each of its episodes), and the episode plays from the start in the best
+    other version (`wrongEpisode`); Undo on the note takes the mark back (`on: false`). A version whose name says no
+    episode can't be told apart: said so. Its versions: `other`, `wrong_release`, "⚠ plays another episode: its release
+    numbers this season another way". `Titles.best` no longer goes back to the very version picked last when it's
+    `other` now.
+- **Continue watching and a show's Resume after autoplay** (0.2.206; the owner, 2026-12-10: "Whenever I hit continue
+  watching it has like season 1 for this show, I'm on season 3 … it's not tracking episodes properly"). Two causes:
+  - Up next moves on at the credits (`UpNext.watchedAt`: the credits past halfway, else 30 s before the end), so the
+    ending was never reached and the player saved the episode "in progress" at its credits (the server forgets a place
+    only in the last 20 s). `savePos` now saves an episode left at or past that point as finished (pos = its length).
+  - An episode left partway long ago stayed "in progress" for good: the show's Resume took the most recent of those
+    (season 1) over the next episode, and it kept the show's Next up out of Continue watching. `tv.moved_past`: one
+    before the furthest episode finished (`last_episode`, which now keeps when: `at`), and not played since that was
+    finished, is left out of Resume, Continue watching and Pick back up? (it's still in `tv_positions`). Rows from
+    before `at` was kept: by order alone.
 - **The corner player's ✕** hid it without putting the remote back, and the WebView put the focus on the logo:
   `Player.dockGone` puts it back where it was on the page.
 - **A dark band down every backdrop card**: the rating badge, pinned top and (from `.badge`) bottom.

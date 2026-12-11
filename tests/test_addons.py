@@ -115,6 +115,45 @@ def test_another_seasons_versions_go_last():
     assert addons.other_seasons(list(one), None) == one, "a season not known: as they are"
 
 
+
+def test_another_episodes_versions_go_last():
+    """The owner, 2026-12-10: The Middle's S3 E8 ("Heck's Best Thing") played E9, "The Play": a release that makes the
+    two-part premiere one file numbers every episode after it one less than the list. A file's name that says another
+    episode's title of the season is marked as that one, after the rest; the versions given aren't changed."""
+    def v(filename, lines=()):
+        return {"public": {"v": "x", "filename": filename, "name": "AIO", "lines": list(lines)}}
+    titles = {7: "Halloween II", 8: "Heck's Best Thing", 9: "The Play", 10: "Thanksgiving III"}
+    out = [v("The.Middle.S03E08.The.Play.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb.mkv"),
+           v("The.Middle.S03E08.Hecks.Best.Thing.720p.WEB-DL.x264-GRP.mkv"),
+           v("The.Middle.S03E08.1080p.WEB.H264-GRP.mkv"),
+           v("", ["The.Middle.S03.1080p.WEB-DL-GRP", "The Middle - S03E08 - The Play [1080p].mkv"])]
+    got = addons.other_episodes(out, 3, 8, titles)
+    assert [c["public"]["filename"] for c in got[:2]] == ["The.Middle.S03E08.Hecks.Best.Thing.720p.WEB-DL.x264-GRP.mkv",
+                                                         "The.Middle.S03E08.1080p.WEB.H264-GRP.mkv"], "its own title, and none: first"
+    assert all(c["public"].get("other") and c["public"]["episode_said"] == 9 and c["public"]["title_said"] == "The Play" for c in got[2:])
+    assert not any(c["public"].get("other") for c in out), "the versions kept 30 min aren't changed"
+    # a title that begins another's isn't it ("Thanksgiving II" asked, "Thanksgiving III" said, of another season)
+    one = [v("Show.S02E09.Thanksgiving.III.720p.mkv")]
+    assert not addons.other_episodes(one, 2, 9, {9: "Thanksgiving II", 10: "A Simple Christmas"})[0]["public"].get("other")
+    # "Episode 3" and short titles say nothing
+    assert not addons.other_episodes([v("Show.S01E02.Episode.3.720p.mkv")], 1, 2, {2: "Episode 2", 3: "Episode 3"})[0]["public"].get("other")
+    assert addons.other_episodes(out, None, 8, titles) == out and addons.other_episodes(out, 3, None, titles) == out
+
+
+def test_a_release_said_to_be_numbered_another_way():
+    """"Wrong episode?": a release's key is the same for each of its episodes (not another release's), and a version of a
+    marked release goes last for the season, "wrong_release"."""
+    k8 = addons.release_key({"filename": "The.Middle.S03E08.1080p.WEB.H264-GRP.mkv"}, 3)
+    assert k8 == "the middle|s3|1080p web h264 grp mkv"
+    assert addons.release_key({"filename": "The.Middle.S03E09.The.Play.1080p.WEB.H264-GRP.mkv"}, 3) == k8, "its other episodes, a title or not"
+    assert addons.release_key({"filename": "The.Middle.S03E08.1080p.WEB.H264-OTHER.mkv"}, 3) != k8
+    assert addons.release_key({"filename": "", "lines": ["The.Middle.S03.Pack", "The.Middle.S03E08.1080p.WEB.H264-GRP.mkv"]}, 3) == k8, "a pack's file, in its lines"
+    assert addons.release_key({"filename": "Some Show 1080p.mkv"}, 3) is None and addons.release_key({"filename": "Show.S03E08.The.Play.mkv"}, 3) == "show|s3|mkv"
+    out = [{"public": {"v": "a", "filename": "The.Middle.S03E08.1080p.WEB.H264-GRP.mkv", "lines": []}},
+           {"public": {"v": "b", "filename": "The.Middle.S03E08.720p.HDTV.x264-LOL.mkv", "lines": []}}]
+    got = addons.other_episodes(out, 3, 8, {8: "Heck's Best Thing"}, {k8})
+    assert [c["public"]["v"] for c in got] == ["b", "a"] and got[1]["public"].get("wrong_release") and got[1]["public"].get("other")
+
 def test_another_titles_versions_go_last():
     """The box test of 2026-11-05: "The Dark Knight Rises (2012)" and an "E01-50" pack under The Dark Knight (2008)."""
     def v(filename, desc=""):

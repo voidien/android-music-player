@@ -3959,11 +3959,30 @@ try {
       await tvp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "auto" })), E2);
       await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "a:series:tt0000002:1:3"), null, { timeout: 20000 });
       ok(true, "Next episode after: the countdown's end plays the next episode");
+      await waitFor(tvp, async () => !(await (await fetch("/api/tv/positions")).json()).positions["a:series:tt0000002:1:2"]);
+      ok(true, "Up next moving on at the credits: that episode counts as watched, not left in progress at its credits (Continue watching, Resume)");
       await setWait(0);
       await playEp();
       ok((await card()).seconds === 0, "Next episode after: Wait for me, the card with no countdown");
       ok(!(await ended()), "Next episode after: Wait for me, nothing plays at the end");
       await setWait(30);
+    }
+    {   // Wrong episode? (the owner, 2026-12-10: The Middle's S3 E8 played E9): the release marked for the season, for
+      // everyone; the episode again from the start in another version; Undo takes the mark back
+      await playEp();
+      await tvp.waitForSelector("#w-wrongep");
+      await tvp.evaluate(() => { window.__fake.log.length = 0; });
+      await tvp.click("#w-wrongep");
+      await tvp.click(`#menu .menu-item:has-text("Yes, it's another episode")`);
+      await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 20000 });
+      const pl = await tvp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]));
+      ok(pl.length === 1 && pl[0].id === E2 && !pl[0].url.includes(e2.v) && !pl[0].startMs && /Marked: playing/.test(await tvp.textContent("#toast")),
+        "Wrong episode?: the episode again, from the start, in another version " + JSON.stringify({ n: pl.length, start: pl[0]?.startMs }));
+      const fhd3 = (await vers("tt0000002:1:3")).find((v) => /FHD/.test(v.name));
+      ok(fhd3.wrong_release && fhd3.other, "Wrong episode?: that release is marked for the season's other episodes (never picked for them)");
+      await tvp.click("#toast .toast-act");   // (Undo)
+      await waitFor(tvp, async () => !(await (await fetch("/api/tv/addon/streams/series/tt0000002:1:3")).json()).versions.some((v) => v.other));
+      ok(true, "Wrong episode?: Undo takes the mark back");
     }
     {   // the last episode out (S2 E3: E4 comes next week): More like this instead, nothing counting down (the owner's pick, 2026-11-04)
       const E23 = "a:series:tt0000002:2:3", e23 = (await vers("tt0000002:2:3")).find((v) => /FHD/.test(v.name));

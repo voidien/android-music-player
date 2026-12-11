@@ -243,6 +243,22 @@ def main():
         ep = a.j("/api/tv/addon/play/series/" + urllib.parse.quote("tt0000002:1:2"))
         check("an episode plays", a.req(ep["url"], headers={"Range": "bytes=0-9"})[0] == 206)
 
+        # --- "Wrong episode?" (the owner, 2026-12-10: The Middle's S3 E8 played E9): the version's release is marked as
+        # numbered another way for the season, for everyone; never picked for that season's episodes again
+        eps = lambda who, i: who.j("/api/tv/addon/streams/series/" + urllib.parse.quote(i))["versions"]  # noqa: E731
+        fhd = lambda vs: next(v for v in vs if v["height"] == 1080)  # noqa: E731
+        we = lambda who, body: who.req("/api/tv/addon/wrong-episode", "POST", body)  # noqa: E731
+        check("Wrong episode?: nothing marked at first", not any(v.get("other") for v in eps(a, "tt0000002:1:3")))
+        check("Wrong episode?: only a version of this episode, and only an episode", we(a, {"item": "tt0000002:1:2", "v": "0" * 16})[0] == 404
+              and we(a, {"item": "tt0000001", "v": fhd(eps(a, "tt0000002:1:2"))["v"]})[0] == 400 and we(a, {"item": "tt0000002:1:2"})[0] == 400)
+        check("Wrong episode?: said", we(a, {"item": "tt0000002:1:2", "v": fhd(eps(a, "tt0000002:1:2"))["v"]})[0] == 200)
+        e3 = eps(b, "tt0000002:1:3")
+        check("Wrong episode?: that release's version of the season's other episodes is last, marked (for everyone)",
+              fhd(e3).get("wrong_release") and fhd(e3).get("other") and e3[-1]["v"] == fhd(e3)["v"] and not e3[0].get("other"))
+        check("Wrong episode?: not another season's", not any(v.get("other") for v in eps(a, "tt0000002:2:1")))
+        check("Wrong episode?: taken back", we(a, {"item": "tt0000002:1:2", "v": fhd(eps(a, "tt0000002:1:2"))["v"], "on": False})[0] == 200
+              and not any(v.get("other") for v in eps(b, "tt0000002:1:3")))
+
         # --- a big film (5 GB): its size is read right (more than 9 digits), it's fetched on one connection to the
         # end of what the player asked for (not in pieces), and a source that drops out is picked up where it stopped
         from mock_media import BIG_SIZE, big_bytes
@@ -807,6 +823,20 @@ def main():
         cont = a.j("/api/tv/addon/continue")["items"]
         check("Next Up: once started, it's where you stopped instead", "a:series:tt0000002:1:3" not in {c["id"] for c in cont if c.get("next")}
               and "a:series:tt0000002:1:3" in [c["id"] for c in cont])
+        # an episode left partway that you've moved past (the owner, 2026-12-10: "continue watching has like season 1 for
+        # this show, I'm on season 3"): not Resume, not in Continue watching, and the show gets its Next up
+        ep_b = lambda e: {**epi, "id": f"a:series:tt0000002:1:{e}", "episode": e, "episode_name": f"Episode {e}"}  # noqa: E731
+        b.j("/api/tv/positions", method="POST", body={"video": ep_b(2), "pos": 300, "dur": 2400})
+        time.sleep(0.01)
+        b.j("/api/tv/positions", method="POST", body={"video": ep_b(3), "pos": 2400, "dur": 2400})
+        check("moved past: the show's Resume is the next episode, not the one left partway before",
+              b.j("/api/tv/addon/meta/series/tt0000002")["resume"] == {"id": "tt0000002:2:1", "pos": 0})
+        check("moved past: Continue watching has the show's Next up, not that one",
+              [c["id"] for c in b.j("/api/tv/addon/continue")["items"]] == ["a:series:tt0000002:2:1"])
+        time.sleep(0.01)
+        b.j("/api/tv/positions", method="POST", body={"video": ep_b(2), "pos": 400, "dur": 2400})
+        check("moved past: played again since, it's where you are", b.j("/api/tv/addon/meta/series/tt0000002")["resume"] == {"id": "tt0000002:1:2", "pos": 400})
+        b.req("/api/tv/positions/" + urllib.parse.quote("a:series:tt0000002:1:2"), "DELETE")
         pick = a.j("/api/tv/addon/pickup")["items"]   # (stopped over 0 s ago here: TV_PICKUP_AFTER)
         check("Pick back up?: a show stopped partway, where you stopped (not its next episode too), saying how long ago",
               [x["id"] for x in pick if x.get("show") == "tt0000002" or "tt0000002" in x["id"]] == ["a:series:tt0000002:1:3"]

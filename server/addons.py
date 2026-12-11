@@ -630,6 +630,83 @@ def other_seasons(out, season):
     return sorted(out, key=rank)
 
 
+# A release numbered another way than the show's list: The Middle's season 3 premiere is two episodes in the list
+# (IMDb's, and TheTVDB's) and one file in some releases, so their "S03E08" is the list's E9, "The Play" (the owner,
+# 2026-12-10: "it's off by one"). Two ways to tell: the file's name says another episode's title, or someone said so
+# ("Wrong episode?" under the player: the release is marked for that season, for everyone).
+EP_MARK_RE = re.compile(r"\bs(\d{1,2})[ ._-]?e(\d{1,3})(?:[ ._-]?-?[ ._-]?e\d{1,3})*\b", re.I)   # (S01E01E02, S01E01-E02)
+# where an episode's title in a file name ends: what's said about the copy (its size, source, codec, group…)
+AFTER_TITLE_RE = re.compile(r"\b(\d{3,4}p|4k|uhd|hdr\d*|dv|web|webrip|web[ ._-]?dl|webdl|hdtv|pdtv|bluray|blu[ ._-]?ray|bdrip|brrip|bd|"
+                            r"dvdrip|dvd|remux|amzn|nf|hulu|dsnp|hmax|max|atvp|pcok|pmtp|x26[45]|h[ ._]?26[45]|hevc|avc|xvid|"
+                            r"proper|repack|internal|real|aac\d*|ac3|e?ac3|ddp?\d*|dts|flac|10bit|8bit|mkv|mp4|avi)\b", re.I)
+
+
+def _plain(text):
+    """Lower case, apostrophes gone ("Heck's" -> "hecks"), anything else not a letter or digit a space."""
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", re.sub(r"['’`]", "", (text or "").lower())).split())
+
+
+def _marked_text(p):
+    """The file name (else the first of its name and lines) that has an episode mark like S03E08, and that mark."""
+    for text in [p.get("filename") or ""] + list(p.get("lines") or []) + [p.get("name") or ""]:
+        m = EP_MARK_RE.search(text or "")
+        if m:
+            return text, m
+    return None, None
+
+
+def title_said(p):
+    """The episode title a version's file name gives after its S03E08 ("The.Middle.S03E08.The.Play.1080p…" -> "the play"),
+    else ""."""
+    text, m = _marked_text(p)
+    if not m:
+        return ""
+    tail = text[m.end():]
+    stop = AFTER_TITLE_RE.search(tail)
+    return _plain(tail[:stop.start()] if stop else re.sub(r"\.[A-Za-z0-9]{2,4}$", "", tail))
+
+
+def release_key(p, season):
+    """What stays the same in a release's file names from one episode to the next: the show's name, the season, and
+    what's said after the episode's title ("the middle|s3|1080p web dl x264 group mkv"); None when no file name says
+    its episode."""
+    text, m = _marked_text(p)
+    if not m:
+        return None
+    tail = text[m.end():]
+    stop = AFTER_TITLE_RE.search(tail)
+    rest = _plain(tail[stop.start():]) if stop else ""
+    if not rest:
+        return None   # (nothing to tell one release from another by)
+    return f"{_plain(text[:m.start()])}|s{int(season)}|{rest}"[:300]
+
+
+def other_episodes(out, season, episode, titles, marked=()):
+    """An episode's versions that are of another episode: marked "other" (after the rest, never picked for you) when
+    the file's name says another episode's title of the season ({episode: title}, from the show's list) and not this
+    one's ("episode_said", "title_said"), or its release was said to be numbered another way this season (a key of
+    `marked`, release_key: "wrong_release"). New entries: the versions given aren't changed (they're kept 30 min)."""
+    if not season or episode is None or not out:
+        return out
+    mine = _plain(titles.get(episode, ""))
+    usable = lambda t: len(t) >= 4 and not re.fullmatch(r"(episode|chapter|part) \d+", t)  # noqa: E731
+    others = sorted(((e, _plain(t)) for e, t in titles.items() if e != episode), key=lambda x: -len(x[1]))
+    others = [(e, t) for e, t in others if usable(t) and not (mine and (mine == t or mine.startswith(t + " ")))]
+    res = []
+    for c in out:
+        pub = c["public"]
+        if not pub.get("other"):
+            said = title_said(pub)
+            if said and not (usable(mine) and (said == mine or said.startswith(mine + " "))):
+                hit = next(((e, t) for e, t in others if said == t or said.startswith(t + " ")), None)
+                if hit:
+                    c = {**c, "public": {**pub, "other": True, "episode_said": hit[0], "title_said": titles[hit[0]][:200]}}
+            if not c["public"].get("other") and marked and release_key(pub, season) in marked:
+                c = {**c, "public": {**pub, "other": True, "wrong_release": True}}
+        res.append(c)
+    return sorted(res, key=lambda c: 2 if c["public"].get("other") else 1 if c["public"].get("unsure_season") else 0)
+
+
 def year_of(p):
     """The year a version's file name (else its text) says, or None."""
     for text in (p.get("filename") or "", " ".join([p.get("name") or ""] + list(p.get("lines") or []))):

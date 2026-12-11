@@ -628,3 +628,16 @@ def test_sleep_timer_command_and_state():
     assert "sleep" not in tv.clean_state({"sleep": {"mode": "forever", "left": 1}})
     assert tv.clean_state({"sleep": {"mode": "end", "left": "x"}})["sleep"] == {"mode": "end", "left": 0}
     assert "sleep" not in tv.clean_state({"sleep": {"mode": "time"}}, app="music")
+
+
+def test_an_episode_left_partway_that_you_have_moved_past():
+    """The owner, 2026-12-10: "Whenever I hit continue watching it has like season 1 for this show, I'm on season 3".
+    An episode left partway isn't where you are once a later one of the show was finished after it; one played again
+    after that still is; a show with no finished episode, or a movie, as before."""
+    w = {"last_episode": {"id": "tt1:3:8", "season": 3, "episode": 8, "at": 2000}}
+    s1 = {"kind": "series", "item": "tt1:1:4", "season": 1, "episode": 4, "updated": 1000}
+    assert tv.moved_past(s1, w), "season 1, left before season 3's E8 was finished"
+    assert not tv.moved_past({**s1, "updated": 3000}, w), "played again since: where you are"
+    assert not tv.moved_past({**s1, "season": 3, "episode": 9}, w) and not tv.moved_past({**s1, "season": 3, "episode": 8}, w), "later, or that one"
+    assert tv.moved_past({**s1, "updated": 3000}, {"last_episode": {"season": 3, "episode": 8}}), "finished before this was noted when: by order alone"
+    assert not tv.moved_past(s1, None) and not tv.moved_past(s1, {"last_episode": None}) and not tv.moved_past({**s1, "kind": "movie"}, w)

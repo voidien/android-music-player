@@ -404,6 +404,11 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS problem_days (day TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, "
      "count INTEGER NOT NULL DEFAULT 0, last TEXT NOT NULL DEFAULT '', last_at REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, kind, what))",
      "DROP TABLE IF EXISTS problem_days"),
+    # releases numbered another way than a show's list for a season ("Wrong episode?" under the player, for everyone:
+    # addons.other_episodes; the owner, 2026-12-10): the release's key (addons.release_key), who said so and when
+    ("CREATE TABLE IF NOT EXISTS tv_wrong_releases (show TEXT NOT NULL, season INTEGER NOT NULL, rkey TEXT NOT NULL, "
+     "user_id INTEGER, at REAL NOT NULL, PRIMARY KEY (show, season, rkey))",
+     "DROP TABLE IF EXISTS tv_wrong_releases"),
 ]
 
 
@@ -1283,7 +1288,7 @@ def note_title_watch(uid, item, pos, dur):
                 newly = {"kind": "series", "imdb": show, "season": ep["season"], "episode": ep["episode"]}
                 last = t.get("last_episode")
                 if ep["season"] is not None and (not last or (ep["season"], ep["episode"] or 0) >= (last.get("season") or 0, last.get("episode") or 0)):
-                    t["last_episode"] = ep
+                    t["last_episode"] = {**ep, "at": now}   # (when: an episode before it left partway since still counts)
             t["done"] = done
             t["episodes_done"] = len(done)
             progress = max(progress, r["progress"] if r else 0)
@@ -2194,6 +2199,19 @@ def borrow_drop(jid):
 
 def borrow_all():
     return [_borrow_row(r) for r in conn().execute("SELECT * FROM tv_borrowed ORDER BY id")]
+
+
+def wrong_releases(show, season):
+    """The release keys said to be numbered another way for this show's season (addons.other_episodes)."""
+    return {r["rkey"] for r in conn().execute("SELECT rkey FROM tv_wrong_releases WHERE show=? AND season=?", (show, int(season)))}
+
+
+def wrong_release_set(show, season, rkey, user_id, on=True):
+    if on:
+        _tx("INSERT INTO tv_wrong_releases (show, season, rkey, user_id, at) VALUES (?,?,?,?,?) ON CONFLICT(show, season, rkey) "
+            "DO UPDATE SET user_id=excluded.user_id, at=excluded.at", (show, int(season), rkey, user_id, time.time()))
+    else:
+        _tx("DELETE FROM tv_wrong_releases WHERE show=? AND season=? AND rkey=?", (show, int(season), rkey))
 
 
 def probe_get(kind, item, v):
