@@ -91,17 +91,17 @@ for t in smoke_test tv_smoke_test tv_addons_test livetv_test tv_anime_test secur
   check "$t" 2 1500 python "$t.py"
 done
 for t in native_bridge_test links_test passkey_test music_cast_test; do
-  check "$t" "$NEED" 900 node "$t.mjs"
+  check "$t" "$NEED" 900 "$ROOT/tools/own-net.sh" node "$t.mjs"   # (a browser that never sees the PC network change)
 done
 [ $fail = 0 ] || { echo "CYCLE FAILED before the page test"; exit 1; }
-suite tv_web_test "$NEED" 3000 node tv_web_test.mjs; rc=$?
+suite tv_web_test "$NEED" 3000 "$ROOT/tools/own-net.sh" node tv_web_test.mjs; rc=$?
 FIRST=""
 if [ $rc = 1 ] || { [ $rc = 0 ] && ! grep -q "ALL TV WEB TESTS PASSED" "$LOG/tv_web_test.log"; }; then
   # (once more alone, as the other suites: a check that times out now and then shouldn't cost a whole run)
   cp "$LOG/tv_web_test.log" "$LOG/tv_web_test-1.log"
   FIRST=$(grep -E -m1 'FAILED|Error' "$LOG/tv_web_test-1.log")
   echo "tv_web_test FAILED once after $(grep -c '✓' "$LOG/tv_web_test-1.log") checks ($FIRST); again alone"
-  suite tv_web_test "$NEED" 3000 node tv_web_test.mjs; rc=$?
+  suite tv_web_test "$NEED" 3000 "$ROOT/tools/own-net.sh" node tv_web_test.mjs; rc=$?
 fi
 if [ $rc = 0 ] && grep -q "ALL TV WEB TESTS PASSED" "$LOG/tv_web_test.log"; then
   echo "tv_web_test ok: $(grep -c '✓' "$LOG/tv_web_test.log") checks${FIRST:+ (the second time: flaky the first, $FIRST)}"

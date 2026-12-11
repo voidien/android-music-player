@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.207",
+  "date": "2026-12-10",
+  "title": "Steadier checks before each release",
+  "notes": [
+   "Nothing changes in the apps. The checks that run before each release no longer fail at random on this PC.",
+   "The cause: a Docker container here (xclone-tailscale-1) keeps restarting every few seconds. Each restart briefly changes the PC's network, and the test browser then dropped pages it was loading. The browser checks now run where they can't see those changes.",
+   "Worth a look on your side: that container has restarted over 11,000 times."
+  ]
+ },
+ {
   "version": "0.2.206",
   "date": "2026-12-10",
   "title": "Wrong episode?, and Continue watching that keeps up with you",
@@ -413,15 +423,6 @@
    "Movies and shows you keep are now Your list everywhere: the + Your list button on a title's page, its menu, the row on Home and the Movies tab, its page, and the Library tab's button (it was Library, Your library and Movies & shows in different places).",
    "Anime's My list is Your list too, and the Library tab has a button for it (Your anime list) when the Anime tab is on.",
    "In the music app, Now Playing's Up next is now called Queue, as the menus' Add to queue says."
-  ]
- },
- {
-  "version": "0.2.167",
-  "date": "2026-11-06",
-  "title": "A ring on what has the focus on a computer, and light themes easier to read",
-  "notes": [
-   "In a browser on a computer, what has the keyboard's focus now has a clear ring round it, in both Encore and Encore TV (Tab and the arrow keys show where you are). A TV's own focus look is unchanged.",
-   "The light themes (and a light or mid-grey custom colour) had text and buttons too faint to read easily: grey text, links and the red of Remove are now dark enough on every theme, on cards as on the page."
   ]
  }
 ]
