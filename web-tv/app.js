@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.204";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.205";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2488,7 +2488,8 @@ const Player = (() => {
     const it = cur;
     if (Sleep.atEnd(it)) return;   // (the sleep timer: at the end of this one)
     if (UpNext.held(it.id)) return;   // (Up next was cancelled: nothing plays after it)
-    if (cur.type === "addon") { if (autoplay()) Still.gate(it, () => advance(it, true)); return; }
+    // (an episode: Up next's countdown gets its full time, and Wait for me waits for Play now)
+    if (cur.type === "addon") { if (autoplay() && !UpNext.decides(it.id) && UpNext.episodeWait() > 0) Still.gate(it, () => advance(it, true)); return; }
     // (out of sight: only a list you started from or your queue goes on, never Autoplay's picks: the owner, 2026-11-04)
     if (document.hidden && !Queue.items.length && !(qi >= 0 && !isShort(it) && ahead().length)) return;
     if (playsOn()) Still.gate(it, () => advance(it));
@@ -4740,12 +4741,17 @@ const Still = (() => {
 })();
 
 // Up next (roadmap §I.2): a card with the next one's picture and title, Play now and Cancel. Episodes: at the credits
-// (where the anime's credits start, else 30 s before the end), with a 10 s countdown when Autoplay's on (none when
-// it's off: nothing starts unless you press Play now). YouTube: the last 10 s, only when something plays on by itself.
-// The app draws it over its own player (UpNextCard.kt); a browser, here. Cancel: nothing plays after this one
+// (where the anime's credits start, else 30 s before the end), with the profile's countdown when Autoplay's on (Account →
+// Next episode after: 10 s, 30 s (the default), 1 minute, or none: Wait for me; none either when Autoplay's off: nothing
+// starts unless you press Play now). The countdown has its full time: the episode ending under it waits for it (the owner,
+// 2026-12-10: "add extra time while watching TV shows before it auto plays the next"). YouTube: the last 10 s, only when
+// something plays on by itself. The app draws it over its own player (UpNextCard.kt); a browser, here. Cancel: nothing
+// plays after this one
 const UpNext = (() => {
   const B = () => window.EncoreTVAndroid;
   const COUNT = 10;
+  const WAITS = [0, 10, 30, 60];
+  const episodeWait = () => { const w = state.me?.settings?.tv_next_wait; return WAITS.includes(w) ? w : 30; };
   let forId = null, held = null, next = null, left = 0, timer = 0, seq = 0, native = false;
   const card = () => $("#upnext");
   function clear() {
@@ -4795,7 +4801,7 @@ const UpNext = (() => {
     if (my !== seq || Player.current?.id !== cur.id) return;
     next = n;
     const E = Player.engine;
-    left = n.end ? 0 : episode ? (auto ? COUNT : 0) : Math.max(1, Math.min(COUNT, Math.round(E.duration - E.time)));
+    left = n.end ? 0 : episode ? (auto ? episodeWait() : 0) : Math.max(1, Math.min(COUNT, Math.round(E.duration - E.time)));
     native = !!(E.native && typeof B()?.upNext === "function");
     if (native) {
       try { B().upNext(JSON.stringify({ id: cur.id, label: n.label, title: n.title, sub: n.sub, art: n.thumb ? new URL(img(n.thumb, 544), location.href).href : "", seconds: left,
@@ -4837,7 +4843,9 @@ const UpNext = (() => {
     const c = card();
     if (c && !c.hidden && (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack") && forId) { e.preventDefault(); e.stopPropagation(); answer({ id: forId, go: "cancel" }); }
   }, true);
-  return { tick, clear, answer, held: (vid) => held === vid, get showing() { return !!forId && !!next; } };
+  // an episode's end: does Up next say what happens (its countdown still running, or Wait for me), not the ending?
+  const decides = (vid) => forId === vid && !!next && !next.end && (left > 0 || episodeWait() === 0);
+  return { tick, clear, answer, held: (vid) => held === vid, decides, episodeWait, WAITS, get showing() { return !!forId && !!next; } };
 })();
 
 // The sleep timer (roadmap §I.2): at the end of this episode or video, or after 15 / 30 / 60 / 90 minutes. Over its
@@ -8836,6 +8844,9 @@ async function renderAccount(tok) {
     <div class="panel"><h2 class="panel-h">Sound</h2><label class="sb-row"><span>Sound for videos, movies and shows<br><span class="muted small">Where you haven't picked one for a show or movie (the player's Sound button): even volume, clearer voices, or quiet at night. In the app, a Sound choice decodes Dolby and DTS sound on this device (no passthrough to a receiver while it's on).</span></span>
       <select id="acc-sound" aria-label="Sound for videos, movies and shows">${["off", "even", "dialogue", "night"].map((k) =>
         `<option value="${k}" ${(state.me.settings?.tv_sound || "off") === k ? "selected" : ""}>${Sound.NAMES[k]}</option>`).join("")}</select></label></div>
+    <div class="panel"><h2 class="panel-h">Shows</h2><label class="sb-row"><span>Next episode after<br><span class="muted small">How long Up next counts down at the credits before the next episode plays by itself (it waits for the countdown even when the episode ends first). Wait for me: only when you press Play now.</span></span>
+      <select id="acc-nextwait" aria-label="Next episode after">${UpNext.WAITS.map((w) =>
+        `<option value="${w}" ${UpNext.episodeWait() === w ? "selected" : ""}>${w === 0 ? "Wait for me" : w === 60 ? "1 minute" : `${w} seconds`}</option>`).join("")}</select></label></div>
     <div class="panel"><h2 class="panel-h">Play from your phone</h2>
       <p class="muted small">Phones signed in to this profile can send videos to this device while Encore TV is open on it (Cast button on a video).</p>
       <label class="sb-row"><span>Use this device as a screen</span><input type="checkbox" id="acc-screen" ${Screen.enabled() ? "checked" : ""}></label>
@@ -8890,6 +8901,10 @@ async function renderAccount(tok) {
   $("#acc-ctl")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsStyle(e.target.value); DeviceSettings.soon(); toast("Saved"); });
   $("#acc-dim")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setControlsDim(e.target.value); DeviceSettings.soon(); toast("Saved"); });
   $("#acc-fps")?.addEventListener("change", (e) => { window.EncoreTVAndroid.setFrameRate(e.target.value); DeviceSettings.soon(); toast("Saved on this TV"); });
+  $("#acc-nextwait").addEventListener("change", async (e) => {
+    try { state.me = await api("/api/me/settings", { method: "POST", body: { tv_next_wait: Number(e.target.value) } }); toast("Saved"); }
+    catch (er) { toast(er.message); }
+  });
   $("#acc-sound").addEventListener("change", async (e) => {
     try {
       state.me = await api("/api/me/settings", { method: "POST", body: { tv_sound: e.target.value } }); toast("Saved");

@@ -1389,7 +1389,7 @@ The owner picked all four from a brainstorm of layouts and card styles.
 ## Up next card and sleep timer (0.2.112)
 
 - **Up next** (`UpNext` in web-tv/app.js; the app's own card `UpNextCard.kt`):
-  - Episodes: at the credits, from the anime's AniSkip credits time, else 30 s before the end. A 10 s countdown when Autoplay is on; with it off, the card shows with no countdown and nothing starts unless you press Play now.
+  - Episodes: at the credits, from the anime's AniSkip credits time, else 30 s before the end. A countdown when Autoplay is on, as long as the profile's Account → Next episode after says: 10 s, 30 s (the default), 1 minute, or Wait for me (no countdown). It gets its full time: an episode ending under it waits for it, so the credits' last seconds don't cut it short (the owner, 2026-12-10: "add extra time while watching TV shows before it auto plays the next"; it was 10 s and the ending moved on at once). With Autoplay off, or Wait for me, the card shows with no countdown and nothing starts unless you press Play now. Kept on the server under the profile (`tv_next_wait`: 0, 10, 30 or 60), so it's the same on every device.
   - YouTube: the last 10 s, only when something would play on by itself (Autoplay, the list you started from, or your queue).
   - Play now plays it at once. The countdown running out is automatic, so "Still watching?" may ask first. Cancel (or Back) means nothing plays after this one; rewinding to before the credits, or playing the same one again, brings the card back there.
   - Not with the sleep timer set to the end of this one. Movies: none.

@@ -56,7 +56,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.204"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.205"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -186,7 +186,8 @@ STREAM_KINDS = ("opus", "m4a")
 TV_HOME_ROWS = ("spotlight", "continue", "live", "subs", "foryou", "later", "alerts", "newEpisodes", "coming", "pickup", "library", "animePlan")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
                     "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS),
-                    "anime_skip": dict(aniskip.DEFAULTS), "show_skip": dict(aniskip.DEFAULTS), "tv_sound": "off"}
+                    "anime_skip": dict(aniskip.DEFAULTS), "show_skip": dict(aniskip.DEFAULTS), "tv_sound": "off",
+                    "tv_next_wait": 30}
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
@@ -1864,6 +1865,11 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
             if body["tv_sound"] not in ("off", "even", "dialogue", "night"):
                 raise ValueError("tv_sound: off, even, dialogue or night")
             patch["tv_sound"] = body["tv_sound"]
+        if "tv_next_wait" in body:   # Encore TV's Up next: seconds before a show's next episode plays by itself (0: Play now only)
+            w = body["tv_next_wait"]
+            if isinstance(w, bool) or w not in (0, 10, 30, 60):
+                raise ValueError("tv_next_wait: 0, 10, 30 or 60")
+            patch["tv_next_wait"] = w
         if "anime_skip" in body:   # Encore TV's anime: Skip intro / recap / credits (aniskip.py)
             patch["anime_skip"] = aniskip.clean_settings(body["anime_skip"])
         if "show_skip" in body:   # ...and regular shows' (introdb.py)

@@ -2798,6 +2798,15 @@ try {
   ok((await page.request.post(BASE + "/api/me/settings", { data: { tv_sound: "loud" }, headers: { Origin: BASE } })).status() === 400, "Account → Sound: only its choices");
   await page.selectOption("#acc-sound", "off");
   await waitFor(page, async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "off");
+  ok(await page.inputValue("#acc-nextwait") === "30" && (await page.$$eval("#acc-nextwait option", (o) => o.map((x) => x.textContent))).join("|") === "Wait for me|10 seconds|30 seconds|1 minute",
+    "Account → Next episode after: 30 seconds at first, and its choices");
+  await page.selectOption("#acc-nextwait", "60");
+  await waitFor(page, async () => (await (await fetch("/api/me")).json()).settings.tv_next_wait === 60);
+  ok(await page.evaluate(() => UpNext.episodeWait()) === 60, "Account → Next episode after: saved to the profile (1 minute)");
+  ok((await page.request.post(BASE + "/api/me/settings", { data: { tv_next_wait: 45 }, headers: { Origin: BASE } })).status() === 400
+    && (await page.request.post(BASE + "/api/me/settings", { data: { tv_next_wait: true }, headers: { Origin: BASE } })).status() === 400, "Account → Next episode after: only its choices");
+  await page.selectOption("#acc-nextwait", "30");
+  await waitFor(page, async () => (await (await fetch("/api/me")).json()).settings.tv_next_wait === 30);
   await page.selectOption('[data-sb="outro"]', "button");
   await page.waitForFunction(() => /Saved \(from the next video\)/.test(document.querySelector("#toast").textContent) && document.querySelector('[data-sb="outro"]').value === "button");
   await sleep(300);
@@ -3910,8 +3919,8 @@ try {
     await at(1375);   // (no credits time known: 30 s before the end)
     await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "upNext" && l[1]), null, { timeout: 15000 });
     const c1 = (await cards()).pop();
-    ok(c1.id === E2 && c1.label === "Next episode" && /^S1 E3/.test(c1.title) && c1.sub === "Test Show" && c1.seconds === 10 && /^http.*\/api\/img/.test(c1.art),
-      "Up next: at the credits, Next episode with the episode first (S1 E3), the show under it, its picture, a 10 s countdown (Autoplay on) " + JSON.stringify(c1));
+    ok(c1.id === E2 && c1.label === "Next episode" && /^S1 E3/.test(c1.title) && c1.sub === "Test Show" && c1.seconds === 30 && /^http.*\/api\/img/.test(c1.art),
+      "Up next: at the credits, Next episode with the episode first (S1 E3), the show under it, its picture, a 30 s countdown (Autoplay on, Next episode after's default) " + JSON.stringify(c1));
     await tvp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "cancel" })), E2);
     await tvp.evaluate(() => { window.__fake.log.length = 0; window.__encoreTVNative(JSON.stringify({ type: "ended", id: window.__fake.P.id })); });
     await sleep(1500);
@@ -3929,6 +3938,33 @@ try {
     await tvp.waitForFunction(() => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).length >= 1, null, { timeout: 15000 });
     ok((await cards()).pop().seconds === 0, "Up next: with Autoplay off, the card with no countdown");
     await tvp.evaluate(() => store.set(ukey("autoplay"), true));
+    {   // Next episode after (Account, the profile's): the countdown's length; an ending under it waits for it; Wait for me
+      // waits for Play now (the owner, 2026-12-10: "add extra time while watching TV shows before it auto plays the next")
+      const setWait = (w) => tvp.evaluate(async (w) => { state.me = await api("/api/me/settings", { method: "POST", body: { tv_next_wait: w } }); }, w);
+      const card = async () => {
+        await tvp.evaluate(() => { window.__fake.log.length = 0; });
+        await at(1380);
+        await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "upNext" && l[1]), null, { timeout: 15000 });
+        return (await cards()).pop();
+      };
+      const ended = async () => {
+        await tvp.evaluate(() => { window.__fake.log.length = 0; window.__encoreTVNative(JSON.stringify({ type: "ended", id: window.__fake.P.id })); });
+        await sleep(1500);
+        return tvp.evaluate(() => window.__fake.log.some((l) => l[0] === "play"));
+      };
+      await setWait(60);
+      await playEp();
+      ok((await card()).seconds === 60, "Next episode after 1 minute: Up next counts down 60 s");
+      ok(!(await ended()), "Next episode after: the episode ending under the countdown waits for it");
+      await tvp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "auto" })), E2);
+      await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "a:series:tt0000002:1:3"), null, { timeout: 20000 });
+      ok(true, "Next episode after: the countdown's end plays the next episode");
+      await setWait(0);
+      await playEp();
+      ok((await card()).seconds === 0, "Next episode after: Wait for me, the card with no countdown");
+      ok(!(await ended()), "Next episode after: Wait for me, nothing plays at the end");
+      await setWait(30);
+    }
     {   // the last episode out (S2 E3: E4 comes next week): More like this instead, nothing counting down (the owner's pick, 2026-11-04)
       const E23 = "a:series:tt0000002:2:3", e23 = (await vers("tt0000002:2:3")).find((v) => /FHD/.test(v.name));
       await tvp.goto(BASE + `/#/play/${encodeURIComponent(E23)}?v=${e23.v}`);
