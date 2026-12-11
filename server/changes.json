@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.208",
+  "date": "2026-12-10",
+  "title": "Wrong episode? where you hold OK on an episode",
+  "notes": [
+   "On the TV, holding OK on an episode opens its versions, and Wrong episode? is now the last row there. It asks which version played another episode (the one you played last is first), marks it and goes back to the versions.",
+   "Holding a version in that list has Wrong episode? in its menu too.",
+   "When the version you mark isn't the one playing, nothing starts playing: it's only marked, with Undo on the note."
+  ]
+ },
+ {
   "version": "0.2.207",
   "date": "2026-12-10",
   "title": "Steadier checks before each release",
@@ -413,16 +423,6 @@
    "A show's page now has one button at the top that says where you are: Resume S2 E5 when you left an episode partway (it carries on from there), Play S2 E6 when you finished the one before, or Play S1 E1. The season shown is that episode's.",
    "OK on an episode plays it, in the version you picked for that episode last, else the one most like the last episode's, else the best. To choose a version yourself, hold OK (it goes straight to the versions), or long-press, right-click or press the menu key for Play and Other versions….",
    "An anime's page works the same way: its Play and its episodes play when picked, and holding OK opens the versions."
-  ]
- },
- {
-  "version": "0.2.168",
-  "date": "2026-11-06",
-  "title": "One name for each thing, Your list",
-  "notes": [
-   "Movies and shows you keep are now Your list everywhere: the + Your list button on a title's page, its menu, the row on Home and the Movies tab, its page, and the Library tab's button (it was Library, Your library and Movies & shows in different places).",
-   "Anime's My list is Your list too, and the Library tab has a button for it (Your anime list) when the Anime tab is on.",
-   "In the music app, Now Playing's Up next is now called Queue, as the menus' Add to queue says."
   ]
  }
 ]

@@ -689,7 +689,11 @@ for playing on the box only. Found and fixed:
     `POST /api/tv/addon/wrong-episode {item, v, on}` marks the version's release for the show's season, for everyone
     (`tv_wrong_releases`: the release's key, `addons.release_key`: the show's name, the season and what its file name
     says after the episode's title, the same for each of its episodes), and the episode plays from the start in the best
-    other version (`wrongEpisode`); Undo on the note takes the mark back (`on: false`). A version whose name says no
+    other version (`wrongEpisode`); Undo on the note takes the mark back (`on: false`).
+    Also in an episode's Versions… (on the TV, hold OK on an episode opens it, so it's where the owner looked:
+    2026-12-10, "no other options"): its last row, Wrong episode?, asks which version (the one played last first:
+    `wrongWhich`), and holding a version has it in that version's own menu (`rdMenu`, `canWrong`); a version that isn't
+    the one playing is only marked, with Undo, and Versions… comes back showing it marked. A version whose name says no
     episode can't be told apart: said so. Its versions: `other`, `wrong_release`, "⚠ plays another episode: its release
     numbers this season another way". `Titles.best` no longer goes back to the very version picked last when it's
     `other` now.

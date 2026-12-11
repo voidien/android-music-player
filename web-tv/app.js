@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.207";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.208";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -4104,9 +4104,14 @@ const Titles = (() => {
         ${any ? '<div class="chips vf-row"><button class="chip small" data-vf="clear">Clear</button></div>' : ""}</div>` : "";
       // (Real-Debrid: a short mark on the version, the rest behind holding it: the owner, "too much explanation for people
       // just wanting to watch tv")
+      // (an episode: Wrong episode? last, and in each version's own menu: on the TV, hold OK on an episode opens this list,
+      // so it's where the owner looks: 2026-12-10, "When I hold for the menu on an episode it takes me to pick its version")
+      const wrong = canWrong(kind, show);
       Menu.update(menu, head(line).replace(/<\/div><\/div>$/, `${chips}</div></div>`),
-        list.map((v) => ({ label: label(v), sub: Menu.mode === "wide" ? sub(v).split("\n").join("  ·  ") : sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v),
-          hold: debrid || v.borrow ? () => rdMenu(kind, item, show, v, list, debrid) : null })));
+        [...list.map((v) => ({ label: label(v), sub: Menu.mode === "wide" ? sub(v).split("\n").join("  ·  ") : sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v),
+          hold: debrid || v.borrow || wrong ? () => rdMenu(kind, item, show, v, list, debrid) : null })),
+         wrong ? { label: "Wrong episode?", icon: "refresh", sub: "A version played another episode: say which, and it's never picked for this season again",
+           run: () => wrongWhich(kind, item, show, vs) } : null].filter(Boolean));
       const vf = $("#vf");
       if (vf) vf.onclick = (e) => {
         const b = e.target.closest("[data-vf]"); if (!b) return;
@@ -4119,9 +4124,21 @@ const Titles = (() => {
     };
     draw();
   }
+  const canWrong = (kind, show) => kind === "series" && show?.season != null && !kidMode();
+  // Versions… → Wrong episode?: which version played another episode (the one played last first)
+  function wrongWhich(kind, item, show, vs) {
+    const last = lastVersion(kind, item), back = () => pick(kind, item, show);
+    const mine = vs.filter((v) => !v.other || v.wrong_release);
+    const order = [...mine.filter((v) => v.v === last), ...mine.filter((v) => v.v !== last)];
+    if (!order.length) return toast("No version to mark");
+    Menu.show(`<div class="menu-head"><div><div class="t-title">Which version played another episode?</div><div class="t-sub">${esc(show.title)}</div></div></div>`,
+      order.map((v) => ({ label: `${v.v === last ? "▶ " : ""}${label(v)}`, sub: v.v === last ? "The one you played last" : v.wrong_release ? "Marked already" : "",
+        icon: "refresh", run: () => wrongEpisode(key(kind, item), { kind, item }, show, v.v, back) })), { back, wide: true });
+  }
   // holding a version in Versions… (with a Real-Debrid key): what Real-Debrid thinks of it, and what can be done there
   function rdMenu(kind, item, show, v, all, debrid = true) {
-    const lend = borrowItems(kind, item, show, v);
+    const lend = [...borrowItems(kind, item, show, v), canWrong(kind, show) ? { label: "Wrong episode?", icon: "refresh",
+      sub: "This version plays another episode", run: () => wrongEpisode(key(kind, item), { kind, item }, show, v.v, () => pick(kind, item, show)) } : null].filter(Boolean);
     if (debrid && v.rd?.ready) return rdFile(kind, item, show, v, lend);
     const it = debrid ? readyItem(kind, item, show, v, all) : null;
     const head = `<div class="menu-head"><div><div class="t-title">${esc(label(v))}</div><div class="t-sub">${esc(!debrid ? "This version"
@@ -6468,8 +6485,8 @@ async function renderPlay(tok, k, qs) {
 // two-part premiere one file, so its every number after it is one less than the list's): this version's release is
 // marked as numbered another way for the season, for everyone (addons.other_episodes: never picked for it again), and
 // the episode plays from the start in the best other version. Undo, on the note, takes the mark back
-function wrongEpisode(k, p, show) {
-  const was = Titles.lastVersion(p.kind, p.item);   // (the version playing: noted when it opened)
+function wrongEpisode(k, p, show, which = null, back = null) {
+  const was = which || Titles.lastVersion(p.kind, p.item);   // (the version playing: noted when it opened; or the one picked in Versions…)
   const said = `S${show.season} E${show.episode}${show.episode_name ? ` · ${show.episode_name}` : ""}`;
   const mark = (on) => api("/api/tv/addon/wrong-episode", { method: "POST", body: { item: p.item, v: was, on } });
   const play = async (v, note) => {
@@ -6477,17 +6494,22 @@ function wrongEpisode(k, p, show) {
     const el = $("#w-ver"); if (el && Player.current?.id === k && plan?.version) el.innerHTML = versionLine(plan.version);
     if (note) toast(note[0], 10000, note[1]);
   };
-  Menu.show(`<div class="menu-head"><div><div class="t-title">Wrong episode?</div><div class="t-sub">If this isn't ${esc(said)}, this version's release numbers season ${show.season} another way. It won't be picked for season ${show.season} again (for everyone here), and the episode plays from the start in another version.</div></div></div>`, [
+  Menu.show(`<div class="menu-head"><div><div class="t-title">Wrong episode?</div><div class="t-sub">If this isn't ${esc(said)}, this version's release numbers season ${show.season} another way. It won't be picked for season ${show.season} again (for everyone here)${Player.current?.id === k && (!which || which === Titles.lastVersion(p.kind, p.item)) ? ", and the episode plays from the start in another version" : ""}.</div></div></div>`, [
     { label: "Yes, it's another episode", icon: "check", run: async () => {
       if (!was) { toast("Play it first, then say so"); return; }
       try {
         await mark(true);
+        if (Player.current?.id !== k || (which && which !== Titles.lastVersion(p.kind, p.item))) {   // (not the one playing: from Versions…, which shows it marked)
+          toast(`Marked: that version isn't picked for season ${show.season} again`, 10000, { label: "Undo", run: () => mark(false).then(() => toast("Mark taken back")).catch((er) => toast(er.message)) });
+          if (back) back();
+          return;
+        }
         const vs = (await api(`/api/tv/addon/streams/${p.kind}/${enc(p.item)}`, { timeout: 60000 })).versions || [];
         const next = Titles.best(vs.filter((v) => v.v !== was && !v.other && Titles.webOk(v)), vs.find((v) => v.v === was) || null);
         if (!next) { toast(`Marked. No other version of ${said} plays here: pick one in Other versions…`, 10000); return; }
         await play(next.v, [`Marked: playing ${Titles.label(next)} from the start`, { label: "Undo", run: () => mark(false).then(() => play(was)).catch((er) => toast(er.message)) }]);
       } catch (er) { toast(er.message); }
-    } }]);
+    } }], back ? { back } : {});
 }
 
 // the play page's version, in one line ("Version: FHD · 1080p · HEVC · 430 MB"), its addon's own lines when opened (drawn
