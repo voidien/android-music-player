@@ -276,6 +276,9 @@ def main():
         check("another release, as it was", all(not v.get("other") for v in e2 if v["v"] not in (e2v,)))
         pl = a.j("/api/tv/addon/play/series/" + urllib.parse.quote("tt0000002:1:2") + f"?v={e1v}")
         check("it plays for E2", a.req(pl["url"], headers={"Range": "bytes=0-9"})[0] == 206)
+        check("the version played last, kept on the server for Wrong episode? on any device (not another profile's)",
+              a.j("/api/tv/addon/streams/series/" + urllib.parse.quote("tt0000002:1:2"))["last_v"] == e1v
+              and b.j("/api/tv/addon/streams/series/" + urllib.parse.quote("tt0000002:1:2")).get("last_v") != e1v)
         # Server stats → Put right by itself (admins): listed with why and who, and Undo plays it as numbered again
         fx = [f for f in a.j("/api/admin/tv/autofixes")["fixes"] if f["show"] == "tt0000002"]
         check(f"Put right by itself: listed {fx[:1]}", len(fx) == 1 and fx[0]["shift"] == -1 and fx[0]["start"] == 1

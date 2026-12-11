@@ -2156,7 +2156,8 @@ try {
   ok(/Dub/.test(await page.textContent("#an-audio")), "Sub / Dub: this anime dubbed");
   await page.$eval("#an-play", (b) => b.dispatchEvent(new CustomEvent("hold", { bubbles: true })));
   await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
-  ok(/English Dub/.test(await page.textContent("#menu .menu-item")), "its versions (hold OK on Play): dubbed first");
+  const animeVers = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.trim()).filter((t) => !/^Wrong episode\?/.test(t)));   // (Wrong episode? first: 2026-12-11)
+  ok(/English Dub/.test(animeVers[0]), "its versions (hold OK on Play): dubbed first");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
   {   // Play and an episode play at once (the UI audit's Q7: no Versions… first)
@@ -4023,6 +4024,30 @@ try {
       await tvp.click("#toast .toast-act");   // (Undo)
       await waitFor(tvp, async () => !(await (await fetch("/api/tv/addon/streams/series/tt0000002:1:2")).json()).versions.some((v) => v.other));
       ok(true, "Wrong episode? in Versions…: Undo takes the mark back");
+      // (the owner, 2026-12-11: "move the wrong episode button to the top of that menu"; on the phone a list of "FHD", "FHD",
+      // "HD"… for what played on the TV): Wrong episode? first; the version played on another device (the server's last_v)
+      // straight to which episode it was; none known: each version with its lines, told apart
+      const played = (await (await tvp.evaluate(() => fetch("/api/tv/addon/streams/series/tt0000002:1:3").then((r) => r.json())))).last_v;
+      ok(played && played === p3[0].url.match(/\/([0-9a-f]{16})\?/)?.[1], "the server keeps the version played last " + played);
+      await tvp.evaluate(() => { Titles.noteVersion("series", "tt0000002:1:1", { v: "0000000000000000" }); window.__fake.log.length = 0; });   // (this device: another episode's)
+      const open3 = () => tvp.evaluate(() => Titles.pick("series", "tt0000002:1:3", { title: "Test show · S1 E3", name: "Test show", show: "tt0000002", season: 1, episode: 3, back: "#/" }));
+      await open3();
+      await tvp.waitForSelector("#menu .menu-item:has-text(\"Wrong episode?\")", { timeout: 20000 });
+      const firstRow = await tvp.$eval("#menu .menu-item", (b) => b.textContent.trim());
+      ok(/^Wrong episode\?/.test(firstRow), "Versions…: Wrong episode? is the first row " + JSON.stringify(firstRow.slice(0, 60)));
+      await tvp.click(`#menu .menu-item:has-text("Wrong episode?")`);
+      await tvp.waitForSelector(`#menu .menu-item:has-text("It was E2 · Episode 2")`, { timeout: 20000 });
+      ok(/instead of S1 E3/.test(await tvp.textContent("#menu .t-sub")), "Wrong episode?: the version played on another device, straight to which episode it was");
+      await tvp.route("**/api/tv/addon/streams/series/**", async (r) => { const res = await r.fetch(); const j = await res.json(); delete j.last_v; r.fulfill({ response: res, json: j }); });
+      await open3();
+      await tvp.waitForSelector("#menu .menu-item:has-text(\"Wrong episode?\")", { timeout: 20000 });
+      await tvp.click(`#menu .menu-item:has-text("Wrong episode?")`);
+      await tvp.waitForSelector("#menu .t-title:has-text(\"which version played it?\")", { timeout: 20000 });
+      const vrows = await tvp.$$eval("#menu .menu-item", (b) => b.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
+      ok(vrows.length > 1 && new Set(vrows).size === vrows.length && vrows.every((r) => r.length > 12),
+        "Wrong episode?, none played: each version with its lines, told apart " + JSON.stringify(vrows.slice(0, 3)));
+      await tvp.unroute("**/api/tv/addon/streams/series/**");
+      await tvp.keyboard.press("Escape");
     }
     {   // the last episode out (S2 E3: E4 comes next week): More like this instead, nothing counting down (the owner's pick, 2026-11-04)
       const E23 = "a:series:tt0000002:2:3", e23 = (await vers("tt0000002:2:3")).find((v) => /FHD/.test(v.name));

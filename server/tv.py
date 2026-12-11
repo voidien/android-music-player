@@ -2767,7 +2767,9 @@ class AddonRoutes:
             return {"kbps": kbps, "fits": fits(kbps, speed)}
         self.send_json({"versions": [{**s["public"], **fit(s["public"]), **({"rd": rd(s.get("hash"))} if has else {}), **lend(s),
                                       "pinned": s["public"]["v"] in pins} for s in found],
-                        "debrid": bool(has), "speed": speed})
+                        "debrid": bool(has), "speed": speed,
+                        # (the one this profile played last, on any device: Wrong episode? puts it first)
+                        **({"last_v": app.store.played_version(self.uid, item)} if type_ == "series" else {})})
 
     def device_speed(self):
         """How fast video reaches this kind of device this way, in Mbps (Bandwidth), or None."""
@@ -2823,6 +2825,8 @@ class AddonRoutes:
         # (what's really in it, read once in the background: probe.py; then its OpenSubtitles checked when English subtitles
         # will come on by themselves, which may only be known once it's read: subsync.py)
         probe.start(self.uid, a, type_, item, p["v"], then=check_subs(self.uid, self.user, a, type_, item, p["v"]))
+        if type_ == "series":   # (Wrong episode?, on any device: the version that played first)
+            app.store.played_version_set(self.uid, item, p["v"])
         # on the profile's Real-Debrid account: straight from there (debrid.direct; the relay falls back to the addon's link);
         # ?light=1: Real-Debrid's lighter copy (a slow connection)
         rdl = debrid.direct(self.uid, s.get("hash"), type_, file_item(s, item)) if has and (s.get("hash") or "") in acct else None

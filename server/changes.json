@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.211",
+  "date": "2026-12-11",
+  "title": "Wrong episode? first, from any device, and on the player",
+  "notes": [
+   "Wrong episode? is now the first row of an episode's versions, not the last.",
+   "It knows which version you played, even on another device: mark on your phone what played on the TV, and it goes straight to \"Which episode did it play instead?\".",
+   "When it doesn't know, its list shows each version's name, file and size, so they can be told apart (it showed only \"FHD\", \"FHD\", \"HD\"…).",
+   "The Encore TV app's player has a Wrong episode? button for an episode, by Audio and Subtitles (after the app update): on a TV over the video, on a phone below it."
+  ]
+ },
+ {
   "version": "0.2.210",
   "date": "2026-12-11",
   "title": "See and undo what Encore put right by itself",
@@ -415,15 +426,6 @@
    "It has the TV's arrows, OK and Back, so you can move around the TV's whole page from the phone, menus included.",
    "During a movie or an episode it has Audio and Subtitles: they open the TV's own menu, and you pick with the phone's arrows and OK.",
    "The arrows in the Android TV app come with an app update. They haven't been tried on the box yet."
-  ]
- },
- {
-  "version": "0.2.171",
-  "date": "2026-11-06",
-  "title": "A show's audio and subtitles follow you to every device",
-  "notes": [
-   "The audio and subtitles you pick for a show or film (and its picture and sound settings) are now kept on the server for your profile, so the TV, the phone and a browser all start it the same way. Before, each device remembered its own.",
-   "What a device had already remembered is sent up the first time it opens, so nothing is lost. Each profile keeps its own picks."
   ]
  }
 ]

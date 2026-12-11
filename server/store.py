@@ -422,6 +422,11 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_season_checks (show TEXT NOT NULL, season INTEGER NOT NULL, at REAL NOT NULL, "
      "found TEXT NOT NULL DEFAULT '', PRIMARY KEY (show, season))",
      "DROP TABLE IF EXISTS tv_season_checks"),
+    # the version a profile last played of each episode (Wrong episode? puts it first on any device: the owner,
+    # 2026-12-11, marking from the phone what played on the TV); kept 90 days
+    ("CREATE TABLE IF NOT EXISTS tv_played_versions (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "item TEXT NOT NULL, v TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (user_id, item))",
+     "DROP TABLE IF EXISTS tv_played_versions"),
 ]
 
 
@@ -2263,6 +2268,19 @@ def release_shifts_all(limit=200):
     """Every release put right, the latest first: [{show, season, rkey, shift, start, source, user_id, at}]."""
     return [dict(r) for r in conn().execute("SELECT show, season, rkey, shift, start, source, user_id, at FROM tv_release_shifts "
                                             "WHERE shift != 0 ORDER BY at DESC LIMIT ?", (int(limit),))]
+
+
+def played_version_set(uid, item, v):
+    now = time.time()
+    _tx("INSERT INTO tv_played_versions (user_id, item, v, at) VALUES (?,?,?,?) ON CONFLICT(user_id, item) "
+        "DO UPDATE SET v=excluded.v, at=excluded.at", (uid, item, v, now))
+    _tx("DELETE FROM tv_played_versions WHERE user_id=? AND at < ?", (uid, now - 90 * 86400))
+
+
+def played_version(uid, item):
+    """The version this profile last played of an episode (its v), or None."""
+    r = conn().execute("SELECT v FROM tv_played_versions WHERE user_id=? AND item=?", (uid, item)).fetchone()
+    return r["v"] if r else None
 
 
 def season_checked(show, season):

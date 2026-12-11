@@ -195,13 +195,17 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     private val pictureB = pill("Picture: Fit", ICON_ASPECT, "picture")
     // ... and Sound (even volume, clear dialogue, night; YouTube videos too)
     private val soundB = pill("Sound: Off", ICON_EQ, "sound")
-    private val pills = listOf(audioB, soundB, subsB, pictureB)
+    // ... and an episode's Wrong episode? on the controls themselves (the owner, 2026-12-11: "add the same menu and button
+    // to the player for TV shows. The overlay itself"): the page's "which episode was it?" over the video
+    private val wrongB = pill("Wrong episode?", ICON_WRONG, "wrongep")
+    private val pills = listOf(audioB, soundB, subsB, pictureB, wrongB)
     private val added = listOf(channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
     // ... and in the standard controls, by the gear
     private val audioStd = button("Audio", ICON_SOUND, "audio")
     private val subsStd = button("Subtitles", ICON_SUBTITLES, "subs")
     private val pictureStd = button("Picture size", ICON_ASPECT, "picture")
     private val soundStd = button("Sound", ICON_EQ, "sound")
+    private val wrongStd = button("Wrong episode?", ICON_WRONG, "wrongep")
     // over the (black) picture while it's sound only
     private val soundLabel = TextView(activity).apply {
         text = "Sound only"
@@ -264,6 +268,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         basic?.addView(audioStd, 3, LinearLayout.LayoutParams(size))
         basic?.addView(subsStd, 4, LinearLayout.LayoutParams(size))
         basic?.addView(soundStd, 5, LinearLayout.LayoutParams(size))
+        basic?.addView(wrongStd, 6, LinearLayout.LayoutParams(size))
         view.overlayFrameLayout?.addView(soundLabel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         listOfNotNull(center, bottomBar, time, basic, bar, play, prev, next).forEach { saved[it] = copy(it.layoutParams) }
         centerOrder = center?.let { c -> (0 until c.childCount).map { c.getChildAt(it) }.filter { it !in top } } ?: emptyList()
@@ -292,6 +297,9 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         drawButtons()
     }
 
+    /** An episode's Wrong episode? (not a kids profile's): its menu over the video on a TV, on the page on a phone. */
+    private fun canWrong() = addon && wrongEp
+
     /** The standard controls' More list: what the big controls show as buttons. */
     private fun options() {
         val tv = activity.isTV
@@ -307,7 +315,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "Screen off (the sound plays on)" to "screenoff",
             activity.sleepLabel() to "sleep",
             (if (sound) "Sound only: on (picture back)" else "Sound only") to "audioonly",
-            if (wrongEp && (tv || page)) "Wrong episode?" to "wrongep" else null,
+            if (canWrong()) "Wrong episode?" to "wrongep" else null,
             "Stats" to "stats",
         ) else listOfNotNull(
             if (!live) "Sound: " + Sound.name(Sound.settings.mode) to "sound" else null,
@@ -347,6 +355,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         soundB.contentDescription = "Sound: ${Sound.name(Sound.settings.mode)}"
         soundStd.contentDescription = soundB.contentDescription
         soundStd.visibility = if (!big && activity.isTV && !live && metaId != null) View.VISIBLE else View.GONE   // (phones: in More)
+        wrongStd.visibility = if (!big && canWrong()) View.VISIBLE else View.GONE
         if (!big) return
         val accent = Color.parseColor("#FF4E5B")
         fun lit(b: ImageButton, on: Boolean) { (b.drawable as? PathIcon)?.color = if (on) accent else Color.WHITE; b.isActivated = on; b.invalidate() }
@@ -360,7 +369,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         audioOnly.contentDescription = if (activity.player.audioOnlyChosen) "Sound only: on" else "Sound only"
         val tv = activity.isTV
         fun show(b: View, on: Boolean) { b.visibility = if (on) View.VISIBLE else View.GONE }
-        for (b in pills) show(b, if (b === soundB) !live else addon)
+        for (b in pills) show(b, if (b === soundB) !live else if (b === wrongB) canWrong() else addon)
         show(channel, hasChannel && !addon)
         show(like, !addon); show(laterB, !addon)
         // the panel over the video (Up next, queue, info, comments, menus) is on TV boxes
@@ -384,7 +393,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
             "sound" -> activity.soundMenu.open()
             "upnext" -> activity.openOverlay()
             // the panel over the video on TV boxes; on a phone the page (below the video) shows them
-            "more", "playlist", "queue", "info", "comments", "wrongep" -> { if (activity.isTV) activity.openOverlay(); page() }
+            "more", "playlist", "queue", "info", "comments" -> { if (activity.isTV) activity.openOverlay(); page() }
+            "wrongep" -> activity.openWrongEpisode()
             "repeat" -> activity.player.controller?.let { c ->
                 c.repeatMode = if (c.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) androidx.media3.common.Player.REPEAT_MODE_OFF
                 else androidx.media3.common.Player.REPEAT_MODE_ONE
@@ -567,6 +577,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         const val ICON_INFO = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
         const val ICON_COMMENTS = "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"
         const val ICON_CHAPTERS = "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
+        const val ICON_WRONG = "M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
         const val ICON_EQ = "M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"
         const val ICON_SOUND = "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"
         const val ICON_SUBTITLES = "M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"

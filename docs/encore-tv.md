@@ -733,6 +733,16 @@ for playing on the box only. Found and fixed:
     who (`GET /api/admin/tv/autofixes`, `epshift.fixes`; admin.js `fixes`). Undo (`POST /api/admin/tv/autofixes/undo
     {show, season, rkey}`, `store.release_shift_undo`): shift 0, source "undone", so the release plays as numbered and
     Encore's names/pack/length don't work it out again; Wrong episode?'s "It was E…" still can.
+  - **Wrong episode? that can be used from any device** (0.2.211; the owner, 2026-12-11, a screenshot from the phone:
+    "Which version played another episode?" with "FHD", "FHD", "HD"… nothing to tell them apart, for an episode played on
+    the TV): the server keeps the version each profile last played of an episode (`tv_played_versions`, 90 days; the
+    play route; `last_v` in the streams answer), so Wrong episode? goes straight to "which episode was it?" on any
+    device; when none is known, its list's rows have Versions…' lines (`verSub`: the addon's description, the file's
+    name, size). Wrong episode? is Versions…' first row ("move the wrong episode button to the top of that menu").
+    The app's player (1.0.195; "add the same menu and button to the player for TV shows. The overlay itself"): a
+    Wrong episode? button on its controls for an episode (the big controls' row of pills, and the standard controls by
+    Audio/Subtitles), opening the page's "which episode was it?" for the version playing (over the video on a TV; on
+    a phone out of full screen first: `MainActivity.openWrongEpisode`).
   - Not picked (2026-12-11): the same fix for anime; reading Real-Debrid's file list; daily checks; 1.5x.
   - Tests: tests/test_epshift.py, tv_addons_test ("which episode was it", "Put right by itself"), tv_web_test (Wrong
     episode?, Server stats: Put right by itself).

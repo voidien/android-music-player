@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.210";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.211";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -4074,8 +4074,8 @@ const Titles = (() => {
       <div class="t-sub">${esc(sub)}</div></div></div>`;
     const menu = Menu.show(head("Finding versions… your addon is asking its sources", true), [{ label: "Cancel", icon: "close", run: () => { pickSeq++; } }], { wide: true });
     const mine = () => my === pickSeq && Menu.isOpen(menu);
-    let vs, debrid = false;
-    try { const r = await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 }); vs = r.versions; debrid = !!r.debrid; }
+    let vs, debrid = false, lastV = null;
+    try { const r = await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 }); vs = r.versions; debrid = !!r.debrid; lastV = r.last_v || null; }
     catch (e) { if (mine()) { Menu.close(); toast(e.message); } return; }
     if (!mine()) return;   // closed meanwhile (Back, Cancel), or another menu is open now
     if (!vs.length) {   // nothing from your addon: where else it streams
@@ -4108,14 +4108,15 @@ const Titles = (() => {
         ${any ? '<div class="chips vf-row"><button class="chip small" data-vf="clear">Clear</button></div>' : ""}</div>` : "";
       // (Real-Debrid: a short mark on the version, the rest behind holding it: the owner, "too much explanation for people
       // just wanting to watch tv")
-      // (an episode: Wrong episode? last, and in each version's own menu: on the TV, hold OK on an episode opens this list,
-      // so it's where the owner looks: 2026-12-10, "When I hold for the menu on an episode it takes me to pick its version")
+      // (an episode: Wrong episode? first, and in each version's own menu: on the TV, hold OK on an episode opens this list,
+      // so it's where the owner looks: 2026-12-10, "When I hold for the menu on an episode it takes me to pick its version";
+      // 2026-12-11: "move the wrong episode button to the top of that menu")
       const wrong = canWrong(kind, show);
       Menu.update(menu, head(line).replace(/<\/div><\/div>$/, `${chips}</div></div>`),
-        [...list.map((v) => ({ label: label(v), sub: Menu.mode === "wide" ? sub(v).split("\n").join("  ·  ") : sub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v),
-          hold: debrid || v.borrow || wrong ? () => rdMenu(kind, item, show, v, list, debrid) : null })),
-         wrong ? { label: "Wrong episode?", icon: "refresh", sub: "A version played another episode: say which, and it's never picked for this season again",
-           run: () => wrongWhich(kind, item, show, vs) } : null].filter(Boolean));
+        [wrong ? { label: "Wrong episode?", icon: "refresh", sub: "A version played another episode: say which episode it was, and Encore plays the right one",
+           run: () => wrongWhich(kind, item, show, vs, lastV) } : null,
+         ...list.map((v) => ({ label: label(v), sub: verSub(v), icon: webOk(v) ? "play" : "phone", run: () => play(kind, item, show, v.v),
+          hold: debrid || v.borrow || wrong ? () => rdMenu(kind, item, show, v, list, debrid) : null }))].filter(Boolean));
       const vf = $("#vf");
       if (vf) vf.onclick = (e) => {
         const b = e.target.closest("[data-vf]"); if (!b) return;
@@ -4129,17 +4130,22 @@ const Titles = (() => {
     draw();
   }
   const canWrong = (kind, show) => kind === "series" && show?.season != null && !kidMode();
-  // Versions… → Wrong episode?: which version played another episode (the one played last first)
-  function wrongWhich(kind, item, show, vs) {
-    const last = lastVersion(kind, item), back = () => pick(kind, item, show);
+  // a version's lines as Versions… shows them (the addon's description, its file's name, size…): on one line in a wide menu
+  const verSub = (v) => (Menu.mode === "wide" ? sub(v).split("\n").join("  ·  ") : sub(v));
+  // Versions… → Wrong episode?: which version played another episode (the one played last first: this device's, else
+  // the server's, played on any device). Each with its lines, so they can be told apart (the owner, 2026-12-11: a list
+  // of "FHD", "FHD", "HD"… on the phone)
+  function wrongWhich(kind, item, show, vs, lastV = null) {
+    const last = lastVersion(kind, item) || lastV, back = () => pick(kind, item, show);
     const mine = vs.filter((v) => !v.other || v.wrong_release);
     const order = [...mine.filter((v) => v.v === last), ...mine.filter((v) => v.v !== last)];
     if (!order.length) return toast("No version to mark");
     // (the one played last is the one that was wrong: straight to what happens, no second list that looks like Versions…;
     // the owner, 2026-12-10: "the menu messes up, it goes back to choosing")
     if (last && order[0].v === last) return wrongEpisode(key(kind, item), { kind, item }, show, last, back, label(order[0]));
-    Menu.show(`<div class="menu-head"><div><div class="t-title">Wrong episode: which version played it?</div><div class="t-sub">Pick the version that played another episode. Encore stops using it for season ${show.season} and plays ${esc(show.title)} in another version.</div></div></div>`,
-      order.map((v) => ({ label: label(v), sub: v.wrong_release ? "Marked already" : "", icon: "refresh",
+    Menu.show(`<div class="menu-head"><div><div class="t-title">Wrong episode: which version played it?</div><div class="t-sub">Pick the version that played another episode (its name, file and size are under each). Encore then asks which episode it was and plays the right one.</div></div></div>`,
+      order.map((v) => ({ label: `${v.v === last ? "▶ " : ""}${label(v)}`,
+        sub: [v.v === last ? "The one you played last" : "", v.wrong_release ? "Marked already" : "", verSub(v)].filter(Boolean).join("\n"), icon: "refresh",
         run: () => wrongEpisode(key(kind, item), { kind, item }, show, v.v, back, label(v)) })), { back, wide: true });
   }
   // holding a version in Versions… (with a Real-Debrid key): what Real-Debrid thinks of it, and what can be done there

@@ -384,6 +384,13 @@ class MainActivity : Activity() {
         toPage(JSONObject().put("type", "command").put("name", "action").put("what", "ccstyle"))
     }
 
+    /** The player's Wrong episode?: the page's "which episode was it?" (over the video on a TV; below it on a phone, out
+     *  of full screen first, like Caption style…). */
+    fun openWrongEpisode() {
+        if (isTV) openOverlay() else if (!pageShown) toggleFullscreen()
+        toPage(JSONObject().put("type", "command").put("name", "action").put("what", "wrongep"))
+    }
+
     /** The page is on screen too (not a video filling a phone held sideways). */
     val pageShown get() = isTV || !fullscreen()
 
