@@ -980,6 +980,15 @@ based browsing." Answered on a decisions page (my pick on each, and all five ide
   menu; and **What's coming** for admins while an update waits: `tools/auto-update.sh` saves the new code's
   `server/changes.json` as `data/update-changes.json`, and `encore_update_state` lists the versions after the running
   one (`coming`), with a What's coming button next to Update server.
+- **The page's scripts under its version, behind Cloudflare** (0.2.212; the owner, 2026-12-11: after a server update
+  Reload, and then even closing the app, kept the old page, since moving devices to `encore-tv.cosmicallyvoid.com`, a
+  VPS with a WireGuard proxy behind Cloudflare). Cloudflare turns the server's `no-cache` on `.js`/`.css` into
+  `max-age=14400` (its Browser Cache TTL, 4 hours) and keeps them at its edge too, while `/` passes through
+  (`cf-cache-status: DYNAMIC`): a device got the new page and ran the scripts it kept. `app.serve_page`/`page_html`
+  serve each site's index.html with its own scripts and styles as `/app.js?v=<version>` (a new version: a new address,
+  at Cloudflare and on the device); tests/tv_smoke_test.py "the page's scripts under its version". Reload and the
+  reload after Update server also drop the service worker's kept copies first (`fresh` in account.js: a browser).
+  Cloudflare's own setting (Caching → Browser Cache TTL → Respect Existing Headers) is the owner's to change; not needed.
 - **Collections and watch order:** a movie in a TMDB collection (Star Wars, Toy Story…) shows it under its details, in
   release order, with Release order / Story order chips where the titles give the story's order (Episode I, Part 2,
   Chapter Three: `tmdb.story_number`); this one marked, the ones you finished ✓ Seen, the first you haven't Watch next.

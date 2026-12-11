@@ -56,7 +56,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.211"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.212"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1206,6 +1206,22 @@ def build_changes(v):
     return out[:30]
 
 
+PAGE_HTML = {}
+OWN_ASSET_RE = re.compile(r'((?:src|href)=")(/(?!/)[^"?#]+\.(?:js|css))"')
+
+
+def page_html(full):
+    """index.html's bytes with its own .js and .css under this version (kept until the file or the version changes)."""
+    key = (os.stat(full).st_mtime_ns, APP_VERSION)
+    hit = PAGE_HTML.get(full)
+    if hit and hit[0] == key:
+        return hit[1]
+    with open(full, encoding="utf-8") as f:
+        out = OWN_ASSET_RE.sub(lambda m: f'{m.group(1)}{m.group(2)}?v={APP_VERSION}"', f.read()).encode()
+    PAGE_HTML[full] = (key, out)
+    return out
+
+
 class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
@@ -1467,7 +1483,22 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
         full = os.path.abspath(os.path.join(WEB_DIR, path.lstrip("/")))
         if not full.startswith(WEB_DIR + os.sep) or not os.path.isfile(full):
             full = os.path.join(WEB_DIR, "index.html")  # SPA fallback
+        if full.endswith(os.sep + "index.html"):
+            return self.serve_page(full)
         self.serve_file(full, cache="no-cache")
+
+    def serve_page(self, full):
+        """A site's index.html, its own scripts and styles asked for under this version ("/app.js?v=0.2.211"): a page
+        after an update can't run the scripts a device kept from before (the owner, 2026-12-11: in the Android apps,
+        Reload after a server update kept the old page until the app was closed)."""
+        body = page_html(full)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def serve_shared(self, path):
         """Files both pages use (web-shared/, at /shared/ on both sites): no page fallback, a missing one is a 404."""

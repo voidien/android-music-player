@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.212",
+  "date": "2026-12-11",
+  "title": "Reload after a server update puts the new page on",
+  "notes": [
+   "After your server updates, Reload (Account → App & updates → This page) now loads the new page. Before, the apps could keep running the old one, even after closing them.",
+   "The cause was Cloudflare in front of your server: it told devices to keep the page's scripts for 4 hours. You've already turned that off (Browser Cache TTL → Respect Existing Headers), and now each update gives the scripts new addresses, so a kept copy is never used, whatever sits in front of the server.",
+   "In a browser or an installed web app, Reload also clears the copies kept for offline use first."
+  ]
+ },
+ {
   "version": "0.2.211",
   "date": "2026-12-11",
   "title": "Wrong episode? first, from any device, and on the player",
@@ -415,17 +425,6 @@
    "Watching a movie or an episode in a phone's browser, turning the screen off (or switching apps) no longer stops it: its sound carries on from your server, in the language you picked, as YouTube videos already did.",
    "Pause, play and moving through it work on the sound meanwhile. Turn the screen back on and the picture picks up from where the sound got to.",
    "Not tried on a phone yet."
-  ]
- },
- {
-  "version": "0.2.172",
-  "date": "2026-11-06",
-  "title": "The phone remote: Previous, the TV's arrows and OK, Audio and Subtitles",
-  "notes": [
-   "The phone remote has a Previous button: in the first few seconds it goes to the episode (or the video, or the channel) before; later it goes back to the start.",
-   "It has the TV's arrows, OK and Back, so you can move around the TV's whole page from the phone, menus included.",
-   "During a movie or an episode it has Audio and Subtitles: they open the TV's own menu, and you pick with the phone's arrows and OK.",
-   "The arrows in the Android TV app come with an app update. They haven't been tried on the box yet."
   ]
  }
 ]

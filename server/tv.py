@@ -4742,6 +4742,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         full = os.path.abspath(os.path.join(WEB_TV_DIR, rel))
         if not full.startswith(WEB_TV_DIR + os.sep) or not os.path.isfile(full):
             full = os.path.join(WEB_TV_DIR, "index.html")  # SPA fallback
+        if full.endswith(os.sep + "index.html"):
+            return self.serve_page(full)   # (its scripts under this version: app.serve_page)
         self.serve_file(full, cache="no-cache")
 
 

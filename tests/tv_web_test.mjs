@@ -655,6 +655,20 @@ try {
   await page.waitForSelector('#menu:not([hidden]) .t-title:has-text("What\'s new on your server")', { timeout: 10000 });
   ok(await page.$$eval("#menu .upd-ver", (x) => x.length) >= 2, "Account → App & updates: What's new, any time (a button: a card on a TV)");
   await page.click('#menu:not([hidden]) .menu-item:has-text("OK")');
+  // the page's own scripts under its version, and Reload drops the service worker's kept copies first (the owner,
+  // 2026-12-11: after a server update, Reload kept the old page)
+  const ownVer = await page.evaluate(() => APP_VERSION);
+  ok(await page.$$eval("script[src^='/'], link[rel=stylesheet][href^='/']", (els, v) => els.length >= 5
+      && els.every((e) => (e.getAttribute("src") || e.getAttribute("href")).endsWith(`?v=${v}`)), ownVer),
+    "the page's own scripts and styles are asked for under its version (a new version: new addresses)");
+  await page.route(/\/api\/updates\?/, async (r) => { const res = await r.fetch(); const j = await res.json(); r.fulfill({ response: res, json: { ...j, version: "9.9.9" } }); });
+  await page.evaluate(() => caches.open("tv-shell-0.0.1-test").then((c) => c.put("/old.js", new Response("old"))));
+  await page.reload();
+  await page.waitForSelector(".upd-panel #upd-page", { timeout: 15000 });
+  ok(/Encore 9\.9\.9 is ready/.test(await page.textContent(".upd-panel")), "Account → This page: a newer page on the server, Reload");
+  await Promise.all([page.waitForEvent("load", { timeout: 15000 }), page.click("#upd-page")]);
+  await page.unroute(/\/api\/updates\?/);
+  ok(!(await page.evaluate(() => caches.keys())).includes("tv-shell-0.0.1-test"), "Reload: the service worker's kept copies are dropped first, then the page loads again");
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");

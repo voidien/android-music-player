@@ -49,6 +49,16 @@ def main():
         check("Encore TV's page at / on its own address", "<title>Encore TV</title>" in page(st.BASE, "/"))
         check("its files at / too", "Encore TV service worker" in page(st.BASE, "/sw.js") and '"start_url": "/"' in page(st.BASE, "/manifest.webmanifest"))
         check("deep links fall back to the page", "<title>Encore TV</title>" in page(st.BASE, "/watch/anything"))
+        # its own scripts and styles under this version (the owner, 2026-12-11: behind Cloudflare, which keeps .js for 4
+        # hours, the apps kept running the old page after an update, Reload or not): a new version is a new address
+        import re as _re
+        ver = _re.search(r'const APP_VERSION = "([^"]+)"', page(st.BASE, "/app.js")).group(1)
+        home = page(st.BASE, "/")
+        check("the page's scripts under its version", f'src="/app.js?v={ver}"' in home and f'src="/shared/account.js?v={ver}"' in home
+              and f'href="/style.css?v={ver}"' in home and not _re.search(r'(?:src|href)="/[^"?]+\.(?:js|css)"', home))
+        check("and they're served under it", "const APP_VERSION" in page(st.BASE, f"/app.js?v={ver}")
+              and "Updates" in page(st.BASE, f"/shared/account.js?v={ver}"))
+        check("the music page's too", f'?v={ver}"' in page(MUSIC, "/") and not _re.search(r'(?:src|href)="/[^"?]+\.(?:js|css)"', page(MUSIC, "/")))
         check("music site at / on its address", "<title>Encore</title>" in page(MUSIC, "/"))
         check("no /tv/ on the music site", "<title>Encore TV</title>" not in page(MUSIC, "/tv/"))
         check("health says which site", json.loads(page(st.BASE, "/healthz"))["site"] == "tv" and json.loads(page(MUSIC, "/healthz"))["site"] == "music")

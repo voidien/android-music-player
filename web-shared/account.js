@@ -128,6 +128,16 @@ window.AccountKit = (cfg) => {
       const serverAddr = native ? `<div class="sb-row"><span><b>Connected to</b><br><span class="muted small">${esc(location.host)}</span></span><button class="btn" id="upd-change">Change server</button></div>` : "";
       return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}</div>`;
     }
+    // Reload (and after Update server): the page's copies the service worker keeps are dropped first, so the new page
+    // comes from the server, not the copy it kept (the owner, 2026-12-11: after updating the server, Reload didn't put
+    // the new page on); its new worker is asked for too
+    async function fresh() {
+      try {
+        await (await navigator.serviceWorker?.getRegistration("/"))?.update();
+        for (const k of await caches.keys()) if (/^(tv|en)-shell-/.test(k)) await caches.delete(k);
+      } catch { /* no service worker here (the apps): nothing kept */ }
+      cfg.reload();
+    }
     // the server restarts itself: follow along, then load the new page
     function follow(redraw) {
       clearInterval(watching);
@@ -135,7 +145,7 @@ window.AccountKit = (cfg) => {
       watching = setInterval(async () => {
         await load(true);
         if (!$("#upd-srv-text") && Date.now() > until) return clearInterval(watching);
-        if (info?.version && was && info.version !== was) { clearInterval(watching); toast(`Server updated to Encore ${info.version}`); setTimeout(() => cfg.reload(), 1500); return; }
+        if (info?.version && was && info.version !== was) { clearInterval(watching); toast(`Server updated to Encore ${info.version}`); setTimeout(fresh, 1500); return; }
         const t = $("#upd-srv-text"); if (t) t.textContent = serverText(info?.server);
         if (Date.now() > until || (!info?.server?.requested && info?.server?.status?.state !== "updating" && info?.server?.status?.state !== "checking")) { clearInterval(watching); redraw(); }
       }, 5000);
@@ -143,7 +153,7 @@ window.AccountKit = (cfg) => {
     function wire(redraw) {
       $("#upd-app")?.addEventListener("click", () => { try { (B().installUpdate || B().checkForUpdate).call(B()); if (location.protocol === "https:") toast("Downloading the update…"); } catch { toast("Couldn't start the update"); } });
       $("#upd-check")?.addEventListener("click", async (e) => { e.target.disabled = true; await load(true); if (appReady()) redraw(); else { try { B().checkForUpdate(); } catch { toast("Up to date"); } e.target.disabled = false; } });
-      $("#upd-page")?.addEventListener("click", () => cfg.reload());
+      $("#upd-page")?.addEventListener("click", () => fresh());
       $("#upd-news")?.addEventListener("click", () => notesMenu("What's new on your server", `Encore ${info.version}`, (info.changes || []).slice(0, 6)));
       $("#upd-coming")?.addEventListener("click", () => notesMenu("What the update brings", `Encore ${info.version} → ${info.server.coming[0].version}`,
         [...info.server.coming].sort((a, b) => cmp(b.version, a.version)).slice(0, 6)));
