@@ -3140,7 +3140,7 @@ try {
   ok(/Guide coverage: \d+ of \d+ channels have programmes \(\d+%\)/.test(covSays) && /Guides, read /.test(covSays) && /127\.0\.0\.1 /.test(covSays) && !covSays.includes("?"),
     "Admin → Live TV: a list's guide coverage, each guide by its site and file (" + covSays.replace(/\s+/g, " ").slice(0, 200) + ")");
   // The new look's Live TV (step 4, 0.2.220): the rail's Live TV, the channels by group with what's on, a favourite
-  // channel (Encore's), and Watch opens today's player on the channel
+  // channel (Encore's), and Watch plays the channel in the new look's own player (0.2.257; today's player before)
   {
     const errs = [];
     const onErr = (e) => errs.push(String(e));
@@ -3162,8 +3162,12 @@ try {
     await waitFor(page, (n) => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.favourites.length === n), favs);
     ok(true, "the new look: a channel's heart is Encore's favourite channels (on, then off again)");
     const watchBtn = page.getByRole("button", { name: /^Watch$/ }).last();
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && /^#\/play\/lt%3A\d+%3A[0-9a-f]{12}$/.test(u.hash), { timeout: 15000 }), watchBtn.click()]);
-    ok(true, "the new look: Watch plays the channel in today's player");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash.startsWith("#/play/") && /lt:\d+:[0-9a-f]{12}/.test(decodeURIComponent(u.hash)), { timeout: 15000 }), watchBtn.click()]);
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.currentTime > 1; }, null, { timeout: 45000 });
+    ok(true, "the new look: Watch plays the channel in its own player (Encore's HLS from the shared tuner)");
+    await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
+      .then((d) => d.online.some((o) => o.players.some((x) => x.video && /^lt:/.test(x.video.id) && x.video.type === "livetv"))));
+    ok(!(await page.$("[data-luffy-error-image]")), "the new look: a channel playing sends the heartbeat as today's player does (lt:…, a Live TV channel), no error shown");
     // (0.2.231) Activity lists a Live TV channel watched today, linked to its page
     const actCh = await page.evaluate(async () => {
       const c = (await (await fetch("/api/tv/livetv")).json()).channels[0];
@@ -3324,7 +3328,13 @@ try {
     ok(/ accent$/.test(first.ring) && parseFloat(first.ring) >= 2.5, `the Guide on a TV: the same ring as everywhere else there, 3 px in the accent (${first.ring}: the audit's change 38)`);
   }
   // Record it (§I item 10: hold OK, right-click or long-press a programme, one on now too): the shared tuner's pieces kept
-  // on the server; Library → Recordings has it (Keep, Delete), and it plays from its start while it records
+  // on the server; Library → Recordings has it (Keep, Delete), and it plays from its start while it records.
+  // (The fake guide is laid out from the half hour it's read in: near one, wait past it, then read it again, so the
+  // programme on now is still Morning News; a run at 13:30:00 recorded the next one.)
+  const edgeMs = 1800000 - (Date.now() % 1800000);
+  if (edgeMs < 120000) await new Promise((r) => setTimeout(r, edgeMs + 1000));
+  await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels[0].id.split(":")[1])
+    .then((n) => fetch(`/api/admin/livetv/${n}/check?wait=1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })));
   await page.goto(BASE + "/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   await page.click('.guide .g-row:has(a.g-ch:has-text("Test News")) .g-prog.on[data-start]', { button: "right" });
@@ -3360,8 +3370,8 @@ try {
       `a recording where you stopped: in Continue watching, with its channel ("${card.trim().replace(/\s+/g, " ")}")`);
     await page.evaluate((id) => fetch(`/api/tv/positions/${encodeURIComponent(id)}`, { method: "DELETE" }), rid);
   }
-  {   // the new look's Recordings (0.2.220): a library in Discover; a recording's page has Play (today's player), and no
-      // heart or watched mark
+  {   // the new look's Recordings (0.2.220): a library in Discover; a recording's page has Play, and no heart or watched
+      // mark. Since 0.2.257 it plays in the new look's own player, Encore's HLS through hls.js, kept as today's player keeps it
     await page.evaluate(() => Player.stop());
     await page.goto(BASE + "/next/#/discover/view:rec:all");
     await page.waitForFunction(() => /Recordings/.test(document.body?.innerText || "") && /Morning News/.test(document.body?.innerText || ""), null, { timeout: 15000 });
@@ -3370,8 +3380,24 @@ try {
     await recPlay.waitFor({ timeout: 15000 });
     ok(!(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')),
       "the new look: Recordings in Discover; a recording's page has Play, and no heart or watched mark");
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/play/" + encodeURIComponent("rec:" + recNow.id), { timeout: 15000 }), recPlay.click()]);
-    ok(true, "the new look: a recording plays in today's player");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash.startsWith("#/play/") && decodeURIComponent(u.hash).includes("recording:" + recNow.id), { timeout: 15000 }), recPlay.click()]);
+    const recLogs = [];
+    const recLog = (m) => recLogs.push(m.type() + ": " + m.text());
+    page.on("console", recLog);
+    const recSent = [];
+    const recReq = (r) => { if (/livetv\/rec|PlaybackInfo|hls/.test(r.url())) recSent.push(r.url().replace(/s=[^&]+/, "s=…")); };
+    page.on("request", recReq);
+    const recPlays = await page.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.currentTime > 1; }, null, { timeout: 30000 }).then(() => true, () => false);
+    page.off("console", recLog); page.off("request", recReq);
+    ok(recPlays, "the new look: a recording plays in its own player (Encore's HLS)" + (recPlays ? "" : " " + JSON.stringify({ v: await page.evaluate(() => { const v = document.querySelector("video");
+      return v && { src: v.currentSrc, rs: v.readyState, ns: v.networkState, t: v.currentTime, d: v.duration, err: v.error && v.error.code, paused: v.paused, hls: v.canPlayType("application/vnd.apple.mpegurl") }; }),
+      text: (await page.textContent("body")).replace(/\s+/g, " ").slice(0, 300), logs: recLogs.slice(-8), sent: recSent.slice(-10) })));
+    await waitFor(page, (id) => fetch("/api/tv/admin/stats").then((r) => r.json())
+      .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === id))), "rec:" + recNow.id);
+    ok(true, "the new look: a recording playing sends the heartbeat as today's player does (rec:<id>)");
+    ok(!(await page.$("[data-luffy-error-image]")), "the new look: a recording in its own player, with no error shown");
+    await page.goto(BASE + "/#/");   // (back to today's page: what follows is its)
+    await page.waitForFunction(() => typeof Player !== "undefined", null, { timeout: 15000 });
   }
   await page.evaluate(() => Player.stop());
   await page.goto(BASE + "/#/live/recordings");

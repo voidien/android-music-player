@@ -5103,6 +5103,20 @@ index d2c708fc6..0c8ecd967 100644
  const VIEW_KEY = 'aiostreams-web-live-view';
  
  export const lastView = (): LiveView | null => storage.get<LiveView>(VIEW_KEY);
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index d3e232440..9669f39e5 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -1082,7 +1082,8 @@ function EndsAt({
+     const timer = window.setInterval(tick, 30_000);
+     return () => window.clearInterval(timer);
+   }, [live]);
+-  if (durationMs <= 0) return null;
++  // (Encore TV: a recording still recording is endless to the video until it ends: no end time, not a crash)
++  if (!(durationMs > 0) || !Number.isFinite(durationMs)) return null;
+   const endsAt = clockTime(
+     Date.now() + Math.max(0, durationMs - at) / (rate || 1)
+   );
 diff --git a/packages/web/src/features/remote/server-events.ts b/packages/web/src/features/remote/server-events.ts
 index 6ab7847f4..4188e242f 100644
 --- a/packages/web/src/features/remote/server-events.ts
@@ -6178,10 +6192,10 @@ index 000000000..e75e9261d
 +}
 diff --git a/packages/web/src/lib/encore/live.ts b/packages/web/src/lib/encore/live.ts
 new file mode 100644
-index 000000000..903a867cc
+index 000000000..69a33c87b
 --- /dev/null
 +++ b/packages/web/src/lib/encore/live.ts
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,510 @@
 +/*
 + * Encore TV's Live TV in the new look (step 4): the channels of the lists an admin added (Encore's IPTV addon,
 + * server/livetv.py), their groups, this profile's favourite channels, what's on, and the guide, as Jellyfin's Live TV
@@ -6566,7 +6580,8 @@ index 000000000..903a867cc
 +}
 +
 +/** Recordings (Encore's, from the Guide: server/record.py) as a library of their own in Discover (`view:rec:all`):
-+ * what's recorded or recording, newest first; one plays in today's player (`/#/play/rec:<id>`). */
++ * what's recorded or recording, newest first; one plays in their player, as Encore's own HLS (`recordingPlay`,
++ * playback.ts), in a browser (in the Encore TV app: today's player, `/#/play/rec:<id>`). */
 +export const REC_VIEW = { type: 'rec', id: 'all' };
 +
 +interface EncoreRecording {
@@ -6582,6 +6597,8 @@ index 000000000..903a867cc
 +  kept?: boolean;
 +  secs: number;
 +  expires?: number | null;
++  /** Its HLS through Encore (signed for this profile), once something of it is recorded. */
++  url?: string | null;
 +}
 +
 +function recordingsAsked(): Promise<EncoreRecording[] | null> {
@@ -6673,6 +6690,21 @@ index 000000000..903a867cc
 +    (x) => x.id === Number(m[1])
 +  );
 +  return r ? recordingItem(r) : null;
++}
++
++/** A recording to play in their player: its HLS link through Encore and what it is (null: not here, or nothing of it
++ * recorded yet). */
++export async function recordingPlay(
++  id: string
++): Promise<{ url: string; secs: number; title: string; name: string } | null> {
++  const m = /^recording:(\d{1,9})$/.exec(id);
++  if (!m) return null;
++  const r = ((await recordingsAsked()) ?? []).find(
++    (x) => x.id === Number(m[1])
++  );
++  return r?.url
++    ? { url: r.url, secs: r.secs, title: r.title || r.name, name: r.name }
++    : null;
 +}
 diff --git a/packages/web/src/lib/encore/map.ts b/packages/web/src/lib/encore/map.ts
 new file mode 100644
@@ -7046,16 +7078,16 @@ index 000000000..c349c01b6
 +}
 diff --git a/packages/web/src/lib/encore/play.ts b/packages/web/src/lib/encore/play.ts
 new file mode 100644
-index 000000000..be5ff36ed
+index 000000000..adda9d4cf
 --- /dev/null
 +++ b/packages/web/src/lib/encore/play.ts
 @@ -0,0 +1,46 @@
 +/*
-+ * Encore TV: where Play goes. In a browser a movie or an episode plays in
-+ * their player, on Encore's streams (step 3 of the new look: playback.ts).
-+ * The rest opens today's player (the page at `/`), which plays through
-+ * Encore's server and remembers where you stopped, and Back there returns
-+ * here: a channel, a recording, a YouTube video, and everything in the
++ * Encore TV: where Play goes. In a browser a movie, an episode or a
++ * recording plays in their player, on Encore's streams (step 3 of the new
++ * look: playback.ts), and so does a Live TV channel. The rest opens today's
++ * player (the page at `/`), which plays through Encore's server and remembers
++ * where you stopped, and Back there returns here: a YouTube video, and everything in the
 + * Encore TV app, whose own player (ExoPlayer) their player doesn't drive yet.
 + */
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
@@ -7091,17 +7123,17 @@ index 000000000..be5ff36ed
 +  }
 +  const key = encoreKey(item);
 +  if (!key) return false;
-+  // a movie or an episode in a browser: their player (playback.ts)
-+  if (key.startsWith('a:') && !inEncoreApp()) return false;
++  // a movie, an episode, a recording or a channel in a browser: their player (playback.ts)
++  if (/^(a|rec|lt):/.test(key) && !inEncoreApp()) return false;
 +  window.location.assign(`/#/play/${encodeURIComponent(key)}`);
 +  return true;
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..1160d1eed
+index 000000000..5fd462d23
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,672 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -7117,7 +7149,9 @@ index 000000000..1160d1eed
 +  PlaybackInfoResponse,
 +  SourceInfo,
 +} from '@/lib/jellyfin/types';
++import { JellyfinError } from '@/lib/jellyfin/client';
 +import { encore } from './api';
++import { channelOf, recordingPlay, splitProgramme } from './live';
 +import { splitId } from './map';
 +import { noteItem, noteShowSegments } from './handskip';
 +import { noteSound, pickIdOf } from './sound';
@@ -7319,6 +7353,80 @@ index 000000000..1160d1eed
 +}
 +
 +/**
++ * A recording from the Guide (server/record.py): one version, its HLS through Encore (signed for this profile; their
++ * player plays an .m3u8 with hls.js), growing while it records.
++ */
++async function recordingInfo(itemId: string): Promise<PlaybackInfoResponse> {
++  const r = await recordingPlay(itemId);
++  if (!r)
++    throw new JellyfinError(
++      404,
++      "That recording isn't here now, or nothing of it is recorded yet"
++    );
++  return {
++    MediaSources: [
++      {
++        Protocol: 'Http',
++        Id: 'rec',
++        Type: 'Default',
++        Name: r.name,
++        Container: 'hls',
++        IsRemote: true,
++        SupportsDirectPlay: true,
++        SupportsDirectStream: false,
++        SupportsTranscoding: false,
++        RequiredHttpHeaders: {},
++        RunTimeTicks: r.secs * TICKS_PER_SECOND,
++        MediaStreams: [],
++        DefaultSubtitleStreamIndex: -1,
++        Path: new URL(r.url, location.href).toString(),
++      },
++    ],
++  };
++}
++
++/** A Live TV channel's id (`lt:…`) for a channel item or a programme on it (on now: Encore has no catch-up), else null. */
++function liveChannel(itemId: string): string | null {
++  return channelOf(itemId) ?? splitProgramme(itemId)?.channel ?? null;
++}
++
++/**
++ * A Live TV channel: one endless version, its HLS from the shared tuner through Encore (`/api/tv/livetv/play/<id>`,
++ * signed for this profile), as today's player opens it.
++ */
++async function channelInfo(
++  id: string,
++  signal?: AbortSignal
++): Promise<PlaybackInfoResponse> {
++  const plan = await encore<{ url: string; channel?: { name?: string } }>(
++    'GET',
++    `/api/tv/livetv/play/${encodeURIComponent(id)}`,
++    undefined,
++    signal
++  );
++  return {
++    MediaSources: [
++      {
++        Protocol: 'Http',
++        Id: 'live',
++        Type: 'Default',
++        Name: plan.channel?.name || '',
++        Container: 'hls',
++        IsRemote: true,
++        IsInfiniteStream: true,
++        SupportsDirectPlay: true,
++        SupportsDirectStream: false,
++        SupportsTranscoding: false,
++        RequiredHttpHeaders: {},
++        MediaStreams: [],
++        DefaultSubtitleStreamIndex: -1,
++        Path: new URL(plan.url, location.href).toString(),
++      },
++    ],
++  };
++}
++
++/**
 + * `POST /Items/<id>/PlaybackInfo`: the versions; with `MediaSourceId`, the one
 + * to play too, with its address (Encore's relay) and subtitles.
 + */
@@ -7328,6 +7436,9 @@ index 000000000..1160d1eed
 +  runTimeTicks?: number,
 +  signal?: AbortSignal
 +): Promise<PlaybackInfoResponse> {
++  if (itemId.startsWith('recording:')) return recordingInfo(itemId);
++  const live = liveChannel(itemId);
++  if (live) return channelInfo(live, signal);
 +  const a = addonOf(itemId);
 +  if (!a) return { MediaSources: [] };
 +  const fresh = body.Refresh ? '?fresh=1' : '';
@@ -7402,6 +7513,28 @@ index 000000000..1160d1eed
 +
 +/** What Encore keeps about a movie or an episode played (tv.clean_addon_item). */
 +function videoOf(item: BaseItemDto, version: string | undefined) {
++  // A recording: as today's player keeps it (`rec:<id>`, in Continue watching with its channel)
++  const rec = /^recording:(\d{1,9})$/.exec(item.Id ?? '');
++  if (rec)
++    return {
++      id: `rec:${rec[1]}`,
++      title: item.Name || undefined,
++      name: item.ChannelName || undefined,
++      channel: { name: item.ChannelName || '' },
++      live: false,
++      duration: item.RunTimeTicks
++        ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND)
++        : undefined,
++    };
++  // A Live TV channel (or a programme on it, on now): as today's player sends it (`lt:…`, live)
++  const lt = liveChannel(item.Id ?? '');
++  if (lt)
++    return {
++      id: lt,
++      title: item.ChannelName || item.Name || undefined,
++      channel: { name: item.ChannelName || item.Name || '' },
++      live: true,
++    };
 +  const a = addonOf(item.Id ?? '');
 +  if (!a) return null;
 +  const episode = a.kind === 'series';
@@ -7456,7 +7589,11 @@ index 000000000..1160d1eed
 +  r: Report,
 +  itemOf: (id: string) => Promise<BaseItemDto | null>
 +): Promise<void> {
-+  if (!r.ItemId || !addonOf(r.ItemId)) return;
++  if (
++    !r.ItemId ||
++    !(addonOf(r.ItemId) || r.ItemId.startsWith('recording:') || liveChannel(r.ItemId))
++  )
++    return;
 +  if (phase === 'start') tried.delete(r.ItemId);
 +  noteLength(r.ItemId, r.RunTimeTicks);
 +  const item = await itemOf(r.ItemId).catch(() => null);
@@ -7499,7 +7636,7 @@ index 000000000..1160d1eed
 +    phase === 'stop' ||
 +    r.EventName === 'Pause' ||
 +    (phase === 'progress' && now - state.savedAt >= SAVE_EVERY_MS);
-+  if (save && pos > 0) {
++  if (save && pos > 0 && !video.id.startsWith('lt:')) {
 +    state.savedAt = now;
 +    sends.push(
 +      encore('POST', '/api/tv/positions', { video, pos, dur: dur || 0 })
@@ -10429,7 +10566,7 @@ index 1cc1a4c26..29e4b5641 100644
            'info',
            `player: the next engine plays this version: ${event.reason}`
 diff --git a/packages/web/src/lib/playback/video.ts b/packages/web/src/lib/playback/video.ts
-index f9a8bf51f..507009459 100644
+index f9a8bf51f..a86618121 100644
 --- a/packages/web/src/lib/playback/video.ts
 +++ b/packages/web/src/lib/playback/video.ts
 @@ -1,4 +1,6 @@
@@ -10482,7 +10619,32 @@ index f9a8bf51f..507009459 100644
        const on = audioTracks.findIndex((t) => t.enabled);
        set({ audio: on < 0 ? null : String(on) });
      };
-@@ -398,7 +419,10 @@ export function videoEngine(
+@@ -373,14 +394,22 @@ export function videoEngine(
+             endMs: ranges.end(i) * 1000,
+           }));
+         };
++        // Encore TV: a recording still recording is endless to the video (a live HLS list) until it ends: its length
++        // unknown (0), as their controls expect; a Live TV channel's stays endless, as before
++        const lengthMs = () =>
++          __ENCORE__ &&
++          !next.source.IsInfiniteStream &&
++          !Number.isFinite(el.duration)
++            ? 0
++            : el.duration * 1000 || 0;
+         const handlers: Record<string, () => void> = {
+           loadedmetadata: () => {
+             if (next.startMs) el.currentTime = next.startMs / 1000;
+-            set({ durationMs: el.duration * 1000 || 0 });
++            set({ durationMs: lengthMs() });
+             listTracks();
+             loaded();
+           },
+-          durationchange: () => set({ durationMs: el.duration * 1000 || 0 }),
++          durationchange: () => set({ durationMs: lengthMs() }),
+           playing: () => {
+             embedded?.setPlaying(true);
+             set({ started: true, paused: false, waiting: false });
+@@ -398,7 +427,10 @@ export function videoEngine(
              });
            },
            progress: () => emit({ type: 'position', buffered: buffered() }),
@@ -10494,7 +10656,7 @@ index f9a8bf51f..507009459 100644
            ratechange: () => set({ rate: el.playbackRate }),
            ended: () => emit({ type: 'ended' }),
            error: () => {
-@@ -452,9 +476,13 @@ export function videoEngine(
+@@ -452,9 +484,13 @@ export function videoEngine(
              else opened?.destroy();
            });
          else el.src = next.url;
@@ -10508,7 +10670,7 @@ index f9a8bf51f..507009459 100644
          detach();
          detach = () => {};
          dropHls();
-@@ -478,6 +506,11 @@ export function videoEngine(
+@@ -478,6 +514,11 @@ export function videoEngine(
        setVolume(volume, muted) {
          const el = video.current;
          if (!el) return;
@@ -10520,7 +10682,7 @@ index f9a8bf51f..507009459 100644
          el.volume = Math.min(1, volume);
          el.muted = muted;
        },
-@@ -485,6 +518,10 @@ export function videoEngine(
+@@ -485,6 +526,10 @@ export function videoEngine(
          if (video.current) video.current.playbackRate = rate;
        },
        setAudio(id) {

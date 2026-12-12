@@ -99,8 +99,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   puts the release's numbering right for the season and plays its right file from the start (epshift.py); Not sure
   marks it and plays the next version that plays here; an anime's own numbering is only marked. Undo on the toast.
   Still to come: the app's
-  bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. Live TV, recordings and YouTube
-  still play in today's player.
+  bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. YouTube still plays in today's
+  player; recordings and Live TV channels play in theirs since 0.2.257 (`recordingInfo`, `channelInfo`: one endless
+  version from `/api/tv/livetv/play/<id>`) (the owner's pick of the next part, 2026-12-12: Live TV,
+  recordings and YouTube in their player).
 - **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):
   **Your list** (0.2.219) is a library of its own in Discover (`view:list:mine`, from `/api/tv/addon/library`), its
   statuses (Want to watch, Watching, Watched) as its genres (`LIST_VIEW`, `listPage` in `router.ts`); not a row on Home.
@@ -119,7 +121,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   (`/#/play/lt:…`); their in-page preview is off in Encore's build until step 3 (`canPreview`). Live TV sits in the
   rail, not on Home (their setting's default is `nav` in Encore's build). No catch-up (Encore has none).
   **Recordings** (0.2.220): a library in Discover (`view:rec:all`, from `/api/tv/livetv/recordings`: recorded or
-  recording, not planned ones), each a Movie so it plays (`recording:<id>`, Play → `/#/play/rec:<id>`), with no
+  recording, not planned ones), each a Movie so it plays (`recording:<id>`; since 0.2.257 Play opens their player in a browser: `recordingInfo`
+  in playback.ts, its HLS through hls.js, `rec:<id>` to the heartbeat and where you stopped; the app: `/#/play/rec:<id>`), with no
   heart or watched mark (`map.ts` `encoreRecording`). Recording, Keep and Delete stay on today's page for now.
   **Live TV's Discover** (0.2.221, `app/live-tv/_components/discover.tsx`, `liveDiscover` in `live.ts`): a third
   view beside Guide and Channels (`/live?view=discover`), as today's Live tab's Discover: On now, Starting soon,

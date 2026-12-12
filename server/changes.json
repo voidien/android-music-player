@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.257",
+  "date": "2026-12-12",
+  "title": "Recordings and Live TV channels play in the new look's own player",
+  "notes": [
+   "a recording (Library → Recordings), even one still recording; where you stopped is kept as before",
+   "a Live TV channel, or a programme on now, live from the channel's shared tuner"
+  ]
+ },
+ {
   "version": "0.2.256",
   "date": "2026-12-12",
   "title": "The Calendar has anime you're Watching and your Remind me's too",
@@ -331,16 +340,6 @@
    "The new look marks movies and episodes watched: Mark watched or unwatched, Mark watched up to here, a whole season, a whole show. When Trakt is connected, the marks go to your Trakt history too.",
    "An episode that isn't out yet has Remind me when it's out in its menu in the new look.",
    "The new look is in British English on any English browser, as the rest of Encore TV."
-  ]
- },
- {
-  "version": "0.2.217",
-  "date": "2026-12-11",
-  "title": "TMDB's films and shows in the new look's Discover",
-  "notes": [
-   "Discover in the new look (Account → App & updates → Encore TV's new look → Try it) now has All movies (TMDB) and All shows (TMDB) next to your addon's rows. You can browse them by TMDB's genres, and open any title from there.",
-   "Home is unchanged: its rows are still your addon's.",
-   "A show's Resume button names its episode again (Resume S02E03) instead of only a time."
   ]
  }
 ]
