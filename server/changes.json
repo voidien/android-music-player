@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.228",
+  "date": "2026-12-12",
+  "title": "Leave the kids profile from the new look",
+  "notes": [
+   "In the new look, a kids profile's Account has \"Leave the kids profile\" in place of Sign out. It opens today's Account, where its grown-up's PIN takes the device back, as before. Switch profile is gone from a kids profile's Account and side rail, as a kids profile can't switch."
+  ]
+ },
+ {
   "version": "0.2.227",
   "date": "2026-12-12",
   "title": "The new look on a kids profile",
@@ -383,20 +391,6 @@
   "notes": [
    "The TV app: ⏮ (in the notification and the player's controls) on a Live TV channel goes to the channel before. It went back to the start of what had been kept.",
    "The TV app: notes about playback show over a full-screen video, at the top in the middle: trying another version, nothing plays after this one, the next episode, English audio, the sleep timer. Before, they were on the page behind the video, out of sight."
-  ]
- },
- {
-  "version": "0.2.188",
-  "date": "2026-11-07",
-  "title": "Recordings remember where you stopped, the next episode carries on as sound, and music's screens pair by a code",
-  "notes": [
-   "A Live TV recording keeps where you stopped, like a movie: it's in Continue watching, and Play carries on from there. Watched to its end, it leaves Continue watching.",
-   "While your phone is casting, a recording plays on the TV, as a channel does. A Chromecast can't play recordings, so it plays on the phone and says so.",
-   "Time watching a recording counts in Your stats, under its channel's name (\"… (recorded)\", among Channels).",
-   "In a phone's browser with the screen off, an episode's sound plays on to its end and, with Autoplay on, the next episode carries on as sound too, episode after episode. Before, the next one waited for the screen.",
-   "Music's screens pair by a code or QR, as Encore TV's do: on the screen, Account → Play from your phone → Pair a phone → Show a code. A phone signed in to another profile scans it, or uses Cast → Pair with a screen's code…, and plays on that screen for 12 hours.",
-   "Only notes about playback (trying another version, nothing plays after this one, the next episode, English audio, the sleep timer…) go to the TV app to show over the video. \"Added to Watch later\" and the like stay on the page. (The TV app's half comes with its update.)",
-   "Home no longer asks an admin's Live TV list for a movie's or show's details. It has none, so each ask failed and counted the list as failing."
   ]
  }
 ]

@@ -99,7 +99,9 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   (no heart, no watched marks), `remindable` false, and the router answers `/Encore/List` and `/Encore/Follows` 403
   when the server refuses them, so a title's menu leaves Your list and Follow out; Live TV's remind on a later
   programme says reminders aren't on a kids profile. The server already filters every list to the kid's level; the
-  kids profile's own Home, bedtime and Leave (with the PIN) stay on today's page.
+  kids profile's own Home, bedtime and Leave (with the PIN) stay on today's page. The new look's Account (0.2.228, N22)
+  has Leave the kids profile in place of Sign out: it opens today's `#/account`, whose PIN pad takes the device back;
+  `useCanSwitch` is false for a kid, so no Switch profile there or in the rail.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

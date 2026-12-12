@@ -4792,10 +4792,15 @@ try {
     ok(kidMenu.length && !kidMenu.some((n) => /^(list-|favourite$|follow$|unfollow$|watched)/.test(n)),
       "the new look on a kids profile: a show's menu, no Your list, Follow, heart or watched mark " + JSON.stringify(kidMenu));
     await kp.keyboard.press("Escape");
-    await kp.goto(BASE + "/#/");
-    await kp.waitForSelector("#topbar:not([hidden])");
-    await kp.evaluate(() => { location.hash = "#/account"; });
-    await kp.waitForSelector("#kid-leave .kid-pad");
+    // (0.2.228) the new look's Account: Leave the kids profile in place of Sign out, no Switch; it opens today's Account and its PIN pad
+    await kp.goto(BASE + "/next/#/settings?tab=account");
+    const kidLeave = kp.getByRole("button", { name: "Leave the kids profile" });
+    await kidLeave.waitFor({ timeout: 20000 });
+    ok(!(await kp.getByRole("button", { name: /^(Sign out|Switch)$/ }).count()),
+      "the new look on a kids profile: Account has Leave the kids profile, no Sign out or Switch");
+    await kidLeave.click();
+    await kp.waitForSelector("#kid-leave .kid-pad", { timeout: 20000 });
+    ok(new URL(kp.url()).pathname === "/", "the new look's Leave the kids profile: today's Account, with its PIN pad");
     for (const k of ["1", "1", "1", "1", "ok"]) await kp.click(`#kid-leave [data-k="${k}"]`);
     await kp.waitForFunction(() => /Wrong PIN/.test(document.querySelector("#kid-leave .kid-msg")?.textContent || ""));
     ok(true, "Leave the kids profile: a wrong PIN is refused");
