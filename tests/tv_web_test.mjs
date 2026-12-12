@@ -2560,11 +2560,26 @@ try {
     ok(true, "the new look's Account: a screen open on this profile, with Remote: today's phone remote");
     await scrPage.close();
     await page.evaluate(() => localStorage.removeItem("tv.cast"));   // (no cast to pick up again on the next load)
-    await page.goto(BASE + "/next/#/item/movie:tt0000001");
+    // (0.2.238, step 3) in a browser a movie plays in the new look's own player, through Encore's relay (its one version)
+    await page.goto(BASE + "/next/#/item/movie:tt0000047");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/play/" + encodeURIComponent("a:movie:tt0000001"), { timeout: 15000 }), playBtn.click()]);
-    ok(true, "the new look: Play opens today's player on the movie");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash.startsWith("#/play/movie") && u.hash.includes("tt0000047"), { timeout: 15000 }), playBtn.click()]);
+    await page.waitForFunction(() => { const v = document.querySelector("video");
+      return !!v && /^https?:\/\/[^/]+\/api\/tv\/addon\/media\/movie\/tt0000047\/[0-9a-f]+\?s=/.test(v.currentSrc) && v.currentTime > 1; }, null, { timeout: 30000 });
+    ok(true, "the new look's player: a movie plays through Encore's relay");
+    await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
+      .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === "a:movie:tt0000047"))));
+    ok(true, "the new look's player: its heartbeat (Server stats: watching now)");
+    // several versions: their Versions list, with Encore's
+    await page.goto(BASE + "/next/#/item/movie:tt0000001");
+    const playMany = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    await playMany.waitFor({ timeout: 15000 });
+    await playMany.click();
+    await page.locator("[data-ui=version-name]").first().waitFor({ timeout: 15000 });
+    const vNames = await page.locator("[data-ui=version-name]").allInnerTexts();
+    ok(vNames.length === 3 && vNames.some((n) => /Elsewhere/.test(n)), "the new look's player: Versions lists Encore's versions: " + vNames.join(" | ").replace(/\s+/g, " "));
+    await page.keyboard.press("Escape");
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));

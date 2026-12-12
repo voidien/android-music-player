@@ -1,5 +1,16 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-12 morning: /solo stretch (8h from ~06:55 CST): step 3 begun
+
+- **The briefing's answers** (`.claude/solo-questions.md` "Briefing answers"): step 3 go (their player; the app's
+  bridge last, no APK published without asking); then rebuild the Anime page + YouTube, a bell + New for you, the
+  admin pages (Server stats, then Profiles & server); Calendar (i4) yes; trailers (i3) not now; tests and polish when
+  that runs out. Your stats' chart not picked (N23 stays the door).
+- **Released:** 0.2.238 (step 3's first piece: movies and episodes play in their player in a browser, through
+  Encore's relay).
+- **tsc in the fork** reports 18 errors before any change: `@aiostreams/core` isn't built here (only the web
+  package's deps are installed), so its types are missing. Compare the count; don't chase them.
+
 ## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.237, step 4 begun
 
 - **Released, one at a time:** 0.2.218 (Favourites, watched marks, Remind me, British English: the owner's answers;
@@ -313,6 +324,7 @@
 - **0.2.235:** step 4, the phone remote (a first piece): the new look's More of Encore TV lists `/api/tv/screens` (the profile's open screens, its kids profiles' and paired ones; not in the app on a TV, not for a kids profile), each with Remote, opening today's `#/remote/<id>`. N28. Fork commit 33e3504b3. Test: tv_web_test "the new look's Account: a screen open on this profile, with Remote: today's phone remote" (a screen registered by an EventSource in a second page). Also native_bridge_test's pretend player now delivers its messages in order: the "lock screen's play button" flake (line 405) found and fixed.
 - **0.2.236:** step 4, Account/admin: the new look's Encore TV server card (an admin's) has Downloads too (`/#/downloads`, today's page: what's on the server and its download queue, admins only there as well). Under N24. Fork commit 6afbdd2d5. Tests: tv_web_test "the new look's Account: an admin's Downloads", "the new look's Downloads: today's page".
 - **0.2.237:** step 4, Account: the new look's More of Encore TV card opens with Your other settings (today's `/#/account`: sound, skipping, the next episode's wait, subtitles' look, the PIN lock, addons); not for a kids profile, like the rest of the card. Under N25. Fork commit f15d5f50f. Tests: tv_web_test "the new look's Account: Your other settings, first in More of Encore TV", "the new look's Your other settings: today's Account" (0.2.232's New for you click now takes the second Open).
+- **0.2.238:** step 3, first piece (the owner's go, 2026-12-12): in a browser the new look plays movies and episodes in their player, through Encore's relay (`lib/encore/playback.ts`: PlaybackInfo from `/api/tv/addon/streams` and `/play`, Encore's WebVTT subtitles, `/Sessions/Playing*` to `/api/tv/playing` and `/api/tv/positions`); no watch party, Skip intro or remote sessions yet; the app, Live TV, recordings and YouTube keep today's player. Fork commit b64cc06b5. Tests: tv_web_test "the new look's player: a movie plays through Encore's relay", "…: its heartbeat (Server stats: watching now)", "…: Versions lists Encore's versions" (replacing "the new look: Play opens today's player on the movie").
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

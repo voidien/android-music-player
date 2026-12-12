@@ -595,6 +595,13 @@ picks below, and told the owner:
   reminders, `/Encore/Reminders` in `router.ts`, `lib/encore/remind.ts`). Wrong episode? waits for their player
   (step 3): it needs the version that played, and today's player has it under the picture.
 
+### Step 3, first piece (0.2.238)
+- The owner's go (the briefing, 2026-12-12). In a browser, movies and episodes play in their player through
+  Encore's relay: Versions, subtitles, the heartbeat and where you stopped (docs/encore-tv.md "Step 3"). Next, in
+  this order: Skip intro and Up next from Encore's sources, a browser's sound tracks (webaudio.py) and borrowed English,
+  failover over Encore's versions, Get it ready and Wrong episode?, then the app's bridge. After step 3, the owner's
+  order for step 4: the Anime page and YouTube, a bell with New for you, the admin pages, and the Calendar (i4).
+
 ### The calls as first asked
 1. Approve this plan, or change its order (step 4's order especially).
 2. The new page at `/next/` beside today's, or replace today's page at once? (I'd keep `/next/`.)

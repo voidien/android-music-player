@@ -1071,6 +1071,20 @@ index 037dfb691..275e7de73 100644
    if (guide) {
      const programme = programmeAt(shownProgrammes, at);
      return (
+diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
+index cc66a9875..ce8f8f0b5 100644
+--- a/packages/web/src/app/player/page.tsx
++++ b/packages/web/src/app/player/page.tsx
+@@ -1130,7 +1130,8 @@ function Player({
+                       ? { id: next.playlist, onPlay: next.playEntry }
+                       : undefined
+                   }
+-                  onParty={together}
++                  // Encore TV: no watch party (it needs AIOStreams' own server)
++                  onParty={__ENCORE__ ? undefined : together}
+                   quality={
+                     convertible
+                       ? {
 diff --git a/packages/web/src/app/settings/_components/settings-card.tsx b/packages/web/src/app/settings/_components/settings-card.tsx
 index 21c71771e..6f8104766 100644
 --- a/packages/web/src/app/settings/_components/settings-card.tsx
@@ -3064,14 +3078,17 @@ index 000000000..0c41455ed
 +}
 diff --git a/packages/web/src/lib/encore/play.ts b/packages/web/src/lib/encore/play.ts
 new file mode 100644
-index 000000000..4d54d80ff
+index 000000000..be5ff36ed
 --- /dev/null
 +++ b/packages/web/src/lib/encore/play.ts
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,46 @@
 +/*
-+ * Encore TV: Play, for now, opens today's player (the page at `/`), which
-+ * plays through Encore's server and remembers where you stopped. Back there
-+ * returns here. Their player on Encore's streams is step 3 of the new look.
++ * Encore TV: where Play goes. In a browser a movie or an episode plays in
++ * their player, on Encore's streams (step 3 of the new look: playback.ts).
++ * The rest opens today's player (the page at `/`), which plays through
++ * Encore's server and remembers where you stopped, and Back there returns
++ * here: a channel, a recording, a YouTube video, and everything in the
++ * Encore TV app, whose own player (ExoPlayer) their player doesn't drive yet.
 + */
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { splitId } from './map';
@@ -3091,6 +3108,11 @@ index 000000000..4d54d80ff
 +  return null;
 +}
 +
++/** In the Encore TV app (Android): its own player plays, through today's page. */
++export const inEncoreApp = () =>
++  typeof (window as { EncoreTVAndroid?: unknown }).EncoreTVAndroid !==
++  'undefined';
++
 +/** Hands the item to today's player; false when it isn't something that plays. */
 +export function playInEncore(item: BaseItemDto): boolean {
 +  // A YouTube video: today's watch page (lib/encore/youtube.ts)
@@ -3101,8 +3123,300 @@ index 000000000..4d54d80ff
 +  }
 +  const key = encoreKey(item);
 +  if (!key) return false;
++  // a movie or an episode in a browser: their player (playback.ts)
++  if (key.startsWith('a:') && !inEncoreApp()) return false;
 +  window.location.assign(`/#/play/${encodeURIComponent(key)}`);
 +  return true;
++}
+diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
+new file mode 100644
+index 000000000..cea902145
+--- /dev/null
++++ b/packages/web/src/lib/encore/playback.ts
+@@ -0,0 +1,284 @@
++/*
++ * Encore TV: their player on Encore's streams (step 3 of the new look). A
++ * movie's or an episode's versions come from Encore's addon routes, and the
++ * one played comes through Encore's own relay (`/api/tv/addon/media/…`, a
++ * link the server signed for this profile): the addon's and Real-Debrid's
++ * links never reach the page. Where you are goes back to Encore as today's
++ * player sends it: the heartbeat (`/api/tv/playing`: Stats, Server stats,
++ * the screen phones see, Trakt) and where you stopped (`/api/tv/positions`).
++ */
++import type {
++  BaseItemDto,
++  MediaStream,
++  PlaybackInfoResponse,
++  SourceInfo,
++} from '@/lib/jellyfin/types';
++import { encore } from './api';
++import { splitId } from './map';
++
++const TICKS_PER_SECOND = 10_000_000;
++
++/** One version as Encore lists it (`/api/tv/addon/streams`). */
++interface EncoreVersion {
++  v: string;
++  name?: string;
++  lines?: string[];
++  filename?: string;
++  height?: number | null;
++  codec?: string | null;
++  hdr?: boolean;
++  dv?: boolean;
++  size?: number | null;
++  container?: string;
++  cached?: boolean | null;
++  other?: boolean;
++  channels?: string | null;
++  audio_langs?: string[] | null;
++  seeders?: number | null;
++}
++
++/** How to play one version (`/api/tv/addon/play`): always through Encore's relay. */
++interface EncorePlan {
++  url: string;
++  container?: string;
++  version?: EncoreVersion;
++  subtitles?: { id: string; lang?: string; label?: string; url: string }[];
++}
++
++/** A movie's or an episode's key on Encore (`movie`, `tt…`), or null for anything else. */
++export function addonOf(
++  itemId: string
++): { kind: 'movie' | 'series'; item: string } | null {
++  const { kind, id } = splitId(itemId);
++  if (kind === 'movie') return { kind: 'movie', item: id };
++  if (kind === 'episode') return { kind: 'series', item: id };
++  return null;
++}
++
++const path = (a: { kind: string; item: string }) =>
++  `${a.kind}/${encodeURIComponent(a.item)}`;
++
++function source(v: EncoreVersion, runTimeTicks?: number): SourceInfo {
++  const tags = [v.dv && 'DV', v.hdr && 'HDR'].filter(Boolean) as string[];
++  return {
++    Protocol: 'Http',
++    Id: v.v,
++    Type: 'Default',
++    Name: v.filename || v.name || '',
++    Container: v.container || undefined,
++    Size: v.size ?? undefined,
++    IsRemote: true,
++    SupportsDirectPlay: true,
++    SupportsDirectStream: false,
++    SupportsTranscoding: false,
++    RequiredHttpHeaders: {},
++    RunTimeTicks: runTimeTicks,
++    MediaStreams: [],
++    DefaultSubtitleStreamIndex: -1,
++    aiostreams: {
++      id: v.v,
++      name: v.name || v.filename || '',
++      description: (v.lines ?? []).join('\n'),
++      addon: '',
++      cached: v.cached ?? undefined,
++      resolution: v.height ? `${v.height}p` : undefined,
++      encode: v.codec ?? undefined,
++      visualTags: tags,
++      audioTags: [],
++      audioChannels: v.channels ? [v.channels] : [],
++      languages: v.audio_langs ?? [],
++      size: v.size ?? undefined,
++      seeders: v.seeders ?? undefined,
++      filename: v.filename || undefined,
++      type: 'http',
++    },
++  };
++}
++
++/** Encore's subtitles for the version (its own, the addons', OpenSubtitles), as WebVTT through Encore. */
++function subtitleStreams(plan: EncorePlan): MediaStream[] {
++  return (plan.subtitles ?? []).map((s, i) => ({
++    Type: 'Subtitle',
++    Index: i,
++    IsExternal: true,
++    SupportsExternalStream: true,
++    IsTextSubtitleStream: true,
++    IsDefault: false,
++    IsForced: false,
++    Codec: 'webvtt',
++    Language: s.lang || undefined,
++    DisplayTitle: s.label || s.lang || `Subtitle ${i + 1}`,
++    Title: s.label || undefined,
++    DeliveryMethod: 'External',
++    DeliveryUrl: s.url,
++    IsExternalUrl: false,
++  }));
++}
++
++/**
++ * `POST /Items/<id>/PlaybackInfo`: the versions; with `MediaSourceId`, the one
++ * to play too, with its address (Encore's relay) and subtitles.
++ */
++export async function playbackInfo(
++  itemId: string,
++  body: { MediaSourceId?: string; Fresh?: boolean; Refresh?: boolean },
++  runTimeTicks?: number,
++  signal?: AbortSignal
++): Promise<PlaybackInfoResponse> {
++  const a = addonOf(itemId);
++  if (!a) return { MediaSources: [] };
++  const fresh = body.Refresh ? '?fresh=1' : '';
++  const listed = await encore<{ versions?: EncoreVersion[] }>(
++    'GET',
++    `/api/tv/addon/streams/${path(a)}${fresh}`,
++    undefined,
++    signal
++  );
++  const sources = (listed.versions ?? []).map((v) => source(v, runTimeTicks));
++  const named = body.MediaSourceId;
++  if (!named) return { MediaSources: sources };
++  const plan = await encore<EncorePlan>(
++    'GET',
++    `/api/tv/addon/play/${path(a)}?v=${encodeURIComponent(named)}`,
++    undefined,
++    signal
++  );
++  const playing =
++    sources.find((s) => s.Id === named) ??
++    (plan.version ? source(plan.version, runTimeTicks) : undefined);
++  if (playing) {
++    playing.Path = new URL(plan.url, location.href).toString();
++    playing.Container = plan.container || playing.Container;
++    playing.MediaStreams = subtitleStreams(plan);
++    if (!sources.includes(playing)) sources.unshift(playing);
++  }
++  return { MediaSources: sources, PlaySessionId: named };
++}
++
++/** This browser as a screen of Encore's (today's page's id for it, so both are one device). */
++function deviceId(): string {
++  const key = 'tv.screenId';
++  try {
++    const kept = JSON.parse(localStorage.getItem(key) ?? 'null');
++    if (typeof kept === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(kept))
++      return kept;
++  } catch {
++    /* a new one below */
++  }
++  const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
++    (b % 36).toString(36)
++  ).join('');
++  try {
++    localStorage.setItem(key, JSON.stringify(id));
++  } catch {
++    /* private browsing: an id for this page only */
++  }
++  return id;
++}
++
++/** What Encore keeps about a movie or an episode played (tv.clean_addon_item). */
++function videoOf(item: BaseItemDto, version: string | undefined) {
++  const a = addonOf(item.Id ?? '');
++  if (!a) return null;
++  const episode = a.kind === 'series';
++  const runtime = item.RunTimeTicks
++    ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND)
++    : 0;
++  const pic = (url: string | null | undefined) =>
++    url && /^https?:\/\//.test(url) ? url : undefined;
++  const tagged = (kind: 'Primary' | 'Thumb') => pic(item.ImageTags?.[kind]);
++  return {
++    id: `a:${a.kind}:${a.item}`,
++    name: (episode ? item.SeriesName : item.Name) || undefined,
++    ...(episode && {
++      show: item.SeriesId ? splitId(item.SeriesId).id : undefined,
++      season: item.ParentIndexNumber ?? undefined,
++      episode: item.IndexNumber ?? undefined,
++      episode_name: item.Name || undefined,
++    }),
++    duration: runtime || undefined,
++    poster: pic(item.SeriesPrimaryImageTag) ?? tagged('Primary') ?? undefined,
++    thumb: tagged('Primary') ?? tagged('Thumb'),
++    version,
++  };
++}
++
++/** One playback's reports, as their reporter sends them (lib/playback/reporter.ts). */
++interface Report {
++  ItemId?: string;
++  MediaSourceId?: string;
++  PositionTicks?: number;
++  RunTimeTicks?: number;
++  IsPaused?: boolean;
++  EventName?: string;
++}
++
++const SAVE_EVERY_MS = 60_000;
++const BEAT_EVERY_MS = 30_000;
++let last: {
++  id: string;
++  savedAt: number;
++  beatAt: number;
++  paused?: boolean;
++} | null = null;
++
++/**
++ * `/Sessions/Playing`, `…/Progress`, `…/Stopped`: the heartbeat on a change and
++ * every 30 s, where you are on a pause, a stop and once a minute (as today's
++ * player: fewer writes).
++ */
++export async function reportPlayback(
++  phase: 'start' | 'progress' | 'stop',
++  r: Report,
++  itemOf: (id: string) => Promise<BaseItemDto | null>
++): Promise<void> {
++  if (!r.ItemId || !addonOf(r.ItemId)) return;
++  const item = await itemOf(r.ItemId).catch(() => null);
++  const video = item && videoOf(item, r.MediaSourceId);
++  if (!video) return;
++  const pos = Math.max(
++    0,
++    Math.floor((r.PositionTicks ?? 0) / TICKS_PER_SECOND)
++  );
++  const dur = r.RunTimeTicks
++    ? Math.floor(r.RunTimeTicks / TICKS_PER_SECOND)
++    : (video.duration ?? 0);
++  const now = Date.now();
++  const same = last?.id === video.id;
++  const changed =
++    !same || last?.paused !== !!r.IsPaused || phase !== 'progress';
++  const state = same && last ? last : { id: video.id, savedAt: now, beatAt: 0 };
++  last = state;
++  const sends: Promise<unknown>[] = [];
++  if (phase === 'stop' || changed || now - state.beatAt >= BEAT_EVERY_MS) {
++    state.beatAt = now;
++    sends.push(
++      encore(
++        'POST',
++        '/api/tv/playing',
++        phase === 'stop'
++          ? { device: deviceId(), stopped: true }
++          : {
++              device: deviceId(),
++              video,
++              pos,
++              dur: dur || undefined,
++              playing: !r.IsPaused,
++            }
++      )
++    );
++  }
++  state.paused = !!r.IsPaused;
++  const save =
++    phase === 'stop' ||
++    r.EventName === 'Pause' ||
++    (phase === 'progress' && now - state.savedAt >= SAVE_EVERY_MS);
++  if (save && pos > 0) {
++    state.savedAt = now;
++    sends.push(
++      encore('POST', '/api/tv/positions', { video, pos, dur: dur || 0 })
++    );
++  }
++  if (phase === 'stop') last = null;
++  await Promise.all(sends.map((p) => p.catch(() => undefined)));
 +}
 diff --git a/packages/web/src/lib/encore/remind.ts b/packages/web/src/lib/encore/remind.ts
 new file mode 100644
@@ -3158,10 +3472,10 @@ index 000000000..efaeb1e01
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..29ac38eac
+index 000000000..98566bcfa
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1236 @@
+@@ -0,0 +1,1272 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -3222,6 +3536,7 @@ index 000000000..29ac38eac
 +  youtubeView,
 +} from './youtube';
 +import { ANIME_VIEW, animeGenres, animePage, animeView } from './anime';
++import { playbackInfo, reportPlayback } from './playback';
 +
 +type Method = 'GET' | 'POST' | 'DELETE';
 +interface Request {
@@ -4035,6 +4350,41 @@ index 000000000..29ac38eac
 +      }
 +      // A person's work, a calendar: come with their screens
 +      return page([]);
++    },
++  ],
++  // Their player on Encore's streams (lib/encore/playback.ts): a movie's or an episode's versions, the one played
++  // through Encore's relay, and where you are back to Encore
++  [
++    'POST',
++    /^\/Items\/([^/]+)\/PlaybackInfo$/,
++    async ({ match, body, signal }) => {
++      const id = decodeURIComponent(match[1]);
++      const item = await itemById(id).catch(() => null);
++      return playbackInfo(
++        id,
++        (body ?? {}) as { MediaSourceId?: string; Refresh?: boolean },
++        item?.RunTimeTicks ?? undefined,
++        signal
++      );
++    },
++  ],
++  // Other devices to control from here: not from Encore yet (today's page has Cast and the phone remote)
++  ['GET', /^\/Sessions$/, async () => []],
++  // Skip intro and the like: not from Encore yet (the player's own Skip buttons come with a later piece)
++  ['GET', /^\/MediaSegments\/([^/]+)$/, async () => ({ Items: [] })],
++  [
++    'POST',
++    /^\/Sessions\/Playing(\/Progress|\/Stopped)?$/,
++    async ({ match, body }) => {
++      const phase = !match[1]
++        ? 'start'
++        : match[1] === '/Stopped'
++          ? 'stop'
++          : 'progress';
++      await reportPlayback(phase, (body ?? {}) as object, itemById);
++      // Continue watching and Resume show where you stopped
++      if (phase === 'stop') watched.drop();
++      return undefined;
 +    },
 +  ],
 +  // One item: a title, a season, an episode

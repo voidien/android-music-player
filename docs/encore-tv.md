@@ -54,6 +54,20 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   marked not takes it back off; watching to the end again lifts a "not watched"). Not in the new look yet: ratings,
   Calendar, Activity, Playlists, Watch
   together, their GPU player engine. Remove from Continue watching forgets where you stopped.
+- **Step 3, their player on Encore's streams** (the owner's go, 2026-12-12; `lib/encore/playback.ts`):
+  **0.2.238, the first piece:** in a browser a movie or an episode plays in their player, not today's. Their
+  Versions list is Encore's (`POST /Items/<id>/PlaybackInfo` → `/api/tv/addon/streams`: name, lines, resolution,
+  HDR/DV, size). The version played comes from `/api/tv/addon/play?v=`: its address is Encore's relay
+  (`/api/tv/addon/media/…`, signed for the profile), and its subtitles are Encore's WebVTT (its own, the addons',
+  OpenSubtitles), so no addon or Real-Debrid link reaches the page. Their reporter's `/Sessions/Playing`, `…/Progress`
+  and `…/Stopped` become today's heartbeat (`/api/tv/playing`, on a change and every 30 s: Stats, Server stats,
+  Trakt, the screen a phone sees; the device id is today's `tv.screenId`) and where you stopped
+  (`/api/tv/positions`, on a pause, a stop and once a minute). Resume starts where you stopped. Not in this piece:
+  no watch party (it needs AIOStreams' own server), no Skip intro (`/MediaSegments` answers none yet), and no other
+  devices to control (`/Sessions` answers none). Up next, the
+  borrowed English audio and a browser's Audio menu from the server, Get it ready, Wrong episode? and the app's
+  bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. Live TV, recordings and YouTube
+  still play in today's player.
 - **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):
   **Your list** (0.2.219) is a library of its own in Discover (`view:list:mine`, from `/api/tv/addon/library`), its
   statuses (Want to watch, Watching, Watched) as its genres (`LIST_VIEW`, `listPage` in `router.ts`); not a row on Home.
