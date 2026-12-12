@@ -7,7 +7,11 @@
   admin pages (Server stats, then Profiles & server); Calendar (i4) yes; trailers (i3) not now; tests and polish when
   that runs out. Your stats' chart not picked (N23 stays the door).
 - **Released:** 0.2.238 (step 3's first piece: movies and episodes play in their player in a browser, through
-  Encore's relay).
+  Encore's relay), 0.2.239 (Skip intro, recap and credits there, from Encore's sources).
+- **Looking at /next/ with the look script** (`look.mjs` serves `/next/` from `dist-encore` via page.route):
+  Chromium then blocks the page's fetches to TheIntroDB on 127.0.0.1 (Local Network Access). Launch it with
+  `--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults` (`LOOK_ARGS`). The real
+  tests are served by the server and don't need this.
 - **tsc in the fork** reports 18 errors before any change: `@aiostreams/core` isn't built here (only the web
   package's deps are installed), so its types are missing. Compare the count; don't chase them.
 
@@ -325,6 +329,7 @@
 - **0.2.236:** step 4, Account/admin: the new look's Encore TV server card (an admin's) has Downloads too (`/#/downloads`, today's page: what's on the server and its download queue, admins only there as well). Under N24. Fork commit 6afbdd2d5. Tests: tv_web_test "the new look's Account: an admin's Downloads", "the new look's Downloads: today's page".
 - **0.2.237:** step 4, Account: the new look's More of Encore TV card opens with Your other settings (today's `/#/account`: sound, skipping, the next episode's wait, subtitles' look, the PIN lock, addons); not for a kids profile, like the rest of the card. Under N25. Fork commit f15d5f50f. Tests: tv_web_test "the new look's Account: Your other settings, first in More of Encore TV", "the new look's Your other settings: today's Account" (0.2.232's New for you click now takes the second Open).
 - **0.2.238:** step 3, first piece (the owner's go, 2026-12-12): in a browser the new look plays movies and episodes in their player, through Encore's relay (`lib/encore/playback.ts`: PlaybackInfo from `/api/tv/addon/streams` and `/play`, Encore's WebVTT subtitles, `/Sessions/Playing*` to `/api/tv/playing` and `/api/tv/positions`); no watch party, Skip intro or remote sessions yet; the app, Live TV, recordings and YouTube keep today's player. Fork commit b64cc06b5. Tests: tv_web_test "the new look's player: a movie plays through Encore's relay", "…: its heartbeat (Server stats: watching now)", "…: Versions lists Encore's versions" (replacing "the new look: Play opens today's player on the movie").
+- **0.2.239:** step 3, second piece: Skip intro, recap and credits in the new look's player (`/MediaSegments/<id>` → `segmentsOf` in `lib/encore/playback.ts`: AniSkip via `/api/tv/anime/skips`, TheIntroDB/IntroDB asked from the page via `/api/tv/shows/skips`, else the learned intro; for the length the player measured; the profile's Off choices left out; Skip or a button is their player's own setting, a button by default). Fork commit 57934dfeb. Tests: tv_web_test "the new look's player: Skip intro, from Encore's sources (TheIntroDB)".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

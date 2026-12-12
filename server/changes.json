@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.239",
+  "date": "2026-12-12",
+  "title": "Skip intro in the new look's player",
+  "notes": [
+   "The new look's player has Skip intro, Skip recap and Skip credits, with the same times as today's player: AniSkip for anime, TheIntroDB or IntroDB for shows, or the intro Encore learned from your skips. Anything you set to Off in Account stays off.",
+   "When the credits' start is known, the next episode is offered there."
+  ]
+ },
+ {
   "version": "0.2.238",
   "date": "2026-12-12",
   "title": "The new look's own player, in a browser",
@@ -362,18 +371,6 @@
    "It still prefers a dual-audio version (it's how the English is lined up) and one that's already on Real-Debrid.",
    "The list of versions to take English from shows the smallest first.",
    "The next episodes follow a version only if you picked it yourself."
-  ]
- },
- {
-  "version": "0.2.199",
-  "date": "2026-11-13",
-  "title": "English audio tries another version when the first can't lend",
-  "notes": [
-   "When the version English audio would come from can't be used (Real-Debrid won't fetch it, it isn't on Real-Debrid, or it has no English after all), the next version with English is tried, up to three. The track says which version it came from.",
-   "A version you're adding English audio to that isn't on Real-Debrid yet is fetched there first, as the other version already was.",
-   "When it still can't be done, the version says Real-Debrid's own reason instead of \"Something went wrong\".",
-   "Real-Debrid's file details and lighter copy are only asked for files it can stream, and not asked again for an hour after it says no.",
-   "When a page can't reach your server, it tries once more a second later before saying so."
   ]
  }
 ]

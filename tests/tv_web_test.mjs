@@ -2571,6 +2571,10 @@ try {
     await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
       .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === "a:movie:tt0000047"))));
     ok(true, "the new look's player: its heartbeat (Server stats: watching now)");
+    // (0.2.239) Skip intro in the new look's player: an episode's times from Encore's sources (TheIntroDB, asked from the page)
+    await page.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+    await page.locator("[data-ui=skip-segment]", { hasText: "Skip intro" }).waitFor({ timeout: 30000 });
+    ok(true, "the new look's player: Skip intro, from Encore's sources (TheIntroDB)");
     // several versions: their Versions list, with Encore's
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playMany = page.getByRole("button", { name: /^(Play|Resume)/ }).first();

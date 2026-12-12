@@ -63,8 +63,13 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   and `…/Stopped` become today's heartbeat (`/api/tv/playing`, on a change and every 30 s: Stats, Server stats,
   Trakt, the screen a phone sees; the device id is today's `tv.screenId`) and where you stopped
   (`/api/tv/positions`, on a pause, a stop and once a minute). Resume starts where you stopped. Not in this piece:
-  no watch party (it needs AIOStreams' own server), no Skip intro (`/MediaSegments` answers none yet), and no other
-  devices to control (`/Sessions` answers none). Up next, the
+  no watch party (it needs AIOStreams' own server), and no other devices to control (`/Sessions` answers none).
+  **0.2.239:** Skip intro, recap and credits (`/MediaSegments/<id>` → `segmentsOf`). The times come from today's
+  player's sources: AniSkip for an anime (`/api/tv/anime/skips`), TheIntroDB then IntroDB for a show (asked from the
+  page, as their terms want; `/api/tv/shows/skips` names where), else the intro learned from hand skips. They're
+  looked up for the length the player measured (from its reports, up to 20 s, else the title's runtime). What the
+  profile set to Off in Account is left out. Skip or a button is their player's own setting, a button by default.
+  Their Up next comes at the credits when they're known. Still to come: learning hand skips, the
   borrowed English audio and a browser's Audio menu from the server, Get it ready, Wrong episode? and the app's
   bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. Live TV, recordings and YouTube
   still play in today's player.
