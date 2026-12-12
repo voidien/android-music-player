@@ -3936,10 +3936,10 @@ index 000000000..2f05f0961
 +  );
 +}
 diff --git a/packages/web/src/app/item/_components/collection.tsx b/packages/web/src/app/item/_components/collection.tsx
-index 3318f4a31..e475e5619 100644
+index 3318f4a31..5888d384f 100644
 --- a/packages/web/src/app/item/_components/collection.tsx
 +++ b/packages/web/src/app/item/_components/collection.tsx
-@@ -22,12 +22,20 @@ import type {
+@@ -22,12 +22,26 @@ import type {
    CollectionExtension,
    CollectionPart,
  } from '@/lib/jellyfin/types';
@@ -3951,16 +3951,22 @@ index 3318f4a31..e475e5619 100644
    const parts = extension?.sources ?? [];
    const [picked, setPicked] = useSearchParam('part');
 +  // (Encore TV: a YouTube channel's or playlist's videos, newest first: lib/encore/youtube.ts)
++  // (a channel's own page has its playlists above them, as a row: `youtubeMembers` asked for BoxSet)
 +  if (__ENCORE__ && youtubeParent(parent.Id))
 +    return (
-+      <Section name="collection" title={t`Videos`}>
-+        <MemberGrid parentId={parent.Id!} />
-+      </Section>
++      <>
++        {/^ytchannel:[^:]+$/.test(parent.Id!) && (
++          <SubCollections parent={parent} />
++        )}
++        <Section name="collection" title={t`Videos`}>
++          <MemberGrid parentId={parent.Id!} />
++        </Section>
++      </>
 +    );
    if (parts.length < 2)
      return (
        <>
-@@ -146,7 +154,10 @@ function SubCollections({ parent }: { parent: BaseItemDto }) {
+@@ -146,7 +160,10 @@ function SubCollections({ parent }: { parent: BaseItemDto }) {
    return (
      <MediaRow
        id="sub-collections"
