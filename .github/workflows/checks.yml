@@ -1,10 +1,13 @@
-# Tests on push, for the parts a push changed: the server's test suites, and (off the publishing
-# branches) an Android build + lint that is NOT published to phones. A commit already checked
-# green (a deploy pushing it to another branch) isn't checked again.
+# Checks on GitHub's free runners (the owner, 2026-12-12: Forgejo pushes a mirror here, and the repo is public, so
+# its standard runners cost nothing). It runs exactly what releases are gated on, tools/ci-full.sh, on each push to
+# the release branch, and keeps the logs. It publishes nothing: the apps' own workflows (android.yml,
+# android-tv.yml) are switched off here, as APKs are published from the owner's PC (tools/publish_apk.sh).
+# The gate stays tools/ci-full.sh on that PC until the owner says otherwise; this is a second, independent run.
 name: Checks
 
 on:
   push:
+    branches: [ccr-24ed2358-dv4y3a]
   workflow_dispatch:
 
 concurrency:
@@ -13,178 +16,33 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read   # (plan: was this very commit already checked, on another branch)
 
 jobs:
-  # What this push needs (GitHub Actions minutes are limited): only the parts it changed, and
-  # nothing at all for a commit already checked green (a deploy pushes the tested commit again)
-  plan:
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
-    timeout-minutes: 5
-    outputs:
-      server: ${{ steps.p.outputs.server }}
-      android: ${{ steps.p.outputs.android }}
-      tv: ${{ steps.p.outputs.tv }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: p
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          done=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=5" --jq '.total_count' 2>/dev/null || echo 0)
-          if [ "${done:-0}" != "0" ]; then
-            echo "This commit was already checked green: nothing to do."
-            echo "server=false" >> "$GITHUB_OUTPUT"; echo "android=false" >> "$GITHUB_OUTPUT"; echo "tv=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # changed since the branch was last checked green (not just since the last push: a run a newer
-          # push cancelled didn't check its part)
-          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
-          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$base" "$GITHUB_SHA"; then
-            files=ALL   # a new branch, history rewritten, or nothing green yet: everything
-          else
-            files=$(git diff --name-only "$base" "$GITHUB_SHA")
-          fi
-          echo "$files"
-          has() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
-          has '^(server|web|web-shared|web-tv|tests|tools|dist|docker|Dockerfile|requirements)|^\.github/workflows/checks\.yml$' && s=true || s=false
-          has '^android/|^\.github/workflows/checks\.yml$' && a=true || a=false
-          has '^android-tv/|^\.github/workflows/checks\.yml$' && t=true || t=false
-          echo "server=$s android=$a tv=$t"
-          { echo "server=$s"; echo "android=$a"; echo "tv=$t"; } >> "$GITHUB_OUTPUT"
-
-  server:
-    needs: plan
-    if: needs.plan.outputs.server == 'true'
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
-    timeout-minutes: 20
+  cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"   # (as the owner's PC)
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install
+      - name: System packages (ffmpeg, Chromium's libraries, DejaVu for the focus-ring checks)
         run: |
-          pip install "ytmusicapi==1.12.3" "yt-dlp==2026.8.19" pytest pyflakes cryptography   # (cryptography: only the tests use it, as an independent check of passkey signatures)
-          mkdir -p "$RUNNER_TEMP/node" && cd "$RUNNER_TEMP/node" && npm init -y >/dev/null && npm i playwright@1.65.2 >/dev/null
-          # Chromium's system libraries need sudo: on your own runner without it, install them once
-          # by hand (sudo npx playwright@1.65.2 install-deps chromium)
-          if sudo -n true 2>/dev/null; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
-      - name: Lint (pyflakes)
-        run: python -m pyflakes server/ tests/
-      - name: The installer holds this code (servers install from it)
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg fonts-dejavu-core
+          sudo npx -y playwright@1.65.2 install-deps chromium
+      - name: Every check (tools/ci-full.sh)
         run: |
-          python tools/build_installer.py
-          git diff --exit-code --stat dist/ || { echo "dist/install_encore.py is stale. Run python3 tools/build_installer.py and commit it."; exit 1; }
-      - name: Unit tests
-        run: python -m pytest -q tests/test_normalize.py tests/test_tv.py tests/test_store.py tests/test_webauthn.py tests/test_addons.py tests/test_anime.py tests/test_settings.py tests/test_bandwidth.py
-      - name: Smoke test
-        run: python tests/smoke_test.py
-      - name: Encore TV smoke test
-        run: python tests/tv_smoke_test.py
-      - name: Encore TV movies and shows (Stremio addons)
-        run: python tests/tv_addons_test.py
-      - name: Encore TV Live TV (IPTV)
-        run: python tests/livetv_test.py
-      - name: Encore TV Anime tab (AniList)
-        run: python tests/tv_anime_test.py
-      - name: Security test
-        run: python tests/security_test.py
-      - name: Audit test
-        run: python tests/audit_test.py
-      - name: Audit test (resource limits, shared caches; both sites)
-        run: python tests/audit_extra_test.py
-      - name: Shared Kotlin (android/ and android-tv/) is the same code
-        run: python tools/sync_shared.py --check
-      - name: YouTube link reader test (what a shared or tapped link points at)
-        run: node tests/links_test.mjs
-      - name: Backup server (tools/failover) on two pretend machines
-        run: bash tests/failover_test.sh
-      - name: Android bridge test (web app in Chromium)
-        run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/native_bridge_test.mjs
-      - name: Music casting test (start casting first, in Chromium)
-        run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/music_cast_test.mjs
-      - name: Passkey test (both pages in Chromium with a virtual fingerprint reader)
-        run: NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/passkey_test.mjs
-      - name: Encore TV web test (video page in Chromium)
-        run: |
-          command -v ffmpeg >/dev/null || { sudo -n true 2>/dev/null && sudo apt-get update -q && sudo apt-get install -y -q ffmpeg; } \
-            || { echo "::error::ffmpeg is missing on this runner: install it once (sudo apt install ffmpeg)"; exit 1; }
-          NODE_PATH="$RUNNER_TEMP/node/node_modules" node tests/tv_web_test.mjs
-
-  android:
-    # the publishing branches build in android.yml already
-    needs: plan
-    if: needs.plan.outputs.android == 'true' && github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@v3   # the Android SDK: already on GitHub's machines, installed once on your own runner
-        with:
-          packages: platform-tools   # (its default also asks for "tools", which newer SDKs no longer have)
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build
-        working-directory: android
-        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
-      - name: Lint
-        working-directory: android
-        continue-on-error: true
-        run: ./gradlew --no-daemon --console=plain lintRelease
-      - name: Lint report
+          bash tools/ci-full.sh gh 2>&1 | tee "$RUNNER_TEMP/cycle.log"
+          tail -1 "$RUNNER_TEMP/cycle.log" | grep -qx "CYCLE GREEN"   # (its last line says, as on the PC)
+      - name: The logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-lint
-          path: android/app/build/reports/lint-results-release.*
+          name: ci-logs
+          path: /tmp/encore-ci/gh
           if-no-files-found: ignore
-
-  android-tv:
-    # Encore TV's app: built (unsigned) when it changed, to check it compiles; android-tv.yml publishes
-    needs: plan
-    if: needs.plan.outputs.tv == 'true' && github.ref_name != 'ccr-24ed2358-dv4y3a' && github.ref_name != 'android-app'
-    runs-on: ${{ vars.ENCORE_RUNNER || 'ubuntu-latest' }}   # your own server when the variable ENCORE_RUNNER is self-hosted
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@v3   # the Android SDK: already on GitHub's machines, installed once on your own runner
-        with:
-          packages: platform-tools   # (its default also asks for "tools", which newer SDKs no longer have)
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build
-        working-directory: android-tv
-        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
-      - name: Unit tests (the Sound tools' maths)
-        working-directory: android-tv
-        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
-      - name: Unit test report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-tv-unit-tests
-          path: android-tv/app/build/reports/tests/testDebugUnitTest
-          if-no-files-found: ignore
-      - name: Lint
-        working-directory: android-tv
-        continue-on-error: true
-        run: ./gradlew --no-daemon --console=plain lintRelease
-      - name: Lint report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-tv-lint
-          path: android-tv/app/build/reports/lint-results-release.*
-          if-no-files-found: ignore
+          retention-days: 14
