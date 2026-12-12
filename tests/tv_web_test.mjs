@@ -5,7 +5,7 @@
 //                                      Encore TV's site 8294, media 9296)
 // Test clips are AV1 + Opus: Playwright's Chromium had no H.264 until 1.65 (real Chrome has H.264 and AAC).
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, copyFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,6 +60,9 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi
   "-f", "lavfi", "-i", "sine=frequency=880:duration=20", "-map", "0:v", "-map", "1:a", "-map", "2:a", "-t", "20", "-c:v", "libvpx-vp9", "-deadline", "realtime",
   "-cpu-used", "8", "-g", "25", "-ac", "2", "-c:a", "libopus", "-b:a", "48k", "-metadata:s:a:0", "language=jpn", "-metadata:s:a:1", "language=eng",
   "-disposition:a:0", "default", "-disposition:a:1", "0", "-f", "webm", path.join(files, "dual-sound.webm")]);
+// a 6-minute episode for a skip by hand (the new look's player learns it): VP9, no sound, played in place of the relay's file
+execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=2", "-t", "360", "-c:v", "libvpx-vp9",
+  "-deadline", "realtime", "-cpu-used", "8", "-b:v", "40k", "-g", "4", "-an", "-f", "webm", path.join(files, "long-episode.webm")]);
 // Live TV's channels (mock_media.py's IPTV list: /files/live.ts): AV1 picture, no sound (this Chromium has no AAC), read as if live
 execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25", "-t", "60", "-c:v", av1, ...speed, "-g", "25",
   "-an", "-f", "matroska", path.join(files, "live.ts")]);
@@ -2599,6 +2602,21 @@ try {
     await page.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
     await page.locator("[data-ui=skip-segment]", { hasText: "Skip intro" }).waitFor({ timeout: 30000 });
     ok(true, "the new look's player: Skip intro, from Encore's sources (TheIntroDB)");
+    // (0.2.241) a skip forward by hand early in an episode: learned for the show's season (season 2: nothing else asks it)
+    const longEp = readFileSync(path.join(files, "long-episode.webm"));   // (answered in parts, as the relay does: seeking needs it)
+    await page.route(/\/api\/tv\/addon\/media\/series\/tt0000002:2:1\//, (r) => {
+      const m = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range || "");
+      const a = m ? +m[1] : 0, b = m && m[2] ? +m[2] : longEp.length - 1;
+      return r.fulfill({ status: m ? 206 : 200, body: longEp.subarray(a, b + 1), contentType: "video/webm",
+        headers: { "Accept-Ranges": "bytes", ...(m && { "Content-Range": `bytes ${a}-${b}/${longEp.length}` }) } });
+    });
+    await page.goto(BASE + "/next/#/play/episode:tt0000002:2:1");
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.duration > 300 && !v.paused && v.currentTime > 4; }, null, { timeout: 30000 });
+    await page.evaluate(() => { document.querySelector("video").currentTime = 50; });
+    await waitFor(page, () => fetch("/api/tv/shows/skips/series/tt0000002:2:2?len=360").then((r) => r.json())
+      .then((d) => d.learned.some((x) => x.category === "intro" && x.start >= 3 && x.start < 8 && Math.abs(x.end - 50) < 2)), null, { timeout: 20000 });
+    ok(true, "the new look's player: a skip by hand early in an episode, learned for the show (its next episodes' Skip intro)");
+    await page.unroute(/\/api\/tv\/addon\/media\/series\/tt0000002:2:1\//);
     // several versions: their Versions list, with Encore's
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playMany = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
@@ -2607,6 +2625,7 @@ try {
     await page.locator("[data-ui=version-name]").first().waitFor({ timeout: 15000 });
     const vNames = await page.locator("[data-ui=version-name]").allInnerTexts();
     ok(vNames.length === 3 && vNames.some((n) => /Elsewhere/.test(n)), "the new look's player: Versions lists Encore's versions: " + vNames.join(" | ").replace(/\s+/g, " "));
+    ok(!(await page.locator("[data-name=copy-link]").count()), "the new look's Versions: no Copy stream link (no stream links on devices)");
     await page.keyboard.press("Escape");
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);

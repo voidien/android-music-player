@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.241",
+  "date": "2026-12-12",
+  "title": "The new look's player learns the intros you skip",
+  "notes": [
+   "In the new look's player, skipping forward by hand early in a show's episode now teaches Encore that show's intro, as today's player does: the next episodes get Skip intro even where TheIntroDB and IntroDB have nothing. With your TheIntroDB key in Account, it offers to send the intro there too.",
+   "When English audio from another version is ready, the new look's player starts in it, as today's player does.",
+   "The new look no longer offers \"Copy stream link\": Encore's versions play only through your server."
+  ]
+ },
+ {
   "version": "0.2.240",
   "date": "2026-12-12",
   "title": "The new look's player has every sound track in a browser",
@@ -358,17 +368,6 @@
   "notes": [
    "Where TMDB has a long anime's story arcs, like One Piece's East Blue and Alabasta, its episodes are grouped by arc instead of in blocks of 50. Episodes no arc covers yet, usually the newest, still come in blocks of 50.",
    "This applies when the anime is a single entry numbered from episode 1, as One Piece is. Shows split into separate seasons keep their blocks of 50."
-  ]
- },
- {
-  "version": "0.2.201",
-  "date": "2026-11-13",
-  "title": "Long anime lists in blocks you can fold",
-  "notes": [
-   "An anime with more than 50 episodes in one season, like One Piece, now shows them in blocks of 50 under headings that fold open and shut. The block with your next episode is open, and each heading says how far you are.",
-   "Go straight to an episode by typing its number with the remote, or in the Go to episode box on a computer or phone.",
-   "Hide watched and Newest first switches sit above the list.",
-   "Only the open block is drawn, so these pages open much faster on the TV."
   ]
  }
 ]

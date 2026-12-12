@@ -75,8 +75,15 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   one the browser can't play itself comes as Opus or AAC beside the muted video, kept in step. It starts in the
   profile's pick for the show or movie (`/api/tv/tracks`), else Encore's (`plan.tracks.audio`: English); that one is
   their player's "default" track, so its own pick keeps it. Picking in their Audio menu keeps the language as the
-  profile's (as `Titles.remember`). Still to come: learning hand skips, the
-  borrowed English audio, Get it ready, Wrong episode? and the app's
+  profile's (as `Titles.remember`).
+  **0.2.241:** a skip forward by hand early in a show's episode is learned for the show (`lib/encore/handskip.ts`, as
+  `Sponsor.watchHand`: one jump or several close together, 20 s to 3 min, in the first 10 minutes and first third;
+  not the Skip button's own jumps, which land at a segment's end, and not in the first 3 s of playing, when the resume
+  jumps). With the profile's TheIntroDB key and nothing there yet, a toast offers to send it. English from another
+  version, once ready, starts first whatever the profile's pick (`plan.tracks.borrowed`). Their "Copy stream link"
+  (Versions, the error screen) is hidden: versions play only through Encore. Still to come: asking for borrowed
+  English (and the switch when it's ready), failover as today's (only versions that play here, up to 3, reported),
+  Get it ready, Wrong episode? and the app's
   bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. Live TV, recordings and YouTube
   still play in today's player.
 - **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):

@@ -1072,7 +1072,7 @@ index 037dfb691..275e7de73 100644
      const programme = programmeAt(shownProgrammes, at);
      return (
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
-index cc66a9875..82e5965c1 100644
+index cc66a9875..a08f5b4df 100644
 --- a/packages/web/src/app/player/page.tsx
 +++ b/packages/web/src/app/player/page.tsx
 @@ -15,6 +15,7 @@ import {
@@ -1083,7 +1083,18 @@ index cc66a9875..82e5965c1 100644
  import { useSession } from '@/lib/jellyfin/session';
  import { useItem } from '@/lib/jellyfin/queries';
  import {
-@@ -1057,7 +1058,18 @@ function Player({
+@@ -631,8 +632,9 @@ function Failure({
+   useAction('back', leave);
+   useAction('live.channelUp', () => step?.(1) ?? false, !!step);
+   useAction('live.channelDown', () => step?.(-1) ?? false, !!step);
++  // (Encore TV: no stream links on devices)
+   const link =
+-    item && source && !currentHost().tv
++    item && source && !currentHost().tv && !__ENCORE__
+       ? directUrl(client, item.Id!, source)
+       : null;
+   return (
+@@ -1057,7 +1059,18 @@ function Player({
            }
      );
    const queue = useQueue(item, next.playlist);
@@ -1103,7 +1114,7 @@ index cc66a9875..82e5965c1 100644
    // Here rather than in a view, so it skips in picture-in-picture too.
    const skipping = useSegmentSkip({
      items: segments,
-@@ -1130,7 +1142,8 @@ function Player({
+@@ -1130,7 +1143,8 @@ function Player({
                        ? { id: next.playlist, onPlay: next.playEntry }
                        : undefined
                    }
@@ -1789,6 +1800,21 @@ index 6ab7847f4..4188e242f 100644
      const token = client.token;
      if (!token) return;
      let socket: WebSocket | undefined;
+diff --git a/packages/web/src/features/versions/version-list.tsx b/packages/web/src/features/versions/version-list.tsx
+index 7f09f237c..afca6c758 100644
+--- a/packages/web/src/features/versions/version-list.tsx
++++ b/packages/web/src/features/versions/version-list.tsx
+@@ -510,8 +510,8 @@ export function Versions({
+                   },
+                 ]
+               : []),
+-            // A TV has nowhere to paste it.
+-            ...(currentHost().tv
++            // A TV has nowhere to paste it. (Encore TV: no stream links on devices; its versions play through Encore.)
++            ...(currentHost().tv || __ENCORE__
+               ? []
+               : [
+                   {
 diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
 index 6c161cca9..f421b0e92 100644
 --- a/packages/web/src/features/versions/version-picker.tsx
@@ -2239,6 +2265,159 @@ index 000000000..cbd229234
 +    loaded: list.isSuccess,
 +    following,
 +    set: (on: boolean) => set.mutate(on),
++  };
++}
+diff --git a/packages/web/src/lib/encore/handskip.ts b/packages/web/src/lib/encore/handskip.ts
+new file mode 100644
+index 000000000..e75e9261d
+--- /dev/null
++++ b/packages/web/src/lib/encore/handskip.ts
+@@ -0,0 +1,147 @@
++/*
++ * Encore TV: a skip forward by hand early in a show's episode, learned for the show on Encore (step 3), as today's
++ * player does (`Sponsor.watchHand` and `learn` in web-tv/app.js, the server's introdb.py). One jump, or several close
++ * together, of 20 s to 3 min in the first 10 minutes (and the first third): the next episodes then have Skip intro
++ * even where TheIntroDB and IntroDB have nothing. Not the Skip button's own jumps (they land at a segment's end), and
++ * not an anime's (AniSkip has those). With the profile's TheIntroDB key and nothing there for the episode yet, a toast
++ * offers to send it (they confirm).
++ */
++import { t } from '@lingui/core/macro';
++import { toast } from 'sonner';
++import { encore } from './api';
++
++/** An episode's id on Encore (`tt…:1:2`) by its item id here, for what played (set by playback.ts). */
++const itemByUrl = new Map<string, string>();
++/** What segmentsOf found for an episode: whether it may be learned, and where its segments end. */
++const found = new Map<
++  string,
++  { item: string; community: boolean; contribute: boolean; ends: number[] }
++>();
++
++export function noteItem(url: string, itemId: string) {
++  itemByUrl.set(url, itemId);
++  if (itemByUrl.size > 20) itemByUrl.delete(itemByUrl.keys().next().value!);
++}
++
++/** A show's episode, its segments looked up (not an anime's: those are AniSkip's). */
++export function noteShowSegments(
++  itemId: string,
++  item: string,
++  community: boolean,
++  contribute: boolean,
++  ends: number[]
++) {
++  found.set(itemId, { item, community, contribute, ends });
++  if (found.size > 20) found.delete(found.keys().next().value!);
++}
++
++const clock = (s: number) =>
++  `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
++
++async function learn(itemId: string, from: number, to: number, dur: number) {
++  const f = found.get(itemId);
++  const len = to - from;
++  if (!f || len < 20 || len > 180 || from > Math.min(600, (dur || 1800) / 3))
++    return;
++  const body = {
++    item: f.item,
++    start: from,
++    end: to,
++    len: Math.round(dur || 0),
++  };
++  try {
++    await encore('POST', '/api/tv/shows/skips/learn', body);
++  } catch {
++    return;
++  }
++  if (!f.contribute || f.community) return;
++  toast(t`Send this intro (${clock(from)}–${clock(to)}) to TheIntroDB?`, {
++    duration: 12_000,
++    action: {
++      label: t`Send`,
++      onClick: () => {
++        encore<{ already?: boolean }>(
++          'POST',
++          '/api/tv/shows/skips/contribute',
++          body
++        ).then(
++          (r) =>
++            toast(
++              r.already
++                ? t`TheIntroDB has it already`
++                : t`Sent to TheIntroDB: it's reviewed before it shows for everyone`
++            ),
++          (e: unknown) =>
++            toast.error(e instanceof Error ? e.message : String(e))
++        );
++      },
++    },
++  });
++}
++
++/** Watches one video element for skips by hand. */
++export function handSkips() {
++  let video: HTMLVideoElement | null = null;
++  let itemId: string | null = null;
++  let timer: ReturnType<typeof setInterval> | undefined;
++  let since = 0;
++  const started = () => {
++    if (!since) since = Date.now();
++  };
++  let lastT: number | null = null;
++  let lastW = 0;
++  let acc: { from: number; to: number; at: number } | null = null;
++
++  function tick() {
++    const f = itemId ? found.get(itemId) : undefined;
++    // (until it has played a few seconds: the start at where you left off is a jump too)
++    if (!video || !f || video.paused || !since || Date.now() - since < 3000) {
++      lastT = null;
++      acc = null;
++      return;
++    }
++    const at = video.currentTime;
++    const w = Date.now();
++    if (lastT != null) {
++      const dt = at - lastT;
++      const dw = (w - lastW) / 1000;
++      const ours = f.ends.some((e) => Math.abs(at - e) < 2);
++      if (dt > dw + 4 && !ours)
++        acc =
++          acc && w - acc.at < 4000
++            ? { ...acc, to: at, at: w }
++            : { from: lastT, to: at, at: w };
++      else if (dt < -2) acc = null;
++    }
++    lastT = at;
++    lastW = w;
++    if (acc && w - acc.at > 4000) {
++      const a = acc;
++      acc = null;
++      void learn(itemId!, a.from, a.to, video.duration);
++    }
++  }
++
++  function detach() {
++    video?.removeEventListener('playing', started);
++    clearInterval(timer);
++    timer = undefined;
++    video = null;
++    itemId = null;
++    lastT = null;
++    acc = null;
++  }
++
++  return {
++    attach(v: HTMLVideoElement, url: string) {
++      detach();
++      itemId = itemByUrl.get(url) ?? null;
++      if (!itemId) return;
++      video = v;
++      since = 0;
++      v.addEventListener('playing', started);
++      timer = setInterval(tick, 500);
++    },
++    detach,
 +  };
 +}
 diff --git a/packages/web/src/lib/encore/live.ts b/packages/web/src/lib/encore/live.ts
@@ -3158,10 +3337,10 @@ index 000000000..be5ff36ed
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..5fe05ac0a
+index 000000000..f53dc0cb5
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,448 @@
+@@ -0,0 +1,461 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -3179,6 +3358,7 @@ index 000000000..5fe05ac0a
 +} from '@/lib/jellyfin/types';
 +import { encore } from './api';
 +import { splitId } from './map';
++import { noteItem, noteShowSegments } from './handskip';
 +import { noteSound, pickIdOf } from './sound';
 +
 +const TICKS_PER_SECOND = 10_000_000;
@@ -3211,7 +3391,7 @@ index 000000000..5fe05ac0a
 +  /** The version's sound tracks from the server, for a browser (sound.ts). */
 +  sound?: string;
 +  /** Which audio to start in: Encore's picks for the show, else English. */
-+  tracks?: { audio?: string[] };
++  tracks?: { audio?: string[]; borrowed?: boolean };
 +}
 +
 +/** A movie's or an episode's key on Encore (`movie`, `tt…`), or null for anything else. */
@@ -3317,12 +3497,14 @@ index 000000000..5fe05ac0a
 +    (plan.version ? source(plan.version, runTimeTicks) : undefined);
 +  if (playing) {
 +    playing.Path = new URL(plan.url, location.href).toString();
++    noteItem(playing.Path, itemId);
 +    if (plan.sound)
 +      noteSound(
 +        playing.Path,
 +        plan.sound,
 +        plan.tracks?.audio ?? ['en'],
-+        pickIdOf(a.kind, a.item)
++        pickIdOf(a.kind, a.item),
++        !!plan.tracks?.borrowed
 +      );
 +    playing.Container = plan.container || playing.Container;
 +    playing.MediaStreams = subtitleStreams(plan);
@@ -3578,10 +3760,11 @@ index 000000000..5fe05ac0a
 +    const info = await encore<{
 +      sources?: { kind: string; url: string }[];
 +      learned?: Segment[];
++      contribute?: boolean;
 +    }>(
 +      'GET',
 +      `/api/tv/shows/skips/series/${encodeURIComponent(a.item)}${len}`
-+    ).catch(() => ({ sources: [], learned: [] }));
++    ).catch(() => ({ sources: [], learned: [], contribute: false }));
 +    for (const src of info.sources ?? []) {
 +      try {
 +        const r = await fetch(src.url, {
@@ -3595,8 +3778,17 @@ index 000000000..5fe05ac0a
 +      }
 +      if (found.length) break;
 +    }
++    const fromCommunity = found.length > 0;
 +    if (!found.length)
 +      found = (info.learned ?? []).filter((x) => x.end > x.start);
++    // (a skip by hand is learned for the show: lib/encore/handskip.ts)
++    noteShowSegments(
++      itemId,
++      a.item,
++      fromCommunity,
++      !!info.contribute,
++      found.map((x) => x.end)
++    );
 +  }
 +  return {
 +    Items: found
@@ -5064,10 +5256,10 @@ index 000000000..8ad7d9ea3
 +}
 diff --git a/packages/web/src/lib/encore/sound.ts b/packages/web/src/lib/encore/sound.ts
 new file mode 100644
-index 000000000..c883fc273
+index 000000000..bdfd0e67b
 --- /dev/null
 +++ b/packages/web/src/lib/encore/sound.ts
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,320 @@
 +/*
 + * Encore TV: a browser's sound tracks from the server, in their player (step 3). A browser plays only a file's first
 + * sound track, and not at all when it can't decode it (AC3, E-AC3, DTS, TrueHD: most films' sound in Chrome). So, as
@@ -5098,7 +5290,7 @@ index 000000000..c883fc273
 +/** What the played version's sound comes from, by its address (Encore's relay): set by playback.ts. */
 +const byUrl = new Map<
 +  string,
-+  { sound: string; audio: string[]; pick: string }
++  { sound: string; audio: string[]; pick: string; borrowed: boolean }
 +>();
 +
 +/**
@@ -5109,9 +5301,10 @@ index 000000000..c883fc273
 +  url: string,
 +  sound: string,
 +  audio: string[],
-+  pick: string
++  pick: string,
++  borrowed = false
 +) {
-+  byUrl.set(url, { sound, audio, pick });
++  byUrl.set(url, { sound, audio, pick, borrowed });
 +  if (byUrl.size > 20) byUrl.delete(byUrl.keys().next().value!);
 +}
 +
@@ -5347,7 +5540,9 @@ index 000000000..c883fc273
 +      if (my !== seq) return;
 +      tracks = r.tracks ?? [];
 +      if (!tracks.length) return;
-+      const x = first(mine ? [mine, ...known.audio] : known.audio);
++      // (English got from another version plays first, whatever the show's usual: the owner, 2026-11-04)
++      const own = mine && !(known.borrowed && lang2(mine) !== 'en');
++      const x = first(own && mine ? [mine, ...known.audio] : known.audio);
 +      starting = x;
 +      if (x && !x.browser) use(x);
 +      else {
@@ -5774,25 +5969,28 @@ index 0ccca13f0..4c3bdd381 100644
  /** The player's page opened: what already plays grows back, anything else starts afresh. */
  export function openPlayback(next: Playback | LinkPlayback): void {
 diff --git a/packages/web/src/lib/playback/video.ts b/packages/web/src/lib/playback/video.ts
-index f9a8bf51f..490e74792 100644
+index f9a8bf51f..507009459 100644
 --- a/packages/web/src/lib/playback/video.ts
 +++ b/packages/web/src/lib/playback/video.ts
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  import { t } from '@lingui/core/macro';
++import { handSkips } from '@/lib/encore/handskip';
 +import { serverSound } from '@/lib/encore/sound';
  import type React from 'react';
  import { currentHost } from '@/lib/hosts';
  import type { VideoFit } from '@/lib/settings';
-@@ -170,6 +171,8 @@ export function videoEngine(
+@@ -170,6 +172,10 @@ export function videoEngine(
      let ownText: { el: HTMLVideoElement; track: TextTrack } | null = null;
      let stopOwnText = () => {};
      let detach = () => {};
 +    // Encore TV: the version's sound tracks from the server (lib/encore/sound.ts)
 +    const sound = __ENCORE__ ? serverSound(() => listTracks()) : null;
++    // Encore TV: a skip by hand early in an episode, learned for the show (lib/encore/handskip.ts)
++    const hands = __ENCORE__ ? handSkips() : null;
      let hls: { destroy(): void } | null = null;
      const dropHls = () => {
        hls?.destroy();
-@@ -254,8 +257,18 @@ export function videoEngine(
+@@ -254,8 +260,18 @@ export function videoEngine(
      const listTracks = () => {
        const audio = video.current && audioTracksOf(video.current);
        const audioTracks = audio ? listed(audio) : [];
@@ -5812,7 +6010,7 @@ index f9a8bf51f..490e74792 100644
            id: String(i),
            type: 'audio' as const,
            label: ownTrackLabel(t.label, t.language, i + 1),
-@@ -271,6 +284,11 @@ export function videoEngine(
+@@ -271,6 +287,11 @@ export function videoEngine(
          })),
        ];
        emit({ type: 'tracks', tracks });
@@ -5824,7 +6022,7 @@ index f9a8bf51f..490e74792 100644
        const on = audioTracks.findIndex((t) => t.enabled);
        set({ audio: on < 0 ? null : String(on) });
      };
-@@ -398,7 +416,10 @@ export function videoEngine(
+@@ -398,7 +419,10 @@ export function videoEngine(
              });
            },
            progress: () => emit({ type: 'position', buffered: buffered() }),
@@ -5836,19 +6034,21 @@ index f9a8bf51f..490e74792 100644
            ratechange: () => set({ rate: el.playbackRate }),
            ended: () => emit({ type: 'ended' }),
            error: () => {
-@@ -452,9 +473,11 @@ export function videoEngine(
+@@ -452,9 +476,13 @@ export function videoEngine(
              else opened?.destroy();
            });
          else el.src = next.url;
 +        if (sound) void sound.attach(el, next.url);
++        hands?.attach(el, next.url);
        },
        // Browsers keep a closed player in their media controls until its video drops the stream.
        close() {
 +        sound?.detach();
++        hands?.detach();
          detach();
          detach = () => {};
          dropHls();
-@@ -478,6 +501,11 @@ export function videoEngine(
+@@ -478,6 +506,11 @@ export function videoEngine(
        setVolume(volume, muted) {
          const el = video.current;
          if (!el) return;
@@ -5860,7 +6060,7 @@ index f9a8bf51f..490e74792 100644
          el.volume = Math.min(1, volume);
          el.muted = muted;
        },
-@@ -485,6 +513,10 @@ export function videoEngine(
+@@ -485,6 +518,10 @@ export function videoEngine(
          if (video.current) video.current.playbackRate = rate;
        },
        setAudio(id) {
