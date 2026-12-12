@@ -3450,6 +3450,16 @@ try {
     await recPlay.waitFor({ timeout: 15000 });
     ok(!(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')),
       "the new look: Recordings in Discover; a recording's page has Play, and no heart or watched mark");
+    // (0.2.264) a recording's page has Keep (and Delete, after asking), as today's Recordings list
+    {
+      const keepBtn = page.locator("[data-ui=recording-actions] [data-name=keep]");
+      await keepBtn.waitFor({ timeout: 15000 });
+      await keepBtn.click();
+      const kept = await waitFor(page, (id) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.some((x) => x.id === id && x.kept === true)), recNow.id);
+      await page.locator("[data-ui=recording-actions] [data-name=keep][aria-pressed=true]").click();
+      const unkept = await waitFor(page, (id) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.some((x) => x.id === id && x.kept === false)), recNow.id);
+      ok(kept && unkept && await page.$("[data-ui=recording-actions] [data-name=delete]"), "the new look: a recording's page has Keep (and back) and Delete");
+    }
     await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash.startsWith("#/play/") && decodeURIComponent(u.hash).includes("recording:" + recNow.id), { timeout: 15000 }), recPlay.click()]);
     const recLogs = [];
     const recLog = (m) => recLogs.push(m.type() + ": " + m.text());
