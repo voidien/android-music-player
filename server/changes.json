@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.215",
+  "date": "2026-12-11",
+  "title": "Movies and shows in the new look",
+  "notes": [
+   "The new look (Account → App & updates → Encore TV's new look → Try it) now has your movies and shows: Home's rows from your addon, each row as a page of its own with its genres, and search.",
+   "A title's page shows the cast and crew with their pictures, More like this, seasons and episodes, and where you left off. Play or Resume opens today's player for now, and Back brings you back.",
+   "A person's page lists their films and shows, and Home shows what's coming this week from the shows you follow.",
+   "The heart puts a title on Your list, and Your list is in the new look's side menu."
+  ]
+ },
+ {
   "version": "0.2.214",
   "date": "2026-12-11",
   "title": "One addon for several profiles at once",
@@ -413,14 +424,6 @@
   "title": "The phone remote asks SponsorBlock only about YouTube videos",
   "notes": [
    "With a Live TV channel (or a recording) on the TV, the phone remote no longer asks the server for SponsorBlock's parts of it: only a YouTube video has them, and the server refused the channel's id each time."
-  ]
- },
- {
-  "version": "0.2.175",
-  "date": "2026-11-06",
-  "title": "\"No screen found\" says how a phone or computer becomes one",
-  "notes": [
-   "Cast with no screen to pick now says how to get one: open Encore TV on your TV, and a phone or computer shows up once Account → Use this device as a screen is on there (it only named the TV)."
   ]
  }
 ]

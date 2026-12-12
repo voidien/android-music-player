@@ -8,7 +8,7 @@ UI is nicer and smoother than ours"). Nothing here is built. Read from the AIOSt
 
 > **Decided 2026-12-11:** the owner chose to use AIOStreams' actual front-end code on Encore's own backend, taking on
 > the AGPL-3.0, not a Jellyfin client, stream links kept on the server. The plan for that is **section 8**, approved
-> the same day ("Approve. Let's make this a really nice UI but make it ours."). Step 1 went out in 0.2.213. The
+> the same day ("Approve. Let's make this a really nice UI but make it ours."). Step 1 went out in 0.2.213, step 2's first piece in 0.2.215. The
 > options below are the research that led there.
 
 - **What it is.** AIOStreams' player is a whole second app (`packages/web`) that speaks the **Jellyfin API**.
@@ -570,6 +570,14 @@ picks below, and told the owner:
 - Encore is AGPL-3.0 now: `LICENSE`, `NOTICE`, and its source for anyone signed in (`/api/source`; Account →
   App & updates → Source code, and Settings → About in the new look).
 - The old page's Account → App & updates → Encore TV's new look → Try it (browsers only until step 3).
+
+### Step 2, first piece (0.2.215)
+- Movies and shows from your addon at `/next/`: Home's rows (after Continue watching and Up next), each row a library
+  with its genres, a title's page (cast, More like this, seasons, episodes, where you left off, Play or Resume),
+  search, and Your list as the heart and the rail's Favourites. More routes in `router.ts`, ids in `map.ts`.
+- Play opens today's player (`/#/play/a:<kind>:<id>`, with its Versions) until step 3 brings theirs.
+- Hidden in Encore's build until built: Calendar, Activity, Playlists, Watch together, watched marks and ratings, the
+  GPU player engine. Still to come in step 2: Discover, person pages, the Calendar.
 
 ### The calls as first asked
 1. Approve this plan, or change its order (step 4's order especially).

@@ -38,6 +38,18 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
 - **Step 1 (0.2.213):** sign in, the shell (their rail, Settings) in Encore's look, Home's Continue watching and Up
   next from `/api/tv/addon/continue`. An empty Home says the new look is being built, with Back to Encore TV. No
   Jellyfin events socket, no next-themes (an inline script). Settings → About: Encore's source and the credits.
+- **Step 2 (0.2.215), movies and shows:** Home's rows are your addon's (`/api/tv/addon/home`, after Continue
+  watching and Up next; their hero off), each row a library (`/UserViews`, `view:<type>:<catalog>`; its genres from
+  the catalog; page 2 on from `/api/tv/addon/catalog`). A title's page (`/api/tv/addon/meta`): cast, More like this
+  (`/similar`), seasons and episodes (`season:<show>:<n>`, `episode:<id>`: anime ids hold colons), where you left
+  off, and what Play starts (the episode you're partway through, else the first not seen). Search
+  (`/api/tv/addon/search`). Cast and crew from TMDB with their pictures and parts (`/api/tv/addon/credits`), a
+  person's page and their films and shows (`/api/tv/addon/person`; `person:tmdb:<n>`, or `person:<name>` from the
+  addon's cast, found by name; without a TMDB key, a search by their name). Discover browses the rows. The heart is **Your list** (Encore's Library, `/api/tv/addon/library`: added as Want to
+  watch), and the rail's Favourites is Your list. **Play opens today's player** (`/#/play/a:<kind>:<id>`, which has
+  the Versions; Back comes back) until their player comes in step 3. Not in the new look yet: watched marks and
+  ratings (Encore keeps how far you are in a show, not a mark per episode), Calendar, Activity, Playlists, Watch
+  together, their GPU player engine. Remove from Continue watching forgets where you stopped.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.
@@ -49,7 +61,9 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   changes to AIOStreams as `web-tv/next-source/encore-web.diff`): Account → App & updates → Source code, and the new
   look's Settings → About.
 - **Tests:** tv_smoke_test ("the new look at /next/", its caching, 404s, the worker, the source), tv_web_test (Try it
-  from Account, signed in as you, Encore's coral and logo, Back to Encore TV, no page errors).
+  from Account, signed in as you, Encore's coral and logo, Back to Encore TV, no page errors; with the test addon:
+  Home's rows, a row as a library, a show's seasons and episodes, a movie's cast, a person, the heart and Your list, search,
+  Play opening today's player).
 
 ## How playback works
 

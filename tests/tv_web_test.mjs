@@ -2248,6 +2248,65 @@ try {
   await page.waitForSelector("#al-on");
   ok(true, "AniList: disconnect");
 
+  // Encore TV's new look, step 2 (docs/ui-overhaul-research.md section 8): movies and shows from your addon, through
+  // Encore's own API (the fork's src/lib/encore/router.ts), and Play hands over to today's player
+  {
+    const errs = [];
+    const onErr = (e) => errs.push(String(e));
+    page.on("pageerror", onErr);
+    const text = () => page.evaluate(() => document.body?.innerText || "");
+    const noError = async (what) => ok(!(await page.$("[data-luffy-error-image]")), `the new look: ${what}, with no error shown`);
+    await page.goto(BASE + "/next/#/");
+    await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || "") && /Popular shows/.test(document.body?.innerText || ""), null, { timeout: 20000 });
+    ok(true, "the new look's Home: your addon's rows");
+    await noError("Home");
+    const rail = await page.$$eval("[data-ui=sidebar] nav [data-name]", (els) => els.map((e) => e.dataset.name + "=" + (e.getAttribute("data-vertical-menu-item-button") || "")));
+    ok(rail.includes("favourites=Your list") && !rail.some((n) => /^(calendar|activity|playlists|party)=/.test(n)),
+      "the new look's rail: Your list, and none of what isn't built yet (Calendar, Playlists, Watch together)");
+    await page.goto(BASE + "/next/#/library/view:movie:top");
+    await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || "") && /Another Film/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    await noError("a row as a library");
+    await page.goto(BASE + "/next/#/item/series:tt0000002");
+    await page.waitForFunction(() => /Season 1/.test(document.body?.innerText || "") && /Episode 1/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    // (its main button: "Play S01E01", "Resume S01E02", or "Resume from 0:30" once a show is partway, as after the tests above)
+    // (a plain "Play" while Up next is still being asked; then the episode's)
+    await page.getByRole("button", { name: /^(Play|Resume) (S\d+E\d+|from \d)/ }).first().waitFor({ timeout: 15000 }).catch(() => {});
+    const mains = await page.getByRole("button", { name: /^(Play|Resume) (S\d+E\d+|from \d)/ }).count();
+    ok(mains === 1, "the new look: a show's page, its seasons and episodes, and what Play starts"
+      + (mains === 1 ? "" : " " + JSON.stringify(await page.$$eval("button", (bs) => bs.map((x) => x.getAttribute("aria-label") || x.innerText.trim()).filter((n) => /play|resume/i.test(n))))));
+    await page.goto(BASE + "/next/#/item/movie:tt0000001");
+    await page.waitForSelector('button[aria-label="Add to Your list"], button[aria-label="Take off Your list"]', { timeout: 15000 });
+    // (its cast: TMDB's when the server has a key, else the addon's names)
+    ok(await page.waitForFunction(() => /Cast/.test(document.body?.innerText || "") && /A\. Actor|Test Actor/.test(document.body?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false),
+      "the new look: a movie's page, with its cast");
+    const onList = () => page.evaluate(() => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "movie:tt0000001")));
+    const was = await onList();
+    await page.click('button[aria-label="Add to Your list"], button[aria-label="Take off Your list"]');
+    await waitFor(page, (w) => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "movie:tt0000001") !== w), was);
+    ok(true, "the new look: the heart puts a movie on Your list, or takes it off");
+    if (!was) {
+      await page.goto(BASE + "/next/#/favourites");
+      await page.waitForFunction(() => /Your list/.test(document.body?.innerText || "") && /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+      ok(true, "the new look: Your list shows it");
+      await page.evaluate(() => fetch("/api/tv/addon/library", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "movie", id: "tt0000001", remove: true }) }));
+    }
+    await page.goto(BASE + "/next/#/person/" + encodeURIComponent("person:A. Actor"));
+    await page.waitForFunction(() => /Test Actor|A\. Actor/.test(document.querySelector("h1")?.textContent || ""), null, { timeout: 15000 });
+    await noError("a person's page (from a cast name)");
+    await page.goto(BASE + "/next/#/search?q=Test");
+    await page.waitForFunction(() => /Test Show/.test(document.body?.innerText || "") && /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    ok(true, "the new look: search");
+    await page.goto(BASE + "/next/#/item/movie:tt0000001");
+    const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    await playBtn.waitFor({ timeout: 15000 });
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/play/" + encodeURIComponent("a:movie:tt0000001"), { timeout: 15000 }), playBtn.click()]);
+    ok(true, "the new look: Play opens today's player on the movie");
+    await page.goto(BASE + "/#/");
+    page.off("pageerror", onErr);
+    ok(!errs.length, "the new look: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));
+  }
+
   await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
   await page.goto(BASE + "/#/");
 
