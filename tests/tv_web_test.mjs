@@ -2780,7 +2780,7 @@ try {
       adminCard.getByRole("button", { name: "Open" }).nth(0).click()]);
     await page.locator("[data-ui=profiles-page] [data-ui=profile]").first().waitFor({ timeout: 20000 });
     const adminParts = await page.$$eval("[data-ui=admin-part]", (p) => p.map((x) => x.dataset.name).join());
-    ok(adminParts.replace(",several-addon", "") === "profiles,add-profile,server,server-settings" && /\(you\)/.test(await page.locator("[data-ui=admin-part][data-name=profiles]").innerText()),
+    ok(adminParts.replace(",several-addon", "").replace(",everyone-addons", "") === "profiles,add-profile,server,server-settings" && /\(you\)/.test(await page.locator("[data-ui=admin-part][data-name=profiles]").innerText()),
       "the new look's Profiles & server: the profiles, Add a profile and the server (" + adminParts + ")");
     const addForm = page.locator("form[data-ui=add-profile]");
     await addForm.getByLabel("Profile name").fill("look250");
@@ -2806,6 +2806,23 @@ try {
     ok(await page.locator("[data-ui=admin-part][data-name=server] [data-name=update-ytdlp]").count() === 1,
       "the new look's Profiles & server: the server's versions, disk and Check now");
     await noError("Profiles & server");
+    // (0.2.266) Addons for everyone in the new look's Profiles & server (N36): add one by its link, on for everyone, remove
+    {
+      const ev = page.locator("[data-ui=admin-part][data-name=everyone-addons]");
+      const before = await page.evaluate(() => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => d.addons.map((a) => a.id)));
+      await ev.getByLabel("A Stremio addon's link").fill(`http://127.0.0.1:${MEDIA}/addon/other/manifest.json`);
+      await ev.getByRole("button", { name: "Add it", exact: true }).click();
+      const added = await waitFor(page, (was) => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => d.addons.find((a) => !was.includes(a.id) && a.kind === "stremio" && !a.on.length)?.id || null), before).catch(() => null);
+      if (added) await ev.locator(`[data-name=addon-${added}] [data-name=everyone-on]`).click();
+      const onAll = added && await waitFor(page, (id) => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => (d.addons.find((a) => a.id === id)?.on || []).length > 0), added).catch(() => false);
+      if (added) {
+        await ev.locator(`[data-name=addon-${added}] [data-name=remove]`).click();
+        await page.locator("[role=dialog],[role=alertdialog]").getByRole("button", { name: "Remove", exact: true }).click();
+      }
+      const gone = added && await waitFor(page, (id) => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => !d.addons.some((a) => a.id === id)), added).catch(() => false);
+      ok(!!(added && onAll && gone), "the new look's Profiles & server: Addons for everyone (add by link, on for everyone, remove after asking)" + (added && onAll && gone ? "" : " " + JSON.stringify({ added, onAll, gone })));
+      await noError("Addons for everyone");
+    }
     // Profiles & server's second piece (0.2.251): each profile's Encore TV switches, Server settings (save, Test)
     {
       await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" },

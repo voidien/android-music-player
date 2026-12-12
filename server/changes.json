@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.266",
+  "date": "2026-12-12",
+  "title": "Addons for everyone in the new look's Profiles & server",
+  "notes": [
+   "In the new look's Profiles & server, an admin can add a Stremio addon for everyone by its link, switch it on or off for everyone, move it up or down, rename it and remove it (after asking); Live TV's lists and Xtream are still set up on today's Profiles & server"
+  ]
+ },
+ {
   "version": "0.2.265",
   "date": "2026-12-12",
   "title": "Save to playlist on a YouTube video's page in the new look",
@@ -325,15 +333,6 @@
   "title": "The new look on a kids profile",
   "notes": [
    "In the new look, a kids profile no longer sees buttons that a kids profile can't use: no heart (Favourites), no watched marks, no Remind me, and no Your list or Follow in a title's menu. In Live TV, picking a later programme says reminders aren't on a kids profile. A kids profile's own Home, bedtime and Leave are still on today's page."
-  ]
- },
- {
-  "version": "0.2.226",
-  "date": "2026-12-12",
-  "title": "Your YouTube playlists in the new look, and a kids profile's Guide again",
-  "notes": [
-   "In the new look, the YouTube library in Discover has your own playlists as filters, after From your subscriptions, Watch later, Liked videos and History. Making a playlist and Save to playlist are still on today's page.",
-   "Fixed: on a kids profile, Live TV's Guide said \"Not in the kids profile\" (since 0.2.185). It shows that profile's channels again."
   ]
  }
 ]

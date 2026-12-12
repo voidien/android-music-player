@@ -182,8 +182,11 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   TMDB, Trakt, AniList and a reverse proxy; a key never shown, only "Set · ends in …", with Clear after asking and
   Test). Its third (0.2.252, `app/admin/addons.tsx`): a profile's own addons set up by an admin (Set up addon…, Add
   or change addon… beside theirs or in their place, Remove one or all after asking; the link read once, never shown)
-  and One addon for several profiles (tick them, Replace or Add, asked first). The addons for everyone (Live TV's
-  too) stay on today's `#/admin` for now (its button "Addons on today's page").
+  and One addon for several profiles (tick them, Replace or Add, asked first). Addons for everyone (0.2.266, N36,
+  `app/admin/everyone-addons.tsx` on `/api/admin/tv/addons`): add a Stremio addon by its link (off for everyone, or
+  on for everyone), On for everyone / Off for everyone (the admin's list of profiles doesn't mark kids, so "on for
+  all" isn't worked out: two plain buttons), Up/Down, Rename, Remove after asking; Encore's own kinds (Live TV's
+  lists, Xtream) are added and set up on today's `#/admin` (the button "Today's Profiles & server").
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with Your
   other settings first (today's `#/account`, 0.2.237: everything the new look's Account doesn't have yet), New
   for you (its own page since 0.2.247) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a
