@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
-## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.231, step 4 begun
+## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.232, step 4 begun
 
 - **Released, one at a time:** 0.2.218 (Favourites, watched marks, Remind me, British English: the owner's answers;
   the full cycle caught the page's Mark watched button still hidden, fork 9f61d7895), 0.2.219 (Your list in Discover;
@@ -13,14 +13,15 @@
   profile: no heart, watched marks, Remind me, Your list or Follow, which the kids gate refuses), 0.2.228 (Leave
   the kids profile from the new look's Account, to today's PIN pad; no Switch for a kid), 0.2.229 (Activity: what you
   watched each day, from Your stats), 0.2.230 (an admin's Profiles & server and Server stats
-  from the new look's Account), 0.2.231 (Live TV channels in Activity). Each
+  from the new look's Account), 0.2.231 (Live TV channels in Activity), 0.2.232 (New for you and pairing from
+  the new look's Account). Each
   version's line further down says what and where.
   Step 4 was begun while step 3 (their player) waits on the owner (N14).
 - **The fork's branches:** everything released is on `encore` (pushed to the forge); the working branches
   `encore-your-list`, `encore-live`, `encore-live-discover`, `encore-youtube`, `encore-anime`, `encore-library`, `encore-follow`, `encore-yt-playlists` and `encore-kids`
   were merged into it and deleted. `preview/player` stays apart (never merge it into `encore`).
-- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N24 (Favourites' limits, watched marks'
-  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece, Your list in the menus, Shows you follow, YouTube playlists, the new look on a kids profile, Leave the kids profile, Activity, an admin's pages);
+- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N25 (Favourites' limits, watched marks'
+  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece, Your list in the menus, Shows you follow, YouTube playlists, the new look on a kids profile, Leave the kids profile, Activity, an admin's pages, alerts and pairing);
   with i3 (trailers) and i4 (Calendar), still unanswered from the last page. All on the decisions page (link in the
   report).
 - **Test lessons from this stretch:** in the new look a season is a tab (`getByRole("tab")`), and a right-click on a
@@ -296,6 +297,7 @@
 - **0.2.229:** step 4, the Library's Your stats (a first part): their Activity page in the new look's rail is what you watched each day: `stats.days_page` and `GET /api/tv/stats/days?before=` (movies, shows and YouTube videos from the counted time, 14 days a page, newest first; allowed for a kids profile), `lib/encore/activity.ts` and the router's `/AIOStreams/History` and `/AIOStreams/Activity`, `features.history` on; the page in Encore's build: each entry's time that day, Open only in its menus, Export = Your stats' CSV, a Your stats button; Your stats' totals on top (`EncoreTotals`, the router's `/Encore/Stats` from `/api/tv/stats?range=week`). N23. Fork commit ba2aa1112. The rail check now expects Activity (and still no Calendar, Playlists or Watch together). Tests: test_stats "the activity pages", tv_smoke_test "the new look's Activity: today first…", tv_web_test "the new look: Activity lists today's movie with its time watched, linked to its page", "the new look: Your stats' totals atop Activity".
 - **0.2.230:** step 4, Account/admin (a first piece): the new look's Settings → Account has, for an admin (not a kid), an "Encore TV server" card (`encore-admin` in `app/settings/account.tsx`) with Profiles & server (`/#/admin`) and Server stats (`/#/admin/stats`), today's pages; and Activity's totals are kept per profile (their query key has the profile). N24. Fork commit 06af37c4c. Test: tv_web_test "the new look's Account: an admin's Profiles & server and Server stats", "the new look's Server stats: today's page", and on a kids profile "no admin's Encore TV server card".
 - **0.2.231:** Activity (N23) gains Live TV channels: `stats.days_page` keeps `yt:lt:…` keys, and `lib/encore/activity.ts` maps them to the channel's item (`channel:lt:…`, its page in the new look's Live TV); recordings (counted by their channel's name, no item to open) stay on Your stats only. Fork commit 12e5b8007. Tests: test_stats "the activity pages", tv_web_test "the new look: Activity lists a Live TV channel watched today, linked to its page".
+- **0.2.232:** step 4, Account (the next piece): the new look's Settings → Account has, for anyone but a kids profile, a "More of Encore TV" card (`encore-more` in `app/settings/account.tsx`) with New for you (`/#/alerts`) and Pair with another profile's TV (`/#/pair`; not in the app on a TV, which shows its own pairing code on today's Account), today's pages. N25. Fork commit 9fa72a493. Tests: tv_web_test "the new look's Account: More of Encore TV, with New for you and Pair with another profile's TV", "the new look's New for you: today's page", and on a kids profile "no More of Encore TV".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

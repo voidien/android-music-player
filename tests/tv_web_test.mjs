@@ -2503,6 +2503,15 @@ try {
     await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/admin/stats", { timeout: 15000 }),
       adminCard.getByRole("button", { name: "Open" }).nth(1).click()]);
     ok(true, "the new look's Server stats: today's page");
+    // (0.2.232) More of Encore TV in the new look's Account: today's New for you and pairing
+    await page.goto(BASE + "/next/#/settings?tab=account");
+    const moreCard = page.locator("[data-ui=settings-card][data-name=encore-more]");
+    await moreCard.waitFor({ timeout: 15000 });
+    ok(/New for you/.test(await moreCard.innerText()) && /Pair with another profile's TV/.test(await moreCard.innerText()),
+      "the new look's Account: More of Encore TV, with New for you and Pair with another profile's TV");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/alerts", { timeout: 15000 }),
+      moreCard.getByRole("button", { name: "Open" }).first().click()]);
+    ok(true, "the new look's New for you: today's page");
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });
@@ -4844,6 +4853,8 @@ try {
       "the new look on a kids profile: Account has Leave the kids profile, no Sign out or Switch");
     ok(!(await kp.locator("[data-ui=settings-card][data-name=encore-admin]").count()),
       "the new look on a kids profile: no admin's Encore TV server card (0.2.230)");
+    ok(!(await kp.locator("[data-ui=settings-card][data-name=encore-more]").count()),
+      "the new look on a kids profile: no More of Encore TV (alerts and pairing aren't a kid's) (0.2.232)");
     await kidLeave.click();
     await kp.waitForSelector("#kid-leave .kid-pad", { timeout: 20000 });
     ok(new URL(kp.url()).pathname === "/", "the new look's Leave the kids profile: today's Account, with its PIN pad");

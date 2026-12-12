@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.232",
+  "date": "2026-12-12",
+  "title": "More of Encore TV from the new look's Account",
+  "notes": [
+   "In the new look, Settings → Account has a More of Encore TV card: New for you (your alerts) and Pair with another profile's TV, each opening today's page. A kids profile doesn't see it."
+  ]
+ },
+ {
   "version": "0.2.231",
   "date": "2026-12-12",
   "title": "Live TV channels in the new look's Activity",
@@ -376,16 +384,6 @@
    "A programme that hasn't started opens a menu: Remind me when it starts, Record it, or watch the channel now.",
    "The Live tab has a search box for programmes and channels, and the groups are one row of chips. Each chip opens that group's channels.",
    "Kids profiles see only their own groups in Discover, and nothing above their level."
-  ]
- },
- {
-  "version": "0.2.192",
-  "date": "2026-11-07",
-  "title": "One player under both apps, and the phone remote lists the TV's tracks",
-  "notes": [
-   "Both apps play through the same player underneath (its making, its notification, who may control it, next and previous through the page, and casting's stand-in). The music app moves to the same player library as Encore TV's, and gets Encore TV's fix for a next button that went grey on the last song.",
-   "The music app now starts a song loading again by itself after 12 seconds stuck, or when the phone changes networks, as Encore TV does. A phone that walks out of Wi-Fi carries on instead of waiting.",
-   "The phone remote's Audio and Subtitles list the TV's tracks on the phone; tap one and the TV switches to it."
   ]
  }
 ]
