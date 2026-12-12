@@ -1,3 +1,3 @@
-commit 113e3a0c23
-branch encore-record
+commit a6eb244a29
+branch encore-series
 source AIOStreams' web app (AGPL-3.0) with Encore's changes; the source: Account → Source code

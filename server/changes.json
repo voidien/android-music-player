@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.270",
+  "date": "2026-12-12",
+  "title": "Record the series in the new look's Guide",
+  "notes": [
+   "In the new look's Guide, Record the series beside Record: every airing of the programme on that channel, by its name, from now on; press Series recorded to stop it (it asks first; what it recorded stays)"
+  ]
+ },
+ {
   "version": "0.2.269",
   "date": "2026-12-12",
   "title": "Record in the new look's Guide",
@@ -325,14 +333,6 @@
   "title": "Live TV channels in the new look's Activity",
   "notes": [
    "The new look's Activity now lists the Live TV channels you watched each day too, with the time on each, linked to the channel's page. Recordings are still only in Your stats."
-  ]
- },
- {
-  "version": "0.2.230",
-  "date": "2026-12-12",
-  "title": "An admin's pages from the new look",
-  "notes": [
-   "In the new look, an admin's Settings → Account has an \"Encore TV server\" card: Profiles & server and Server stats, each opening today's page."
   ]
  }
 ]

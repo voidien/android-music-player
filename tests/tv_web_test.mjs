@@ -3311,6 +3311,24 @@ try {
       const stopped = started && await waitFor(page, (id) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => !d.items.some((x) => x.id === id)), started).catch(() => false);
       ok(!!(started && stopped), "the new look's Guide: Record the programme on now, and take it off again" + (started && stopped ? "" : " " + JSON.stringify({ shownRec, started, stopped, view: await page.evaluate(() => document.querySelector("[data-ui=live-tv]")?.dataset.view) })));
     }
+    // (0.2.270) Record the series in the new look's Guide: every airing by its name on the channel, then stopped
+    {
+      const recs = () => page.evaluate(() => fetch("/api/tv/livetv/recordings").then((r) => r.json()));
+      const was = await recs();
+      const seriesBtn = page.locator("[data-ui=programme-details] [data-ui=live-record-series]");
+      const shownSeries = await seriesBtn.waitFor({ timeout: 15000 }).then(() => true, () => false);
+      if (shownSeries) await seriesBtn.click();
+      const sid = shownSeries && await waitFor(page, (ids) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.series.find((x) => !ids.includes(x.id))?.id || null), was.series.map((x) => x.id)).catch(() => null);
+      if (sid) {
+        await page.locator("[data-ui=programme-details] [data-ui=live-record-series][data-active]").click();
+        await page.locator("[role=dialog],[role=alertdialog]").getByRole("button", { name: "Stop the series", exact: true }).click();
+      }
+      const stoppedSeries = sid && await waitFor(page, (id) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => !d.series.some((x) => x.id === id)), sid).catch(() => false);
+      // (what it recorded stays: taken off here, so the recordings further on start from none)
+      const left = (await recs()).items.filter((x) => !was.items.some((y) => y.id === x.id)).map((x) => x.id);
+      for (const id of left) await page.evaluate((i) => fetch(`/api/tv/livetv/recordings/${i}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: true }) }), id);
+      ok(!!(sid && stoppedSeries), "the new look's Guide: Record the series, and stop it again (after asking)" + (sid && stoppedSeries ? "" : " " + JSON.stringify({ shownSeries, sid, stoppedSeries })));
+    }
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look's Live TV: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));
