@@ -3705,15 +3705,17 @@ try {
       "loading: the video before fades out (then pauses) instead of playing on");
     ok(!l.slice(p3).some((x) => x[0] === "loading" && x[1] === null), "loading: the page leaves the cover to the app (it goes at the app's first picture, not at its first report)");
     // a paused video, then another one picked: the cover comes up for it too (no fade: it's paused already), and stays
-    await a.evaluate(() => Player.engine.pause());
-    await a.waitForFunction(() => Player.engine.paused);
+    // (the clock stopped first: on a slow run its 6-second clip could end here, and autoplay start the next one playing)
+    await a.evaluate(() => { window.__fake.P.hold = true; Player.engine.pause(); });
+    await a.waitForFunction(() => Player.engine.paused && !window.__fake.P.playing);
     const n0 = await a.evaluate(() => window.__fake.log.length);
     await a.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv1"; });
     await a.waitForFunction((n) => window.__fake.log.slice(n).some((x) => x[0] === "play" && x[1].id === "vvvvvvvvvv1"), n0, { timeout: 15000 });
     await sleep(800);
     const l2 = (await a.evaluate(() => window.__fake.log)).slice(n0);
     ok(l2.some((x) => x[0] === "loading" && x[1]?.id === "vvvvvvvvvv1" && x[1].step === "Looking it up…") && !l2.some((x) => x[0] === "fadeOut")
-      && !l2.some((x) => x[0] === "loading" && x[1] === null), "loading: from a paused video too, the cover comes up and stays until the app's picture");
+      && !l2.some((x) => x[0] === "loading" && x[1] === null), "loading: from a paused video too, the cover comes up and stays until the app's picture ("
+      + l2.filter((x) => ["loading", "fadeOut", "play", "pause", "resume"].includes(x[0])).map((x) => x[0] + (x[0] === "loading" ? ":" + (x[1] ? x[1].step : "null") : "")).join(" → ") + ")");
   }
   await a.goto(BASE + "/#/account");
   await a.waitForSelector(".upd-panel #upd-check");
@@ -4536,7 +4538,8 @@ try {
   await tvp.evaluate(() => Screen.start());
   await sleep(1500);
   ok(await phone.evaluate(() => !!Cast.screen && location.hash.startsWith("#/remote/")), "cast: the TV reconnecting doesn't end casting on the phone");
-  await tvp.evaluate(() => Player.engine.play());
+  // (its clock stopped: a slow run's 6-second clip could end here, and autoplay's next one undo the pause. GitHub, 2026-12-12)
+  await tvp.evaluate(() => { window.__fake.P.hold = true; Player.engine.play(); });
   await phone.waitForFunction(() => Cast.state.playing === true, null, { timeout: 15000 });
   await tvp.evaluate(() => Player.engine.pause());
   await phone.waitForFunction(() => Cast.state.playing === false, null, { timeout: 15000 });

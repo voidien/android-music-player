@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.2.253",
+  "date": "2026-12-12",
+  "title": "Two of the release checks made steadier (nothing changes for you)",
+  "notes": []
+ },
+ {
   "version": "0.2.252",
   "date": "2026-12-12",
   "title": "A profile's addons and One addon for several profiles, in the new look",
@@ -338,15 +344,6 @@
   "title": "One addon for several profiles at once",
   "notes": [
    "Profiles & server → One addon for several profiles: tick the profiles, paste an addon's install link, and each of them gets it as their own addon in one go. The link is checked once, and if it doesn't work nobody's addon changes."
-  ]
- },
- {
-  "version": "0.2.213",
-  "date": "2026-12-11",
-  "title": "A first look at the new Encore TV, and Encore is open source (AGPL-3.0)",
-  "notes": [
-   "The new look has started: in a browser, Account → App & updates → Encore TV's new look → Try it. It's built on AIOStreams' app, in Encore's colours and with Encore's logo. For now it signs you in and has the new layout. Movies and shows come in its next update, and Back to Encore TV takes you back.",
-   "Encore now carries the GNU AGPL-3.0 licence, the same one as AIOStreams' app it builds on. Anyone signed in can download its source: Account → App & updates → Source code."
   ]
  }
 ]
