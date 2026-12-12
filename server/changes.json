@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.269",
+  "date": "2026-12-12",
+  "title": "Record in the new look's Guide",
+  "notes": [
+   "In the new look's Guide, the programme you're on has Record (on now, or later), as today's Guide has it; press it again to take it off (it asks first once something of it is recorded); Record a series is still on today's Guide"
+  ]
+ },
+ {
   "version": "0.2.268",
   "date": "2026-12-12",
   "title": "A long anime's story arcs on its page in the new look",
@@ -325,14 +333,6 @@
   "title": "An admin's pages from the new look",
   "notes": [
    "In the new look, an admin's Settings → Account has an \"Encore TV server\" card: Profiles & server and Server stats, each opening today's page."
-  ]
- },
- {
-  "version": "0.2.229",
-  "date": "2026-12-12",
-  "title": "Activity in the new look",
-  "notes": [
-   "The new look's side rail has Activity: what you watched each day, newest first. Your stats' totals (today, this week, this month, the streak) are at the top. Each movie, show and YouTube video is listed with the time you spent on it that day, with the day's total. It comes from Your stats, so Live TV and recordings are left out. Export downloads your history file, and a Your stats button opens today's Your stats page."
   ]
  }
 ]

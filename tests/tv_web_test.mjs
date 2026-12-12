@@ -3295,6 +3295,22 @@ try {
     await soon.locator("a, button, [role=button]").first().click();
     await waitFor(page, (n) => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).length === n), progsWere.length);
     ok(true, "the new look: Discover's Starting soon sets Remind me on a programme, and takes it off again");
+    // (0.2.269) Record in the new look's Guide, as today's Guide: the programme on now, then stopped (after asking)
+    {
+      await page.goto(BASE + "/next/#/live?view=guide");
+      const recBtn = page.locator("[data-ui=programme-details] [data-ui=live-record]");
+      const shownRec = await recBtn.waitFor({ timeout: 15000 }).then(() => true, () => false);
+      const recsWere = await page.evaluate(() => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.map((x) => x.id)));
+      if (shownRec) await recBtn.click();
+      const started = shownRec && await waitFor(page, (was) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.find((x) => !was.includes(x.id))?.id || null), recsWere).catch(() => null);
+      if (started) {
+        await page.locator("[data-ui=programme-details] [data-ui=live-record][data-active]").click();
+        // (asked only once something of it is recorded; a planned one goes straight away)
+        await page.locator("[role=dialog],[role=alertdialog]").getByRole("button", { name: "Stop recording", exact: true }).click({ timeout: 5000 }).catch(() => {});
+      }
+      const stopped = started && await waitFor(page, (id) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => !d.items.some((x) => x.id === id)), started).catch(() => false);
+      ok(!!(started && stopped), "the new look's Guide: Record the programme on now, and take it off again" + (started && stopped ? "" : " " + JSON.stringify({ shownRec, started, stopped, view: await page.evaluate(() => document.querySelector("[data-ui=live-tv]")?.dataset.view) })));
+    }
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look's Live TV: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));

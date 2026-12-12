@@ -125,7 +125,7 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   **Recordings** (0.2.220): a library in Discover (`view:rec:all`, from `/api/tv/livetv/recordings`: recorded or
   recording, not planned ones), each a Movie so it plays (`recording:<id>`; since 0.2.257 Play opens their player in a browser: `recordingInfo`
   in playback.ts, its HLS through hls.js, `rec:<id>` to the heartbeat and where you stopped; the app: `/#/play/rec:<id>`), with no
-  heart or watched mark (`map.ts` `encoreRecording`). Keep and Delete on its page since 0.2.264 (`recording-actions.tsx`: `POST /api/tv/livetv/recordings/<id>` with `{keep}`, or `{remove: true}` after asking, then back a page). Recording itself stays on today's Guide for now.
+  heart or watched mark (`map.ts` `encoreRecording`). Keep and Delete on its page since 0.2.264 (`recording-actions.tsx`: `POST /api/tv/livetv/recordings/<id>` with `{keep}`, or `{remove: true}` after asking, then back a page). Record in their Guide since 0.2.269 (`record-button.tsx` in `ProgrammeDetails`, on now or later: `POST /api/tv/livetv/record` `{channel, start}`, again to take it off, after asking once something is recorded); Record a series stays on today's Guide.
   **Live TV's Discover** (0.2.221, `app/live-tv/_components/discover.tsx`, `liveDiscover` in `live.ts`): a third
   view beside Guide and Channels (`/live?view=discover`), as today's Live tab's Discover: On now, Starting soon,
   Tonight (6 pm to 3 am) and Tomorrow, and the Kinds that time has (`/api/tv/livetv/discover`'s facets); your
