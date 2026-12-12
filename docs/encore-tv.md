@@ -137,8 +137,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   watched mark (`encoreUnmarked` in `map.ts`, as a recording); Play opens today's watch page (`/#/watch/<id>`). Not
   on Home (N4), not in the movie search (the owner: never mix YouTube into movies and shows). Your own playlists
   (0.2.226) are more filters after the lists (`youtubeLists`, `playlistNamed`, from `/api/tv/playlists`; an empty one,
-  or one named like a list, left out); making one and Save to playlist stay on today's page (N20), as do a channel's
-  other tabs, comments and SponsorBlock. YouTube's own search (0.2.245, N31): Search YouTube in the library opens the search page
+  or one named like a list, left out); Save to playlist on a video's page since 0.2.265 (`youtube-save.tsx`: a window
+  listing your playlists, `POST /api/tv/playlists/<id>` `{add}`, or a new one made with it, `POST /api/tv/playlists`,
+  which is how one is made in the new look); a channel's other tabs stay on today's page (SponsorBlock, chapters,
+  Up next and comments: see "The new look" above). YouTube's own search (0.2.245, N31): Search YouTube in the library opens the search page
   as `#/search?in=youtube` (`to.search(term, true)`), which then asks only `youtubeSearch` (`/api/tv/search?f=videos`,
   through `IncludeItemTypes=Video` in `lib/encore/router.ts`) and shows its videos alone; the main search never
   asks YouTube. Since 0.2.246 it asks once (`/api/tv/search?first=1`, as today's page does), with a Channels and

@@ -2451,6 +2451,18 @@ try {
       ok(first && more, "the new look: a YouTube video's comments on its page, when asked, and More");
       await noError("YouTube comments");
     }
+    // (0.2.265) Save to playlist on a YouTube video's page: a new playlist with it
+    {
+      await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      await page.reload();
+      await page.locator("[data-ui=youtube-video-actions] [data-name=save-to-playlist]").click();
+      const dlg = page.locator("[role=dialog]");
+      await dlg.getByLabel("A new playlist").fill("Saved here");
+      await dlg.getByRole("button", { name: "Make it and save" }).click();
+      const pl = await waitFor(page, () => fetch("/api/tv/playlists").then((r) => r.json()).then((d) => d.playlists.find((p) => p.name === "Saved here" && p.count === 1)?.id || null));
+      ok(!!pl, "the new look: Save to playlist on a YouTube video's page, into a new playlist");
+      if (pl) await page.evaluate((id) => fetch(`/api/tv/playlists/${id}`, { method: "DELETE" }), pl);
+    }
     // Your playlists as the YouTube library's filters (0.2.226), after its lists
     {
       const pid = await page.evaluate(() => fetch("/api/tv/playlists", { method: "POST", headers: { "Content-Type": "application/json" },
