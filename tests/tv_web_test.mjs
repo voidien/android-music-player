@@ -2438,6 +2438,19 @@ try {
     await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }));
     await page.goto(BASE + "/next/#/");
     if (!likedWas) await likeIt(false);
+    // (0.2.263) a YouTube video's comments on its page in the new look: when asked, 40 at a time, then More
+    {
+      await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      await page.reload();
+      const show = page.locator("[data-ui=youtube-comments-show]");
+      await show.waitFor({ timeout: 15000 });
+      await show.click();
+      const first = await page.waitForFunction(() => /Comment number 0\b/.test(document.querySelector("[data-ui=youtube-comments-list]")?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false);
+      await page.locator("[data-ui=youtube-comments-more]").click().catch(() => {});
+      const more = first && await page.waitForFunction(() => /Comment number 54\b/.test(document.querySelector("[data-ui=youtube-comments-list]")?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false);
+      ok(first && more, "the new look: a YouTube video's comments on its page, when asked, and More");
+      await noError("YouTube comments");
+    }
     // Your playlists as the YouTube library's filters (0.2.226), after its lists
     {
       const pid = await page.evaluate(() => fetch("/api/tv/playlists", { method: "POST", headers: { "Content-Type": "application/json" },

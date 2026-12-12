@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.263",
+  "date": "2026-12-12",
+  "title": "A YouTube video's comments on its page in the new look",
+  "notes": [
+   "In the new look, a YouTube video's page has its comments under it when you press Show comments: top or newest first, 40 at a time, then More comments (read-only for now; replies are still on today's watch page)"
+  ]
+ },
+ {
   "version": "0.2.262",
   "date": "2026-12-12",
   "title": "Up next after a YouTube video in the new look's player",
@@ -327,15 +335,6 @@
   "title": "Your list from a title's menu in the new look",
   "notes": [
    "In the new look, a film's or show's menu (right-click, long-press or hold OK) has Add to Your list. Once it's on, the menu moves it to Watching or Watched, or takes it off. The heart is still Favourites."
-  ]
- },
- {
-  "version": "0.2.223",
-  "date": "2026-12-12",
-  "title": "Anime in the new look",
-  "notes": [
-   "The new look's Discover has Anime: your anime list by status (Watching, Plan to watch…), then this season's and trending anime. An anime opens as its show and plays as before.",
-   "The Anime tab's own page (seasons, arcs, filler, your score, sub or dub) is still on today's page."
   ]
  }
 ]
