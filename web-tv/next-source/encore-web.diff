@@ -310,7 +310,7 @@ index c429df2f6..d92d7539d 100644
              )}
            </>
 diff --git a/packages/web/src/app/history/page.tsx b/packages/web/src/app/history/page.tsx
-index 09af3918c..f27681c48 100644
+index 09af3918c..274f915c1 100644
 --- a/packages/web/src/app/history/page.tsx
 +++ b/packages/web/src/app/history/page.tsx
 @@ -1,4 +1,5 @@
@@ -323,12 +323,21 @@ index 09af3918c..f27681c48 100644
  import type { HistoryEntry, WebUser } from '@/lib/jellyfin/types';
  import { Anchor } from '@/components/anchor';
  import { useInView } from '@/hooks/use-in-view';
-+import { encoreKid } from '@/lib/encore/map';
++import { encoreKid, encoreRecap } from '@/lib/encore/map';
 +import type { EncoreTotals } from '@/lib/encore/activity';
  
  type View = 'days' | 'table';
  
-@@ -99,33 +102,47 @@ export function HistoryPage() {
+@@ -60,6 +63,8 @@ const at = (e: HistoryEntry) => e.lastPlayedAt ?? (e.sortAt || null);
+ export function HistoryPage() {
+   // Without the server's history, the signed-in user's own plays and sessions.
+   const full = useFeature('history');
++  // (Encore TV: the year's recap while it's out)
++  const recapYear = encoreRecap();
+   const activity = useActivity(full);
+   const ownSessions = useOwnSessions(!full);
+   const users = activity.data?.users ?? [];
+@@ -99,33 +104,59 @@ export function HistoryPage() {
          title={<Trans>Activity</Trans>}
          actions={
            <>
@@ -339,14 +348,6 @@ index 09af3918c..f27681c48 100644
 -              <IconButton
 -                size="xs"
 -                intent={view === 'days' ? 'white' : 'gray-basic'}
--                className="rounded-full"
--                icon={<BiGridAlt />}
--                aria-label={t`Group by day`}
--                onClick={() => setView('days')}
--              />
--              <IconButton
--                size="xs"
--                intent={view === 'table' ? 'white' : 'gray-basic'}
 +            {/* (Encore TV: the days only; the table removes entries in bulk) */}
 +            {!__ENCORE__ && (
 +              <div
@@ -370,6 +371,25 @@ index 09af3918c..f27681c48 100644
 +                  onClick={() => setView('table')}
 +                />
 +              </div>
++            )}
++            {recapYear && (
++              // Encore TV: the year's recap while it's out, on today's page
++              <Button
++                size="sm"
++                intent="gray-outline"
+                 className="rounded-full"
+-                icon={<BiGridAlt />}
+-                aria-label={t`Group by day`}
+-                onClick={() => setView('days')}
+-              />
+-              <IconButton
+-                size="xs"
+-                intent={view === 'table' ? 'white' : 'gray-basic'}
++                data-name="encore-recap"
++                onClick={() => window.location.assign('/#/recap')}
++              >
++                <Trans>Your {recapYear}</Trans>
++              </Button>
 +            )}
 +            {__ENCORE__ && (
 +              <Button
@@ -397,7 +417,7 @@ index 09af3918c..f27681c48 100644
  
        <SessionsRow sessions={sessions} />
  
-@@ -138,7 +155,16 @@ export function HistoryPage() {
+@@ -138,7 +169,16 @@ export function HistoryPage() {
          />
        )}
  
@@ -415,7 +435,7 @@ index 09af3918c..f27681c48 100644
          <PillTabs
            name="source"
            options={[
-@@ -167,7 +193,7 @@ export function HistoryPage() {
+@@ -167,7 +207,7 @@ export function HistoryPage() {
            <Trans>Nothing watched yet.</Trans>
          </p>
        ) : view === 'days' ? (
@@ -424,7 +444,7 @@ index 09af3918c..f27681c48 100644
        ) : (
          <HistoryTable entries={entries} names={userId ? null : names} />
        )}
-@@ -216,6 +242,49 @@ function OwnTotals() {
+@@ -216,6 +256,49 @@ function OwnTotals() {
    return <p className="text-sm text-[--muted]">{parts.join(' · ')}</p>;
  }
  
@@ -474,7 +494,7 @@ index 09af3918c..f27681c48 100644
  function UserChips({
    owners,
    users,
-@@ -359,6 +428,8 @@ function Days({
+@@ -359,6 +442,8 @@ function Days({
  
  function Watched({ ms }: { ms: number }) {
    const time = duration(ms);
@@ -483,7 +503,7 @@ index 09af3918c..f27681c48 100644
    return <Trans>{time} watched</Trans>;
  }
  
-@@ -495,7 +566,7 @@ function EntryLine({
+@@ -495,7 +580,7 @@ function EntryLine({
          </p>
        )}
        <p className="flex flex-wrap items-center gap-x-2 text-xs text-[--muted]">
@@ -492,7 +512,7 @@ index 09af3918c..f27681c48 100644
          <Status entry={entry} />
          {entry.tracker && (
            <Badge size="sm" intent="gray">
-@@ -509,6 +580,8 @@ function EntryLine({
+@@ -509,6 +594,8 @@ function EntryLine({
  
  function Status({ entry }: { entry: HistoryEntry }) {
    const { playCount } = entry;
@@ -501,7 +521,7 @@ index 09af3918c..f27681c48 100644
    if (entry.played) {
      return (
        <span className="flex items-center gap-0.5 text-green-300">
-@@ -545,7 +618,7 @@ function EntryMenu({ entries }: { entries: HistoryEntry[] }) {
+@@ -545,7 +632,7 @@ function EntryMenu({ entries }: { entries: HistoryEntry[] }) {
    const locked =
      owner !== user.Id &&
      !!activity.data?.users.find((u) => u.user.Id === owner)?.locked;
@@ -510,7 +530,7 @@ index 09af3918c..f27681c48 100644
  
    const unmark = async () => {
      for (const e of watched) {
-@@ -590,7 +663,7 @@ function EntryMenu({ entries }: { entries: HistoryEntry[] }) {
+@@ -590,7 +677,7 @@ function EntryMenu({ entries }: { entries: HistoryEntry[] }) {
            <Trans>Mark unwatched</Trans>
          </DropdownMenuItem>
        )}
@@ -519,7 +539,7 @@ index 09af3918c..f27681c48 100644
          <DropdownMenuItem onClick={remove} className="text-red-300">
            <Trans>Remove from history</Trans>
          </DropdownMenuItem>
-@@ -640,6 +713,14 @@ function ExportButton() {
+@@ -640,6 +727,14 @@ function ExportButton() {
    const { client } = useSession();
    const [busy, setBusy] = React.useState(false);
    const run = async () => {
@@ -1958,10 +1978,10 @@ index 000000000..4a234d4be
 +}
 diff --git a/packages/web/src/lib/encore/api.ts b/packages/web/src/lib/encore/api.ts
 new file mode 100644
-index 000000000..eb94ff8ec
+index 000000000..5522bb6bb
 --- /dev/null
 +++ b/packages/web/src/lib/encore/api.ts
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,72 @@
 +/*
 + * Encore TV: the app talks to the Encore server that serves it, on the same
 + * address, signed in by Encore's own session cookie. No token is kept here.
@@ -2023,6 +2043,8 @@ index 000000000..eb94ff8ec
 +  is_admin?: boolean;
 +  kid?: boolean;
 +  avatar?: string | null;
++  /** The year's recap while it's out (1 December to 31 January), else null. */
++  recap?: { year: string | number; seen: boolean } | null;
 +  [key: string]: unknown;
 +}
 +
@@ -2588,10 +2610,10 @@ index 000000000..903a867cc
 +}
 diff --git a/packages/web/src/lib/encore/map.ts b/packages/web/src/lib/encore/map.ts
 new file mode 100644
-index 000000000..f1b4e2efc
+index 000000000..0c41455ed
 --- /dev/null
 +++ b/packages/web/src/lib/encore/map.ts
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,359 @@
 +/*
 + * Encore TV: Encore's answers in the shape the app's screens read. The screens
 + * keep their item shape (a Jellyfin item, used here only as the app's own
@@ -2639,6 +2661,14 @@ index 000000000..f1b4e2efc
 +  kidsProfile = on;
 +};
 +export const encoreKid = () => __ENCORE__ && kidsProfile;
++
++/** The year whose recap is out (`recap` in Encore's /api/me, 1 December to 31 January), set at sign-in
++ * (session.ts); Activity has a button to it on today's page. */
++let recapYear: string | null = null;
++export const setRecap = (year: string | number | null | undefined) => {
++  recapYear = year ? String(year) : null;
++};
++export const encoreRecap = () => (__ENCORE__ ? recapYear : null);
 +
 +/** A recording (Encore's, from the Guide; lib/encore/live.ts) or a YouTube video (lib/encore/youtube.ts): it plays,
 + * but has no heart or watched mark (Favourites are movies and shows; Encore keeps a video's place, not a mark). On a
@@ -4281,10 +4311,10 @@ index 000000000..29ac38eac
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/session.ts b/packages/web/src/lib/encore/session.ts
 new file mode 100644
-index 000000000..b2e8f8e88
+index 000000000..8ad7d9ea3
 --- /dev/null
 +++ b/packages/web/src/lib/encore/session.ts
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,106 @@
 +/*
 + * Encore TV: signed in by Encore's own session (its cookie), the same profile
 + * as Encore TV's other pages on this address. Takes the place of the Jellyfin
@@ -4296,7 +4326,7 @@ index 000000000..b2e8f8e88
 +import type { SessionPhase } from '@/lib/jellyfin/session';
 +import { isUnauthorized } from '@/lib/jellyfin/session';
 +import { encore, type EncoreAuthState, type EncoreUser } from './api';
-+import { setKidsProfile, userOf } from './map';
++import { setKidsProfile, setRecap, userOf } from './map';
 +
 +/** The token the app's client carries in Encore's build: the cookie does the work. */
 +const COOKIE = 'encore-session';
@@ -4309,6 +4339,7 @@ index 000000000..b2e8f8e88
 +  const adopt = React.useCallback(
 +    (u: EncoreUser) => {
 +      setKidsProfile(!!u.kid);
++      setRecap(u.recap?.year);
 +      setPhase({ kind: 'ready', client, user: userOf(u) });
 +    },
 +    [client]
@@ -4839,7 +4870,7 @@ index 937b14dc3..cbe4489fe 100644
        'aiostreams-web-interface-episode-layout',
        'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..13ef3c908 100644
+index 565b0956d..a353d2e34 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -16,6 +16,26 @@ msgstr "(you)"
@@ -5677,7 +5708,7 @@ index 565b0956d..13ef3c908 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6568,14 +6897,31 @@ msgstr "You left the party."
+@@ -6568,14 +6897,35 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  
@@ -5689,6 +5720,10 @@ index 565b0956d..13ef3c908 100644
  msgid "Your {name}"
  msgstr "Your {name}"
  
++#: src/app/history/page.tsx
++msgid "Your {recapYear}"
++msgstr "Your {recapYear}"
++
 +#: src/components/media/no-catalogs.tsx
 +msgid "Your addons"
 +msgstr "Your addons"
@@ -5709,7 +5744,7 @@ index 565b0956d..13ef3c908 100644
  #: src/lib/playback/player-choice.ts
  msgid "Your own {name}"
  msgstr "Your own {name}"
-@@ -6604,10 +6950,18 @@ msgstr "Your quick filters"
+@@ -6604,10 +6954,18 @@ msgstr "Your quick filters"
  msgid "Your rating"
  msgstr "Your rating"
  

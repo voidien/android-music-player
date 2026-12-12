@@ -2494,6 +2494,11 @@ try {
       "the new look: Activity lists today's movie with its time watched, linked to its page");
     const totalsText = await page.locator("[data-ui=encore-totals]").innerText();
     ok(/Today/.test(totalsText) && /This week/.test(totalsText) && /Streak/.test(totalsText), "the new look: Your stats' totals atop Activity");
+    // (0.2.233) the year's recap from Activity while it's out (RECAP_ALWAYS here): today's page
+    const recapBtn = page.locator("[data-name=encore-recap]");
+    ok((await recapBtn.innerText()).trim() === `Your ${new Date().getFullYear()}`, "the new look: Activity has Your <year>, the year's recap");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/recap", { timeout: 15000 }), recapBtn.click()]);
+    ok(true, "the new look's Your <year>: today's recap");
     // an admin's pages from the new look's Account (0.2.230): today's Profiles & server and Server stats
     await page.goto(BASE + "/next/#/settings?tab=account");
     const adminCard = page.locator("[data-ui=settings-card][data-name=encore-admin]");

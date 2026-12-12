@@ -107,6 +107,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   open today's `#/admin` and `#/admin/stats`; the pages themselves are not in the new look yet.
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with New
   for you (today's `#/alerts`) and Pair with another profile's TV (`#/pair`; not in the app on a TV).
+  **The year's recap** (0.2.233, N26): while it's out (`recap` in `/api/me`, 1 Dec – 31 Jan), Activity has
+  "Your <year>" (`encore-recap`), opening today's `#/recap`; a kids profile too. No banner on the new look's Home.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.
   `setKidsProfile` (from `kid` in `/api/me`, `session.ts`) makes `encoreUnmarked` true for everything but a channel
   (no heart, no watched marks), `remindable` false, and the router answers `/Encore/List` and `/Encore/Follows` 403
