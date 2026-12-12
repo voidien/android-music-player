@@ -57,7 +57,9 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
 - **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):
   **Your list** (0.2.219) is a library of its own in Discover (`view:list:mine`, from `/api/tv/addon/library`), its
   statuses (Want to watch, Watching, Watched) as its genres (`LIST_VIEW`, `listPage` in `router.ts`); not a row on Home.
-  Adding to it or moving a title along stays on today's page for now.
+  A movie's or show's menu (right-click, long-press, hold OK) puts it on Your list (0.2.224: Add to Your list, as Want
+  to watch), moves it to another status or takes it off (`lib/encore/your-list.ts`, the router's `/Encore/List`,
+  `setListStatus`); the heart stays Favourites.
   **Live TV** (0.2.220, `lib/encore/live.ts`): the rail's Live TV (`view:live:tv`, CollectionType `livetv`, when the
   profile has channels), the channels by group (`/LiveTv/Channels` from `/api/tv/livetv`, kept a minute; groups as
   the view's genres), what's on, the Guide (`POST /LiveTv/Programs` from `POST /api/tv/livetv/guide`, 12 hours at a

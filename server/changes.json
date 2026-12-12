@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.224",
+  "date": "2026-12-12",
+  "title": "Your list from a title's menu in the new look",
+  "notes": [
+   "In the new look, a film's or show's menu (right-click, long-press or hold OK) has Add to Your list. Once it's on, the menu moves it to Watching or Watched, or takes it off. The heart is still Favourites."
+  ]
+ },
+ {
   "version": "0.2.223",
   "date": "2026-12-12",
   "title": "Anime in the new look",
@@ -423,17 +431,6 @@
    "When the server restarts after an update, or too many remotes are open at once, a TV's line for phones could be turned away, and the TV stopped being a screen until its page was reloaded. Now it tries again by itself: after 2 seconds, then a little longer each time up to a minute, and at once when the device is back online.",
    "For both apps (Encore's music screens too); once it's back, a music screen says again what it's playing.",
    "What Encore TV says while you watch (\"That version wouldn't play: trying …\", \"Nothing plays after this one\", the sleep timer) is on the page, which the TV app hides while a video fills the screen. The page now hands each note to the app as well. The app update that shows them over the picture comes separately; until then nothing changes."
-  ]
- },
- {
-  "version": "0.2.184",
-  "date": "2026-11-07",
-  "title": "Pair a phone on another profile by a code or QR",
-  "notes": [
-   "On the TV: Account → Play from your phone → Pair a phone → Show a code shows 6 numbers and a QR for 10 minutes. A phone signed in to another profile scans it (or Cast → Pair with a TV's code…, or Account → Pair with another profile's TV, and types it) and becomes that TV's remote for 12 hours.",
-   "The TV says who's paired and has Unpair everyone; a pairing also ends when another profile is on the TV.",
-   "Not for kids profiles (they can't pair, and a TV on one can't show a code); ten wrong codes and a profile waits.",
-   "On a TV, OK on an Account card always reaches its setting, even right after that part of the page was drawn again (Show a code could do nothing)."
   ]
  }
 ]

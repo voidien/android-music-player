@@ -2397,6 +2397,36 @@ try {
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!(await page.$$eval("main a[href], main h2, main h3", (es) => es.some((e) => /anime(:|%3A)all/.test(e.getAttribute("href") || "") || e.textContent.trim() === "Anime"))),
       "the new look's Home: Anime isn't a row there");
+    // Your list from a title's menu (0.2.224): Add to Your list (Want to watch), move it along, take it off
+    {
+      const listNow = () => page.evaluate(() => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.find((i) => i.key === "movie:tt0000001")?.status || null));
+      const was = await listNow();
+      if (was) await page.evaluate(() => fetch("/api/tv/addon/library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "movie", id: "tt0000001", remove: true }) }));
+      await page.goto(BASE + "/next/#/library/view:movie:top");
+      await page.reload();   // (only the hash changed: the page keeps Your list 15 s)
+      // (the menu opens with the list it had, then asks again: wait for what it should say)
+      const listMenu = async (want) => {
+        await page.keyboard.press("Escape");
+        const card = page.locator("main a[href*='movie:tt0000001']").first();
+        await card.waitFor({ timeout: 15000 });
+        await card.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+        return page.waitForFunction((want) => [...document.querySelectorAll("[data-ui=item-menu] [data-name^=list-]")].map((e) => e.dataset.name).join() === want,
+          want, { timeout: 10000 }).then(() => true, () => false);
+      };
+      ok(await listMenu("list-add"), "the new look: a title's menu, Add to Your list");
+      await page.click("[data-ui=item-menu] [data-name=list-add]");
+      await waitFor(page, () => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "movie:tt0000001" && i.status === "want")));
+      ok(await listMenu("list-watching,list-watched,list-remove"), "the new look: on Your list as Want to watch; the menu moves it along or takes it off");
+      await page.click("[data-ui=item-menu] [data-name=list-watched]");
+      await waitFor(page, () => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "movie:tt0000001" && i.status === "watched")));
+      await listMenu("list-want,list-watching,list-remove");
+      await page.click("[data-ui=item-menu] [data-name=list-remove]");
+      await waitFor(page, () => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => !d.items.some((i) => i.key === "movie:tt0000001")));
+      ok(true, "the new look: moved to Watched, then taken off Your list, on Encore");
+      await page.keyboard.press("Escape");
+      if (was) await page.evaluate((status) => fetch("/api/tv/addon/library", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "movie", id: "tt0000001", name: "Test Movie", status }) }), was);
+    }
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });
