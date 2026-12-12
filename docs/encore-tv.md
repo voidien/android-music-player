@@ -69,6 +69,11 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   **Recordings** (0.2.220): a library in Discover (`view:rec:all`, from `/api/tv/livetv/recordings`: recorded or
   recording, not planned ones), each a Movie so it plays (`recording:<id>`, Play → `/#/play/rec:<id>`), with no
   heart or watched mark (`map.ts` `encoreRecording`). Recording, Keep and Delete stay on today's page for now.
+  **Live TV's Discover** (0.2.221, `app/live-tv/_components/discover.tsx`, `liveDiscover` in `live.ts`): a third
+  view beside Guide and Channels (`/live?view=discover`), as today's Live tab's Discover: On now, Starting soon,
+  Tonight (6 pm to 3 am) and Tomorrow, and the Kinds that time has (`/api/tv/livetv/discover`'s facets); your
+  favourite channels first, then the ones you watch most. One on now plays its channel in today's player; a later
+  one sets Remind me (Encore's, as the Guide's). Country, Language, a search and Show: Channels stay on today's page.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

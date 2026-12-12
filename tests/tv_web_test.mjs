@@ -2555,6 +2555,25 @@ try {
     const watchBtn = page.getByRole("button", { name: /^Watch$/ }).last();
     await Promise.all([page.waitForURL((u) => u.pathname === "/" && /^#\/play\/lt%3A\d+%3A[0-9a-f]{12}$/.test(u.hash), { timeout: 15000 }), watchBtn.click()]);
     ok(true, "the new look: Watch plays the channel in today's player");
+    // Live TV's Discover in the new look (0.2.221): what's on by when and kind; one starting soon sets Remind me, Encore's
+    // (the guide read again first: the mock's Weather then always starts within the hour)
+    await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels[0].id.split(":")[1])
+      .then((n) => fetch(`/api/admin/livetv/${n}/check?wait=1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })));
+    await page.goto(BASE + "/next/#/live?view=discover");
+    await page.waitForSelector("[data-ui=live-discover-card][data-now]", { timeout: 15000 });
+    const kindsShown = await page.locator("[data-name=live-discover-kind]").innerText().catch(() => "");
+    ok(/News/.test(kindsShown) && /Kids/.test(kindsShown), "the new look: Live TV's Discover, what's on now by kind" + (/News/.test(kindsShown) ? "" : ` (${kindsShown})`));
+    const progs = () => page.evaluate(() => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).map((i) => i.key)));
+    const progsWere = await progs();
+    await page.click('[data-name=live-discover-when] >> text=Starting soon');
+    const soon = page.locator("[data-ui=live-discover-card]:not([data-now])").filter({ hasText: "Weather" }).first();
+    await soon.waitFor({ timeout: 15000 });
+    await soon.locator("a, button, [role=button]").first().click();
+    await waitFor(page, (n) => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).length === n + 1), progsWere.length);
+    await page.waitForFunction(() => /Reminder set/.test(document.querySelector("[data-ui=live-discover-card]:not([data-now])")?.innerText || ""), null, { timeout: 10000 });
+    await soon.locator("a, button, [role=button]").first().click();
+    await waitFor(page, (n) => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).length === n), progsWere.length);
+    ok(true, "the new look: Discover's Starting soon sets Remind me on a programme, and takes it off again");
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look's Live TV: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));

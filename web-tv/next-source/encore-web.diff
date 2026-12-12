@@ -495,6 +495,317 @@ index 4fffac81e..df3f18212 100644
      !currentHost().tv &&
      list.filter((s) => (s.IndexNumber ?? 0) > 0).length > 1;
    const episodes = useEpisodes(series.Id!, seasonId);
+diff --git a/packages/web/src/app/live-tv/_components/discover.tsx b/packages/web/src/app/live-tv/_components/discover.tsx
+new file mode 100644
+index 000000000..1d4ea7ca9
+--- /dev/null
++++ b/packages/web/src/app/live-tv/_components/discover.tsx
+@@ -0,0 +1,197 @@
++/*
++ * Encore TV: Live TV's Discover in the new look (step 4), as on today's Live tab (the owner's picks, 2026-11-07):
++ * programmes across every list by When and Kind, your favourite channels first, then the ones you watch most, then
++ * the rest, each on now and then starting soonest. One on now plays its channel; a later one sets Remind me.
++ */
++import { t } from '@lingui/core/macro';
++import { Trans } from '@lingui/react/macro';
++import React from 'react';
++import { useQuery } from '@tanstack/react-query';
++import { Badge } from '@aiostreams/ui/badge';
++import { Skeleton } from '@aiostreams/ui/skeleton';
++import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
++import { CachedImage } from '@/components/cached-image';
++import { WideCard } from '@/components/media/cards';
++import { PillTabs } from '@/components/pill-tabs';
++import { posterUrl } from '@/lib/artwork/urls';
++import { airTime, dayLabel } from '@/lib/format';
++import { useSession } from '@/lib/jellyfin/session';
++import type { BaseItemDto } from '@/lib/jellyfin/types';
++import {
++  liveDiscover,
++  type DiscoverFound,
++  type DiscoverWhen,
++} from '@/lib/encore/live';
++import { airedShare } from '@/features/live-tv/live-tv';
++
++const GRID =
++  'grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5';
++
++/** When it starts: in so many minutes within the hour, else its time, with its day when not today. */
++function startsAt(iso: string, now: number): string {
++  const at = Date.parse(iso);
++  const mins = Math.round((at - now) / 60_000);
++  if (mins < 60) return t`in ${Math.max(1, mins)} min`;
++  const time = airTime(iso) ?? '';
++  const day = new Date(now);
++  if (new Date(at).toDateString() === day.toDateString()) return time;
++  day.setDate(day.getDate() + 1);
++  if (new Date(at).toDateString() === day.toDateString())
++    return t`tomorrow ${time}`;
++  return `${dayLabel(iso)} ${time}`;
++}
++
++function DiscoverCard({
++  found,
++  now,
++  reminded,
++  onWatch,
++  onRemind,
++}: {
++  found: DiscoverFound;
++  now: number;
++  reminded: boolean;
++  onWatch(channel: BaseItemDto): void;
++  onRemind(programme: BaseItemDto): void;
++}) {
++  const { client } = useSession();
++  const { channel, programme } = found;
++  const logo = posterUrl(client, channel, { maxWidth: 240 });
++  const until = programme.EndDate && airTime(programme.EndDate);
++  const episode = programme.EpisodeTitle;
++  return (
++    <div data-ui="live-discover-card" data-now={found.now || undefined}>
++      <WideCard
++        onClick={() => (found.now ? onWatch(channel) : onRemind(programme))}
++        image={[]}
++        standIn={
++          <div className="absolute inset-0 flex items-center justify-center bg-gray-900 p-8">
++            {logo ? (
++              <CachedImage
++                src={logo}
++                alt=""
++                className="max-h-full max-w-full object-contain"
++              />
++            ) : (
++              <span className="text-center text-lg font-semibold text-[--muted]">
++                {channel.Name}
++              </span>
++            )}
++          </div>
++        }
++        unavailable={!found.now}
++        title={programme.Name ?? ''}
++        subtitle={[channel.Name, episode].filter(Boolean).join(' · ')}
++        meta={
++          found.now
++            ? until
++              ? t`On now · until ${until}`
++              : t`On now`
++            : reminded
++              ? t`${startsAt(programme.StartDate!, now)} · Reminder set`
++              : t`${startsAt(programme.StartDate!, now)} · Remind me`
++        }
++        progress={found.now ? airedShare(programme, now) * 100 : null}
++        badge={
++          found.now ? (
++            <Badge size="sm" intent="primary-solid">
++              {t`Live`}
++            </Badge>
++          ) : reminded ? (
++            <Badge size="sm" intent="gray-solid">
++              {t`Reminder set`}
++            </Badge>
++          ) : undefined
++        }
++      />
++    </div>
++  );
++}
++
++export function LiveDiscover({
++  now,
++  reminded,
++  onWatch,
++  onRemind,
++}: {
++  now: number;
++  reminded: Set<string>;
++  onWatch(channel: BaseItemDto): void;
++  onRemind(programme: BaseItemDto): void;
++}) {
++  const [when, setWhen] = React.useState<DiscoverWhen>('now');
++  const [kind, setKind] = React.useState('');
++  const found = useQuery({
++    queryKey: ['encore', 'live-discover', when, kind],
++    queryFn: ({ signal }) => liveDiscover(when, kind, signal),
++    staleTime: 60_000,
++    placeholderData: (previous) => previous,
++  });
++  const kinds = found.data?.kinds ?? [];
++  // A kind with nothing at this time still shows while picked, so it can be taken off.
++  const kindOptions = [
++    { value: '', label: t`Everything` },
++    ...kinds.map((k) => ({ value: k.id, label: k.name })),
++    ...(kind && !kinds.some((k) => k.id === kind)
++      ? [{ value: kind, label: kind }]
++      : []),
++  ];
++  return (
++    <div
++      data-ui="live-discover"
++      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-8"
++    >
++      <div className="flex flex-col gap-3">
++        <PillTabs
++          name="live-discover-when"
++          options={[
++            { value: 'now' as const, label: t`On now` },
++            { value: 'soon' as const, label: t`Starting soon` },
++            { value: 'tonight' as const, label: t`Tonight` },
++            { value: 'tomorrow' as const, label: t`Tomorrow` },
++          ]}
++          value={when}
++          onChange={setWhen}
++        />
++        {kindOptions.length > 2 && (
++          <PillTabs
++            name="live-discover-kind"
++            options={kindOptions}
++            value={kind}
++            onChange={setKind}
++          />
++        )}
++      </div>
++      {found.isError ? (
++        <LuffyError title={t`Could not load Discover`} className="mt-4" />
++      ) : found.isLoading ? (
++        <div className={GRID}>
++          {Array.from({ length: 8 }, (_, i) => (
++            <Skeleton key={i} className="aspect-video w-full rounded-xl" />
++          ))}
++        </div>
++      ) : !found.data?.items.length ? (
++        <p className="p-4 text-[--muted]">
++          {found.data?.reading ? (
++            <Trans>The guide is still being read. Try again in a minute.</Trans>
++          ) : (
++            <Trans>Nothing found for this time.</Trans>
++          )}
++        </p>
++      ) : (
++        <div data-nav-start className={GRID}>
++          {found.data.items.map((f) => (
++            <DiscoverCard
++              key={f.programme.Id}
++              found={f}
++              now={now}
++              reminded={reminded.has(f.programme.Id!)}
++              onWatch={onWatch}
++              onRemind={onRemind}
++            />
++          ))}
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
+index 037dfb691..86bfdf46f 100644
+--- a/packages/web/src/app/live-tv/page.tsx
++++ b/packages/web/src/app/live-tv/page.tsx
+@@ -68,6 +68,7 @@ import {
+   ProgrammeDetails,
+ } from './_components/channel-details';
+ import { Guide, GuidePlaceholder, programmeAt } from './_components/guide';
++import { LiveDiscover } from './_components/discover';
+ 
+ const WIDE = '(min-width: 1024px)';
+ const OWN_GROUPS = new Set([FAVOURITES, RECENT, ALL]);
+@@ -171,10 +172,17 @@ export function LiveTvPage({
+   const picker = useVersionPicker();
+ 
+   // The grid wants a wide screen, and is a TV's only once measured on one.
+-  const shownView: LiveView =
+-    requestedView === 'guide' || requestedView === 'list'
+-      ? requestedView
+-      : (lastView() ?? (currentHost().tv ? 'list' : 'guide'));
++  // (Encore TV: and Discover, as on today's Live tab)
++  const asked = (v: string | null | undefined): v is LiveView =>
++    v === 'guide' || v === 'list' || (__ENCORE__ && v === 'discover');
++  const shownView: LiveView = asked(requestedView)
++    ? requestedView
++    : asked(lastView())
++      ? lastView()!
++      : currentHost().tv
++        ? 'list'
++        : 'guide';
++  const discover = __ENCORE__ && shownView === 'discover';
+   // Without a guide every row would be empty. A guide catalog marks the view, and
+   // programmes from channels' own metas show on the lineup's first page.
+   const lineupStart = useChannelPages(ALL, { enabled: !!view.data });
+@@ -428,7 +436,7 @@ export function LiveTvPage({
+   const ownGroups = groups.filter((g) => OWN_GROUPS.has(g.id));
+   const addonGroups = groups.filter((g) => !OWN_GROUPS.has(g.id));
+   // Many groups go in a searchable picker, after the app's own.
+-  const picked = !fitsAsPills(addonGroups.map((g) => g.name));
++  const picked = !discover && !fitsAsPills(addonGroups.map((g) => g.name));
+   const chooseGroup = (next: string) => {
+     rememberGroup(next);
+     navigate(to.live({ group: next, view: requestedView }), {
+@@ -492,23 +500,32 @@ export function LiveTvPage({
+         }
+       />
+       <div data-ui="live-controls" className="flex flex-col gap-3">
+-        <PillTabs
+-          name="live-group"
+-          options={(picked ? ownGroups : groups).map((g) => ({
+-            value: g.id,
+-            label: g.name,
+-          }))}
+-          value={group}
+-          onChange={chooseGroup}
+-        />
+-        {wide && hasGuide && (
++        {!discover && (
++          <PillTabs
++            name="live-group"
++            options={(picked ? ownGroups : groups).map((g) => ({
++              value: g.id,
++              label: g.name,
++            }))}
++            value={group}
++            onChange={chooseGroup}
++          />
++        )}
++        {((wide && hasGuide) || __ENCORE__) && (
+           <PillTabs
+             name="live-view"
+             options={[
+-              { value: 'guide' as const, label: t`Guide` },
++              ...(wide && hasGuide
++                ? [{ value: 'guide' as const, label: t`Guide` }]
++                : []),
+               { value: 'list' as const, label: t`Channels` },
++              ...(__ENCORE__
++                ? [{ value: 'discover' as const, label: t`Discover` }]
++                : []),
+             ]}
+-            value={shownView}
++            value={
++              (guide ? 'guide' : discover ? 'discover' : 'list') as LiveView
++            }
+             onChange={(next) => {
+               rememberView(next);
+               navigate(to.live({ group: requested, view: next }), {
+@@ -521,6 +538,19 @@ export function LiveTvPage({
+     </header>
+   );
+ 
++  if (discover)
++    return (
++      <div ref={root} data-ui="live-tv" data-view="discover" className={PAGE}>
++        {header}
++        <LiveDiscover
++          now={now}
++          reminded={reminded}
++          onWatch={watch}
++          onRemind={remind}
++        />
++      </div>
++    );
++
+   if (guide) {
+     const programme = programmeAt(shownProgrammes, at);
+     return (
 diff --git a/packages/web/src/app/settings/_components/settings-card.tsx b/packages/web/src/app/settings/_components/settings-card.tsx
 index 21c71771e..6f8104766 100644
 --- a/packages/web/src/app/settings/_components/settings-card.tsx
@@ -814,7 +1125,7 @@ index 3f7c734ae..348e1fbf2 100644
  /** The commit this build comes from, with its date. */
  declare const __APP_COMMIT__: string;
 diff --git a/packages/web/src/features/live-tv/live-tv.ts b/packages/web/src/features/live-tv/live-tv.ts
-index d2c708fc6..f373740d2 100644
+index d2c708fc6..0c8ecd967 100644
 --- a/packages/web/src/features/live-tv/live-tv.ts
 +++ b/packages/web/src/features/live-tv/live-tv.ts
 @@ -77,9 +77,32 @@ export function setReminders(userId: string, list: Reminder[]): void {
@@ -867,6 +1178,16 @@ index d2c708fc6..f373740d2 100644
        return true;
      },
    };
+@@ -128,7 +153,8 @@ export function rememberGroup(id: string): void {
+   storage.set(GROUP_KEY, id);
+ }
+ 
+-export type LiveView = 'list' | 'guide';
++// (Encore TV: and its Discover, app/live-tv/_components/discover.tsx)
++export type LiveView = 'list' | 'guide' | 'discover';
+ const VIEW_KEY = 'aiostreams-web-live-view';
+ 
+ export const lastView = (): LiveView | null => storage.get<LiveView>(VIEW_KEY);
 diff --git a/packages/web/src/features/remote/server-events.ts b/packages/web/src/features/remote/server-events.ts
 index 6ab7847f4..4188e242f 100644
 --- a/packages/web/src/features/remote/server-events.ts
@@ -1002,10 +1323,10 @@ index 000000000..eb94ff8ec
 +}
 diff --git a/packages/web/src/lib/encore/live.ts b/packages/web/src/lib/encore/live.ts
 new file mode 100644
-index 000000000..f8376c4e4
+index 000000000..b6d50ea40
 --- /dev/null
 +++ b/packages/web/src/lib/encore/live.ts
-@@ -0,0 +1,407 @@
+@@ -0,0 +1,492 @@
 +/*
 + * Encore TV's Live TV in the new look (step 4): the channels of the lists an admin added (Encore's IPTV addon,
 + * server/livetv.py), their groups, this profile's favourite channels, what's on, and the guide, as Jellyfin's Live TV
@@ -1303,6 +1624,91 @@ index 000000000..f8376c4e4
 +  keys
 +    .filter((k) => k.startsWith('prog:'))
 +    .map((k) => `programme:${k.slice('prog:'.length)}`);
++
++/** Discover's times (server/livetv.py `api_tv_livetv_discover`): on now, in the next hour, this evening, tomorrow. */
++export type DiscoverWhen = 'now' | 'soon' | 'tonight' | 'tomorrow';
++
++/** This device's own evening (6 pm to 3 am) and tomorrow (midnight to midnight), as today's page asks them. */
++function discoverDay(when: DiscoverWhen): { from?: number; to?: number } {
++  const secs = (d: Date) => Math.floor(d.getTime() / 1000);
++  const a = new Date();
++  const b = new Date();
++  if (when === 'tonight') {
++    if (a.getHours() < 3) a.setDate(a.getDate() - 1);
++    else b.setDate(b.getDate() + 1);
++    a.setHours(18, 0, 0, 0);
++    b.setHours(3, 0, 0, 0);
++    return { from: secs(a), to: secs(b) };
++  }
++  if (when === 'tomorrow') {
++    a.setDate(a.getDate() + 1);
++    a.setHours(0, 0, 0, 0);
++    b.setDate(b.getDate() + 2);
++    b.setHours(0, 0, 0, 0);
++    return { from: secs(a), to: secs(b) };
++  }
++  return {};
++}
++
++export interface DiscoverFacet {
++  id: string;
++  name: string;
++  n: number;
++}
++
++export interface DiscoverFound {
++  channel: BaseItemDto;
++  programme: BaseItemDto;
++  kind: string;
++  now: boolean;
++}
++
++export interface DiscoverAnswer {
++  items: DiscoverFound[];
++  total: number;
++  kinds: DiscoverFacet[];
++  /** A list's guide is still being read: more may come. */
++  reading: boolean;
++}
++
++/** Programmes across this profile's lists by When and Kind: favourite channels first, then the ones watched most. */
++export async function liveDiscover(
++  when: DiscoverWhen,
++  kind: string,
++  signal?: AbortSignal
++): Promise<DiscoverAnswer> {
++  const q = new URLSearchParams({ when, limit: '120' });
++  const day = discoverDay(when);
++  if (day.from) q.set('from', String(day.from));
++  if (day.to) q.set('to', String(day.to));
++  if (kind) q.set('kind', kind);
++  const [d, live] = await Promise.all([
++    encore<{
++      total: number;
++      reading: boolean;
++      items: {
++        channel: Omit<EncoreChannel, 'now' | 'next' | 'ok'>;
++        p: EncoreProgramme;
++        kind: string;
++        now: boolean;
++      }[];
++      facets: { kinds: DiscoverFacet[] };
++    }>('GET', `/api/tv/livetv/discover?${q}`, undefined, signal),
++    liveData().catch(() => null),
++  ]);
++  const favs = new Set(live?.favourites ?? []);
++  return {
++    total: d.total,
++    reading: d.reading,
++    kinds: d.facets.kinds,
++    items: d.items.map((x) => ({
++      channel: channelItem(x.channel, favs.has(x.channel.id)),
++      programme: programmeItem(x.channel, x.p),
++      kind: x.kind,
++      now: x.now,
++    })),
++  };
++}
 +
 +/** Recordings (Encore's, from the Guide: server/record.py) as a library of their own in Discover (`view:rec:all`):
 + * what's recorded or recording, newest first; one plays in today's player (`/#/play/rec:<id>`). */
@@ -3186,10 +3592,27 @@ index 937b14dc3..cbe4489fe 100644
        'aiostreams-web-interface-episode-layout',
        'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..964190e83 100644
+index 565b0956d..d228b5298 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -545,9 +545,8 @@ msgstr "Add another language"
+@@ -16,6 +16,16 @@ msgstr "(you)"
+ msgid "{0, plural, one {# badge of your own} other {# badges of your own}}"
+ msgstr "{0, plural, one {# badge of your own} other {# badges of your own}}"
+ 
++#. placeholder {0}: startsAt(programme.StartDate!, now)
++#: src/app/live-tv/_components/discover.tsx
++msgid "{0} · Remind me"
++msgstr "{0} · Remind me"
++
++#. placeholder {0}: startsAt(programme.StartDate!, now)
++#: src/app/live-tv/_components/discover.tsx
++msgid "{0} · Reminder set"
++msgstr "{0} · Reminder set"
++
+ #: src/app/sign-in/page.tsx
+ msgid "{address} did not answer. Check that it is running, then try again."
+ msgstr "{address} did not answer. Check that it is running, then try again."
+@@ -545,9 +555,8 @@ msgstr "Add another language"
  msgid "Add catalogs to your configuration, then refresh."
  msgstr "Add catalogs to your configuration, then refresh."
  
@@ -3200,7 +3623,7 @@ index 565b0956d..964190e83 100644
  msgid "Add favourite"
  msgstr "Add favourite"
  
-@@ -565,6 +564,10 @@ msgstr "Add to playlist"
+@@ -565,6 +574,10 @@ msgstr "Add to playlist"
  msgid "Add to this playlist"
  msgstr "Add to this playlist"
  
@@ -3211,7 +3634,7 @@ index 565b0956d..964190e83 100644
  #: src/features/community/browser.tsx
  msgid "Added"
  msgstr "Added"
-@@ -634,6 +637,10 @@ msgstr "All episodes"
+@@ -634,6 +647,10 @@ msgstr "All episodes"
  msgid "All fields"
  msgstr "All fields"
  
@@ -3222,7 +3645,7 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/_components/gesture-settings.tsx
  msgid "All on"
  msgstr "All on"
-@@ -642,6 +649,10 @@ msgstr "All on"
+@@ -642,6 +659,10 @@ msgstr "All on"
  msgid "All playlists"
  msgstr "All playlists"
  
@@ -3233,7 +3656,7 @@ index 565b0956d..964190e83 100644
  #: src/lib/downloads/index.ts
  msgid "Already downloaded or on the way"
  msgstr "Already downloaded or on the way"
-@@ -845,6 +856,10 @@ msgstr "Back button"
+@@ -845,6 +866,10 @@ msgstr "Back button"
  msgid "Back in the player"
  msgstr "Back in the player"
  
@@ -3244,7 +3667,7 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/_components/version-settings.tsx
  #: src/app/settings/subtitles.tsx
  #: src/app/settings/theme.tsx
-@@ -982,6 +997,10 @@ msgstr "Built-in player"
+@@ -982,6 +1007,10 @@ msgstr "Built-in player"
  msgid "Buttons, progress bars and highlights."
  msgstr "Buttons, progress bars and highlights."
  
@@ -3255,7 +3678,26 @@ index 565b0956d..964190e83 100644
  #: src/lib/streams/index.ts
  msgid "Bytes already played were wrong"
  msgstr "Bytes already played were wrong"
-@@ -1831,6 +1850,19 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
+@@ -1368,6 +1397,10 @@ msgstr "Could not join"
+ msgid "Could not list the episodes"
+ msgstr "Could not list the episodes"
+ 
++#: src/app/live-tv/_components/discover.tsx
++msgid "Could not load Discover"
++msgstr "Could not load Discover"
++
+ #: src/app/live-tv/page.tsx
+ msgid "Could not load Live TV"
+ msgstr "Could not load Live TV"
+@@ -1670,6 +1703,7 @@ msgid "Discord refused the status: {message}"
+ msgstr "Discord refused the status: {message}"
+ 
+ #: src/app/discover/page.tsx
++#: src/app/live-tv/page.tsx
+ #: src/app/settings/apps.tsx
+ #: src/app/settings/interface.tsx
+ #: src/components/shell/layout.tsx
+@@ -1831,6 +1865,19 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
  msgid "Edit"
  msgstr "Edit"
  
@@ -3275,7 +3717,27 @@ index 565b0956d..964190e83 100644
  #: src/features/player/controls.tsx
  msgid "Ends at {endsAt}"
  msgstr "Ends at {endsAt}"
-@@ -2442,6 +2474,10 @@ msgstr "It didn't reach the developer, only this server: {forwardError}"
+@@ -1922,6 +1969,7 @@ msgid "Everyone"
+ msgstr "Everyone"
+ 
+ #: src/app/history/page.tsx
++#: src/app/live-tv/_components/discover.tsx
+ msgid "Everything"
+ msgstr "Everything"
+ 
+@@ -2360,6 +2408,11 @@ msgstr "Import"
+ msgid "Import a file"
+ msgstr "Import a file"
+ 
++#. placeholder {0}: Math.max(1, mins)
++#: src/app/live-tv/_components/discover.tsx
++msgid "in {0} min"
++msgstr "in {0} min"
++
+ #: src/lib/discord.ts
+ msgid "In Activity"
+ msgstr "In Activity"
+@@ -2442,6 +2495,10 @@ msgstr "It didn't reach the developer, only this server: {forwardError}"
  msgid "It will be undone unless you keep it."
  msgstr "It will be undone unless you keep it."
  
@@ -3286,7 +3748,7 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/about.tsx
  msgid "Its Metal and AVFoundation video outputs."
  msgstr "Its Metal and AVFoundation video outputs."
-@@ -2503,6 +2539,10 @@ msgstr "Keeps the sound going with the screen off, or when you leave without pic
+@@ -2503,6 +2560,10 @@ msgstr "Keeps the sound going with the screen off, or when you leave without pic
  msgid "Keeps the video playing in a small window when you leave the app."
  msgstr "Keeps the video playing in a small window when you leave the app."
  
@@ -3297,7 +3759,7 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/_components/common.tsx
  #: src/app/settings/_components/settings-card.tsx
  msgid "Kept on this device."
-@@ -2512,6 +2552,11 @@ msgstr "Kept on this device."
+@@ -2512,6 +2573,11 @@ msgstr "Kept on this device."
  msgid "Kept on this device. Select + and press a key to add it; a remote, a gamepad or the scroll wheel works too."
  msgstr "Kept on this device. Select + and press a key to add it; a remote, a gamepad or the scroll wheel works too."
  
@@ -3309,7 +3771,15 @@ index 565b0956d..964190e83 100644
  #: src/components/shell/input-setup.tsx
  #: src/lib/input/actions.ts
  msgid "Keyboard shortcuts"
-@@ -2651,6 +2696,7 @@ msgstr "Live"
+@@ -2642,6 +2708,7 @@ msgstr "Lists versions that play straight from a torrent's peers."
+ msgid "Lists versions this device downloads from usenet itself, from the servers your setup names. Its connections count toward each server's limit."
+ msgstr "Lists versions this device downloads from usenet itself, from the servers your setup names. Its connections count toward each server's limit."
+ 
++#: src/app/live-tv/_components/discover.tsx
+ #: src/features/player/live.tsx
+ msgid "Live"
+ msgstr "Live"
+@@ -2651,6 +2718,7 @@ msgstr "Live"
  #: src/app/settings/browsing.tsx
  #: src/app/settings/interface.tsx
  #: src/components/shell/layout.tsx
@@ -3317,7 +3787,7 @@ index 565b0956d..964190e83 100644
  #: src/lib/input/actions.ts
  msgid "Live TV"
  msgstr "Live TV"
-@@ -3022,6 +3068,10 @@ msgstr "No episodes to download there"
+@@ -3022,6 +3090,10 @@ msgstr "No episodes to download there"
  msgid "No favourite channels yet."
  msgstr "No favourite channels yet."
  
@@ -3328,7 +3798,7 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/cache.tsx
  #: src/app/settings/streaming.tsx
  msgid "No limit"
-@@ -3131,6 +3181,10 @@ msgstr "Not aired yet"
+@@ -3131,6 +3203,10 @@ msgstr "Not aired yet"
  msgid "Not checked yet."
  msgstr "Not checked yet."
  
@@ -3339,7 +3809,7 @@ index 565b0956d..964190e83 100644
  #: src/lib/hosts/shell/player.ts
  msgid "not found"
  msgstr "not found"
-@@ -3144,6 +3198,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
+@@ -3144,6 +3220,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
  msgid "Not now"
  msgstr "Not now"
  
@@ -3350,7 +3820,18 @@ index 565b0956d..964190e83 100644
  #: src/features/party/chat.tsx
  msgid "Not sent. Try again"
  msgstr "Not sent. Try again"
-@@ -3201,6 +3259,10 @@ msgstr "Nothing marked as a favourite yet."
+@@ -3165,6 +3245,10 @@ msgstr "Nothing downloaded yet. Download a movie or episode from its page, or a
+ msgid "Nothing found for “{query}”."
+ msgstr "Nothing found for “{query}”."
+ 
++#: src/app/live-tv/_components/discover.tsx
++msgid "Nothing found for this time."
++msgstr "Nothing found for this time."
++
+ #: src/app/person/page.tsx
+ msgid "Nothing found."
+ msgstr "Nothing found."
+@@ -3201,6 +3285,10 @@ msgstr "Nothing marked as a favourite yet."
  msgid "Nothing matches."
  msgstr "Nothing matches."
  
@@ -3361,7 +3842,22 @@ index 565b0956d..964190e83 100644
  #: src/features/party/not-in-party.tsx
  msgid "Nothing playing yet."
  msgstr "Nothing playing yet."
-@@ -3343,6 +3405,10 @@ msgstr "One network only"
+@@ -3303,6 +3391,14 @@ msgstr "On home and in the navigation"
+ msgid "On home while the hero rotates, in search and in grids. Under a mouse a card pops out; with a keyboard or remote it opens out to its details."
+ msgstr "On home while the hero rotates, in search and in grids. Under a mouse a card pops out; with a keyboard or remote it opens out to its details."
+ 
++#: src/app/live-tv/_components/discover.tsx
++msgid "On now"
++msgstr "On now"
++
++#: src/app/live-tv/_components/discover.tsx
++msgid "On now · until {until}"
++msgstr "On now · until {until}"
++
+ #: src/lib/discord.ts
+ msgid "On the calendar"
+ msgstr "On the calendar"
+@@ -3343,6 +3439,10 @@ msgstr "One network only"
  msgid "Only {names} files can be added"
  msgstr "Only {names} files can be added"
  
@@ -3372,7 +3868,7 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/subtitles.tsx
  msgid "Only forced"
  msgstr "Only forced"
-@@ -3351,6 +3417,18 @@ msgstr "Only forced"
+@@ -3351,6 +3451,18 @@ msgstr "Only forced"
  msgid "Only I control playback"
  msgstr "Only I control playback"
  
@@ -3391,7 +3887,7 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/downloads.tsx
  msgid "Only on Wi-Fi"
  msgstr "Only on Wi-Fi"
-@@ -4161,6 +4239,14 @@ msgstr "Reconnecting to the party…"
+@@ -4161,6 +4273,14 @@ msgstr "Reconnecting to the party…"
  msgid "Reconnecting…"
  msgstr "Reconnecting…"
  
@@ -3406,7 +3902,7 @@ index 565b0956d..964190e83 100644
  #: src/lib/i18n.ts
  msgid "Red"
  msgstr "Red"
-@@ -4199,10 +4285,22 @@ msgstr "Remember picks per show"
+@@ -4199,15 +4319,28 @@ msgstr "Remember picks per show"
  msgid "Remind me"
  msgstr "Remind me"
  
@@ -3429,7 +3925,13 @@ index 565b0956d..964190e83 100644
  #: src/app/live-tv/page.tsx
  msgid "Reminder removed"
  msgstr "Reminder removed"
-@@ -4236,9 +4334,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
+ 
+ #: src/app/live-tv/_components/channel-details.tsx
++#: src/app/live-tv/_components/discover.tsx
+ msgid "Reminder set"
+ msgstr "Reminder set"
+ 
+@@ -4236,9 +4369,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
  msgid "Remove {term}"
  msgstr "Remove {term}"
  
@@ -3440,7 +3942,18 @@ index 565b0956d..964190e83 100644
  msgid "Remove favourite"
  msgstr "Remove favourite"
  
-@@ -5297,6 +5394,10 @@ msgstr "Tab names"
+@@ -5044,6 +5176,10 @@ msgstr "Starting"
+ msgid "Starting playback"
+ msgstr "Starting playback"
+ 
++#: src/app/live-tv/_components/discover.tsx
++msgid "Starting soon"
++msgstr "Starting soon"
++
+ #: src/features/remote/remote-sheet.tsx
+ msgid "Starting…"
+ msgstr "Starting…"
+@@ -5297,6 +5433,10 @@ msgstr "Tab names"
  msgid "Table"
  msgstr "Table"
  
@@ -3451,7 +3964,7 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/_components/css-items.tsx
  msgid "Taken down from the community site"
  msgstr "Taken down from the community site"
-@@ -5410,6 +5511,10 @@ msgstr "The app did not answer"
+@@ -5410,6 +5550,10 @@ msgstr "The app did not answer"
  msgid "The app saves what you download and plays it without a connection."
  msgstr "The app saves what you download and plays it without a connection."
  
@@ -3462,7 +3975,18 @@ index 565b0956d..964190e83 100644
  #: src/app/settings/downloads.tsx
  msgid "The app's downloads"
  msgstr "The app's downloads"
-@@ -5696,6 +5801,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
+@@ -5454,6 +5598,10 @@ msgstr "The device is signed in"
+ msgid "The file at this address changed since you added it."
+ msgstr "The file at this address changed since you added it."
+ 
++#: src/app/live-tv/_components/discover.tsx
++msgid "The guide is still being read. Try again in a minute."
++msgstr "The guide is still being read. Try again in a minute."
++
+ #: src/lib/party/party.ts
+ msgid "The host removed you from the party."
+ msgstr "The host removed you from the party."
+@@ -5696,6 +5844,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
  msgid "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  msgstr "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  
@@ -3473,7 +3997,7 @@ index 565b0956d..964190e83 100644
  #: src/app/sign-in/page.tsx
  msgid "This code has expired."
  msgstr "This code has expired."
-@@ -5740,6 +5849,7 @@ msgstr "This isn't a .wgsl pass file."
+@@ -5740,6 +5892,7 @@ msgstr "This isn't a .wgsl pass file."
  msgid "This isn't a link the app can play."
  msgstr "This isn't a link the app can play."
  
@@ -3481,7 +4005,27 @@ index 565b0956d..964190e83 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -6275,6 +6385,10 @@ msgstr "Waiting for approval…"
+@@ -5862,10 +6015,19 @@ msgstr "Titles, synopses and version names stay in the language the server sends
+ msgid "Today"
+ msgstr "Today"
+ 
++#: src/app/live-tv/_components/discover.tsx
+ #: src/app/live-tv/page.tsx
+ msgid "Tomorrow"
+ msgstr "Tomorrow"
+ 
++#: src/app/live-tv/_components/discover.tsx
++msgid "tomorrow {time}"
++msgstr "tomorrow {time}"
++
++#: src/app/live-tv/_components/discover.tsx
++msgid "Tonight"
++msgstr "Tonight"
++
+ #: src/lib/hosts/shell/player.ts
+ msgid "too many requests"
+ msgstr "too many requests"
+@@ -6275,6 +6437,10 @@ msgstr "Waiting for approval…"
  msgid "Waiting for peers to send…"
  msgstr "Waiting for peers to send…"
  
@@ -3492,7 +4036,7 @@ index 565b0956d..964190e83 100644
  #: src/lib/streams/index.ts
  msgid "Wasted"
  msgstr "Wasted"
-@@ -6314,6 +6428,7 @@ msgstr "Watch together"
+@@ -6314,6 +6480,7 @@ msgstr "Watch together"
  #: src/app/discover/page.tsx
  #: src/app/history/page.tsx
  #: src/app/item/_components/actions.tsx
@@ -3500,7 +4044,7 @@ index 565b0956d..964190e83 100644
  msgid "Watched"
  msgstr "Watched"
  
-@@ -6327,6 +6442,7 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+@@ -6327,6 +6494,7 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
  
  #: src/app/settings/page.tsx
  #: src/features/party/in-party.tsx
@@ -3508,7 +4052,7 @@ index 565b0956d..964190e83 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6568,14 +6684,26 @@ msgstr "You left the party."
+@@ -6568,14 +6736,26 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  

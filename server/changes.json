@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.221",
+  "date": "2026-12-12",
+  "title": "Live TV's Discover in the new look",
+  "notes": [
+   "The new look's Live TV has Discover beside Guide and Channels: what's on now, starting soon, tonight and tomorrow, by kind (news, films, kids…), with your favourite channels first.",
+   "Pick one on now to watch it in Encore TV's player, or a later one to be reminded when it starts."
+  ]
+ },
+ {
   "version": "0.2.220",
   "date": "2026-12-12",
   "title": "Live TV in the new look",
@@ -426,14 +435,6 @@
   "title": "An album with no songs, or an artist with no albums, says so",
   "notes": [
    "In music, an album with nothing that can be played now says \"No songs from this album can be played here.\" (it was blank, and Play and Shuffle loaded an empty queue), and an artist's Albums or Singles & EPs page with none says so."
-  ]
- },
- {
-  "version": "0.2.181",
-  "date": "2026-11-06",
-  "title": "Library doesn't say \"Sign in to YouTube\" after a failed load",
-  "notes": [
-   "In music, if Library's YouTube playlists fail to load once, later visits no longer say \"Sign in to YouTube\" while you're signed in: that part is left out until it loads, and each visit asks again."
   ]
  }
 ]
