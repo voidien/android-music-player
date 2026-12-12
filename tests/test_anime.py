@@ -92,6 +92,7 @@ def test_the_mapping_file():
         assert animemap.imdb_season("tt0000001", 2) == 2 and animemap.imdb_season("tt0000001", 1) == 1
         assert animemap.imdb_season("tt0000009", 1) is None, "two anime: not guessed"
         assert animemap.anilist_of_kitsu(10) == 1 and animemap.kitsu_of(1) == 10
+        assert animemap.kitsu_known(1) == 10 and animemap.kitsu_known(424242) is None, "the map only: no Kitsu lookup"
         assert animemap.season_of_kitsu(20) == 2 and animemap.season_of_kitsu(10) == 1 and animemap.season_of_kitsu(50) is None
         assert animemap.season_of_kitsu(12345) is None
     finally:

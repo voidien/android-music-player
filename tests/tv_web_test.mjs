@@ -2382,6 +2382,21 @@ try {
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!/YouTube/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: YouTube isn't a row there");
+    // Anime in the new look (0.2.223): a library in Discover, your anime list's statuses, This season and Trending as its
+    // filters; an anime opens as the addon's Kitsu show (a film as its film), so Play plays it as anime in the rows do
+    await page.goto(BASE + "/next/#/discover/view:anime:all?genre=" + encodeURIComponent("This season"));
+    await page.waitForFunction(() => /Anime/.test(document.querySelector("h1")?.textContent || "") && /Anime Film/.test(document.querySelector("main")?.innerText || "") && /Test Anime/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 15000 });
+    await noError("Anime in Discover, This season");
+    const animeLinks = await page.$$eval("main a[href]", (as) => as.map((a) => a.getAttribute("href")));
+    ok(animeLinks.some((h) => /series:kitsu:1\b/.test(decodeURIComponent(h))) && animeLinks.some((h) => /movie:kitsu:3\b/.test(decodeURIComponent(h))),
+      "the new look: an anime opens as its Kitsu show, an anime film as its film " + JSON.stringify(animeLinks.filter((h) => /kitsu/.test(decodeURIComponent(h)))));
+    await page.goto(BASE + "/next/#/discover/view:anime:all");
+    await page.waitForFunction(() => /Watching/.test(document.body?.innerText || "") && /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    ok(true, "the new look: Anime's filters are your list's statuses, This season and Trending");
+    await page.goto(BASE + "/next/#/");
+    await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
+    ok(!(await page.$$eval("main a[href], main h2, main h3", (es) => es.some((e) => /anime(:|%3A)all/.test(e.getAttribute("href") || "") || e.textContent.trim() === "Anime"))),
+      "the new look's Home: Anime isn't a row there");
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });

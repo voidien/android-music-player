@@ -1,11 +1,38 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.223, step 4 begun
+
+- **Released, one at a time:** 0.2.218 (Favourites, watched marks, Remind me, British English: the owner's answers;
+  the full cycle caught the page's Mark watched button still hidden, fork 9f61d7895), 0.2.219 (Your list in Discover;
+  the full cycle caught Home's "no catalogs" message hidden by it, fork 91825e62a), 0.2.220 (Live TV and Recordings in
+  the new look), 0.2.221 (Live TV's Discover), 0.2.222 (YouTube in Discover), 0.2.223 (Anime in Discover; the server's
+  anime cards now carry their Kitsu id: `animemap.kitsu_known`). Each version's line further down says what and where.
+  Step 4 was begun while step 3 (their player) waits on the owner (N14).
+- **The fork's branches:** everything released is on `encore` (pushed to the forge); the working branches
+  `encore-your-list`, `encore-live`, `encore-live-discover`, `encore-youtube` and `encore-anime` are merged into it and
+  can go. `preview/player` stays apart (never merge it into `encore`).
+- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N17 (Favourites' limits, watched marks'
+  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece);
+  with i3 (trailers) and i4 (Calendar), still unanswered from the last page. All on the decisions page (link in the
+  report).
+- **Test lessons from this stretch:** in the new look a season is a tab (`getByRole("tab")`), and a right-click on a
+  row that slides sideways can land on the card beside it: open a card's own menu with
+  `dispatchEvent("contextmenu", …)`. The new look keeps some answers a while (Your list 15 s, YouTube's lists 2 min,
+  the anime list 1 min), and `page.goto` to another hash doesn't load the page again: after changing data behind it,
+  `page.reload()`. Discover's "Starting soon" check asks the list's guide again first
+  (`/api/admin/livetv/<n>/check?wait=1`) so the mock's Weather always starts within the hour. A heavy job of another
+  project on the PC (a Gradle build) made `tv_addons_test`'s Tailscale counters check time out once: wait for the load
+  to drop (under 2.5) before a cycle.
+- **Next in step 4's order:** the Library (Your list's buttons, downloads), kids, Account/admin… The Anime tab's own
+  page (seasons, arcs, filler, score, sub or dub, AniList) and YouTube's channels, playlists, search, comments and
+  SponsorBlock settings are still on today's page only.
+
 ## 2026-12-11 night: /solo stretch (22:50 – 02:50 CST): step 2 of the new look, several own addons, the owner's answers
 
 - **Released:** 0.2.215 (movies and shows in the new look), 0.2.216 (several own addon links: the owner's call),
   0.2.217 (the new look's "All movies/shows (TMDB)" in Discover, episode cards' numbers), 0.2.218 (Favourites and
   watched marks: the owner's answers). If one isn't on the release branch, its worktree is
-  `/home/void/Projects/encore-wt-{links,disc,fav}` (removed once all are out).
+  `/home/void/Projects/encore-wt-{links,disc,fav}` (removed once all are out; all are out).
 - **The fork is on the forge now** (`voidien/encore-web`, private, branch `encore`): the "never pushed" note below is old.
 - **The decisions page** https://claude.ai/artifact/1TRWpyf4oWhYCMRgWgmjZP (db collection `picks`; memory
   new-look-addons-page-2026-12-11), ANSWERED 23:20 CST: Play keeps opening today's player (answered before the
@@ -247,6 +274,7 @@
 - **0.2.220:** step 4, Live TV in the new look (`lib/encore/live.ts`): the rail's Live TV (`view:live:tv`, CollectionType `livetv`, only when the profile has channels), the channels by group with what's on (`/LiveTv/Channels` from `/api/tv/livetv`, kept a minute), the Guide (`POST /LiveTv/Programs` from `POST /api/tv/livetv/guide` in 12-hour chunks; `/LiveTv/GuideInfo` now to 36 hours on), the heart as Encore's favourite channels (`/api/tv/livetv/fav`), Remind me on a later programme kept on Encore (`/api/tv/reminders` `{kind:'programme'}`; their per-device list loaded from `/Encore/LiveReminders`, `useReminders` in `features/live-tv/live-tv.ts`); Watch plays in today's player (`/#/play/lt:…`), no in-page preview until step 3 (`canPreview()`), Live TV in the rail, not on Home (N4). Recordings (done ones, from the Guide) as a library in Discover (`view:rec:all`; a recording is a `Movie` with id `recording:<id>` so it gets Play; no heart or watched mark: `encoreRecording` in `map.ts`); Play goes to `/#/play/rec:<id>`. Fork commits afce2d33e, 8fa9d2049, eb5f3b1b2. Tests: tv_web_test "the new look: Live TV in the rail…", "a channel's heart…", "Watch plays the channel…", "Recordings in Discover…".
 - **0.2.221:** step 4, Live TV's Discover in the new look: a third view beside Guide and Channels (`/live?view=discover`; `LiveView` gains `discover` in Encore's build), On now / Starting soon / Tonight / Tomorrow and the time's Kinds, from `/api/tv/livetv/discover` (`liveDiscover` in `live.ts`, `app/live-tv/_components/discover.tsx`); on now plays in today's player, later sets Remind me (Encore's). Country, Language, its search and Show: Channels not yet (they stay on today's page). Fork commit 1a9dec351. Test: tv_web_test "Live TV's Discover, what's on now by kind", "Discover's Starting soon sets Remind me…".
 - **0.2.222:** step 4, YouTube in the new look: one library in Discover (`view:yt:all`, `lib/encore/youtube.ts`), From your subscriptions / Watch later / Liked videos / History as its filters (All: every list, each video once); a video is a Movie with id `video:<id>`, Play → today's `/#/watch/<id>` (`playInEncore`), no heart or watched mark (`encoreUnmarked` in `map.ts`, which replaced `encoreRecording`); not on Home; Home's "no catalogs" message counts only the addon's libraries. Fork commit b20d54f24. Test: tv_web_test "YouTube in Discover, Liked videos", "a YouTube video's page…", "a YouTube video plays on today's watch page", "Home: YouTube isn't a row there".
+- **0.2.223:** step 4, Anime in the new look: one library in Discover (`view:anime:all`, `lib/encore/anime.ts`), shown when the profile has the Anime tab; its filters are the anime list's statuses that hold anime, then This season and Trending (`/api/tv/anime/home`); an anime opens as the addon's `series:kitsu:<id>` (a film `movie:kitsu:<id>`), as anime in the rows do (N5). The server's cards now carry `kitsu` (`anime.with_entry`, from the new `animemap.kitsu_known`: the id list as loaded, never a download or a Kitsu lookup per card); cards without one are left out. Not on Home. N17. Fork commit 8cd9375e9. Test: tv_web_test "Anime in Discover, This season", "an anime opens as its Kitsu show, an anime film as its film", "Anime's filters…", "Home: Anime isn't a row there"; test_anime `kitsu_known`.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

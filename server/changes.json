@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.223",
+  "date": "2026-12-12",
+  "title": "Anime in the new look",
+  "notes": [
+   "The new look's Discover has Anime: your anime list by status (Watching, Plan to watch…), then this season's and trending anime. An anime opens as its show and plays as before.",
+   "The Anime tab's own page (seasons, arcs, filler, your score, sub or dub) is still on today's page."
+  ]
+ },
+ {
   "version": "0.2.222",
   "date": "2026-12-12",
   "title": "YouTube in the new look",
@@ -425,17 +434,6 @@
    "The TV says who's paired and has Unpair everyone; a pairing also ends when another profile is on the TV.",
    "Not for kids profiles (they can't pair, and a TV on one can't show a code); ten wrong codes and a profile waits.",
    "On a TV, OK on an Account card always reaches its setting, even right after that part of the page was drawn again (Show a code could do nothing)."
-  ]
- },
- {
-  "version": "0.2.183",
-  "date": "2026-11-07",
-  "title": "Record a series",
-  "notes": [
-   "In the Guide, hold OK on a programme (right-click on a computer, long-press on a phone) → Record every airing. Every airing with that name on that channel is recorded, this one too, as the Guide has them for the next 7 days; new days are planned as the Guide gets them.",
-   "Library → Recordings lists your series first: when the next one records, how many more are planned, and Stop the series. Stopping keeps what it already recorded.",
-   "Take one airing off (Don't record it) and the series won't plan it again.",
-   "Repeats are recorded too, and only on the channel you asked on (questions for the owner in .claude/solo-questions.md 9)."
   ]
  }
 ]

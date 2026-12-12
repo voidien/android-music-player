@@ -166,6 +166,17 @@ def kitsu_of(anilist_id):
     return k
 
 
+def kitsu_known(anilist_id):
+    """kitsu_of without asking anyone: the id list's answer as loaded (or an earlier lookup's), else None. For cards in a
+    list, where a lookup per anime would be many calls (the new look's Anime library opens an anime as its Kitsu show).
+    It never loads the list itself (no download inside a request, or a test): the server loads it at start and
+    kitsu_of keeps it fresh."""
+    e = _STATE["by_anilist"].get(anilist_id)
+    if e and e["kitsu"]:
+        return e["kitsu"]
+    return _EXTRA.get(anilist_id)
+
+
 def whole_show(anilist_id):
     """The TMDB TV id when this AniList entry is the only TV one of its TMDB show (One Piece: one entry, 1,100+
     episodes numbered from 1 across TMDB's seasons), so its episode numbers are the show's; else None."""

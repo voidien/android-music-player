@@ -80,6 +80,13 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   watched mark (`encoreUnmarked` in `map.ts`, as a recording); Play opens today's watch page (`/#/watch/<id>`). Not
   on Home (N4), not in the movie search (the owner: never mix YouTube into movies and shows). Channels, playlists,
   YouTube's own search, comments and SponsorBlock stay on today's page for now.
+  **Anime** (0.2.223, `lib/encore/anime.ts`): one library in Discover (`view:anime:all`), shown when the profile
+  has the Anime tab; its filters are your anime list's statuses that hold anime (`/api/tv/anime/list`), then This
+  season and Trending (`/api/tv/anime/home`). An anime opens as the addon's Kitsu show (`series:kitsu:<id>`, a film
+  `movie:kitsu:<id>`), as anime in the rows do (N5), so Play plays it the same way. The Kitsu id comes on each card
+  from the server (`kitsu` in `anime.with_entry`, from `animemap.kitsu_known`: the id list only, never a Kitsu
+  lookup per card); a card without one is left out. Not on Home (N4). The Anime tab's own page (an anime's
+  seasons, arcs, filler, your score, sub or dub) stays on today's page for now.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

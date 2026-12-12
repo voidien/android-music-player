@@ -261,7 +261,8 @@ def public_entry(e):
 
 
 def with_entry(card, e):
-    return {**card, "entry": public_entry(e)}
+    """A card with the profile's list entry, and the Kitsu id the addon plays it by when the map knows it (the new look)."""
+    return {**card, "entry": public_entry(e), "kitsu": animemap.kitsu_known(card["id"]) if isinstance(card.get("id"), int) else None}
 
 
 def list_card(e, card=None):
