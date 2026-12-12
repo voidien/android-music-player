@@ -95,7 +95,7 @@ def audio(vid):
 # SponsorBlock answers (by video id; looked up by hash prefix like the real service)
 SPONSOR = {
     "vvvvvvvvvv1": [   # fits the browser test's 6 s clip
-        {"category": "sponsor", "actionType": "skip", "segment": [2.0, 2.8], "UUID": "sb-sponsor-1"},
+        {"category": "sponsor", "actionType": "skip", "segment": [2.0, 3.6], "UUID": "sb-sponsor-1"},
         {"category": "intro", "actionType": "skip", "segment": [0.0, 1.5], "UUID": "sb-intro-1"},
         {"category": "poi_highlight", "actionType": "poi", "segment": [5.0, 5.0], "UUID": "sb-hl-1"},
         {"category": "chapter", "actionType": "chapter", "segment": [0.0, 6.0], "UUID": "sb-chapter"},

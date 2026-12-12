@@ -2390,6 +2390,16 @@ try {
     ok(!(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')) && /Fake Channel/.test(await text()),
       "the new look: a YouTube video's page, its channel, Play, and no heart or watched mark");
     // (0.2.259) it plays in the new look's own player (today's watch page before): Encore's DASH through shaka-player
+    // (0.2.260) with SponsorBlock as today's player has it: the fake answers an intro at 0-1.5 s (a Skip intro button by
+    // default) and a sponsor at 2-3.6 s (skipped by itself by default; their player counts a segment until 1 s before its end, so the fake's 0.8 s was never "in" it); what the player showed is noted as it shows
+    await page.evaluate(() => {
+      window.__sb = { offered: false, skipped: false };
+      new MutationObserver(() => {
+        const t = document.body.innerText || "";
+        if (/Skip intro/.test(t)) window.__sb.offered = true;
+        if (/Skipped sponsor/.test(t)) window.__sb.skipped = true;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
     await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash.startsWith("#/play/") && decodeURIComponent(u.hash).includes("video:vvvvvvvvvv1"), { timeout: 15000 }), ytPlay.click()]);
     const ytLogs = [];
     const ytLog = (m) => ytLogs.push(m.type() + ": " + m.text());
@@ -2402,6 +2412,9 @@ try {
     ok(ytPlays, "the new look: a YouTube video plays in its own player (Encore's DASH through shaka-player)" + (ytPlays ? "" : " " + JSON.stringify({
       v: await page.evaluate(() => { const v = document.querySelector("video"); return v && { src: v.currentSrc, rs: v.readyState, t: v.currentTime, err: v.error && v.error.code, shaka: !!window.shaka, n: document.querySelectorAll("video").length, w: v.clientWidth, paused: v.paused }; }),
       logs: ytLogs.slice(-20) })));
+    const sb = await page.waitForFunction(() => window.__sb?.skipped && window.__sb?.offered, null, { timeout: 15000 }).then(() => true, () => false);
+    ok(sb, "the new look: SponsorBlock in its player, as the profile chose (Skip intro offered, the sponsor skipped by itself)" + (sb ? "" : " " +
+      JSON.stringify({ sb: await page.evaluate(() => window.__sb), t: await page.evaluate(() => document.querySelector("video")?.currentTime) })));
     await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
       .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === "vvvvvvvvvv1" && x.video.channel === "Fake Channel"))));
     ok(!(await page.$("[data-luffy-error-image]")), "the new look: a YouTube video playing sends the heartbeat as today's player does (its id, its channel), no error shown");

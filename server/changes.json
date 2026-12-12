@@ -1,11 +1,20 @@
 [
  {
+  "version": "0.2.260",
+  "date": "2026-12-12",
+  "title": "SponsorBlock in the new look's player, and 0.2.259's What's new note mended",
+  "notes": [
+   "In a browser, a YouTube video in the new look's player skips sponsors and offers Skip intro as today's player does, with your SponsorBlock choices from Account, and marks them along the seek bar",
+   "0.2.259's What's new note that was cut off at a line's end now reads in full"
+  ]
+ },
+ {
   "version": "0.2.259",
   "date": "2026-12-12",
   "title": "YouTube videos play in the new look's own player too",
   "notes": [
    "the same YouTube format today's player would pick for this browser, through Encore's server as always",
-   "it resumes where you stopped, and keeps your place the way today's player does (Continue watching, Stats and",
+   "it resumes where you stopped, and keeps your place the way today's player does (Continue watching, Stats and Server stats see it as before)",
    "In a browser, YouTube videos now play in the new look's own player"
   ]
  },
@@ -329,16 +338,6 @@
   "notes": [
    "The new look's Live TV has Discover beside Guide and Channels: what's on now, starting soon, tonight and tomorrow, by kind (news, films, kids…), with your favourite channels first.",
    "Pick one on now to watch it in Encore TV's player, or a later one to be reminded when it starts."
-  ]
- },
- {
-  "version": "0.2.220",
-  "date": "2026-12-12",
-  "title": "Live TV in the new look",
-  "notes": [
-   "The new look has Live TV in its side rail: the channels by group with what's on now, the Guide, and your favourite channels. Watch plays the channel in Encore TV's player.",
-   "Your recordings from the Guide are in the new look's Discover, and play in Encore TV's player.",
-   "A later programme in the new look's Guide sets Remind me, the same reminder as on Encore TV's own Guide (the phone app tells you when it starts)."
   ]
  }
 ]

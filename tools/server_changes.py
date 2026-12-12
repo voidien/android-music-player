@@ -31,7 +31,15 @@ def parse(message):
     lines = message.strip().splitlines()
     title = PREFIX.sub("", lines[0].strip()) if lines else ""
     title = title[:1].upper() + title[1:]
-    notes = [ln[2:].strip() for ln in lines[1:] if ln.startswith("- ") and ln[2:].strip()]
+    notes, last = [], None   # (a "- " line wrapped onto indented lines is one note, as 0.2.259's)
+    for ln in lines[1:]:
+        if ln.startswith("- ") and ln[2:].strip():
+            notes.append(ln[2:].strip())
+            last = len(notes) - 1
+        elif last is not None and ln[:1] in (" ", "\t") and ln.strip() and not ln.strip().startswith("-"):
+            notes[last] += " " + ln.strip()
+        else:
+            last = None
     return title[:300], [n[:600] for n in notes][:20]
 
 
