@@ -2508,6 +2508,14 @@ try {
     await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/admin/stats", { timeout: 15000 }),
       adminCard.getByRole("button", { name: "Open" }).nth(1).click()]);
     ok(true, "the new look's Server stats: today's page");
+    // (0.2.236) an admin's Downloads from the same card: today's page
+    await page.goto(BASE + "/next/#/settings?tab=account");
+    await adminCard.waitFor({ timeout: 15000 });
+    ok(/Downloads/.test(await adminCard.innerText()), "the new look's Account: an admin's Downloads");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/downloads", { timeout: 15000 }),
+      adminCard.getByRole("button", { name: "Open" }).nth(2).click()]);
+    await page.waitForSelector("#d-lib", { timeout: 15000 });
+    ok(true, "the new look's Downloads: today's page");
     // (0.2.232) More of Encore TV in the new look's Account: today's New for you and pairing
     await page.goto(BASE + "/next/#/settings?tab=account");
     const moreCard = page.locator("[data-ui=settings-card][data-name=encore-more]");

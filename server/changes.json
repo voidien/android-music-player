@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.236",
+  "date": "2026-12-12",
+  "title": "Downloads from the new look",
+  "notes": [
+   "An admin's Encore TV server card in the new look's Settings → Account has Downloads too (what's on the server and its download queue), opening today's page."
+  ]
+ },
+ {
   "version": "0.2.235",
   "date": "2026-12-12",
   "title": "The phone remote from the new look",
@@ -367,16 +375,6 @@
   "notes": [
    "Once you've had English audio added to a version (from another version), that version is pinned at the top of Versions… with \"📌 Pinned\", even when your chips would hide it.",
    "It's also the version that plays when you press Play without picking one."
-  ]
- },
- {
-  "version": "0.2.196",
-  "date": "2026-11-07",
-  "title": "The Anime tab no longer stops at \"AniList is busy\"",
-  "notes": [
-   "AniList is in its slower mode at the moment (30 calls a minute for the whole server). Anime that Encore has shown before now come from what it kept, and when AniList is busy or can't be reached the last answer is shown instead of \"AniList is busy\". The kept answers last two weeks.",
-   "What Encore keeps from AniList is saved, so a server update or restart doesn't start by asking AniList for everything again.",
-   "Calls to AniList are spread out, and Encore waits when AniList says it's had enough for the minute."
   ]
  }
 ]

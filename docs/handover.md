@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
-## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.235, step 4 begun
+## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.236, step 4 begun
 
 - **Released, one at a time:** 0.2.218 (Favourites, watched marks, Remind me, British English: the owner's answers;
   the full cycle caught the page's Mark watched button still hidden, fork 9f61d7895), 0.2.219 (Your list in Discover;
@@ -15,7 +15,8 @@
   watched each day, from Your stats), 0.2.230 (an admin's Profiles & server and Server stats
   from the new look's Account), 0.2.231 (Live TV channels in Activity), 0.2.232 (New for you and pairing from
   the new look's Account), 0.2.233 (the year's recap from Activity), 0.2.234 (Your Real-Debrid from
-  the new look's Account), 0.2.235 (the phone remote from there). Each
+  the new look's Account), 0.2.235 (the phone remote from there), 0.2.236 (an admin's Downloads from
+  there). Each
   version's line further down says what and where.
   Step 4 was begun while step 3 (their player) waits on the owner (N14).
 - **The fork's branches:** everything released is on `encore` (pushed to the forge); the working branches
@@ -310,6 +311,7 @@
 - **0.2.233:** step 4, Stats and Recap (a first piece): while the recap is out (`recap` in `/api/me`, 1 Dec – 31 Jan), the new look's Activity has "Your <year>" (`encore-recap` in `app/history/page.tsx`; `setRecap`/`encoreRecap` in `lib/encore/map.ts`, set at sign-in in `session.ts`), opening today's `#/recap`; a kids profile too (the gate lets the recap through). N26. Fork commit a1f0695f5. Tests: tv_web_test "the new look: Activity has Your <year>, the year's recap", "the new look's Your <year>: today's recap".
 - **0.2.234:** step 4, Get it ready (a first piece): with a Real-Debrid key on the profile (`/api/tv/debrid` `connected`; never for a kids profile), the new look's More of Encore TV has Your Real-Debrid (`app/settings/account.tsx`), opening today's `#/debrid`; the key and Get it ready stay on today's page. N27. Fork commit 360ea77d6. Tests: tv_web_test "the new look's Account: no Your Real-Debrid without a key", "the new look's Account: Your Real-Debrid, with a key: today's page".
 - **0.2.235:** step 4, the phone remote (a first piece): the new look's More of Encore TV lists `/api/tv/screens` (the profile's open screens, its kids profiles' and paired ones; not in the app on a TV, not for a kids profile), each with Remote, opening today's `#/remote/<id>`. N28. Fork commit 33e3504b3. Test: tv_web_test "the new look's Account: a screen open on this profile, with Remote: today's phone remote" (a screen registered by an EventSource in a second page). Also native_bridge_test's pretend player now delivers its messages in order: the "lock screen's play button" flake (line 405) found and fixed.
+- **0.2.236:** step 4, Account/admin: the new look's Encore TV server card (an admin's) has Downloads too (`/#/downloads`, today's page: what's on the server and its download queue, admins only there as well). Under N24. Fork commit 6afbdd2d5. Tests: tv_web_test "the new look's Account: an admin's Downloads", "the new look's Downloads: today's page".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

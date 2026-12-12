@@ -104,7 +104,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   answers `/AIOStreams/History` and `/AIOStreams/Activity` (no one else's, no sessions); `features.history` is on.
   **An admin's pages** (0.2.230, N24): the new look's Settings → Account has, for an admin (not a kids profile), an
   "Encore TV server" card (`encore-admin`, `app/settings/account.tsx`) with Profiles & server and Server stats, which
-  open today's `#/admin` and `#/admin/stats`; the pages themselves are not in the new look yet.
+  open today's `#/admin` and `#/admin/stats`, and since 0.2.236 Downloads (`#/downloads`, admins only there too); the
+  pages themselves are not in the new look yet.
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with New
   for you (today's `#/alerts`) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a
   Real-Debrid key, Your Real-Debrid too (`#/debrid`; 0.2.234, N27: the key and Get it ready stay on today's page);
