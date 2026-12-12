@@ -45,7 +45,7 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   off, and what Play starts (the episode you're partway through, else the first not seen). Search
   (`/api/tv/addon/search`). Cast and crew from TMDB with their pictures and parts (`/api/tv/addon/credits`), a
   person's page and their films and shows (`/api/tv/addon/person`; `person:tmdb:<n>`, or `person:<name>` from the
-  addon's cast, found by name; without a TMDB key, a search by their name). Discover browses the rows. The heart is **Your list** (Encore's Library, `/api/tv/addon/library`: added as Want to
+  addon's cast, found by name; without a TMDB key, a search by their name). Discover browses the rows, and (0.2.217) TMDB's own as two more libraries, **All movies (TMDB)** and **All shows (TMDB)** (`view:movie:tmdb`, `view:series:tmdb`: genres from `/api/tv/addon/discover/options`, pages from `/api/tv/addon/discover`), where the server has TMDB; Home leaves them out (its rows stay your addon's). The heart is **Your list** (Encore's Library, `/api/tv/addon/library`: added as Want to
   watch), and the rail's Favourites is Your list. **Play opens today's player** (`/#/play/a:<kind>:<id>`, which has
   the Versions; Back comes back) until their player comes in step 3. Not in the new look yet: watched marks and
   ratings (Encore keeps how far you are in a show, not a mark per episode), Calendar, Activity, Playlists, Watch

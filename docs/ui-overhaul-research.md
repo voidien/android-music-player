@@ -577,7 +577,12 @@ picks below, and told the owner:
   search, and Your list as the heart and the rail's Favourites. More routes in `router.ts`, ids in `map.ts`.
 - Play opens today's player (`/#/play/a:<kind>:<id>`, with its Versions) until step 3 brings theirs.
 - Hidden in Encore's build until built: Calendar, Activity, Playlists, Watch together, watched marks and ratings, the
-  GPU player engine. Still to come in step 2: Discover, person pages, the Calendar.
+  GPU player engine. Still to come in step 2: the Calendar (person pages came with 0.2.215).
+
+### Step 2, second piece (0.2.217)
+- Discover: TMDB as two more libraries, All movies (TMDB) and All shows (TMDB), browsed by TMDB's genres
+  (`tmdbViews`, `tmdbPage` in `router.ts`; a page's start remembered, as Encore may leave some of TMDB's 20 out).
+  Not on Home, whose rows stay your addon's (the owner's call 4).
 
 ### The calls as first asked
 1. Approve this plan, or change its order (step 4's order especially).

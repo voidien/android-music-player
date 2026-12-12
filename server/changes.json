@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.217",
+  "date": "2026-12-11",
+  "title": "TMDB's films and shows in the new look's Discover",
+  "notes": [
+   "Discover in the new look (Account → App & updates → Encore TV's new look → Try it) now has All movies (TMDB) and All shows (TMDB) next to your addon's rows. You can browse them by TMDB's genres, and open any title from there.",
+   "Home is unchanged: its rows are still your addon's.",
+   "A show's Resume button names its episode again (Resume S02E03) instead of only a time."
+  ]
+ },
+ {
   "version": "0.2.216",
   "date": "2026-12-11",
   "title": "Several addon links of your own",
@@ -419,14 +429,6 @@
   "title": "Shuffle carries on with radio at the end, as Play does",
   "notes": [
    "In music, Shuffle on an album, a playlist, one of your playlists or a saved list now carries on with similar songs when the list runs out (with Autoplay on), as Play already did. Downloads' Shuffle is unchanged, as its Play has no radio either."
-  ]
- },
- {
-  "version": "0.2.177",
-  "date": "2026-11-06",
-  "title": "← and → on the volume slider change the volume only",
-  "notes": [
-   "In the music player, the arrow keys on the volume slider now move the volume a step. They used to seek the song 10 seconds instead, and the slider didn't move."
   ]
  }
 ]

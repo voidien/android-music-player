@@ -321,10 +321,25 @@ index c429df2f6..243973859 100644
              )}
            </>
 diff --git a/packages/web/src/app/home/page.tsx b/packages/web/src/app/home/page.tsx
-index dbcefdfdb..9f66321f6 100644
+index dbcefdfdb..acd4710ee 100644
 --- a/packages/web/src/app/home/page.tsx
 +++ b/packages/web/src/app/home/page.tsx
-@@ -156,15 +156,18 @@ export function HomePage() {
+@@ -106,7 +106,13 @@ export function HomePage() {
+   const all = views.data?.Items ?? [];
+   const noCatalogs = views.isSuccess && !all.length;
+   const genreRequired = useFeature('genreRequired');
+-  const onHome = genreRequired ? all.filter((v) => !needsGenre(v)) : all;
++  // (Encore TV: TMDB's libraries are for Discover; Home's rows are your addon's)
++  const libraries = __ENCORE__
++    ? all.filter((v) => !v.Id?.endsWith(':tmdb'))
++    : all;
++  const onHome = genreRequired
++    ? libraries.filter((v) => !needsGenre(v))
++    : libraries;
+   // A removed catalog is skipped, and a list left without any is automatic.
+   const live =
+     featured === 'auto' || !views.data
+@@ -156,15 +162,18 @@ export function HomePage() {
          loading={continueLoading}
          nextUp={nextUpIds}
          action={
@@ -352,7 +367,7 @@ index dbcefdfdb..9f66321f6 100644
          }
        />
        {!mergeNextUp && (
-@@ -296,15 +299,18 @@ function UpcomingRow() {
+@@ -296,15 +305,18 @@ function UpcomingRow() {
        shape="wide"
        loading={upcoming.isLoading}
        action={
@@ -869,10 +884,10 @@ index 000000000..eb94ff8ec
 +}
 diff --git a/packages/web/src/lib/encore/map.ts b/packages/web/src/lib/encore/map.ts
 new file mode 100644
-index 000000000..acc371e87
+index 000000000..4f70f8c3a
 --- /dev/null
 +++ b/packages/web/src/lib/encore/map.ts
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,333 @@
 +/*
 + * Encore TV: Encore's answers in the shape the app's screens read. The screens
 + * keep their item shape (a Jellyfin item, used here only as the app's own
@@ -960,16 +975,25 @@ index 000000000..acc371e87
 +    Played: false,
 +    LastPlayedDate: iso(c.updated),
 +  };
-+  if (c.kind === 'series' && c.show && c.season != null) {
++  // (an episode's numbers from its id, `<show>:<season>:<episode>`, when the card doesn't carry them)
++  const numbers =
++    c.kind === 'series' && c.show && c.season == null
++      ? /^:(\d{1,4}):(\d{1,5})$/.exec(c.item.slice(c.show.length))
++      : null;
++  const season =
++    c.season ?? (numbers && c.item.startsWith(c.show!) ? +numbers[1] : null);
++  const episode =
++    c.episode ??
++    (numbers && c.item.startsWith(c.show!) ? +numbers[2] : undefined);
++  if (c.kind === 'series' && c.show && season != null) {
 +    return {
 +      Id: itemId('episode', c.item),
 +      Type: 'Episode',
-+      Name:
-+        c.episode_name || (c.episode != null ? `Episode ${c.episode}` : c.name),
++      Name: c.episode_name || (episode != null ? `Episode ${episode}` : c.name),
 +      SeriesName: c.name,
 +      SeriesId: itemId('series', c.show),
-+      ParentIndexNumber: c.season,
-+      IndexNumber: c.episode,
++      ParentIndexNumber: season,
++      IndexNumber: episode,
 +      PremiereDate: c.released || undefined,
 +      RunTimeTicks: dur ? Math.round(dur * TICKS) : undefined,
 +      ImageTags: { Primary: tag(c.thumb || c.poster) } as Record<
@@ -1229,10 +1253,10 @@ index 000000000..d9f864e0e
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..d573ed777
+index 000000000..6df481ed6
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,766 @@
+@@ -0,0 +1,842 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -1259,6 +1283,7 @@ index 000000000..d573ed777
 +  splitView,
 +  titleItem,
 +  userOf,
++  viewId,
 +  viewItem,
 +  type EncoreCard,
 +  type EncoreCatalog,
@@ -1443,6 +1468,67 @@ index 000000000..d573ed777
 +  const n = Number(v);
 +  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : dflt;
 +};
++
++/** TMDB's Discover as two more libraries (`view:movie:tmdb`, `view:series:tmdb`): all of TMDB, by its genres. Only
++ * where the server has TMDB; Discover shows them, Home doesn't (its rows are your addon's). */
++export const TMDB_VIEW = 'tmdb';
++
++interface DiscoverOptions {
++  genres?: { id: number; name: string }[];
++}
++
++const discoverOptions = kept(10 * 60_000, (kind) =>
++  encore<DiscoverOptions>(
++    'GET',
++    `/api/tv/addon/discover/options?type=${kind}`
++  ).catch(() => null)
++);
++
++function tmdbViews(): Promise<EncoreCatalog[]> {
++  return discoverOptions('movie').then((o) =>
++    o?.genres?.length
++      ? [
++          { type: 'movie', id: TMDB_VIEW, name: t`All movies (TMDB)` },
++          { type: 'series', id: TMDB_VIEW, name: t`All shows (TMDB)` },
++        ]
++      : []
++  );
++}
++
++/** Where each next page of a TMDB library starts: TMDB answers 20 at a time, fewer when Encore leaves some out. */
++const tmdbPages = new Map<string, number>();
++
++async function tmdbPage(
++  view: { type: string; id: string },
++  query: Query,
++  signal?: AbortSignal
++) {
++  const start = int(query.StartIndex, 0);
++  const limit = int(query.Limit, 100);
++  const name =
++    typeof query.GenreIds === 'string' ? genreName(query.GenreIds) : null;
++  const genre = name
++    ? (await discoverOptions(view.type))?.genres?.find((g) => g.name === name)
++    : undefined;
++  const key = `${view.type}:${genre?.id ?? ''}`;
++  const pageNo = start ? tmdbPages.get(`${key}@${start}`) : 1;
++  if (!pageNo) return { Items: [], TotalRecordCount: start, StartIndex: start };
++  const qs = new URLSearchParams({ type: view.type, page: String(pageNo) });
++  if (genre) qs.set('genres', String(genre.id));
++  const d = await encore<{ items?: EncoreTitle[]; more?: boolean }>(
++    'GET',
++    `/api/tv/addon/discover?${qs}`,
++    undefined,
++    signal
++  );
++  const items = titles(d.items, viewId(view)).slice(0, limit);
++  if (d.more) tmdbPages.set(`${key}@${start + items.length}`, pageNo + 1);
++  return {
++    Items: items,
++    TotalRecordCount: start + items.length + (d.more ? 1 : 0),
++    StartIndex: start,
++  };
++}
 +
 +/** A library: one catalog, page by page. Its first page is Home's row when it has one. */
 +async function catalogPage(
@@ -1692,13 +1778,15 @@ index 000000000..d573ed777
 +    /^\/UserViews$/,
 +    async () => {
 +      const seen = new Set<string>();
++      const [rows, tmdb] = await Promise.all([homeRows(''), tmdbViews()]);
 +      return page(
-+        (await homeRows(''))
++        rows
 +          .map((r) => r.catalog)
 +          .filter((c) => {
 +            const key = `${c.type}:${c.id}`;
 +            return !seen.has(key) && !!seen.add(key);
 +          })
++          .concat(rows.length ? tmdb : [])
 +          .map(viewItem)
 +      );
 +    },
@@ -1711,6 +1799,17 @@ index 000000000..d573ed777
 +      const view =
 +        typeof query.ParentId === 'string' ? splitView(query.ParentId) : null;
 +      if (!view) return page([]);
++      if (view.id === TMDB_VIEW)
++        return page(
++          ((await discoverOptions(view.type))?.genres ?? []).map(
++            (g) =>
++              ({
++                Id: genreId(g.name),
++                Name: g.name,
++                Type: 'Genre',
++              }) as BaseItemDto
++          )
++        );
 +      const d = await encore<{ catalog?: EncoreCatalog }>(
 +        'GET',
 +        `/api/tv/addon/catalog/${view.type}/${encodeURIComponent(view.id)}`,
@@ -1744,6 +1843,7 @@ index 000000000..d573ed777
 +        );
 +      const view =
 +        typeof query.ParentId === 'string' ? splitView(query.ParentId) : null;
++      if (view?.id === TMDB_VIEW) return tmdbPage(view, query, signal);
 +      if (view) return catalogPage(view, query, signal);
 +      // A person's films and shows
 +      if (typeof query.PersonIds === 'string') {
@@ -2204,7 +2304,7 @@ index 937b14dc3..3c9e72d7c 100644
      ? 'auto'
      : raw === 'none'
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..9812701e4 100644
+index 565b0956d..57e203a10 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -545,9 +545,8 @@ msgstr "Add another language"
@@ -2229,7 +2329,29 @@ index 565b0956d..9812701e4 100644
  #: src/features/community/browser.tsx
  msgid "Added"
  msgstr "Added"
-@@ -845,6 +848,10 @@ msgstr "Back button"
+@@ -634,6 +637,10 @@ msgstr "All episodes"
+ msgid "All fields"
+ msgstr "All fields"
+ 
++#: src/lib/encore/router.ts
++msgid "All movies (TMDB)"
++msgstr "All movies (TMDB)"
++
+ #: src/app/settings/_components/gesture-settings.tsx
+ msgid "All on"
+ msgstr "All on"
+@@ -642,6 +649,10 @@ msgstr "All on"
+ msgid "All playlists"
+ msgstr "All playlists"
+ 
++#: src/lib/encore/router.ts
++msgid "All shows (TMDB)"
++msgstr "All shows (TMDB)"
++
+ #: src/lib/downloads/index.ts
+ msgid "Already downloaded or on the way"
+ msgstr "Already downloaded or on the way"
+@@ -845,6 +856,10 @@ msgstr "Back button"
  msgid "Back in the player"
  msgstr "Back in the player"
  
@@ -2240,7 +2362,7 @@ index 565b0956d..9812701e4 100644
  #: src/app/settings/_components/version-settings.tsx
  #: src/app/settings/subtitles.tsx
  #: src/app/settings/theme.tsx
-@@ -982,6 +989,10 @@ msgstr "Built-in player"
+@@ -982,6 +997,10 @@ msgstr "Built-in player"
  msgid "Buttons, progress bars and highlights."
  msgstr "Buttons, progress bars and highlights."
  
@@ -2251,7 +2373,7 @@ index 565b0956d..9812701e4 100644
  #: src/lib/streams/index.ts
  msgid "Bytes already played were wrong"
  msgstr "Bytes already played were wrong"
-@@ -1831,6 +1842,19 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
+@@ -1831,6 +1850,19 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
  msgid "Edit"
  msgstr "Edit"
  
@@ -2271,7 +2393,7 @@ index 565b0956d..9812701e4 100644
  #: src/features/player/controls.tsx
  msgid "Ends at {endsAt}"
  msgstr "Ends at {endsAt}"
-@@ -2442,6 +2466,10 @@ msgstr "It didn't reach the developer, only this server: {forwardError}"
+@@ -2442,6 +2474,10 @@ msgstr "It didn't reach the developer, only this server: {forwardError}"
  msgid "It will be undone unless you keep it."
  msgstr "It will be undone unless you keep it."
  
@@ -2282,7 +2404,7 @@ index 565b0956d..9812701e4 100644
  #: src/app/settings/about.tsx
  msgid "Its Metal and AVFoundation video outputs."
  msgstr "Its Metal and AVFoundation video outputs."
-@@ -3144,6 +3172,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
+@@ -3144,6 +3180,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
  msgid "Not now"
  msgstr "Not now"
  
@@ -2293,7 +2415,7 @@ index 565b0956d..9812701e4 100644
  #: src/features/party/chat.tsx
  msgid "Not sent. Try again"
  msgstr "Not sent. Try again"
-@@ -3201,6 +3233,10 @@ msgstr "Nothing marked as a favourite yet."
+@@ -3201,6 +3241,10 @@ msgstr "Nothing marked as a favourite yet."
  msgid "Nothing matches."
  msgstr "Nothing matches."
  
@@ -2304,7 +2426,7 @@ index 565b0956d..9812701e4 100644
  #: src/features/party/not-in-party.tsx
  msgid "Nothing playing yet."
  msgstr "Nothing playing yet."
-@@ -3351,6 +3387,10 @@ msgstr "Only forced"
+@@ -3351,6 +3395,10 @@ msgstr "Only forced"
  msgid "Only I control playback"
  msgstr "Only I control playback"
  
@@ -2315,7 +2437,7 @@ index 565b0956d..9812701e4 100644
  #: src/app/settings/downloads.tsx
  msgid "Only on Wi-Fi"
  msgstr "Only on Wi-Fi"
-@@ -4236,9 +4276,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
+@@ -4236,9 +4284,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
  msgid "Remove {term}"
  msgstr "Remove {term}"
  
@@ -2326,7 +2448,7 @@ index 565b0956d..9812701e4 100644
  msgid "Remove favourite"
  msgstr "Remove favourite"
  
-@@ -5297,6 +5336,10 @@ msgstr "Tab names"
+@@ -5297,6 +5344,10 @@ msgstr "Tab names"
  msgid "Table"
  msgstr "Table"
  
@@ -2337,7 +2459,7 @@ index 565b0956d..9812701e4 100644
  #: src/app/settings/_components/css-items.tsx
  msgid "Taken down from the community site"
  msgstr "Taken down from the community site"
-@@ -5410,6 +5453,10 @@ msgstr "The app did not answer"
+@@ -5410,6 +5461,10 @@ msgstr "The app did not answer"
  msgid "The app saves what you download and plays it without a connection."
  msgstr "The app saves what you download and plays it without a connection."
  
@@ -2348,7 +2470,7 @@ index 565b0956d..9812701e4 100644
  #: src/app/settings/downloads.tsx
  msgid "The app's downloads"
  msgstr "The app's downloads"
-@@ -5696,6 +5743,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
+@@ -5696,6 +5751,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
  msgid "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  msgstr "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  
@@ -2359,7 +2481,7 @@ index 565b0956d..9812701e4 100644
  #: src/app/sign-in/page.tsx
  msgid "This code has expired."
  msgstr "This code has expired."
-@@ -5740,6 +5791,7 @@ msgstr "This isn't a .wgsl pass file."
+@@ -5740,6 +5799,7 @@ msgstr "This isn't a .wgsl pass file."
  msgid "This isn't a link the app can play."
  msgstr "This isn't a link the app can play."
  
@@ -2367,7 +2489,7 @@ index 565b0956d..9812701e4 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -6572,10 +6624,19 @@ msgstr "You'll be reminded at {time}"
+@@ -6572,10 +6632,19 @@ msgstr "You'll be reminded at {time}"
  msgid "Your {name}"
  msgstr "Your {name}"
  

@@ -2279,6 +2279,13 @@ try {
     await page.goto(BASE + "/next/#/library/view:movie:top");
     await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || "") && /Another Film/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     await noError("a row as a library");
+    // TMDB's Discover as two more libraries (Discover only: Home's rows stay your addon's)
+    await page.goto(BASE + "/next/#/discover/view:movie:tmdb?genre=Comedy");
+    await page.waitForFunction(() => /All movies \(TMDB\)/.test(document.body?.innerText || "") && /Test Movie \(TMDB\)/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    await noError("TMDB's films as a library in Discover, by its genres");
+    await page.goto(BASE + "/next/#/");
+    await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
+    ok(!/All (movies|shows) \(TMDB\)/.test(await text()), "the new look's Home: TMDB's libraries aren't rows there");
     await page.goto(BASE + "/next/#/item/series:tt0000002");
     await page.waitForFunction(() => /Season 1/.test(document.body?.innerText || "") && /Episode 1/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     // (its main button: "Play S01E01", "Resume S01E02", or "Resume from 0:30" once a show is partway, as after the tests above)
