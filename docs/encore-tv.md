@@ -94,6 +94,13 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   from the server (`kitsu` in `anime.with_entry`, from `animemap.kitsu_known`: the id list only, never a Kitsu
   lookup per card); a card without one is left out. Not on Home (N4). The Anime tab's own page (an anime's
   seasons, arcs, filler, your score, sub or dub) stays on today's page for now.
+  **Activity** (0.2.229, N23, `lib/encore/activity.ts`): their Activity page (the rail's Activity, `/history`) is
+  what you watched each day, from Your stats' counted time (`/api/tv/stats/days?before=`, `stats.days_page`: movies,
+  shows and YouTube videos, 14 days a page, newest first; not Live TV or recordings). Encore counts time, not plays:
+  each entry is a title's time that day (a show is one entry a day), its menu has Open only, Export downloads Your
+  stats' history file (CSV), Your stats' totals sit on top (Today, This week, This month, the streak: `/Encore/Stats`), and Your stats opens today's
+  page (the 30-day chart, top titles). The router
+  answers `/AIOStreams/History` and `/AIOStreams/Activity` (no one else's, no sessions); `features.history` is on.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.
   `setKidsProfile` (from `kid` in `/api/me`, `session.ts`) makes `encoreUnmarked` true for everything but a channel
   (no heart, no watched marks), `remindable` false, and the router answers `/Encore/List` and `/Encore/Follows` 403

@@ -57,7 +57,7 @@ ALLOW = [
     _A("GET|HEAD", r"^/api/tv/(manifest|live|media)/"),
     _A("GET", r"^/api/tv/(history|seen|likes|likes/ids|playlists|subscriptions|feed|live-now|positions|continue|queue|later|hidden)$"),
     _A("POST", r"^/api/tv/(history|likes|playlists|positions|queue|later|hidden|timings|playing|report|device-settings)$"),
-    _A("GET", r"^/api/tv/device-settings$"), _A("GET", r"^/api/tv/stats$"), _A("GET", r"^/api/tv/recap$"), _A("POST", r"^/api/tv/recap/seen$"), _A("GET|POST|DELETE", r"^/api/tv/playlists/\d{1,9}$"), _A("DELETE", r"^/api/tv/positions/[^/]+$"),
+    _A("GET", r"^/api/tv/device-settings$"), _A("GET", r"^/api/tv/stats$"), _A("GET", r"^/api/tv/stats/days$"), _A("GET", r"^/api/tv/recap$"), _A("POST", r"^/api/tv/recap/seen$"), _A("GET|POST|DELETE", r"^/api/tv/playlists/\d{1,9}$"), _A("DELETE", r"^/api/tv/positions/[^/]+$"),
     # this TV as a screen (its adult's phone can take it over); never casting to another one
     _A("GET", r"^/api/(tv/)?screens(/events)?$"), _A("POST", r"^/api/(tv/)?screens/[A-Za-z0-9_-]{8,40}/(state|now)$"),
     _A("GET", r"^/api/tv/android/(latest|apk)$"),

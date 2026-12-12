@@ -170,3 +170,27 @@ def test_household(monkeypatch):
     h = stats.household(now=now)
     assert [(p["name"], p["kid"], p["week"]) for p in h] == [("Kiddo", True, 1800), ("Dad", False, 0)]
     assert h[0]["top"] == [{"title": "Test Show", "kind": "series", "seconds": 1800}]
+
+
+def test_the_activity_pages(monkeypatch):
+    """The new look's Activity (days_page): newest day first, a page of days at a time, no Live TV or recordings."""
+    a = fake_app()
+    monkeypatch.setattr(stats, "app", a)
+    st = a.store
+    for i in range(16):
+        d = f"2026-11-{10 + i:02d}"
+        st.watch_time_add(1, d, "movie:tt1", 600 + i, {"kind": "movie", "title": "A film", "poster": "p.jpg"})
+        st.watch_time_add(1, d, "series:tt2", 1200, {"kind": "series", "title": "A show", "show": "tt2"})
+    st.watch_time_add(1, "2026-11-25", "yt:abc", 300, {"kind": "video", "title": "A video", "channel": {"id": "c", "name": "Chan"}})
+    st.watch_time_add(1, "2026-11-25", "yt:lt:1:bbc", 900, {"kind": "video", "title": "BBC One"})
+    st.watch_time_add(1, "2026-11-25", "rec:BBC One", 900, {"kind": "recording", "title": "News"})
+    st.watch_time_add(2, "2026-11-26", "movie:tt9", 900, {"kind": "movie", "title": "Not mine"})
+    p = stats.days_page(1)
+    days = [r["day"] for r in p["days"]]
+    assert days[0] == "2026-11-25" and days == sorted(days, reverse=True) and len(set(days)) == 14
+    assert [r["key"] for r in p["days"] if r["day"] == "2026-11-25"] == ["series:tt2", "movie:tt1", "yt:abc"]
+    assert p["days"][1]["info"] == {"kind": "movie", "title": "A film", "poster": "p.jpg"} and p["days"][1]["seconds"] == 615
+    assert p["before"] == "2026-11-12"
+    q = stats.days_page(1, p["before"])
+    assert [r["day"] for r in q["days"]] == ["2026-11-11", "2026-11-11", "2026-11-10", "2026-11-10"] and q["before"] is None
+    assert stats.days_page(2)["days"][0]["key"] == "movie:tt9"

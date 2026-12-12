@@ -486,6 +486,10 @@ def main():
         check("Your stats: time really playing counts, for what played and its channel",
               mine["totals"]["today"] >= 1 and mine["videos"][0]["id"] == "vvvvvvvvvv1" and mine["channels"][0]["name"] == "Fake Channel"
               and mine["counted_from"] and len(mine["days"]) == 30 and mine["streak"]["goal"] == 900)
+        act = me.j("/api/tv/stats/days")
+        check("the new look's Activity: today first, the video that just played with its channel; a bad day refused",
+              act["days"][0]["day"] == _time.strftime("%Y-%m-%d") and any(r["key"] == "yt:vvvvvvvvvv1" and r["info"]["channel"]["name"] == "Fake Channel" for r in act["days"])
+              and me.req("/api/tv/stats/days?before=yesterday")[0] == 400)
         hh = me.j("/api/tv/stats/household")["profiles"]
         check("everyone's stats: each profile, for admins only", {p["name"] for p in hh} >= {"kid"} and other.req("/api/tv/stats/household")[0] == 403)
         code, hdrs, body = me.req("/api/tv/stats/export")

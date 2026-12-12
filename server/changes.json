@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.229",
+  "date": "2026-12-12",
+  "title": "Activity in the new look",
+  "notes": [
+   "The new look's side rail has Activity: what you watched each day, newest first. Your stats' totals (today, this week, this month, the streak) are at the top. Each movie, show and YouTube video is listed with the time you spent on it that day, with the day's total. It comes from Your stats, so Live TV and recordings are left out. Export downloads your history file, and a Your stats button opens today's Your stats page."
+  ]
+ },
+ {
   "version": "0.2.228",
   "date": "2026-12-12",
   "title": "Leave the kids profile from the new look",
@@ -382,15 +390,6 @@
    "Both apps now target Android 16 (SDK 36), so a phone on Android 16 or 17 runs them natively, not in compatibility mode.",
    "Back is predictive: on a phone at Home with nothing open, swiping back shows Android's own preview and leaves the app. Anywhere else, Back does what it did: it closes a menu or panel, leaves a full-screen video, or goes back a page. On a TV, Back on Home still says \"Press Back again to leave\".",
    "The TV app: Back with the caption mover, the Up next card or the screen-off cover showing closes that first, as before."
-  ]
- },
- {
-  "version": "0.2.189",
-  "date": "2026-11-07",
-  "title": "⏮ on a channel goes to the one before, and notes show over the video",
-  "notes": [
-   "The TV app: ⏮ (in the notification and the player's controls) on a Live TV channel goes to the channel before. It went back to the start of what had been kept.",
-   "The TV app: notes about playback show over a full-screen video, at the top in the middle: trying another version, nothing plays after this one, the next episode, English audio, the sleep timer. Before, they were on the page behind the video, out of sight."
   ]
  }
 ]

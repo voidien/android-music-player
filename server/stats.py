@@ -13,6 +13,7 @@ time before it counted, from the history (YouTube plays, finished movies and epi
 """
 import csv
 import io
+import re
 import threading
 import time
 
@@ -234,6 +235,22 @@ def history_csv(uid):
     return buf.getvalue()
 
 
+def days_page(uid, before=None, days=14):
+    """The new look's Activity, a page at a time: what this profile watched each day (movies, shows, YouTube videos;
+    not Live TV or recordings), newest day first, `days` days a page, before the day `before` (YYYY-MM-DD).
+    {"days": [{day, key, seconds, info}], "before": the next page's `before`, or None at the first day counted}."""
+    rows = [r for r in app.store.watch_rows(uid)
+            if (before is None or r["day"] < before) and r["key"].split(":", 1)[0] in ("movie", "series", "yt")
+            and not r["key"].startswith("yt:lt:")]
+    ds = sorted({r["day"] for r in rows}, reverse=True)
+    keep = set(ds[:days])
+    out = sorted((r for r in rows if r["day"] in keep), key=lambda r: (r["day"], r["seconds"]), reverse=True)
+    return {"days": [{"day": r["day"], "key": r["key"], "seconds": round(r["seconds"]),
+                      "info": {k: r["info"].get(k) for k in ("kind", "title", "poster", "thumb", "show", "channel") if r["info"].get(k)}}
+                     for r in out],
+            "before": ds[days - 1] if len(ds) > days else None}
+
+
 def _cell(x):
     """A spreadsheet must never take a title for a formula (=, +, -, @ first)."""
     x = str(x)
@@ -295,6 +312,13 @@ class StatsRoutes:
         rng = rng if rng in ("week", "month", "year", "all") else "year"
         self.send_json(summary(self.uid, rng, self._genre_names()))
 
+    def api_tv_stats_days(self, qs):
+        """The new look's Activity: ?before=YYYY-MM-DD (days_page)."""
+        before = self.q1(qs, "before", "") or None
+        if before is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", before):
+            raise app.HTTPError(400, "before is a day like 2026-12-12")
+        self.send_json(days_page(self.uid, before))
+
     def api_tv_stats_household(self, qs):
         """Admins: every profile's time (kids profiles too)."""
         self.send_json({"profiles": household()})
@@ -314,5 +338,6 @@ class StatsRoutes:
 ROUTES = [
     ("GET", r"^/api/tv/stats$", StatsRoutes.api_tv_stats, False),
     ("GET", r"^/api/tv/stats/household$", StatsRoutes.api_tv_stats_household, True),
+    ("GET", r"^/api/tv/stats/days$", StatsRoutes.api_tv_stats_days, False),
     ("GET", r"^/api/tv/stats/export$", StatsRoutes.api_tv_stats_export, False),
 ]

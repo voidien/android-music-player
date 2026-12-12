@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
-## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.228, step 4 begun
+## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.229, step 4 begun
 
 - **Released, one at a time:** 0.2.218 (Favourites, watched marks, Remind me, British English: the owner's answers;
   the full cycle caught the page's Mark watched button still hidden, fork 9f61d7895), 0.2.219 (Your list in Discover;
@@ -11,14 +11,15 @@
   (Shows you follow: a show's menu, and Your list's fourth filter), 0.2.226 (your YouTube playlists as the YouTube
   library's filters; and a kids profile's Guide, refused since 0.2.185, fixed), 0.2.227 (the new look on a kids
   profile: no heart, watched marks, Remind me, Your list or Follow, which the kids gate refuses), 0.2.228 (Leave
-  the kids profile from the new look's Account, to today's PIN pad; no Switch for a kid). Each
+  the kids profile from the new look's Account, to today's PIN pad; no Switch for a kid), 0.2.229 (Activity: what you
+  watched each day, from Your stats). Each
   version's line further down says what and where.
   Step 4 was begun while step 3 (their player) waits on the owner (N14).
 - **The fork's branches:** everything released is on `encore` (pushed to the forge); the working branches
   `encore-your-list`, `encore-live`, `encore-live-discover`, `encore-youtube`, `encore-anime`, `encore-library`, `encore-follow`, `encore-yt-playlists` and `encore-kids`
   were merged into it and deleted. `preview/player` stays apart (never merge it into `encore`).
-- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N22 (Favourites' limits, watched marks'
-  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece, Your list in the menus, Shows you follow, YouTube playlists, the new look on a kids profile, Leave the kids profile);
+- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N23 (Favourites' limits, watched marks'
+  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece, Your list in the menus, Shows you follow, YouTube playlists, the new look on a kids profile, Leave the kids profile, Activity);
   with i3 (trailers) and i4 (Calendar), still unanswered from the last page. All on the decisions page (link in the
   report).
 - **Test lessons from this stretch:** in the new look a season is a tab (`getByRole("tab")`), and a right-click on a
@@ -32,7 +33,7 @@
   2026-12-12, on the released 0.2.224 code too, at "the lock screen's play button, with the PIN lock on" (line 405:
   the phone's resume reached the server, 200, but the TV's pretend player, whose songs last 3 s and move on by
   themselves, never logged play), then passed three times in a row: a timing flake, cause not found.
-- **Next in step 4's order:** the rest of the Library (downloads, Your stats; a Your list button on a title's page if
+- **Next in step 4's order:** the rest of the Library (downloads, Your stats' totals and chart beside Activity; a Your list button on a title's page if
   the owner wants it: N18), the rest of kids (its own Home and bedtime in the new look, and the PIN pad itself; N21, N22),
   Account/admin… The Anime tab's own
   page (seasons, arcs, filler, score, sub or dub, AniList) and YouTube's channels, playlists, search, comments and
@@ -291,6 +292,7 @@
 - **0.2.226:** step 4, the Library: your YouTube playlists in the new look, as the YouTube library's filters after its lists (`youtubeLists` now async with `/api/tv/playlists`, kept 2 min; `playlistNamed`; a playlist's videos from `/api/tv/playlists/<id>`), in `lib/encore/youtube.ts`. N20. Fork commit a5e8d30f5. Test: tv_web_test "your playlists as the YouTube library's filters". Also a fix: the kids gate (`kids.ALLOW`) let only GET `/api/tv/livetv/guide` through, but the Guide has asked by POST since 0.2.185 (a big list's ids), so a kids profile's Guide was refused; POST allowed (`guide_window` already keeps to its channels and marks each programme). Test: livetv_test "the Guide on a kids profile, asked as the page asks".
 - **0.2.227:** step 4, kids (a first part): the new look on a kids profile offers only what the kids gate allows: `setKidsProfile`/`encoreKid` in `lib/encore/map.ts` (from `kid` in `/api/me`, set in `session.ts`), `encoreUnmarked` true for all but a channel (no heart, no watched marks), `remindable` false, the router's `GET /Encore/List` and `/Encore/Follows` 403 when the server refuses them (`follows` now null on 403), Live TV's remind says "Reminders aren't on a kids profile". N21. Fork commit 324fe56ad. Test: tv_web_test "the new look on a kids profile: a movie's page has Play, but no heart or Mark watched", "…a show's menu, no Your list, Follow, heart or watched mark".
 - **0.2.228:** step 4, kids (a second part): the new look's Account on a kids profile has Leave the kids profile (to today's `/#/account`, its PIN pad `#kid-leave`) in place of Sign out (`app/settings/account.tsx`), and `useCanSwitch` (`lib/profiles.ts`) is false for a kid, so no Switch profile there or in the rail. N22. Fork commit 3e57d8823. Test: tv_web_test "the new look on a kids profile: Account has Leave the kids profile, no Sign out or Switch", "the new look's Leave the kids profile: today's Account, with its PIN pad".
+- **0.2.229:** step 4, the Library's Your stats (a first part): their Activity page in the new look's rail is what you watched each day: `stats.days_page` and `GET /api/tv/stats/days?before=` (movies, shows and YouTube videos from the counted time, 14 days a page, newest first; allowed for a kids profile), `lib/encore/activity.ts` and the router's `/AIOStreams/History` and `/AIOStreams/Activity`, `features.history` on; the page in Encore's build: each entry's time that day, Open only in its menus, Export = Your stats' CSV, a Your stats button; Your stats' totals on top (`EncoreTotals`, the router's `/Encore/Stats` from `/api/tv/stats?range=week`). N23. Fork commit ba2aa1112. The rail check now expects Activity (and still no Calendar, Playlists or Watch together). Tests: test_stats "the activity pages", tv_smoke_test "the new look's Activity: today first…", tv_web_test "the new look: Activity lists today's movie with its time watched, linked to its page", "the new look: Your stats' totals atop Activity".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

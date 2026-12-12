@@ -2274,8 +2274,8 @@ try {
     ok(true, "the new look's Home: your addon's rows");
     await noError("Home");
     const rail = await page.$$eval("[data-ui=sidebar] nav [data-name]", (els) => els.map((e) => e.dataset.name + "=" + (e.getAttribute("data-vertical-menu-item-button") || "")));
-    ok(rail.includes("favourites=Favourites") && !rail.some((n) => /^(calendar|activity|playlists|party)=/.test(n)),
-      "the new look's rail: Favourites, and none of what isn't built yet (Calendar, Playlists, Watch together)");
+    ok(rail.includes("favourites=Favourites") && rail.includes("activity=Activity") && !rail.some((n) => /^(calendar|playlists|party)=/.test(n)),
+      "the new look's rail: Favourites and Activity (0.2.229), and none of what isn't built yet (Calendar, Playlists, Watch together)");
     await page.goto(BASE + "/next/#/library/view:movie:top");
     await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || "") && /Another Film/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     await noError("a row as a library");
@@ -2476,6 +2476,24 @@ try {
       await page.keyboard.press("Escape");
       if (was) await setFollow(true);
     }
+    // Activity in the new look (0.2.229): the rail's Activity is what you watched each day, from Your stats
+    await page.evaluate(async () => {
+      const beat = (playing) => fetch("/api/tv/playing", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device: "activitytv0001", pos: 10, playing, video: { id: "a:movie:tt0000001", name: "Activity Film" } }) });
+      await beat(true);
+      await new Promise((r) => setTimeout(r, 1500));
+      await beat(true);
+      await fetch("/api/tv/playing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device: "activitytv0001", stopped: true }) });
+    });
+    await page.goto(BASE + "/next/#/");
+    await page.reload();
+    await page.locator("[data-ui=sidebar] nav [data-name=activity]").first().click();
+    const actTile = page.locator("[data-ui=history-tile]", { hasText: "Activity Film" }).first();
+    await actTile.waitFor({ timeout: 15000 });
+    ok(/Under a minute|watched/.test(await actTile.innerText()) && !!(await actTile.locator("a[href*='movie:tt0000001']").count()),
+      "the new look: Activity lists today's movie with its time watched, linked to its page");
+    const totalsText = await page.locator("[data-ui=encore-totals]").innerText();
+    ok(/Today/.test(totalsText) && /This week/.test(totalsText) && /Streak/.test(totalsText), "the new look: Your stats' totals atop Activity");
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });
