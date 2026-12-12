@@ -3318,7 +3318,7 @@ class AddonRoutes:
         show_name, poster, background, seen}]} (one show's page each, as New episodes asks; kept as it keeps them).
         And (N34, the owner 2026-12-12) the next episode of each anime the profile is Watching, at AniList's airing time
         (as the Kitsu show the new look opens an anime as: one without a known Kitsu id isn't shown), and its Remind
-        me's: a show's episode, an anime's (Live TV programmes are the Guide's)."""
+        me's: a show's episode, an anime's, and (N39, 0.2.258) a Live TV programme's, opening its channel."""
         start, end = self.q1(qs, "from"), self.q1(qs, "to")
         if not all(re.match(r"^\d{4}-\d{2}-\d{2}$", d) for d in (start, end)):
             raise ValueError("from and to: dates (YYYY-MM-DD)")
@@ -3346,7 +3346,8 @@ class AddonRoutes:
         self.send_json({"episodes": found[:500]})
 
     def calendar_more(self, start, end):
-        """The Calendar's anime you're Watching (each one's next episode) and Remind me's, between two dates."""
+        """The Calendar's anime you're Watching (each one's next episode) and Remind me's (a show's and an anime's
+        episodes, and Live TV programmes: N39), between two dates."""
         out, seen = [], set()
 
         def put(e):
@@ -3391,6 +3392,12 @@ class AddonRoutes:
                     put({"id": it["item"], "name": it.get("episode_name"), "season": it["season"], "episode": it["episode"],
                          "released": it.get("released") or iso(r["at"]), "thumb": it.get("thumb"), "show": it["show"],
                          "show_name": it.get("name"), "poster": it.get("poster"), "background": None, "seen": False})
+                # (N39, the owner 2026-12-12: yes) a Live TV programme you're reminded of, at its start; it opens its channel
+                elif it.get("type") == "programme" and isinstance(it.get("channel"), str) and isinstance(it.get("start"), (int, float)):
+                    put({"id": f"programme:{it['channel']}:{int(it['start'])}", "kind": "programme", "name": it.get("sub") or None,
+                         "season": None, "episode": None, "released": iso(it["start"]), "thumb": it.get("logo"),
+                         "show": it["channel"], "show_name": it.get("name"), "title": it.get("title") or it.get("name"),
+                         "poster": it.get("logo"), "background": None, "seen": False})
         return out
 
     def api_tv_addon_new_episodes(self, qs):

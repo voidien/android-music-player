@@ -195,7 +195,9 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   62 days, `api_tv_addon_calendar` in tv.py: the same show pages New episodes reads). Since 0.2.256 (N34, the
   owner's pick) also each anime you're Watching's next episode at AniList's airing time, as the Kitsu show the new
   look opens an anime as (one with no Kitsu id known isn't shown), and your Remind me's: a show's or an anime's
-  episode (`calendar_more`). Live TV programmes reminded stay the Guide's (N39). No movies on it.
+  episode (`calendar_more`). Since 0.2.258 (N39, the owner: yes) a Live TV programme you're reminded of too, at its
+  start (`kind: "programme"`, `programme:<channel>:<start>`), shown as an episode of its channel so it opens the
+  channel's page (`programmeEntry` in the fork's calendar.ts). No movies on it.
   **The year's recap** (0.2.233, N26): while it's out (`recap` in `/api/me`, 1 Dec – 31 Jan), Activity has
   "Your <year>" (`encore-recap`), opening today's `#/recap`; a kids profile too. No banner on the new look's Home.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.

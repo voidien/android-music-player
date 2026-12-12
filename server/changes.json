@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.258",
+  "date": "2026-12-12",
+  "title": "The Calendar has the Live TV programmes you're reminded of too",
+  "notes": [
+   "The Calendar has the Live TV programmes you're reminded of, opening their channel"
+  ]
+ },
+ {
   "version": "0.2.257",
   "date": "2026-12-12",
   "title": "Recordings and Live TV channels play in the new look's own player",
@@ -329,17 +337,6 @@
   "title": "Your list in the new look",
   "notes": [
    "The new look's Discover has Your list as a library of its own: Want to watch, Watching and Watched are its filters. Home stays as it was."
-  ]
- },
- {
-  "version": "0.2.218",
-  "date": "2026-12-12",
-  "title": "Favourites, watched marks and Remind me in the new look",
-  "notes": [
-   "The new look's heart keeps a movie or show on Favourites, a list of its own, and the rail's Favourites shows it. Your list stays as it is on today's page.",
-   "The new look marks movies and episodes watched: Mark watched or unwatched, Mark watched up to here, a whole season, a whole show. When Trakt is connected, the marks go to your Trakt history too.",
-   "An episode that isn't out yet has Remind me when it's out in its menu in the new look.",
-   "The new look is in British English on any English browser, as the rest of Encore TV."
   ]
  }
 ]

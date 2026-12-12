@@ -5916,25 +5916,30 @@ index 000000000..5522bb6bb
 +}
 diff --git a/packages/web/src/lib/encore/calendar.ts b/packages/web/src/lib/encore/calendar.ts
 new file mode 100644
-index 000000000..8887dbf92
+index 000000000..3daca2222
 --- /dev/null
 +++ b/packages/web/src/lib/encore/calendar.ts
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,91 @@
 +/*
 + * Encore TV's Calendar in the new look (step 4, i4): their Calendar page, from the shows you follow (Shows you
 + * follow): each episode out in the month it shows, watched or not (`/api/tv/addon/calendar`, tv.py). Since 0.2.256
 + * (N34) also each anime you're Watching's next episode (at AniList's time: `kitsu:<id>`, the show an anime opens as)
-+ * and your Remind me's, all from the same answer. No movies on it.
++ * and your Remind me's, all from the same answer. No movies on it. Since 0.2.258 (N39, the owner: yes) a Live TV
++ * programme you're reminded of too, at its start, opening its channel.
 + */
 +import type { Query } from '@/lib/jellyfin/client';
++import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { encore } from './api';
 +import { episodeItem, page, type EncoreTitle } from './map';
 +
 +interface CalendarEpisode {
 +  id: string;
++  /** `programme`: a Live TV programme (`programme:<channel>:<start>`; `show` its channel, `title` its title). */
++  kind?: string;
++  title?: string | null;
 +  name?: string | null;
-+  season: number;
-+  episode: number;
++  season: number | null;
++  episode: number | null;
 +  released: string;
 +  thumb?: string | null;
 +  show: string;
@@ -5961,25 +5966,50 @@ index 000000000..8887dbf92
 +  );
 +  return page(
 +    (d.episodes ?? []).map((e) =>
-+      episodeItem(
-+        {
-+          id: e.show,
-+          name: e.show_name ?? '',
-+          poster: e.poster,
-+          background: e.background,
-+        } as EncoreTitle,
-+        {
-+          id: e.id,
-+          season: e.season,
-+          episode: e.episode,
-+          name: e.name,
-+          released: e.released,
-+          thumb: e.thumb,
-+        },
-+        { seen: !!e.seen }
-+      )
++      e.kind === 'programme'
++        ? programmeEntry(e)
++        : episodeItem(
++            {
++              id: e.show,
++              name: e.show_name ?? '',
++              poster: e.poster,
++              background: e.background,
++            } as EncoreTitle,
++            {
++              id: e.id,
++              season: e.season ?? 0,
++              episode: e.episode ?? 0,
++              name: e.name,
++              released: e.released,
++              thumb: e.thumb,
++            },
++            { seen: !!e.seen }
++          )
 +    )
 +  );
++}
++
++/**
++ * A Live TV programme on the Calendar: shown as an episode of its channel (their Calendar lists episodes), so it
++ * opens the channel's page, where Watch plays it once it's on.
++ */
++function programmeEntry(e: CalendarEpisode): BaseItemDto {
++  const pic = e.poster && /^https?:\/\//.test(e.poster) ? e.poster : undefined;
++  return {
++    Id: e.id,
++    ServerId: 'encore',
++    Name: e.title || e.show_name || '',
++    EpisodeTitle: e.name || undefined,
++    Type: 'Episode',
++    IsFolder: false,
++    MediaType: 'Video',
++    SeriesId: `channel:${e.show}`,
++    SeriesName: e.show_name || '',
++    PremiereDate: e.released,
++    ImageTags: pic ? { Primary: pic } : {},
++    SeriesPrimaryImageTag: pic,
++    UserData: { Played: false, IsFavorite: false, PlaybackPositionTicks: 0 },
++  } as BaseItemDto;
 +}
 diff --git a/packages/web/src/lib/encore/follow.ts b/packages/web/src/lib/encore/follow.ts
 new file mode 100644

@@ -3220,6 +3220,14 @@ try {
   await page.waitForSelector(".guide .g-prog.rem[data-start] b svg");
   const remSet = await page.evaluate(() => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.find((x) => x.key.startsWith("prog:"))));
   ok(remSet && remSet.title && /^lt:/.test(remSet.channel) && /You'll be told when/.test(await page.textContent("#toast")), "the Guide: Remind me on a later programme, marked with a bell (" + remSet?.title + ")");
+  {   // (N39, the owner 2026-12-12: yes, 0.2.258) the new look's Calendar has it too, at its start, opening its channel
+    const progId = "programme:" + remSet.key.slice("prog:".length);
+    const calP = await page.evaluate(() => { const d = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+      return fetch(`/api/tv/addon/calendar?from=${d(-1)}&to=${d(2)}`).then((r) => r.json()); });
+    const pe = (calP.episodes || []).find((e) => e.id === progId);
+    ok(pe && pe.kind === "programme" && pe.title === remSet.title && pe.show === remSet.channel && pe.show_name === remSet.name
+      && Math.abs(Date.parse(pe.released) / 1000 - remSet.at) < 2, "the Calendar: a Live TV programme you're reminded of, at its start, as its channel's (" + JSON.stringify(pe) + ")");
+  }
   await page.evaluate((r) => {   // (as if it has just started)
     window.__rf = window.fetch;
     window.fetch = (u, o) => (/\/api\/tv\/reminders$/.test(String(u)) && !o?.method
