@@ -237,6 +237,35 @@ profile switches on the ones it wants.
   twin that fails), `test_addons.py` (`test_which_titles_an_addon_answers_for`), `tv_web_test.mjs` (the admin's form,
   the Account switch, its row on Movies).
 
+## Several links of your own (0.2.216; the owner, 2026-12-11)
+
+The owner's picks in chat: a profile can have several of its own addon links (say two AIOStreams configurations),
+not just one; the per-addon roles (rows from one, versions from another) wait until they've tried this.
+
+- **Who adds them:** the profile itself (Account → Movies & shows: Add, ↑ ↓ to order them, Remove on each) and admins
+  (Profiles & server: "Add or change addon…" with *Add beside theirs* or *In place of theirs*, and Remove on each).
+  "Only admins change their addon" locks all of them. Up to 8 per profile (`store.OWN_MAX`).
+- **Where they're kept:** the first in `tv_addon`, as before (everything that asks "has this profile an addon?" still
+  does, and an older server still finds it); the others in `tv_addon_more`, in the profile's order. Moving one to the
+  top swaps it into `tv_addon` (it takes id 0). `store.own_addons`, `add_own_addon`, `only_own_addon`, `move_own_addon`,
+  `remove_own_addon`; a kids profile uses its adult's, as before.
+- **Together** (`addonset.own_parts`): each link is a part with `"own": True` and is treated as the profile's own
+  (asked whenever it has the resource, 12 Home rows and 8 searched catalogs each). The first's catalog ids are as
+  before; the others' are `own.<n>:<its id>`. Home shows all their rows, in the profile's order.
+- **Versions** from all of them, the first's first. **The same file once**: two versions from different addons with the
+  same file name and size are one; the first addon's is kept unless only the later one's service already has it
+  (`addonset.same_file`). A later link's versions say where they're from, as an added addon's do.
+- **API:** `POST /api/tv/addon {"url", "add": true}` adds (a url alone still means "this link in place of all of
+  them", as before); `POST|DELETE /api/tv/addon/links/<id>` moves (`{"move": -1|1}`) or removes one; `DELETE
+  /api/tv/addon` removes all. Admins: the same under `/api/admin/users/<uid>/addon` (`add`) and `…/addon/links/<id>`.
+  `GET /api/tv/addon` and Profiles & server's `tv.addon` have `links`: each one's id, name, masked host, version and how
+  many catalogs; never a link.
+- **One addon for several profiles** (Profiles & server) now asks: *Replace their addons with this one* or *Add this
+  one beside theirs* (`mode`: `replace` | `add`; nothing is changed for anyone when one of them is already full).
+- Tests: `tv_addons_test.py` "own links: …" and "several: add / replace" (a second fake AIOStreams, `/addon/other/`, whose
+  first version is the same file told another way); `tv_web_test.mjs` the Account page's second link, moved and removed,
+  and the bulk box's question.
+
 ## How it works
 
 - `server/addons.py` is the Stremio addon client (like `ytv.py` for YouTube): `manifest`, `catalog`, `meta`,

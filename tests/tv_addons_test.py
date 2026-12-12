@@ -100,7 +100,7 @@ def main():
               and "tv_addons" in b.j("/api/auth/state")["features"] and b.j("/api/tv/addon")["configured"] is False)
 
         # --- each profile's own link
-        check("nothing set up yet", a.j("/api/tv/addon") == {"configured": False, "playback": "relay", "locked": False, "extras": [], "any": False, "live": False, "kid": False})
+        check("nothing set up yet", a.j("/api/tv/addon") == {"configured": False, "playback": "relay", "links": [], "locked": False, "extras": [], "any": False, "live": False, "kid": False})
         check("rows need a link first", a.req("/api/tv/addon/home")[0] == 400)
         for bad in ("https://example.com/configure", f"http://127.0.0.1:{MEDIA + 1}/addon/x/manifest.json",
                     "http://127.0.0.2/addon/x/manifest.json", "http://10.0.0.1/manifest.json", "file:///etc/passwd"):
@@ -124,7 +124,8 @@ def main():
         r = a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgC")})
         u = next(x for x in r["users"] if x["id"] == sam["id"])
         check("an admin sets up Sam's addon; the link isn't shown, even to the admin",
-              u["tv"]["addon"] == {"configured": True, "name": "AIOStreams cfgC", "host": f"127.0.0.1:{MEDIA}", "playback": "relay"}
+              {k: v for k, v in u["tv"]["addon"].items() if k != "links"} == {"configured": True, "name": "AIOStreams cfgC", "host": f"127.0.0.1:{MEDIA}", "playback": "relay"}
+              and [x["name"] for x in u["tv"]["addon"]["links"]] == ["AIOStreams cfgC"]
               and "manifest.json" not in json.dumps(r) and "cfgC" not in json.dumps(r).replace("AIOStreams cfgC", ""))
         check("Sam has it", b.j("/api/tv/addon")["name"] == "AIOStreams cfgC")
         check("an admin: a link Encore mustn't use is refused", a.req(f"/api/admin/users/{sam['id']}/addon", "POST", {"url": "http://10.0.0.1/manifest.json"})[0] == 400)
@@ -147,6 +148,52 @@ def main():
         a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgB")})
         a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"locked": False})
         check("unlocked: Sam changes it again", b.j("/api/tv/addon", method="POST", body={"playback": "relay"})["locked"] is False)
+        # several own links (the owner, 2026-12-11): rows and versions from all, in the profile's order; the lock covers them all
+        ls = b.j("/api/tv/addon", method="POST", body={"url": link("other"), "add": True})
+        check("own links: Sam adds a second link beside the first", [x["name"] for x in ls["links"]] == ["AIOStreams cfgB", "AIOStreams other"]
+              and ls["name"] == "AIOStreams cfgB" and "manifest.json" not in json.dumps(ls))
+        check("own links: the same link again is read again, not added twice",
+              len(b.j("/api/tv/addon", method="POST", body={"url": link("other"), "add": True})["links"]) == 2)
+        ids = [r["catalog"]["id"] for r in b.j("/api/tv/addon/home")["rows"]]
+        second = ls["links"][1]["id"]
+        check("own links: Home has both links' rows, the first's ids as before, the second's as own.<n>:…",
+              "top" in ids and f"own.{second}:top" in ids and ids.index("top") < ids.index(f"own.{second}:top")
+              or print(ids))
+        vs = b.j("/api/tv/addon/streams/movie/tt0000001")["versions"]
+        files = [v.get("filename") for v in vs]
+        check("own links: Versions has the same file once (the first link's), the second's own ones marked where they're from",
+              files.count("Test.Movie.2021.1080p.WEB.x264.AAC-NTb.mp4") == 1 and not vs[0].get("from")
+              and not any(v.get("name") == "Other FHD" for v in vs) or print([(v.get("name"), v.get("from")) for v in vs]))
+        ls = b.j(f"/api/tv/addon/links/{second}", method="POST", body={"move": -1})
+        check("own links: moved up, the second is first (its rows' ids become the plain ones)",
+              [x["name"] for x in ls["links"]] == ["AIOStreams other", "AIOStreams cfgB"] and ls["name"] == "AIOStreams other"
+              and ls["links"][0]["id"] == 0)
+        check("own links: a link it doesn't have", b.req("/api/tv/addon/links/99999", "DELETE")[0] == 404
+              and b.req(f"/api/tv/addon/links/{ls['links'][1]['id']}", "POST", {"move": 3})[0] == 400)
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"locked": True})
+        check("own links: locked, Sam can't add, move or remove any", b.req("/api/tv/addon", "POST", {"url": link("cfgC"), "add": True})[0] == 403
+              and b.req(f"/api/tv/addon/links/{ls['links'][1]['id']}", "POST", {"move": -1})[0] == 403
+              and b.req("/api/tv/addon/links/0", "DELETE")[0] == 403)
+        u = a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgC"), "add": True})
+        sam_tv = next(x for x in u["users"] if x["id"] == sam["id"])["tv"]["addon"]
+        check("own links: an admin adds one for Sam (after the others; no link shown)", [x["name"] for x in sam_tv["links"]]
+              == ["AIOStreams other", "AIOStreams cfgB", "AIOStreams cfgC"] and "manifest.json" not in json.dumps(u))
+        u = a.j(f"/api/admin/users/{sam['id']}/addon/links/0", method="DELETE")
+        sam_tv = next(x for x in u["users"] if x["id"] == sam["id"])["tv"]["addon"]
+        check("own links: an admin removes the first; the next becomes the first", [x["name"] for x in sam_tv["links"]]
+              == ["AIOStreams cfgB", "AIOStreams cfgC"] and sam_tv["name"] == "AIOStreams cfgB" and b.j("/api/tv/addon")["name"] == "AIOStreams cfgB")
+        check("own links: only admins change others' links", b.req(f"/api/admin/users/{sam['id']}/addon/links/0", "DELETE")[0] == 403)
+        r = a.j("/api/admin/tv/addon/several", method="POST", body={"users": [sam["id"]], "url": link("other"), "mode": "add"})
+        check("several: add (beside theirs)", r["set"] == 1 and [x["name"] for x in b.j("/api/tv/addon")["links"]]
+              == ["AIOStreams cfgB", "AIOStreams cfgC", "AIOStreams other"])
+        check("several: replace or add, nothing else", a.req("/api/admin/tv/addon/several", "POST", {"users": [sam["id"]], "url": link("cfgB"), "mode": "swap"})[0] == 400)
+        a.j("/api/admin/tv/addon/several", method="POST", body={"users": [sam["id"]], "url": link("cfgB"), "mode": "replace"})
+        check("several: replace (theirs all go, this one alone)", [x["name"] for x in b.j("/api/tv/addon")["links"]] == ["AIOStreams cfgB"])
+        a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"locked": False})
+        b.j("/api/tv/addon", method="POST", body={"url": link("other"), "add": True})
+        check("own links: DELETE /api/tv/addon takes every one away", not b.j("/api/tv/addon", method="DELETE")["configured"]
+              and b.j("/api/tv/addon")["links"] == [])
+        b.j("/api/tv/addon", method="POST", body={"url": link("cfgB")})
         a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": False})
         check("switched off: Sam's movies and shows stop (the addon is kept)", b.req("/api/tv/addon/home")[0] == 404
               and b.req("/api/tv/positions", "POST", {"video": {"id": "a:movie:tt0000001", "name": "x"}, "pos": 10, "dur": 100})[0] == 404

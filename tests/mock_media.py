@@ -309,6 +309,8 @@ def addon(path, host):
              "behaviorHints": {"filename": f"Test.Movie{se}.2160p.UHD.HDR.DV.HEVC.TrueHD.Atmos.mkv"}},
             {"name": "Torrent only", "infoHash": "0" * 40},
             {"name": "Elsewhere", "description": "not.reachable.720p.mp4", "url": "http://127.0.0.2:9/secret.mp4"}]
+        if cfg == "other":   # (another AIOStreams of the same profile: its first is the same file, told another way)
+            streams[0] = {**streams[0], "name": "Other FHD", "description": streams[0]["description"].replace("(RD)", "(TB)")}
         if ms.group(2) == "tt0000002:1:3":   # (the addon's order changes: its first isn't the one like the last episode's)
             streams[0], streams[1] = streams[1], streams[0]
         return ok({"streams": streams})

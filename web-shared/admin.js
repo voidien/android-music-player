@@ -36,17 +36,21 @@ window.AdminKit = (cfg) => {
   // Profiles & server → a profile's Encore TV (flags tv_addons / tv_anime): switch movies and shows / Anime on for them, lock their
   // addon so only admins change it, and set up their addon (the link is never shown again, here either)
   function tvAccess(u, tvf, extras) {
-    const t = u.tv, a = t.addon || {};
+    const t = u.tv, a = t.addon || {}, links = a.links || [];   // (a profile's own links, in its order)
     const box = (k, label) => `<label class="toggle"><input type="checkbox" data-access="${k}" ${t[k] ? "checked" : ""}> ${label}</label>`;
     const has = (f) => tvf.includes(f);   // (switched on for the server)
     return `<div class="tv-access"><span class="muted small">Encore TV</span>
       ${has("tv_addons") ? box("tv_addons", "Movies &amp; shows") : ""}${has("tv_anime") ? box("tv_anime", "Anime") : ""}
       ${has("tv_addons") ? `${box("locked", "Only admins change their addon")}
-      <span class="muted small tv-addon-line">${a.configured ? `Addon: ${esc(a.name || "")} <span class="mono">${esc(a.host || "")}</span> · through this server` : "No addon yet"}</span>
-      <button class="btn small" data-act="tv-addon">${a.configured ? "Change addon…" : "Set up addon…"}</button>
-      ${a.configured ? '<button class="btn small" data-act="tv-addon-remove">Remove addon</button>' : ""}
+      <span class="muted small tv-addon-line">${!a.configured ? "No addon yet" : links.length > 1
+        ? `Addons: ${links.map((x) => `${esc(x.name || "")} <span class="mono">${esc(x.host || "")}</span>`).join(", ")} · through this server`
+        : `Addon: ${esc(a.name || "")} <span class="mono">${esc(a.host || "")}</span> · through this server`}</span>
+      <button class="btn small" data-act="tv-addon">${a.configured ? "Add or change addon…" : "Set up addon…"}</button>
+      ${links.length > 1 ? links.map((x) => `<button class="btn small" data-act="tv-link-remove" data-lid="${x.id}">Remove ${esc(x.name || "addon")}</button>`).join("") : ""}
+      ${a.configured ? `<button class="btn small" data-act="tv-addon-remove">${links.length > 1 ? "Remove all addons" : "Remove addon"}</button>` : ""}
       <form class="row-form tv-addon-form" hidden autocomplete="off">
-        <input class="field" name="url" type="url" inputmode="url" placeholder="${a.configured ? "New install link (empty: keep the current one)" : "AIOStreams install link …/manifest.json"}" ${a.configured ? "" : "required"}>
+        <input class="field" name="url" type="url" inputmode="url" placeholder="${a.configured ? "Another addon's install link" : "AIOStreams install link …/manifest.json"}" required>
+        ${a.configured ? `<select class="field" name="how" aria-label="Add or replace"><option value="add">Add beside ${links.length > 1 ? "theirs" : "their addon"}</option><option value="replace">In place of ${links.length > 1 ? "all of theirs" : "their addon"}</option></select>` : ""}
         <button class="btn accent small">Save</button><div class="err" role="alert"></div></form>
       ${extras?.length ? `<span class="muted small">More addons:</span>${extras.map((x) => `<label class="toggle"><input type="checkbox" data-extra="${x.id}" ${(t.extras_on || []).includes(x.id) ? "checked" : ""}> ${esc(x.name)}</label>`).join("")}` : ""}` : ""}</div>`;
   }
@@ -58,10 +62,13 @@ window.AdminKit = (cfg) => {
     if (rows.length < 2) return "";
     return `<h2>One addon for several profiles</h2>
       <form class="panel" id="addon-several" autocomplete="off">
-        <p class="muted small">Tick the profiles, paste the addon's install link, and each of them gets it as their own addon (in place of the one they have). The link is never shown again.</p>
+        <p class="muted small">Tick the profiles, paste the addon's install link, and say whether it replaces their own addons or joins them. The link is never shown again.</p>
         <div class="several-who">${rows.map((u) => `<label class="toggle"><input type="checkbox" name="who" value="${u.id}"> ${esc(u.username)}
-          <span class="muted small">${u.tv.addon?.configured ? esc(u.tv.addon.name || "has an addon") : "no addon yet"}</span></label>`).join("")}
+          <span class="muted small">${u.tv.addon?.configured ? esc((u.tv.addon.links || []).length > 1 ? u.tv.addon.links.map((x) => x.name).join(", ") : u.tv.addon.name || "has an addon") : "no addon yet"}</span></label>`).join("")}
           <button type="button" class="btn small" id="several-all">Tick all</button></div>
+        <div class="several-how" role="radiogroup" aria-label="Replace or add">
+          <label class="toggle"><input type="radio" name="how" value="replace"> Replace their addons with this one</label>
+          <label class="toggle"><input type="radio" name="how" value="add"> Add this one beside theirs</label></div>
         <div class="row-form">
           <input class="field" name="url" type="url" inputmode="url" placeholder="AIOStreams install link …/manifest.json" required>
           <button class="btn accent small">Set for the ticked profiles</button></div>
@@ -77,12 +84,15 @@ window.AdminKit = (cfg) => {
       const who = [...f.querySelectorAll('input[name="who"]:checked')].map((c) => +c.value), url = f.url.value.trim(), err = f.querySelector(".err");
       if (!who.length) { err.textContent = "Tick at least one profile"; return; }
       if (!url) { err.textContent = "Paste the addon's install link"; return; }
-      if (!confirm(`Set this addon for ${who.length} profile${who.length === 1 ? "" : "s"}? It replaces the addon each of them has now.`)) return;
+      const how = f.querySelector('input[name="how"]:checked')?.value;
+      if (!how) { err.textContent = "Say whether it replaces their addons or joins them"; return; }
+      const n = `${who.length} profile${who.length === 1 ? "" : "s"}`;
+      if (!confirm(how === "add" ? `Add this addon for ${n}, beside the ones each of them has?` : `Set this addon for ${n}? It replaces every addon of their own each of them has now.`)) return;
       err.textContent = "";
       f.querySelector("button.accent").disabled = true;
       try {
-        const r = await api("/api/admin/tv/addon/several", { method: "POST", body: { users: who, url }, timeout: 60000 });
-        toast(`Addon set for ${r.set} profile${r.set === 1 ? "" : "s"}`); cfg.route();
+        const r = await api("/api/admin/tv/addon/several", { method: "POST", body: { users: who, url, mode: how }, timeout: 60000 });
+        toast(`Addon ${how === "add" ? "added" : "set"} for ${r.set} profile${r.set === 1 ? "" : "s"}`); cfg.route();
       } catch (er) { err.textContent = er.message; f.querySelector("button.accent").disabled = false; }
     };
   }
@@ -551,7 +561,7 @@ window.AdminKit = (cfg) => {
         e.preventDefault();
         const uid = +f.closest("[data-uid]").dataset.uid, d = Object.fromEntries(new FormData(f));
         if (!d.url.trim()) { f.querySelector(".err").textContent = "Paste the addon's install link"; return; }
-        const body = { url: d.url.trim() };   // (versions always play through this server: no choice to send)
+        const body = { url: d.url.trim(), add: d.how === "add" };   // (versions always play through this server: no choice to send)
         f.querySelector(".err").textContent = "";
         f.querySelector("button.accent").disabled = true;
         try { await api(`/api/admin/users/${uid}/addon`, { method: "POST", body, timeout: 45000 }); toast("Addon saved"); cfg.route(); }
@@ -571,8 +581,12 @@ window.AdminKit = (cfg) => {
             await api(`/api/admin/users/${uid}`, { method: "POST", body: { is_admin: !u.is_admin } });
           } else if (b.dataset.act === "tv-addon") {
             const f = b.closest("[data-uid]").querySelector(".tv-addon-form"); f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").focus(); return;
+          } else if (b.dataset.act === "tv-link-remove") {
+            const x = (u.tv.addon?.links || []).find((l) => String(l.id) === b.dataset.lid);
+            if (!confirm(`Remove ${x?.name || "this addon"} from ${u.username}'s addons? Where they stopped in its movies and shows is kept.`)) return;
+            await api(`/api/admin/users/${uid}/addon/links/${b.dataset.lid}`, { method: "DELETE" });
           } else if (b.dataset.act === "tv-addon-remove") {
-            if (!confirm(`Remove ${u.username}'s addon? Where they stopped in its movies and shows is kept.`)) return;
+            if (!confirm(`Remove ${(u.tv.addon?.links || []).length > 1 ? "all of " + u.username + "'s addons" : u.username + "'s addon"}? Where they stopped in its movies and shows is kept.`)) return;
             await api(`/api/admin/users/${uid}/addon`, { method: "DELETE" });
           } else if (b.dataset.act === "del") {
             if (!confirm(`Delete ${u.username}? Their likes, playlists and history go too. Songs they downloaded stay on the server.`)) return;

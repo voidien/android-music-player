@@ -427,6 +427,11 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_played_versions (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "item TEXT NOT NULL, v TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (user_id, item))",
      "DROP TABLE IF EXISTS tv_played_versions"),
+    # a profile's own addon links after its first (tv_addon keeps the first, as before), in the order it sets (the
+    # owner, 2026-12-11: several own links per profile; rows and versions from all of them)
+    ("CREATE TABLE IF NOT EXISTS tv_addon_more (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) "
+     "ON DELETE CASCADE, url TEXT NOT NULL, manifest TEXT NOT NULL, position INTEGER NOT NULL, updated REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_addon_more"),
 ]
 
 
@@ -1183,7 +1188,89 @@ def set_addon_playback(uid, playback):
 
 
 def clear_addon(uid):
-    _tx("DELETE FROM tv_addon WHERE user_id=?", (uid,))
+    """Every one of the profile's own links."""
+    c = conn()
+    with c:
+        c.execute("DELETE FROM tv_addon WHERE user_id=?", (uid,))
+        c.execute("DELETE FROM tv_addon_more WHERE user_id=?", (uid,))
+
+
+# A profile's own links (the owner, 2026-12-11): the first in tv_addon (as before 0.2.216, so everything that asks
+# whether a profile has an addon still does), the others in tv_addon_more, in the profile's order. Each is
+# {"id": 0 for the first, else its row; "url" (a secret), "manifest", "updated"}.
+OWN_MAX = 8
+
+
+def _own_rows(uid):
+    first = conn().execute("SELECT url, manifest, updated FROM tv_addon WHERE user_id=?", (uid,)).fetchone()
+    if not first:
+        return []
+    out = [{"id": 0, "url": first["url"], "manifest": json.loads(first["manifest"]), "updated": first["updated"]}]
+    out += [{"id": r["id"], "url": r["url"], "manifest": json.loads(r["manifest"]), "updated": r["updated"]}
+            for r in conn().execute("SELECT id, url, manifest, updated FROM tv_addon_more WHERE user_id=? ORDER BY position, id", (uid,))]
+    return out
+
+
+def own_addons(uid):
+    """The profile's own links, in its order (a kids profile: its adult's, as get_addon)."""
+    return _own_rows(kid_parent(uid) or uid)
+
+
+def _write_own(uid, rows):
+    c = conn()
+    with c:
+        c.execute("DELETE FROM tv_addon_more WHERE user_id=?", (uid,))
+        if not rows:
+            c.execute("DELETE FROM tv_addon WHERE user_id=?", (uid,))
+            return
+        f = rows[0]
+        c.execute("INSERT OR REPLACE INTO tv_addon (user_id, url, manifest, playback, updated) VALUES (?,?,?,?,?)",
+                  (uid, f["url"], json.dumps(f["manifest"]), "relay", f["updated"]))
+        c.executemany("INSERT INTO tv_addon_more (id, user_id, url, manifest, position, updated) VALUES (?,?,?,?,?,?)",
+                      [(r["id"] or None, uid, r["url"], json.dumps(r["manifest"]), n, r["updated"]) for n, r in enumerate(rows[1:], 1)])
+
+
+def add_own_addon(uid, url, manifest):
+    """Adds a link after the profile's others; one it already has (the same link) is read again in its place."""
+    rows = _own_rows(uid)
+    same = next((r for r in rows if r["url"] == url), None)
+    if same:
+        same.update(manifest=manifest, updated=time.time())
+    elif len(rows) >= OWN_MAX:
+        raise ValueError(f"A profile can have up to {OWN_MAX} addon links of its own")
+    else:
+        rows.append({"id": None, "url": url, "manifest": manifest, "updated": time.time()})
+    _write_own(uid, rows)
+
+
+def only_own_addon(uid, url, manifest):
+    """This link alone, in place of every one the profile had."""
+    _write_own(uid, [{"id": 0, "url": url, "manifest": manifest, "updated": time.time()}])
+
+
+def remove_own_addon(uid, lid):
+    """Takes one link away (the first: the next one becomes the first). False when the profile has no such link."""
+    rows = _own_rows(uid)
+    left = [r for r in rows if r["id"] != int(lid)]
+    if len(left) == len(rows):
+        return False
+    _write_own(uid, left)
+    return True
+
+
+def move_own_addon(uid, lid, step):
+    """One place up (step -1) or down (+1) in the profile's order. A link that becomes the first takes id 0."""
+    rows = _own_rows(uid)
+    i = next((n for n, r in enumerate(rows) if r["id"] == int(lid)), None)
+    if i is None:
+        return False
+    j = max(0, min(len(rows) - 1, i + step))
+    rows[i], rows[j] = rows[j], rows[i]
+    if rows[0]["id"] != 0:   # (the first lives in tv_addon: the one moved off the top gets a new row)
+        old = next(r for r in rows if r["id"] == 0)
+        rows[0]["id"], old["id"] = 0, None
+    _write_own(uid, rows)
+    return True
 
 
 # ------------------------------------------------- Encore TV: addons an admin adds for everyone (tv_addons)

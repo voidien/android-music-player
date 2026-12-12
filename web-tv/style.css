@@ -648,6 +648,7 @@ body.native #ctl-theater, body[data-layout="tv"] #ctl-theater, body[data-layout=
 /* Account: App & updates (the same as the music app's), and the update dot on the avatar */
 .panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .sb-row .btn { flex: none; }
+.sb-row .link-acts { display: flex; gap: 6px; flex: none; }
 .upd-news { background: var(--bg2); border-radius: 10px; padding: 10px 12px; margin: 2px 0 8px; font-size: .9rem; }
 .upd-news ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.5; max-height: 220px; overflow: auto; }
 .upd-dot, .avatar.has-update::after { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; box-shadow: 0 0 0 2px var(--bg); }

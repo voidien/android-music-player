@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.216",
+  "date": "2026-12-11",
+  "title": "Several addon links of your own",
+  "notes": [
+   "Account → Movies & shows takes more than one addon link of your own, such as two AIOStreams setups. Add another link, put them in order with ↑ ↓, and remove any one of them.",
+   "Home shows the rows from all of your links, in the order you set. Versions… lists every link's versions, and the same file shows only once.",
+   "Admins can add a link beside a profile's others, or put one in place of all of them, and remove any one of them. \"Only admins change their addon\" covers every link.",
+   "\"One addon for several profiles\" now asks whether the link replaces their addons or joins them."
+  ]
+ },
+ {
   "version": "0.2.215",
   "date": "2026-12-11",
   "title": "Movies and shows in the new look",
@@ -416,14 +427,6 @@
   "title": "← and → on the volume slider change the volume only",
   "notes": [
    "In the music player, the arrow keys on the volume slider now move the volume a step. They used to seek the song 10 seconds instead, and the slider didn't move."
-  ]
- },
- {
-  "version": "0.2.176",
-  "date": "2026-11-06",
-  "title": "The phone remote asks SponsorBlock only about YouTube videos",
-  "notes": [
-   "With a Live TV channel (or a recording) on the TV, the phone remote no longer asks the server for SponsorBlock's parts of it: only a YouTube video has them, and the server refused the channel's id each time."
   ]
  }
 ]

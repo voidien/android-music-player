@@ -23,6 +23,7 @@
 .pw-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .tv-access { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 4px; }
 .tv-access .tv-addon-form { flex-basis: 100%; margin: 4px 0 0; }
+.tv-access .tv-addon-form select { flex: none; width: auto; }
 .set-group h3, #set-features h3 { margin: 0 0 4px; font-size: 1rem; }
 .set-group, #set-features { margin-bottom: 10px; }
 .set-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
@@ -64,4 +65,5 @@
 .lt-pick .btn.small { margin-left: 4px; }
 #addon-several .several-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0; }
 #addon-several .several-who .muted { margin-left: 4px; }
+#addon-several .several-how { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 8px; }
 #addon-several .row-form { margin: 0; }

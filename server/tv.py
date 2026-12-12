@@ -2200,36 +2200,58 @@ def per_addon(a, want, own_most, extra_most, order=None):
     out = []
     for n, p in enumerate(a["parts"]):
         cats = [c for c in a["manifest"]["catalogs"] if c["part"] == n and want(c)]
-        out += (order(cats) if order else cats)[:own_most if p["id"] == addonset.OWN else extra_most]
+        out += (order(cats) if order else cats)[:own_most if addonset.is_own(p) else extra_most]
     return out
 
 
-def addon_public(a):
-    """A profile's addon as pages see it (never the link: it holds the configuration's password)."""
+def addon_public(a, links=None):
+    """A profile's addon as pages see it (never a link: it holds the configuration's password): its first link's
+    name, host and catalogs as before, and "links": every one of its own, in its order (each {"id", "name", "host",
+    "version", "catalogs": how many, "streams"})."""
     if not a:
-        return {"configured": False, "playback": "relay"}
+        return {"configured": False, "playback": "relay", "links": []}
     m = a["manifest"]
+    links = links if links is not None else [{"id": 0, **a}]
     return {"configured": True, "name": m.get("name"), "version": m.get("version"), "host": addons.masked(a["url"]),
             "playback": a["playback"], "catalogs": [{k: c[k] for k in ("type", "id", "name", "search")} for c in m.get("catalogs", [])],
-            "streams": m.get("streams", False)}
+            "streams": m.get("streams", False),
+            "links": [{"id": x["id"], "name": x["manifest"].get("name") or "Your addon", "host": addons.masked(x["url"]),
+                       "version": x["manifest"].get("version"), "catalogs": len(x["manifest"].get("catalogs") or []),
+                       "streams": bool(x["manifest"].get("streams"))} for x in links]}
+
+
+def own_public(uid):
+    """addon_public for a profile, all its own links in it."""
+    return addon_public(app.store.get_addon(uid), app.store.own_addons(uid))
+
+
+def addon_link(link):
+    """(its manifest link, its cleaned manifest) for one of a profile's own links, or ValueError saying why not."""
+    url, _ = addons.base_of(link)
+    try:
+        m = addons.manifest(url)
+    except addons.AddonError as e:
+        raise ValueError(f"Couldn't use that link: {e}")
+    if not m["streams"] and not m["catalogs"]:
+        raise ValueError("That addon has no catalogs or streams for Encore TV to use")
+    return url, m
 
 
 def set_addon(uid, body, who):
-    """{"url"?, "playback"?} for a profile's addon (the profile itself, or an admin for it)."""
+    """{"url"?, "add"?, "playback"?} for a profile's own addon links (the profile itself, or an admin for it). A url
+    alone is that link in place of all the profile's own (as before several); with "add": true it goes after them (one
+    it already has is read again in its place)."""
     playback = body.get("playback")
     if playback is not None and playback not in app.store.ADDON_PLAYBACK:
         raise ValueError("Versions always play through your server (your debrid service and your addon only see its address)")
     if body.get("url") is not None:
-        url, _ = addons.base_of(body.get("url"))
-        try:
-            m = addons.manifest(url)
-        except addons.AddonError as e:
-            raise ValueError(f"Couldn't use that link: {e}")
-        if not m["streams"] and not m["catalogs"]:
-            raise ValueError("That addon has no catalogs or streams for Encore TV to use")
-        old = app.store.get_addon(uid)
-        app.store.set_addon(uid, url, m, playback or (old or {}).get("playback") or "relay")
-        app.log(f"{who} set an addon for movies and shows ({m['name']})")
+        url, m = addon_link(body.get("url"))
+        if body.get("add") is True:
+            app.store.add_own_addon(uid, url, m)
+            app.log(f"{who} added an addon for movies and shows ({m['name']})")
+        else:
+            app.store.only_own_addon(uid, url, m)
+            app.log(f"{who} set an addon for movies and shows ({m['name']})")
     elif playback:
         if not app.store.get_addon(uid):
             raise ValueError("Add the addon link first")
@@ -2242,8 +2264,8 @@ def admin_view(row):
     """What Profiles & server shows of a profile's Encore TV: who may use what, its addon (not the link), and the
     added addons it has on."""
     acc = app.store.tv_access(row)
-    a = addon_public(app.store.get_addon(row["id"]))
-    return {**acc, "addon": {k: a.get(k) for k in ("configured", "name", "host", "playback")},
+    a = own_public(row["id"])
+    return {**acc, "addon": {k: a.get(k) for k in ("configured", "name", "host", "playback", "links")},
             "extras_on": sorted(app.store.addons_on(row["id"]))}
 
 
@@ -2327,7 +2349,7 @@ class AddonRoutes:
     def addon_state(self):
         own = app.store.get_addon(self.uid)
         extras = extras_view(self.uid)
-        return {**addon_public(own), "locked": app.store.tv_access(self.user)["locked"] and not self.user["is_admin"],
+        return {**own_public(self.uid), "locked": app.store.tv_access(self.user)["locked"] and not self.user["is_admin"],
                 "extras": extras, "any": bool(own) or any(x["on"] and x["kind"] != "iptv" for x in extras),   # (Live TV: its own tab)
                 "live": any(x["on"] and x["kind"] == "iptv" for x in extras), "kid": bool(app.store.kid_parent(self.uid))}
 
@@ -2427,10 +2449,36 @@ class AddonRoutes:
         self.send_json(self.addon_state())
 
     def api_tv_addon_clear(self, qs):
+        """Every one of the profile's own links."""
         app.need_access(self.user, "tv_addons")
         self.need_unlocked()
         app.store.clear_addon(self.uid)
         self.send_json(self.addon_state())
+
+    def own_link(self, uid, lid, body):
+        """DELETE: take one of a profile's own links away; POST {"move": -1|1}: one place up or down in its order."""
+        if self.command == "DELETE":
+            done = app.store.remove_own_addon(uid, int(lid))
+        elif body.get("move") in (-1, 1):
+            done = app.store.move_own_addon(uid, int(lid), body["move"])
+        else:
+            raise ValueError("move")
+        if not done:
+            raise LookupError("no such addon link")
+
+    def api_tv_addon_link(self, qs, lid):
+        """One of this profile's own links: DELETE takes it away, POST {"move": -1|1} moves it (not while locked)."""
+        app.need_access(self.user, "tv_addons")
+        self.need_unlocked()
+        self.own_link(self.uid, lid, {} if self.command == "DELETE" else self.read_body())
+        self.send_json(self.addon_state())
+
+    def api_admin_tv_addon_link(self, qs, uid, lid):
+        """An admin does the same for a profile."""
+        row = self.admin_profile(uid)
+        self.own_link(row["id"], lid, {} if self.command == "DELETE" else self.read_body())
+        app.log(f"{self.user['username']} {'removed one of' if self.command == 'DELETE' else 'reordered'} {row['username']}'s addon links")
+        self.send_json(self.admin_users())
 
     def need_unlocked(self):
         if app.store.tv_access(self.user)["locked"] and not self.user["is_admin"]:
@@ -2452,8 +2500,10 @@ class AddonRoutes:
         self.send_json(self.admin_users())
 
     def api_admin_tv_addon_several(self, qs):
-        """{"users": [profile ids], "url"}: the same addon link for several profiles at once (the owner's hotfix,
-        2026-12-11). The link's manifest is read once; every profile gets it, or none does when the link doesn't work."""
+        """{"users": [profile ids], "url", "mode": "replace"|"add"}: the same addon link for several profiles at once
+        (the owner's hotfix, 2026-12-11). The link's manifest is read once; every profile gets it, or none does when the
+        link doesn't work. "replace" (the default): it in place of their own links; "add": after them (the owner,
+        2026-12-11, with several own links)."""
         if "tv_addons" not in app.FEATURES:
             raise LookupError("not found")
         body = self.read_body()
@@ -2463,18 +2513,19 @@ class AddonRoutes:
         rows = [app.store.get_user(i) for i in dict.fromkeys(ids)]
         if not all(rows):
             raise LookupError("no such profile")
-        url, _ = addons.base_of(body.get("url"))
-        try:
-            m = addons.manifest(url)
-        except addons.AddonError as e:
-            raise ValueError(f"Couldn't use that link: {e}")
-        if not m["streams"] and not m["catalogs"]:
-            raise ValueError("That addon has no catalogs or streams for Encore TV to use")
+        mode = body.get("mode") or "replace"
+        if mode not in ("replace", "add"):
+            raise ValueError("replace or add")
+        url, m = addon_link(body.get("url"))
+        if mode == "add":
+            full = [r["username"] for r in rows if len(app.store.own_addons(r["id"])) >= app.store.OWN_MAX
+                    and not any(x["url"] == url for x in app.store.own_addons(r["id"]))]
+            if full:
+                raise ValueError(f"{', '.join(full)[:200]} already {'has' if len(full) == 1 else 'have'} {app.store.OWN_MAX} addon links")
         for row in rows:
-            old = app.store.get_addon(row["id"])
-            app.store.set_addon(row["id"], url, m, (old or {}).get("playback") or "relay")
-        app.log(f"{self.user['username']} (admin) set an addon for movies and shows ({m['name']}) for {len(rows)} profiles: "
-                + ", ".join(r["username"] for r in rows)[:300])
+            (app.store.add_own_addon if mode == "add" else app.store.only_own_addon)(row["id"], url, m)
+        app.log(f"{self.user['username']} (admin) {'added' if mode == 'add' else 'set'} an addon for movies and shows ({m['name']}) "
+                f"for {len(rows)} profiles: " + ", ".join(r["username"] for r in rows)[:300])
         self.send_json({**self.admin_users(), "set": len(rows)})
 
     def api_admin_tv_addon_clear(self, qs, uid):
@@ -4886,6 +4937,8 @@ ROUTES = [
     ("POST", r"^/api/tv/addon$", TVRoutes.api_tv_addon_set, False),
     ("DELETE", r"^/api/tv/addon$", TVRoutes.api_tv_addon_clear, False),
     ("POST", r"^/api/tv/addon/extra/(\d{1,9})$", TVRoutes.api_tv_addon_extra, False),
+    ("POST", r"^/api/tv/addon/links/(\d{1,9})$", TVRoutes.api_tv_addon_link, False),
+    ("DELETE", r"^/api/tv/addon/links/(\d{1,9})$", TVRoutes.api_tv_addon_link, False),
     ("GET", r"^/api/tv/addon/home$", TVRoutes.api_tv_addon_home, False),
     ("GET", r"^/api/tv/addon/search$", TVRoutes.api_tv_addon_search, False),
     ("GET", r"^/api/tv/addon/continue$", TVRoutes.api_tv_addon_continue, False),
@@ -4922,6 +4975,8 @@ ROUTES = [
     ("GET", r"^/api/tv/addon/sub/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_sub, False),
     ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
     ("POST", r"^/api/admin/tv/addon/several$", TVRoutes.api_admin_tv_addon_several, True),
+    ("POST", r"^/api/admin/users/(\d{1,9})/addon/links/(\d{1,9})$", TVRoutes.api_admin_tv_addon_link, True),
+    ("DELETE", r"^/api/admin/users/(\d{1,9})/addon/links/(\d{1,9})$", TVRoutes.api_admin_tv_addon_link, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
     ("POST", r"^/api/admin/users/(\d{1,9})/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_profile, True),
     ("GET", r"^/api/admin/tv/autofixes$", TVRoutes.api_admin_tv_autofixes, True),

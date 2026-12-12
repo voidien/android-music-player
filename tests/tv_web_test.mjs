@@ -852,6 +852,19 @@ try {
   await page.waitForFunction(() => /AIOStreams web/.test(document.querySelector("#addon-panel").textContent) && document.querySelector("#addon-playback"));
   ok(!(await page.innerHTML("#addon-panel")).includes("/addon/web/") && await page.inputValue('#addon-form input[name="url"]') === "",
     "Account: the addon is added; its link isn't shown again");
+  // several own links (the owner, 2026-12-11): a second one, moved first, then taken away (the first is first again)
+  await page.fill('#addon-form input[name="url"]', `http://127.0.0.1:${MEDIA}/addon/other/manifest.json`);
+  await page.click("#addon-form button");
+  await page.waitForFunction(() => document.querySelectorAll("#addon-links .addon-link").length === 2 && document.querySelector("#addon-order"));
+  ok((await page.$$eval("#addon-links .addon-link b", (b) => b.map((x) => x.textContent))).join("|") === "AIOStreams web|AIOStreams other"
+    && !(await page.innerHTML("#addon-panel")).includes("/addon/other/"), "Account: a second addon of your own joins the first (its link isn't shown)");
+  await page.click('#addon-links .addon-link:nth-child(2) [data-lact="up"]');
+  await page.waitForFunction(() => document.querySelector("#addon-links .addon-link b")?.textContent === "AIOStreams other");
+  ok(true, "Account: your addons in the order you set (moved up)");
+  await page.click('#addon-links .addon-link:nth-child(1) [data-lact="remove"]');
+  await page.waitForFunction(() => document.querySelectorAll("#addon-links .addon-link").length === 1
+    && document.querySelector("#addon-links .addon-link b").textContent === "AIOStreams web" && !document.querySelector("#addon-order"));
+  ok(true, "Account: one of them removed; the other stays");
   await page.goto(BASE + "/#/movies");
   await page.waitForSelector("#m-rows .tcard");
   ok((await page.$$eval(".watch-tabs .chip", (c) => c.map((x) => x.textContent))).join() === "Movies,Shows,Anime"
@@ -2340,6 +2353,10 @@ try {
   // One addon for several profiles: tick them, paste one link (here only the kid, so the admin's own stays as it is)
   await music.check(`#addon-several input[name="who"][value="${kidId}"]`);
   await music.fill('#addon-several input[name="url"]', `http://127.0.0.1:${MEDIA}/addon/kid2/manifest.json`);
+  await music.click("#addon-several button.accent");
+  await music.waitForFunction(() => /replaces their addons or joins/.test(document.querySelector("#addon-several .err").textContent));
+  ok(true, "Profiles & server: one addon for several profiles asks: replace their addons, or add this one");
+  await music.check('#addon-several input[name="how"][value="replace"]');
   music.once("dialog", (d) => d.accept());
   await music.click("#addon-several button.accent");
   await music.waitForFunction((r) => /Addon: AIOStreams kid2/.test(document.querySelector(`${r} .tv-addon-line`)?.textContent || ""), kidRow, { timeout: 20000 });

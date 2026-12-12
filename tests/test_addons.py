@@ -206,6 +206,24 @@ import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
 
+def test_several_own_links_the_same_file_once():
+    """Several of a profile's own links (the owner, 2026-12-11): versions from all, the first's first; the same file
+    (name and size) from a later one is left out, unless only the later one's service already has it."""
+    import addonset
+    man = {"name": "x", "streams": True}
+    one_, two = {"id": addonset.OWN, "own": True, "name": "A", "manifest": man}, {"id": "own.5", "own": True, "name": "B", "manifest": man}
+    v = lambda key, f, size, cached=None: {"public": {"v": key, "filename": f, "size": size, "cached": cached}}  # noqa: E731
+    got = {"A": [v("a1", "Film.mkv", 100, False), v("a2", "Other.mkv", None)],
+           "B": [v("b1", "Film.mkv", 100, True), v("b2", "Film.mkv", 200), v("b3", "Other.mkv", None), v("b4", "Film.mkv", 100)]}
+    out = addonset.streams({"parts": [one_, two]}, "movie", "tt1", lambda p: got[p["name"]])
+    assert [s["public"]["v"] for s in out] == ["b1", "a2", "b2", "b3"]   # (b1 ready where a1 isn't: in its place; b4 the same file)
+    assert out[0]["public"]["from"] == "B" and "from" not in out[1]["public"]
+    got["B"][0]["public"]["cached"] = None
+    out = addonset.streams({"parts": [one_, two]}, "movie", "tt1", lambda p: got[p["name"]])
+    assert [s["public"]["v"] for s in out] == ["a1", "a2", "b2", "b3"]
+    assert addonset.is_own(two) and addonset.label(two) == "Your addon: B" and addonset.label(one_) == "Your addon"
+
+
 def test_which_titles_an_addon_answers_for():
     """Stremio's idPrefixes and types (addons.handles), and an added addon's own ids (addonset.claims): a shared kind of
     id like IMDb's never takes a title away from the profile's own addon; one only that addon has does."""

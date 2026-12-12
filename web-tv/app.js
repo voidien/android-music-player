@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.215";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.216";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -9037,13 +9037,15 @@ async function renderAccount(tok) {
 async function addonPanel(el) {
   let st;
   try { st = await api("/api/tv/addon"); } catch (e) { el.innerHTML = `<h2 class="panel-h">Movies &amp; shows</h2><p class="muted small">${esc(e.message)}</p>`; return; }
+  const links = st.links || [];   // (several own links, the owner's call 2026-12-11: in the profile's order)
   el.innerHTML = `<h2 class="panel-h">Movies &amp; shows</h2>
-    <p class="muted small" style="margin-top:0">From your own Stremio addon, such as your AIOStreams: paste its install link (Save &amp; Install → Direct Manifest URL, ending in /manifest.json). Each profile has its own. The link holds your configuration's password: it stays on your server and isn't shown again.</p>
-    ${st.configured ? `<div class="sb-row"><span><b>${esc(st.name)}</b> <span class="muted small">${esc(st.host)}${st.version ? ` · ${esc(st.version)}` : ""} · ${st.catalogs.length} catalog${st.catalogs.length === 1 ? "" : "s"}</span></span>
-      ${st.locked ? "" : '<button class="btn small" id="addon-remove">Remove</button>'}</div>` : ""}
-    ${st.locked ? `<p class="note" id="addon-locked">Your admin manages this profile's addon${st.configured ? "" : ": ask them to add it"}.</p>` : `<form class="row-form" id="addon-form" autocomplete="off">
-      <input class="field" name="url" type="url" inputmode="url" placeholder="${st.configured ? "Paste a new link to replace it" : "https://…/manifest.json"}" ${st.configured ? "" : "required"}>
-      <button class="btn accent">${st.configured ? "Replace" : "Add"}</button></form>`}
+    <p class="muted small" style="margin-top:0">From your own Stremio addons, such as your AIOStreams: paste an install link (Save &amp; Install → Direct Manifest URL, ending in /manifest.json). Each profile has its own. A link holds your configuration's password: it stays on your server and isn't shown again.</p>
+    ${links.length ? `<div id="addon-links">${links.map((x, i) => `<div class="sb-row addon-link" data-link="${x.id}"><span><b>${esc(x.name)}</b> <span class="muted small">${esc(x.host)}${x.version ? ` · ${esc(x.version)}` : ""} · ${x.catalogs} catalog${x.catalogs === 1 ? "" : "s"}</span></span>
+      ${st.locked ? "" : `<span class="link-acts">${links.length > 1 ? `<button class="btn small" data-lact="up" ${i ? "" : "disabled"} aria-label="Move ${esc(x.name)} up">↑</button><button class="btn small" data-lact="down" ${i < links.length - 1 ? "" : "disabled"} aria-label="Move ${esc(x.name)} down">↓</button>` : ""}<button class="btn small" data-lact="remove"${i ? "" : ' id="addon-remove"'}>Remove</button></span>`}</div>`).join("")}</div>
+      ${links.length > 1 ? '<p class="muted small" id="addon-order">Home shows all their rows, in this order, and Versions… lists every one\'s versions (the same file once).</p>' : ""}` : ""}
+    ${st.locked ? `<p class="note" id="addon-locked">Your admin manages this profile's addons${st.configured ? "" : ": ask them to add one"}.</p>` : `<form class="row-form" id="addon-form" autocomplete="off">
+      <input class="field" name="url" type="url" inputmode="url" placeholder="${st.configured ? "Paste another addon's link to add it" : "https://…/manifest.json"}" required>
+      <button class="btn accent">Add</button></form>`}
     <div class="err" id="addon-err" role="alert"></div>
     ${st.configured ? '<p class="muted small" id="addon-playback">Versions play through your server: your debrid service and your addon only see its address.</p>' : ""}
     ${st.extras?.length ? `<div id="addon-extras"><h3>More addons</h3>
@@ -9060,7 +9062,7 @@ async function addonPanel(el) {
     if (!url) return;
     $("#addon-err").textContent = "";
     e.target.querySelector("button").disabled = true;
-    try { const r = await api("/api/tv/addon", { method: "POST", body: { url }, timeout: 45000 }); toast(`Added ${r.name}`); addonPanel(el); }
+    try { const r = await api("/api/tv/addon", { method: "POST", body: { url, add: true }, timeout: 45000 }); toast(`Added ${r.links?.at(-1)?.name || r.name}`); addonPanel(el); }
     catch (er) { $("#addon-err").textContent = er.message; e.target.querySelector("button").disabled = false; }
   };
   el.querySelectorAll("[data-extra]").forEach((box) => box.addEventListener("change", async () => {
@@ -9069,10 +9071,14 @@ async function addonPanel(el) {
     catch (er) { box.checked = !box.checked; toast(er.message); }
     box.disabled = false;
   }));
-  $("#addon-remove")?.addEventListener("click", async () => {
-    if (!confirm("Remove this addon from your profile? Where you stopped in its movies and shows is kept.")) return;
-    try { await api("/api/tv/addon", { method: "DELETE" }); toast("Removed"); addonPanel(el); } catch (er) { toast(er.message); }
-  });
+  el.querySelectorAll("[data-lact]").forEach((b) => b.addEventListener("click", async () => {
+    const row = b.closest("[data-link]"), id = row.dataset.link, name = row.querySelector("b").textContent, act = b.dataset.lact;
+    if (act === "remove" && !confirm(`Remove ${name} from your profile? Where you stopped in its movies and shows is kept.`)) return;
+    try {
+      await api(`/api/tv/addon/links/${id}`, act === "remove" ? { method: "DELETE" } : { method: "POST", body: { move: act === "up" ? -1 : 1 } });
+      toast(act === "remove" ? "Removed" : "Moved"); addonPanel(el);
+    } catch (er) { toast(er.message); }
+  }));
 }
 
 // Account → Movies & shows → Real-Debrid: this profile's own API key, so a version Real-Debrid doesn't have yet is got
