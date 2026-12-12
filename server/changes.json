@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.252",
+  "date": "2026-12-12",
+  "title": "A profile's addons and One addon for several profiles, in the new look",
+  "notes": [
+   "For admins, Profiles & server in the new look can now set up a profile's addon, add another beside it or put one in its place, and remove them, and set One addon for several profiles at once. The link is never shown again."
+  ]
+ },
+ {
   "version": "0.2.251",
   "date": "2026-12-12",
   "title": "Profiles & server's Encore TV switches and Server settings in the new look",
@@ -339,16 +347,6 @@
   "notes": [
    "The new look has started: in a browser, Account → App & updates → Encore TV's new look → Try it. It's built on AIOStreams' app, in Encore's colours and with Encore's logo. For now it signs you in and has the new layout. Movies and shows come in its next update, and Back to Encore TV takes you back.",
    "Encore now carries the GNU AGPL-3.0 licence, the same one as AIOStreams' app it builds on. Anyone signed in can download its source: Account → App & updates → Source code."
-  ]
- },
- {
-  "version": "0.2.212",
-  "date": "2026-12-11",
-  "title": "Reload after a server update puts the new page on",
-  "notes": [
-   "After your server updates, Reload (Account → App & updates → This page) now loads the new page. Before, the apps could keep running the old one, even after closing them.",
-   "The cause was Cloudflare in front of your server: it told devices to keep the page's scripts for 4 hours. You've already turned that off (Browser Cache TTL → Respect Existing Headers), and now each update gives the scripts new addresses, so a kept copy is never used, whatever sits in front of the server.",
-   "In a browser or an installed web app, Reload also clears the copies kept for offline use first."
   ]
  }
 ]

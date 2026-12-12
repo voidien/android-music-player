@@ -173,8 +173,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   second piece (0.2.251): each profile's Encore TV (Movies & shows, Anime, Only admins change their addon, More
   addons; `ProfileTv`) and **Server settings** (`app/admin/settings.tsx`: the new features, the addon addresses,
   TMDB, Trakt, AniList and a reverse proxy; a key never shown, only "Set · ends in …", with Clear after asking and
-  Test). Setting up a profile's addon, the addons for everyone and One addon for several profiles stay on today's
-  `#/admin` for now (its button "Addons on today's page").
+  Test). Its third (0.2.252, `app/admin/addons.tsx`): a profile's own addons set up by an admin (Set up addon…, Add
+  or change addon… beside theirs or in their place, Remove one or all after asking; the link read once, never shown)
+  and One addon for several profiles (tick them, Replace or Add, asked first). The addons for everyone (Live TV's
+  too) stay on today's `#/admin` for now (its button "Addons on today's page").
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with Your
   other settings first (today's `#/account`, 0.2.237: everything the new look's Account doesn't have yet), New
   for you (its own page since 0.2.247) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a

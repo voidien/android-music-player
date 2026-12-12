@@ -2673,7 +2673,7 @@ try {
       adminCard.getByRole("button", { name: "Open" }).nth(0).click()]);
     await page.locator("[data-ui=profiles-page] [data-ui=profile]").first().waitFor({ timeout: 20000 });
     const adminParts = await page.$$eval("[data-ui=admin-part]", (p) => p.map((x) => x.dataset.name).join());
-    ok(adminParts === "profiles,add-profile,server,server-settings" && /\(you\)/.test(await page.locator("[data-ui=admin-part][data-name=profiles]").innerText()),
+    ok(adminParts.replace(",several-addon", "") === "profiles,add-profile,server,server-settings" && /\(you\)/.test(await page.locator("[data-ui=admin-part][data-name=profiles]").innerText()),
       "the new look's Profiles & server: the profiles, Add a profile and the server (" + adminParts + ")");
     const addForm = page.locator("form[data-ui=add-profile]");
     await addForm.getByLabel("Profile name").fill("look250");
@@ -2726,6 +2726,45 @@ try {
       await noError("Profiles & server's Encore TV and Server settings");
       const uid = await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "look251").id));
       await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), uid);
+    }
+    // a profile's own addons and One addon for several profiles, in the new look (0.2.252)
+    {
+      const mk = (n) => page.evaluate((n) => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: n, password: "long enough pw" }) }), n);
+      await mk("look252"); await mk("look252b");
+      const tvOf = (n) => page.evaluate((n) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === n)), n);
+      await page.reload();
+      const row = page.locator("[data-ui=profile]", { hasText: /look252(?!b)/ });
+      await row.locator("[data-name=set-addon]").click();
+      const dlg = page.locator("[role=dialog]");
+      await dlg.getByLabel("AIOStreams install link").fill(`http://127.0.0.1:${MEDIA}/addon/web/manifest.json`);
+      await dlg.locator("[data-name=save]").click();
+      await waitFor(page, () => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "look252").tv.addon.configured));
+      await page.waitForFunction(() => /AIOStreams web/.test([...document.querySelectorAll("[data-ui=profile]")].find((r) => /look252(?!b)/.test(r.textContent))?.textContent || ""), null, { timeout: 15000 });
+      await dlg.waitFor({ state: "detached", timeout: 10000 });   // (it closes just after the list shows it, and fades out)
+      ok(!(await page.content()).includes("/addon/web/"), "the new look's Profiles & server: an admin sets up a profile's addon (its link not shown)");
+      await row.locator("[data-name=set-addon]").click();
+      await dlg.getByLabel("Another addon's install link").fill(`http://127.0.0.1:${MEDIA}/addon/other/manifest.json`);
+      await dlg.locator("[data-name=add-beside]").click();
+      await waitFor(page, () => fetch("/api/admin/users").then((r) => r.json()).then((d) => (d.users.find((u) => u.username === "look252").tv.addon.links || []).length === 2));
+      await dlg.waitFor({ state: "detached", timeout: 10000 });
+      ok(true, "the new look's Profiles & server: another addon beside theirs");
+      await row.locator("[data-name=remove-addon]").click();
+      await page.locator("[role=dialog],[role=alertdialog]").getByRole("button", { name: "Remove", exact: true }).click();
+      await waitFor(page, () => fetch("/api/admin/users").then((r) => r.json()).then((d) => !d.users.find((u) => u.username === "look252").tv.addon.configured));
+      ok(true, "the new look's Profiles & server: Remove all addons, after asking");
+      const ownerLinks = JSON.stringify((await tvOf("viewer")).tv?.addon?.links || []);
+      const several = page.locator("[data-ui=admin-part][data-name=several-addon]");
+      await several.getByRole("checkbox", { name: /^look252 ·/ }).click();
+      await several.getByRole("checkbox", { name: /^look252b ·/ }).click();
+      await several.getByRole("radio", { name: "Add this one beside theirs" }).click();
+      await several.getByLabel("AIOStreams install link").fill(`http://127.0.0.1:${MEDIA}/addon/web/manifest.json`);
+      await several.getByRole("button", { name: "Set for the ticked profiles" }).click();
+      await page.locator("[role=dialog],[role=alertdialog]").getByRole("button", { name: "Add", exact: true }).click();
+      await waitFor(page, () => fetch("/api/admin/users").then((r) => r.json()).then((d) => ["look252", "look252b"].every((n) => d.users.find((u) => u.username === n).tv.addon.configured)));
+      ok(JSON.stringify((await tvOf("viewer")).tv?.addon?.links || []) === ownerLinks, "the new look's Profiles & server: One addon for several profiles, the ticked ones only");
+      await noError("Profiles & server's addons");
+      for (const n of ["look252", "look252b"]) { const u = await tvOf(n); await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), u.id); }
     }
     // (0.2.236) an admin's Downloads from the same card: today's page
     await page.goto(BASE + "/next/#/settings?tab=account");

@@ -13,7 +13,7 @@
   failover as today's, a kids profile to today's page), 0.2.243 (Get it ready on Real-Debrid in their Versions
   list; the wording of 0.2.241-0.2.242's toasts, which showed as codes), 0.2.244 (Wrong episode? in their
   Versions list), 0.2.245 (an anime's list entry on its page; YouTube's own search), 0.2.246 (YouTube channels' and playlists'
-  pages), 0.2.247 (New for you: a bell and its page), 0.2.248 (Server stats), 0.2.249 (the Calendar), 0.2.250 (Profiles & server, first piece), 0.2.251 (its second: each profile's Encore TV, Server settings).
+  pages), 0.2.247 (New for you: a bell and its page), 0.2.248 (Server stats), 0.2.249 (the Calendar), 0.2.250 (Profiles & server, first piece), 0.2.251 (its second: each profile's Encore TV, Server settings), 0.2.252 (its third: a profile's own addons, One addon for several profiles).
 - **Looking at /next/ with the look script** (`look.mjs` serves `/next/` from `dist-encore` via page.route):
   Chromium then blocks the page's fetches to TheIntroDB on 127.0.0.1 (Local Network Access). Launch it with
   `--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults` (`LOOK_ARGS`). The real
@@ -348,6 +348,7 @@
 - **0.2.249:** step 4: the Calendar in the new look (their Calendar page, `lib/encore/calendar.ts`, from `GET /api/tv/addon/calendar?from=&to=`, new in tv.py: the followed shows' episodes in up to 62 days). Tests: tv_web_test "the Calendar's episodes: a followed show's…", "…at most 62 days at a time", "the new look: the Calendar, in the navigation…".
 - **0.2.250:** step 4, the admin pages' second, first piece: Profiles & server in the new look (`app/admin/profiles.tsx`, `/admin`: the profiles, Add a profile, the server; a profile's Encore TV, addons and settings still on today's `#/admin`). Tests: tv_web_test "the new look's Profiles & server: the profiles, Add a profile and the server", "…Add a profile", "…Rename", "…Delete, after asking", "…the server's versions, disk and Check now".
 - **0.2.251:** Profiles & server's second piece in the new look: each profile's Encore TV switches (`ProfileTv`) and Server settings (`app/admin/settings.tsx`). Tests: tv_web_test "the new look's Profiles & server: a profile's Encore TV, Anime switched for them", "the new look's Server settings: a key is never shown…", "…TMDB's country saved, and Test asks TMDB", "…the new features".
+- **0.2.252:** Profiles & server's third piece in the new look (`app/admin/addons.tsx`: `ProfileAddon`, `SeveralAddon`). Tests: tv_web_test "the new look's Profiles & server: an admin sets up a profile's addon (its link not shown)", "…another addon beside theirs", "…Remove all addons, after asking", "…One addon for several profiles, the ticked ones only".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
