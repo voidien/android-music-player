@@ -52,8 +52,7 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   call): the tick, Mark watched up to here, a season's or a show's, kept on the server (`tv_marks` over what playing
   works out, `POST /api/tv/addon/watched`; marked watched moves the watch log on and goes to Trakt's history at once,
   marked not takes it back off; watching to the end again lifts a "not watched"). Not in the new look yet: ratings,
-  Calendar, Activity, Playlists, Watch
-  together, their GPU player engine. Remove from Continue watching forgets where you stopped.
+  Playlists, Watch together, their GPU player engine (Activity since 0.2.229, the Calendar since 0.2.249). Remove from Continue watching forgets where you stopped.
 - **Step 3, their player on Encore's streams** (the owner's go, 2026-12-12; `lib/encore/playback.ts`):
   **0.2.238, the first piece:** in a browser a movie or an episode plays in their player, not today's. Their
   Versions list is Encore's (`POST /Items/<id>/PlaybackInfo` → `/api/tv/addon/streams`: name, lines, resolution,
@@ -179,6 +178,9 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   opening and every 30 minutes), and its page (`/alerts`): the week's alerts, newest first, the new ones marked;
   looking clears the dot (`/api/tv/alerts/seen` with the server's `now`). Each opens where today's page opens it
   (its `link` on today's page: an episode in today's player, a video on its watch page), N33.
+  **The Calendar** (0.2.249, i4, `lib/encore/calendar.ts`): their Calendar page, in the navigation, from the
+  shows you follow: each episode on the day it's out, watched or not (`GET /api/tv/addon/calendar?from=&to=`, up to
+  62 days, `api_tv_addon_calendar` in tv.py: the same show pages New episodes reads). No movies or anime on it yet.
   **The year's recap** (0.2.233, N26): while it's out (`recap` in `/api/me`, 1 Dec – 31 Jan), Activity has
   "Your <year>" (`encore-recap`), opening today's `#/recap`; a kids profile too. No banner on the new look's Home.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.

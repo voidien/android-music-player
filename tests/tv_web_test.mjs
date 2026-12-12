@@ -2277,8 +2277,8 @@ try {
     ok(true, "the new look's Home: your addon's rows");
     await noError("Home");
     const rail = await page.$$eval("[data-ui=sidebar] nav [data-name]", (els) => els.map((e) => e.dataset.name + "=" + (e.getAttribute("data-vertical-menu-item-button") || "")));
-    ok(rail.includes("favourites=Favourites") && rail.includes("activity=Activity") && !rail.some((n) => /^(calendar|playlists|party)=/.test(n)),
-      "the new look's rail: Favourites and Activity (0.2.229), and none of what isn't built yet (Calendar, Playlists, Watch together)");
+    ok(rail.includes("favourites=Favourites") && rail.includes("activity=Activity") && rail.some((n) => /^calendar=/.test(n)) && !rail.some((n) => /^(playlists|party)=/.test(n)),
+      "the new look's rail: Favourites, Activity (0.2.229) and the Calendar (0.2.249), and none of what isn't built yet (Playlists, Watch together)");
     await page.goto(BASE + "/next/#/library/view:movie:top");
     await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || "") && /Another Film/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     await noError("a row as a library");
@@ -2490,6 +2490,33 @@ try {
       ok(seenAt === 2000, "the new look's New for you: looking clears the dot (seen up to the server's now)");
       await noError("New for you");
       await page.unroute("**/api/tv/alerts/seen"); await page.unroute("**/api/tv/alerts");
+    }
+    // Their Calendar in the new look (0.2.249): the shows you follow, each episode on the day it's out
+    {
+      const followed = await page.evaluate(() => fetch("/api/tv/addon/follows").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "series:tt0000002")));
+      const follow = (on) => page.evaluate((on) => fetch("/api/tv/addon/follow", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "tt0000002", on }) }), on);
+      if (!followed) await follow(true);
+      const cal = await page.evaluate(() => { const d = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+        return fetch(`/api/tv/addon/calendar?from=${d(-3)}&to=${d(10)}`).then((r) => r.json()); });
+      const ids = (cal.episodes || []).map((e) => e.id);
+      ok(ids.includes("tt0000002:2:3") && ids.includes("tt0000002:2:4") && !ids.includes("tt0000002:1:1"),
+        "the Calendar's episodes: a followed show's, out in those days (" + ids.join() + ")");
+      ok(await page.evaluate(() => fetch("/api/tv/addon/calendar?from=2026-01-01&to=2026-06-01").then((r) => r.status)) === 400,
+        "the Calendar's episodes: at most 62 days at a time");
+      await page.goto(BASE + "/next/#/calendar");
+      await page.waitForFunction(() => /Test Show/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 20000 });
+      ok(await page.locator("[data-name=calendar]:visible").count() > 0, "the new look: the Calendar, in the navigation, has the shows you follow");
+      // (an air date is a day, not midnight in London: the episode on its own day, with no time, wherever the browser is)
+      const e3 = (cal.episodes || []).find((e) => e.id === "tt0000002:2:3");
+      const airs = e3 && new Date(e3.released);
+      if (airs && airs.getUTCMonth() === new Date().getMonth()) {
+        const calText = await page.$eval("main", (m) => m.innerText.replace(/\s+/g, " "));
+        ok(new RegExp("(^| )" + airs.getUTCDate() + " Test Show S02E03(?! ·)").test(calText),
+          "the new look's Calendar: an episode on the day it's out, with no time (" + calText.slice(0, 200) + ")");
+      }
+      await noError("the Calendar");
+      if (!followed) await follow(false);
     }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });

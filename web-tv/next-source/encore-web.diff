@@ -3355,7 +3355,7 @@ index 2137335e6..49c1fd52f 100644
      <LuffyError title={t`No catalogs yet`} className="mt-0">
        <p className="text-sm text-[--muted]">
 diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
-index 30432e475..b49d2090e 100644
+index 30432e475..fe0b84bb8 100644
 --- a/packages/web/src/components/shell/layout.tsx
 +++ b/packages/web/src/components/shell/layout.tsx
 @@ -1,5 +1,5 @@
@@ -3442,7 +3442,7 @@ index 30432e475..b49d2090e 100644
 +    // (Encore TV: Activity is what you watched each day, lib/encore/activity.ts; the others come with their own
 +    // steps of the new look)
 +    ...(__ENCORE__
-+      ? [activity, ...(newForYou ? [newForYou] : [])]
++      ? [calendar, activity, ...(newForYou ? [newForYou] : [])]
 +      : [calendar, activity, playlists, together]),
      ...(downloads ? [downloads] : []),
    ];
@@ -3456,7 +3456,7 @@ index 30432e475..b49d2090e 100644
 -                playlists,
 -                together,
 +                ...(__ENCORE__
-+                  ? [activity]
++                  ? [activity, calendar, ...(newForYou ? [newForYou] : [])]
 +                  : [activity, calendar, playlists, together]),
                  ...items.filter(onBar),
                ]}
@@ -4334,6 +4334,72 @@ index 000000000..5522bb6bb
 +  user: EncoreUser | null;
 +  version: string;
 +  features?: Record<string, boolean>;
++}
+diff --git a/packages/web/src/lib/encore/calendar.ts b/packages/web/src/lib/encore/calendar.ts
+new file mode 100644
+index 000000000..e5a1597ca
+--- /dev/null
++++ b/packages/web/src/lib/encore/calendar.ts
+@@ -0,0 +1,60 @@
++/*
++ * Encore TV's Calendar in the new look (step 4, i4): their Calendar page, from the shows you follow (Shows you
++ * follow): each episode out in the month it shows, watched or not (`/api/tv/addon/calendar`, tv.py). Movies and
++ * anime aren't on it yet.
++ */
++import type { Query } from '@/lib/jellyfin/client';
++import { encore } from './api';
++import { episodeItem, page, type EncoreTitle } from './map';
++
++interface CalendarEpisode {
++  id: string;
++  name?: string | null;
++  season: number;
++  episode: number;
++  released: string;
++  thumb?: string | null;
++  show: string;
++  show_name?: string | null;
++  poster?: string | null;
++  background?: string | null;
++  seen?: boolean;
++}
++
++const day = (v: unknown) => String(v ?? '').slice(0, 10);
++
++/** Their calendar asks for episodes and movies between two times: the followed shows' episodes then. */
++export const isCalendarQuery = (query: Query) =>
++  typeof query.MinPremiereDate === 'string' &&
++  typeof query.MaxPremiereDate === 'string' &&
++  String(query.IncludeItemTypes ?? '')
++    .split(',')
++    .includes('Episode');
++
++export async function calendarPage(query: Query) {
++  const d = await encore<{ episodes?: CalendarEpisode[] }>(
++    'GET',
++    `/api/tv/addon/calendar?from=${day(query.MinPremiereDate)}&to=${day(query.MaxPremiereDate)}`
++  );
++  return page(
++    (d.episodes ?? []).map((e) =>
++      episodeItem(
++        {
++          id: e.show,
++          name: e.show_name ?? '',
++          poster: e.poster,
++          background: e.background,
++        } as EncoreTitle,
++        {
++          id: e.id,
++          season: e.season,
++          episode: e.episode,
++          name: e.name,
++          released: e.released,
++          thumb: e.thumb,
++        },
++        { seen: !!e.seen }
++      )
++    )
++  );
 +}
 diff --git a/packages/web/src/lib/encore/follow.ts b/packages/web/src/lib/encore/follow.ts
 new file mode 100644
@@ -6252,10 +6318,10 @@ index 000000000..efaeb1e01
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..a8c1d01c0
+index 000000000..1d993af92
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1301 @@
+@@ -0,0 +1,1304 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -6308,6 +6374,7 @@ index 000000000..a8c1d01c0
 +  setLiveFavourite,
 +  splitProgramme,
 +} from './live';
++import { calendarPage, isCalendarQuery } from './calendar';
 +import {
 +  youtubeMembers,
 +  youtubeParent,
@@ -7095,6 +7162,8 @@ index 000000000..a8c1d01c0
 +            query.IncludeItemTypes
 +          )
 +        );
++      // (their Calendar: the followed shows' episodes, lib/encore/calendar.ts)
++      if (isCalendarQuery(query)) return calendarPage(query);
 +      // (a YouTube channel's or playlist's videos: lib/encore/youtube.ts)
 +      if (typeof query.ParentId === 'string' && youtubeParent(query.ParentId))
 +        return youtubeMembers(query);
@@ -8624,6 +8693,19 @@ index 000000000..ca8c61dd1
 +    StartIndex: start,
 +  };
 +}
+diff --git a/packages/web/src/lib/format.ts b/packages/web/src/lib/format.ts
+index 7019d2c61..51cb90e7d 100644
+--- a/packages/web/src/lib/format.ts
++++ b/packages/web/src/lib/format.ts
+@@ -207,7 +207,7 @@ export function shortDate(iso: string): string {
+  * zeroes; a time from a JavaScript server has three, so its midnight is real.
+  */
+ function dateOnly(iso: string): boolean {
+-  return !iso.includes('T') || /T00:00:00(\.0{7})?Z$/.test(iso);
++  return !iso.includes('T') || /T00:00:00(\.0+)?Z$/.test(iso);
+ }
+ 
+ /** The local day something airs; a date without a time keeps its own day. */
 diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
 index 8d161fcae..39614a7bd 100644
 --- a/packages/web/src/lib/hosts/index.ts

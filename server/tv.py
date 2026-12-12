@@ -3312,6 +3312,35 @@ class AddonRoutes:
         soon.sort(key=lambda e: e["released"])
         return new, soon
 
+    def api_tv_addon_calendar(self, qs):
+        """The new look's Calendar: the followed shows' episodes out between ?from= and ?to= (dates, at most 62 days
+        apart), watched or not, soonest first: {"episodes": [{id, name, season, episode, released, thumb, show,
+        show_name, poster, background, seen}]} (one show's page each, as New episodes asks; kept as it keeps them)."""
+        start, end = self.q1(qs, "from"), self.q1(qs, "to")
+        if not all(re.match(r"^\d{4}-\d{2}-\d{2}$", d) for d in (start, end)):
+            raise ValueError("from and to: dates (YYYY-MM-DD)")
+        days = (time.mktime(time.strptime(end, "%Y-%m-%d")) - time.mktime(time.strptime(start, "%Y-%m-%d"))) / 86400
+        if not 0 <= days <= 62:
+            raise ValueError("from and to: up to 62 days apart")
+        a = self.addon()
+        follows = app.store.followed_titles(self.uid)[:40]
+
+        def of(f):
+            try:
+                t = self.show_meta(a, "series", f["id"])
+            except (app.UpstreamError, ValueError, LookupError):
+                return []
+            done = app.store.episodes_done(self.uid, "series", t["id"])
+            return [{"id": e["id"], "name": e["name"], "season": e["season"], "episode": e["episode"], "released": e["released"],
+                     "thumb": e["thumb"], "show": t["id"], "show_name": t["name"], "poster": t["poster"],
+                     "background": t.get("background"), "seen": e["id"] in done}
+                    for e in t["episodes"] if e["season"] > 0 and e["released"] and start <= e["released"][:10] <= end]
+        jobs = [FANOUT.submit(of, f) for f in follows]
+        concurrent.futures.wait(jobs, timeout=30)
+        found = [e for j in jobs if j.done() and not j.exception() for e in j.result()]
+        found.sort(key=lambda e: (e["released"], e["show_name"] or "", e["season"], e["episode"]))
+        self.send_json({"episodes": found[:500]})
+
     def api_tv_addon_new_episodes(self, qs):
         new, soon = self.followed_episodes()
         self.send_json({"new": anime.unify(self.user, new[:60], once=False), "soon": anime.unify(self.user, soon[:60], once=False),
@@ -5013,6 +5042,7 @@ ROUTES = [
     ("POST", r"^/api/tv/addon/follow$", TVRoutes.api_tv_addon_follow, False),
     ("GET", r"^/api/tv/addon/follows$", TVRoutes.api_tv_addon_follows, False),
     ("GET", r"^/api/tv/addon/new-episodes$", TVRoutes.api_tv_addon_new_episodes, False),
+    ("GET", r"^/api/tv/addon/calendar$", TVRoutes.api_tv_addon_calendar, False),
     ("GET", r"^/api/tv/addon/spotlight$", TVRoutes.api_tv_addon_spotlight, False),
     ("GET", r"^/api/tv/addon/discover/options$", TVRoutes.api_tv_addon_discover_options, False),
     ("GET", r"^/api/tv/addon/discover$", TVRoutes.api_tv_addon_discover, False),
