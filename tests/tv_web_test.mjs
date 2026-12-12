@@ -2696,6 +2696,23 @@ try {
     const watchBtn = page.getByRole("button", { name: /^Watch$/ }).last();
     await Promise.all([page.waitForURL((u) => u.pathname === "/" && /^#\/play\/lt%3A\d+%3A[0-9a-f]{12}$/.test(u.hash), { timeout: 15000 }), watchBtn.click()]);
     ok(true, "the new look: Watch plays the channel in today's player");
+    // (0.2.231) Activity lists a Live TV channel watched today, linked to its page
+    const actCh = await page.evaluate(async () => {
+      const c = (await (await fetch("/api/tv/livetv")).json()).channels[0];
+      const beat = (playing) => fetch("/api/tv/playing", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device: "activitytv0002", pos: 0, playing, video: { id: c.id, name: c.name } }) });
+      await beat(true);
+      await new Promise((r) => setTimeout(r, 1500));
+      await beat(true);
+      await fetch("/api/tv/playing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device: "activitytv0002", stopped: true }) });
+      return c;
+    });
+    await page.goto(BASE + "/next/#/history");
+    await page.reload();
+    const chTile = page.locator("[data-ui=history-tile]", { hasText: actCh.name }).first();
+    await chTile.waitFor({ timeout: 15000 });
+    ok(!!(await chTile.locator(`a[href*="${encodeURIComponent("channel:" + actCh.id)}"], a[href*="channel:${actCh.id}"]`).count()),
+      "the new look: Activity lists a Live TV channel watched today, linked to its page");
     // Live TV's Discover in the new look (0.2.221): what's on by when and kind; one starting soon sets Remind me, Encore's
     // (the guide read again first: the mock's Weather then always starts within the hour)
     await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels[0].id.split(":")[1])

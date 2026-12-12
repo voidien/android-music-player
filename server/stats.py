@@ -236,12 +236,11 @@ def history_csv(uid):
 
 
 def days_page(uid, before=None, days=14):
-    """The new look's Activity, a page at a time: what this profile watched each day (movies, shows, YouTube videos;
-    not Live TV or recordings), newest day first, `days` days a page, before the day `before` (YYYY-MM-DD).
+    """The new look's Activity, a page at a time: what this profile watched each day (movies, shows, YouTube videos and
+    Live TV channels, `yt:lt:…`; not recordings, counted by their channel's name), newest day first, `days` days a page, before the day `before` (YYYY-MM-DD).
     {"days": [{day, key, seconds, info}], "before": the next page's `before`, or None at the first day counted}."""
     rows = [r for r in app.store.watch_rows(uid)
-            if (before is None or r["day"] < before) and r["key"].split(":", 1)[0] in ("movie", "series", "yt")
-            and not r["key"].startswith("yt:lt:")]
+            if (before is None or r["day"] < before) and r["key"].split(":", 1)[0] in ("movie", "series", "yt")]
     ds = sorted({r["day"] for r in rows}, reverse=True)
     keep = set(ds[:days])
     out = sorted((r for r in rows if r["day"] in keep), key=lambda r: (r["day"], r["seconds"]), reverse=True)

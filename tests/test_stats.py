@@ -173,7 +173,7 @@ def test_household(monkeypatch):
 
 
 def test_the_activity_pages(monkeypatch):
-    """The new look's Activity (days_page): newest day first, a page of days at a time, no Live TV or recordings."""
+    """The new look's Activity (days_page): newest day first, a page of days at a time, Live TV channels but no recordings."""
     a = fake_app()
     monkeypatch.setattr(stats, "app", a)
     st = a.store
@@ -188,8 +188,8 @@ def test_the_activity_pages(monkeypatch):
     p = stats.days_page(1)
     days = [r["day"] for r in p["days"]]
     assert days[0] == "2026-11-25" and days == sorted(days, reverse=True) and len(set(days)) == 14
-    assert [r["key"] for r in p["days"] if r["day"] == "2026-11-25"] == ["series:tt2", "movie:tt1", "yt:abc"]
-    assert p["days"][1]["info"] == {"kind": "movie", "title": "A film", "poster": "p.jpg"} and p["days"][1]["seconds"] == 615
+    assert [r["key"] for r in p["days"] if r["day"] == "2026-11-25"] == ["series:tt2", "yt:lt:1:bbc", "movie:tt1", "yt:abc"]
+    assert p["days"][2]["info"] == {"kind": "movie", "title": "A film", "poster": "p.jpg"} and p["days"][2]["seconds"] == 615
     assert p["before"] == "2026-11-12"
     q = stats.days_page(1, p["before"])
     assert [r["day"] for r in q["days"]] == ["2026-11-11", "2026-11-11", "2026-11-10", "2026-11-10"] and q["before"] is None

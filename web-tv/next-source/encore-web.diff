@@ -310,7 +310,7 @@ index c429df2f6..d92d7539d 100644
              )}
            </>
 diff --git a/packages/web/src/app/history/page.tsx b/packages/web/src/app/history/page.tsx
-index 09af3918c..e98e8e6af 100644
+index 09af3918c..f27681c48 100644
 --- a/packages/web/src/app/history/page.tsx
 +++ b/packages/web/src/app/history/page.tsx
 @@ -1,4 +1,5 @@
@@ -405,8 +405,8 @@ index 09af3918c..e98e8e6af 100644
 +      {__ENCORE__ && (
 +        <p className="text-sm text-[--muted]">
 +          <Trans>
-+            The time you watched each movie, show and YouTube video, a day at a
-+            time. Live TV and recordings are in Your stats.
++            The time you watched each movie, show, YouTube video and Live TV
++            channel, a day at a time. Recordings are in Your stats.
 +          </Trans>
 +        </p>
 +      )}
@@ -1643,18 +1643,22 @@ index 6c161cca9..f421b0e92 100644
          if (
 diff --git a/packages/web/src/lib/encore/activity.ts b/packages/web/src/lib/encore/activity.ts
 new file mode 100644
-index 000000000..d69059779
+index 000000000..0a3fd9ecd
 --- /dev/null
 +++ b/packages/web/src/lib/encore/activity.ts
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,111 @@
 +/*
 + * Encore TV: their Activity page (app/history) as what you watched each day,
 + * from Encore's Your stats (`/api/tv/stats/days`): movies, shows and YouTube
-+ * videos, with the time on each that day. Encore counts time, not plays, so an
-+ * entry is "watched that day" with its minutes; Live TV and recordings stay on
-+ * today's Your stats.
++ * videos and Live TV channels, with the time on each that day. Encore counts
++ * time, not plays, so an entry is "watched that day" with its minutes;
++ * recordings (counted by their channel's name) stay on today's Your stats.
 + */
-+import type { HistoryEntry, HistoryPage } from '@/lib/jellyfin/types';
++import type {
++  BaseItemDto,
++  HistoryEntry,
++  HistoryPage,
++} from '@/lib/jellyfin/types';
 +import { encore } from './api';
 +import { cardItem } from './map';
 +import { videoItem } from './youtube';
@@ -1686,16 +1690,28 @@ index 000000000..d69059779
 +          poster: i.poster || null,
 +          thumb: i.thumb || null,
 +        })
-+      : kind === 'yt'
-+        ? videoItem({
-+            id,
-+            title: i.title,
-+            thumb: i.thumb,
-+            channel: i.channel?.name
-+              ? { id: i.channel.id || '', name: i.channel.name }
-+              : undefined,
-+          })
-+        : null;
++      : kind === 'yt' && id.startsWith('lt:')
++        ? // (a Live TV channel: its page in the new look's Live TV)
++          ({
++            Id: `channel:${id}`,
++            ServerId: 'encore',
++            Name: i.title || id,
++            Type: 'TvChannel',
++            ChannelType: 'TV',
++            MediaType: 'Video',
++            ImageTags: {},
++            UserData: { Played: false, IsFavorite: false },
++          } as BaseItemDto)
++        : kind === 'yt'
++          ? videoItem({
++              id,
++              title: i.title,
++              thumb: i.thumb,
++              channel: i.channel?.name
++                ? { id: i.channel.id || '', name: i.channel.name }
++                : undefined,
++            })
++          : null;
 +  if (!item) return null;
 +  // (the day's noon: the page groups by day, and shows the day, not a time)
 +  const at = new Date(`${r.day}T12:00:00`).getTime();
@@ -4782,7 +4798,7 @@ index 937b14dc3..cbe4489fe 100644
        'aiostreams-web-interface-episode-layout',
        'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..9e8fbf686 100644
+index 565b0956d..c2548008e 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -16,6 +16,26 @@ msgstr "(you)"
@@ -5422,18 +5438,22 @@ index 565b0956d..9e8fbf686 100644
  #: src/lib/party/party.ts
  msgid "The host removed you from the party."
  msgstr "The host removed you from the party."
-@@ -5591,6 +5847,10 @@ msgstr "the stream stopped loading"
+@@ -5591,6 +5847,14 @@ msgstr "the stream stopped loading"
  msgid "The stream was closed"
  msgstr "The stream was closed"
  
 +#: src/app/history/page.tsx
-+msgid "The time you watched each movie, show and YouTube video, a day at a time. Live TV and recordings are in Your stats."
-+msgstr "The time you watched each movie, show and YouTube video, a day at a time. Live TV and recordings are in Your stats."
++#~ msgid "The time you watched each movie, show and YouTube video, a day at a time. Live TV and recordings are in Your stats."
++#~ msgstr "The time you watched each movie, show and YouTube video, a day at a time. Live TV and recordings are in Your stats."
++
++#: src/app/history/page.tsx
++msgid "The time you watched each movie, show, YouTube video and Live TV channel, a day at a time. Recordings are in Your stats."
++msgstr "The time you watched each movie, show, YouTube video and Live TV channel, a day at a time. Recordings are in Your stats."
 +
  #: src/app/settings/apps.tsx
  msgid "The title, the episode and the time left."
  msgstr "The title, the episode and the time left."
-@@ -5696,6 +5956,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
+@@ -5696,6 +5960,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
  msgid "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  msgstr "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  
@@ -5444,7 +5464,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/app/sign-in/page.tsx
  msgid "This code has expired."
  msgstr "This code has expired."
-@@ -5740,6 +6004,7 @@ msgstr "This isn't a .wgsl pass file."
+@@ -5740,6 +6008,7 @@ msgstr "This isn't a .wgsl pass file."
  msgid "This isn't a link the app can play."
  msgstr "This isn't a link the app can play."
  
@@ -5452,7 +5472,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -5748,11 +6013,16 @@ msgstr "This item was not found"
+@@ -5748,11 +6017,16 @@ msgstr "This item was not found"
  msgid "This link didn't start: {error}"
  msgstr "This link didn't start: {error}"
  
@@ -5469,7 +5489,7 @@ index 565b0956d..9e8fbf686 100644
  msgid "This season"
  msgstr "This season"
  
-@@ -5817,6 +6087,10 @@ msgstr "This video didn't load."
+@@ -5817,6 +6091,10 @@ msgstr "This video didn't load."
  msgid "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
  msgstr "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
  
@@ -5480,7 +5500,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/features/player/subtitle-sync.tsx
  msgid "Those were too far apart to be one line. Try another line."
  msgstr "Those were too far apart to be one line. Try another line."
-@@ -5858,14 +6132,24 @@ msgid "Titles, synopses and version names stay in the language the server sends.
+@@ -5858,14 +6136,24 @@ msgid "Titles, synopses and version names stay in the language the server sends.
  msgstr "Titles, synopses and version names stay in the language the server sends."
  
  #: src/app/calendar/page.tsx
@@ -5505,7 +5525,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/lib/hosts/shell/player.ts
  msgid "too many requests"
  msgstr "too many requests"
-@@ -5913,6 +6197,10 @@ msgstr "Trailer"
+@@ -5913,6 +6201,10 @@ msgstr "Trailer"
  msgid "Trailers"
  msgstr "Trailers"
  
@@ -5516,7 +5536,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/app/settings/subtitles.tsx
  msgid "Tried in order for the subtitles the setting below shows."
  msgstr "Tried in order for the subtitles the setting below shows."
-@@ -5989,6 +6277,10 @@ msgstr "Typewriter"
+@@ -5989,6 +6281,10 @@ msgstr "Typewriter"
  msgid "Unaired"
  msgstr "Unaired"
  
@@ -5527,7 +5547,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/app/settings/browsing.tsx
  msgid "Under posters"
  msgstr "Under posters"
-@@ -6275,6 +6567,11 @@ msgstr "Waiting for approval…"
+@@ -6275,6 +6571,11 @@ msgstr "Waiting for approval…"
  msgid "Waiting for peers to send…"
  msgstr "Waiting for peers to send…"
  
@@ -5539,7 +5559,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/lib/streams/index.ts
  msgid "Wasted"
  msgstr "Wasted"
-@@ -6292,6 +6589,10 @@ msgstr "Watch along"
+@@ -6292,6 +6593,10 @@ msgstr "Watch along"
  msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  msgstr "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  
@@ -5550,7 +5570,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/app/settings/playback.tsx
  msgid "Watch parties"
  msgstr "Watch parties"
-@@ -6314,6 +6615,8 @@ msgstr "Watch together"
+@@ -6314,6 +6619,8 @@ msgstr "Watch together"
  #: src/app/discover/page.tsx
  #: src/app/history/page.tsx
  #: src/app/item/_components/actions.tsx
@@ -5559,7 +5579,7 @@ index 565b0956d..9e8fbf686 100644
  msgid "Watched"
  msgstr "Watched"
  
-@@ -6327,6 +6630,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+@@ -6327,6 +6634,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
  
  #: src/app/settings/page.tsx
  #: src/features/party/in-party.tsx
@@ -5568,7 +5588,7 @@ index 565b0956d..9e8fbf686 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6568,14 +6873,31 @@ msgstr "You left the party."
+@@ -6568,14 +6877,31 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  
@@ -5600,7 +5620,7 @@ index 565b0956d..9e8fbf686 100644
  #: src/lib/playback/player-choice.ts
  msgid "Your own {name}"
  msgstr "Your own {name}"
-@@ -6604,10 +6926,18 @@ msgstr "Your quick filters"
+@@ -6604,10 +6930,18 @@ msgstr "Your quick filters"
  msgid "Your rating"
  msgstr "Your rating"
  
