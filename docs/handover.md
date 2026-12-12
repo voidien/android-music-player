@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
-## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.225, step 4 begun
+## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.226, step 4 begun
 
 - **Released, one at a time:** 0.2.218 (Favourites, watched marks, Remind me, British English: the owner's answers;
   the full cycle caught the page's Mark watched button still hidden, fork 9f61d7895), 0.2.219 (Your list in Discover;
@@ -8,14 +8,15 @@
   the new look), 0.2.221 (Live TV's Discover), 0.2.222 (YouTube in Discover), 0.2.223 (Anime in Discover; the server's
   anime cards now carry their Kitsu id: `animemap.kitsu_known`; a test had downloaded the real id list through it,
   so it never loads the list itself), 0.2.224 (Your list from a title's menu: the Library's first piece), 0.2.225
-  (Shows you follow: a show's menu, and Your list's fourth filter). Each
+  (Shows you follow: a show's menu, and Your list's fourth filter), 0.2.226 (your YouTube playlists as the YouTube
+  library's filters). Each
   version's line further down says what and where.
   Step 4 was begun while step 3 (their player) waits on the owner (N14).
 - **The fork's branches:** everything released is on `encore` (pushed to the forge); the working branches
-  `encore-your-list`, `encore-live`, `encore-live-discover`, `encore-youtube`, `encore-anime`, `encore-library` and `encore-follow`
+  `encore-your-list`, `encore-live`, `encore-live-discover`, `encore-youtube`, `encore-anime`, `encore-library`, `encore-follow` and `encore-yt-playlists`
   were merged into it and deleted. `preview/player` stays apart (never merge it into `encore`).
-- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N19 (Favourites' limits, watched marks'
-  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece, Your list in the menus, Shows you follow);
+- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N20 (Favourites' limits, watched marks'
+  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece, Your list in the menus, Shows you follow, YouTube playlists);
   with i3 (trailers) and i4 (Calendar), still unanswered from the last page. All on the decisions page (link in the
   report).
 - **Test lessons from this stretch:** in the new look a season is a tab (`getByRole("tab")`), and a right-click on a
@@ -25,8 +26,11 @@
   `page.reload()`. Discover's "Starting soon" check asks the list's guide again first
   (`/api/admin/livetv/<n>/check?wait=1`) so the mock's Weather always starts within the hour. A heavy job of another
   project on the PC (a Gradle build) made `tv_addons_test`'s Tailscale counters check time out once: wait for the load
-  to drop (under 2.5) before a cycle.
-- **Next in step 4's order:** the rest of the Library (downloads, playlists, Your stats; a Your list button on a title's page if
+  to drop (under 2.5) before a cycle. native_bridge_test (the music app) failed four times running at 02:23–02:27 on
+  2026-12-12, on the released 0.2.224 code too, at "the lock screen's play button, with the PIN lock on" (line 405:
+  the phone's resume reached the server, 200, but the TV's pretend player, whose songs last 3 s and move on by
+  themselves, never logged play), then passed three times in a row: a timing flake, cause not found.
+- **Next in step 4's order:** the rest of the Library (downloads, Your stats; a Your list button on a title's page if
   the owner wants it: N18), kids, Account/admin… The Anime tab's own
   page (seasons, arcs, filler, score, sub or dub, AniList) and YouTube's channels, playlists, search, comments and
   SponsorBlock settings are still on today's page only.
@@ -281,6 +285,7 @@
 - **0.2.223:** step 4, Anime in the new look: one library in Discover (`view:anime:all`, `lib/encore/anime.ts`), shown when the profile has the Anime tab; its filters are the anime list's statuses that hold anime, then This season and Trending (`/api/tv/anime/home`); an anime opens as the addon's `series:kitsu:<id>` (a film `movie:kitsu:<id>`), as anime in the rows do (N5). The server's cards now carry `kitsu` (`anime.with_entry`, from the new `animemap.kitsu_known`: the id list as loaded, never a download or a Kitsu lookup per card); cards without one are left out. Not on Home. N17. Fork commit 8cd9375e9. Test: tv_web_test "Anime in Discover, This season", "an anime opens as its Kitsu show, an anime film as its film", "Anime's filters…", "Home: Anime isn't a row there"; test_anime `kitsu_known`.
 - **0.2.224:** step 4, the Library's first button: Your list from a movie's or show's menu in the new look (Add to Your list as Want to watch; on it: move to the other statuses, Take off Your list), `lib/encore/your-list.ts` (`useYourList`, `listable`), the router's `GET /Encore/List`, `POST /Encore/List/<id>/<status>`, `DELETE /Encore/List/<id>` (`setListStatus`, onto `/api/tv/addon/library`). N18. Fork commit efc6ddf60. Test: tv_web_test "a title's menu, Add to Your list", "on Your list as Want to watch…", "moved to Watched, then taken off Your list".
 - **0.2.225:** step 4, the Library's next piece: Shows you follow in the new look (a show's menu: Follow its new episodes / Stop following; Your list's fourth filter, Shows you follow), `lib/encore/follow.ts` (`useFollow`, `followable`), the router's `GET /Encore/Follows`, `POST`/`DELETE /Encore/Follows/<id>` (`setFollow`, onto `/api/tv/addon/follow`), `FOLLOWS_GENRE` in `listPage`. N19. Fork commit 826b8ad6e. Test: tv_web_test "a show's menu, Follow its new episodes", "a show you follow; its menu has Stop following", "Your list's Shows you follow, in Discover", "Stop following, on Encore".
+- **0.2.226:** step 4, the Library: your YouTube playlists in the new look, as the YouTube library's filters after its lists (`youtubeLists` now async with `/api/tv/playlists`, kept 2 min; `playlistNamed`; a playlist's videos from `/api/tv/playlists/<id>`), in `lib/encore/youtube.ts`. N20. Fork commit a5e8d30f5. Test: tv_web_test "your playlists as the YouTube library's filters". Also a fix: the kids gate (`kids.ALLOW`) let only GET `/api/tv/livetv/guide` through, but the Guide has asked by POST since 0.2.185 (a big list's ids), so a kids profile's Guide was refused; POST allowed (`guide_window` already keeps to its channels and marks each programme). Test: livetv_test "the Guide on a kids profile, asked as the page asks".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

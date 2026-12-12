@@ -83,8 +83,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   filters: From your subscriptions (`/api/tv/feed`), Watch later (`/api/tv/later?mine=1`), Liked videos and History;
   All is every list, each video once. A video is a Movie with id `video:<id>` (so it gets Play), with no heart or
   watched mark (`encoreUnmarked` in `map.ts`, as a recording); Play opens today's watch page (`/#/watch/<id>`). Not
-  on Home (N4), not in the movie search (the owner: never mix YouTube into movies and shows). Channels, playlists,
-  YouTube's own search, comments and SponsorBlock stay on today's page for now.
+  on Home (N4), not in the movie search (the owner: never mix YouTube into movies and shows). Your own playlists
+  (0.2.226) are more filters after the lists (`youtubeLists`, `playlistNamed`, from `/api/tv/playlists`; an empty one,
+  or one named like a list, left out); making one and Save to playlist stay on today's page (N20), as do channels,
+  YouTube's own search, comments and SponsorBlock.
   **Anime** (0.2.223, `lib/encore/anime.ts`): one library in Discover (`view:anime:all`), shown when the profile
   has the Anime tab; its filters are your anime list's statuses that hold anime (`/api/tv/anime/list`), then This
   season and Trending (`/api/tv/anime/home`). An anime opens as the addon's Kitsu show (`series:kitsu:<id>`, a film

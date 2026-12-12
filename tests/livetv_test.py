@@ -375,6 +375,11 @@ def main():
         check("a channel outside its groups doesn't exist for it", tvbox.req(f"/api/tv/livetv/play/{news['id']}")[0] == 404)
         kd = [x["p"]["title"] for x in tvbox.j("/api/tv/livetv/discover?when=now")["items"]]
         check("Discover on a kids profile: its groups, and nothing above its level " + json.dumps(kd), kd == ["Cartoons"])
+        # (the Guide asks by POST since 0.2.185, a big list's ids being longer than an address; the kids gate let only
+        # the GET through until 0.2.226, so a kids profile's Guide said "Not in the kids profile")
+        kg = tvbox.j("/api/tv/livetv/guide", method="POST", body={"start": time.time(), "hours": 3, "ids": [kids_fun["id"], news["id"]]})
+        check("the Guide on a kids profile, asked as the page asks: its channels only " + json.dumps(sorted(kg["programmes"])),
+              set(kg["programmes"]) == {kids_fun["id"]})
         check("it can't switch addons", tvbox.req(f"/api/tv/addon/extra/{lid}", "POST", {"on": False})[0] == 403)
         check("nor pick a channel's guide", tvbox.req(f"/api/tv/livetv/guidepick/{kids_fun['id']}")[0] == 403
               and tvbox.req(f"/api/tv/livetv/guidepick/{kids_fun['id']}", "POST", {"none": True})[0] == 403)

@@ -2531,7 +2531,7 @@ index 000000000..a56f03829
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..493a64cb0
+index 000000000..8e4c6fccf
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
 @@ -0,0 +1,1204 @@
@@ -3294,7 +3294,7 @@ index 000000000..493a64cb0
 +      if (!view) return page([]);
 +      if (view.type === LIVE_VIEW_TYPE) return page(await liveGroups());
 +      if (view.type === REC_VIEW.type) return page([]);
-+      if (view.type === YT_VIEW.type) return page(youtubeLists());
++      if (view.type === YT_VIEW.type) return page(await youtubeLists());
 +      if (view.type === ANIME_VIEW.type) return page(await animeGenres());
 +      if (view.type === LIST_VIEW.type)
 +        return page(
@@ -3915,14 +3915,14 @@ index 000000000..ccc4a8e33
 +}
 diff --git a/packages/web/src/lib/encore/youtube.ts b/packages/web/src/lib/encore/youtube.ts
 new file mode 100644
-index 000000000..612c777a6
+index 000000000..d0688460f
 --- /dev/null
 +++ b/packages/web/src/lib/encore/youtube.ts
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,208 @@
 +/*
 + * Encore TV's YouTube in the new look (step 4): one library in Discover (`view:yt:all`), with your lists as its
 + * genres: new videos from your subscriptions, liked videos, Watch later and History (server/tv.py's feed, likes,
-+ * later, history). A video plays in today's player (`/#/watch/<id>`, lib/encore/play.ts); it has no heart or watched
++ * later, history), then your own playlists (Library → Your playlists on today's page). A video plays in today's player (`/#/watch/<id>`, lib/encore/play.ts); it has no heart or watched
 + * mark (`encoreVideo` in map.ts): Favourites are movies and shows.
 + */
 +import { t } from '@lingui/core/macro';
@@ -4020,12 +4020,52 @@ index 000000000..612c777a6
 +  } as BaseItemDto;
 +}
 +
-+/** Its lists, as the library's genres. */
-+export const youtubeLists = () =>
-+  LISTS.map(
-+    ([, label]) =>
-+      ({ Id: genreId(label()), Name: label(), Type: 'Genre' }) as BaseItemDto
-+  );
++interface EncorePlaylist {
++  id: number;
++  name?: string | null;
++  count?: number;
++}
++
++/** Your own playlists (newest change first), kept 2 minutes as the lists are. Making one or adding a video to it
++ * stays on today's page for now (a video's Save to playlist). */
++let playlistsKept: { at: number; value: Promise<EncorePlaylist[]> } | null =
++  null;
++
++function playlists(): Promise<EncorePlaylist[]> {
++  if (playlistsKept && Date.now() - playlistsKept.at < 120_000)
++    return playlistsKept.value;
++  const value = encore<{ playlists?: EncorePlaylist[] }>(
++    'GET',
++    '/api/tv/playlists'
++  )
++    .then((d) => (d.playlists ?? []).filter((p) => p.name && p.count))
++    .catch(() => {
++      playlistsKept = null;
++      return [] as EncorePlaylist[];
++    });
++  playlistsKept = { at: Date.now(), value };
++  return value;
++}
++
++/** A playlist by its name as a genre (a list's own name comes first: a playlist called History stays out). */
++async function playlistNamed(name: string) {
++  if (LISTS.some(([, label]) => label() === name)) return undefined;
++  return (await playlists()).find((p) => p.name === name);
++}
++
++/** Its lists, then your playlists, as the library's genres. */
++export async function youtubeLists() {
++  const names = LISTS.map(([, label]) => label());
++  const mine = (await playlists())
++    .map((p) => p.name!)
++    .filter((n, i, all) => !names.includes(n) && all.indexOf(n) === i);
++  return names
++    .concat(mine)
++    .map(
++      (name) =>
++        ({ Id: genreId(name), Name: name, Type: 'Genre' }) as BaseItemDto
++    );
++}
 +
 +const int = (v: unknown, dflt: number) => {
 +  const n = Number(v);
@@ -4036,7 +4076,10 @@ index 000000000..612c777a6
 +export async function youtubePage(query: Query) {
 +  const name =
 +    typeof query.GenreIds === 'string' ? genreName(query.GenreIds) : null;
-+  const picked = LISTS.find(([, label]) => label() === name);
++  const mine = name ? await playlistNamed(name) : undefined;
++  const picked: [string, () => string] | undefined = mine
++    ? [`/api/tv/playlists/${mine.id}`, () => name!]
++    : LISTS.find(([, label]) => label() === name);
 +  const lists = await Promise.all(
 +    (picked ? [picked] : LISTS).map(([path]) =>
 +      listOf(path).catch((error: unknown) => {

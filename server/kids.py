@@ -70,7 +70,7 @@ ALLOW = [
     _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8})$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
     _A("GET", r"^/api/tv/shows/skips/series/"), _A("POST", r"^/api/tv/shows/skips/learn$"),
     # Live TV (livetv.py checks the groups an admin allows kids, and each programme's rating)
-    _A("GET", r"^/api/tv/livetv(/guide|/discover)?$"), _A("GET", r"^/api/tv/livetv/(play|hls|logo)/"), _A("POST", r"^/api/tv/livetv/fav$"),
+    _A("GET", r"^/api/tv/livetv(/guide|/discover)?$"), _A("POST", r"^/api/tv/livetv/guide$"), _A("GET", r"^/api/tv/livetv/(play|hls|logo)/"), _A("POST", r"^/api/tv/livetv/fav$"),
     _A("GET", r"^/api/lock/state$"), _A("POST", r"^/api/lock/active$"),
     _A("GET", r"^/api/kids/(home|status)$"), _A("POST", r"^/api/kids/(leave|ask)$"),
 ]

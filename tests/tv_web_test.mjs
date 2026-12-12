@@ -2379,6 +2379,18 @@ try {
     await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/watch/vvvvvvvvvv1", { timeout: 15000 }), ytPlay.click()]);
     ok(true, "the new look: a YouTube video plays on today's watch page");
     if (!likedWas) await likeIt(false);
+    // Your playlists as the YouTube library's filters (0.2.226), after its lists
+    {
+      const pid = await page.evaluate(() => fetch("/api/tv/playlists", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Roadie mix", videos: [{ type: "video", id: "vvvvvvvvvv1", title: "First Video", channel: { name: "Fake Channel", id: "UCfakechannel00000000001" }, duration: 300 }] }) })
+        .then((r) => r.json()).then((d) => d.id));
+      await page.goto(BASE + "/next/#/discover/view:yt:all?genre=" + encodeURIComponent("Roadie mix"));
+      await page.reload();   // (the page keeps the playlists 2 minutes)
+      ok(await page.waitForFunction(() => /Roadie mix/.test(document.body?.innerText || "") && /First Video/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false),
+        "the new look: your playlists as the YouTube library's filters");
+      await noError("YouTube in Discover, your playlist");
+      await page.evaluate((pid) => fetch(`/api/tv/playlists/${pid}`, { method: "DELETE" }), pid);
+    }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!/YouTube/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: YouTube isn't a row there");

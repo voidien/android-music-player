@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.226",
+  "date": "2026-12-12",
+  "title": "Your YouTube playlists in the new look, and a kids profile's Guide again",
+  "notes": [
+   "In the new look, the YouTube library in Discover has your own playlists as filters, after From your subscriptions, Watch later, Liked videos and History. Making a playlist and Save to playlist are still on today's page.",
+   "Fixed: on a kids profile, Live TV's Guide said \"Not in the kids profile\" (since 0.2.185). It shows that profile's channels again."
+  ]
+ },
+ {
   "version": "0.2.225",
   "date": "2026-12-12",
   "title": "Follow a show from its menu in the new look",
@@ -389,32 +398,6 @@
   "notes": [
    "Record a series no longer records an episode it has already: when the Guide numbers its episodes, a repeat of one it recorded, planned or you took off is left out. A guide without episode numbers records every airing, as before.",
    "On a computer with the sidebar layout, a narrower window (900 to 1279 px wide) folds the sidebar to its icons. Point at one for its name."
-  ]
- },
- {
-  "version": "0.2.186",
-  "date": "2026-11-07",
-  "title": "Sixteen fixes from the look-and-feel check, in both apps' pages",
-  "notes": [
-   "Paused more than 5 seconds into a song, Previous takes it back to its start and leaves it paused. It used to start playing from where you'd paused it.",
-   "When your server takes too long to answer, Encore now says \"Your server is slow to answer. Try again in a moment.\" and checks whether it's really there before saying it can't reach it. It used to put up the offline banner and show saved lists.",
-   "Clear history says \"History cleared\", or why it couldn't. A download's Cancel greys out while it asks, and says so if your server refuses. Both used to fail without a word.",
-   "Music's On this device and Downloads pages, when empty, now name the menu items to use (Download… → Save for offline, Save all to this device, Keep on your server, Download all to server). Encore TV's Library with no playlists says: use \"Save to playlist\" in a video's menu, or New playlist.",
-   "If none of Home's rows loads (your server or YouTube not answering), Home now says \"Couldn't load this\" once, with Try again. It used to be blank.",
-   "In the TV app, CH− on a Live TV channel now goes to the channel before, as CH+ goes to the next. It used to jump back to the start of what the TV had kept of the channel.",
-   "Picking another Live TV channel from a channel's page now replaces it, so Back goes to where you came from, not through every channel you tried.",
-   "On a TV, the Guide now opens with the focus on what's on now on its first channel. It used to land on the Movies tab, three presses away. After Earlier or Later, the focus stays on the button you pressed.",
-   "Casting to a Chromecast, a Live TV channel now plays on this device with \"A Chromecast can't play Live TV: playing it here\". It used to show an error page. Casting to an Encore TV screen, the channel goes to the screen as before.",
-   "On a computer, a film's, an episode's or a channel's page with nothing beside the video now uses the whole width for it, also in theater mode. There used to be an empty column.",
-   "Profiles & server → Update yt-dlp and ytmusicapi → Check now greys out while it asks, and says if your server refused. It used to do nothing.",
-   "Server stats → Bandwidth keeps its last figures when one read fails, says it couldn't update, and tries again. It used to stop updating until you opened the page again.",
-   "On a TV, the sign-in page now starts on the profile name box (the keyboard still comes up only when you press OK), and \"Can't reach your server\" on Try again. Nothing had the focus, so the remote had nowhere to start.",
-   "A message's button (Undo, Watch now) is now drawn in a darker shade of your theme's colour, so it reads on the message. It was hard to read (2.88:1).",
-   "Server stats → Bandwidth's Funnel label is now in your page's own colour on red instead of white (it was 3.32:1). Both read at 4.5:1 or more in every theme.",
-   "On a TV, the programme or channel you're on in the Guide now has the same thick ring, in your theme's colour, as everything else. It was a thinner blue one.",
-   "On a phone, how many downloads are under way now shows on Library in the bottom bar. It was only in the top bar, which a phone doesn't show.",
-   "Casting to a screen, the remote now has Leave it playing beside Stop casting: this phone lets go, and the music keeps playing on the screen. Encore TV's remote already had it.",
-   "A screen you stop casting to while it's paused no longer goes on saying it has that song, so the next phone to cast isn't asked \"… is playing …\" about a screen with nothing on."
   ]
  }
 ]
