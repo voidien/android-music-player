@@ -2415,6 +2415,14 @@ try {
     const sb = await page.waitForFunction(() => window.__sb?.skipped && window.__sb?.offered, null, { timeout: 15000 }).then(() => true, () => false);
     ok(sb, "the new look: SponsorBlock in its player, as the profile chose (Skip intro offered, the sponsor skipped by itself)" + (sb ? "" : " " +
       JSON.stringify({ sb: await page.evaluate(() => window.__sb), t: await page.evaluate(() => document.querySelector("video")?.currentTime) })));
+    // (0.2.261) YouTube's chapters in their player: the fake video has two (Start at 0, Middle at 3 s); paused while looking
+    await page.evaluate(() => document.querySelector("video")?.pause());
+    await page.mouse.move(400, 300); await page.mouse.move(420, 320);
+    const chBtn = await page.waitForSelector("[data-name=chapters]", { timeout: 10000 }).then((b) => b, () => null);
+    if (chBtn) await chBtn.click();
+    const chapters = !!chBtn && await page.waitForFunction(() => /Middle/.test(document.querySelector("[data-ui=player-chapters-list]")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false);
+    ok(chapters, "the new look: a YouTube video's chapters listed in its player" + (chapters ? "" : " " + JSON.stringify({ btn: !!chBtn, names: await page.$$eval("[data-name]", (b) => b.map((x) => x.dataset.name).join()) })));
+    await page.evaluate(() => document.querySelector("video")?.play());   // (the sheet left open: Back could leave the player)
     await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
       .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === "vvvvvvvvvv1" && x.video.channel === "Fake Channel"))));
     ok(!(await page.$("[data-luffy-error-image]")), "the new look: a YouTube video playing sends the heartbeat as today's player does (its id, its channel), no error shown");

@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.261",
+  "date": "2026-12-12",
+  "title": "A YouTube video's chapters in the new look's player",
+  "notes": [
+   "In a browser, a YouTube video in the new look's player lists its chapters (the Chapters button) and names them along the seek bar, as today's watch page does"
+  ]
+ },
+ {
   "version": "0.2.260",
   "date": "2026-12-12",
   "title": "SponsorBlock in the new look's player, and 0.2.259's What's new note mended",
@@ -329,15 +337,6 @@
   "notes": [
    "The new look's Discover has YouTube: new videos from your subscriptions, Watch later, Liked videos and History. A video plays in Encore TV's player, as before.",
    "YouTube stays out of Home and out of the movie and show search, as you asked."
-  ]
- },
- {
-  "version": "0.2.221",
-  "date": "2026-12-12",
-  "title": "Live TV's Discover in the new look",
-  "notes": [
-   "The new look's Live TV has Discover beside Guide and Channels: what's on now, starting soon, tonight and tomorrow, by kind (news, films, kids…), with your favourite channels first.",
-   "Pick one on now to watch it in Encore TV's player, or a later one to be reminded when it starts."
   ]
  }
 ]

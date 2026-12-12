@@ -10300,10 +10300,10 @@ index 000000000..ccc4a8e33
 +}
 diff --git a/packages/web/src/lib/encore/youtube.ts b/packages/web/src/lib/encore/youtube.ts
 new file mode 100644
-index 000000000..ca8c61dd1
+index 000000000..dd4097d07
 --- /dev/null
 +++ b/packages/web/src/lib/encore/youtube.ts
-@@ -0,0 +1,483 @@
+@@ -0,0 +1,503 @@
 +/*
 + * Encore TV's YouTube in the new look (step 4): one library in Discover (`view:yt:all`), with your lists as its
 + * genres: new videos from your subscriptions, liked videos, Watch later and History (server/tv.py's feed, likes,
@@ -10495,17 +10495,14 @@ index 000000000..ca8c61dd1
 +  };
 +}
 +
-+/** A video's page: from the lists already asked, else Encore's watch page answer. */
++/**
++ * A video's page and its player: Encore's watch page answer (its description and chapters: their player lists
++ * YouTube's chapters and names them along the seek bar), given 4 s; else from the lists already asked.
++ */
 +export async function videoById(id: string): Promise<BaseItemDto | null> {
 +  const m = /^video:([A-Za-z0-9_-]{11})$/.exec(id);
 +  if (!m) return null;
-+  for (const [path] of LISTS) {
-+    const was = kept.get(path);
-+    const v =
-+      was && (await was.value.catch(() => [])).find((x) => x.id === m[1]);
-+    if (v) return videoItem(v);
-+  }
-+  const d = await encore<{
++  const asked = encore<{
 +    id?: string;
 +    title?: string;
 +    channel?: { name?: string; id?: string };
@@ -10514,12 +10511,35 @@ index 000000000..ca8c61dd1
 +    published?: number;
 +    thumb?: string;
 +    description?: string;
++    chapters?: { start?: number; title?: string }[];
 +  }>('GET', `/api/tv/watch/${m[1]}`).catch(() => null);
-+  if (!d) return null;
-+  const item = videoItem({ ...d, id: m[1] });
-+  return d.description
-+    ? { ...item, Overview: d.description.slice(0, 2000) }
-+    : item;
++  const d = await Promise.race([
++    asked,
++    new Promise<undefined>((done) => setTimeout(() => done(undefined), 4000)),
++  ]);
++  if (d) {
++    const item = videoItem({ ...d, id: m[1] });
++    const chapters = (d.chapters ?? [])
++      .filter((c) => Number.isFinite(c.start))
++      .map((c) => ({
++        Name: c.title ?? '',
++        StartPositionTicks: Math.round((c.start ?? 0) * 10_000_000),
++      }));
++    return {
++      ...item,
++      ...(d.description ? { Overview: d.description.slice(0, 2000) } : {}),
++      ...(chapters.length > 1 ? { Chapters: chapters } : {}),
++    };
++  }
++  for (const [path] of LISTS) {
++    const was = kept.get(path);
++    const v =
++      was && (await was.value.catch(() => [])).find((x) => x.id === m[1]);
++    if (v) return videoItem(v);
++  }
++  // (slow, not failed: wait for it)
++  const late = d === undefined ? await asked : null;
++  return late ? videoItem({ ...late, id: m[1] }) : null;
 +}
 +
 +/** YouTube's own search (N31: a search of its own, never mixed into movies and shows): one ask for its first page,
