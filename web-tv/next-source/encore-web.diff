@@ -8405,10 +8405,10 @@ index 000000000..efaeb1e01
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..a32aa7b22
+index 000000000..3f7cc3473
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1311 @@
+@@ -0,0 +1,1320 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -8471,6 +8471,7 @@ index 000000000..a32aa7b22
 +  YT_VIEW,
 +  videoById,
 +  youtubeLists,
++  youtubeUpNext,
 +  youtubePage,
 +  youtubeView,
 +} from './youtube';
@@ -9368,6 +9369,14 @@ index 000000000..a32aa7b22
 +      if (!item) throw new JellyfinError(404, t`This item was not found`);
 +      return item;
 +    },
++  ],
++  // Up next after a YouTube video (their player's next, as for an episode: lib/jellyfin/queries.ts useAdjacentEpisodes)
++  [
++    'GET',
++    /^\/Encore\/UpNext\/([^/]+)$/,
++    async ({ match }) => ({
++      next: await youtubeUpNext(decodeURIComponent(match[1])),
++    }),
 +  ],
 +  // More like this
 +  [
@@ -10300,10 +10309,10 @@ index 000000000..ccc4a8e33
 +}
 diff --git a/packages/web/src/lib/encore/youtube.ts b/packages/web/src/lib/encore/youtube.ts
 new file mode 100644
-index 000000000..dd4097d07
+index 000000000..954d7a0a2
 --- /dev/null
 +++ b/packages/web/src/lib/encore/youtube.ts
-@@ -0,0 +1,503 @@
+@@ -0,0 +1,531 @@
 +/*
 + * Encore TV's YouTube in the new look (step 4): one library in Discover (`view:yt:all`), with your lists as its
 + * genres: new videos from your subscriptions, liked videos, Watch later and History (server/tv.py's feed, likes,
@@ -10540,6 +10549,34 @@ index 000000000..dd4097d07
 +  // (slow, not failed: wait for it)
 +  const late = d === undefined ? await asked : null;
 +  return late ? videoItem({ ...late, id: m[1] }) : null;
++}
++
++/**
++ * What plays after a YouTube video in their player (Up next), as today's player picks it: YouTube's first suggestion
++ * (`/api/tv/related/<id>`, without what the profile hid) that's a video, not live and not seen yet; nothing after a
++ * Short (the owner, 2026-11-04), nor when the suggestions don't come.
++ */
++export async function youtubeUpNext(id: string): Promise<BaseItemDto | null> {
++  const m = /^video:([A-Za-z0-9_-]{11})$/.exec(id);
++  if (!m) return null;
++  const [d, rel] = await Promise.all([
++    encore<{ short?: boolean }>('GET', `/api/tv/watch/${m[1]}`).catch(
++      () => null
++    ),
++    encore<{
++      items?: (EncoreVideo & { type?: string; watched?: boolean })[];
++    }>('GET', `/api/tv/related/${m[1]}`).catch(() => ({ items: [] })),
++  ]);
++  if (d?.short) return null;
++  const next = (rel.items ?? []).find(
++    (v) =>
++      (v.type ?? 'video') === 'video' &&
++      v.id !== m[1] &&
++      /^[A-Za-z0-9_-]{11}$/.test(v.id) &&
++      !v.live &&
++      !v.watched
++  );
++  return next ? videoItem(next) : null;
 +}
 +
 +/** YouTube's own search (N31: a search of its own, never mixed into movies and shows): one ask for its first page,
@@ -10880,6 +10917,45 @@ index 03c7dded2..4d1382733 100644
      const headers: Record<string, string> = {
        Authorization: this.authorization,
      };
+diff --git a/packages/web/src/lib/jellyfin/queries.ts b/packages/web/src/lib/jellyfin/queries.ts
+index 252371eb1..ba81d512c 100644
+--- a/packages/web/src/lib/jellyfin/queries.ts
++++ b/packages/web/src/lib/jellyfin/queries.ts
+@@ -639,6 +639,8 @@ function isSkipped(
+ export function useAdjacentEpisodes(item: BaseItemDto, enabled = true) {
+   const { client, user } = useSession();
+   const seriesId = item.Type === 'Episode' ? item.SeriesId : undefined;
++  // Encore: a YouTube video goes on to YouTube's next suggestion (lib/encore/youtube.ts youtubeUpNext)
++  const video = /^video:/.test(item.Id ?? '');
+   const skip = useSkippedMarks();
+   const { fillers, recaps } = skip;
+   const [unaired] = useSetting(settings.next.markUnaired);
+@@ -653,6 +655,16 @@ export function useAdjacentEpisodes(item: BaseItemDto, enabled = true) {
+     ],
+     meta: { cache: 'titles' },
+     queryFn: async () => {
++      if (video)
++        return {
++          previous: null,
++          next:
++            (
++              await client.get<{ next: BaseItemDto | null }>(
++                `/Encore/UpNext/${encodeURIComponent(item.Id!)}`
++              )
++            ).next ?? null,
++        };
+       const skipped = (e: BaseItemDto) =>
+         e.Id !== item.Id && isSkipped(e, skip);
+       const episodes = (query: Record<string, string>) =>
+@@ -679,7 +691,7 @@ export function useAdjacentEpisodes(item: BaseItemDto, enabled = true) {
+       };
+       return { previous: along(-1), next: along(1) };
+     },
+-    enabled: enabled && !!seriesId,
++    enabled: enabled && (!!seriesId || video),
+     staleTime: 10 * 60_000,
+   });
+ }
 diff --git a/packages/web/src/lib/jellyfin/watch-state.ts b/packages/web/src/lib/jellyfin/watch-state.ts
 index 3dd77a95b..f0cd85df8 100644
 --- a/packages/web/src/lib/jellyfin/watch-state.ts

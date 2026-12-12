@@ -2424,8 +2424,18 @@ try {
     ok(chapters, "the new look: a YouTube video's chapters listed in its player" + (chapters ? "" : " " + JSON.stringify({ btn: !!chBtn, names: await page.$$eval("[data-name]", (b) => b.map((x) => x.dataset.name).join()) })));
     await page.evaluate(() => document.querySelector("video")?.play());   // (the sheet left open: Back could leave the player)
     await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
-      .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === "vvvvvvvvvv1" && x.video.channel === "Fake Channel"))));
+      .then((d) => d.online.some((o) => o.players.some((x) => x.video && /^[\w-]{11}$/.test(x.video.id) && x.video.channel === "Fake Channel"))));
     ok(!(await page.$("[data-luffy-error-image]")), "the new look: a YouTube video playing sends the heartbeat as today's player does (its id, its channel), no error shown");
+    // (0.2.262) Up next after a YouTube video in their player: the 6 s clip ends and YouTube's next suggestion plays
+    // (so the heartbeat above may be the next video's: both are Fake Channel's)
+    const upNextTo = await page.waitForFunction(() => { const m = /video:([\w-]{11})/.exec(decodeURIComponent(location.hash)); return m && m[1] !== "vvvvvvvvvv1" ? m[1] : null; }, null, { timeout: 30000 })
+      .then((h) => h.jsonValue(), () => null);
+    ok(!!upNextTo, "the new look: at a YouTube video's end, Up next plays YouTube's next suggestion in its player" + (upNextTo ? "" : " " + await page.evaluate(() => location.hash)));
+    // (its place forgotten once it has stopped: while it plays, its heartbeat keeps it)
+    await page.waitForFunction(() => !location.hash.startsWith("#/play/"), null, { timeout: 30000 }).catch(() => {});
+    await page.goto(BASE + "/next/#/");
+    if (upNextTo) await page.evaluate((v) => fetch(`/api/tv/positions/${v}`, { method: "DELETE" }), upNextTo);
+    await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }));
     await page.goto(BASE + "/next/#/");
     if (!likedWas) await likeIt(false);
     // Your playlists as the YouTube library's filters (0.2.226), after its lists

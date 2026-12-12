@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.262",
+  "date": "2026-12-12",
+  "title": "Up next after a YouTube video in the new look's player",
+  "notes": [
+   "In a browser, when a YouTube video ends in the new look's player, YouTube's next suggestion plays, as today's player does (not one you've seen, not a live one, and nothing after a Short)"
+  ]
+ },
+ {
   "version": "0.2.261",
   "date": "2026-12-12",
   "title": "A YouTube video's chapters in the new look's player",
@@ -328,15 +336,6 @@
   "notes": [
    "The new look's Discover has Anime: your anime list by status (Watching, Plan to watch…), then this season's and trending anime. An anime opens as its show and plays as before.",
    "The Anime tab's own page (seasons, arcs, filler, your score, sub or dub) is still on today's page."
-  ]
- },
- {
-  "version": "0.2.222",
-  "date": "2026-12-12",
-  "title": "YouTube in the new look",
-  "notes": [
-   "The new look's Discover has YouTube: new videos from your subscriptions, Watch later, Liked videos and History. A video plays in Encore TV's player, as before.",
-   "YouTube stays out of Home and out of the movie and show search, as you asked."
   ]
  }
 ]
