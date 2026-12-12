@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.234",
+  "date": "2026-12-12",
+  "title": "Your Real-Debrid from the new look",
+  "notes": [
+   "With a Real-Debrid key on your profile, the new look's More of Encore TV (Settings → Account) has Your Real-Debrid, opening today's page: what you asked to get ready lately and what's on your account."
+  ]
+ },
+ {
   "version": "0.2.233",
   "date": "2026-12-12",
   "title": "Your year's recap from the new look",
@@ -371,15 +379,6 @@
    "Some anime addons answer a later season's episode with season 1's episode of the same number: Reincarnated as a Sword season 2, episode 3 played season 1's episode 3. A version whose file says another season now goes to the end of Versions…, says \"⚠ says season 1: maybe another season\", and is never the one that plays by itself.",
    "When some versions say the right season, those that don't say a season come after them. An anime's first season's files often name no season.",
    "The same goes for regular shows: a version that says S01E03 isn't picked for season 2, episode 3."
-  ]
- },
- {
-  "version": "0.2.194",
-  "date": "2026-11-07",
-  "title": "The Guide's Kind and Country chips",
-  "notes": [
-   "The Guide has Kind chips (Sports, News, Films, Kids…) and Country chips under its group chips, each with how many channels it has. A channel counts by what's on it now, or else by its group.",
-   "In Discover, See in the Guide opens the Guide with the same group, kind and country."
   ]
  }
 ]

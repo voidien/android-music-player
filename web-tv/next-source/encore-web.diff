@@ -1192,14 +1192,15 @@ index 0e7b0eac4..822f01cd4 100644
        ? [
            { name: 'mpv', help: t`Plays the video.`, url: 'https://mpv.io' },
 diff --git a/packages/web/src/app/settings/account.tsx b/packages/web/src/app/settings/account.tsx
-index d4f20daea..1241aec2d 100644
+index d4f20daea..d82d60943 100644
 --- a/packages/web/src/app/settings/account.tsx
 +++ b/packages/web/src/app/settings/account.tsx
-@@ -19,13 +19,28 @@ import { serverAddress } from '@/lib/jellyfin/servers';
+@@ -19,13 +19,29 @@ import { serverAddress } from '@/lib/jellyfin/servers';
  import { settings, useSetting } from '@/lib/settings';
  import { useServerInfo } from '@/lib/jellyfin/server-info';
  import { UserAvatar } from '@/components/user-avatar';
 +import { encoreKid } from '@/lib/encore/map';
++import { encore } from '@/lib/encore/api';
  import { SettingsCard, SettingsRow } from './_components/settings-card';
  
  export function AccountSection() {
@@ -1224,7 +1225,25 @@ index d4f20daea..1241aec2d 100644
    const [askWho, setAskWho] = useSetting(settings.account.askWho);
    const configure = configureUrl(client.base, info);
    const confirmSignOut = useConfirmationDialog({
-@@ -61,13 +76,23 @@ export function AccountSection() {
+@@ -44,6 +60,17 @@ export function AccountSection() {
+     staleTime: 5 * 60_000,
+   });
+   const [approving, setApproving] = React.useState(false);
++  // Encore TV: the profile's Real-Debrid, when it has one (its key stays on the server; a kids profile has none)
++  const debrid = useQuery({
++    queryKey: ['encore', 'debrid', user.Id],
++    queryFn: () =>
++      encore<{ connected: boolean; username?: string }>(
++        'GET',
++        '/api/tv/debrid'
++      ).catch(() => null),
++    enabled: __ENCORE__ && !kid,
++    staleTime: 60_000,
++  });
+ 
+   return (
+     <>
+@@ -61,13 +88,23 @@ export function AccountSection() {
              </span>
            }
          >
@@ -1255,7 +1274,7 @@ index d4f20daea..1241aec2d 100644
          </SettingsRow>
          {several && (
            <SettingsRow
-@@ -123,6 +148,66 @@ export function AccountSection() {
+@@ -123,6 +160,80 @@ export function AccountSection() {
            </SettingsRow>
          )}
        </SettingsCard>
@@ -1283,6 +1302,20 @@ index d4f20daea..1241aec2d 100644
 +                intent="gray-outline"
 +                className={button}
 +                onClick={() => window.location.assign('/#/pair')}
++              >
++                <Trans>Open</Trans>
++              </Button>
++            </SettingsRow>
++          )}
++          {debrid.data?.connected && (
++            <SettingsRow
++              label={t`Your Real-Debrid`}
++              help={t`What you asked to get ready lately, and what's on your account.`}
++            >
++              <Button
++                intent="gray-outline"
++                className={button}
++                onClick={() => window.location.assign('/#/debrid')}
 +              >
 +                <Trans>Open</Trans>
 +              </Button>
@@ -4870,7 +4903,7 @@ index 937b14dc3..cbe4489fe 100644
        'aiostreams-web-interface-episode-layout',
        'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..a353d2e34 100644
+index 565b0956d..b46cd3393 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -16,6 +16,26 @@ msgstr "(you)"
@@ -5708,7 +5741,18 @@ index 565b0956d..a353d2e34 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6568,14 +6897,35 @@ msgstr "You left the party."
+@@ -6382,6 +6711,10 @@ msgstr "What to save"
+ msgid "What touching or holding the video does."
+ msgstr "What touching or holding the video does."
+ 
++#: src/app/settings/account.tsx
++msgid "What you asked to get ready lately, and what's on your account."
++msgstr "What you asked to get ready lately, and what's on your account."
++
+ #: src/app/settings/_components/reaction-setting.tsx
+ msgid "What you can send from a party's chat."
+ msgstr "What you can send from a party's chat."
+@@ -6568,14 +6901,35 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  
@@ -5744,10 +5788,14 @@ index 565b0956d..a353d2e34 100644
  #: src/lib/playback/player-choice.ts
  msgid "Your own {name}"
  msgstr "Your own {name}"
-@@ -6604,10 +6954,18 @@ msgstr "Your quick filters"
+@@ -6604,10 +6958,22 @@ msgstr "Your quick filters"
  msgid "Your rating"
  msgstr "Your rating"
  
++#: src/app/settings/account.tsx
++msgid "Your Real-Debrid"
++msgstr "Your Real-Debrid"
++
 +#: src/app/history/page.tsx
 +msgid "Your stats"
 +msgstr "Your stats"

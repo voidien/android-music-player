@@ -2517,6 +2517,20 @@ try {
     await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/alerts", { timeout: 15000 }),
       moreCard.getByRole("button", { name: "Open" }).first().click()]);
     ok(true, "the new look's New for you: today's page");
+    // (0.2.234) Your Real-Debrid in More of Encore TV, only with a key (a fake Real-Debrid): today's page
+    const rdPost = (m, b) => page.evaluate(([m, b]) => fetch("/api/tv/debrid", { method: m, headers: { "Content-Type": "application/json" },
+      body: b && JSON.stringify(b) }).then((r) => r.status), [m, b]);
+    await page.goto(BASE + "/next/#/settings?tab=account");
+    await moreCard.waitFor({ timeout: 15000 });
+    await sleep(1500);
+    ok(!/Your Real-Debrid/.test(await moreCard.innerText()), "the new look's Account: no Your Real-Debrid without a key");
+    ok(await rdPost("POST", { key: "rdgoodkey0123456789abcdef" }) === 200, "the new look's Account: a Real-Debrid key, for Your Real-Debrid");
+    await page.reload();
+    await moreCard.getByText("Your Real-Debrid").waitFor({ timeout: 15000 });
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/debrid", { timeout: 15000 }),
+      moreCard.getByRole("button", { name: "Open" }).last().click()]);
+    ok(true, "the new look's Account: Your Real-Debrid, with a key: today's page");
+    await rdPost("DELETE");
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });

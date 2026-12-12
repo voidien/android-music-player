@@ -1,6 +1,6 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
-## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.233, step 4 begun
+## 2026-12-12 small hours: /solo stretch continued (00:10 – 06:20 CST): 0.2.218 to 0.2.234, step 4 begun
 
 - **Released, one at a time:** 0.2.218 (Favourites, watched marks, Remind me, British English: the owner's answers;
   the full cycle caught the page's Mark watched button still hidden, fork 9f61d7895), 0.2.219 (Your list in Discover;
@@ -14,14 +14,15 @@
   the kids profile from the new look's Account, to today's PIN pad; no Switch for a kid), 0.2.229 (Activity: what you
   watched each day, from Your stats), 0.2.230 (an admin's Profiles & server and Server stats
   from the new look's Account), 0.2.231 (Live TV channels in Activity), 0.2.232 (New for you and pairing from
-  the new look's Account), 0.2.233 (the year's recap from Activity). Each
+  the new look's Account), 0.2.233 (the year's recap from Activity), 0.2.234 (Your Real-Debrid from
+  the new look's Account). Each
   version's line further down says what and where.
   Step 4 was begun while step 3 (their player) waits on the owner (N14).
 - **The fork's branches:** everything released is on `encore` (pushed to the forge); the working branches
   `encore-your-list`, `encore-live`, `encore-live-discover`, `encore-youtube`, `encore-anime`, `encore-library`, `encore-follow`, `encore-yt-playlists` and `encore-kids`
   were merged into it and deleted. `preview/player` stays apart (never merge it into `encore`).
-- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N26 (Favourites' limits, watched marks'
-  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece, Your list in the menus, Shows you follow, YouTube playlists, the new look on a kids profile, Leave the kids profile, Activity, an admin's pages, alerts and pairing, the recap);
+- **Questions with the defaults taken:** `.claude/solo-questions.md` N11–N27 (Favourites' limits, watched marks'
+  rules, Wrong episode? with step 3, step 4 begun, Live Discover's scope, YouTube's first piece, Anime's first piece, Your list in the menus, Shows you follow, YouTube playlists, the new look on a kids profile, Leave the kids profile, Activity, an admin's pages, alerts and pairing, the recap, Real-Debrid);
   with i3 (trailers) and i4 (Calendar), still unanswered from the last page. All on the decisions page (link in the
   report).
 - **Test lessons from this stretch:** in the new look a season is a tab (`getByRole("tab")`), and a right-click on a
@@ -299,6 +300,7 @@
 - **0.2.231:** Activity (N23) gains Live TV channels: `stats.days_page` keeps `yt:lt:…` keys, and `lib/encore/activity.ts` maps them to the channel's item (`channel:lt:…`, its page in the new look's Live TV); recordings (counted by their channel's name, no item to open) stay on Your stats only. Fork commit 12e5b8007. Tests: test_stats "the activity pages", tv_web_test "the new look: Activity lists a Live TV channel watched today, linked to its page".
 - **0.2.232:** step 4, Account (the next piece): the new look's Settings → Account has, for anyone but a kids profile, a "More of Encore TV" card (`encore-more` in `app/settings/account.tsx`) with New for you (`/#/alerts`) and Pair with another profile's TV (`/#/pair`; not in the app on a TV, which shows its own pairing code on today's Account), today's pages. N25. Fork commit 9fa72a493. Tests: tv_web_test "the new look's Account: More of Encore TV, with New for you and Pair with another profile's TV", "the new look's New for you: today's page", and on a kids profile "no More of Encore TV".
 - **0.2.233:** step 4, Stats and Recap (a first piece): while the recap is out (`recap` in `/api/me`, 1 Dec – 31 Jan), the new look's Activity has "Your <year>" (`encore-recap` in `app/history/page.tsx`; `setRecap`/`encoreRecap` in `lib/encore/map.ts`, set at sign-in in `session.ts`), opening today's `#/recap`; a kids profile too (the gate lets the recap through). N26. Fork commit a1f0695f5. Tests: tv_web_test "the new look: Activity has Your <year>, the year's recap", "the new look's Your <year>: today's recap".
+- **0.2.234:** step 4, Get it ready (a first piece): with a Real-Debrid key on the profile (`/api/tv/debrid` `connected`; never for a kids profile), the new look's More of Encore TV has Your Real-Debrid (`app/settings/account.tsx`), opening today's `#/debrid`; the key and Get it ready stay on today's page. N27. Fork commit 360ea77d6. Tests: tv_web_test "the new look's Account: no Your Real-Debrid without a key", "the new look's Account: Your Real-Debrid, with a key: today's page".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

@@ -106,7 +106,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   "Encore TV server" card (`encore-admin`, `app/settings/account.tsx`) with Profiles & server and Server stats, which
   open today's `#/admin` and `#/admin/stats`; the pages themselves are not in the new look yet.
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with New
-  for you (today's `#/alerts`) and Pair with another profile's TV (`#/pair`; not in the app on a TV).
+  for you (today's `#/alerts`) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a
+  Real-Debrid key, Your Real-Debrid too (`#/debrid`; 0.2.234, N27: the key and Get it ready stay on today's page).
   **The year's recap** (0.2.233, N26): while it's out (`recap` in `/api/me`, 1 Dec – 31 Jan), Activity has
   "Your <year>" (`encore-recap`), opening today's `#/recap`; a kids profile too. No banner on the new look's Home.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.
