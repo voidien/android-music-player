@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.225",
+  "date": "2026-12-12",
+  "title": "Follow a show from its menu in the new look",
+  "notes": [
+   "In the new look, a show's menu (right-click, long-press or hold OK) has Follow its new episodes: you get an alert when one is out, as with the Follow button on today's page. A show you follow has Stop following instead.",
+   "Your list in Discover has a fourth filter, Shows you follow."
+  ]
+ },
+ {
   "version": "0.2.224",
   "date": "2026-12-12",
   "title": "Your list from a title's menu in the new look",
@@ -406,31 +415,6 @@
    "On a phone, how many downloads are under way now shows on Library in the bottom bar. It was only in the top bar, which a phone doesn't show.",
    "Casting to a screen, the remote now has Leave it playing beside Stop casting: this phone lets go, and the music keeps playing on the screen. Encore TV's remote already had it.",
    "A screen you stop casting to while it's paused no longer goes on saying it has that song, so the next phone to cast isn't asked \"… is playing …\" about a screen with nothing on."
-  ]
- },
- {
-  "version": "0.2.185",
-  "date": "2026-11-07",
-  "title": "Live TV's Guide works with a big list again, a sidebar on a computer, music's queue follows you, picking a channel's guide, and more",
-  "notes": [
-   "Live TV's Guide works with a big list again. It said \"Couldn't load this: URL too long\": it asked your server for up to 200 channels in one web address, and with a long list that's more than a web address may hold. It now sends them inside the request.",
-   "Account → Layout on this device → On a computer: \"A sidebar, the video in a bar along the bottom\" or the usual \"Tabs at the top, the video in a corner\" (still the default). With the sidebar, the tabs run down the left under the logo, the page sits beside them, and the video you're browsing with is a bar along the bottom with its picture at the left. Only on a computer with a wide window.",
-   "What you play in music now goes to your server as you play it: the whole queue and where you are in it. Open Encore on another phone or computer while nothing plays there, and it picks up your queue at the same song and spot, paused, saying \"Carrying on from …\". Press ▶ to carry on there.",
-   "It also picks it up when you come back to a page that's been in the background, if another device has played something newer since.",
-   "Something playing on one device isn't replaced by something paused on another for 90 seconds (a screen going back to what it had before you cast to it).",
-   "Continue here on the remote now brings the screen's whole queue, from the song it's on (it was that one song and similar ones after it).",
-   "Not yet: the music Android app's own player (Android Auto, the page closed) doesn't send its queue. The defaults taken are in .claude/solo-questions.md 12.",
-   "Profiles & server → your Live TV list → Guide coverage (it folds open under the list's status): how many of its channels that play have programmes, by country, each guide the last read went through (its site and file name, never its link: an Xtream guide's carries your login), when it was read, how many channels each gave or why it wasn't read, and the channels with no programmes.",
-   "In the Guide, hold OK on a channel's name, or on its \"No guide for this channel\" row (right-click on a computer, long-press on a phone) → Pick its guide…. It shows the guide the channel has now and the guide channels most like its name in the guides read; Look for another name… searches them. Pick one and it's read for that channel at once.",
-   "No guide for it, when the one found is wrong and none fits; Back to the one found by itself undoes a pick.",
-   "A programme's menu has \"Not its programmes? Pick its guide…\" for a channel matched wrongly.",
-   "A pick is for everyone using the list. Profiles & server → the list's Guide coverage lists the picks, who made them, and Undo. Not for kids profiles. Who may pick: .claude/solo-questions.md 14.",
-   "Your server now counts what goes wrong each day and keeps it for 60 days: its own errors, the pages' errors, other services that failed (your addon, TMDB, Trakt, AniList, YouTube), playback that didn't start or stopped, Live TV lists and guides that couldn't be read, and recordings that failed.",
-   "Server stats → What went wrong (after Health): the last 7 days or last week, by kind, each with how many times, on how many days, and the last message.",
-   "From Sunday to Tuesday, admins get \"What went wrong last week\" in Alerts (and on the phone) when anything did; it opens Server stats. The defaults taken are in .claude/solo-questions.md 15.",
-   "When the server restarts after an update, or too many remotes are open at once, a TV's line for phones could be turned away, and the TV stopped being a screen until its page was reloaded. Now it tries again by itself: after 2 seconds, then a little longer each time up to a minute, and at once when the device is back online.",
-   "For both apps (Encore's music screens too); once it's back, a music screen says again what it's playing.",
-   "What Encore TV says while you watch (\"That version wouldn't play: trying …\", \"Nothing plays after this one\", the sleep timer) is on the page, which the TV app hides while a video fills the screen. The page now hands each note to the app as well. The app update that shows them over the picture comes separately; until then nothing changes."
   ]
  }
 ]

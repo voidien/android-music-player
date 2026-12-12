@@ -59,7 +59,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   statuses (Want to watch, Watching, Watched) as its genres (`LIST_VIEW`, `listPage` in `router.ts`); not a row on Home.
   A movie's or show's menu (right-click, long-press, hold OK) puts it on Your list (0.2.224: Add to Your list, as Want
   to watch), moves it to another status or takes it off (`lib/encore/your-list.ts`, the router's `/Encore/List`,
-  `setListStatus`); the heart stays Favourites.
+  `setListStatus`); the heart stays Favourites. **Shows you follow** (0.2.225): a show's menu has Follow its new
+  episodes (an alert when one is out, as a show's Follow button on today's page) or Stop following
+  (`lib/encore/follow.ts`, the router's `/Encore/Follows`, `setFollow`), and the shows you follow are Your list's
+  fourth filter, Shows you follow (`FOLLOWS_GENRE`, from `/api/tv/addon/follows`).
   **Live TV** (0.2.220, `lib/encore/live.ts`): the rail's Live TV (`view:live:tv`, CollectionType `livetv`, when the
   profile has channels), the channels by group (`/LiveTv/Channels` from `/api/tv/livetv`, kept a minute; groups as
   the view's genres), what's on, the Guide (`POST /LiveTv/Programs` from `POST /api/tv/livetv/guide`, 12 hours at a

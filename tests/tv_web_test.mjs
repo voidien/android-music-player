@@ -2427,6 +2427,43 @@ try {
       if (was) await page.evaluate((status) => fetch("/api/tv/addon/library", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "movie", id: "tt0000001", name: "Test Movie", status }) }), was);
     }
+    // Shows you follow from a show's menu (0.2.225): Follow its new episodes, then Stop following; Your list's filter
+    {
+      const following = () => page.evaluate(() => fetch("/api/tv/addon/follows").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "series:tt0000002")));
+      const setFollow = (on) => page.evaluate((on) => fetch("/api/tv/addon/follow", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "tt0000002", name: "Test Show", on }) }), on);
+      const was = await following();
+      if (was) await setFollow(false);
+      await page.goto(BASE + "/next/#/library/view:series:shows");
+      await page.reload();   // (only the hash changed: the page keeps the shows you follow 15 s)
+      // (the menu opens with what it had, then asks again: wait for what it should say)
+      const followMenu = async (want) => {
+        await page.keyboard.press("Escape");
+        const card = page.locator("main a[href*='series:tt0000002']").first();
+        await card.waitFor({ timeout: 15000 });
+        await card.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+        return page.waitForFunction((want) => [...document.querySelectorAll("[data-ui=item-menu] [data-name$=follow]")].map((e) => e.dataset.name).join() === want,
+          want, { timeout: 10000 }).then(() => true, () => false);
+      };
+      ok(await followMenu("follow"), "the new look: a show's menu, Follow its new episodes");
+      await page.click("[data-ui=item-menu] [data-name=follow]");
+      await waitFor(page, () => fetch("/api/tv/addon/follows").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "series:tt0000002")));
+      ok(await followMenu("unfollow"), "the new look: a show you follow; its menu has Stop following");
+      await page.keyboard.press("Escape");
+      await page.goto(BASE + "/next/#/discover/view:list:mine?kind=Series&genre=" + encodeURIComponent("Shows you follow"));   // (Discover's Shows tab)
+      await page.reload();
+      ok(await page.waitForFunction(() => /Shows you follow/.test(document.body?.innerText || "") && /Test Show/.test(document.body?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false),
+        "the new look: Your list's Shows you follow, in Discover");
+      await noError("Your list's Shows you follow");
+      await page.goto(BASE + "/next/#/library/view:series:shows");
+      await page.reload();
+      await followMenu("unfollow");
+      await page.click("[data-ui=item-menu] [data-name=unfollow]");
+      await waitFor(page, () => fetch("/api/tv/addon/follows").then((r) => r.json()).then((d) => !d.items.some((i) => i.key === "series:tt0000002")));
+      ok(true, "the new look: Stop following, on Encore");
+      await page.keyboard.press("Escape");
+      if (was) await setFollow(true);
+    }
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });
