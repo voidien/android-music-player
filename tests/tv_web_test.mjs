@@ -2538,6 +2538,15 @@ try {
       await bell.click();
       await waitFor(page, ([ch, on]) => fetch("/api/me").then((r) => r.json()).then((d) => (d.settings?.tv_bells || []).includes(ch) === on), [CH, bellWas]);
       await noError("a YouTube channel's page");
+      // (0.2.271) its playlists as a row on its page, and its Shorts as a page of its own
+      const plRow = await page.waitForFunction(() => /Fake Playlist/.test(document.querySelector("[data-row='sub-collections']")?.textContent || ""), null, { timeout: 20000 }).then(() => true, () => false);
+      ok(plRow && /Playlists/.test(await page.locator("[data-row='sub-collections']").innerText()), "the new look: a YouTube channel's page has its playlists as a row");
+      await Promise.all([page.waitForURL((u) => decodeURIComponent(u.hash) === `#/item/ytchannel:${CH}:shorts`, { timeout: 15000 }),
+        page.locator("[data-ui=youtube-channel] [data-name=channel-shorts]").click()]);
+      const shorts = await page.waitForFunction(() => [...document.querySelectorAll("h1[data-ui=item-title]")].some((h) => /Fake Channel · Shorts/.test(h.textContent))
+        && /First Video/.test(document.querySelector("[data-ui=section][data-name=collection]")?.textContent || ""), null, { timeout: 20000 }).then(() => true, () => false);
+      ok(shorts && /Fake Channel/.test(await page.locator("[data-ui=channel-link]").innerText().catch(() => "")), "the new look: a YouTube channel's Shorts, a page of its own linking its channel");
+      await noError("a YouTube channel's Shorts");
       // (a fresh page: a new hash alone keeps that video playing small, its page and channel link still there)
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");

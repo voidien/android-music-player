@@ -1,5 +1,23 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-12 afternoon: /solo stretch (14:35 – 18:35 CST): YouTube's extras and the gaps, in the new look
+
+- **The briefing** (memory `briefing-2026-12-12-solo2`): YouTube's extras in their player first (SponsorBlock,
+  chapters, Up next, comments), one release each; then the gaps left on today's page (a recording's Record, Keep and
+  Delete; the Anime page's arcs and filler; making a YouTube playlist; addons for everyone, N36); the app's bridge
+  built on a branch with tests, never published (fork `encore-bridge`, N40); N38 (phone key part 2) not now.
+- **Released, one at a time** (each line below in the release list): 0.2.260 SponsorBlock, 0.2.261 chapters,
+  0.2.262 Up next, 0.2.263 comments, 0.2.264 a recording's Keep and Delete, 0.2.265 Save to playlist, 0.2.266
+  addons for everyone, 0.2.267 filler marks, 0.2.268 story arcs, 0.2.269 Record in the Guide, 0.2.270 Record the
+  series, 0.2.271 a channel's playlists, Shorts and Live (as far as GitHub's Checks let them through by 18:25).
+- **How they went out:** each candidate in its own worktree (`../encore-wt-26x`), stacked on the one before, then
+  `git rebase --onto <release> <its old base>` and GitHub's Checks, by a small chain script in the session's
+  scratchpad (stops at the first failure). The fork's branches are stacked the same way, one per release
+  (encore-sb … encore-yttabs); `encore` is moved to each release's fork commit and pushed.
+- **build_next.sh refuses** a fork commit whose wording isn't in `en-GB.po`: each fork branch got its own
+  `lingui extract` commit before its build.
+- **Questions:** N40–N45 in `.claude/solo-questions.md`, on this stretch's decisions page.
+
 ## 2026-12-12 morning: /solo stretch (8h from ~06:55 CST): step 3 begun
 
 - **The briefing's answers** (`.claude/solo-questions.md` "Briefing answers"): step 3 go (their player; the app's

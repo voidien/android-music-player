@@ -139,7 +139,7 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   (0.2.226) are more filters after the lists (`youtubeLists`, `playlistNamed`, from `/api/tv/playlists`; an empty one,
   or one named like a list, left out); Save to playlist on a video's page since 0.2.265 (`youtube-save.tsx`: a window
   listing your playlists, `POST /api/tv/playlists/<id>` `{add}`, or a new one made with it, `POST /api/tv/playlists`,
-  which is how one is made in the new look); a channel's other tabs stay on today's page (SponsorBlock, chapters,
+  which is how one is made in the new look); a channel's search and sort stay on today's page (SponsorBlock, chapters,
   Up next and comments: see "The new look" above). YouTube's own search (0.2.245, N31): Search YouTube in the library opens the search page
   as `#/search?in=youtube` (`to.search(term, true)`), which then asks only `youtubeSearch` (`/api/tv/search?f=videos`,
   through `IncludeItemTypes=Video` in `lib/encore/router.ts`) and shows its videos alone; the main search never
@@ -148,7 +148,9 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   `ytlist:<id>`, Type BoxSet; `youtubeParentById`, `youtubeMembers` in `lib/encore/youtube.ts`) whose members are
   its videos, newest first (`/api/tv/channel/<id>?tab=videos&page=`, more pages asked as you near the end;
   `/api/tv/playlist/<id>`); a video's page links its channel (Details → Channel), and a channel's page has Subscribe
-  (`/api/tv/subscriptions`), its Bell (`tv_bells`) and "Shorts, live and playlists" (today's `#/channel/<id>`).
+  (`/api/tv/subscriptions`), its Bell (`tv_bells`) its playlists as a Playlists row (since 0.2.271: their sub-collections row, from `?tab=playlists`), and Shorts and Live
+  as pages of their own (`ytchannel:<id>:shorts`, `:streams`, linking back to the channel); its search and sort stay on
+  today's `#/channel/<id>` ("Search it on today's page").
   **Anime** (0.2.223, `lib/encore/anime.ts`): one library in Discover (`view:anime:all`), shown when the profile
   has the Anime tab; its filters are your anime list's statuses that hold anime (`/api/tv/anime/list`), then This
   season and Trending (`/api/tv/anime/home`). An anime opens as the addon's Kitsu show (`series:kitsu:<id>`, a film
