@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.243",
+  "date": "2026-12-12",
+  "title": "Get it ready on Real-Debrid from the new look",
+  "notes": [
+   "In the new look's Versions list, with your Real-Debrid key, a version that isn't ready there has a button to get it ready, as in today's Versions…: then it says how far Real-Debrid has got, and Encore tells you when it's done.",
+   "Two messages in the new look's player showed as a code instead of words: the offer to send an intro to TheIntroDB, and \"English audio is ready\". They read properly now."
+  ]
+ },
+ {
   "version": "0.2.242",
   "date": "2026-12-12",
   "title": "The new look's player tries another version, and gets English ready",
@@ -359,16 +368,6 @@
    "Each recording on Live recording has a Delete button (press it twice). Delete, and Remove on Downloads, now remove only that one recording, not every copy of the video.",
    "Recordings cut short when the server restarted (each update does) used to stay on the disk where nothing showed them. They now appear on Live recording, marked \"Cut short by a restart\", so you can watch or delete them.",
    "In Chrome on a computer, Pop out no longer closes the moment it opens: the player stays in its own window."
-  ]
- },
- {
-  "version": "0.2.203",
-  "date": "2026-11-13",
-  "title": "Filler marks on long anime, and Skip filler",
-  "notes": [
-   "Long anime like One Piece, Naruto and Bleach now show which episodes are filler, and which are part filler, using Anime Filler List.",
-   "A Skip filler switch leaves filler episodes out of the list, and the Play button goes to the next episode that isn't filler.",
-   "The first time you open a show, its filler list is fetched in the background, so the marks show from your next visit."
   ]
  }
 ]

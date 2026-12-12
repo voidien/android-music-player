@@ -1816,10 +1816,41 @@ index 6ab7847f4..4188e242f 100644
      if (!token) return;
      let socket: WebSocket | undefined;
 diff --git a/packages/web/src/features/versions/version-list.tsx b/packages/web/src/features/versions/version-list.tsx
-index 7f09f237c..afca6c758 100644
+index 7f09f237c..8faa8c4b3 100644
 --- a/packages/web/src/features/versions/version-list.tsx
 +++ b/packages/web/src/features/versions/version-list.tsx
-@@ -510,8 +510,8 @@ export function Versions({
+@@ -4,6 +4,7 @@ import React from 'react';
+ import { toast } from 'sonner';
+ import {
+   BiBarChartAlt2,
++  BiCloudDownload,
+   BiCopy,
+   BiDotsVerticalRounded,
+   BiDownload,
+@@ -53,6 +54,7 @@ import { itemPath, navigate } from '@/lib/paths';
+ import { settings, useSetting } from '@/lib/settings';
+ import type { BaseItemDto, SourceInfo } from '@/lib/jellyfin/types';
+ import { compileQuery, versionText } from '@/lib/versions';
++import { readyAction } from '@/lib/encore/ready';
+ import { matchBadges } from '@/lib/badges';
+ import { CachedImage } from '@/components/cached-image';
+ import { BadgeChip, useBadges } from './version-badges';
+@@ -496,7 +498,14 @@ export function Versions({
+           if (isNotice(source))
+             return <Notice key={source.Id} notice={source} />;
+           const link = directUrl(client, item.Id!, source);
++          // (Encore TV: Get it ready on Real-Debrid, with the profile's key: lib/encore/ready.ts)
++          const ready = __ENCORE__
++            ? readyAction(item, source, sources, () => void info.refetch())
++            : null;
+           const actions = [
++            ...(ready && !download
++              ? [{ ...ready, icon: <BiCloudDownload /> }]
++              : []),
+             ...(!download && mayDownload && downloadable(source)
+               ? [
+                   {
+@@ -510,8 +519,8 @@ export function Versions({
                    },
                  ]
                : []),
@@ -3352,10 +3383,10 @@ index 000000000..be5ff36ed
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..78d7e3d3a
+index 000000000..2282c64af
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,567 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -3395,6 +3426,38 @@ index 000000000..78d7e3d3a
 +  channels?: string | null;
 +  audio_langs?: string[] | null;
 +  seeders?: number | null;
++  /** The addon names its torrent, so Real-Debrid can be asked for it. */
++  hashed?: boolean;
++  /** A season pack ("the whole season", "episodes 1-6"). */
++  pack?: string | null;
++  /** What Real-Debrid is doing with it (only with the profile's key). */
++  rd?: RdJob | null;
++  /** The profile has a Real-Debrid key (the list's `debrid`). */
++  debrid?: boolean;
++}
++
++/** A Get it ready job on Real-Debrid, as `debrid.public` shows it. */
++export interface RdJob {
++  hash?: string;
++  progress?: number;
++  speed?: number;
++  seeders?: number | null;
++  left?: number | null;
++  ready?: boolean;
++  failed?: boolean;
++  waiting?: boolean;
++  checking?: boolean;
++  dead?: boolean;
++}
++
++/** Encore's versions as last listed, by item and version: what the Versions list's extras need (ready.ts). */
++const listedBy = new Map<string, Map<string, EncoreVersion>>();
++
++export function encoreVersion(
++  itemId: string,
++  v: string
++): EncoreVersion | undefined {
++  return listedBy.get(itemId)?.get(v);
 +}
 +
 +/** How to play one version (`/api/tv/addon/play`): always through Encore's relay. */
@@ -3553,13 +3616,23 @@ index 000000000..78d7e3d3a
 +  const a = addonOf(itemId);
 +  if (!a) return { MediaSources: [] };
 +  const fresh = body.Refresh ? '?fresh=1' : '';
-+  const listed = await encore<{ versions?: EncoreVersion[] }>(
++  const listed = await encore<{ versions?: EncoreVersion[]; debrid?: boolean }>(
 +    'GET',
 +    `/api/tv/addon/streams/${path(a)}${fresh}`,
 +    undefined,
 +    signal
 +  );
 +  for (const v of listed.versions ?? []) if (v.other) others.add(v.v);
++  listedBy.set(
++    itemId,
++    new Map(
++      (listed.versions ?? []).map((v) => [
++        v.v,
++        { ...v, debrid: !!listed.debrid },
++      ])
++    )
++  );
++  if (listedBy.size > 30) listedBy.delete(listedBy.keys().next().value!);
 +  const sources = (listed.versions ?? []).map((v) => source(v, runTimeTicks));
 +  const named = body.MediaSourceId;
 +  if (!named) return { MediaSources: sources };
@@ -3879,6 +3952,167 @@ index 000000000..78d7e3d3a
 +        StartTicks: Math.round(x.start * TICKS_PER_SECOND),
 +        EndTicks: Math.round(x.end * TICKS_PER_SECOND),
 +      })),
++  };
++}
+diff --git a/packages/web/src/lib/encore/ready.ts b/packages/web/src/lib/encore/ready.ts
+new file mode 100644
+index 000000000..655e83be4
+--- /dev/null
++++ b/packages/web/src/lib/encore/ready.ts
+@@ -0,0 +1,155 @@
++/**
++ * Encore TV: Get it ready on Real-Debrid from the new look's Versions list (today's `readyItem`/`askReady` in
++ * web-tv/app.js, `server/debrid.py`). Only with a Real-Debrid key on the profile (the versions list says `debrid`),
++ * for a version that isn't ready there and whose torrent the addon names (`hashed`). Nothing plays: Real-Debrid
++ * fetches it, and Encore's alert says when it's done.
++ */
++import { t } from '@lingui/core/macro';
++import { toast } from 'sonner';
++import type { BaseItemDto, SourceInfo } from '@/lib/jellyfin/types';
++import { encore } from './api';
++import { addonOf, encoreVersion, type RdJob } from './playback';
++
++export interface ReadyAction {
++  name: string;
++  label: string;
++  run: () => void;
++}
++
++const mins = (s: number) =>
++  s < 90
++    ? t`under 2 min`
++    : s < 5400
++      ? t`${Math.round(s / 60)} min`
++      : t`${Math.round(s / 3600)} h`;
++
++function bytes(n: number): string {
++  const u = ['B', 'KB', 'MB', 'GB'];
++  let i = 0;
++  while (n >= 1000 && i < u.length - 1) {
++    n /= 1000;
++    i++;
++  }
++  return `${n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)} ${u[i]}`;
++}
++
++/** How far Real-Debrid has got: "40% · 3.1 MB/s · 12 sharing · 5 min left" (today's `rdNow`). */
++export function rdNow(j: RdJob): string {
++  return [
++    `${j.progress ?? 0}%`,
++    j.speed ? `${bytes(j.speed)}/s` : '',
++    j.seeders != null ? t`${j.seeders} sharing` : '',
++    j.left ? t`${mins(j.left)} left` : '',
++  ]
++    .filter(Boolean)
++    .join(' · ');
++}
++
++async function ask(
++  item: BaseItemDto,
++  v: string,
++  what: string,
++  done: () => void
++) {
++  const a = addonOf(item.Id ?? '');
++  if (!a) return;
++  const key = `a:${a.kind}:${a.item}`;
++  try {
++    const r = await encore<{ job: RdJob }>('POST', '/api/tv/debrid/ready', {
++      kind: a.kind,
++      item: a.item,
++      v,
++      title:
++        (a.kind === 'series' ? item.SeriesName : item.Name) || item.Name || '',
++      // (the alert's link: today's page plays it, as today's Get it ready does)
++      link: `#/play/${encodeURIComponent(key)}?v=${encodeURIComponent(v)}`,
++    });
++    toast(
++      r.job.ready
++        ? t`Already ready on Real-Debrid: it plays now`
++        : r.job.waiting
++          ? t`Your Real-Debrid is full right now: Encore asks again by itself when there's room`
++          : t`Asked Real-Debrid for ${what}: Encore tells you when it's ready`
++    );
++  } catch (e) {
++    toast.error((e as Error).message);
++  }
++  done();
++}
++
++/**
++ * The version's Get it ready entry for its menu, or null (no key, ready already, or not a torrent Encore can name).
++ * `done`: after asking, to list the versions again (their Real-Debrid state).
++ */
++export function readyAction(
++  item: BaseItemDto,
++  source: SourceInfo,
++  all: SourceInfo[],
++  done: () => void
++): ReadyAction | null {
++  const id = item.Id ?? '';
++  const v = encoreVersion(id, source.Id ?? '');
++  if (!v?.debrid || v.rd?.ready || v.cached !== false || !v.hashed) return null;
++  const what = !v.pack
++    ? t`it`
++    : v.pack === 'the whole season'
++      ? t`the whole season`
++      : v.pack;
++  if (v.rd?.dead) {
++    // (nobody sharing it: the next Not Ready one that names its torrent, not asked for yet, the most shared first)
++    const other = all
++      .map((s) => encoreVersion(id, s.Id ?? ''))
++      .filter((x) => x && x !== v && x.cached === false && x.hashed && !x.rd)
++      .sort((a, b) => (b!.seeders ?? 0.5) - (a!.seeders ?? 0.5))[0];
++    return {
++      name: 'ready',
++      label: other
++        ? t`Nobody is sharing this one: get the next one ready instead`
++        : t`Nobody is sharing this one: pick another version`,
++      run: () => {
++        if (other) void ask(item, other.v, what, done);
++      },
++    };
++  }
++  if (v.rd?.waiting)
++    return {
++      name: 'ready',
++      label: t`Waiting for room on Real-Debrid to get ${what} ready`,
++      run: () =>
++        toast(
++          t`Your account is fetching as many as it can: Encore asks again by itself, and tells you when it's done`
++        ),
++    };
++  if (v.rd && !v.rd.failed) {
++    const rd = v.rd;
++    return {
++      name: 'ready',
++      label: t`Getting ${what} ready on Real-Debrid: ${rdNow(rd)}`,
++      run: async () => {
++        try {
++          const r = await encore<{ jobs: RdJob[] }>(
++            'POST',
++            '/api/tv/debrid/check',
++            {}
++          );
++          const j = r.jobs.find((x) => x.hash === rd.hash);
++          toast(
++            j?.ready
++              ? t`Ready on Real-Debrid`
++              : t`Real-Debrid: ${rdNow(j ?? rd)}`
++          );
++        } catch (e) {
++          toast.error((e as Error).message);
++        }
++        done();
++      },
++    };
++  }
++  return {
++    name: 'ready',
++    label: v.rd?.failed
++      ? t`Get ${what} ready on Real-Debrid (it gave up last time)`
++      : t`Get ${what} ready on Real-Debrid`,
++    run: () => void ask(item, v.v, what, done),
 +  };
 +}
 diff --git a/packages/web/src/lib/encore/remind.ts b/packages/web/src/lib/encore/remind.ts
@@ -6302,10 +6536,10 @@ index 937b14dc3..cbe4489fe 100644
        'aiostreams-web-interface-episode-layout',
        'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..9e29d2c1d 100644
+index 565b0956d..9a7a0a0ff 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -16,6 +16,26 @@ msgstr "(you)"
+@@ -16,6 +16,46 @@ msgstr "(you)"
  msgid "{0, plural, one {# badge of your own} other {# badges of your own}}"
  msgstr "{0, plural, one {# badge of your own} other {# badges of your own}}"
  
@@ -6318,6 +6552,26 @@ index 565b0956d..9e29d2c1d 100644
 +#: src/app/live-tv/_components/discover.tsx
 +msgid "{0} · Reminder set"
 +msgstr "{0} · Reminder set"
++
++#. placeholder {0}: Math.round(s / 3600)
++#: src/lib/encore/ready.ts
++msgid "{0} h"
++msgstr "{0} h"
++
++#. placeholder {0}: mins(j.left)
++#: src/lib/encore/ready.ts
++msgid "{0} left"
++msgstr "{0} left"
++
++#. placeholder {0}: Math.round(s / 60)
++#: src/lib/encore/ready.ts
++msgid "{0} min"
++msgstr "{0} min"
++
++#. placeholder {0}: j.seeders
++#: src/lib/encore/ready.ts
++msgid "{0} sharing"
++msgstr "{0} sharing"
 +
 +#. placeholder {0}: Math.round(n / 1e3)
 +#: src/lib/encore/youtube.ts
@@ -6332,7 +6586,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/sign-in/page.tsx
  msgid "{address} did not answer. Check that it is running, then try again."
  msgstr "{address} did not answer. Check that it is running, then try again."
-@@ -192,6 +212,10 @@ msgstr "{n, plural, one {# quick filter} other {# quick filters}}"
+@@ -192,6 +232,10 @@ msgstr "{n, plural, one {# quick filter} other {# quick filters}}"
  msgid "{n, plural, one {After # episode} other {After # episodes}}"
  msgstr "{n, plural, one {After # episode} other {After # episodes}}"
  
@@ -6343,7 +6597,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/community/browser.tsx
  msgid "{name} added"
  msgstr "{name} added"
-@@ -303,6 +327,10 @@ msgstr "{stepSeconds, plural, one {Back # second} other {Back # seconds}}"
+@@ -303,6 +347,10 @@ msgstr "{stepSeconds, plural, one {Back # second} other {Back # seconds}}"
  msgid "{stepSeconds, plural, one {Forward # second} other {Forward # seconds}}"
  msgstr "{stepSeconds, plural, one {Forward # second} other {Forward # seconds}}"
  
@@ -6354,7 +6608,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/history/page.tsx
  msgid "{time} watched"
  msgstr "{time} watched"
-@@ -545,9 +573,8 @@ msgstr "Add another language"
+@@ -545,9 +593,8 @@ msgstr "Add another language"
  msgid "Add catalogs to your configuration, then refresh."
  msgstr "Add catalogs to your configuration, then refresh."
  
@@ -6365,7 +6619,7 @@ index 565b0956d..9e29d2c1d 100644
  msgid "Add favourite"
  msgstr "Add favourite"
  
-@@ -565,6 +592,10 @@ msgstr "Add to playlist"
+@@ -565,6 +612,10 @@ msgstr "Add to playlist"
  msgid "Add to this playlist"
  msgstr "Add to this playlist"
  
@@ -6376,7 +6630,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/community/browser.tsx
  msgid "Added"
  msgstr "Added"
-@@ -634,6 +665,10 @@ msgstr "All episodes"
+@@ -634,6 +685,10 @@ msgstr "All episodes"
  msgid "All fields"
  msgstr "All fields"
  
@@ -6387,7 +6641,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/_components/gesture-settings.tsx
  msgid "All on"
  msgstr "All on"
-@@ -642,6 +677,10 @@ msgstr "All on"
+@@ -642,6 +697,10 @@ msgstr "All on"
  msgid "All playlists"
  msgstr "All playlists"
  
@@ -6398,7 +6652,18 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/downloads/index.ts
  msgid "Already downloaded or on the way"
  msgstr "Already downloaded or on the way"
-@@ -686,6 +725,10 @@ msgstr "Android app"
+@@ -650,6 +709,10 @@ msgstr "Already downloaded or on the way"
+ msgid "Already in {name}"
+ msgstr "Already in {name}"
+ 
++#: src/lib/encore/ready.ts
++msgid "Already ready on Real-Debrid: it plays now"
++msgstr "Already ready on Real-Debrid: it plays now"
++
+ #: src/components/send-report.tsx
+ msgid "Also send to the developer"
+ msgstr "Also send to the developer"
+@@ -686,6 +749,10 @@ msgstr "Android app"
  msgid "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
  msgstr "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
  
@@ -6409,7 +6674,18 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/player.tsx
  #: src/lib/input/actions.ts
  msgid "Anime upscaling"
-@@ -845,6 +888,10 @@ msgstr "Back button"
+@@ -780,6 +847,10 @@ msgstr "Ask if you are still watching"
+ msgid "Ask when the app opens"
+ msgstr "Ask when the app opens"
+ 
++#: src/lib/encore/ready.ts
++msgid "Asked Real-Debrid for {what}: Encore tells you when it's ready"
++msgstr "Asked Real-Debrid for {what}: Encore tells you when it's ready"
++
+ #: src/app/settings/subtitles.tsx
+ msgid "At 0% there is no background."
+ msgstr "At 0% there is no background."
+@@ -845,6 +916,10 @@ msgstr "Back button"
  msgid "Back in the player"
  msgstr "Back in the player"
  
@@ -6420,7 +6696,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/_components/version-settings.tsx
  #: src/app/settings/subtitles.tsx
  #: src/app/settings/theme.tsx
-@@ -982,6 +1029,10 @@ msgstr "Built-in player"
+@@ -982,6 +1057,10 @@ msgstr "Built-in player"
  msgid "Buttons, progress bars and highlights."
  msgstr "Buttons, progress bars and highlights."
  
@@ -6431,7 +6707,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/streams/index.ts
  msgid "Bytes already played were wrong"
  msgstr "Bytes already played were wrong"
-@@ -1278,6 +1329,10 @@ msgstr "Continue"
+@@ -1278,6 +1357,10 @@ msgstr "Continue"
  msgid "Continue watching"
  msgstr "Continue watching"
  
@@ -6442,7 +6718,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/player.tsx
  msgid "Controls"
  msgstr "Controls"
-@@ -1368,6 +1423,10 @@ msgstr "Could not join"
+@@ -1368,6 +1451,10 @@ msgstr "Could not join"
  msgid "Could not list the episodes"
  msgstr "Could not list the episodes"
  
@@ -6453,7 +6729,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/live-tv/page.tsx
  msgid "Could not load Live TV"
  msgstr "Could not load Live TV"
-@@ -1670,6 +1729,7 @@ msgid "Discord refused the status: {message}"
+@@ -1670,6 +1757,7 @@ msgid "Discord refused the status: {message}"
  msgstr "Discord refused the status: {message}"
  
  #: src/app/discover/page.tsx
@@ -6461,7 +6737,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/apps.tsx
  #: src/app/settings/interface.tsx
  #: src/components/shell/layout.tsx
-@@ -1782,6 +1842,7 @@ msgid "Downloading, {percent}%"
+@@ -1782,6 +1870,7 @@ msgid "Downloading, {percent}%"
  msgstr "Downloading, {percent}%"
  
  #: src/app/downloads/page.tsx
@@ -6469,7 +6745,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/interface.tsx
  #: src/app/settings/page.tsx
  #: src/components/shell/layout.tsx
-@@ -1831,6 +1892,23 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
+@@ -1831,6 +1920,23 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
  msgid "Edit"
  msgstr "Edit"
  
@@ -6493,7 +6769,18 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/player/controls.tsx
  msgid "Ends at {endsAt}"
  msgstr "Ends at {endsAt}"
-@@ -1922,6 +2000,7 @@ msgid "Everyone"
+@@ -1839,6 +1945,10 @@ msgstr "Ends at {endsAt}"
+ msgid "Engine"
+ msgstr "Engine"
+ 
++#: src/lib/encore/sound.ts
++msgid "English audio is ready: switching to it"
++msgstr "English audio is ready: switching to it"
++
+ #: src/lib/input/keys.ts
+ msgid "Enter"
+ msgstr "Enter"
+@@ -1922,6 +2032,7 @@ msgid "Everyone"
  msgstr "Everyone"
  
  #: src/app/history/page.tsx
@@ -6501,7 +6788,7 @@ index 565b0956d..9e29d2c1d 100644
  msgid "Everything"
  msgstr "Everything"
  
-@@ -2052,10 +2131,18 @@ msgstr "Floating pills"
+@@ -2052,10 +2163,18 @@ msgstr "Floating pills"
  msgid "Folder"
  msgstr "Folder"
  
@@ -6520,7 +6807,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/browsing.tsx
  msgid "Follows the selected card"
  msgstr "Follows the selected card"
-@@ -2106,6 +2193,10 @@ msgstr "From the cache"
+@@ -2106,6 +2225,10 @@ msgstr "From the cache"
  msgid "From the start"
  msgstr "From the start"
  
@@ -6531,7 +6818,27 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/theme.tsx
  msgid "Frosted glass"
  msgstr "Frosted glass"
-@@ -2210,6 +2301,10 @@ msgstr "Hash failures"
+@@ -2128,6 +2251,19 @@ msgstr "General"
+ msgid "Gestures"
+ msgstr "Gestures"
+ 
++#: src/lib/encore/ready.ts
++msgid "Get {what} ready on Real-Debrid"
++msgstr "Get {what} ready on Real-Debrid"
++
++#: src/lib/encore/ready.ts
++msgid "Get {what} ready on Real-Debrid (it gave up last time)"
++msgstr "Get {what} ready on Real-Debrid (it gave up last time)"
++
++#. placeholder {0}: rdNow(rd)
++#: src/lib/encore/ready.ts
++msgid "Getting {what} ready on Real-Debrid: {0}"
++msgstr "Getting {what} ready on Real-Debrid: {0}"
++
+ #: src/lib/streams/index.ts
+ msgid "Getting the torrent's details…"
+ msgstr "Getting the torrent's details…"
+@@ -2210,6 +2346,10 @@ msgstr "Hash failures"
  msgid "HDR output"
  msgstr "HDR output"
  
@@ -6542,7 +6849,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/player/subtitle-sync.tsx
  msgid "Heard"
  msgstr "Heard"
-@@ -2263,6 +2358,10 @@ msgstr "Hide episodes"
+@@ -2263,6 +2403,10 @@ msgstr "Hide episodes"
  msgid "Hide QR code"
  msgstr "Hide QR code"
  
@@ -6553,7 +6860,7 @@ index 565b0956d..9e29d2c1d 100644
  #. Holding the next key down, as in Hold + Enter
  #: src/lib/input/keys.ts
  msgid "Hold"
-@@ -2360,6 +2459,11 @@ msgstr "Import"
+@@ -2360,6 +2504,11 @@ msgstr "Import"
  msgid "Import a file"
  msgstr "Import a file"
  
@@ -6565,7 +6872,18 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/discord.ts
  msgid "In Activity"
  msgstr "In Activity"
-@@ -2442,6 +2546,10 @@ msgstr "It didn't reach the developer, only this server: {forwardError}"
+@@ -2426,6 +2575,10 @@ msgstr "Invite code or link"
+ msgid "Invite link copied"
+ msgstr "Invite link copied"
+ 
++#: src/lib/encore/ready.ts
++msgid "it"
++msgstr "it"
++
+ #: src/app/settings/_components/licenses.tsx
+ msgid "It came with no licence text."
+ msgstr "It came with no licence text."
+@@ -2442,6 +2595,10 @@ msgstr "It didn't reach the developer, only this server: {forwardError}"
  msgid "It will be undone unless you keep it."
  msgstr "It will be undone unless you keep it."
  
@@ -6576,7 +6894,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/about.tsx
  msgid "Its Metal and AVFoundation video outputs."
  msgstr "Its Metal and AVFoundation video outputs."
-@@ -2503,6 +2611,10 @@ msgstr "Keeps the sound going with the screen off, or when you leave without pic
+@@ -2503,6 +2660,10 @@ msgstr "Keeps the sound going with the screen off, or when you leave without pic
  msgid "Keeps the video playing in a small window when you leave the app."
  msgstr "Keeps the video playing in a small window when you leave the app."
  
@@ -6587,7 +6905,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/_components/common.tsx
  #: src/app/settings/_components/settings-card.tsx
  msgid "Kept on this device."
-@@ -2512,6 +2624,11 @@ msgstr "Kept on this device."
+@@ -2512,6 +2673,11 @@ msgstr "Kept on this device."
  msgid "Kept on this device. Select + and press a key to add it; a remote, a gamepad or the scroll wheel works too."
  msgstr "Kept on this device. Select + and press a key to add it; a remote, a gamepad or the scroll wheel works too."
  
@@ -6599,7 +6917,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/components/shell/input-setup.tsx
  #: src/lib/input/actions.ts
  msgid "Keyboard shortcuts"
-@@ -2566,6 +2683,10 @@ msgstr "Leave {from} to open this on {target}?"
+@@ -2566,6 +2732,10 @@ msgstr "Leave {from} to open this on {target}?"
  msgid "Leave off the profile picker"
  msgstr "Leave off the profile picker"
  
@@ -6610,7 +6928,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/party/in-party.tsx
  msgid "Leave the party"
  msgstr "Leave the party"
-@@ -2610,6 +2731,10 @@ msgstr "Lets the TV's decoder keep picture and sound in step itself, which plays
+@@ -2610,6 +2780,10 @@ msgstr "Lets the TV's decoder keep picture and sound in step itself, which plays
  msgid "Licences"
  msgstr "Licences"
  
@@ -6621,7 +6939,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "Link a pack someone shares, in this app's format or the one Fusion and Nuvio use. It stays up to date with its author's changes."
  msgstr "Link a pack someone shares, in this app's format or the one Fusion and Nuvio use. It stays up to date with its author's changes."
-@@ -2642,7 +2767,9 @@ msgstr "Lists versions that play straight from a torrent's peers."
+@@ -2642,7 +2816,9 @@ msgstr "Lists versions that play straight from a torrent's peers."
  msgid "Lists versions this device downloads from usenet itself, from the servers your setup names. Its connections count toward each server's limit."
  msgstr "Lists versions this device downloads from usenet itself, from the servers your setup names. Its connections count toward each server's limit."
  
@@ -6631,7 +6949,7 @@ index 565b0956d..9e29d2c1d 100644
  msgid "Live"
  msgstr "Live"
  
-@@ -2651,6 +2778,7 @@ msgstr "Live"
+@@ -2651,6 +2827,7 @@ msgstr "Live"
  #: src/app/settings/browsing.tsx
  #: src/app/settings/interface.tsx
  #: src/components/shell/layout.tsx
@@ -6639,7 +6957,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/input/actions.ts
  msgid "Live TV"
  msgstr "Live TV"
-@@ -2825,6 +2953,10 @@ msgstr "More languages ({hidden})"
+@@ -2825,6 +3002,10 @@ msgstr "More languages ({hidden})"
  msgid "More like this"
  msgstr "More like this"
  
@@ -6650,7 +6968,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/_components/common.tsx
  msgid "Move {name} down"
  msgstr "Move {name} down"
-@@ -2920,6 +3052,14 @@ msgstr "Never"
+@@ -2920,6 +3101,14 @@ msgstr "Never"
  msgid "New code"
  msgstr "New code"
  
@@ -6665,7 +6983,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/playlists/playlists.tsx
  msgid "New playlist"
  msgstr "New playlist"
-@@ -3022,6 +3162,10 @@ msgstr "No episodes to download there"
+@@ -3022,6 +3211,10 @@ msgstr "No episodes to download there"
  msgid "No favourite channels yet."
  msgstr "No favourite channels yet."
  
@@ -6676,7 +6994,22 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/cache.tsx
  #: src/app/settings/streaming.tsx
  msgid "No limit"
-@@ -3108,6 +3252,10 @@ msgstr "None"
+@@ -3099,6 +3292,14 @@ msgstr "No versions match."
+ msgid "No versions were found."
+ msgstr "No versions were found."
+ 
++#: src/lib/encore/ready.ts
++msgid "Nobody is sharing this one: get the next one ready instead"
++msgstr "Nobody is sharing this one: get the next one ready instead"
++
++#: src/lib/encore/ready.ts
++msgid "Nobody is sharing this one: pick another version"
++msgstr "Nobody is sharing this one: pick another version"
++
+ #: src/app/settings/audio.tsx
+ #: src/app/settings/subtitles.tsx
+ msgid "None"
+@@ -3108,6 +3309,10 @@ msgstr "None"
  msgid "None of your addons has details for {id}. Add a metadata addon to your configuration, then refresh."
  msgstr "None of your addons has details for {id}. Add a metadata addon to your configuration, then refresh."
  
@@ -6687,7 +7020,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/streaming.tsx
  msgid "None yet, so traffic waits until one is added."
  msgstr "None yet, so traffic waits until one is added."
-@@ -3123,6 +3271,10 @@ msgstr "Normal"
+@@ -3123,6 +3328,10 @@ msgstr "Normal"
  msgid "Normal speed"
  msgstr "Normal speed"
  
@@ -6698,7 +7031,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/versions/unaired-question.tsx
  msgid "Not aired yet"
  msgstr "Not aired yet"
-@@ -3131,6 +3283,15 @@ msgstr "Not aired yet"
+@@ -3131,6 +3340,15 @@ msgstr "Not aired yet"
  msgid "Not checked yet."
  msgstr "Not checked yet."
  
@@ -6714,7 +7047,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/hosts/shell/player.ts
  msgid "not found"
  msgstr "not found"
-@@ -3144,6 +3305,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
+@@ -3144,6 +3362,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
  msgid "Not now"
  msgstr "Not now"
  
@@ -6725,7 +7058,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/party/chat.tsx
  msgid "Not sent. Try again"
  msgstr "Not sent. Try again"
-@@ -3165,6 +3330,10 @@ msgstr "Nothing downloaded yet. Download a movie or episode from its page, or a
+@@ -3165,6 +3387,10 @@ msgstr "Nothing downloaded yet. Download a movie or episode from its page, or a
  msgid "Nothing found for “{query}”."
  msgstr "Nothing found for “{query}”."
  
@@ -6736,7 +7069,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/person/page.tsx
  msgid "Nothing found."
  msgstr "Nothing found."
-@@ -3201,6 +3370,10 @@ msgstr "Nothing marked as a favourite yet."
+@@ -3201,6 +3427,10 @@ msgstr "Nothing marked as a favourite yet."
  msgid "Nothing matches."
  msgstr "Nothing matches."
  
@@ -6747,7 +7080,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/party/not-in-party.tsx
  msgid "Nothing playing yet."
  msgstr "Nothing playing yet."
-@@ -3303,6 +3476,14 @@ msgstr "On home and in the navigation"
+@@ -3303,6 +3533,14 @@ msgstr "On home and in the navigation"
  msgid "On home while the hero rotates, in search and in grids. Under a mouse a card pops out; with a keyboard or remote it opens out to its details."
  msgstr "On home while the hero rotates, in search and in grids. Under a mouse a card pops out; with a keyboard or remote it opens out to its details."
  
@@ -6762,7 +7095,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/discord.ts
  msgid "On the calendar"
  msgstr "On the calendar"
-@@ -3319,6 +3500,10 @@ msgstr "On this server"
+@@ -3319,6 +3557,10 @@ msgstr "On this server"
  msgid "On wide screens"
  msgstr "On wide screens"
  
@@ -6773,7 +7106,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/components/shell/usage-stats.tsx
  msgid "Once a day, the app sends an anonymous count with your type of device, system, app version, language, and country and region. Nothing that identifies you or what you watch is kept."
  msgstr "Once a day, the app sends an anonymous count with your type of device, system, app version, language, and country and region. Nothing that identifies you or what you watch is kept."
-@@ -3343,6 +3528,10 @@ msgstr "One network only"
+@@ -3343,6 +3585,10 @@ msgstr "One network only"
  msgid "Only {names} files can be added"
  msgstr "Only {names} files can be added"
  
@@ -6784,7 +7117,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/subtitles.tsx
  msgid "Only forced"
  msgstr "Only forced"
-@@ -3351,6 +3540,18 @@ msgstr "Only forced"
+@@ -3351,6 +3597,18 @@ msgstr "Only forced"
  msgid "Only I control playback"
  msgstr "Only I control playback"
  
@@ -6803,7 +7136,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/downloads.tsx
  msgid "Only on Wi-Fi"
  msgstr "Only on Wi-Fi"
-@@ -3359,6 +3560,10 @@ msgstr "Only on Wi-Fi"
+@@ -3359,6 +3617,10 @@ msgstr "Only on Wi-Fi"
  msgid "Only people signed in to this server can join."
  msgstr "Only people signed in to this server can join."
  
@@ -6814,7 +7147,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/subtitles.tsx
  msgid "Only subtitles for foreign-language parts."
  msgstr "Only subtitles for foreign-language parts."
-@@ -3406,6 +3611,10 @@ msgstr "Open link"
+@@ -3406,6 +3668,10 @@ msgstr "Open link"
  msgid "Open main menu"
  msgstr "Open main menu"
  
@@ -6825,7 +7158,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/playlists/playlists.tsx
  msgid "Open playlist"
  msgstr "Open playlist"
-@@ -3559,6 +3768,10 @@ msgstr "Pages and panels take their shades from it. Dark colours read best."
+@@ -3559,6 +3825,10 @@ msgstr "Pages and panels take their shades from it. Dark colours read best."
  msgid "Pages load from the server again until they are saved anew."
  msgstr "Pages load from the server again until they are saved anew."
  
@@ -6836,7 +7169,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/audio.tsx
  msgid "Pass surround audio through"
  msgstr "Pass surround audio through"
-@@ -4034,6 +4247,14 @@ msgstr "Producer"
+@@ -4034,6 +4304,14 @@ msgstr "Producer"
  msgid "Profile"
  msgstr "Profile"
  
@@ -6851,7 +7184,23 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/_components/shortcut-settings.tsx
  msgid "Puts every key back the way it came."
  msgstr "Puts every key back the way it came."
-@@ -4161,6 +4382,14 @@ msgstr "Reconnecting to the party…"
+@@ -4135,6 +4413,15 @@ msgstr "Reading the release…"
+ msgid "Reads and decodes the file itself and draws it on the graphics card, so it also plays formats this browser can't, such as HEVC, Dolby Vision, AC-3, E-AC-3, TrueHD and DTS. A version it can't play goes to this browser's own player."
+ msgstr "Reads and decodes the file itself and draws it on the graphics card, so it also plays formats this browser can't, such as HEVC, Dolby Vision, AC-3, E-AC-3, TrueHD and DTS. A version it can't play goes to this browser's own player."
+ 
++#: src/lib/encore/ready.ts
++msgid "Ready on Real-Debrid"
++msgstr "Ready on Real-Debrid"
++
++#. placeholder {0}: rdNow(j ?? rd)
++#: src/lib/encore/ready.ts
++msgid "Real-Debrid: {0}"
++msgstr "Real-Debrid: {0}"
++
+ #: src/lib/format.ts
+ msgid "Recap"
+ msgstr "Recap"
+@@ -4161,6 +4448,14 @@ msgstr "Reconnecting to the party…"
  msgid "Reconnecting…"
  msgstr "Reconnecting…"
  
@@ -6866,7 +7215,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/i18n.ts
  msgid "Red"
  msgstr "Red"
-@@ -4199,18 +4428,39 @@ msgstr "Remember picks per show"
+@@ -4199,18 +4494,39 @@ msgstr "Remember picks per show"
  msgid "Remind me"
  msgstr "Remind me"
  
@@ -6906,7 +7255,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/search/page.tsx
  #: src/app/servers/page.tsx
  #: src/app/settings/_components/common.tsx
-@@ -4236,9 +4486,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
+@@ -4236,9 +4552,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
  msgid "Remove {term}"
  msgstr "Remove {term}"
  
@@ -6917,7 +7266,39 @@ index 565b0956d..9e29d2c1d 100644
  msgid "Remove favourite"
  msgstr "Remove favourite"
  
-@@ -4653,6 +4902,10 @@ msgstr "Server address"
+@@ -4588,6 +4903,7 @@ msgstr "Select all"
+ 
+ #: src/components/send-report.tsx
+ #: src/features/party/chat.tsx
++#: src/lib/encore/handskip.ts
+ msgid "Send"
+ msgstr "Send"
+ 
+@@ -4600,6 +4916,12 @@ msgstr "Send a report"
+ msgid "Send report"
+ msgstr "Send report"
+ 
++#. placeholder {0}: clock(from)
++#. placeholder {1}: clock(to)
++#: src/lib/encore/handskip.ts
++msgid "Send this intro ({0}–{1}) to TheIntroDB?"
++msgstr "Send this intro ({0}–{1}) to TheIntroDB?"
++
+ #: src/app/settings/about.tsx
+ msgid "Send usage statistics"
+ msgstr "Send usage statistics"
+@@ -4632,6 +4954,10 @@ msgstr "Sends this device's details and the app's recent log to the server, with
+ msgid "Sends this device's torrent and usenet traffic through a VPN. While the VPN isn't up, that traffic stops rather than leaving another way. Versions that play from a link go straight to the player and don't use it."
+ msgstr "Sends this device's torrent and usenet traffic through a VPN. While the VPN isn't up, that traffic stops rather than leaving another way. Versions that play from a link go straight to the player and don't use it."
+ 
++#: src/lib/encore/handskip.ts
++msgid "Sent to TheIntroDB: it's reviewed before it shows for everyone"
++msgstr "Sent to TheIntroDB: it's reviewed before it shows for everyone"
++
+ #: src/app/settings/streaming.tsx
+ msgid "Sent when this device downloads a release's NZB. Some indexers only answer download programs they know."
+ msgstr "Sent when this device downloads a release's NZB. Some indexers only answer download programs they know."
+@@ -4653,6 +4979,10 @@ msgstr "Server address"
  msgid "server error"
  msgstr "server error"
  
@@ -6928,7 +7309,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/player/options.tsx
  msgid "Set by hand"
  msgstr "Set by hand"
-@@ -4796,6 +5049,10 @@ msgstr "Shows subtitles in your language unless the audio already is."
+@@ -4796,6 +5126,10 @@ msgstr "Shows subtitles in your language unless the audio already is."
  msgid "Shows the time of day at the top of the player with the controls."
  msgstr "Shows the time of day at the top of the player with the controls."
  
@@ -6939,7 +7320,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/playlists/playlists.tsx
  msgid "Shuffle"
  msgstr "Shuffle"
-@@ -4988,6 +5245,10 @@ msgstr "Sort by"
+@@ -4988,6 +5322,10 @@ msgstr "Sort by"
  msgid "Sound"
  msgstr "Sound"
  
@@ -6950,7 +7331,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/history/page.tsx
  msgid "Source"
  msgstr "Source"
-@@ -5044,6 +5305,10 @@ msgstr "Starting"
+@@ -5044,6 +5382,10 @@ msgstr "Starting"
  msgid "Starting playback"
  msgstr "Starting playback"
  
@@ -6961,7 +7342,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/remote/remote-sheet.tsx
  msgid "Starting…"
  msgstr "Starting…"
-@@ -5076,6 +5341,10 @@ msgstr "Stereo"
+@@ -5076,6 +5418,10 @@ msgstr "Stereo"
  msgid "Stop"
  msgstr "Stop"
  
@@ -6972,7 +7353,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/search/page.tsx
  msgid "Stop listening"
  msgstr "Stop listening"
-@@ -5084,6 +5353,10 @@ msgstr "Stop listening"
+@@ -5084,6 +5430,10 @@ msgstr "Stop listening"
  msgid "Stops playing"
  msgstr "Stops playing"
  
@@ -6983,7 +7364,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/about.tsx
  #: src/lib/playback/use-player.ts
  msgid "Stream engine"
-@@ -5297,10 +5570,18 @@ msgstr "Tab names"
+@@ -5297,10 +5647,18 @@ msgstr "Tab names"
  msgid "Table"
  msgstr "Table"
  
@@ -7002,7 +7383,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/player/lock.tsx
  msgid "Tap to unlock"
  msgstr "Tap to unlock"
-@@ -5410,6 +5691,10 @@ msgstr "The app did not answer"
+@@ -5410,6 +5768,10 @@ msgstr "The app did not answer"
  msgid "The app saves what you download and plays it without a connection."
  msgstr "The app saves what you download and plays it without a connection."
  
@@ -7013,7 +7394,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/downloads.tsx
  msgid "The app's downloads"
  msgstr "The app's downloads"
-@@ -5454,6 +5739,10 @@ msgstr "The device is signed in"
+@@ -5454,6 +5816,10 @@ msgstr "The device is signed in"
  msgid "The file at this address changed since you added it."
  msgstr "The file at this address changed since you added it."
  
@@ -7024,7 +7405,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/party/party.ts
  msgid "The host removed you from the party."
  msgstr "The host removed you from the party."
-@@ -5591,6 +5880,14 @@ msgstr "the stream stopped loading"
+@@ -5591,6 +5957,14 @@ msgstr "the stream stopped loading"
  msgid "The stream was closed"
  msgstr "The stream was closed"
  
@@ -7039,7 +7420,26 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/apps.tsx
  msgid "The title, the episode and the time left."
  msgstr "The title, the episode and the time left."
-@@ -5696,6 +5993,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
+@@ -5623,10 +5997,18 @@ msgstr "the video app Android picks"
+ msgid "The video output changes when the app opens again."
+ msgstr "The video output changes when the app opens again."
+ 
++#: src/lib/encore/ready.ts
++msgid "the whole season"
++msgstr "the whole season"
++
+ #: src/features/downloads/download-button.tsx
+ msgid "The whole show"
+ msgstr "The whole show"
+ 
++#: src/lib/encore/handskip.ts
++msgid "TheIntroDB has it already"
++msgstr "TheIntroDB has it already"
++
+ #: src/app/settings/page.tsx
+ msgid "Theme"
+ msgstr "Theme"
+@@ -5696,6 +6078,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
  msgid "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  msgstr "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  
@@ -7050,7 +7450,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/sign-in/page.tsx
  msgid "This code has expired."
  msgstr "This code has expired."
-@@ -5740,6 +6041,7 @@ msgstr "This isn't a .wgsl pass file."
+@@ -5740,6 +6126,7 @@ msgstr "This isn't a .wgsl pass file."
  msgid "This isn't a link the app can play."
  msgstr "This isn't a link the app can play."
  
@@ -7058,7 +7458,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -5748,11 +6050,16 @@ msgstr "This item was not found"
+@@ -5748,11 +6135,16 @@ msgstr "This item was not found"
  msgid "This link didn't start: {error}"
  msgstr "This link didn't start: {error}"
  
@@ -7075,7 +7475,7 @@ index 565b0956d..9e29d2c1d 100644
  msgid "This season"
  msgstr "This season"
  
-@@ -5817,6 +6124,10 @@ msgstr "This video didn't load."
+@@ -5817,6 +6209,10 @@ msgstr "This video didn't load."
  msgid "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
  msgstr "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
  
@@ -7086,7 +7486,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/features/player/subtitle-sync.tsx
  msgid "Those were too far apart to be one line. Try another line."
  msgstr "Those were too far apart to be one line. Try another line."
-@@ -5858,14 +6169,24 @@ msgid "Titles, synopses and version names stay in the language the server sends.
+@@ -5858,14 +6254,24 @@ msgid "Titles, synopses and version names stay in the language the server sends.
  msgstr "Titles, synopses and version names stay in the language the server sends."
  
  #: src/app/calendar/page.tsx
@@ -7111,7 +7511,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/hosts/shell/player.ts
  msgid "too many requests"
  msgstr "too many requests"
-@@ -5913,6 +6234,10 @@ msgstr "Trailer"
+@@ -5913,6 +6319,10 @@ msgstr "Trailer"
  msgid "Trailers"
  msgstr "Trailers"
  
@@ -7122,10 +7522,14 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/subtitles.tsx
  msgid "Tried in order for the subtitles the setting below shows."
  msgstr "Tried in order for the subtitles the setting below shows."
-@@ -5989,6 +6314,10 @@ msgstr "Typewriter"
+@@ -5989,6 +6399,14 @@ msgstr "Typewriter"
  msgid "Unaired"
  msgstr "Unaired"
  
++#: src/lib/encore/ready.ts
++msgid "under 2 min"
++msgstr "under 2 min"
++
 +#: src/app/history/page.tsx
 +msgid "Under a minute"
 +msgstr "Under a minute"
@@ -7133,10 +7537,14 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/browsing.tsx
  msgid "Under posters"
  msgstr "Under posters"
-@@ -6275,6 +6604,11 @@ msgstr "Waiting for approval…"
+@@ -6275,6 +6693,15 @@ msgstr "Waiting for approval…"
  msgid "Waiting for peers to send…"
  msgstr "Waiting for peers to send…"
  
++#: src/lib/encore/ready.ts
++msgid "Waiting for room on Real-Debrid to get {what} ready"
++msgstr "Waiting for room on Real-Debrid to get {what} ready"
++
 +#: src/lib/encore/router.ts
 +#: src/lib/encore/your-list.ts
 +msgid "Want to watch"
@@ -7145,7 +7553,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/streams/index.ts
  msgid "Wasted"
  msgstr "Wasted"
-@@ -6292,6 +6626,10 @@ msgstr "Watch along"
+@@ -6292,6 +6719,10 @@ msgstr "Watch along"
  msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  msgstr "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  
@@ -7156,7 +7564,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/playback.tsx
  msgid "Watch parties"
  msgstr "Watch parties"
-@@ -6314,6 +6652,8 @@ msgstr "Watch together"
+@@ -6314,6 +6745,8 @@ msgstr "Watch together"
  #: src/app/discover/page.tsx
  #: src/app/history/page.tsx
  #: src/app/item/_components/actions.tsx
@@ -7165,7 +7573,7 @@ index 565b0956d..9e29d2c1d 100644
  msgid "Watched"
  msgstr "Watched"
  
-@@ -6327,6 +6667,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+@@ -6327,6 +6760,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
  
  #: src/app/settings/page.tsx
  #: src/features/party/in-party.tsx
@@ -7174,7 +7582,7 @@ index 565b0956d..9e29d2c1d 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6382,6 +6724,10 @@ msgstr "What to save"
+@@ -6382,6 +6817,10 @@ msgstr "What to save"
  msgid "What touching or holding the video does."
  msgstr "What touching or holding the video does."
  
@@ -7185,7 +7593,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/_components/reaction-setting.tsx
  msgid "What you can send from a party's chat."
  msgstr "What you can send from a party's chat."
-@@ -6394,6 +6740,10 @@ msgstr "What your Discord profile shows."
+@@ -6394,6 +6833,10 @@ msgstr "What your Discord profile shows."
  msgid "What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in."
  msgstr "What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in."
  
@@ -7196,7 +7604,7 @@ index 565b0956d..9e29d2c1d 100644
  #: src/app/settings/apps.tsx
  msgid "What's playing"
  msgstr "What's playing"
-@@ -6568,14 +6918,39 @@ msgstr "You left the party."
+@@ -6568,14 +7011,43 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  
@@ -7211,6 +7619,10 @@ index 565b0956d..9e29d2c1d 100644
 +#: src/app/history/page.tsx
 +msgid "Your {recapYear}"
 +msgstr "Your {recapYear}"
++
++#: src/lib/encore/ready.ts
++msgid "Your account is fetching as many as it can: Encore asks again by itself, and tells you when it's done"
++msgstr "Your account is fetching as many as it can: Encore asks again by itself, and tells you when it's done"
 +
 +#: src/components/media/no-catalogs.tsx
 +msgid "Your addons"
@@ -7236,13 +7648,17 @@ index 565b0956d..9e29d2c1d 100644
  #: src/lib/playback/player-choice.ts
  msgid "Your own {name}"
  msgstr "Your own {name}"
-@@ -6604,10 +6979,22 @@ msgstr "Your quick filters"
+@@ -6604,10 +7076,26 @@ msgstr "Your quick filters"
  msgid "Your rating"
  msgstr "Your rating"
  
 +#: src/app/settings/account.tsx
 +msgid "Your Real-Debrid"
 +msgstr "Your Real-Debrid"
++
++#: src/lib/encore/ready.ts
++msgid "Your Real-Debrid is full right now: Encore asks again by itself when there's room"
++msgstr "Your Real-Debrid is full right now: Encore asks again by itself when there's room"
 +
 +#: src/app/history/page.tsx
 +msgid "Your stats"

@@ -28,6 +28,12 @@ cd "$WEB"
 # (install scripts skipped: nothing from the dependency tree runs here)
 corepack pnpm install --frozen-lockfile --ignore-scripts --filter "@aiostreams/web..." > /dev/null
 cd packages/web
+# every wording in the catalog, or it shows as a code like "xGqD5I" (0.2.241-0.2.242 shipped two toasts so)
+corepack pnpm exec lingui extract --locale en-GB > /dev/null
+if ! git diff --quiet -- src/locales/en-GB.po; then
+  git checkout -q -- src/locales/en-GB.po
+  echo "The fork's wording isn't all in src/locales/en-GB.po: run lingui extract --locale en-GB there and commit it" >&2; exit 1
+fi
 rm -rf dist-encore
 corepack pnpm exec rsbuild build --env-mode encore > /dev/null
 

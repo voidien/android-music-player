@@ -10,7 +10,8 @@
   Encore's relay), 0.2.239 (Skip intro, recap and credits there, from Encore's sources), 0.2.240 (every sound
   track in a browser, from the server, and the profile's audio pick per show or movie), 0.2.241 (hand skips
   learned, ready borrowed English first, no Copy stream link), 0.2.242 (borrowed English asked for and switched to,
-  failover as today's, a kids profile to today's page).
+  failover as today's, a kids profile to today's page), 0.2.243 (Get it ready on Real-Debrid in their Versions
+  list; the wording of 0.2.241-0.2.242's toasts, which showed as codes).
 - **Looking at /next/ with the look script** (`look.mjs` serves `/next/` from `dist-encore` via page.route):
   Chromium then blocks the page's fetches to TheIntroDB on 127.0.0.1 (Local Network Access). Launch it with
   `--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults` (`LOOK_ARGS`). The real
@@ -113,7 +114,7 @@
   To look at it: build with `sh tools/build_next.sh`, run a test server with the test addon, then a Playwright script
   that signs in at `/next/` and opens `#/library/view:movie:top`, `#/item/series:tt0000002`, `#/search?q=Test`.
 - **Mechanics that bit:** their wording must go in `src/locales/en-GB.po` (`lingui extract --locale en-GB`) or it shows
-  as a code like "xGqD5I"; the ui kit (`packages/ui`) doesn't know `__ENCORE__` (only `packages/web` does: set things
+  as a code like "xGqD5I" (since 0.2.243 `tools/build_next.sh` refuses to build when it's missing any); the ui kit (`packages/ui`) doesn't know `__ENCORE__` (only `packages/web` does: set things
   from the app, as `luffyImage`); next-themes' inline script is refused by Encore's CSP (skipped in Encore's build);
   never commit `dist-encore` in the fork (their built JS holds YouTube's public InnerTube key, which a secret scan
   flags).
@@ -336,6 +337,7 @@
 - **0.2.240:** step 3, third piece: a browser's sound tracks from the server in the new look's player (`lib/encore/sound.ts`, today's `WebSound` ported without its screen-off part; `srv:<n>` tracks in `lib/playback/video.ts`), starting in the profile's pick for the show or movie (`/api/tv/tracks`), else Encore's (English), marked as their player's default track; a pick in their Audio menu kept as the profile's (`rememberAudio`, wrapped around `useShowTrackPicks` in `app/player/page.tsx`). Fork commit 39e9c628f. Tests: tv_web_test "the new look's player: Audio lists the version's sound tracks…", "…Audio → English: from the server…", "…the audio picked is the profile's for the movie".
 - **0.2.241:** step 3, fourth piece: a skip by hand learned for the show in the new look's player (`lib/encore/handskip.ts`, today's `Sponsor.watchHand`/`learn`: `/api/tv/shows/skips/learn`, TheIntroDB's offer with the profile's key; not the Skip button's jumps, not before 3 s of playing), ready borrowed English first whatever the profile's pick (`plan.tracks.borrowed`), and their Copy stream link hidden (Versions, the error screen). Fork commit 6b8f0ea41. Tests: tv_web_test "the new look's player: a skip by hand early in an episode, learned for the show…" (a 6-minute file answered in parts by page.route at the relay's address), "the new look's Versions: no Copy stream link".
 - **0.2.242:** step 3, fifth piece: borrowed English asked about and switched to in the new look's player (`watchBorrow` in `lib/encore/sound.ts`, today's `Borrow.watch`: `/api/tv/addon/borrow` every 20 s, up to 2 h, the `lent` track used at once), failover as today's (`encoreNextVersions` in `lib/encore/playback.ts`: plays here, not `other`, up to 3, each reported with engine `web`), and a kids profile sent to today's page (N21, `adopt` in `session.ts`). Tests: tv_web_test "the new look's player: a version that won't play: the next one, reported in Server stats", "the new look on a kids profile: today's page instead".
+- **0.2.243:** step 3, sixth piece: Get it ready on Real-Debrid in the new look's Versions list (`lib/encore/ready.ts`, today's `readyItem`/`askReady`; `encoreVersion` in playback.ts), and the fork's missing wording added to `en-GB.po` (0.2.241's TheIntroDB offer and 0.2.242's "English audio is ready" showed as codes); `tools/build_next.sh` now refuses a fork whose wording isn't all in the catalog. Fork commit a85d7c97c. Tests: tv_web_test "the new look's Versions: a Not Ready version offers Get it ready on Real-Debrid…", "…asked for, and nothing plays", "…then how far Real-Debrid has got".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

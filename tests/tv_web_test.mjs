@@ -2634,6 +2634,29 @@ try {
     ok(!(await page.locator("[data-ui=player-error]").count()), "the new look's player: a version that won't play: the next one plays instead");
     ok(await page.evaluate(() => fetch("/api/tv/admin/stats").then((r) => r.json()).then((d) => d.problems.some((x) => x.video === "a:movie:tt0000001"
       && x.engine === "web" && /^This version wouldn't play; trying another$/.test(x.message)))), "…and the failure is in Server stats' What went wrong");
+    // (0.2.243) Get it ready on Real-Debrid from their Versions list, with the profile's key (a fake Real-Debrid): a Not
+    // Ready version offers it and asks for it (nothing plays); listed again, it says how far Real-Debrid has got
+    const rdAsk = (u, b, m = "POST") => page.evaluate(([x, y, z]) => fetch(x, { method: z, headers: { "Content-Type": "application/json" }, body: y && JSON.stringify(y) }).then((r) => r.status), [u, b, m]);
+    ok(await rdAsk("/api/tv/debrid", { key: "rdgoodkey0123456789abcdef" }) === 200, "the new look's Get it ready: a profile's Real-Debrid key");
+    await page.evaluate(async () => {   // (today's Get it ready asked for it earlier: off the account, so it's Not Ready again)
+      for (const t of (await (await fetch("/api/tv/debrid/torrents")).json()).torrents) await fetch(`/api/tv/debrid/torrents/${t.id}`, { method: "DELETE" });
+    });
+    await page.goto(BASE + "/next/#/item/movie:tt0000045");
+    const playNr = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    await playNr.waitFor({ timeout: 15000 });
+    await playNr.click();
+    const readyBtn = page.locator("[data-ui=version-action][data-name=ready]").first();
+    await readyBtn.waitFor({ timeout: 15000 });
+    ok(/^(Get it ready on Real-Debrid|Getting it ready on Real-Debrid: \d+%)/.test(await readyBtn.getAttribute("aria-label")),
+      "the new look's Versions: a Not Ready version offers Get it ready on Real-Debrid: " + await readyBtn.getAttribute("aria-label"));
+    ok(await page.locator("[data-ui=version-action][data-name=ready]").count() === 1, "…only on the Not Ready one");
+    await readyBtn.click();
+    await page.locator("[data-sonner-toast]", { hasText: /Asked Real-Debrid for it|Real-Debrid: \d+%|Ready on Real-Debrid/ }).first().waitFor({ timeout: 15000 });
+    ok(!(await page.$("video")), "…asked for, and nothing plays");
+    await page.waitForFunction(() => /^Getting it ready on Real-Debrid: \d+%/.test(document.querySelector("[data-ui=version-action][data-name=ready]")?.getAttribute("aria-label") || ""), null, { timeout: 15000 });
+    ok(true, "the new look's Versions: then how far Real-Debrid has got");
+    await page.keyboard.press("Escape");
+    await rdAsk("/api/tv/debrid", null, "DELETE");
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     await page.getByRole("button", { name: /^(Play|Resume)/ }).first().waitFor({ timeout: 15000 });
     await page.keyboard.press("Escape");

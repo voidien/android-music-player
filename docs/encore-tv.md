@@ -87,8 +87,13 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   `Borrow.watch`); ready while it plays, the Audio menu gets it and it's switched to at once, with a toast. Their
   failover (`useNextVersion`) uses `encoreNextVersions` (`lib/encore/playback.ts`): only versions this browser can play
   (as `Titles.webOk`: Matroska and HEVC only where `canPlayType` says so) and never one marked `other`, up to 3 in a
-  row, each failure reported to Server stats' What went wrong (`/api/tv/report`, engine `web`). Still to come:
-  Get it ready, Wrong episode? and the app's
+  row, each failure reported to Server stats' What went wrong (`/api/tv/report`, engine `web`); their engine's
+  "unplayable" with no engine after it (nothing converts on Encore's server) goes to that failover too (`use-player.ts`).
+  **0.2.243:** Get it ready on Real-Debrid in their Versions list (`lib/encore/ready.ts`, today's `readyItem` and
+  `askReady`): with the profile's key (the list's `debrid`), a version that isn't ready and names its torrent
+  (`hashed`) has a cloud button (in the ⋮ menu on a narrow screen): Get it ready, then how far it has got (`rdNow`),
+  waiting for room, or nobody sharing it (the next one instead). Nothing plays; the alert says when it's done.
+  `encoreVersion` (playback.ts) keeps Encore's versions per item for it. Still to come: Wrong episode? and the app's
   bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. Live TV, recordings and YouTube
   still play in today's player.
 - **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):
