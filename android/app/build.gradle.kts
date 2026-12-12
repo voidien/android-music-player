@@ -12,6 +12,8 @@ val build = (System.getenv("ENCORE_BUILD") ?: System.getenv("GITHUB_RUN_NUMBER")
 // admin has signed in on the app). Two at most; none: a placeholder that never resolves.
 val linkHosts = file("app-links.txt").takeIf { it.exists() }?.readLines()?.map { it.substringBefore('#').trim() }?.filter { it.isNotEmpty() }.orEmpty()
 
+val keystore = System.getenv("ENCORE_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+
 android {
     namespace = "app.encore.android"
     compileSdk = 36
@@ -27,20 +29,23 @@ android {
     }
 
     signingConfigs {
-        // A fixed key, so every new APK installs over the last one. Set ENCORE_KEYSTORE (a path)
-        // and ENCORE_KEYSTORE_PASSWORD to sign with your own key instead.
-        create("release") {
-            storeFile = file(System.getenv("ENCORE_KEYSTORE") ?: "encore-release.jks")
-            storePassword = System.getenv("ENCORE_KEYSTORE_PASSWORD") ?: "encore-sideload"
-            keyAlias = System.getenv("ENCORE_KEY_ALIAS") ?: "encore"
-            keyPassword = System.getenv("ENCORE_KEYSTORE_PASSWORD") ?: "encore-sideload"
+        // The release key lives outside the repo (the old one was committed, and the repo went public on 2026-12-12):
+        // ENCORE_KEYSTORE (a path) and ENCORE_KEYSTORE_PASSWORD, which tools/publish_apk.sh sets. Without them a
+        // release build is unsigned; every published build must keep one key, or phones can't update over the app.
+        if (keystore != null) {
+            create("release") {
+                storeFile = keystore
+                storePassword = System.getenv("ENCORE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ENCORE_KEY_ALIAS") ?: "encore"
+                keyPassword = System.getenv("ENCORE_KEY_PASSWORD") ?: System.getenv("ENCORE_KEYSTORE_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"

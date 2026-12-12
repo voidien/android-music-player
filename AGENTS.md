@@ -70,10 +70,11 @@ The Android app is a shell: the screens are the server's web page, loaded from t
 - compileSdk/targetSdk 35, minSdk 26.
 - Libraries: media3 1.5.1 (exoplayer, session, datasource, database), core-ktx 1.15.0,
   webkit 1.12.1, guava 33.3.1-android.
-- Release signing uses `android/app/encore-release.jks` (committed; password defaults in
-  `app/build.gradle.kts`). Every build must keep this key, or phones can't install updates over
-  the old app. The app's updater (`Updater.kt`) also refuses APKs signed with another key.
-  Changing the key is a user decision: it needs one manual reinstall on every phone.
+- Release signing: the key is outside the repo, `ENCORE_KEYSTORE`/`ENCORE_KEYSTORE_PASSWORD` (tools/publish_apk.sh
+  finds it in ~/.config/encore/). The old key was committed until 2026-12-12 and is public with the repo since: phones
+  still have it (`encore-release-old.jks`, used until they move); the new key (`encore-release.jks`) needs one manual
+  reinstall on every phone (the owner: within a week or so of 2026-12-12). Every build must keep one key, or phones
+  can't install updates over the old app; the updater (`Updater.kt`) also refuses APKs signed with another key.
 - `versionCode` = `ENCORE_BUILD` (set by `tools/publish_apk.sh`: one above the build published last), else the CI run number. Plain local builds are versionCode 1.
 
 ## Web addresses the apps open

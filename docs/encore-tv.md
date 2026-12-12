@@ -167,9 +167,14 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   pages themselves are not in the new look yet.
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with Your
   other settings first (today's `#/account`, 0.2.237: everything the new look's Account doesn't have yet), New
-  for you (today's `#/alerts`) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a
+  for you (its own page since 0.2.247) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a
   Real-Debrid key, Your Real-Debrid too (`#/debrid`; 0.2.234, N27: the key and Get it ready stay on today's page);
   and the screens open on the profile (`/api/tv/screens`), each with Remote, today's `#/remote/<id>` (0.2.235, N28).
+  **New for you** (0.2.247, N25's other option, `lib/encore/alerts.ts`, `app/alerts/page.tsx`): a bell in the
+  navigation (after Activity; not on a kids profile) with a dot while anything is unread (`/api/tv/alerts`, asked on
+  opening and every 30 minutes), and its page (`/alerts`): the week's alerts, newest first, the new ones marked;
+  looking clears the dot (`/api/tv/alerts/seen` with the server's `now`). Each opens where today's page opens it
+  (its `link` on today's page: an episode in today's player, a video on its watch page), N33.
   **The year's recap** (0.2.233, N26): while it's out (`recap` in `/api/me`, 1 Dec – 31 Jan), Activity has
   "Your <year>" (`encore-recap`), opening today's `#/recap`; a kids profile too. No banner on the new look's Home.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.

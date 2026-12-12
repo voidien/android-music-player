@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.247",
+  "date": "2026-12-12",
+  "title": "New for you in the new look",
+  "notes": [
+   "The new look has a bell in its navigation, with a dot while something's new: New episodes of shows you follow, anime you're watching, new videos from channels with a bell, and your reminders. Its page lists them, newest first, and each opens where it always has."
+  ]
+ },
+ {
   "version": "0.2.246",
   "date": "2026-12-12",
   "title": "YouTube channels and playlists in the new look",
@@ -351,16 +359,6 @@
    "On the TV, holding OK on an episode opens its versions, and Wrong episode? is now the last row there. It asks which version played another episode (the one you played last is first), marks it and goes back to the versions.",
    "Holding a version in that list has Wrong episode? in its menu too.",
    "When the version you mark isn't the one playing, nothing starts playing: it's only marked, with Undo on the note."
-  ]
- },
- {
-  "version": "0.2.207",
-  "date": "2026-12-10",
-  "title": "Steadier checks before each release",
-  "notes": [
-   "Nothing changes in the apps. The checks that run before each release no longer fail at random on this PC.",
-   "The cause: a Docker container here (xclone-tailscale-1) keeps restarting every few seconds. Each restart briefly changes the PC's network, and the test browser then dropped pages it was loading. The browser checks now run where they can't see those changes.",
-   "Worth a look on your side: that container has restarted over 11,000 times."
   ]
  }
 ]

@@ -13,7 +13,7 @@
   failover as today's, a kids profile to today's page), 0.2.243 (Get it ready on Real-Debrid in their Versions
   list; the wording of 0.2.241-0.2.242's toasts, which showed as codes), 0.2.244 (Wrong episode? in their
   Versions list), 0.2.245 (an anime's list entry on its page; YouTube's own search), 0.2.246 (YouTube channels' and playlists'
-  pages).
+  pages), 0.2.247 (New for you: a bell and its page).
 - **Looking at /next/ with the look script** (`look.mjs` serves `/next/` from `dist-encore` via page.route):
   Chromium then blocks the page's fetches to TheIntroDB on 127.0.0.1 (Local Network Access). Launch it with
   `--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults` (`LOOK_ARGS`). The real
@@ -343,6 +343,7 @@
 - **0.2.244:** step 3, seventh piece: Wrong episode? in the new look's Versions list (`features/versions/wrong-episode.tsx`, today's `wrongEpisode`: `/api/tv/addon/wrong-episode` with `was`, the release's right file played from the start, Not sure, Undo; `playsHere` exported from playback.ts). Tests: tv_web_test "the new look's Wrong episode?: which episode it was…", "…the release's numbering put right…", "…Undo takes it back".
 - **0.2.245:** step 4: an anime's list entry on its page in the new look (`app/item/_components/anime.tsx`: status, episodes watched, score, sub or dub; `/api/tv/anime/<id>`, `POST /api/tv/anime/list`; seasons, arcs and filler link to today's `#/anime/<id>`, N32) and YouTube's own search (`#/search?in=youtube`, `youtubeSearch`, Discover's Search YouTube; N31). Tests: tv_web_test "the new look: an anime's page has your anime list's entry…", "…One more episode watched…", "…and only an anime's page has it", "the new look: Search YouTube from its library finds videos alone…", "…and the main search still finds no YouTube".
 - **0.2.246:** step 4: YouTube channels' and playlists' pages in the new look (`ytchannel:<id>`, `ytlist:<id>` as collections of their videos: `youtubeParentById`, `youtubeMembers` in `lib/encore/youtube.ts`; Subscribe, Bell and today's other tabs in `app/item/_components/youtube-channel.tsx`; a video's channel linked in Details; YouTube's search asked once with a Channels and playlists row). Tests: tv_web_test "the new look: a YouTube video's page links its channel", "…a YouTube channel's page lists its videos…", "…and its next page from YouTube…", "…Subscribe…", "…its Bell…", "…a YouTube playlist's page…", "…YouTube's search has its channels and playlists too".
+- **0.2.247:** step 4: New for you in the new look (`lib/encore/alerts.ts`, `app/alerts/page.tsx`, `NewForYouIcon` in `components/shell/layout.tsx`: a bell with a dot while unread, its page, seen on looking; each alert opens on today's page, N33). Tests: tv_web_test "the new look: the bell has a dot while something's new", "…New for you, newest first…", "…looking clears the dot…", "the new look's New for you: its own page".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
@@ -567,6 +568,19 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
   - `node tests/tv_web_test.mjs` (about 5 minutes; needs ffmpeg)
   - `node --check` any JS you touch, and don't hide its output: an inline `//` once ate a line.
 - **tv_web_test races:** wait for the page you mean (hash and heading), not a class that another page has too. Home loads its rows one by one now.
+- **GitHub again (2026-12-12):** the owner got `voidien` back, made `github.com/voidien/android-music-player` public,
+  and set Forgejo to push-mirror every branch there (Forgejo stays `origin`; servers still fetch from Forgejo).
+  `.github/workflows/checks.yml` runs `tools/ci-full.sh gh` on GitHub's free runners for each push to the release
+  branch (about 15 minutes; logs kept as the run's `ci-logs`): a second run, not the gate, which stays the full
+  cycle on the PC until the owner says otherwise. The apps' workflows (`android.yml`, `android-tv.yml`) are switched
+  off on GitHub (`gh workflow disable`): APKs are published from the PC. GitHub's ffmpeg is older (6 against 9), so
+  tests that measure what ffmpeg makes allow a little room (borrowed subtitles: 0.1 s).
+- **The phone app's key (2026-12-12):** the old one was committed (public with the repo now). A new key is at
+  `~/.config/encore/encore-release.jks` (password in `.pass` beside it); the old one, which phones have, at
+  `encore-release-old.jks`, is what `tools/publish_apk.sh phone` signs with until every phone moves (the owner: within
+  a week or so; then switch its default, publish, each phone reinstalls once, and an admin signs in on the app so the
+  server publishes the new certificate for app links). The key and its default password are out of the repo, and a
+  release build without `ENCORE_KEYSTORE` is unsigned.
 - **Test runs (the owner, 2026-11-04):** while fixing, run only the tests a change touches; the full `tv_web_test.mjs` once, right before each push (about 3 minutes here, 3 in CI). CI stays as it is.
 - **waitForFunction doesn't wait on a fetch:** a predicate that returns a Promise counts as true at once. To wait on the server, use the tests' `waitFor(page, fn, arg, opts)`, which asks again until it's true. This was the "and locks it: only admins change it" flake (0.2.110, 0.2.120): it read the profile before the lock had been sent.
 

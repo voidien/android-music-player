@@ -2468,6 +2468,29 @@ try {
         return /Fake Channel/.test(r) && /Fake Playlist/.test(r); }, null, { timeout: 20000 });
       ok(true, "the new look: YouTube's search has its channels and playlists too");
     }
+    // New for you in the new look (0.2.247): a bell with a dot while something's new; its page lists them and clears the dot
+    {
+      const fakeAlerts = { now: 2000, seen: 1000, unread: 1, items: [
+        { key: "ep:a:series:tt0000002:2:3", kind: "episode", title: "Test Show", sub: "S2 E3 · Episode 3", thumb: null, link: "#/play/a%3Aseries%3Att0000002%3A2%3A3", at: 1500 },
+        { key: "yt:vvvvvvvvvv2", kind: "video", title: "Fake Channel", sub: "Second Video", thumb: null, link: "#/watch/vvvvvvvvvv2", at: 900 }] };
+      let seenAt = null;
+      await page.route("**/api/tv/alerts", (r) => r.fulfill({ json: fakeAlerts }));
+      await page.route("**/api/tv/alerts/seen", (r) => { seenAt = r.request().postDataJSON().at; r.fulfill({ json: { ok: true, seen: seenAt } }); });
+      await page.goto(BASE + "/next/#/");
+      await page.reload();
+      await page.locator("[data-ui=alerts-dot]").first().waitFor({ timeout: 20000 });
+      ok(true, "the new look: the bell has a dot while something's new");
+      await page.locator("[data-name=alerts]:visible").first().click();
+      await page.waitForFunction(() => location.hash === "#/alerts" && document.querySelectorAll("[data-ui=alert]").length === 2, null, { timeout: 15000 });
+      const rows = await page.$$eval("[data-ui=alert]", (r) => r.map((x) => [x.getAttribute("href"), !!x.dataset.fresh, x.textContent.replace(/\s+/g, " ").trim()]));
+      ok(rows[0][0] === "/#/play/a%3Aseries%3Att0000002%3A2%3A3" && rows[0][1] && /New ?New episode/.test(rows[0][2]) && /Test Show/.test(rows[0][2])
+        && rows[1][0] === "/#/watch/vvvvvvvvvv2" && !rows[1][1],
+        "the new look: New for you, newest first, the new ones marked, each opening on today's page (" + JSON.stringify(rows) + ")");
+      await page.locator("[data-ui=alerts-dot]").first().waitFor({ state: "detached", timeout: 10000 });
+      ok(seenAt === 2000, "the new look's New for you: looking clears the dot (seen up to the server's now)");
+      await noError("New for you");
+      await page.unroute("**/api/tv/alerts/seen"); await page.unroute("**/api/tv/alerts");
+    }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!/YouTube/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: YouTube isn't a row there");
@@ -2628,9 +2651,9 @@ try {
     ok(true, "the new look's Your other settings: today's Account");
     await page.goto(BASE + "/next/#/settings?tab=account");
     await moreCard.waitFor({ timeout: 15000 });
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/alerts", { timeout: 15000 }),
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/alerts", { timeout: 15000 }),
       moreCard.getByRole("button", { name: "Open" }).nth(1).click()]);
-    ok(true, "the new look's New for you: today's page");
+    ok(true, "the new look's New for you: its own page (0.2.247)");
     // (0.2.234) Your Real-Debrid in More of Encore TV, only with a key (a fake Real-Debrid): today's page
     const rdPost = (m, b) => page.evaluate(([m, b]) => fetch("/api/tv/debrid", { method: m, headers: { "Content-Type": "application/json" },
       body: b && JSON.stringify(b) }).then((r) => r.status), [m, b]);

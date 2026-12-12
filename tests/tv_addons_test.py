@@ -650,7 +650,11 @@ def main():
               code in (200, 206) and abs(float(pr["format"]["duration"]) - 40) < 0.3 and pr["streams"][0]["tags"]["language"] == "eng"
               and "from the 1080p version" in pr["streams"][0]["tags"].get("title", ""))
         vtt = a.req(bsub["url"])[2].decode()
-        check("borrowed tracks: the subtitles moved onto the 4K's time (5.0 s there is 3.5 s here)", "00:00:03.50" in vtt and "Hello there" in vtt)
+        # (the line-up is measured from the two versions' sound: another ffmpeg can land a few hundredths off, which no
+        # one sees in subtitles. GitHub's runner, 2026-12-12: its ffmpeg 6, against 9 on the owner's PC)
+        cue = re.search(r"(\d\d):(\d\d):(\d\d)\.(\d\d\d) --> [^\n]*\n(?:[^\n]+\n)*?Hello there", vtt)
+        at = cue and int(cue[1]) * 3600 + int(cue[2]) * 60 + int(cue[3]) + int(cue[4]) / 1000
+        check(f"borrowed tracks: the subtitles moved onto the 4K's time (5.0 s there is 3.5 s here: {at})", bool(cue) and abs(at - 3.5) <= 0.1)
         check("borrowed tracks: only with the link the server made, only for this profile",
               a.req(lent["audio"].split("?")[0])[0] == 403 and b.req(lent["audio"])[0] in (403, 404))
         check("borrowed tracks: none for a version that has English already",

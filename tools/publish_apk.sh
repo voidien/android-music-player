@@ -10,7 +10,10 @@
 # Run it from a clean checkout of a commit already on origin's main, after the checks are green. Needs JAVA_HOME
 # (JDK 17) and ANDROID_HOME. The build number is one above the build published last (set ENCORE_BUILD to choose).
 # Encore TV's key: ENCORE_TV_KEYSTORE and ENCORE_TV_KEYSTORE_PASSWORD, else ~/.config/encore/encoretv-release.jks
-# with its password in encoretv-release.pass beside it. The phone app's key is in the repo.
+# with its password in encoretv-release.pass beside it. The phone app's: ENCORE_KEYSTORE and ENCORE_KEYSTORE_PASSWORD,
+# else ~/.config/encore/encore-release-old.jks and its .pass: the key phones have now, committed until 2026-12-12 and
+# public with the repo since, used until every phone has moved to the new one (encore-release.jks, made 2026-12-12;
+# the owner: within a week or so). Then this default becomes encore-release.jks.
 # --dry-run: build and show version.json, publish nothing.
 set -eu
 SRC=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,6 +51,19 @@ if [ "$DIR" = android-tv ]; then
   "$(tool keytool)" -list -keystore "$ENCORE_TV_KEYSTORE" -storepass:env ENCORE_TV_KEYSTORE_PASSWORD \
     -alias "${ENCORE_TV_KEY_ALIAS:-encoretv}" >/dev/null 2>&1 \
     || die "The signing key doesn't open with that password, or has no key named ${ENCORE_TV_KEY_ALIAS:-encoretv}."
+fi
+
+if [ "$DIR" = android ]; then
+  if [ -z "${ENCORE_KEYSTORE:-}" ]; then
+    ENCORE_KEYSTORE="$HOME/.config/encore/encore-release-old.jks"
+    PASSFILE="$HOME/.config/encore/encore-release-old.pass"
+    [ -f "$PASSFILE" ] && ENCORE_KEYSTORE_PASSWORD=$(tr -d '\r\n' < "$PASSFILE")
+  fi
+  { [ -f "$ENCORE_KEYSTORE" ] && [ -n "${ENCORE_KEYSTORE_PASSWORD:-}" ]; } || die "No Encore signing key (see the top of this script)."
+  export ENCORE_KEYSTORE ENCORE_KEYSTORE_PASSWORD
+  "$(tool keytool)" -list -keystore "$ENCORE_KEYSTORE" -storepass:env ENCORE_KEYSTORE_PASSWORD \
+    -alias "${ENCORE_KEY_ALIAS:-encore}" >/dev/null 2>&1 \
+    || die "The signing key doesn't open with that password, or has no key named ${ENCORE_KEY_ALIAS:-encore}."
 fi
 
 WORK=$(mktemp -d)
