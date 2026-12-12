@@ -413,9 +413,12 @@ def main():
         a.j("/api/admin/settings", method="POST", body={"trusted_proxies": ""})
         time.sleep(2.1)
         ts = {t["name"]: t for t in a.j("/api/admin/bandwidth")["tailscale"]}
-        check("Bandwidth: Tailscale's own counters, direct and relayed (a container without them: says so)",
-              ts["encore"]["available"] is False and ts["encore-tv"]["available"] and ts["encore-tv"]["since_direct"] == 4000000
-              and ts["encore-tv"]["since_relayed"] == 1000000 and ts["encore-tv"]["now_direct_mbps"] > 0 and ts["encore-tv"]["now_relayed_mbps"] > 0)
+        # (the fake's counters go up a step each time they're read: 4 MB direct, 1 MB relayed. The server also reads
+        # them every 30 s from its start, so a slow run has read them more than twice by now: any whole number of steps)
+        tv_ts = ts["encore-tv"]
+        check(f"Bandwidth: Tailscale's own counters, direct and relayed (a container without them: says so) ({tv_ts.get('since_direct')}, {tv_ts.get('since_relayed')})",
+              ts["encore"]["available"] is False and tv_ts["available"] and tv_ts["since_direct"] > 0 and tv_ts["since_direct"] % 4000000 == 0
+              and tv_ts["since_relayed"] * 4 == tv_ts["since_direct"] and tv_ts["now_direct_mbps"] > 0 and tv_ts["now_relayed_mbps"] > 0)
 
         # --- a device never gets the link itself: versions always play through the server (the owner, 2026-11-04: Real-Debrid
         # and the addon only ever see the server's address)

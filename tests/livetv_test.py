@@ -87,6 +87,7 @@ def main():
         st1 = a.j("/api/tv/addon")
         check("switched on: the Live tab, and Movies doesn't open for Live TV alone", st1["live"] is True and st1["any"] is False)
         a.j(f"/api/admin/livetv/{lid}/check?wait=1", method="POST")   # (its guides are read in the background: here, waited for)
+        guide_read = time.time()
 
         # --- the Live tab: channels by group, with what's on
         lv = a.j("/api/tv/livetv")
@@ -281,7 +282,15 @@ def main():
         check("a link without its signature is refused", a.req(plan["url"].split("?")[0])[0] == 403)
 
         # --- recording (the Guide: hold OK → Record; plan item 10): the shared tuner's pieces copied as they come, the
-        # profile's own, watchable while it records
+        # profile's own, watchable while it records.
+        # (the fake guide moves on at each half hour: Morning News read before one, then a guide read after it, didn't
+        # match, "that programme isn't in the channel's guide", r246c. So: on the edge, wait for it; once past one, the
+        # guide read again; and what's on now and next asked afresh)
+        if 1800 - time.time() % 1800 < 120:
+            time.sleep(1800 - time.time() % 1800 + 1)
+        if int(time.time()) // 1800 != int(guide_read) // 1800:
+            a.j(f"/api/admin/livetv/{lid}/check?wait=1", method="POST")
+        on_now, wx = a.j(f"/api/tv/livetv/guide?start={int(time.time()) - 600}&hours=2")["programmes"][news["id"]][:2]
         rec = a.j("/api/tv/livetv/record", method="POST", body={"channel": news["id"], "start": on_now["start"]})
         check("Record on a programme on now: from now on", rec["on"] is True and rec["item"]["title"] == "Morning News" and rec["item"]["name"] == "Test News")
         rid = rec["item"]["id"]

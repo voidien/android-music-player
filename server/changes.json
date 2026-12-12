@@ -1,9 +1,19 @@
 [
  {
+  "version": "0.2.254",
+  "date": "2026-12-12",
+  "title": "Two more of the release checks made steadier (nothing changes for you)",
+  "notes": [
+   "Nothing changes for you: more of the checks run before each release made steadier."
+  ]
+ },
+ {
   "version": "0.2.253",
   "date": "2026-12-12",
   "title": "Two of the release checks made steadier (nothing changes for you)",
-  "notes": []
+  "notes": [
+   "Nothing changes for you: two of the checks run before each release made steadier."
+  ]
  },
  {
   "version": "0.2.252",
@@ -336,14 +346,6 @@
    "A title's page shows the cast and crew with their pictures, More like this, seasons and episodes, and where you left off. Play or Resume opens today's player for now, and Back brings you back.",
    "A person's page lists their films and shows, and Home shows what's coming this week from the shows you follow.",
    "The heart puts a title on Your list, and Your list is in the new look's side menu."
-  ]
- },
- {
-  "version": "0.2.214",
-  "date": "2026-12-11",
-  "title": "One addon for several profiles at once",
-  "notes": [
-   "Profiles & server → One addon for several profiles: tick the profiles, paste an addon's install link, and each of them gets it as their own addon in one go. The link is checked once, and if it doesn't work nobody's addon changes."
   ]
  }
 ]

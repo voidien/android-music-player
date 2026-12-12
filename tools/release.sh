@@ -20,6 +20,8 @@ PARENT=$(git rev-parse origin/ccr-24ed2358-dv4y3a)
 [ "$PARENT" = "$(git rev-parse origin/android-app)" ] || { echo "not released: the two release branches differ"; exit 1; }
 git merge-base --is-ancestor "$PARENT" HEAD || { echo "not released: this isn't built on the last release ($PARENT)"; exit 1; }
 grep -q "\"${OLD//./\\.}\"" server/app.py || { echo "not released: the server isn't at $OLD"; exit 1; }
+# (What's new shows the "- " lines; a version without one fails tests/test_changes.py until the next release: 0.2.253 had none)
+grep -qE '^- [^ ]' "$MSG" || { echo "not released: $MSG has no \"- \" line for What's new (even \"- Nothing changes for you: ...\")"; exit 1; }
 
 if [ -n "$LINE" ]; then
   python3 - "$OLD" "$LINE" <<'PY'

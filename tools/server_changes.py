@@ -56,6 +56,14 @@ def from_git():
 
 def main(argv):
     entries = from_git()
+    try:   # (a version whose commit had no "- " line keeps a note written in the file since, as 0.2.253's)
+        with open(OUT) as f:
+            had = {e["version"]: e["notes"] for e in json.load(f) if e.get("notes")}
+    except (OSError, ValueError):
+        had = {}
+    for e in entries:
+        if not e["notes"] and had.get(e["version"]):
+            e["notes"] = had[e["version"]]
     if len(argv) >= 2 and argv[0] == "--next":
         with open(os.path.join(SRC, "server", "app.py")) as f:
             now = VERSION.search(f.read()).group(1)
