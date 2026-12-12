@@ -2523,7 +2523,31 @@ try {
           "the new look's Calendar: an episode on the day it's out, with no time (" + calText.slice(0, 200) + ")");
       }
       await noError("the Calendar");
-      if (!followed) await follow(false);
+      // (N34, the owner 2026-12-12) anime you're Watching too, its next episode at AniList's time (as the Kitsu show the
+      // new look opens it as), and your Remind me's: a show's episode reminded though the show isn't followed
+      await follow(false);
+      const was = await page.evaluate(() => fetch("/api/tv/anime/1002").then((r) => r.json()).then((d) => d.anime.entry));
+      const post = (url, body) => page.evaluate(([url, body]) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) }).then((r) => r.status), [url, body]);
+      await post("/api/tv/anime/list", { id: 1002, status: "CURRENT" });
+      const remindSt = await post("/api/tv/reminders", { kind: "series", show: "tt0000002", season: 2, episode: 4 });
+      const cal2 = await page.evaluate(() => { const d = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+        return fetch(`/api/tv/addon/calendar?from=${d(-3)}&to=${d(10)}`).then((r) => r.json()); });
+      const an = (cal2.episodes || []).find((e) => e.id === "kitsu:2:5"), ids2 = (cal2.episodes || []).map((e) => e.id);
+      ok(an && an.show === "kitsu:2" && an.episode === 5 && /T\d\d:\d\d/.test(an.released) && Math.abs(Date.parse(an.released) - (Date.now() + 2 * 86400000)) < 3600000,
+        "the Calendar: an anime you're Watching, its next episode at AniList's airing time, as its Kitsu show (" + JSON.stringify(an) + ")");
+      ok(remindSt === 200 && ids2.includes("tt0000002:2:4") && !ids2.includes("tt0000002:2:3"),
+        "the Calendar: a Remind me's episode, of a show not followed (only that one) (" + ids2.join() + ")");
+      await page.goto(BASE + "/next/#/calendar");
+      const anDay = new Date(an ? Date.parse(an.released) : 0);
+      if (anDay.getMonth() === new Date().getMonth()) {
+        await page.waitForFunction(() => /Test Anime/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 20000 });
+        ok(true, "the new look's Calendar: the anime you're Watching on it");
+      }
+      await noError("the Calendar with anime and Remind me's");
+      await post("/api/tv/reminders", { kind: "series", show: "tt0000002", season: 2, episode: 4, remove: true });
+      await post("/api/tv/anime/list", was ? { id: 1002, status: was.status } : { id: 1002, remove: true });
+      if (followed) await follow(true);
     }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });

@@ -5902,14 +5902,15 @@ index 000000000..5522bb6bb
 +}
 diff --git a/packages/web/src/lib/encore/calendar.ts b/packages/web/src/lib/encore/calendar.ts
 new file mode 100644
-index 000000000..e5a1597ca
+index 000000000..8887dbf92
 --- /dev/null
 +++ b/packages/web/src/lib/encore/calendar.ts
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,61 @@
 +/*
 + * Encore TV's Calendar in the new look (step 4, i4): their Calendar page, from the shows you follow (Shows you
-+ * follow): each episode out in the month it shows, watched or not (`/api/tv/addon/calendar`, tv.py). Movies and
-+ * anime aren't on it yet.
++ * follow): each episode out in the month it shows, watched or not (`/api/tv/addon/calendar`, tv.py). Since 0.2.256
++ * (N34) also each anime you're Watching's next episode (at AniList's time: `kitsu:<id>`, the show an anime opens as)
++ * and your Remind me's, all from the same answer. No movies on it.
 + */
 +import type { Query } from '@/lib/jellyfin/client';
 +import { encore } from './api';

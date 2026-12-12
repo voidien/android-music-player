@@ -564,8 +564,15 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
 - **Kotlin** (`android-tv/`) compiles only in CI (the android-tv job), unless you have the Android SDK.
   - Pure-Kotlin unit tests: `testDebugUnitTest` (SoundDspTest).
   - `tools/sync_shared.py --check`: `Passkeys.kt` must match between `android/` and `android-tv/`.
-- **Local checks before a push:** all of them in one run, `tools/ci-full.sh <tag>` (ends "CYCLE GREEN"; logs in
-  /tmp/encore-ci/<tag>). It waits for memory before each suite and, if the PC runs short during one, stops that
+- **Checks before a release (since 2026-12-12: GitHub, the owner's "allow GitHub to gate releases. Use minimal local
+  resources"):** commit the candidate in a worktree, then `sh tools/gh-ci.sh`: it pushes it as `roadie/ci-<commit>`,
+  Forgejo mirrors that to GitHub, `.github/workflows/checks.yml` runs all of `tools/ci-full.sh` there (about 15
+  minutes), and it waits (asking GitHub once a minute) and ends "CYCLE GREEN" or with the failure (logs: `gh run
+  download <id> -R voidien/android-music-player -n ci-logs`). Then `tools/release.sh gh <old> <new> <message file>
+  [<handover line file>]` releases exactly that commit (it asks GitHub; it refuses anything else) and deletes the
+  `roadie/ci-` branch. On this PC run only the checks a change touches.
+- **The same run on this PC** (only when the owner asks): `tools/ci-full.sh <tag>` (ends "CYCLE GREEN"; logs in
+  /tmp/encore-ci/<tag>), then `tools/release.sh <tag> ...`. It waits for memory before each suite and, if the PC runs short during one, stops that
   suite and runs it again when there's room, so it never has to be stopped from outside (the owner's pick,
   2026-11-07). Then `tools/release.sh <tag> <old> <new> <message file> [<handover line file>]` releases exactly the
   tree that run passed (it refuses anything else), on top of the last release, to both release branches. What it
@@ -579,8 +586,8 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
 - **GitHub again (2026-12-12):** the owner got `voidien` back, made `github.com/voidien/android-music-player` public,
   and set Forgejo to push-mirror every branch there (Forgejo stays `origin`; servers still fetch from Forgejo).
   `.github/workflows/checks.yml` runs `tools/ci-full.sh gh` on GitHub's free runners for each push to the release
-  branch (about 15 minutes; logs kept as the run's `ci-logs`): a second run, not the gate, which stays the full
-  cycle on the PC until the owner says otherwise. The apps' workflows (`android.yml`, `android-tv.yml`) are switched
+  branch and each `roadie/ci-*` candidate (about 15 minutes; logs kept as the run's `ci-logs`): the release gate
+  since 2026-12-12 (the owner's pick), see "Checks before a release". The apps' workflows (`android.yml`, `android-tv.yml`) are switched
   off on GitHub (`gh workflow disable`): APKs are published from the PC. GitHub's ffmpeg is older (6 against 9), so
   tests that measure what ffmpeg makes allow a little room (borrowed subtitles: 0.1 s).
 - **The phone app's key (2026-12-12):** the old one was committed (public with the repo now). A new key is at

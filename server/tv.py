@@ -3315,7 +3315,10 @@ class AddonRoutes:
     def api_tv_addon_calendar(self, qs):
         """The new look's Calendar: the followed shows' episodes out between ?from= and ?to= (dates, at most 62 days
         apart), watched or not, soonest first: {"episodes": [{id, name, season, episode, released, thumb, show,
-        show_name, poster, background, seen}]} (one show's page each, as New episodes asks; kept as it keeps them)."""
+        show_name, poster, background, seen}]} (one show's page each, as New episodes asks; kept as it keeps them).
+        And (N34, the owner 2026-12-12) the next episode of each anime the profile is Watching, at AniList's airing time
+        (as the Kitsu show the new look opens an anime as: one without a known Kitsu id isn't shown), and its Remind
+        me's: a show's episode, an anime's (Live TV programmes are the Guide's)."""
         start, end = self.q1(qs, "from"), self.q1(qs, "to")
         if not all(re.match(r"^\d{4}-\d{2}-\d{2}$", d) for d in (start, end)):
             raise ValueError("from and to: dates (YYYY-MM-DD)")
@@ -3338,8 +3341,57 @@ class AddonRoutes:
         jobs = [FANOUT.submit(of, f) for f in follows]
         concurrent.futures.wait(jobs, timeout=30)
         found = [e for j in jobs if j.done() and not j.exception() for e in j.result()]
+        found += [e for e in self.calendar_more(start, end) if e["id"] not in {x["id"] for x in found}]
         found.sort(key=lambda e: (e["released"], e["show_name"] or "", e["season"], e["episode"]))
         self.send_json({"episodes": found[:500]})
+
+    def calendar_more(self, start, end):
+        """The Calendar's anime you're Watching (each one's next episode) and Remind me's, between two dates."""
+        out, seen = [], set()
+
+        def put(e):
+            if e["id"] not in seen and e["released"] and start <= e["released"][:10] <= end:
+                seen.add(e["id"])
+                out.append(e)
+
+        def iso(at):
+            return time.strftime("%Y-%m-%dT%H:%M:%S.0000000Z", time.gmtime(at))
+
+        def anime_ep(card, kitsu, episode, at):
+            sc = anime.show_card(card)
+            return {"id": f"kitsu:{kitsu}:{episode}", "name": None, "season": 1, "episode": episode, "released": iso(at),
+                    "thumb": card.get("banner") or card.get("poster"), "show": f"kitsu:{kitsu}",
+                    "show_name": sc.get("show_name") or card.get("name"), "poster": card.get("poster"), "background": card.get("banner"),
+                    "seen": False}
+
+        reminded = app.store.reminders(self.uid)
+        if app.has_feature(self.user, "tv_anime"):
+            watching = [e for e in app.store.anime_list(self.uid) if e["status"] in ("CURRENT", "REPEATING")][:100]
+            ids = [e["anilist_id"] for e in watching] + [r["item"]["id"] for r in reminded if r["item"].get("type") == "anime"]
+            try:
+                cards = anime.cards_of(list(dict.fromkeys(ids))[:150]) if ids else {}
+            except Exception:   # (AniList busy or down: the Calendar's shows still come)
+                cards = {}
+            for e in watching:
+                c = cards.get(e["anilist_id"])
+                nxt = (c or {}).get("next") or {}
+                k = c and anime.animemap.kitsu_known(e["anilist_id"])
+                if k and nxt.get("at") and nxt.get("episode"):
+                    put(anime_ep(c, k, nxt["episode"], nxt["at"]))
+            for r in reminded:
+                it = r["item"]
+                c = cards.get(it.get("id")) if it.get("type") == "anime" else None
+                k = c and anime.animemap.kitsu_known(it["id"])
+                if k:
+                    put(anime_ep(c, k, it["episode"], r["at"]))
+        if app.has_feature(self.user, "tv_addons"):
+            for r in reminded:
+                it = r["item"]
+                if it.get("type") == "addon" and it.get("item") and it.get("show"):
+                    put({"id": it["item"], "name": it.get("episode_name"), "season": it["season"], "episode": it["episode"],
+                         "released": it.get("released") or iso(r["at"]), "thumb": it.get("thumb"), "show": it["show"],
+                         "show_name": it.get("name"), "poster": it.get("poster"), "background": None, "seen": False})
+        return out
 
     def api_tv_addon_new_episodes(self, qs):
         new, soon = self.followed_episodes()
