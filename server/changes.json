@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.240",
+  "date": "2026-12-12",
+  "title": "The new look's player has every sound track in a browser",
+  "notes": [
+   "In a browser, the new look's player now lists all of a version's sound tracks in its Audio menu, as today's player does. A browser can only play a file's first track itself, so the others come from the server, in step with the picture.",
+   "It starts in English, or in the language you picked for that show or movie last time, on any device. The audio you pick there is kept for the next episode."
+  ]
+ },
+ {
   "version": "0.2.239",
   "date": "2026-12-12",
   "title": "Skip intro in the new look's player",
@@ -360,17 +369,6 @@
    "Go straight to an episode by typing its number with the remote, or in the Go to episode box on a computer or phone.",
    "Hide watched and Newest first switches sit above the list.",
    "Only the open block is drawn, so these pages open much faster on the TV."
-  ]
- },
- {
-  "version": "0.2.200",
-  "date": "2026-11-13",
-  "title": "English audio comes from the smallest version that has it",
-  "notes": [
-   "When Encore adds English audio to a version, it now takes it from the smallest version that has English, so it's ready much sooner. Only the English sound is kept, but the whole file has to be read, so a big 4K file took far longer than a small one with the same English track.",
-   "It still prefers a dual-audio version (it's how the English is lined up) and one that's already on Real-Debrid.",
-   "The list of versions to take English from shows the smallest first.",
-   "The next episodes follow a version only if you picked it yourself."
   ]
  }
 ]

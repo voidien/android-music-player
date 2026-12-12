@@ -1072,10 +1072,38 @@ index 037dfb691..275e7de73 100644
      const programme = programmeAt(shownProgrammes, at);
      return (
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
-index cc66a9875..ce8f8f0b5 100644
+index cc66a9875..82e5965c1 100644
 --- a/packages/web/src/app/player/page.tsx
 +++ b/packages/web/src/app/player/page.tsx
-@@ -1130,7 +1130,8 @@ function Player({
+@@ -15,6 +15,7 @@ import {
+ import { Button } from '@aiostreams/ui/button';
+ import { copyToClipboard } from '@aiostreams/ui/utils/clipboard';
+ import { cn } from '@aiostreams/ui/core/styling';
++import { rememberAudio } from '@/lib/encore/sound';
+ import { useSession } from '@/lib/jellyfin/session';
+ import { useItem } from '@/lib/jellyfin/queries';
+ import {
+@@ -1057,7 +1058,18 @@ function Player({
+           }
+     );
+   const queue = useQueue(item, next.playlist);
+-  const controls = useShowTrackPicks(player, item, source);
++  const picked = useShowTrackPicks(player, item, source);
++  // Encore TV: the audio you pick is the profile's for the show or movie, on every device (lib/encore/sound.ts)
++  const controls: typeof picked = __ENCORE__
++    ? {
++        ...picked,
++        setAudio: (id: string) => {
++          picked.setAudio(id);
++          const lang = picked.audioTracks.find((t) => t.id === id)?.lang;
++          if (lang) rememberAudio(item.Id, lang);
++        },
++      }
++    : picked;
+   // Here rather than in a view, so it skips in picture-in-picture too.
+   const skipping = useSegmentSkip({
+     items: segments,
+@@ -1130,7 +1142,8 @@ function Player({
                        ? { id: next.playlist, onPlay: next.playEntry }
                        : undefined
                    }
@@ -3130,10 +3158,10 @@ index 000000000..be5ff36ed
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..fe4fd01ce
+index 000000000..5fe05ac0a
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,448 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -3151,6 +3179,7 @@ index 000000000..fe4fd01ce
 +} from '@/lib/jellyfin/types';
 +import { encore } from './api';
 +import { splitId } from './map';
++import { noteSound, pickIdOf } from './sound';
 +
 +const TICKS_PER_SECOND = 10_000_000;
 +
@@ -3179,6 +3208,10 @@ index 000000000..fe4fd01ce
 +  container?: string;
 +  version?: EncoreVersion;
 +  subtitles?: { id: string; lang?: string; label?: string; url: string }[];
++  /** The version's sound tracks from the server, for a browser (sound.ts). */
++  sound?: string;
++  /** Which audio to start in: Encore's picks for the show, else English. */
++  tracks?: { audio?: string[] };
 +}
 +
 +/** A movie's or an episode's key on Encore (`movie`, `tt…`), or null for anything else. */
@@ -3284,6 +3317,13 @@ index 000000000..fe4fd01ce
 +    (plan.version ? source(plan.version, runTimeTicks) : undefined);
 +  if (playing) {
 +    playing.Path = new URL(plan.url, location.href).toString();
++    if (plan.sound)
++      noteSound(
++        playing.Path,
++        plan.sound,
++        plan.tracks?.audio ?? ['en'],
++        pickIdOf(a.kind, a.item)
++      );
 +    playing.Container = plan.container || playing.Container;
 +    playing.MediaStreams = subtitleStreams(plan);
 +    if (!sources.includes(playing)) sources.unshift(playing);
@@ -5022,6 +5062,329 @@ index 000000000..8ad7d9ea3
 +    retry,
 +  };
 +}
+diff --git a/packages/web/src/lib/encore/sound.ts b/packages/web/src/lib/encore/sound.ts
+new file mode 100644
+index 000000000..c883fc273
+--- /dev/null
++++ b/packages/web/src/lib/encore/sound.ts
+@@ -0,0 +1,317 @@
++/*
++ * Encore TV: a browser's sound tracks from the server, in their player (step 3). A browser plays only a file's first
++ * sound track, and not at all when it can't decode it (AC3, E-AC3, DTS, TrueHD: most films' sound in Chrome). So, as
++ * today's player does (`WebSound` in web-tv/app.js, the server's webaudio.py), the version's tracks come from Encore
++ * (`plan.sound`): each one Encore can send as Opus or AAC, in step with the picture, and the borrowed English one when
++ * it's ready. Picking one mutes the video and plays it beside it; the file's own first track, when the browser
++ * decodes it, plays as it is.
++ */
++import { iso6392ToIso6391 } from '@aiostreams/core/src/utils/languages';
++import { sameLanguage } from '@/lib/languages';
++import { addonOf } from './playback';
++import { encore } from './api';
++
++/** One of the version's sound tracks, as Encore lists them. */
++export interface SoundTrack {
++  /** ffmpeg's `0:a:n`, or "lent": the borrowed English one. */
++  n: number | 'lent';
++  lang?: string;
++  label: string;
++  codec?: string;
++  default?: boolean;
++  /** The file's own first track, which this browser decodes. */
++  browser?: boolean;
++  url: string;
++  opus?: string;
++}
++
++/** What the played version's sound comes from, by its address (Encore's relay): set by playback.ts. */
++const byUrl = new Map<
++  string,
++  { sound: string; audio: string[]; pick: string }
++>();
++
++/**
++ * The version at `url` has its sound tracks at `sound`; `audio` is which to start in (Encore's for the show, else
++ * English); `pick` is the show's or movie's id, under which the profile's own pick is kept (`/api/tv/tracks`).
++ */
++export function noteSound(
++  url: string,
++  sound: string,
++  audio: string[],
++  pick: string
++) {
++  byUrl.set(url, { sound, audio, pick });
++  if (byUrl.size > 20) byUrl.delete(byUrl.keys().next().value!);
++}
++
++/** The code the profile's picks keep: two letters where there are (today's page's `Titles.lang2`). */
++const lang2 = (l: string | undefined) => {
++  const x = (l || '').toLowerCase().split(/[-_]/)[0]!;
++  return (x.length === 3 && iso6392ToIso6391(x)) || x;
++};
++
++/** An episode's show (today's `showOf` in web-tv/app.js); a movie is its own. */
++export function pickIdOf(kind: 'movie' | 'series', item: string): string {
++  if (kind === 'movie') return item;
++  const p = item.split(':');
++  if (p[0]!.startsWith('tt')) return p[0]!;
++  return (
++    p.length >= 4 ? p.slice(0, -2) : p.length === 3 ? p.slice(0, -1) : p
++  ).join(':');
++}
++
++/*
++ * The audio picked for a show or a movie, the profile's on every device (today's `Titles.remember`, the UI audit's
++ * Q14): read once a minute at most, and sent when you pick one here.
++ */
++let picks: Record<string, { audio?: string }> = {};
++let picksAt = 0;
++async function profilePick(id: string): Promise<string | undefined> {
++  if (Date.now() - picksAt > 60_000) {
++    try {
++      const d = await encore<{ items?: typeof picks }>('GET', '/api/tv/tracks');
++      picks = d.items ?? {};
++      picksAt = Date.now();
++    } catch {
++      /* only Encore's own defaults, this time */
++    }
++  }
++  return picks[id]?.audio;
++}
++/** You picked this audio for the item playing (their player's Audio menu): the profile keeps it for the show or movie. */
++export function rememberAudio(itemId: string | null | undefined, lang: string) {
++  const a = itemId ? addonOf(itemId) : null;
++  const l = lang2(lang);
++  if (a && l && !/^(und|mul|zxx|mis)$/.test(l))
++    rememberPick(pickIdOf(a.kind, a.item), l);
++}
++function rememberPick(id: string, audio: string) {
++  picks[id] = { ...picks[id], audio };
++  void encore('POST', '/api/tv/tracks', {
++    items: { [id]: { audio } },
++  }).catch(() => {});
++}
++
++/**
++ * The server's sound beside one video element. `onChange` is told when the tracks or the one playing change, and
++ * when its volume does (the video is muted meanwhile).
++ */
++export function serverSound(onChange: () => void) {
++  const el = new Audio();
++  el.preload = 'auto';
++  // Opus where the browser plays it (Chrome, Firefox, Edge), else AAC (Safari)
++  const fmt = (() => {
++    try {
++      return el.canPlayType('audio/ogg; codecs="opus"') ? 'opus' : 'aac';
++    } catch {
++      return 'aac';
++    }
++  })();
++  let video: HTMLVideoElement | null = null;
++  let tracks: SoundTrack[] = [];
++  let cur: SoundTrack | null = null;
++  let active = false;
++  let holding = false;
++  let base = 0;
++  let restartAt = 0;
++  let timer: ReturnType<typeof setInterval> | undefined;
++  let seekTimer: ReturnType<typeof setTimeout> | undefined;
++  let seq = 0;
++  let starting: SoundTrack | null = null;
++  const src = (x: SoundTrack, t: number) =>
++    `${fmt === 'opus' && x.opus ? x.opus : x.url}&t=${t.toFixed(2)}`;
++
++  function stop() {
++    clearInterval(timer);
++    timer = undefined;
++    holding = false;
++    el.pause();
++    el.removeAttribute('src');
++    try {
++      el.load();
++    } catch {
++      /* nothing loaded */
++    }
++  }
++  // its sound from t on; the picture waits until the sound comes, so they start together
++  function start(t: number) {
++    if (!video || !cur) return;
++    stop();
++    base = t;
++    restartAt = Date.now();
++    const playing = !video.paused;
++    if (playing) {
++      holding = true;
++      video.pause();
++    }
++    el.src = src(cur, t);
++    el.volume = video.volume;
++    el.playbackRate = video.playbackRate;
++    if (playing) void el.play().catch(() => {});
++    timer = setInterval(sync, 400);
++  }
++  // the sound follows the picture: a little faster or slower for a small drift, from the right place for a big one
++  function sync() {
++    if (!active || holding || !video) return;
++    if (video.paused || video.ended) {
++      if (!el.paused) el.pause();
++      return;
++    }
++    if (el.paused) void el.play().catch(() => {});
++    if (el.readyState < 3) return;
++    const d = el.currentTime - (video.currentTime - base);
++    if (Math.abs(d) > 1 && Date.now() - restartAt > 3000)
++      return start(video.currentTime);
++    el.playbackRate =
++      video.playbackRate *
++      (Math.abs(d) < 0.03 ? 1 : 1 - Math.max(-0.05, Math.min(0.05, d * 0.5)));
++  }
++  el.addEventListener('playing', () => {
++    if (!active || !holding || !video) return;
++    holding = false;
++    base = video.currentTime - el.currentTime;
++    void video.play().catch(() => {});
++  });
++  el.addEventListener('error', () => {
++    if (!el.getAttribute('src') || !active) return;
++    // that track can't come: the file's own sound instead
++    use(tracks.find((x) => x.browser) ?? null);
++  });
++  const onVideo: Record<string, () => void> = {
++    pause: () => {
++      if (active && !holding) el.pause();
++    },
++    play: () => {
++      if (!active || holding || !video) return;
++      if (el.readyState < 3) {
++        holding = true;
++        video.pause();
++      }
++      void el.play().catch(() => {});
++    },
++    waiting: () => {
++      if (active && !holding) el.pause();
++    },
++    ratechange: () => {
++      if (active && !holding && video) el.playbackRate = video.playbackRate;
++    },
++    seeked: () => {
++      if (!active || holding) return;
++      clearTimeout(seekTimer);
++      seekTimer = setTimeout(() => {
++        if (active && video) start(video.currentTime);
++      }, 250);
++    },
++  };
++
++  /** A track, or null for the file's own first one (the video's own sound). */
++  function use(x: SoundTrack | null) {
++    if (!video) return;
++    cur = x;
++    if (!x || x.browser) {
++      if (active) {
++        video.muted = el.muted;
++        active = false;
++      }
++      stop();
++    } else {
++      if (!active) {
++        el.muted = video.muted;
++        video.muted = true;
++        active = true;
++      }
++      start(video.currentTime);
++    }
++    onChange();
++  }
++
++  /** What to start in: the show's languages, as Encore says (its picks, else English), else the file's own. */
++  function first(audio: string[]): SoundTrack | null {
++    const own = tracks.filter((x) => x.n !== 'lent');
++    const lent = tracks.find((x) => x.n === 'lent');
++    for (const l of audio.filter(Boolean)) {
++      const hit =
++        own.find((x) => sameLanguage(l, x.lang) && x.browser) ??
++        own.find((x) => sameLanguage(l, x.lang));
++      if (hit) return hit;
++      if (sameLanguage(l, 'en') && lent) return lent;
++    }
++    return own.find((x) => x.default) ?? own[0] ?? null;
++  }
++
++  function detach() {
++    if (video) {
++      for (const [e, f] of Object.entries(onVideo))
++        video.removeEventListener(e, f);
++      if (active) video.muted = el.muted;
++    }
++    active = false;
++    stop();
++    tracks = [];
++    cur = null;
++    video = null;
++    starting = null;
++    seq++;
++  }
++
++  return {
++    /** The video starts this address: its tracks, when it's one of Encore's versions. */
++    async attach(v: HTMLVideoElement, url: string) {
++      detach();
++      const known = byUrl.get(url);
++      if (!known) return;
++      video = v;
++      for (const [e, f] of Object.entries(onVideo)) v.addEventListener(e, f);
++      const my = seq;
++      let r: { tracks?: SoundTrack[] };
++      let mine: string | undefined;
++      try {
++        [r, mine] = await Promise.all([
++          encore<{ tracks?: SoundTrack[] }>('GET', known.sound),
++          profilePick(known.pick),
++        ]);
++      } catch {
++        return;
++      }
++      if (my !== seq) return;
++      tracks = r.tracks ?? [];
++      if (!tracks.length) return;
++      const x = first(mine ? [mine, ...known.audio] : known.audio);
++      starting = x;
++      if (x && !x.browser) use(x);
++      else {
++        cur = x;
++        onChange();
++      }
++    },
++    detach,
++    use,
++    /** The one Encore started in (the profile's pick, else Encore's for the show): their player's default. */
++    get starting() {
++      return starting;
++    },
++    get tracks() {
++      return tracks;
++    },
++    get current() {
++      return cur;
++    },
++    /** The video is muted, and this plays its sound. */
++    get active() {
++      return active;
++    },
++    setVolume(volume: number, muted: boolean) {
++      el.volume = Math.min(1, volume);
++      el.muted = muted;
++    },
++    get volume() {
++      return el.volume;
++    },
++    get muted() {
++      return el.muted;
++    },
++  };
++}
++
++export type ServerSound = ReturnType<typeof serverSound>;
 diff --git a/packages/web/src/lib/encore/your-list.ts b/packages/web/src/lib/encore/your-list.ts
 new file mode 100644
 index 000000000..ccc4a8e33
@@ -5410,6 +5773,104 @@ index 0ccca13f0..4c3bdd381 100644
  
  /** The player's page opened: what already plays grows back, anything else starts afresh. */
  export function openPlayback(next: Playback | LinkPlayback): void {
+diff --git a/packages/web/src/lib/playback/video.ts b/packages/web/src/lib/playback/video.ts
+index f9a8bf51f..490e74792 100644
+--- a/packages/web/src/lib/playback/video.ts
++++ b/packages/web/src/lib/playback/video.ts
+@@ -1,4 +1,5 @@
+ import { t } from '@lingui/core/macro';
++import { serverSound } from '@/lib/encore/sound';
+ import type React from 'react';
+ import { currentHost } from '@/lib/hosts';
+ import type { VideoFit } from '@/lib/settings';
+@@ -170,6 +171,8 @@ export function videoEngine(
+     let ownText: { el: HTMLVideoElement; track: TextTrack } | null = null;
+     let stopOwnText = () => {};
+     let detach = () => {};
++    // Encore TV: the version's sound tracks from the server (lib/encore/sound.ts)
++    const sound = __ENCORE__ ? serverSound(() => listTracks()) : null;
+     let hls: { destroy(): void } | null = null;
+     const dropHls = () => {
+       hls?.destroy();
+@@ -254,8 +257,18 @@ export function videoEngine(
+     const listTracks = () => {
+       const audio = video.current && audioTracksOf(video.current);
+       const audioTracks = audio ? listed(audio) : [];
++      const fromServer = sound?.tracks.length ? sound.tracks : null;
+       const tracks: EngineTrack[] = [
+-        ...audioTracks.map((t, i) => ({
++        ...(fromServer ?? []).map((x) => ({
++          id: `srv:${x.n}`,
++          type: 'audio' as const,
++          label: x.label,
++          lang: x.n === 'lent' ? 'en' : x.lang,
++          title: x.label,
++          // (Encore's start, not the file's own default: their player starts in its default)
++          default: x === sound!.starting,
++        })),
++        ...(fromServer ? [] : audioTracks).map((t, i) => ({
+           id: String(i),
+           type: 'audio' as const,
+           label: ownTrackLabel(t.label, t.language, i + 1),
+@@ -271,6 +284,11 @@ export function videoEngine(
+         })),
+       ];
+       emit({ type: 'tracks', tracks });
++      if (fromServer) {
++        const x = sound!.current ?? fromServer.find((t) => t.browser);
++        set({ audio: x ? `srv:${x.n}` : null });
++        return;
++      }
+       const on = audioTracks.findIndex((t) => t.enabled);
+       set({ audio: on < 0 ? null : String(on) });
+     };
+@@ -398,7 +416,10 @@ export function videoEngine(
+             });
+           },
+           progress: () => emit({ type: 'position', buffered: buffered() }),
+-          volumechange: () => set({ volume: el.volume, muted: el.muted }),
++          volumechange: () => {
++            // (the server's sound playing: the video stays muted, and its volume is the sound's)
++            if (!sound?.active) set({ volume: el.volume, muted: el.muted });
++          },
+           ratechange: () => set({ rate: el.playbackRate }),
+           ended: () => emit({ type: 'ended' }),
+           error: () => {
+@@ -452,9 +473,11 @@ export function videoEngine(
+             else opened?.destroy();
+           });
+         else el.src = next.url;
++        if (sound) void sound.attach(el, next.url);
+       },
+       // Browsers keep a closed player in their media controls until its video drops the stream.
+       close() {
++        sound?.detach();
+         detach();
+         detach = () => {};
+         dropHls();
+@@ -478,6 +501,11 @@ export function videoEngine(
+       setVolume(volume, muted) {
+         const el = video.current;
+         if (!el) return;
++        if (sound?.active) {
++          sound.setVolume(volume, muted);
++          set({ volume: Math.min(1, volume), muted });
++          return;
++        }
+         el.volume = Math.min(1, volume);
+         el.muted = muted;
+       },
+@@ -485,6 +513,10 @@ export function videoEngine(
+         if (video.current) video.current.playbackRate = rate;
+       },
+       setAudio(id) {
++        if (sound && id.startsWith('srv:')) {
++          sound.use(sound.tracks.find((t) => `srv:${t.n}` === id) ?? null);
++          return;
++        }
+         const audio = video.current && audioTracksOf(video.current);
+         if (!audio) return;
+         listed(audio).forEach((t, i) => (t.enabled = String(i) === id));
 diff --git a/packages/web/src/lib/playback/webgpu.ts b/packages/web/src/lib/playback/webgpu.ts
 index e182ab78c..2fa908f8f 100644
 --- a/packages/web/src/lib/playback/webgpu.ts

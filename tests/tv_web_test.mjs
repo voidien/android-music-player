@@ -2561,6 +2561,9 @@ try {
     await scrPage.close();
     await page.evaluate(() => localStorage.removeItem("tv.cast"));   // (no cast to pick up again on the next load)
     // (0.2.238, step 3) in a browser a movie plays in the new look's own player, through Encore's relay (its one version)
+    // (the profile's pick for it: Japanese, the file's own first track; 0.2.240 below starts in it)
+    await page.evaluate(() => fetch("/api/tv/tracks", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: { tt0000047: { audio: "ja" } } }) }));
     await page.goto(BASE + "/next/#/item/movie:tt0000047");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });
@@ -2571,6 +2574,27 @@ try {
     await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
       .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === "a:movie:tt0000047"))));
     ok(true, "the new look's player: its heartbeat (Server stats: watching now)");
+    // (0.2.240) its Audio menu: the version's sound tracks from the server (lib/encore/sound.ts). It starts in the profile's
+    // pick for the movie (Japanese, set above: the file's own sound), and English comes from the server beside the muted video
+    await page.mouse.move(300, 200);
+    await page.mouse.move(320, 220);
+    const audioBtn = page.getByRole("button", { name: "Audio" });
+    await audioBtn.waitFor({ timeout: 30000 });
+    await audioBtn.click();
+    const aItems = page.locator("[data-ui=player-menu-item]");
+    await aItems.nth(1).waitFor({ timeout: 15000 });
+    const aNames = (await aItems.allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
+    const aOn = (await page.locator("[data-ui=player-menu-item][data-selected]").innerText()).trim();
+    ok(aNames.length === 2 && /^Japanese/.test(aNames[0]) && /^English/.test(aNames[1]) && /^Japanese/.test(aOn)
+      && !(await page.evaluate(() => document.querySelector("video").muted)),
+      "the new look's player: Audio lists the version's sound tracks, the profile's pick on (" + aNames.join(" | ") + "; on: " + aOn + ")");
+    const fromServer = page.waitForRequest(/\/api\/tv\/addon\/sound\/movie\/tt0000047\/[^/?]+\/1\.(opus|aac)\?s=[^&]+&t=/, { timeout: 30000 });
+    await aItems.filter({ hasText: "English" }).click();
+    await fromServer;
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return v.muted && !v.paused && v.currentTime > 1; }, null, { timeout: 30000 });
+    ok(true, "the new look's player: Audio → English: from the server, the video muted beside it");
+    await waitFor(page, () => fetch("/api/tv/tracks").then((r) => r.json()).then((d) => d.items.tt0000047?.audio === "en"));
+    ok(true, "the new look's player: the audio picked is the profile's for the movie");
     // (0.2.239) Skip intro in the new look's player: an episode's times from Encore's sources (TheIntroDB, asked from the page)
     await page.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
     await page.locator("[data-ui=skip-segment]", { hasText: "Skip intro" }).waitFor({ timeout: 30000 });

@@ -69,8 +69,14 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   page, as their terms want; `/api/tv/shows/skips` names where), else the intro learned from hand skips. They're
   looked up for the length the player measured (from its reports, up to 20 s, else the title's runtime). What the
   profile set to Off in Account is left out. Skip or a button is their player's own setting, a button by default.
-  Their Up next comes at the credits when they're known. Still to come: learning hand skips, the
-  borrowed English audio and a browser's Audio menu from the server, Get it ready, Wrong episode? and the app's
+  Their Up next comes at the credits when they're known.
+  **0.2.240:** a browser's sound tracks from the server (`lib/encore/sound.ts`, a port of today's `WebSound` without
+  its screen-off part): the version's tracks (`plan.sound`) are their Audio menu's (`srv:<n>` in `lib/playback/video.ts`);
+  one the browser can't play itself comes as Opus or AAC beside the muted video, kept in step. It starts in the
+  profile's pick for the show or movie (`/api/tv/tracks`), else Encore's (`plan.tracks.audio`: English); that one is
+  their player's "default" track, so its own pick keeps it. Picking in their Audio menu keeps the language as the
+  profile's (as `Titles.remember`). Still to come: learning hand skips, the
+  borrowed English audio, Get it ready, Wrong episode? and the app's
   bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. Live TV, recordings and YouTube
   still play in today's player.
 - **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):
