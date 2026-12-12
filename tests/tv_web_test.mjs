@@ -4776,6 +4776,24 @@ try {
     for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`#kid-bed-pad [data-k="${k}"]`);
     await kp.waitForFunction(() => /30 more minutes/.test(document.querySelector("#toast")?.textContent || "") && !document.querySelector("#kid-bed"), null, { timeout: 15000 });
     ok(true, "bedtime: its adult's PIN on the TV gives 30 more minutes");
+    // the new look on a kids profile (0.2.227): Play, but no heart, watched mark, Your list or Follow (the kids gate refuses them)
+    await kp.goto(BASE + "/next/#/item/movie:tt0000001");
+    await kp.getByRole("button", { name: /^(Play|Resume)/ }).first().waitFor({ timeout: 20000 });
+    ok(!(await kp.$('button[aria-label="Add favourite"], button[aria-label="Remove favourite"], button[aria-label="Mark watched"]')),
+      "the new look on a kids profile: a movie's page has Play, but no heart or Mark watched");
+    await kp.goto(BASE + "/next/#/library/view:series:shows");
+    await kp.reload();
+    const kidCard = kp.locator("main a[href*='series:tt0000002']").first();
+    await kidCard.waitFor({ timeout: 15000 });
+    await kidCard.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+    await kp.waitForSelector("[data-ui=item-menu] [data-name]", { timeout: 10000 });
+    await sleep(2500);   // (Your list's and the follows' answers: refused for a kid, so their entries never come)
+    const kidMenu = await kp.$$eval("[data-ui=item-menu] [data-name]", (es) => es.map((e) => e.dataset.name));
+    ok(kidMenu.length && !kidMenu.some((n) => /^(list-|favourite$|follow$|unfollow$|watched)/.test(n)),
+      "the new look on a kids profile: a show's menu, no Your list, Follow, heart or watched mark " + JSON.stringify(kidMenu));
+    await kp.keyboard.press("Escape");
+    await kp.goto(BASE + "/#/");
+    await kp.waitForSelector("#topbar:not([hidden])");
     await kp.evaluate(() => { location.hash = "#/account"; });
     await kp.waitForSelector("#kid-leave .kid-pad");
     for (const k of ["1", "1", "1", "1", "ok"]) await kp.click(`#kid-leave [data-k="${k}"]`);

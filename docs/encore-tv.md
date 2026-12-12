@@ -94,6 +94,12 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   from the server (`kitsu` in `anime.with_entry`, from `animemap.kitsu_known`: the id list only, never a Kitsu
   lookup per card); a card without one is left out. Not on Home (N4). The Anime tab's own page (an anime's
   seasons, arcs, filler, your score, sub or dub) stays on today's page for now.
+  **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.
+  `setKidsProfile` (from `kid` in `/api/me`, `session.ts`) makes `encoreUnmarked` true for everything but a channel
+  (no heart, no watched marks), `remindable` false, and the router answers `/Encore/List` and `/Encore/Follows` 403
+  when the server refuses them, so a title's menu leaves Your list and Follow out; Live TV's remind on a later
+  programme says reminders aren't on a kids profile. The server already filters every list to the kid's level; the
+  kids profile's own Home, bedtime and Leave (with the PIN) stay on today's page.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

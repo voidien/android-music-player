@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.227",
+  "date": "2026-12-12",
+  "title": "The new look on a kids profile",
+  "notes": [
+   "In the new look, a kids profile no longer sees buttons that a kids profile can't use: no heart (Favourites), no watched marks, no Remind me, and no Your list or Follow in a title's menu. In Live TV, picking a later programme says reminders aren't on a kids profile. A kids profile's own Home, bedtime and Leave are still on today's page."
+  ]
+ },
+ {
   "version": "0.2.226",
   "date": "2026-12-12",
   "title": "Your YouTube playlists in the new look, and a kids profile's Guide again",
@@ -389,15 +397,6 @@
    "Music's screens pair by a code or QR, as Encore TV's do: on the screen, Account → Play from your phone → Pair a phone → Show a code. A phone signed in to another profile scans it, or uses Cast → Pair with a screen's code…, and plays on that screen for 12 hours.",
    "Only notes about playback (trying another version, nothing plays after this one, the next episode, English audio, the sleep timer…) go to the TV app to show over the video. \"Added to Watch later\" and the like stay on the page. (The TV app's half comes with its update.)",
    "Home no longer asks an admin's Live TV list for a movie's or show's details. It has none, so each ask failed and counted the list as failing."
-  ]
- },
- {
-  "version": "0.2.187",
-  "date": "2026-11-07",
-  "title": "Record a series skips episodes it has already, and the computer's sidebar folds to icons",
-  "notes": [
-   "Record a series no longer records an episode it has already: when the Guide numbers its episodes, a repeat of one it recorded, planned or you took off is left out. A guide without episode numbers records every airing, as before.",
-   "On a computer with the sidebar layout, a narrower window (900 to 1279 px wide) folds the sidebar to its icons. Point at one for its name."
   ]
  }
 ]

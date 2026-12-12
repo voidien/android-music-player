@@ -701,10 +701,16 @@ index 000000000..1d4ea7ca9
 +  );
 +}
 diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
-index 037dfb691..86bfdf46f 100644
+index 037dfb691..275e7de73 100644
 --- a/packages/web/src/app/live-tv/page.tsx
 +++ b/packages/web/src/app/live-tv/page.tsx
-@@ -68,6 +68,7 @@ import {
+@@ -1,4 +1,5 @@
+ import { t } from '@lingui/core/macro';
++import { encoreKid } from '@/lib/encore/map';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
+ import { cn } from '@aiostreams/ui/core/styling';
+@@ -68,6 +69,7 @@ import {
    ProgrammeDetails,
  } from './_components/channel-details';
  import { Guide, GuidePlaceholder, programmeAt } from './_components/guide';
@@ -712,7 +718,7 @@ index 037dfb691..86bfdf46f 100644
  
  const WIDE = '(min-width: 1024px)';
  const OWN_GROUPS = new Set([FAVOURITES, RECENT, ALL]);
-@@ -171,10 +172,17 @@ export function LiveTvPage({
+@@ -171,10 +173,17 @@ export function LiveTvPage({
    const picker = useVersionPicker();
  
    // The grid wants a wide screen, and is a TV's only once measured on one.
@@ -734,7 +740,19 @@ index 037dfb691..86bfdf46f 100644
    // Without a guide every row would be empty. A guide catalog marks the view, and
    // programmes from channels' own metas show on the lineup's first page.
    const lineupStart = useChannelPages(ALL, { enabled: !!view.data });
-@@ -428,7 +436,7 @@ export function LiveTvPage({
+@@ -384,6 +393,11 @@ export function LiveTvPage({
+     else picker.play(programme);
+   };
+   const remind = (programme: BaseItemDto) => {
++    // Encore TV: a kids profile keeps no reminders (Encore's kids gate refuses them)
++    if (encoreKid()) {
++      toast(t`Reminders aren't on a kids profile`);
++      return;
++    }
+     const time = (programme.StartDate && airTime(programme.StartDate)) ?? '';
+     if (reminders.toggle(programme))
+       toast.success(t`You'll be reminded at ${time}`);
+@@ -428,7 +442,7 @@ export function LiveTvPage({
    const ownGroups = groups.filter((g) => OWN_GROUPS.has(g.id));
    const addonGroups = groups.filter((g) => !OWN_GROUPS.has(g.id));
    // Many groups go in a searchable picker, after the app's own.
@@ -743,7 +761,7 @@ index 037dfb691..86bfdf46f 100644
    const chooseGroup = (next: string) => {
      rememberGroup(next);
      navigate(to.live({ group: next, view: requestedView }), {
-@@ -492,23 +500,32 @@ export function LiveTvPage({
+@@ -492,23 +506,32 @@ export function LiveTvPage({
          }
        />
        <div data-ui="live-controls" className="flex flex-col gap-3">
@@ -788,7 +806,7 @@ index 037dfb691..86bfdf46f 100644
              onChange={(next) => {
                rememberView(next);
                navigate(to.live({ group: requested, view: next }), {
-@@ -521,6 +538,19 @@ export function LiveTvPage({
+@@ -521,6 +544,19 @@ export function LiveTvPage({
      </header>
    );
  
@@ -2096,10 +2114,10 @@ index 000000000..903a867cc
 +}
 diff --git a/packages/web/src/lib/encore/map.ts b/packages/web/src/lib/encore/map.ts
 new file mode 100644
-index 000000000..0bf22e8f6
+index 000000000..f1b4e2efc
 --- /dev/null
 +++ b/packages/web/src/lib/encore/map.ts
-@@ -0,0 +1,338 @@
+@@ -0,0 +1,351 @@
 +/*
 + * Encore TV: Encore's answers in the shape the app's screens read. The screens
 + * keep their item shape (a Jellyfin item, used here only as the app's own
@@ -2139,10 +2157,23 @@ index 000000000..0bf22e8f6
 +export const itemId = (kind: string, id: string) => `${kind}:${id}`;
 +
 +/** `<kind>:<Encore id>` back to its parts. */
++/** A kids profile (`kid` in Encore's /api/me), set at sign-in (session.ts): Encore's kids gate refuses its
++ * Favourites, watched marks, Your list, follows and reminders, so the new look doesn't offer them (a channel's heart,
++ * its favourite channels, stays: the gate lets those through). */
++let kidsProfile = false;
++export const setKidsProfile = (on: boolean) => {
++  kidsProfile = on;
++};
++export const encoreKid = () => __ENCORE__ && kidsProfile;
++
 +/** A recording (Encore's, from the Guide; lib/encore/live.ts) or a YouTube video (lib/encore/youtube.ts): it plays,
-+ * but has no heart or watched mark (Favourites are movies and shows; Encore keeps a video's place, not a mark). */
++ * but has no heart or watched mark (Favourites are movies and shows; Encore keeps a video's place, not a mark). On a
++ * kids profile, nothing but a channel has them. */
 +export const encoreUnmarked = (id: string | null | undefined) =>
-+  __ENCORE__ && (!!id?.startsWith('recording:') || !!id?.startsWith('video:'));
++  __ENCORE__ &&
++  (!!id?.startsWith('recording:') ||
++    !!id?.startsWith('video:') ||
++    (kidsProfile && !id?.startsWith('channel:')));
 +
 +export function splitId(id: string): { kind: string; id: string } {
 +  const at = id.indexOf(':');
@@ -2482,10 +2513,10 @@ index 000000000..4d54d80ff
 +}
 diff --git a/packages/web/src/lib/encore/remind.ts b/packages/web/src/lib/encore/remind.ts
 new file mode 100644
-index 000000000..a56f03829
+index 000000000..efaeb1e01
 --- /dev/null
 +++ b/packages/web/src/lib/encore/remind.ts
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,46 @@
 +// Encore TV's Remind me in the new look: an episode not out yet, told about when it is (Encore's reminders,
 +// alerts.py; the same as Remind me on today's page). Through the router's /Encore/Reminders.
 +import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -2493,12 +2524,15 @@ index 000000000..a56f03829
 +import { toast } from 'sonner';
 +import { useSession } from '@/lib/jellyfin/session';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
++import { encoreKid } from './map';
 +
 +const KEY = ['encore', 'reminders'];
 +
 +/** An episode Encore can remind of: a show's, with its season and number, not out yet. */
 +export const remindable = (item: BaseItemDto) =>
 +  __ENCORE__ &&
++  // (a kids profile: Encore's kids gate refuses reminders)
++  !encoreKid() &&
 +  item.Type === 'Episode' &&
 +  !!item.SeriesId &&
 +  item.ParentIndexNumber != null &&
@@ -2531,10 +2565,10 @@ index 000000000..a56f03829
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..8e4c6fccf
+index 000000000..961466c0b
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1204 @@
+@@ -0,0 +1,1213 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -2751,8 +2785,9 @@ index 000000000..8e4c6fccf
 +  encore<{ items?: ListEntry[] }>('GET', '/api/tv/addon/follows')
 +    .then((d) => d.items ?? [])
 +    .catch((error: unknown) => {
++      // (not for this profile, a kids profile's: null, so a show's menu offers no Follow)
 +      if (error instanceof JellyfinError && [403, 404].includes(error.status))
-+        return [] as ListEntry[];
++        return null;
 +      throw error;
 +    })
 +);
@@ -2783,7 +2818,7 @@ index 000000000..8e4c6fccf
 +  const parent = viewId(LIST_VIEW);
 +  const items = ofTypes(
 +    (followed
-+      ? (await follows('')).map(
++      ? ((await follows('')) ?? []).map(
 +          (x) => ({ ...x, kind: 'series' }) as LibraryEntry
 +        )
 +      : ((await yourList('')) ?? [])
@@ -3629,12 +3664,17 @@ index 000000000..8e4c6fccf
 +  [
 +    'GET',
 +    /^\/Encore\/List$/,
-+    async () => ({
-+      Items: ((await yourList('')) ?? []).map((x) => ({
-+        Id: itemId(x.kind, x.id),
-+        Status: x.status ?? null,
-+      })),
-+    }),
++    async () => {
++      const list = await yourList('');
++      // (a kids profile has no Your list: refused, so a title's menu leaves it out)
++      if (!list) throw new JellyfinError(403, t`Not for this profile`);
++      return {
++        Items: list.map((x) => ({
++          Id: itemId(x.kind, x.id),
++          Status: x.status ?? null,
++        })),
++      };
++    },
 +  ],
 +  [
 +    'POST',
@@ -3650,9 +3690,12 @@ index 000000000..8e4c6fccf
 +  [
 +    'GET',
 +    /^\/Encore\/Follows$/,
-+    async () => ({
-+      Items: (await follows('')).map((x) => ({ Id: itemId('series', x.id) })),
-+    }),
++    async () => {
++      const list = await follows('');
++      // (a kids profile has no follows: refused, so a show's menu leaves Follow out)
++      if (!list) throw new JellyfinError(403, t`Not for this profile`);
++      return { Items: list.map((x) => ({ Id: itemId('series', x.id) })) };
++    },
 +  ],
 +  [
 +    'POST',
@@ -3741,10 +3784,10 @@ index 000000000..8e4c6fccf
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/session.ts b/packages/web/src/lib/encore/session.ts
 new file mode 100644
-index 000000000..17030666a
+index 000000000..b2e8f8e88
 --- /dev/null
 +++ b/packages/web/src/lib/encore/session.ts
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,105 @@
 +/*
 + * Encore TV: signed in by Encore's own session (its cookie), the same profile
 + * as Encore TV's other pages on this address. Takes the place of the Jellyfin
@@ -3756,7 +3799,7 @@ index 000000000..17030666a
 +import type { SessionPhase } from '@/lib/jellyfin/session';
 +import { isUnauthorized } from '@/lib/jellyfin/session';
 +import { encore, type EncoreAuthState, type EncoreUser } from './api';
-+import { userOf } from './map';
++import { setKidsProfile, userOf } from './map';
 +
 +/** The token the app's client carries in Encore's build: the cookie does the work. */
 +const COOKIE = 'encore-session';
@@ -3767,7 +3810,10 @@ index 000000000..17030666a
 +  const client = React.useMemo(() => new JellyfinClient(base, COOKIE), [base]);
 +
 +  const adopt = React.useCallback(
-+    (u: EncoreUser) => setPhase({ kind: 'ready', client, user: userOf(u) }),
++    (u: EncoreUser) => {
++      setKidsProfile(!!u.kid);
++      setPhase({ kind: 'ready', client, user: userOf(u) });
++    },
 +    [client]
 +  );
 +
@@ -4277,7 +4323,7 @@ index 937b14dc3..cbe4489fe 100644
        'aiostreams-web-interface-episode-layout',
        'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..1855b8947 100644
+index 565b0956d..e75f3e931 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -16,6 +16,26 @@ msgstr "(you)"
@@ -4580,7 +4626,7 @@ index 565b0956d..1855b8947 100644
  #: src/features/versions/unaired-question.tsx
  msgid "Not aired yet"
  msgstr "Not aired yet"
-@@ -3131,6 +3246,14 @@ msgstr "Not aired yet"
+@@ -3131,6 +3246,15 @@ msgstr "Not aired yet"
  msgid "Not checked yet."
  msgstr "Not checked yet."
  
@@ -4589,13 +4635,14 @@ index 565b0956d..1855b8947 100644
 +msgstr "Not following it any more"
 +
 +#: src/lib/encore/live.ts
++#: src/lib/encore/router.ts
 +msgid "Not for this profile"
 +msgstr "Not for this profile"
 +
  #: src/lib/hosts/shell/player.ts
  msgid "not found"
  msgstr "not found"
-@@ -3144,6 +3267,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
+@@ -3144,6 +3268,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
  msgid "Not now"
  msgstr "Not now"
  
@@ -4606,7 +4653,7 @@ index 565b0956d..1855b8947 100644
  #: src/features/party/chat.tsx
  msgid "Not sent. Try again"
  msgstr "Not sent. Try again"
-@@ -3165,6 +3292,10 @@ msgstr "Nothing downloaded yet. Download a movie or episode from its page, or a
+@@ -3165,6 +3293,10 @@ msgstr "Nothing downloaded yet. Download a movie or episode from its page, or a
  msgid "Nothing found for “{query}”."
  msgstr "Nothing found for “{query}”."
  
@@ -4617,7 +4664,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/person/page.tsx
  msgid "Nothing found."
  msgstr "Nothing found."
-@@ -3201,6 +3332,10 @@ msgstr "Nothing marked as a favourite yet."
+@@ -3201,6 +3333,10 @@ msgstr "Nothing marked as a favourite yet."
  msgid "Nothing matches."
  msgstr "Nothing matches."
  
@@ -4628,7 +4675,7 @@ index 565b0956d..1855b8947 100644
  #: src/features/party/not-in-party.tsx
  msgid "Nothing playing yet."
  msgstr "Nothing playing yet."
-@@ -3303,6 +3438,14 @@ msgstr "On home and in the navigation"
+@@ -3303,6 +3439,14 @@ msgstr "On home and in the navigation"
  msgid "On home while the hero rotates, in search and in grids. Under a mouse a card pops out; with a keyboard or remote it opens out to its details."
  msgstr "On home while the hero rotates, in search and in grids. Under a mouse a card pops out; with a keyboard or remote it opens out to its details."
  
@@ -4643,7 +4690,7 @@ index 565b0956d..1855b8947 100644
  #: src/lib/discord.ts
  msgid "On the calendar"
  msgstr "On the calendar"
-@@ -3319,6 +3462,10 @@ msgstr "On this server"
+@@ -3319,6 +3463,10 @@ msgstr "On this server"
  msgid "On wide screens"
  msgstr "On wide screens"
  
@@ -4654,7 +4701,7 @@ index 565b0956d..1855b8947 100644
  #: src/components/shell/usage-stats.tsx
  msgid "Once a day, the app sends an anonymous count with your type of device, system, app version, language, and country and region. Nothing that identifies you or what you watch is kept."
  msgstr "Once a day, the app sends an anonymous count with your type of device, system, app version, language, and country and region. Nothing that identifies you or what you watch is kept."
-@@ -3343,6 +3490,10 @@ msgstr "One network only"
+@@ -3343,6 +3491,10 @@ msgstr "One network only"
  msgid "Only {names} files can be added"
  msgstr "Only {names} files can be added"
  
@@ -4665,7 +4712,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/settings/subtitles.tsx
  msgid "Only forced"
  msgstr "Only forced"
-@@ -3351,6 +3502,18 @@ msgstr "Only forced"
+@@ -3351,6 +3503,18 @@ msgstr "Only forced"
  msgid "Only I control playback"
  msgstr "Only I control playback"
  
@@ -4684,7 +4731,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/settings/downloads.tsx
  msgid "Only on Wi-Fi"
  msgstr "Only on Wi-Fi"
-@@ -3359,6 +3522,10 @@ msgstr "Only on Wi-Fi"
+@@ -3359,6 +3523,10 @@ msgstr "Only on Wi-Fi"
  msgid "Only people signed in to this server can join."
  msgstr "Only people signed in to this server can join."
  
@@ -4695,7 +4742,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/settings/subtitles.tsx
  msgid "Only subtitles for foreign-language parts."
  msgstr "Only subtitles for foreign-language parts."
-@@ -4161,6 +4328,14 @@ msgstr "Reconnecting to the party…"
+@@ -4161,6 +4329,14 @@ msgstr "Reconnecting to the party…"
  msgid "Reconnecting…"
  msgstr "Reconnecting…"
  
@@ -4710,7 +4757,7 @@ index 565b0956d..1855b8947 100644
  #: src/lib/i18n.ts
  msgid "Red"
  msgstr "Red"
-@@ -4199,15 +4374,28 @@ msgstr "Remember picks per show"
+@@ -4199,18 +4375,35 @@ msgstr "Remember picks per show"
  msgid "Remind me"
  msgstr "Remind me"
  
@@ -4739,7 +4786,14 @@ index 565b0956d..1855b8947 100644
  msgid "Reminder set"
  msgstr "Reminder set"
  
-@@ -4236,9 +4424,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
++#: src/app/live-tv/page.tsx
++msgid "Reminders aren't on a kids profile"
++msgstr "Reminders aren't on a kids profile"
++
+ #: src/app/search/page.tsx
+ #: src/app/servers/page.tsx
+ #: src/app/settings/_components/common.tsx
+@@ -4236,9 +4429,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
  msgid "Remove {term}"
  msgstr "Remove {term}"
  
@@ -4750,7 +4804,7 @@ index 565b0956d..1855b8947 100644
  msgid "Remove favourite"
  msgstr "Remove favourite"
  
-@@ -4796,6 +4983,10 @@ msgstr "Shows subtitles in your language unless the audio already is."
+@@ -4796,6 +4988,10 @@ msgstr "Shows subtitles in your language unless the audio already is."
  msgid "Shows the time of day at the top of the player with the controls."
  msgstr "Shows the time of day at the top of the player with the controls."
  
@@ -4761,7 +4815,7 @@ index 565b0956d..1855b8947 100644
  #: src/features/playlists/playlists.tsx
  msgid "Shuffle"
  msgstr "Shuffle"
-@@ -5044,6 +5235,10 @@ msgstr "Starting"
+@@ -5044,6 +5240,10 @@ msgstr "Starting"
  msgid "Starting playback"
  msgstr "Starting playback"
  
@@ -4772,7 +4826,7 @@ index 565b0956d..1855b8947 100644
  #: src/features/remote/remote-sheet.tsx
  msgid "Starting…"
  msgstr "Starting…"
-@@ -5076,6 +5271,10 @@ msgstr "Stereo"
+@@ -5076,6 +5276,10 @@ msgstr "Stereo"
  msgid "Stop"
  msgstr "Stop"
  
@@ -4783,7 +4837,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/search/page.tsx
  msgid "Stop listening"
  msgstr "Stop listening"
-@@ -5297,10 +5496,18 @@ msgstr "Tab names"
+@@ -5297,10 +5501,18 @@ msgstr "Tab names"
  msgid "Table"
  msgstr "Table"
  
@@ -4802,7 +4856,7 @@ index 565b0956d..1855b8947 100644
  #: src/features/player/lock.tsx
  msgid "Tap to unlock"
  msgstr "Tap to unlock"
-@@ -5410,6 +5617,10 @@ msgstr "The app did not answer"
+@@ -5410,6 +5622,10 @@ msgstr "The app did not answer"
  msgid "The app saves what you download and plays it without a connection."
  msgstr "The app saves what you download and plays it without a connection."
  
@@ -4813,7 +4867,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/settings/downloads.tsx
  msgid "The app's downloads"
  msgstr "The app's downloads"
-@@ -5454,6 +5665,10 @@ msgstr "The device is signed in"
+@@ -5454,6 +5670,10 @@ msgstr "The device is signed in"
  msgid "The file at this address changed since you added it."
  msgstr "The file at this address changed since you added it."
  
@@ -4824,7 +4878,7 @@ index 565b0956d..1855b8947 100644
  #: src/lib/party/party.ts
  msgid "The host removed you from the party."
  msgstr "The host removed you from the party."
-@@ -5696,6 +5911,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
+@@ -5696,6 +5916,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
  msgid "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  msgstr "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  
@@ -4835,7 +4889,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/sign-in/page.tsx
  msgid "This code has expired."
  msgstr "This code has expired."
-@@ -5740,6 +5959,7 @@ msgstr "This isn't a .wgsl pass file."
+@@ -5740,6 +5964,7 @@ msgstr "This isn't a .wgsl pass file."
  msgid "This isn't a link the app can play."
  msgstr "This isn't a link the app can play."
  
@@ -4843,7 +4897,7 @@ index 565b0956d..1855b8947 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -5753,6 +5973,7 @@ msgid "This profile has a PIN."
+@@ -5753,6 +5978,7 @@ msgid "This profile has a PIN."
  msgstr "This profile has a PIN."
  
  #: src/features/downloads/download-button.tsx
@@ -4851,7 +4905,7 @@ index 565b0956d..1855b8947 100644
  msgid "This season"
  msgstr "This season"
  
-@@ -5862,10 +6083,19 @@ msgstr "Titles, synopses and version names stay in the language the server sends
+@@ -5862,10 +6088,19 @@ msgstr "Titles, synopses and version names stay in the language the server sends
  msgid "Today"
  msgstr "Today"
  
@@ -4871,7 +4925,7 @@ index 565b0956d..1855b8947 100644
  #: src/lib/hosts/shell/player.ts
  msgid "too many requests"
  msgstr "too many requests"
-@@ -5913,6 +6143,10 @@ msgstr "Trailer"
+@@ -5913,6 +6148,10 @@ msgstr "Trailer"
  msgid "Trailers"
  msgstr "Trailers"
  
@@ -4882,7 +4936,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/settings/subtitles.tsx
  msgid "Tried in order for the subtitles the setting below shows."
  msgstr "Tried in order for the subtitles the setting below shows."
-@@ -6275,6 +6509,11 @@ msgstr "Waiting for approval…"
+@@ -6275,6 +6514,11 @@ msgstr "Waiting for approval…"
  msgid "Waiting for peers to send…"
  msgstr "Waiting for peers to send…"
  
@@ -4894,7 +4948,7 @@ index 565b0956d..1855b8947 100644
  #: src/lib/streams/index.ts
  msgid "Wasted"
  msgstr "Wasted"
-@@ -6292,6 +6531,10 @@ msgstr "Watch along"
+@@ -6292,6 +6536,10 @@ msgstr "Watch along"
  msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  msgstr "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  
@@ -4905,7 +4959,7 @@ index 565b0956d..1855b8947 100644
  #: src/app/settings/playback.tsx
  msgid "Watch parties"
  msgstr "Watch parties"
-@@ -6314,6 +6557,8 @@ msgstr "Watch together"
+@@ -6314,6 +6562,8 @@ msgstr "Watch together"
  #: src/app/discover/page.tsx
  #: src/app/history/page.tsx
  #: src/app/item/_components/actions.tsx
@@ -4914,7 +4968,7 @@ index 565b0956d..1855b8947 100644
  msgid "Watched"
  msgstr "Watched"
  
-@@ -6327,6 +6572,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+@@ -6327,6 +6577,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
  
  #: src/app/settings/page.tsx
  #: src/features/party/in-party.tsx
@@ -4923,7 +4977,7 @@ index 565b0956d..1855b8947 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6568,14 +6815,31 @@ msgstr "You left the party."
+@@ -6568,14 +6820,31 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  
@@ -4955,7 +5009,7 @@ index 565b0956d..1855b8947 100644
  #: src/lib/playback/player-choice.ts
  msgid "Your own {name}"
  msgstr "Your own {name}"
-@@ -6608,6 +6872,10 @@ msgstr "Your rating"
+@@ -6608,6 +6877,10 @@ msgstr "Your rating"
  msgid "Your watch history and totals."
  msgstr "Your watch history and totals."
  
