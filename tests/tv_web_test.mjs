@@ -2522,8 +2522,16 @@ try {
     await moreCard.waitFor({ timeout: 15000 });
     ok(/New for you/.test(await moreCard.innerText()) && /Pair with another profile's TV/.test(await moreCard.innerText()),
       "the new look's Account: More of Encore TV, with New for you and Pair with another profile's TV");
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/alerts", { timeout: 15000 }),
+    // (0.2.237) Your other settings first: today's Account
+    ok(/^Your other settings/.test((await moreCard.innerText()).replace(/^More of Encore TV\s*/, "")), "the new look's Account: Your other settings, first in More of Encore TV");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/account", { timeout: 15000 }),
       moreCard.getByRole("button", { name: "Open" }).first().click()]);
+    await page.waitForSelector("#acc-sound", { timeout: 15000 });
+    ok(true, "the new look's Your other settings: today's Account");
+    await page.goto(BASE + "/next/#/settings?tab=account");
+    await moreCard.waitFor({ timeout: 15000 });
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/alerts", { timeout: 15000 }),
+      moreCard.getByRole("button", { name: "Open" }).nth(1).click()]);
     ok(true, "the new look's New for you: today's page");
     // (0.2.234) Your Real-Debrid in More of Encore TV, only with a key (a fake Real-Debrid): today's page
     const rdPost = (m, b) => page.evaluate(([m, b]) => fetch("/api/tv/debrid", { method: m, headers: { "Content-Type": "application/json" },

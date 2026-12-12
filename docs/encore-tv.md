@@ -106,7 +106,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   "Encore TV server" card (`encore-admin`, `app/settings/account.tsx`) with Profiles & server and Server stats, which
   open today's `#/admin` and `#/admin/stats`, and since 0.2.236 Downloads (`#/downloads`, admins only there too); the
   pages themselves are not in the new look yet.
-  **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with New
+  **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with Your
+  other settings first (today's `#/account`, 0.2.237: everything the new look's Account doesn't have yet), New
   for you (today's `#/alerts`) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a
   Real-Debrid key, Your Real-Debrid too (`#/debrid`; 0.2.234, N27: the key and Get it ready stay on today's page);
   and the screens open on the profile (`/api/tv/screens`), each with Remote, today's `#/remote/<id>` (0.2.235, N28).

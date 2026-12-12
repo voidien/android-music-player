@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.237",
+  "date": "2026-12-12",
+  "title": "Your other settings from the new look",
+  "notes": [
+   "The new look's Settings → Account has Your other settings first in More of Encore TV: sound, skipping, the next episode's wait, subtitles' look, the PIN lock and your addons, on today's Account."
+  ]
+ },
+ {
   "version": "0.2.236",
   "date": "2026-12-12",
   "title": "Downloads from the new look",
@@ -366,15 +374,6 @@
    "English audio being added to a version could get stuck at \"⏳ English audio\" when the server restarted (each update restarts it), and asking again didn't help. Jobs cut short like that now carry on by themselves, and asking again starts them over.",
    "Anime set to Dub, and the next episode of a show you added English to, get their English again instead of skipping an episode that was stuck.",
    "English sound is no longer taken from a version that says it's another season."
-  ]
- },
- {
-  "version": "0.2.197",
-  "date": "2026-11-07",
-  "title": "A version you got English audio for stays at the top",
-  "notes": [
-   "Once you've had English audio added to a version (from another version), that version is pinned at the top of Versions… with \"📌 Pinned\", even when your chips would hide it.",
-   "It's also the version that plays when you press Play without picking one."
   ]
  }
 ]
