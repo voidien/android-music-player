@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.214",
+  "date": "2026-12-11",
+  "title": "One addon for several profiles at once",
+  "notes": [
+   "Profiles & server → One addon for several profiles: tick the profiles, paste an addon's install link, and each of them gets it as their own addon in one go. The link is checked once, and if it doesn't work nobody's addon changes."
+  ]
+ },
+ {
   "version": "0.2.213",
   "date": "2026-12-11",
   "title": "A first look at the new Encore TV, and Encore is open source (AGPL-3.0)",
@@ -413,17 +421,6 @@
   "title": "\"No screen found\" says how a phone or computer becomes one",
   "notes": [
    "Cast with no screen to pick now says how to get one: open Encore TV on your TV, and a phone or computer shows up once Account → Use this device as a screen is on there (it only named the TV)."
-  ]
- },
- {
-  "version": "0.2.174",
-  "date": "2026-11-06",
-  "title": "Record a Live TV programme from the Guide",
-  "notes": [
-   "Hold OK on a programme in the Guide (right-click it on a computer, long-press it on a phone) and pick Record it: your server records it from its channel, from 2 minutes before it starts to 5 minutes after it ends. One that's on now records from now.",
-   "Your recordings are in Library → Recordings, and on the Live tab: watch one (even while it's still recording), keep it, or delete it. A recording goes 30 days after it ends unless you keep it.",
-   "Each profile has its own recordings; a kids profile only records what it may watch.",
-   "No app update needed. Not tried on the TV box yet. Record a series comes later."
   ]
  }
 ]

@@ -62,3 +62,6 @@
 .lt-cover > div { margin: 6px 0 0 14px; line-height: 1.5; }
 .lt-pick { display: inline-block; margin: 0 10px 4px 0; }
 .lt-pick .btn.small { margin-left: 4px; }
+#addon-several .several-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0; }
+#addon-several .several-who .muted { margin-left: 4px; }
+#addon-several .row-form { margin: 0; }

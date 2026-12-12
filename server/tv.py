@@ -2451,6 +2451,32 @@ class AddonRoutes:
         set_addon(row["id"], self.read_body(), f"{self.user['username']} (admin) for {row['username']}")
         self.send_json(self.admin_users())
 
+    def api_admin_tv_addon_several(self, qs):
+        """{"users": [profile ids], "url"}: the same addon link for several profiles at once (the owner's hotfix,
+        2026-12-11). The link's manifest is read once; every profile gets it, or none does when the link doesn't work."""
+        if "tv_addons" not in app.FEATURES:
+            raise LookupError("not found")
+        body = self.read_body()
+        ids = body.get("users")
+        if not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+            raise ValueError("pick the profiles")
+        rows = [app.store.get_user(i) for i in dict.fromkeys(ids)]
+        if not all(rows):
+            raise LookupError("no such profile")
+        url, _ = addons.base_of(body.get("url"))
+        try:
+            m = addons.manifest(url)
+        except addons.AddonError as e:
+            raise ValueError(f"Couldn't use that link: {e}")
+        if not m["streams"] and not m["catalogs"]:
+            raise ValueError("That addon has no catalogs or streams for Encore TV to use")
+        for row in rows:
+            old = app.store.get_addon(row["id"])
+            app.store.set_addon(row["id"], url, m, (old or {}).get("playback") or "relay")
+        app.log(f"{self.user['username']} (admin) set an addon for movies and shows ({m['name']}) for {len(rows)} profiles: "
+                + ", ".join(r["username"] for r in rows)[:300])
+        self.send_json({**self.admin_users(), "set": len(rows)})
+
     def api_admin_tv_addon_clear(self, qs, uid):
         row = self.admin_profile(uid)
         app.store.clear_addon(row["id"])
@@ -4895,6 +4921,7 @@ ROUTES = [
     ("HEAD", r"^/api/tv/addon/media/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_media, False),
     ("GET", r"^/api/tv/addon/sub/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})/([0-9a-f]{16})$", TVRoutes.api_tv_addon_sub, False),
     ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
+    ("POST", r"^/api/admin/tv/addon/several$", TVRoutes.api_admin_tv_addon_several, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
     ("POST", r"^/api/admin/users/(\d{1,9})/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_profile, True),
     ("GET", r"^/api/admin/tv/autofixes$", TVRoutes.api_admin_tv_autofixes, True),

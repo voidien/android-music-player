@@ -207,6 +207,10 @@ Decisions page https://claude.ai/artifact/FTqLjermaN2jiiHrNqm8yn: "Stremio addon
 others' addons only as Stremio addons in their own container (never code inside the server); admins add them, each
 profile switches on the ones it wants.
 
+- **One addon for several profiles** (0.2.214, the owner's hotfix 2026-12-11): Profiles & server → One addon for
+  several profiles: tick profiles, paste one install link, and each gets it as their own (`POST
+  /api/admin/tv/addon/several {"users", "url"}`, `api_admin_tv_addon_several`; the manifest is read once, and a link
+  that fails changes nobody's; each keeps its lock and playback). Tests: tv_addons_test "several: …", tv_web_test.
 - **Two places addons come from**: the profile's own link (`tv_addon`, its AIOStreams, as before: nothing moved) and
   the ones an admin adds for everyone (`tv_addons`: a Stremio addon by its link, or one of Encore's own, registered in
   `addonset.BUILTINS` with a settings form), each off until a profile switches it on (`tv_addon_on`: the profile's

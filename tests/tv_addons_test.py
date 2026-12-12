@@ -131,6 +131,20 @@ def main():
         check("only admins set others' addons", b.req(f"/api/admin/users/{sam['id']}/addon", "POST", {"url": link("cfgB")})[0] == 403)
         check("an admin removes it", a.req(f"/api/admin/users/{sam['id']}/addon", "DELETE")[0] == 200 and not b.j("/api/tv/addon")["configured"])
         a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgB"), "playback": "relay"})
+        # one addon for several profiles at once (Profiles & server → One addon for several profiles)
+        me = a.j("/api/me")["id"]
+        check("several: only admins", b.req("/api/admin/tv/addon/several", "POST", {"users": [sam["id"]], "url": link("cfgC")})[0] == 403)
+        check("several: profiles to pick", a.req("/api/admin/tv/addon/several", "POST", {"users": [], "url": link("cfgC")})[0] == 400
+              and a.req("/api/admin/tv/addon/several", "POST", {"users": ["1"], "url": link("cfgC")})[0] == 400
+              and a.req("/api/admin/tv/addon/several", "POST", {"users": [99999], "url": link("cfgC")})[0] == 404)
+        check("several: a link Encore mustn't use changes nobody's", a.req("/api/admin/tv/addon/several", "POST", {"users": [sam["id"], me], "url": "http://10.0.0.1/manifest.json"})[0] == 400
+              and b.j("/api/tv/addon")["name"] == "AIOStreams cfgB" and a.j("/api/tv/addon")["name"] == "AIOStreams cfgA")
+        r = a.j("/api/admin/tv/addon/several", method="POST", body={"users": [sam["id"], me], "url": link("cfgC")})
+        check("several: both get the same addon; the link isn't shown", r["set"] == 2 and b.j("/api/tv/addon")["name"] == "AIOStreams cfgC"
+              and a.j("/api/tv/addon")["name"] == "AIOStreams cfgC" and "manifest.json" not in json.dumps(r)
+              and b.j("/api/tv/addon")["locked"] and b.j("/api/tv/addon")["playback"] == "relay")
+        a.j("/api/tv/addon", method="POST", body={"url": link("cfgA")})
+        a.j(f"/api/admin/users/{sam['id']}/addon", method="POST", body={"url": link("cfgB")})
         a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"locked": False})
         check("unlocked: Sam changes it again", b.j("/api/tv/addon", method="POST", body={"playback": "relay"})["locked"] is False)
         a.j(f"/api/admin/users/{sam['id']}", method="POST", body={"tv_addons": False})

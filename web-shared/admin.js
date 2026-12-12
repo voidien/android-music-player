@@ -51,6 +51,42 @@ window.AdminKit = (cfg) => {
       ${extras?.length ? `<span class="muted small">More addons:</span>${extras.map((x) => `<label class="toggle"><input type="checkbox" data-extra="${x.id}" ${(t.extras_on || []).includes(x.id) ? "checked" : ""}> ${esc(x.name)}</label>`).join("")}` : ""}` : ""}</div>`;
   }
 
+  // Profiles & server → One addon for several profiles (the owner's hotfix, 2026-12-11): tick profiles, paste one install
+  // link, and each of them gets it as their own addon (POST /api/admin/tv/addon/several; the link is read once)
+  function severalAddon(users) {
+    const rows = users.filter((u) => u.tv);
+    if (rows.length < 2) return "";
+    return `<h2>One addon for several profiles</h2>
+      <form class="panel" id="addon-several" autocomplete="off">
+        <p class="muted small">Tick the profiles, paste the addon's install link, and each of them gets it as their own addon (in place of the one they have). The link is never shown again.</p>
+        <div class="several-who">${rows.map((u) => `<label class="toggle"><input type="checkbox" name="who" value="${u.id}"> ${esc(u.username)}
+          <span class="muted small">${u.tv.addon?.configured ? esc(u.tv.addon.name || "has an addon") : "no addon yet"}</span></label>`).join("")}
+          <button type="button" class="btn small" id="several-all">Tick all</button></div>
+        <div class="row-form">
+          <input class="field" name="url" type="url" inputmode="url" placeholder="AIOStreams install link …/manifest.json" required>
+          <button class="btn accent small">Set for the ticked profiles</button></div>
+        <div class="err" role="alert"></div>
+      </form>`;
+  }
+
+  function wireSeveral() {
+    const f = $("#addon-several"); if (!f) return;
+    $("#several-all").onclick = () => { const all = [...f.querySelectorAll('input[name="who"]')]; const on = !all.every((c) => c.checked); all.forEach((c) => { c.checked = on; }); };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const who = [...f.querySelectorAll('input[name="who"]:checked')].map((c) => +c.value), url = f.url.value.trim(), err = f.querySelector(".err");
+      if (!who.length) { err.textContent = "Tick at least one profile"; return; }
+      if (!url) { err.textContent = "Paste the addon's install link"; return; }
+      if (!confirm(`Set this addon for ${who.length} profile${who.length === 1 ? "" : "s"}? It replaces the addon each of them has now.`)) return;
+      err.textContent = "";
+      f.querySelector("button.accent").disabled = true;
+      try {
+        const r = await api("/api/admin/tv/addon/several", { method: "POST", body: { users: who, url }, timeout: 60000 });
+        toast(`Addon set for ${r.set} profile${r.set === 1 ? "" : "s"}`); cfg.route();
+      } catch (er) { err.textContent = er.message; f.querySelector("button.accent").disabled = false; }
+    };
+  }
+
   // Profiles & server → Addons for movies & shows (the owner's picks, 2026-11-06): addons an admin adds for everyone, a
   // Stremio addon by its link or one of Encore's own (its form from the server), each switched on per profile
   function addonsSection(ad) {
@@ -461,6 +497,7 @@ window.AdminKit = (cfg) => {
               ${u.id === state.me.id ? "" : `<button class="btn small" data-act="admin">${u.is_admin ? "Remove admin" : "Make admin"}</button>
                 <button class="btn small danger" data-act="del">Delete</button>`}
             </div>${tvf.length && u.tv ? tvAccess(u, tvf, ad?.addons) : ""}</div>`).join("")}</div>
+        ${tvf.includes("tv_addons") ? severalAddon(users) : ""}
         <h2>Add a profile</h2>
         <form class="panel row-form" id="new-user" autocomplete="off">
           <input class="field" name="username" placeholder="Profile name" required maxlength="32" autocapitalize="none">
@@ -508,6 +545,7 @@ window.AdminKit = (cfg) => {
         try { await api(`/api/admin/users/${uid}`, { method: "POST", body: { [c.dataset.access]: c.checked } }); toast("Saved"); }
         catch (er) { toast(er.message); c.checked = !c.checked; }
       };
+      wireSeveral();
       view.querySelector(".panel").onsubmit = async (e) => {
         const f = e.target.closest(".tv-addon-form"); if (!f) return;
         e.preventDefault();

@@ -2278,6 +2278,13 @@ try {
   const kid = await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "kid")));
   ok(kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon?.name === "AIOStreams kid", "and locks it: only admins change it"
     + (kid.tv.tv_addons && !kid.tv.tv_anime && kid.tv.locked && kid.tv.addon?.name === "AIOStreams kid" ? "" : " " + JSON.stringify({ ...kid.tv, addon: kid.tv.addon && { name: kid.tv.addon.name } })));
+  // One addon for several profiles: tick them, paste one link (here only the kid, so the admin's own stays as it is)
+  await music.check(`#addon-several input[name="who"][value="${kidId}"]`);
+  await music.fill('#addon-several input[name="url"]', `http://127.0.0.1:${MEDIA}/addon/kid2/manifest.json`);
+  music.once("dialog", (d) => d.accept());
+  await music.click("#addon-several button.accent");
+  await music.waitForFunction((r) => /Addon: AIOStreams kid2/.test(document.querySelector(`${r} .tv-addon-line`)?.textContent || ""), kidRow, { timeout: 20000 });
+  ok(!(await music.content()).includes("/addon/kid2/"), "Profiles & server: one addon for several profiles at once (the link isn't shown)");
   await music.reload(); await music.waitForSelector(`${kidRow} .tv-access`); await shot(music, "admin-tv-access");
   await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), kid.id);
 
