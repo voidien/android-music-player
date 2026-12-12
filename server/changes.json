@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.235",
+  "date": "2026-12-12",
+  "title": "The phone remote from the new look",
+  "notes": [
+   "The new look's More of Encore TV (Settings → Account) lists the screens open on your profile (your TVs, your kids profiles' and paired ones), each with Remote: today's phone remote for it."
+  ]
+ },
+ {
   "version": "0.2.234",
   "date": "2026-12-12",
   "title": "Your Real-Debrid from the new look",
@@ -369,16 +377,6 @@
    "AniList is in its slower mode at the moment (30 calls a minute for the whole server). Anime that Encore has shown before now come from what it kept, and when AniList is busy or can't be reached the last answer is shown instead of \"AniList is busy\". The kept answers last two weeks.",
    "What Encore keeps from AniList is saved, so a server update or restart doesn't start by asking AniList for everything again.",
    "Calls to AniList are spread out, and Encore waits when AniList says it's had enough for the minute."
-  ]
- },
- {
-  "version": "0.2.195",
-  "date": "2026-11-07",
-  "title": "An episode's versions from another season aren't picked any more",
-  "notes": [
-   "Some anime addons answer a later season's episode with season 1's episode of the same number: Reincarnated as a Sword season 2, episode 3 played season 1's episode 3. A version whose file says another season now goes to the end of Versions…, says \"⚠ says season 1: maybe another season\", and is never the one that plays by itself.",
-   "When some versions say the right season, those that don't say a season come after them. An anime's first season's files often name no season.",
-   "The same goes for regular shows: a version that says S01E03 isn't picked for season 2, episode 3."
   ]
  }
 ]

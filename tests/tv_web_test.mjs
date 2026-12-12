@@ -2531,6 +2531,19 @@ try {
       moreCard.getByRole("button", { name: "Open" }).last().click()]);
     ok(true, "the new look's Account: Your Real-Debrid, with a key: today's page");
     await rdPost("DELETE");
+    // (0.2.235) a screen open on this profile: More of Encore TV has it, with Remote (today's phone remote)
+    const scrPage = await page.context().newPage();
+    await scrPage.goto(BASE + "/api/tv/screens");
+    await scrPage.evaluate(() => { window.__es = new EventSource("/api/tv/screens/events?id=nextremotetv01&name=Den%20TV"); });
+    await waitFor(page, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === "nextremotetv01")));
+    await page.goto(BASE + "/next/#/settings?tab=account");
+    await page.reload();
+    await moreCard.getByText("Den TV").waitFor({ timeout: 15000 });
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/remote/nextremotetv01", { timeout: 15000 }),
+      moreCard.getByRole("button", { name: "Remote" }).first().click()]);
+    ok(true, "the new look's Account: a screen open on this profile, with Remote: today's phone remote");
+    await scrPage.close();
+    await page.evaluate(() => localStorage.removeItem("tv.cast"));   // (no cast to pick up again on the next load)
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });

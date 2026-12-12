@@ -38,7 +38,10 @@ const ok = (cond, msg) => { if (!cond) throw new Error("FAILED: " + msg); consol
 // the pretend phone player: plays 3-second "songs", moves on to the next one by itself
 const FAKE = () => {
   const log = [], P = { items: [], i: 0, pos: 0, pwr: false, repeatOne: false, vol: 1 };
-  const emit = (m) => setTimeout(() => window.__encoreNative && window.__encoreNative(JSON.stringify(m)), 0);
+  // (in the order sent: a setTimeout made inside the setInterval below waits 4 ms more than one made elsewhere, so a
+  // "playing" state from just before a pause could reach the page after the pause's own and leave it thinking it plays)
+  const queue = [];
+  const emit = (m) => { queue.push(m); setTimeout(() => { const x = queue.shift(); if (x && window.__encoreNative) window.__encoreNative(JSON.stringify(x)); }, 0); };
   const state = () => { const it = P.items[P.i]; if (it) emit({ type: "state", id: it.id, pos: P.pos, dur: 3, pwr: P.pwr, buffering: false, ended: !!P.ended }); };
   setInterval(() => {
     if (!P.pwr || P.ended || !P.items[P.i]) return;
