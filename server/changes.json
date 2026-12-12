@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.255",
+  "date": "2026-12-12",
+  "title": "One more of the release checks made steadier (nothing changes for you)",
+  "notes": [
+   "Nothing changes for you: another of the checks run before each release made steadier."
+  ]
+ },
+ {
   "version": "0.2.254",
   "date": "2026-12-12",
   "title": "Two more of the release checks made steadier (nothing changes for you)",
@@ -335,17 +343,6 @@
    "Home shows the rows from all of your links, in the order you set. Versions… lists every link's versions, and the same file shows only once.",
    "Admins can add a link beside a profile's others, or put one in place of all of them, and remove any one of them. \"Only admins change their addon\" covers every link.",
    "\"One addon for several profiles\" now asks whether the link replaces their addons or joins them."
-  ]
- },
- {
-  "version": "0.2.215",
-  "date": "2026-12-11",
-  "title": "Movies and shows in the new look",
-  "notes": [
-   "The new look (Account → App & updates → Encore TV's new look → Try it) now has your movies and shows: Home's rows from your addon, each row as a page of its own with its genres, and search.",
-   "A title's page shows the cast and crew with their pictures, More like this, seasons and episodes, and where you left off. Play or Resume opens today's player for now, and Back brings you back.",
-   "A person's page lists their films and shows, and Home shows what's coming this week from the shows you follow.",
-   "The heart puts a title on Your list, and Your list is in the new look's side menu."
   ]
  }
 ]
