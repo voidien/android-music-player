@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.259",
+  "date": "2026-12-12",
+  "title": "YouTube videos play in the new look's own player too",
+  "notes": [
+   "the same YouTube format today's player would pick for this browser, through Encore's server as always",
+   "it resumes where you stopped, and keeps your place the way today's player does (Continue watching, Stats and",
+   "In a browser, YouTube videos now play in the new look's own player"
+  ]
+ },
+ {
   "version": "0.2.258",
   "date": "2026-12-12",
   "title": "The Calendar has the Live TV programmes you're reminded of too",
@@ -329,14 +339,6 @@
    "The new look has Live TV in its side rail: the channels by group with what's on now, the Guide, and your favourite channels. Watch plays the channel in Encore TV's player.",
    "Your recordings from the Guide are in the new look's Discover, and play in Encore TV's player.",
    "A later programme in the new look's Guide sets Remind me, the same reminder as on Encore TV's own Guide (the phone app tells you when it starts)."
-  ]
- },
- {
-  "version": "0.2.219",
-  "date": "2026-12-12",
-  "title": "Your list in the new look",
-  "notes": [
-   "The new look's Discover has Your list as a library of its own: Want to watch, Watching and Watched are its filters. Home stays as it was."
   ]
  }
 ]

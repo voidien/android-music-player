@@ -2381,13 +2381,31 @@ try {
     await page.reload();   // (only the hash changed: the page keeps a list 2 minutes)
     await page.waitForFunction(() => /YouTube/.test(document.querySelector("h1")?.textContent || "") && /First Video/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 15000 });
     await noError("YouTube in Discover, Liked videos");
+    // (its place from earlier here forgotten: their player resumes there, and the test clip is 6 s of a "5 min" video)
+    await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }));
     await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+    await page.reload();   // (only the hash changed: the page keeps where you stopped 15 s)
     const ytPlay = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await ytPlay.waitFor({ timeout: 15000 });
     ok(!(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')) && /Fake Channel/.test(await text()),
       "the new look: a YouTube video's page, its channel, Play, and no heart or watched mark");
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/watch/vvvvvvvvvv1", { timeout: 15000 }), ytPlay.click()]);
-    ok(true, "the new look: a YouTube video plays on today's watch page");
+    // (0.2.259) it plays in the new look's own player (today's watch page before): Encore's DASH through shaka-player
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash.startsWith("#/play/") && decodeURIComponent(u.hash).includes("video:vvvvvvvvvv1"), { timeout: 15000 }), ytPlay.click()]);
+    const ytLogs = [];
+    const ytLog = (m) => ytLogs.push(m.type() + ": " + m.text());
+    page.on("console", ytLog);
+    const ytReq = (r) => { if (/api\/tv\/(play|manifest|media|watch)|vendor|PlaybackInfo/.test(r.url())) ytLogs.push("req " + r.url().replace(/k=[^&]+/, "k=…").slice(0, 120)); };
+    const ytRes = (r) => { if (/api\/tv\/(play|manifest|media)|vendor/.test(r.url())) ytLogs.push("res " + r.status() + " " + r.url().slice(0, 80)); };
+    page.on("request", ytReq); page.on("response", ytRes);
+    const ytPlays = await page.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.currentTime > 1; }, null, { timeout: 45000 }).then(() => true, () => false);
+    page.off("console", ytLog); page.off("request", ytReq); page.off("response", ytRes);
+    ok(ytPlays, "the new look: a YouTube video plays in its own player (Encore's DASH through shaka-player)" + (ytPlays ? "" : " " + JSON.stringify({
+      v: await page.evaluate(() => { const v = document.querySelector("video"); return v && { src: v.currentSrc, rs: v.readyState, t: v.currentTime, err: v.error && v.error.code, shaka: !!window.shaka, n: document.querySelectorAll("video").length, w: v.clientWidth, paused: v.paused }; }),
+      logs: ytLogs.slice(-20) })));
+    await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
+      .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === "vvvvvvvvvv1" && x.video.channel === "Fake Channel"))));
+    ok(!(await page.$("[data-luffy-error-image]")), "the new look: a YouTube video playing sends the heartbeat as today's player does (its id, its channel), no error shown");
+    await page.goto(BASE + "/next/#/");
     if (!likedWas) await likeIt(false);
     // Your playlists as the YouTube library's filters (0.2.226), after its lists
     {

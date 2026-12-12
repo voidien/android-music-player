@@ -99,8 +99,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   puts the release's numbering right for the season and plays its right file from the start (epshift.py); Not sure
   marks it and plays the next version that plays here; an anime's own numbering is only marked. Undo on the toast.
   Still to come: the app's
-  bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. YouTube still plays in today's
-  player; recordings and Live TV channels play in theirs since 0.2.257 (`recordingInfo`, `channelInfo`: one endless
+  bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. In a browser a YouTube video plays
+  in theirs since 0.2.259 (`youtubeInfo`: `/api/tv/play/<id>` with today's saved caps for this browser, `tv.caps.v1`, else its own probe as today's `Caps`; DASH through
+  today's shaka-player, `/vendor/`, loaded by `openDash` in their `video.ts`; its place kept under its YouTube id);
+  recordings and Live TV channels play in theirs since 0.2.257 (`recordingInfo`, `channelInfo`: one endless
   version from `/api/tv/livetv/play/<id>`) (the owner's pick of the next part, 2026-12-12: Live TV,
   recordings and YouTube in their player).
 - **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):

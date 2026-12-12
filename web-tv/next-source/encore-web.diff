@@ -7108,17 +7108,16 @@ index 000000000..c349c01b6
 +}
 diff --git a/packages/web/src/lib/encore/play.ts b/packages/web/src/lib/encore/play.ts
 new file mode 100644
-index 000000000..adda9d4cf
+index 000000000..4a1210e26
 --- /dev/null
 +++ b/packages/web/src/lib/encore/play.ts
 @@ -0,0 +1,46 @@
 +/*
 + * Encore TV: where Play goes. In a browser a movie, an episode or a
 + * recording plays in their player, on Encore's streams (step 3 of the new
-+ * look: playback.ts), and so does a Live TV channel. The rest opens today's
-+ * player (the page at `/`), which plays through Encore's server and remembers
-+ * where you stopped, and Back there returns here: a YouTube video, and everything in the
-+ * Encore TV app, whose own player (ExoPlayer) their player doesn't drive yet.
++ * look: playback.ts), and so do a Live TV channel and a YouTube video. In the
++ * Encore TV app everything opens today's player (the page at `/`), whose own
++ * player (ExoPlayer) their player doesn't drive yet; Back there returns here.
 + */
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { splitId } from './map';
@@ -7145,9 +7144,10 @@ index 000000000..adda9d4cf
 +
 +/** Hands the item to today's player; false when it isn't something that plays. */
 +export function playInEncore(item: BaseItemDto): boolean {
-+  // A YouTube video: today's watch page (lib/encore/youtube.ts)
++  // A YouTube video: their player in a browser (playback.ts `youtubeInfo`); in the app, today's watch page
 +  const video = item.Id && /^video:([A-Za-z0-9_-]{11})$/.exec(item.Id);
 +  if (video) {
++    if (!inEncoreApp()) return false;
 +    window.location.assign(`/#/watch/${video[1]}`);
 +    return true;
 +  }
@@ -7160,10 +7160,10 @@ index 000000000..adda9d4cf
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..5fd462d23
+index 000000000..9d426ada7
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,672 @@
+@@ -0,0 +1,823 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -7456,6 +7456,134 @@ index 000000000..5fd462d23
 +  };
 +}
 +
++/** A YouTube video's id (`video:<id>`), else null. */
++const youtubeOf = (itemId: string) =>
++  /^video:([A-Za-z0-9_-]{11})$/.exec(itemId)?.[1] ?? null;
++
++/**
++ * What this browser plays smoothly, as today's page asks it (`Caps` in web-tv/app.js: `vp9:1080p60,h264:1080p30,opus`),
++ * so Encore picks a YouTube format it can play; asked once a page. Empty when the browser can't say (Encore's default).
++ */
++let capsAsked: Promise<string> | null = null;
++function browserCaps(): Promise<string> {
++  return (capsAsked ??= (async () => {
++    // today's page's answer for this browser, when it has one (the same device: the same picks)
++    try {
++      const kept = JSON.parse(localStorage.getItem('tv.caps.v1') ?? 'null');
++      if (kept?.ua === navigator.userAgent && typeof kept.caps === 'string')
++        return kept.caps;
++    } catch {
++      /* asked below */
++    }
++    const mc = navigator.mediaCapabilities;
++    if (!mc) return '';
++    const px = (devicePixelRatio || 1) * Math.min(screen.width, screen.height);
++    const cap = [720, 1080, 1440, 2160].find((x) => x >= px - 8) ?? 2160;
++    const probe: Record<string, [string, (h: number) => string]> = {
++      av1: [
++        'video/mp4',
++        (h) => `av01.0.${h > 1440 ? '12' : h > 1080 ? '09' : '08'}M.08`,
++      ],
++      vp9: [
++        'video/webm',
++        (h) => `vp09.00.${h > 1440 ? '51' : h > 1080 ? '50' : '41'}.08`,
++      ],
++      h264: ['video/mp4', (h) => (h > 1080 ? 'avc1.640033' : 'avc1.64002A')],
++    };
++    const rate: Record<number, number> = {
++      2160: 20e6,
++      1440: 10e6,
++      1080: 5e6,
++      720: 2.5e6,
++    };
++    const hw: string[] = [];
++    const soft: string[] = [];
++    for (const [fam, [type, codec]] of Object.entries(probe)) {
++      let best: string | null = null;
++      let bestSoft: string | null = null;
++      for (const h of [2160, 1440, 1080, 720].filter(
++        (x) => x <= Math.max(cap, 720)
++      ))
++        for (const fps of [60, 30]) {
++          const r = await mc
++            .decodingInfo({
++              type: 'media-source',
++              video: {
++                contentType: `${type}; codecs="${codec(h)}"`,
++                width: Math.round((h * 16) / 9),
++                height: h,
++                framerate: fps,
++                bitrate: rate[h],
++              },
++            })
++            .catch(() => null);
++          if (r?.supported && r.smooth && r.powerEfficient && !best)
++            best = `${fam}:${Math.min(h, cap)}p${fps}`;
++          if (r?.supported && r.smooth && !bestSoft)
++            bestSoft = `${fam}:${Math.min(h, cap)}p${fps}`;
++        }
++      if (best) hw.push(best);
++      else if (bestSoft) soft.push(bestSoft);
++    }
++    const list = hw.length ? hw : soft;
++    const opus = await mc
++      .decodingInfo({
++        type: 'media-source',
++        audio: {
++          contentType: 'audio/webm; codecs="opus"',
++          channels: '2',
++          bitrate: 128000,
++          samplerate: 48000,
++        },
++      })
++      .then(
++        (r) => r.supported,
++        () => false
++      );
++    return list.concat(opus && list.length ? ['opus'] : []).join(',');
++  })().catch(() => ''));
++}
++
++/**
++ * A YouTube video: one version, as today's player plays it (`/api/tv/play/<id>`: DASH through Encore's relay, played
++ * by shaka-player in lib/playback/video.ts; a file of it; a live stream's HLS, endless).
++ */
++async function youtubeInfo(
++  vid: string,
++  runTimeTicks?: number,
++  signal?: AbortSignal
++): Promise<PlaybackInfoResponse> {
++  const caps = await browserCaps();
++  const plan = await encore<{ type?: string; url: string; live?: boolean }>(
++    'GET',
++    `/api/tv/play/${vid}${caps ? `?caps=${encodeURIComponent(caps)}` : ''}`,
++    undefined,
++    signal
++  );
++  return {
++    MediaSources: [
++      {
++        Protocol: 'Http',
++        Id: 'yt',
++        Type: 'Default',
++        Name: 'YouTube',
++        Container:
++          plan.type === 'dash' ? 'dash' : plan.type === 'hls' ? 'hls' : 'mp4',
++        IsRemote: true,
++        IsInfiniteStream: !!plan.live,
++        SupportsDirectPlay: true,
++        SupportsDirectStream: false,
++        SupportsTranscoding: false,
++        RequiredHttpHeaders: {},
++        RunTimeTicks: plan.live ? undefined : runTimeTicks,
++        MediaStreams: [],
++        DefaultSubtitleStreamIndex: -1,
++        Path: new URL(plan.url, location.href).toString(),
++      },
++    ],
++  };
++}
++
 +/**
 + * `POST /Items/<id>/PlaybackInfo`: the versions; with `MediaSourceId`, the one
 + * to play too, with its address (Encore's relay) and subtitles.
@@ -7467,6 +7595,8 @@ index 000000000..5fd462d23
 +  signal?: AbortSignal
 +): Promise<PlaybackInfoResponse> {
 +  if (itemId.startsWith('recording:')) return recordingInfo(itemId);
++  const yt = youtubeOf(itemId);
++  if (yt) return youtubeInfo(yt, runTimeTicks, signal);
 +  const live = liveChannel(itemId);
 +  if (live) return channelInfo(live, signal);
 +  const a = addonOf(itemId);
@@ -7556,6 +7686,22 @@ index 000000000..5fd462d23
 +        ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND)
 +        : undefined,
 +    };
++  // A YouTube video: as today's player keeps it (its id, title, channel; tv.clean_video)
++  const yt = youtubeOf(item.Id ?? '');
++  if (yt) {
++    const ch = item.Studios?.[0];
++    const cid = ch?.Id?.startsWith('ytchannel:') ? ch.Id.slice(10) : undefined;
++    const thumb = item.ImageTags?.Primary;
++    return {
++      id: yt,
++      title: item.Name || undefined,
++      channel: { name: ch?.Name || '', id: cid },
++      duration: item.RunTimeTicks
++        ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND)
++        : undefined,
++      thumb: thumb && /^https?:\/\//.test(thumb) ? thumb : undefined,
++    };
++  }
 +  // A Live TV channel (or a programme on it, on now): as today's player sends it (`lt:…`, live)
 +  const lt = liveChannel(item.Id ?? '');
 +  if (lt)
@@ -7621,7 +7767,12 @@ index 000000000..5fd462d23
 +): Promise<void> {
 +  if (
 +    !r.ItemId ||
-+    !(addonOf(r.ItemId) || r.ItemId.startsWith('recording:') || liveChannel(r.ItemId))
++    !(
++      addonOf(r.ItemId) ||
++      r.ItemId.startsWith('recording:') ||
++      liveChannel(r.ItemId) ||
++      youtubeOf(r.ItemId)
++    )
 +  )
 +    return;
 +  if (phase === 'start') tried.delete(r.ItemId);
@@ -8051,10 +8202,10 @@ index 000000000..efaeb1e01
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..1d993af92
+index 000000000..a32aa7b22
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1304 @@
+@@ -0,0 +1,1311 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -8679,7 +8830,14 @@ index 000000000..1d993af92
 +  if (kind === 'person') return personItem(rest);
 +  if (kind === 'channel') return liveChannel(id);
 +  if (kind === 'recording') return recordingById(id);
-+  if (kind === 'video') return videoById(id);
++  if (kind === 'video') {
++    // where you stopped (Encore keeps a video's place under its YouTube id), so their player resumes there
++    const [item, w] = await Promise.all([videoById(id), watched('')]);
++    const at = w.positions[rest];
++    if (item?.UserData && at?.pos)
++      item.UserData.PlaybackPositionTicks = Math.round(at.pos * 1e7);
++    return item;
++  }
 +  if (kind === 'ytchannel' || kind === 'ytlist') return youtubeParentById(id);
 +  if (kind !== 'movie' && kind !== 'series') return null;
 +  const [t, w, list, credits] = await Promise.all([
@@ -10561,6 +10719,32 @@ index a76e229ef..f04a00376 100644
    discover: (
      viewId?: string,
      opts: { genre?: string; kind?: string; filter?: string; sort?: string } = {}
+diff --git a/packages/web/src/lib/playback/now-playing.ts b/packages/web/src/lib/playback/now-playing.ts
+index 65f40e88b..974fee753 100644
+--- a/packages/web/src/lib/playback/now-playing.ts
++++ b/packages/web/src/lib/playback/now-playing.ts
+@@ -269,11 +269,16 @@ export function useNowPlaying(
+       if (expected != null && Math.abs(expected - positionMs) < DRIFT_MS)
+         return;
+       told.current = { at: Date.now(), positionMs };
+-      session.setPositionState({
+-        duration: durationMs / 1000,
+-        position: Math.min(positionMs, durationMs) / 1000,
+-        playbackRate: rate,
+-      });
++      // (Encore TV: shaka-player holds the rate at 0 while it buffers, which the browser refuses; never the page's end)
++      try {
++        session.setPositionState({
++          duration: durationMs / 1000,
++          position: Math.min(positionMs, durationMs) / 1000,
++          playbackRate: rate || 1,
++        });
++      } catch {
++        /* a position the browser won't take: skipped */
++      }
+     };
+     tell();
+     return playhead.subscribe(tell);
 diff --git a/packages/web/src/lib/playback/session.ts b/packages/web/src/lib/playback/session.ts
 index 0ccca13f0..4c3bdd381 100644
 --- a/packages/web/src/lib/playback/session.ts
@@ -10596,7 +10780,7 @@ index 1cc1a4c26..29e4b5641 100644
            'info',
            `player: the next engine plays this version: ${event.reason}`
 diff --git a/packages/web/src/lib/playback/video.ts b/packages/web/src/lib/playback/video.ts
-index f9a8bf51f..a86618121 100644
+index f9a8bf51f..b7fe961d0 100644
 --- a/packages/web/src/lib/playback/video.ts
 +++ b/packages/web/src/lib/playback/video.ts
 @@ -1,4 +1,6 @@
@@ -10606,7 +10790,98 @@ index f9a8bf51f..a86618121 100644
  import type React from 'react';
  import { currentHost } from '@/lib/hosts';
  import type { VideoFit } from '@/lib/settings';
-@@ -170,6 +172,10 @@ export function videoEngine(
+@@ -73,6 +75,90 @@ async function openHls(
+   return hls;
+ }
+ 
++/** Encore TV: a DASH manifest (a YouTube video through Encore's relay: lib/encore/playback.ts `youtubeInfo`). */
++const isDash = (url: string) => /\.mpd$/i.test(url.split(/[?#]/)[0]);
++
++interface Shaka {
++  polyfill: { installAll(): void };
++  Player: {
++    new (): {
++      attach(el: HTMLMediaElement): Promise<void>;
++      configure(config: object): void;
++      addEventListener(
++        name: string,
++        f: (e: { detail?: { severity?: number } }) => void
++      ): void;
++      load(url: string, start?: number | null): Promise<void>;
++      destroy(): Promise<void>;
++    };
++    isBrowserSupported(): boolean;
++  };
++}
++
++let shakaLoaded: Promise<Shaka | null> | null = null;
++/** Today's page's copy of shaka-player (web-tv/vendor/, Apache-2.0), loaded once, when a DASH video first plays. */
++function loadShaka(): Promise<Shaka | null> {
++  return (shakaLoaded ??= new Promise((resolve) => {
++    const got = () => (window as { shaka?: Shaka }).shaka ?? null;
++    if (got()) return resolve(got());
++    const script = document.createElement('script');
++    script.src = '/vendor/shaka-player.compiled.js';
++    script.onload = () => resolve(got());
++    script.onerror = () => {
++      shakaLoaded = null;
++      resolve(null);
++    };
++    document.head.append(script);
++  }));
++}
++
++/** DASH through shaka-player, until the next file (as today's page plays YouTube). */
++async function openDash(
++  el: HTMLVideoElement,
++  file: EngineFile,
++  current: () => boolean,
++  failed: (error: string) => void
++): Promise<{ destroy(): void } | null> {
++  const stopped = () =>
++    failed(
++      t({
++        comment: 'Follows "Playback failed:"',
++        message: 'the stream stopped loading',
++      })
++    );
++  const shaka = await loadShaka();
++  if (!current()) return null;
++  if (!shaka) {
++    stopped();
++    return null;
++  }
++  shaka.polyfill.installAll();
++  if (!shaka.Player.isBrowserSupported()) {
++    failed(browserCannot());
++    return null;
++  }
++  const player = new shaka.Player();
++  await player.attach(el);
++  // (as today's page: "Auto" never fetches a bigger picture than the player shows)
++  player.configure({
++    streaming: {
++      bufferingGoal: 40,
++      rebufferingGoal: 2,
++      retryParameters: { maxAttempts: 4, timeout: 30000 },
++    },
++    abr: { restrictToElementSize: true },
++  });
++  player.addEventListener('error', (e) => {
++    if (e.detail?.severity === 2 && current()) stopped();
++  });
++  player
++    .load(file.url, file.source.IsInfiniteStream ? null : file.startMs / 1000)
++    .catch(() => {
++      if (current()) stopped();
++    });
++  return { destroy: () => void player.destroy().catch(() => undefined) };
++}
++
+ /** Null before the video says. */
+ function bufferedAhead(el: HTMLVideoElement): number | null {
+   const { buffered, currentTime } = el;
+@@ -170,6 +256,10 @@ export function videoEngine(
      let ownText: { el: HTMLVideoElement; track: TextTrack } | null = null;
      let stopOwnText = () => {};
      let detach = () => {};
@@ -10617,7 +10892,7 @@ index f9a8bf51f..a86618121 100644
      let hls: { destroy(): void } | null = null;
      const dropHls = () => {
        hls?.destroy();
-@@ -254,8 +260,18 @@ export function videoEngine(
+@@ -254,8 +344,18 @@ export function videoEngine(
      const listTracks = () => {
        const audio = video.current && audioTracksOf(video.current);
        const audioTracks = audio ? listed(audio) : [];
@@ -10637,7 +10912,7 @@ index f9a8bf51f..a86618121 100644
            id: String(i),
            type: 'audio' as const,
            label: ownTrackLabel(t.label, t.language, i + 1),
-@@ -271,6 +287,11 @@ export function videoEngine(
+@@ -271,6 +371,11 @@ export function videoEngine(
          })),
        ];
        emit({ type: 'tracks', tracks });
@@ -10649,7 +10924,7 @@ index f9a8bf51f..a86618121 100644
        const on = audioTracks.findIndex((t) => t.enabled);
        set({ audio: on < 0 ? null : String(on) });
      };
-@@ -373,14 +394,22 @@ export function videoEngine(
+@@ -373,14 +478,22 @@ export function videoEngine(
              endMs: ranges.end(i) * 1000,
            }));
          };
@@ -10674,7 +10949,7 @@ index f9a8bf51f..a86618121 100644
            playing: () => {
              embedded?.setPlaying(true);
              set({ started: true, paused: false, waiting: false });
-@@ -398,7 +427,10 @@ export function videoEngine(
+@@ -398,7 +511,10 @@ export function videoEngine(
              });
            },
            progress: () => emit({ type: 'position', buffered: buffered() }),
@@ -10686,7 +10961,26 @@ index f9a8bf51f..a86618121 100644
            ratechange: () => set({ rate: el.playbackRate }),
            ended: () => emit({ type: 'ended' }),
            error: () => {
-@@ -452,9 +484,13 @@ export function videoEngine(
+@@ -439,7 +555,17 @@ export function videoEngine(
+         onFullscreen();
+         el.autoplay = !next.paused;
+         if (next.paused) set({ paused: true });
+-        if (linkType(next.url) === HLS && !el.canPlayType(HLS))
++        if (__ENCORE__ && isDash(next.url))
++          void openDash(
++            el,
++            next,
++            () => file === next,
++            (error) => emit({ type: 'failed', error, unsupported: false })
++          ).then((opened) => {
++            if (file === next) hls = opened;
++            else opened?.destroy();
++          });
++        else if (linkType(next.url) === HLS && !el.canPlayType(HLS))
+           void openHls(
+             el,
+             next,
+@@ -452,9 +578,13 @@ export function videoEngine(
              else opened?.destroy();
            });
          else el.src = next.url;
@@ -10700,7 +10994,7 @@ index f9a8bf51f..a86618121 100644
          detach();
          detach = () => {};
          dropHls();
-@@ -478,6 +514,11 @@ export function videoEngine(
+@@ -478,6 +608,11 @@ export function videoEngine(
        setVolume(volume, muted) {
          const el = video.current;
          if (!el) return;
@@ -10712,7 +11006,7 @@ index f9a8bf51f..a86618121 100644
          el.volume = Math.min(1, volume);
          el.muted = muted;
        },
-@@ -485,6 +526,10 @@ export function videoEngine(
+@@ -485,6 +620,10 @@ export function videoEngine(
          if (video.current) video.current.playbackRate = rate;
        },
        setAudio(id) {
@@ -10784,7 +11078,7 @@ index 937b14dc3..cbe4489fe 100644
        'aiostreams-web-interface-episode-layout',
        'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..b0e46e245 100644
+index 565b0956d..7614d5670 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -7,6 +7,11 @@ msgstr ""
@@ -13421,7 +13715,15 @@ index 565b0956d..b0e46e245 100644
  #. Follows "Playback failed:"
  #: src/lib/playback/use-player.ts
  msgid "the stream ended early"
-@@ -5591,6 +6942,14 @@ msgstr "the stream stopped loading"
+@@ -5582,6 +6933,7 @@ msgstr "the stream ended early"
+ msgid "the stream stalled"
+ msgstr "the stream stalled"
+ 
++#. Follows "Playback failed:"
+ #. Follows "Playback failed:"
+ #: src/lib/playback/video.ts
+ msgid "the stream stopped loading"
+@@ -5591,6 +6943,14 @@ msgstr "the stream stopped loading"
  msgid "The stream was closed"
  msgstr "The stream was closed"
  
@@ -13436,7 +13738,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/apps.tsx
  msgid "The title, the episode and the time left."
  msgstr "The title, the episode and the time left."
-@@ -5611,6 +6970,10 @@ msgstr "the TV could not load the stream"
+@@ -5611,6 +6971,10 @@ msgstr "the TV could not load the stream"
  msgid "the TV's player failed ({code})"
  msgstr "the TV's player failed ({code})"
  
@@ -13447,7 +13749,7 @@ index 565b0956d..b0e46e245 100644
  #: src/lib/streams/index.ts
  msgid "The usenet servers refused the sign-in"
  msgstr "The usenet servers refused the sign-in"
-@@ -5623,10 +6986,22 @@ msgstr "the video app Android picks"
+@@ -5623,10 +6987,22 @@ msgstr "the video app Android picks"
  msgid "The video output changes when the app opens again."
  msgstr "The video output changes when the app opens again."
  
@@ -13470,7 +13772,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/page.tsx
  msgid "Theme"
  msgstr "Theme"
-@@ -5643,6 +7018,10 @@ msgstr "There are no quick filters this app can read at that address."
+@@ -5643,6 +7019,10 @@ msgstr "There are no quick filters this app can read at that address."
  msgid "There is nothing here"
  msgstr "There is nothing here"
  
@@ -13481,7 +13783,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "These come before the packs' badges. Badges that share a group are alternatives: only the first that matches shows."
  msgstr "These come before the packs' badges. Badges that share a group are alternatives: only the first that matches shows."
-@@ -5671,6 +7050,10 @@ msgstr "Thick"
+@@ -5671,6 +7051,10 @@ msgstr "Thick"
  msgid "Thin"
  msgstr "Thin"
  
@@ -13492,7 +13794,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/audio.tsx
  msgid "This app decodes Dolby and DTS audio itself, which loses Atmos."
  msgstr "This app decodes Dolby and DTS audio itself, which loses Atmos."
-@@ -5696,6 +7079,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
+@@ -5696,6 +7080,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
  msgid "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  msgstr "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  
@@ -13503,7 +13805,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/sign-in/page.tsx
  msgid "This code has expired."
  msgstr "This code has expired."
-@@ -5740,6 +7127,7 @@ msgstr "This isn't a .wgsl pass file."
+@@ -5740,6 +7128,7 @@ msgstr "This isn't a .wgsl pass file."
  msgid "This isn't a link the app can play."
  msgstr "This isn't a link the app can play."
  
@@ -13511,7 +13813,7 @@ index 565b0956d..b0e46e245 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -5748,14 +7136,20 @@ msgstr "This item was not found"
+@@ -5748,14 +7137,20 @@ msgstr "This item was not found"
  msgid "This link didn't start: {error}"
  msgstr "This link didn't start: {error}"
  
@@ -13532,7 +13834,7 @@ index 565b0956d..b0e46e245 100644
  #: src/features/party/not-in-party.tsx
  msgid "This server"
  msgstr "This server"
-@@ -5817,14 +7211,38 @@ msgstr "This video didn't load."
+@@ -5817,14 +7212,38 @@ msgstr "This video didn't load."
  msgid "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
  msgstr "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
  
@@ -13571,7 +13873,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/interface.tsx
  msgid "Time format"
  msgstr "Time format"
-@@ -5857,15 +7275,30 @@ msgstr "Title pages"
+@@ -5857,15 +7276,30 @@ msgstr "Title pages"
  msgid "Titles, synopses and version names stay in the language the server sends."
  msgstr "Titles, synopses and version names stay in the language the server sends."
  
@@ -13602,7 +13904,7 @@ index 565b0956d..b0e46e245 100644
  #: src/lib/hosts/shell/player.ts
  msgid "too many requests"
  msgstr "too many requests"
-@@ -5913,6 +7346,14 @@ msgstr "Trailer"
+@@ -5913,6 +7347,14 @@ msgstr "Trailer"
  msgid "Trailers"
  msgstr "Trailers"
  
@@ -13617,7 +13919,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/subtitles.tsx
  msgid "Tried in order for the subtitles the setting below shows."
  msgstr "Tried in order for the subtitles the setting below shows."
-@@ -5972,6 +7413,10 @@ msgstr "Turning one off also clears it."
+@@ -5972,6 +7414,10 @@ msgstr "Turning one off also clears it."
  msgid "Turns it on or off for what is playing."
  msgstr "Turns it on or off for what is playing."
  
@@ -13628,7 +13930,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/cache.tsx
  msgid "Two weeks"
  msgstr "Two weeks"
-@@ -5980,6 +7425,10 @@ msgstr "Two weeks"
+@@ -5980,6 +7426,10 @@ msgstr "Two weeks"
  msgid "Type a release name to see the badges it gets."
  msgstr "Type a release name to see the badges it gets."
  
@@ -13639,7 +13941,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/subtitles.tsx
  msgid "Typewriter"
  msgstr "Typewriter"
-@@ -5989,10 +7438,29 @@ msgstr "Typewriter"
+@@ -5989,10 +7439,29 @@ msgstr "Typewriter"
  msgid "Unaired"
  msgstr "Unaired"
  
@@ -13669,7 +13971,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/item/_components/actions.tsx
  msgid "Undrop show"
  msgstr "Undrop show"
-@@ -6014,6 +7482,15 @@ msgstr "Unmute"
+@@ -6014,6 +7483,15 @@ msgstr "Unmute"
  msgid "Unnamed"
  msgstr "Unnamed"
  
@@ -13685,7 +13987,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/discover/page.tsx
  msgid "Unwatched"
  msgstr "Unwatched"
-@@ -6030,6 +7507,10 @@ msgstr "Unwatched in this season"
+@@ -6030,6 +7508,10 @@ msgstr "Unwatched in this season"
  msgid "Up"
  msgstr "Up"
  
@@ -13696,7 +13998,7 @@ index 565b0956d..b0e46e245 100644
  #: src/features/player/next-episode.tsx
  msgid "Up next"
  msgstr "Up next"
-@@ -6058,10 +7539,26 @@ msgstr "Update"
+@@ -6058,10 +7540,26 @@ msgstr "Update"
  msgid "Update {name} to version {version}?"
  msgstr "Update {name} to version {version}?"
  
@@ -13723,7 +14025,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/apps.tsx
  msgid "Updates"
  msgstr "Updates"
-@@ -6074,6 +7571,10 @@ msgstr "Updates and troubleshooting"
+@@ -6074,6 +7572,10 @@ msgstr "Updates and troubleshooting"
  msgid "Updates, Discord and troubleshooting"
  msgstr "Updates, Discord and troubleshooting"
  
@@ -13734,7 +14036,7 @@ index 565b0956d..b0e46e245 100644
  #: src/lib/streams/index.ts
  msgid "Upload"
  msgstr "Upload"
-@@ -6139,6 +7640,10 @@ msgstr "User name"
+@@ -6139,6 +7641,10 @@ msgstr "User name"
  msgid "User or UUID"
  msgstr "User or UUID"
  
@@ -13745,7 +14047,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/sign-in/page.tsx
  msgid "UUID or alias"
  msgstr "UUID or alias"
-@@ -6147,6 +7652,16 @@ msgstr "UUID or alias"
+@@ -6147,6 +7653,16 @@ msgstr "UUID or alias"
  msgid "Version"
  msgstr "Version"
  
@@ -13762,7 +14064,7 @@ index 565b0956d..b0e46e245 100644
  #: src/lib/hosts/shell/index.ts
  msgid "Version {version} installs on the next start."
  msgstr "Version {version} installs on the next start."
-@@ -6205,6 +7720,14 @@ msgstr "Video only"
+@@ -6205,6 +7721,14 @@ msgstr "Video only"
  msgid "Video output"
  msgstr "Video output"
  
@@ -13777,7 +14079,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/_components/licenses.tsx
  msgid "View"
  msgstr "View"
-@@ -6255,6 +7778,11 @@ msgstr "VPN"
+@@ -6255,6 +7779,11 @@ msgstr "VPN"
  msgid "Wait for the one chosen"
  msgstr "Wait for the one chosen"
  
@@ -13789,7 +14091,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/downloads/page.tsx
  msgid "Waiting"
  msgstr "Waiting"
-@@ -6275,6 +7803,15 @@ msgstr "Waiting for approval…"
+@@ -6275,6 +7804,15 @@ msgstr "Waiting for approval…"
  msgid "Waiting for peers to send…"
  msgstr "Waiting for peers to send…"
  
@@ -13805,7 +14107,7 @@ index 565b0956d..b0e46e245 100644
  #: src/lib/streams/index.ts
  msgid "Wasted"
  msgstr "Wasted"
-@@ -6292,6 +7829,10 @@ msgstr "Watch along"
+@@ -6292,6 +7830,10 @@ msgstr "Watch along"
  msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  msgstr "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  
@@ -13816,7 +14118,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/playback.tsx
  msgid "Watch parties"
  msgstr "Watch parties"
-@@ -6314,6 +7855,8 @@ msgstr "Watch together"
+@@ -6314,6 +7856,8 @@ msgstr "Watch together"
  #: src/app/discover/page.tsx
  #: src/app/history/page.tsx
  #: src/app/item/_components/actions.tsx
@@ -13825,7 +14127,7 @@ index 565b0956d..b0e46e245 100644
  msgid "Watched"
  msgstr "Watched"
  
-@@ -6327,6 +7870,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+@@ -6327,6 +7871,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
  
  #: src/app/settings/page.tsx
  #: src/features/party/in-party.tsx
@@ -13834,7 +14136,7 @@ index 565b0956d..b0e46e245 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6346,6 +7891,11 @@ msgstr "Watching {name}, {at} in"
+@@ -6346,6 +7892,11 @@ msgstr "Watching {name}, {at} in"
  msgid "Web app"
  msgstr "Web app"
  
@@ -13846,7 +14148,7 @@ index 565b0956d..b0e46e245 100644
  #: src/components/send-report.tsx
  msgid "What happened"
  msgstr "What happened"
-@@ -6382,6 +7932,18 @@ msgstr "What to save"
+@@ -6382,6 +7933,18 @@ msgstr "What to save"
  msgid "What touching or holding the video does."
  msgstr "What touching or holding the video does."
  
@@ -13865,7 +14167,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/_components/reaction-setting.tsx
  msgid "What you can send from a party's chat."
  msgstr "What you can send from a party's chat."
-@@ -6394,6 +7956,10 @@ msgstr "What your Discord profile shows."
+@@ -6394,6 +7957,10 @@ msgstr "What your Discord profile shows."
  msgid "What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in."
  msgstr "What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in."
  
@@ -13876,7 +14178,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/apps.tsx
  msgid "What's playing"
  msgstr "What's playing"
-@@ -6442,6 +8008,10 @@ msgstr "When the TV or receiver decodes it"
+@@ -6442,6 +8009,10 @@ msgstr "When the TV or receiver decodes it"
  msgid "Where a file names its intro, credits, recap or preview chapters, skipping uses them instead of the server's times, since they fit that exact file. The rest still come from the server."
  msgstr "Where a file names its intro, credits, recap or preview chapters, skipping uses them instead of the server's times, since they fit that exact file. The rest still come from the server."
  
@@ -13887,7 +14189,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/about.tsx
  msgid "Where the app is made, and where to report a problem."
  msgstr "Where the app is made, and where to report a problem."
-@@ -6458,6 +8028,10 @@ msgstr "Where the navigation goes when the window is wide enough for a sidebar."
+@@ -6458,6 +8029,10 @@ msgstr "Where the navigation goes when the window is wide enough for a sidebar."
  msgid "Where they go and how many run at once"
  msgstr "Where they go and how many run at once"
  
@@ -13898,7 +14200,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/interface.tsx
  msgid "Whether the bar at the bottom, and tabs along the top, name each page."
  msgstr "Whether the bar at the bottom, and tabs along the top, name each page."
-@@ -6474,6 +8048,14 @@ msgstr "Whether the rail names each page under its icon."
+@@ -6474,6 +8049,14 @@ msgstr "Whether the rail names each page under its icon."
  msgid "Whether the tabs name each page beside its icon."
  msgstr "Whether the tabs name each page beside its icon."
  
@@ -13913,7 +14215,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/_components/shortcut-settings.tsx
  msgid "While a channel plays. On a TV, up and down change channel too, and the number keys pick one by its number."
  msgstr "While a channel plays. On a TV, up and down change channel too, and the number keys pick one by its number."
-@@ -6506,6 +8088,11 @@ msgstr "Who's watching"
+@@ -6506,6 +8089,11 @@ msgstr "Who's watching"
  msgid "Who's watching?"
  msgstr "Who's watching?"
  
@@ -13925,7 +14227,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/subtitles.tsx
  msgid "Width"
  msgstr "Width"
-@@ -6534,6 +8121,11 @@ msgstr "Words or /pattern/"
+@@ -6534,6 +8122,11 @@ msgstr "Words or /pattern/"
  msgid "Writer"
  msgstr "Writer"
  
@@ -13937,7 +14239,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/browsing.tsx
  msgid "Year"
  msgstr "Year"
-@@ -6542,6 +8134,10 @@ msgstr "Year"
+@@ -6542,6 +8135,10 @@ msgstr "Year"
  msgid "Yellow"
  msgstr "Yellow"
  
@@ -13948,7 +14250,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/live-tv/page.tsx
  msgid "Yesterday"
  msgstr "Yesterday"
-@@ -6568,18 +8164,64 @@ msgstr "You left the party."
+@@ -6568,18 +8165,64 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  
@@ -14013,7 +14315,7 @@ index 565b0956d..b0e46e245 100644
  #: src/lib/playback/player-choice.ts
  msgid "your player"
  msgstr "your player"
-@@ -6596,6 +8238,10 @@ msgstr "Your player does not report back, so mark it as watched once you finish.
+@@ -6596,6 +8239,10 @@ msgstr "Your player does not report back, so mark it as watched once you finish.
  msgid "Your player plays in another app, which can't follow a party. Choose the app's own player in settings to watch along."
  msgstr "Your player plays in another app, which can't follow a party. Choose the app's own player in settings to watch along."
  
@@ -14024,7 +14326,7 @@ index 565b0956d..b0e46e245 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "Your quick filters"
  msgstr "Your quick filters"
-@@ -6604,10 +8250,57 @@ msgstr "Your quick filters"
+@@ -6604,10 +8251,57 @@ msgstr "Your quick filters"
  msgid "Your rating"
  msgstr "Your rating"
  
