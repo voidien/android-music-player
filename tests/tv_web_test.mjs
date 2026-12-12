@@ -2666,6 +2666,39 @@ try {
     ok(await page.locator("[data-ui=stats-part][data-name=speed] [data-ui=speed-row]").count() > 0,
       "the new look's Server stats: Speed, how long things took");
     await noError("Server stats");
+    // Profiles & server in the new look (0.2.250): the profiles (add, rename, delete), the server
+    await page.goto(BASE + "/next/#/settings?tab=account");
+    await adminCard.waitFor({ timeout: 15000 });
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/admin", { timeout: 15000 }),
+      adminCard.getByRole("button", { name: "Open" }).nth(0).click()]);
+    await page.locator("[data-ui=profiles-page] [data-ui=profile]").first().waitFor({ timeout: 20000 });
+    const adminParts = await page.$$eval("[data-ui=admin-part]", (p) => p.map((x) => x.dataset.name).join());
+    ok(adminParts === "profiles,add-profile,server" && /\(you\)/.test(await page.locator("[data-ui=admin-part][data-name=profiles]").innerText()),
+      "the new look's Profiles & server: the profiles, Add a profile and the server (" + adminParts + ")");
+    const addForm = page.locator("form[data-ui=add-profile]");
+    await addForm.getByLabel("Profile name").fill("look250");
+    await addForm.getByLabel("Password (8+ characters)").fill("long enough pw");
+    await addForm.getByRole("button", { name: "Add profile" }).click();
+    const look250 = page.locator("[data-ui=profile]", { hasText: "look250" });
+    await look250.waitFor({ timeout: 15000 });
+    const profileNames = () => page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.map((u) => u.username)));
+    ok((await profileNames()).includes("look250"), "the new look's Profiles & server: Add a profile");
+    await look250.locator("[data-name=rename]").click();
+    const renameBox = page.locator("[role=dialog]").getByLabel("Profile name");
+    await renameBox.waitFor({ timeout: 10000 });
+    await renameBox.fill("look250b");
+    await page.locator("[role=dialog]").getByRole("button", { name: "Save" }).click();
+    const look250b = page.locator("[data-ui=profile]", { hasText: "look250b" });
+    await look250b.waitFor({ timeout: 15000 });
+    ok((await profileNames()).includes("look250b"), "the new look's Profiles & server: Rename");
+    await look250b.locator("[data-name=delete]").click();
+    await page.locator("[role=dialog],[role=alertdialog]").getByRole("button", { name: "Delete", exact: true }).click();
+    await look250b.waitFor({ state: "detached", timeout: 15000 });
+    ok(!(await profileNames()).some((n) => n.startsWith("look250")), "the new look's Profiles & server: Delete, after asking");
+    await page.locator("[data-ui=admin-part][data-name=server] [data-ui=stat]").first().waitFor({ timeout: 15000 });
+    ok(await page.locator("[data-ui=admin-part][data-name=server] [data-name=update-ytdlp]").count() === 1,
+      "the new look's Profiles & server: the server's versions, disk and Check now");
+    await noError("Profiles & server");
     // (0.2.236) an admin's Downloads from the same card: today's page
     await page.goto(BASE + "/next/#/settings?tab=account");
     await adminCard.waitFor({ timeout: 15000 });

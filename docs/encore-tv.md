@@ -167,7 +167,11 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   the server's errors (every 10 s), What went wrong (Last 7 days or Last week), Put right by itself with Undo,
   Bandwidth (every 3 s: Now, Streams now, Today, Last 7 days, Speed tests, Now, Recent, Per day) and Speed (Refresh,
   Start again, Export), from the same answers as today's page; Tailscale's direct-or-relayed panel stays on today's
-  page (a link). Profiles & server is still today's page.
+  page (a link). **Profiles & server** (0.2.250, `app/admin/profiles.tsx`, `/admin`; the card's Profiles & server
+  opens it), its first piece: the profiles (Reset password, Rename, Make or Remove admin, Delete after asking), Add a
+  profile, and the server (versions, disk, yt-dlp's Check now, Encore's Update now, a way to Server stats). A
+  profile's Encore TV access, Anime and addons, the addons for everyone and the server's settings (keys, features)
+  stay on today's `#/admin` for now (its button "Encore TV, addons and settings").
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with Your
   other settings first (today's `#/account`, 0.2.237: everything the new look's Account doesn't have yet), New
   for you (its own page since 0.2.247) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a
