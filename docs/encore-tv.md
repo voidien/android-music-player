@@ -169,9 +169,12 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   Start again, Export), from the same answers as today's page; Tailscale's direct-or-relayed panel stays on today's
   page (a link). **Profiles & server** (0.2.250, `app/admin/profiles.tsx`, `/admin`; the card's Profiles & server
   opens it), its first piece: the profiles (Reset password, Rename, Make or Remove admin, Delete after asking), Add a
-  profile, and the server (versions, disk, yt-dlp's Check now, Encore's Update now, a way to Server stats). A
-  profile's Encore TV access, Anime and addons, the addons for everyone and the server's settings (keys, features)
-  stay on today's `#/admin` for now (its button "Encore TV, addons and settings").
+  profile, and the server (versions, disk, yt-dlp's Check now, Encore's Update now, a way to Server stats). Its
+  second piece (0.2.251): each profile's Encore TV (Movies & shows, Anime, Only admins change their addon, More
+  addons; `ProfileTv`) and **Server settings** (`app/admin/settings.tsx`: the new features, the addon addresses,
+  TMDB, Trakt, AniList and a reverse proxy; a key never shown, only "Set · ends in …", with Clear after asking and
+  Test). Setting up a profile's addon, the addons for everyone and One addon for several profiles stay on today's
+  `#/admin` for now (its button "Addons on today's page").
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with Your
   other settings first (today's `#/account`, 0.2.237: everything the new look's Account doesn't have yet), New
   for you (its own page since 0.2.247) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a

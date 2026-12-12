@@ -2673,7 +2673,7 @@ try {
       adminCard.getByRole("button", { name: "Open" }).nth(0).click()]);
     await page.locator("[data-ui=profiles-page] [data-ui=profile]").first().waitFor({ timeout: 20000 });
     const adminParts = await page.$$eval("[data-ui=admin-part]", (p) => p.map((x) => x.dataset.name).join());
-    ok(adminParts === "profiles,add-profile,server" && /\(you\)/.test(await page.locator("[data-ui=admin-part][data-name=profiles]").innerText()),
+    ok(adminParts === "profiles,add-profile,server,server-settings" && /\(you\)/.test(await page.locator("[data-ui=admin-part][data-name=profiles]").innerText()),
       "the new look's Profiles & server: the profiles, Add a profile and the server (" + adminParts + ")");
     const addForm = page.locator("form[data-ui=add-profile]");
     await addForm.getByLabel("Profile name").fill("look250");
@@ -2699,6 +2699,34 @@ try {
     ok(await page.locator("[data-ui=admin-part][data-name=server] [data-name=update-ytdlp]").count() === 1,
       "the new look's Profiles & server: the server's versions, disk and Check now");
     await noError("Profiles & server");
+    // Profiles & server's second piece (0.2.251): each profile's Encore TV switches, Server settings (save, Test)
+    {
+      await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "look251", password: "long enough pw" }) }));
+      await page.reload();
+      const row = page.locator("[data-ui=profile]", { hasText: "look251" });
+      await row.locator("[data-ui=profile-tv]").waitFor({ timeout: 20000 });
+      const tvOf = () => page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "look251").tv));
+      const animeWas = !!(await tvOf()).tv_anime;
+      await row.getByRole("switch", { name: "Anime" }).click();
+      await waitFor(page, (on) => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "look251").tv.tv_anime === on), !animeWas);
+      ok(/Movies & shows/.test(await row.locator("[data-ui=profile-tv]").innerText()), "the new look's Profiles & server: a profile's Encore TV, Anime switched for them");
+      const tmdb = page.locator("[data-ui=settings-group][data-name=tmdb]");
+      ok(/^Set/.test(await tmdb.locator("input[name=tmdb_key]").getAttribute("placeholder")) && !(await tmdb.locator("input[name=tmdb_key]").inputValue()),
+        "the new look's Server settings: a key is never shown, only that it's set");
+      const regionWas = await page.evaluate(() => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region || ""));
+      await tmdb.locator("input[name=tmdb_region]").fill("GB");
+      await tmdb.getByRole("button", { name: "Save" }).click();
+      await waitFor(page, () => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "GB"));
+      await tmdb.getByRole("button", { name: "Test" }).click();
+      await page.waitForFunction(() => /TMDB accepted the key/.test(document.querySelector("[data-ui=settings-group][data-name=tmdb] [data-ui=settings-said]")?.textContent || ""), null, { timeout: 20000 });
+      ok(true, "the new look's Server settings: TMDB's country saved, and Test asks TMDB");
+      await page.evaluate((r) => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: r }) }), regionWas);
+      ok(await page.locator("[data-ui=settings-group][data-name=features] [data-ui=feature]").count() > 0, "the new look's Server settings: the new features");
+      await noError("Profiles & server's Encore TV and Server settings");
+      const uid = await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => d.users.find((u) => u.username === "look251").id));
+      await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), uid);
+    }
     // (0.2.236) an admin's Downloads from the same card: today's page
     await page.goto(BASE + "/next/#/settings?tab=account");
     await adminCard.waitFor({ timeout: 15000 });
