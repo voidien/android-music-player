@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.242",
+  "date": "2026-12-12",
+  "title": "The new look's player tries another version, and gets English ready",
+  "notes": [
+   "In the new look's player, when English audio is being got from another version (an anime set to Dub, or a show you got English for before), it switches to it as soon as it's ready, as today's player does.",
+   "When a version won't play in the new look's player, it tries the next one that your browser can play, up to 3, and each failure shows in Server stats' What went wrong.",
+   "A kids profile opening the new look goes to today's page for now, with its own Home, bedtime and Leave."
+  ]
+ },
+ {
   "version": "0.2.241",
   "date": "2026-12-12",
   "title": "The new look's player learns the intros you skip",
@@ -359,15 +369,6 @@
    "Long anime like One Piece, Naruto and Bleach now show which episodes are filler, and which are part filler, using Anime Filler List.",
    "A Skip filler switch leaves filler episodes out of the list, and the Play button goes to the next episode that isn't filler.",
    "The first time you open a show, its filler list is fetched in the background, so the marks show from your next visit."
-  ]
- },
- {
-  "version": "0.2.202",
-  "date": "2026-11-13",
-  "title": "One Piece and other long anime grouped by story arc",
-  "notes": [
-   "Where TMDB has a long anime's story arcs, like One Piece's East Blue and Alabasta, its episodes are grouped by arc instead of in blocks of 50. Episodes no arc covers yet, usually the newest, still come in blocks of 50.",
-   "This applies when the anime is a single entry numbered from episode 1, as One Piece is. Shows split into separate seasons keep their blocks of 50."
   ]
  }
 ]

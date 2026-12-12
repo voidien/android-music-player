@@ -2626,6 +2626,16 @@ try {
     const vNames = await page.locator("[data-ui=version-name]").allInnerTexts();
     ok(vNames.length === 3 && vNames.some((n) => /Elsewhere/.test(n)), "the new look's player: Versions lists Encore's versions: " + vNames.join(" | ").replace(/\s+/g, " "));
     ok(!(await page.locator("[data-name=copy-link]").count()), "the new look's Versions: no Copy stream link (no stream links on devices)");
+    // (0.2.242) a version that won't play (Elsewhere: the relay refuses it): their failover plays the next one that plays in
+    // this browser, as today's player does, and the failure goes to Server stats' What went wrong
+    const fhdV = (await (await page.request.get(BASE + "/api/tv/addon/streams/movie/tt0000001")).json()).versions.find((v) => /FHD/.test(v.name)).v;
+    await page.locator("[data-ui=version]", { hasText: "Elsewhere" }).locator("[data-ui=version-play]").click();
+    await page.waitForFunction((v) => { const e = document.querySelector("video"); return !!e && e.currentSrc.includes(v) && e.currentTime > 0.3; }, fhdV, { timeout: 30000 });
+    ok(!(await page.locator("[data-ui=player-error]").count()), "the new look's player: a version that won't play: the next one plays instead");
+    ok(await page.evaluate(() => fetch("/api/tv/admin/stats").then((r) => r.json()).then((d) => d.problems.some((x) => x.video === "a:movie:tt0000001"
+      && x.engine === "web" && /^This version wouldn't play; trying another$/.test(x.message)))), "…and the failure is in Server stats' What went wrong");
+    await page.goto(BASE + "/next/#/item/movie:tt0000001");
+    await page.getByRole("button", { name: /^(Play|Resume)/ }).first().waitFor({ timeout: 15000 });
     await page.keyboard.press("Escape");
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
@@ -4939,35 +4949,15 @@ try {
     for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`#kid-bed-pad [data-k="${k}"]`);
     await kp.waitForFunction(() => /30 more minutes/.test(document.querySelector("#toast")?.textContent || "") && !document.querySelector("#kid-bed"), null, { timeout: 15000 });
     ok(true, "bedtime: its adult's PIN on the TV gives 30 more minutes");
-    // the new look on a kids profile (0.2.227): Play, but no heart, watched mark, Your list or Follow (the kids gate refuses them)
+    // the new look on a kids profile: today's page instead, until the new look's kids piece is whole (the owner's answer to N21, 0.2.242)
     await kp.goto(BASE + "/next/#/item/movie:tt0000001");
-    await kp.getByRole("button", { name: /^(Play|Resume)/ }).first().waitFor({ timeout: 20000 });
-    ok(!(await kp.$('button[aria-label="Add favourite"], button[aria-label="Remove favourite"], button[aria-label="Mark watched"]')),
-      "the new look on a kids profile: a movie's page has Play, but no heart or Mark watched");
-    await kp.goto(BASE + "/next/#/library/view:series:shows");
-    await kp.reload();
-    const kidCard = kp.locator("main a[href*='series:tt0000002']").first();
-    await kidCard.waitFor({ timeout: 15000 });
-    await kidCard.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
-    await kp.waitForSelector("[data-ui=item-menu] [data-name]", { timeout: 10000 });
-    await sleep(2500);   // (Your list's and the follows' answers: refused for a kid, so their entries never come)
-    const kidMenu = await kp.$$eval("[data-ui=item-menu] [data-name]", (es) => es.map((e) => e.dataset.name));
-    ok(kidMenu.length && !kidMenu.some((n) => /^(list-|favourite$|follow$|unfollow$|watched)/.test(n)),
-      "the new look on a kids profile: a show's menu, no Your list, Follow, heart or watched mark " + JSON.stringify(kidMenu));
-    await kp.keyboard.press("Escape");
-    // (0.2.228) the new look's Account: Leave the kids profile in place of Sign out, no Switch; it opens today's Account and its PIN pad
-    await kp.goto(BASE + "/next/#/settings?tab=account");
-    const kidLeave = kp.getByRole("button", { name: "Leave the kids profile" });
-    await kidLeave.waitFor({ timeout: 20000 });
-    ok(!(await kp.getByRole("button", { name: /^(Sign out|Switch)$/ }).count()),
-      "the new look on a kids profile: Account has Leave the kids profile, no Sign out or Switch");
-    ok(!(await kp.locator("[data-ui=settings-card][data-name=encore-admin]").count()),
-      "the new look on a kids profile: no admin's Encore TV server card (0.2.230)");
-    ok(!(await kp.locator("[data-ui=settings-card][data-name=encore-more]").count()),
-      "the new look on a kids profile: no More of Encore TV (alerts and pairing aren't a kid's) (0.2.232)");
-    await kidLeave.click();
+    await kp.waitForURL((u) => u.pathname === "/", { timeout: 20000 });
+    await kp.waitForFunction(() => document.body.classList.contains("kid"), null, { timeout: 20000 });
+    ok(true, "the new look on a kids profile: today's page instead (the owner's pick, N21)");
+    // Leave the kids profile: today's Account and its PIN pad
+    await kp.goto(BASE + "/#/account");
     await kp.waitForSelector("#kid-leave .kid-pad", { timeout: 20000 });
-    ok(new URL(kp.url()).pathname === "/", "the new look's Leave the kids profile: today's Account, with its PIN pad");
+    ok(true, "today's Account on a kids profile: Leave, with its PIN pad");
     for (const k of ["1", "1", "1", "1", "ok"]) await kp.click(`#kid-leave [data-k="${k}"]`);
     await kp.waitForFunction(() => /Wrong PIN/.test(document.querySelector("#kid-leave .kid-msg")?.textContent || ""));
     ok(true, "Leave the kids profile: a wrong PIN is refused");

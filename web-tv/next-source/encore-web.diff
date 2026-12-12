@@ -1072,18 +1072,33 @@ index 037dfb691..275e7de73 100644
      const programme = programmeAt(shownProgrammes, at);
      return (
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
-index cc66a9875..a08f5b4df 100644
+index cc66a9875..3dda04846 100644
 --- a/packages/web/src/app/player/page.tsx
 +++ b/packages/web/src/app/player/page.tsx
-@@ -15,6 +15,7 @@ import {
+@@ -15,6 +15,8 @@ import {
  import { Button } from '@aiostreams/ui/button';
  import { copyToClipboard } from '@aiostreams/ui/utils/clipboard';
  import { cn } from '@aiostreams/ui/core/styling';
++import { encoreNextVersions } from '@/lib/encore/playback';
 +import { rememberAudio } from '@/lib/encore/sound';
  import { useSession } from '@/lib/jellyfin/session';
  import { useItem } from '@/lib/jellyfin/queries';
  import {
-@@ -631,8 +632,9 @@ function Failure({
+@@ -495,7 +497,12 @@ function useNextVersion(
+     const info = await queryClient
+       .fetchQuery(infoOptions(item.Id!))
+       .catch(() => undefined);
+-    const next = nextVersions(item.Id!, playableSources(info), source)[0];
++    // (Encore TV: those that play in this browser, up to 3 in a row, each failure reported: lib/encore/playback.ts)
++    const next = (
++      __ENCORE__
++        ? encoreNextVersions(item, playableSources(info), source)
++        : nextVersions(item.Id!, playableSources(info), source)
++    )[0];
+     if (!next) return false;
+     appLog('info', `failover: version ${source.Id} failed`);
+     playOn({ itemId: item.Id!, sourceId: next.Id!, startMs, playlist });
+@@ -631,8 +638,9 @@ function Failure({
    useAction('back', leave);
    useAction('live.channelUp', () => step?.(1) ?? false, !!step);
    useAction('live.channelDown', () => step?.(-1) ?? false, !!step);
@@ -1094,7 +1109,7 @@ index cc66a9875..a08f5b4df 100644
        ? directUrl(client, item.Id!, source)
        : null;
    return (
-@@ -1057,7 +1059,18 @@ function Player({
+@@ -1057,7 +1065,18 @@ function Player({
            }
      );
    const queue = useQueue(item, next.playlist);
@@ -1114,7 +1129,7 @@ index cc66a9875..a08f5b4df 100644
    // Here rather than in a view, so it skips in picture-in-picture too.
    const skipping = useSegmentSkip({
      items: segments,
-@@ -1130,7 +1143,8 @@ function Player({
+@@ -1130,7 +1149,8 @@ function Player({
                        ? { id: next.playlist, onPlay: next.playEntry }
                        : undefined
                    }
@@ -3337,10 +3352,10 @@ index 000000000..be5ff36ed
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..f53dc0cb5
+index 000000000..78d7e3d3a
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,461 @@
+@@ -0,0 +1,525 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -3392,6 +3407,67 @@ index 000000000..f53dc0cb5
 +  sound?: string;
 +  /** Which audio to start in: Encore's picks for the show, else English. */
 +  tracks?: { audio?: string[]; borrowed?: boolean };
++  /** English being got for it from another version (borrow.py). */
++  borrowing?: boolean;
++}
++
++/** Versions of another title, season or episode (Encore marks them `other`): never failed over to. */
++const others = new Set<string>();
++
++/** A version this browser can play, as today's page judges it (`Titles.webOk`): the sound comes from the server anyway. */
++function playsHere(s: SourceInfo): boolean {
++  if (others.has(s.Id ?? '')) return false;
++  const can = (type: string) => {
++    try {
++      return !!document.createElement('video').canPlayType(type);
++    } catch {
++      return false;
++    }
++  };
++  if (
++    ['mkv', 'avi', 'ts', 'm2ts'].includes(s.Container ?? '') &&
++    !can('video/x-matroska')
++  )
++    return false;
++  return !(
++    s.aiostreams?.encode === 'hevc' &&
++    !can('video/mp4; codecs="hvc1.1.6.L120.90"')
++  );
++}
++
++/** The versions tried for an item since one last played. */
++const tried = new Map<string, Set<string>>();
++
++/**
++ * Their failover with Encore's versions, as today's player does it: the next ones in Encore's order that play in
++ * this browser and aren't of another title, up to 3 versions in a row; each failure goes to Server stats' What went
++ * wrong (`/api/tv/report`).
++ */
++export function encoreNextVersions(
++  item: BaseItemDto,
++  versions: SourceInfo[],
++  failed: SourceInfo
++): SourceInfo[] {
++  const id = item.Id ?? '';
++  const set = tried.get(id) ?? new Set<string>();
++  set.add(failed.Id ?? '');
++  tried.set(id, set);
++  const next =
++    set.size >= 3
++      ? []
++      : versions.filter((v) => !set.has(v.Id ?? '') && playsHere(v));
++  if (!next.length) tried.delete(id);
++  const video = videoOf(item, failed.Id ?? undefined);
++  if (video)
++    void encore('POST', '/api/tv/report', {
++      video: { id: video.id, title: video.name },
++      message: next.length
++        ? "This version wouldn't play; trying another"
++        : `This version wouldn't play${set.size > 1 ? ` (${set.size} versions tried)` : ''}`,
++      engine: 'web',
++      recovered: next.length > 0,
++    }).catch(() => {});
++  return next;
 +}
 +
 +/** A movie's or an episode's key on Encore (`movie`, `tt…`), or null for anything else. */
@@ -3483,6 +3559,7 @@ index 000000000..f53dc0cb5
 +    undefined,
 +    signal
 +  );
++  for (const v of listed.versions ?? []) if (v.other) others.add(v.v);
 +  const sources = (listed.versions ?? []).map((v) => source(v, runTimeTicks));
 +  const named = body.MediaSourceId;
 +  if (!named) return { MediaSources: sources };
@@ -3504,7 +3581,8 @@ index 000000000..f53dc0cb5
 +        plan.sound,
 +        plan.tracks?.audio ?? ['en'],
 +        pickIdOf(a.kind, a.item),
-+        !!plan.tracks?.borrowed
++        !!plan.tracks?.borrowed,
++        plan.borrowing ? { kind: a.kind, item: a.item, v: named } : undefined
 +      );
 +    playing.Container = plan.container || playing.Container;
 +    playing.MediaStreams = subtitleStreams(plan);
@@ -3591,6 +3669,7 @@ index 000000000..f53dc0cb5
 +  itemOf: (id: string) => Promise<BaseItemDto | null>
 +): Promise<void> {
 +  if (!r.ItemId || !addonOf(r.ItemId)) return;
++  if (phase === 'start') tried.delete(r.ItemId);
 +  noteLength(r.ItemId, r.RunTimeTicks);
 +  const item = await itemOf(r.ItemId).catch(() => null);
 +  const video = item && videoOf(item, r.MediaSourceId);
@@ -5144,10 +5223,10 @@ index 000000000..237c11ffe
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/session.ts b/packages/web/src/lib/encore/session.ts
 new file mode 100644
-index 000000000..8ad7d9ea3
+index 000000000..8147310ac
 --- /dev/null
 +++ b/packages/web/src/lib/encore/session.ts
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,113 @@
 +/*
 + * Encore TV: signed in by Encore's own session (its cookie), the same profile
 + * as Encore TV's other pages on this address. Takes the place of the Jellyfin
@@ -5171,6 +5250,13 @@ index 000000000..8ad7d9ea3
 +
 +  const adopt = React.useCallback(
 +    (u: EncoreUser) => {
++      // A kids profile uses today's page until the new look's kids piece is whole (the owner's answer to N21,
++      // 2026-12-12): its own Home, bedtime and Leave with the PIN are there.
++      if (u.kid) {
++        setPhase({ kind: 'loading' });
++        location.replace('/');
++        return;
++      }
 +      setKidsProfile(!!u.kid);
 +      setRecap(u.recap?.year);
 +      setPhase({ kind: 'ready', client, user: userOf(u) });
@@ -5256,10 +5342,10 @@ index 000000000..8ad7d9ea3
 +}
 diff --git a/packages/web/src/lib/encore/sound.ts b/packages/web/src/lib/encore/sound.ts
 new file mode 100644
-index 000000000..bdfd0e67b
+index 000000000..b83e94c22
 --- /dev/null
 +++ b/packages/web/src/lib/encore/sound.ts
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,387 @@
 +/*
 + * Encore TV: a browser's sound tracks from the server, in their player (step 3). A browser plays only a file's first
 + * sound track, and not at all when it can't decode it (AC3, E-AC3, DTS, TrueHD: most films' sound in Chrome). So, as
@@ -5271,6 +5357,8 @@ index 000000000..bdfd0e67b
 +import { iso6392ToIso6391 } from '@aiostreams/core/src/utils/languages';
 +import { sameLanguage } from '@/lib/languages';
 +import { addonOf } from './playback';
++import { t } from '@lingui/core/macro';
++import { toast } from 'sonner';
 +import { encore } from './api';
 +
 +/** One of the version's sound tracks, as Encore lists them. */
@@ -5287,10 +5375,23 @@ index 000000000..bdfd0e67b
 +  opus?: string;
 +}
 +
++/** English being got for this version from another one (the play plan's `borrowing`: borrow.py). */
++export interface Borrowing {
++  kind: string;
++  item: string;
++  v: string;
++}
++
 +/** What the played version's sound comes from, by its address (Encore's relay): set by playback.ts. */
 +const byUrl = new Map<
 +  string,
-+  { sound: string; audio: string[]; pick: string; borrowed: boolean }
++  {
++    sound: string;
++    audio: string[];
++    pick: string;
++    borrowed: boolean;
++    borrowing?: Borrowing;
++  }
 +>();
 +
 +/**
@@ -5302,9 +5403,10 @@ index 000000000..bdfd0e67b
 +  sound: string,
 +  audio: string[],
 +  pick: string,
-+  borrowed = false
++  borrowed = false,
++  borrowing?: Borrowing
 +) {
-+  byUrl.set(url, { sound, audio, pick, borrowed });
++  byUrl.set(url, { sound, audio, pick, borrowed, borrowing });
 +  if (byUrl.size > 20) byUrl.delete(byUrl.keys().next().value!);
 +}
 +
@@ -5382,6 +5484,7 @@ index 000000000..bdfd0e67b
 +  let seekTimer: ReturnType<typeof setTimeout> | undefined;
 +  let seq = 0;
 +  let starting: SoundTrack | null = null;
++  let borrowTimer: ReturnType<typeof setTimeout> | undefined;
 +  const src = (x: SoundTrack, t: number) =>
 +    `${fmt === 'opus' && x.opus ? x.opus : x.url}&t=${t.toFixed(2)}`;
 +
@@ -5503,7 +5606,55 @@ index 000000000..bdfd0e67b
 +    return own.find((x) => x.default) ?? own[0] ?? null;
 +  }
 +
++  /*
++   * English being got from another version (an anime set to Dub, a show you got English for before): asked about
++   * every 20 s for up to 2 hours (today's `Borrow.watch`); ready while this plays, it's switched to at once.
++   */
++  function watchBorrow(b: Borrowing, sound: string, my: number) {
++    const until = Date.now() + 2 * 3600_000;
++    const tick = async () => {
++      if (my !== seq) return;
++      let state: string | undefined;
++      try {
++        const d = await encore<{
++          versions?: Record<string, { state?: string } | null>;
++        }>(
++          'GET',
++          `/api/tv/addon/borrow?kind=${encodeURIComponent(b.kind)}&item=${encodeURIComponent(b.item)}`
++        );
++        state = d.versions?.[b.v]?.state;
++      } catch {
++        /* next time */
++      }
++      if (my !== seq) return;
++      // (failed, or never asked for after a minute: nothing to wait for, as today's)
++      if (
++        state === 'failed' ||
++        (!state && Date.now() > until - 2 * 3600_000 + 60_000)
++      )
++        return;
++      if (state !== 'ready') {
++        if (Date.now() < until) borrowTimer = setTimeout(tick, 20_000);
++        return;
++      }
++      let r: { tracks?: SoundTrack[] };
++      try {
++        r = await encore<{ tracks?: SoundTrack[] }>('GET', sound);
++      } catch {
++        return;
++      }
++      if (my !== seq) return;
++      tracks = r.tracks ?? tracks;
++      const lent = tracks.find((x) => x.n === 'lent');
++      if (!lent) return onChange();
++      toast(t`English audio is ready: switching to it`);
++      use(lent);
++    };
++    borrowTimer = setTimeout(tick, 15_000);
++  }
++
 +  function detach() {
++    clearTimeout(borrowTimer);
 +    if (video) {
 +      for (const [e, f] of Object.entries(onVideo))
 +        video.removeEventListener(e, f);
@@ -5539,6 +5690,8 @@ index 000000000..bdfd0e67b
 +      }
 +      if (my !== seq) return;
 +      tracks = r.tracks ?? [];
++      if (known.borrowing && !tracks.some((x) => x.n === 'lent'))
++        watchBorrow(known.borrowing, known.sound, my);
 +      if (!tracks.length) return;
 +      // (English got from another version plays first, whatever the show's usual: the owner, 2026-11-04)
 +      const own = mine && !(known.borrowed && lang2(mine) !== 'en');
@@ -5968,6 +6121,23 @@ index 0ccca13f0..4c3bdd381 100644
  
  /** The player's page opened: what already plays grows back, anything else starts afresh. */
  export function openPlayback(next: Playback | LinkPlayback): void {
+diff --git a/packages/web/src/lib/playback/use-player.ts b/packages/web/src/lib/playback/use-player.ts
+index 1cc1a4c26..29e4b5641 100644
+--- a/packages/web/src/lib/playback/use-player.ts
++++ b/packages/web/src/lib/playback/use-player.ts
+@@ -350,7 +350,11 @@ export function usePlayer(
+         return failover.failed(event.error, event.retry);
+       }
+       case 'unplayable': {
+-        if (!chain[engineAt.current + 1]) return patch({ error: event.reason });
++        // (Encore TV: no engine after this one, as nothing converts on the server: the next version, as today's player)
++        if (!chain[engineAt.current + 1])
++          return __ENCORE__
++            ? failover.failed(event.reason)
++            : patch({ error: event.reason });
+         appLog(
+           'info',
+           `player: the next engine plays this version: ${event.reason}`
 diff --git a/packages/web/src/lib/playback/video.ts b/packages/web/src/lib/playback/video.ts
 index f9a8bf51f..507009459 100644
 --- a/packages/web/src/lib/playback/video.ts

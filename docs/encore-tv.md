@@ -81,8 +81,13 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   not the Skip button's own jumps, which land at a segment's end, and not in the first 3 s of playing, when the resume
   jumps). With the profile's TheIntroDB key and nothing there yet, a toast offers to send it. English from another
   version, once ready, starts first whatever the profile's pick (`plan.tracks.borrowed`). Their "Copy stream link"
-  (Versions, the error screen) is hidden: versions play only through Encore. Still to come: asking for borrowed
-  English (and the switch when it's ready), failover as today's (only versions that play here, up to 3, reported),
+  (Versions, the error screen) is hidden: versions play only through Encore.
+  **0.2.242:** English being got from another version (the play plan's `borrowing`: an anime set to Dub, a show you
+  got English for before) is asked about every 20 s for up to 2 hours (`watchBorrow` in `lib/encore/sound.ts`, as
+  `Borrow.watch`); ready while it plays, the Audio menu gets it and it's switched to at once, with a toast. Their
+  failover (`useNextVersion`) uses `encoreNextVersions` (`lib/encore/playback.ts`): only versions this browser can play
+  (as `Titles.webOk`: Matroska and HEVC only where `canPlayType` says so) and never one marked `other`, up to 3 in a
+  row, each failure reported to Server stats' What went wrong (`/api/tv/report`, engine `web`). Still to come:
   Get it ready, Wrong episode? and the app's
   bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. Live TV, recordings and YouTube
   still play in today's player.
@@ -153,6 +158,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   kids profile's own Home, bedtime and Leave (with the PIN) stay on today's page. The new look's Account (0.2.228, N22)
   has Leave the kids profile in place of Sign out: it opens today's `#/account`, whose PIN pad takes the device back;
   `useCanSwitch` is false for a kid, so no Switch profile there or in the rail.
+  **Since 0.2.242** (the owner's answer to N21 on the step 4 page, 2026-12-12): a kids profile opening `/next/` goes to
+  today's page (`adopt` in `session.ts`) until the new look's kids piece is whole; the code above stays for then.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.
