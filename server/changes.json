@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.246",
+  "date": "2026-12-12",
+  "title": "YouTube channels and playlists in the new look",
+  "notes": [
+   "In the new look, a YouTube channel has its own page: its videos, newest first, with Subscribe and its Bell. A video's page links its channel, and Search YouTube finds channels and playlists too.",
+   "A YouTube playlist has its own page in the new look, its videos in order."
+  ]
+ },
+ {
   "version": "0.2.245",
   "date": "2026-12-12",
   "title": "Your anime list on an anime's page, and YouTube's own search, in the new look",
@@ -352,17 +361,6 @@
    "Nothing changes in the apps. The checks that run before each release no longer fail at random on this PC.",
    "The cause: a Docker container here (xclone-tailscale-1) keeps restarting every few seconds. Each restart briefly changes the PC's network, and the test browser then dropped pages it was loading. The browser checks now run where they can't see those changes.",
    "Worth a look on your side: that container has restarted over 11,000 times."
-  ]
- },
- {
-  "version": "0.2.206",
-  "date": "2026-12-10",
-  "title": "Wrong episode?, and Continue watching that keeps up with you",
-  "notes": [
-   "When a version's file name gives another episode's title (some releases count a two-part episode as one, so the rest of the season is off by one), that version is marked as another episode and is never picked for this one.",
-   "Wrong episode? on an episode's page (and in the TV app's More, after the app update): marks that release as numbered another way for the season, for everyone on the server, and plays the episode again in a version that's right. Undo on its note takes it back.",
-   "Continue watching and a show's Resume no longer go back to an episode you left part-way once you've watched past it.",
-   "When Up next moves on at the credits, the episode counts as watched instead of staying half-watched."
   ]
  }
 ]

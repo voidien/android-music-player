@@ -133,11 +133,16 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   watched mark (`encoreUnmarked` in `map.ts`, as a recording); Play opens today's watch page (`/#/watch/<id>`). Not
   on Home (N4), not in the movie search (the owner: never mix YouTube into movies and shows). Your own playlists
   (0.2.226) are more filters after the lists (`youtubeLists`, `playlistNamed`, from `/api/tv/playlists`; an empty one,
-  or one named like a list, left out); making one and Save to playlist stay on today's page (N20), as do channels,
-  comments and SponsorBlock. YouTube's own search (0.2.245, N31): Search YouTube in the library opens the search page
+  or one named like a list, left out); making one and Save to playlist stay on today's page (N20), as do a channel's
+  other tabs, comments and SponsorBlock. YouTube's own search (0.2.245, N31): Search YouTube in the library opens the search page
   as `#/search?in=youtube` (`to.search(term, true)`), which then asks only `youtubeSearch` (`/api/tv/search?f=videos`,
   through `IncludeItemTypes=Video` in `lib/encore/router.ts`) and shows its videos alone; the main search never
-  asks YouTube.
+  asks YouTube. Since 0.2.246 it asks once (`/api/tv/search?first=1`, as today's page does), with a Channels and
+  playlists row too. **A channel's page and a YouTube playlist's** (0.2.246): a collection (`ytchannel:<id>`,
+  `ytlist:<id>`, Type BoxSet; `youtubeParentById`, `youtubeMembers` in `lib/encore/youtube.ts`) whose members are
+  its videos, newest first (`/api/tv/channel/<id>?tab=videos&page=`, more pages asked as you near the end;
+  `/api/tv/playlist/<id>`); a video's page links its channel (Details → Channel), and a channel's page has Subscribe
+  (`/api/tv/subscriptions`), its Bell (`tv_bells`) and "Shorts, live and playlists" (today's `#/channel/<id>`).
   **Anime** (0.2.223, `lib/encore/anime.ts`): one library in Discover (`view:anime:all`), shown when the profile
   has the Anime tab; its filters are your anime list's statuses that hold anime (`/api/tv/anime/list`), then This
   season and Trending (`/api/tv/anime/home`). An anime opens as the addon's Kitsu show (`series:kitsu:<id>`, a film

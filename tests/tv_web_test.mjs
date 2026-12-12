@@ -2417,6 +2417,57 @@ try {
       await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
       ok(!/First Video/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "…and the main search still finds no YouTube");
     }
+    // YouTube channels' and playlists' pages in the new look (0.2.246): their videos, Subscribe, from a video's page and the search
+    {
+      const CH = "UCfakechannel00000000001";
+      const subbed = () => page.evaluate((ch) => fetch("/api/tv/subscriptions").then((r) => r.json()).then((d) => d.channels.some((c) => c.id === ch && c.encore)), CH);
+      const was = await subbed();
+      await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      const link = page.locator("[data-ui=channel-link]");
+      await link.waitFor({ timeout: 20000 });
+      ok(/Fake Channel/.test(await link.innerText()), "the new look: a YouTube video's page links its channel");
+      await link.click();
+      await page.waitForURL((u) => u.hash === "#/item/ytchannel:" + CH, { timeout: 15000 });
+      const vids = page.locator("[data-ui=section][data-name=collection]");
+      // (any title's h1: from a video's page its player stays on, small, and that page's title comes first)
+      await page.waitForFunction(() => [...document.querySelectorAll("h1[data-ui=item-title]")].some((h) => /Fake Channel/.test(h.textContent))
+        && /First Video/.test(document.querySelector("[data-ui=section][data-name=collection]")?.textContent || ""), null, { timeout: 20000 });
+      ok(/Videos/.test(await vids.innerText()) && !(await page.$("[data-name=collection] [data-ui=pill-tabs]"))
+        && !(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')),
+        "the new look: a YouTube channel's page lists its videos, with no heart, watched mark or kind tabs");
+      let far = false;
+      for (let i = 0; i < 12 && !far; i++) {
+        await page.evaluate(() => [...document.querySelectorAll("[data-ui=section][data-name=collection] a")].pop()?.scrollIntoView());
+        far = await page.waitForFunction(() => /Upload (8\d|9\d|1[0-2]\d)(?!\d)/.test(document.querySelector("[data-ui=section][data-name=collection]")?.textContent || ""), null, { timeout: 2500 }).then(() => true, () => false);
+      }
+      ok(far, "…and its next pages from YouTube as you near the end (past Upload 80)");
+      const sub = page.locator("[data-ui=youtube-channel] [data-name=subscribe]");
+      await sub.click();
+      await waitFor(page, ([ch, on]) => fetch("/api/tv/subscriptions").then((r) => r.json()).then((d) => d.channels.some((c) => c.id === ch && c.encore) === on), [CH, !was]);
+      ok(true, "the new look's channel page: Subscribe " + (was ? "(off)" : "(on)") + " on Encore's subscriptions");
+      await sub.click();
+      await waitFor(page, ([ch, on]) => fetch("/api/tv/subscriptions").then((r) => r.json()).then((d) => d.channels.some((c) => c.id === ch && c.encore) === on), [CH, was]);
+      const belled = () => page.evaluate((ch) => fetch("/api/me").then((r) => r.json()).then((d) => (d.settings?.tv_bells || []).includes(ch)), CH);
+      const bellWas = await belled();
+      const bell = page.locator("[data-ui=youtube-channel] [data-name=bell]");
+      await bell.click();
+      await waitFor(page, ([ch, on]) => fetch("/api/me").then((r) => r.json()).then((d) => (d.settings?.tv_bells || []).includes(ch) === on), [CH, !bellWas]);
+      ok(true, "the new look's channel page: its Bell (its new videos as alerts)");
+      await page.waitForFunction((on) => document.querySelector("[data-ui=youtube-channel] [data-name=bell]")?.getAttribute("aria-pressed") === String(on), !bellWas, { timeout: 10000 });
+      await bell.click();
+      await waitFor(page, ([ch, on]) => fetch("/api/me").then((r) => r.json()).then((d) => (d.settings?.tv_bells || []).includes(ch) === on), [CH, bellWas]);
+      await noError("a YouTube channel's page");
+      // (a fresh page: a new hash alone keeps that video playing small, its page and channel link still there)
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
+      await page.waitForFunction(() => [...document.querySelectorAll("h1[data-ui=item-title]")].some((h) => /Fake Playlist/.test(h.textContent))
+        && /Second Video/.test(document.querySelector("[data-ui=section][data-name=collection]")?.textContent || ""), null, { timeout: 20000 });
+      ok(/Fake Channel/.test(await page.locator("[data-ui=channel-link]").innerText()), "the new look: a YouTube playlist's page, its videos and its channel");
+      await page.goto(BASE + "/next/#/search?in=youtube&q=Test");
+      await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.textContent || "";
+        return /Fake Channel/.test(r) && /Fake Playlist/.test(r); }, null, { timeout: 20000 });
+      ok(true, "the new look: YouTube's search has its channels and playlists too");
+    }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!/YouTube/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: YouTube isn't a row there");
