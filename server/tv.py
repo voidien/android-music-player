@@ -1631,7 +1631,8 @@ def seen_ids(uid):
     started = app.store.history_ids(uid, app="tv")
     stopped = app.store.positions(uid)
     deep = {vid for vid, p in stopped.items() if p["dur"] > 0 and p["pos"] >= WATCHED_AT * p["dur"]}
-    return deep | {vid for vid in started if vid not in stopped}
+    marked = app.store.marks(uid)   # (marked watched, or not: the new look's tick)
+    return (deep | {vid for vid in started if vid not in stopped} | {i for i, on in marked.items() if on}) - {i for i, on in marked.items() if not on}
 
 
 def mark_watched(uid, items):
@@ -2022,6 +2023,17 @@ def trakt_scrobbles(uid, sends):
         except trakt.TraktError as e:
             app.log(f"Trakt live progress ({action}) skipped:", str(e)[:120])
             return
+
+
+def trakt_marks(uid, targets, on):
+    """Marked watched in Encore TV (or not): into the profile's Trakt history at once (or out of it)."""
+    tok = trakt_token(uid)
+    if not tok or not targets:
+        return
+    try:
+        trakt.sync_history(tok, targets, remove=not on)
+    except trakt.TraktError as e:
+        app.log("Trakt watched marks skipped:", str(e)[:120])
 
 
 def trakt_send(uid, item, v=None):
@@ -3213,6 +3225,60 @@ class AddonRoutes:
         if tid.startswith("tt") and app.store.get_trakt(self.uid) and trakt.available():   # Trakt's watchlist: what you want to watch
             app.background(trakt_watchlist_send, self.uid, kind, tid, status == "want")
         self.send_json({"ok": True, "status": status})
+
+    def api_tv_addon_favourites(self, qs):
+        app.need_access(self.user, "tv_addons")
+        self.send_json({"items": app.store.favourites(self.uid)})
+
+    def api_tv_addon_favourite_set(self, qs):
+        """{"kind", "id", "name", "poster", "year"} on Favourites, or {"kind", "id", "remove": true} off it"""
+        app.need_access(self.user, "tv_addons")
+        body = self.read_body()
+        kind, tid = body.get("kind"), body.get("id")
+        if kind not in ("movie", "series"):
+            raise ValueError("kind is movie or series")
+        if not isinstance(tid, str) or not addons.ITEM_ID_RE.match(tid) or tid.count(":") > 1:
+            raise ValueError("bad title id")
+        key = f"{kind}:{tid}"
+        if body.get("remove") is True:
+            app.store.favourite_remove(self.uid, key)
+            return self.send_json({"ok": True, "on": False})
+        poster = body.get("poster") if isinstance(body.get("poster"), str) and app.allowed_host(body["poster"], app.IMG_HOSTS) else None
+        year = body.get("year") if isinstance(body.get("year"), int) and 1800 < body["year"] < 2200 else None
+        app.store.favourite_set(self.uid, key, kind, {"type": "title", "id": tid, "kind": kind, "name": _s(body.get("name"), 200) or tid,
+                                                      "poster": poster, "year": year})
+        self.send_json({"ok": True, "on": True})
+
+    def api_tv_addon_watched(self, qs):
+        """{"items": ["a:movie:tt…", "a:series:tt…:1:2", …], "watched": true|false, "name": the show's or movie's}: marked
+        watched (the watch log moves on, as if finished; where you stopped is forgotten; Trakt's history hears) or not
+        (out of the log and Trakt's history). The new look's tick and Mark watched up to here (the owner, 2026-12-11)."""
+        app.need_access(self.user, "tv_addons")
+        body = self.read_body()
+        ids, on = body.get("items"), body.get("watched")
+        if not isinstance(on, bool) or not isinstance(ids, list) or not 0 < len(ids) <= 500:
+            raise ValueError("items (1 to 500) and watched (true or false)")
+        items = []
+        for i in dict.fromkeys(ids):
+            m = ADDON_KEY_RE.match(i) if isinstance(i, str) else None
+            if not m or m.group(1) not in ("movie", "series") or (m.group(1) == "series") == (m.group(2).count(":") == 0):
+                raise ValueError("a movie or an episode")
+            p = m.group(2).split(":")
+            se = {"season": int(p[-2]), "episode": int(p[-1])} if m.group(1) == "series" and len(p) >= 3 and p[-2].isdigit() and p[-1].isdigit() else {}
+            items.append(clean_addon_item({"id": i, "name": body.get("name"), **se}))
+        app.store.set_marks(self.uid, [v["id"] for v in items], on)
+        for v in items:
+            app.store.forget_position(self.uid, v["id"])
+            if on:
+                app.store.note_title_watch(self.uid, v, 1, 1)
+                if v["kind"] == "movie":
+                    app.store.library_progress(self.uid, f"movie:{v['item']}", True)
+            else:
+                app.store.unnote_title_watch(self.uid, v)
+        swr_drop(("titlerecs", self.uid))
+        if app.store.get_trakt(self.uid) and trakt.available():
+            app.background(trakt_marks, self.uid, [w for w in (trakt_what(v) for v in items) if w], on)
+        self.send_json({"ok": True, "watched": on, "items": [v["id"] for v in items]})
 
     def api_tv_addon_follows(self, qs):
         app.need_access(self.user, "tv_addons")
@@ -4956,6 +5022,9 @@ ROUTES = [
     ("POST", r"^/api/tv/addon/probe$", TVRoutes.api_tv_addon_probe, False),
     ("GET", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library, False),
     ("POST", r"^/api/tv/addon/library$", TVRoutes.api_tv_addon_library_set, False),
+    ("GET", r"^/api/tv/addon/favourites$", TVRoutes.api_tv_addon_favourites, False),
+    ("POST", r"^/api/tv/addon/watched$", TVRoutes.api_tv_addon_watched, False),
+    ("POST", r"^/api/tv/addon/favourites$", TVRoutes.api_tv_addon_favourite_set, False),
     ("GET", r"^/api/tv/addon/credits/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_credits, False),
     ("GET", r"^/api/tv/addon/similar/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_similar, False),
     ("GET", r"^/api/tv/addon/collection/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})$", TVRoutes.api_tv_addon_collection, False),

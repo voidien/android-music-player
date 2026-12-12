@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.218",
+  "date": "2026-12-12",
+  "title": "Favourites, watched marks and Remind me in the new look",
+  "notes": [
+   "The new look's heart keeps a movie or show on Favourites, a list of its own, and the rail's Favourites shows it. Your list stays as it is on today's page.",
+   "The new look marks movies and episodes watched: Mark watched or unwatched, Mark watched up to here, a whole season, a whole show. When Trakt is connected, the marks go to your Trakt history too.",
+   "An episode that isn't out yet has Remind me when it's out in its menu in the new look.",
+   "The new look is in British English on any English browser, as the rest of Encore TV."
+  ]
+ },
+ {
   "version": "0.2.217",
   "date": "2026-12-11",
   "title": "TMDB's films and shows in the new look's Discover",
@@ -421,14 +432,6 @@
   "title": "The cast button says \"Play on a screen\" in a browser",
   "notes": [
    "In music, the player's cast button now says what it opens: \"Play on a screen\" in a browser (it said \"Cast to a Chromecast\", and there's no Chromecast there), \"Play on a screen or a Chromecast\" in the apps when one is in reach, and \"Casting to …\" while casting."
-  ]
- },
- {
-  "version": "0.2.178",
-  "date": "2026-11-06",
-  "title": "Shuffle carries on with radio at the end, as Play does",
-  "notes": [
-   "In music, Shuffle on an album, a playlist, one of your playlists or a saved list now carries on with similar songs when the list runs out (with Autoplay on), as Play already did. Downloads' Shuffle is unchanged, as its Play has no radio either."
   ]
  }
 ]

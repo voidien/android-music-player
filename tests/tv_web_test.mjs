@@ -2274,8 +2274,8 @@ try {
     ok(true, "the new look's Home: your addon's rows");
     await noError("Home");
     const rail = await page.$$eval("[data-ui=sidebar] nav [data-name]", (els) => els.map((e) => e.dataset.name + "=" + (e.getAttribute("data-vertical-menu-item-button") || "")));
-    ok(rail.includes("favourites=Your list") && !rail.some((n) => /^(calendar|activity|playlists|party)=/.test(n)),
-      "the new look's rail: Your list, and none of what isn't built yet (Calendar, Playlists, Watch together)");
+    ok(rail.includes("favourites=Favourites") && !rail.some((n) => /^(calendar|activity|playlists|party)=/.test(n)),
+      "the new look's rail: Favourites, and none of what isn't built yet (Calendar, Playlists, Watch together)");
     await page.goto(BASE + "/next/#/library/view:movie:top");
     await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || "") && /Another Film/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     await noError("a row as a library");
@@ -2295,22 +2295,52 @@ try {
     ok(mains === 1, "the new look: a show's page, its seasons and episodes, and what Play starts"
       + (mains === 1 ? "" : " " + JSON.stringify(await page.$$eval("button", (bs) => bs.map((x) => x.getAttribute("aria-label") || x.innerText.trim()).filter((n) => /play|resume/i.test(n))))));
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
-    await page.waitForSelector('button[aria-label="Add to Your list"], button[aria-label="Take off Your list"]', { timeout: 15000 });
+    await page.waitForSelector('button[aria-label="Add favourite"], button[aria-label="Remove favourite"]', { timeout: 15000 });
     // (its cast: TMDB's when the server has a key, else the addon's names)
     ok(await page.waitForFunction(() => /Cast/.test(document.body?.innerText || "") && /A\. Actor|Test Actor/.test(document.body?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false),
       "the new look: a movie's page, with its cast");
-    const onList = () => page.evaluate(() => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "movie:tt0000001")));
-    const was = await onList();
-    await page.click('button[aria-label="Add to Your list"], button[aria-label="Take off Your list"]');
-    await waitFor(page, (w) => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "movie:tt0000001") !== w), was);
-    ok(true, "the new look: the heart puts a movie on Your list, or takes it off");
+    // the heart: Favourites, its own list (the owner, 2026-12-11), never Your list
+    const listOf = (u) => page.evaluate((u) => fetch(u).then((r) => r.json()).then((d) => d.items.map((i) => i.key + ":" + (i.status || ""))), u);
+    const library = await listOf("/api/tv/addon/library");
+    const onFav = () => page.evaluate(() => fetch("/api/tv/addon/favourites").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "movie:tt0000001")));
+    const was = await onFav();
+    await page.click('button[aria-label="Add favourite"], button[aria-label="Remove favourite"]');
+    await waitFor(page, (w) => fetch("/api/tv/addon/favourites").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "movie:tt0000001") !== w), was);
+    ok(JSON.stringify(await listOf("/api/tv/addon/library")) === JSON.stringify(library),
+      "the new look: the heart puts a movie on Favourites, or takes it off (Your list isn't touched)");
+    // the tick: watched marks on the server (the owner, 2026-12-11)
+    const seenMovie = () => page.evaluate(() => fetch("/api/tv/seen").then((r) => r.json()).then((d) => d.ids.includes("a:movie:tt0000001")));
+    const seenWas = await seenMovie();
+    await page.click('button[aria-label="Mark watched"], button[aria-label="Mark unwatched"]');
+    await waitFor(page, (w) => fetch("/api/tv/seen").then((r) => r.json()).then((d) => d.ids.includes("a:movie:tt0000001") !== w), seenWas);
+    await page.waitForSelector(`button[aria-label="${seenWas ? "Mark watched" : "Mark unwatched"}"]`, { timeout: 15000 });
+    await page.click('button[aria-label="Mark watched"], button[aria-label="Mark unwatched"]');
+    await waitFor(page, (w) => fetch("/api/tv/seen").then((r) => r.json()).then((d) => d.ids.includes("a:movie:tt0000001") === w), seenWas);
+    ok(true, "the new look: Mark watched / Mark unwatched on a movie, kept on the server");
     if (!was) {
       await page.goto(BASE + "/next/#/favourites");
-      await page.waitForFunction(() => /Your list/.test(document.body?.innerText || "") && /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
-      ok(true, "the new look: Your list shows it");
-      await page.evaluate(() => fetch("/api/tv/addon/library", { method: "POST", headers: { "Content-Type": "application/json" },
+      await page.waitForFunction(() => /Favourites/.test(document.querySelector("h1")?.textContent || "") && /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+      ok(true, "the new look: Favourites shows it");
+      await page.evaluate(() => fetch("/api/tv/addon/favourites", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "movie", id: "tt0000001", remove: true }) }));
     }
+    // Remind me: an episode not out yet, from its menu (Encore's reminders, as today's page)
+    await page.goto(BASE + "/next/#/item/series:tt0000002");
+    // (a season is a tab, as their app has it, not a button)
+    await page.getByRole("tab", { name: /^Season 2\b/ }).first().click({ timeout: 15000 });
+    // (its own menu, by the event: the row slides sideways while a pointer moves, and a right-click there lands on Episode 3)
+    const ep4 = page.getByRole("button", { name: /^4\. Episode 4/ }).first();
+    await ep4.waitFor({ timeout: 15000 });
+    await ep4.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+    await page.click('[data-ui=item-menu] [data-name="remind"]', { timeout: 10000 });
+    await waitFor(page, () => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "series:tt0000002:2:4")));
+    ok(true, "the new look: Remind me on an episode not out yet (its menu)");
+    await page.keyboard.press("Escape");
+    await ep4.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+    await page.waitForFunction(() => /turn it off/.test(document.querySelector('[data-ui=item-menu] [data-name="remind"]')?.textContent || ""), null, { timeout: 10000 });
+    await page.click('[data-ui=item-menu] [data-name="remind"]');
+    await waitFor(page, () => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => !d.items.some((i) => i.key === "series:tt0000002:2:4")));
+    ok(true, "the new look: the reminder taken off again");
     await page.goto(BASE + "/next/#/person/" + encodeURIComponent("person:A. Actor"));
     await page.waitForFunction(() => /Test Actor|A\. Actor/.test(document.querySelector("h1")?.textContent || ""), null, { timeout: 15000 });
     await noError("a person's page (from a cast name)");
@@ -2941,7 +2971,9 @@ try {
     "Account → Next episode after: 30 seconds at first, and its choices");
   await page.selectOption("#acc-nextwait", "60");
   await waitFor(page, async () => (await (await fetch("/api/me")).json()).settings.tv_next_wait === 60);
-  ok(await page.evaluate(() => UpNext.episodeWait()) === 60, "Account → Next episode after: saved to the profile (1 minute)");
+  // (the page's own copy follows the server's answer a moment later)
+  ok(await page.waitForFunction(() => UpNext.episodeWait() === 60, null, { timeout: 5000 }).then(() => true, () => false),
+    "Account → Next episode after: saved to the profile (1 minute)");
   ok((await page.request.post(BASE + "/api/me/settings", { data: { tv_next_wait: 45 }, headers: { Origin: BASE } })).status() === 400
     && (await page.request.post(BASE + "/api/me/settings", { data: { tv_next_wait: true }, headers: { Origin: BASE } })).status() === 400, "Account → Next episode after: only its choices");
   await page.selectOption("#acc-nextwait", "30");

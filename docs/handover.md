@@ -1,5 +1,22 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-11 night: /solo stretch (22:50 – 02:50 CST): step 2 of the new look, several own addons, the owner's answers
+
+- **Released:** 0.2.215 (movies and shows in the new look), 0.2.216 (several own addon links: the owner's call),
+  0.2.217 (the new look's "All movies/shows (TMDB)" in Discover, episode cards' numbers), 0.2.218 (Favourites and
+  watched marks: the owner's answers). If one isn't on the release branch, its worktree is
+  `/home/void/Projects/encore-wt-{links,disc,fav}` (removed once all are out).
+- **The fork is on the forge now** (`voidien/encore-web`, private, branch `encore`): the "never pushed" note below is old.
+- **The decisions page** https://claude.ai/artifact/1TRWpyf4oWhYCMRgWgmjZP (db collection `picks`; memory
+  new-look-addons-page-2026-12-11), ANSWERED 23:20 CST: Play keeps opening today's player (answered before the
+  player screenshots went out); the heart a new Favourites (0.2.218); per-episode watched marks with Trakt (0.2.218);
+  one search later, in step 4, never mixing YouTube into movies and shows; ready marks and quality chips in Versions
+  with their player (step 3). Trailers (i3) and a Calendar (i4) unanswered: not built.
+- **Their player, previewed only:** fork branch `preview/player` (never merge into `encore`) answers PlaybackInfo
+  from Encore's versions and plays each through the relay. Screenshots went to the owner. Step 3 waits for the owner.
+  What step 3 must change: `.claude/solo-questions.md`, the "Player preview" line (their "Copy stream link" must go).
+- **Questions with the defaults taken:** `.claude/solo-questions.md` N1–N10.
+
 ## 2026-12-11: the UI overhaul, Encore TV's new look (step 1 of 5 in 0.2.213, step 2's first piece in 0.2.215)
 
 - **The owner's direction** (memory ui-overhaul-direction-2026-12-11): use AIOStreams' actual front-end code, Encore
@@ -225,6 +242,7 @@
 - **0.2.215:** the UI overhaul's step 2, first piece (docs/encore-tv.md "The new look", "Step 2 (0.2.214)"): fork commit 9b0e7b6b18 (pushed to the forge's `voidien/encore-web`). `router.ts` answers Home's rows as libraries (`/UserViews`, `/Genres`, `/Items?ParentId=view:…`), titles (`/Items/<id>` with TMDB credits), seasons and episodes, NextUp per show (resume, else the first not seen), search, Similar, Your list (`IsFavorite`, `/UserFavoriteItems`), people (`person:tmdb:<n>` or `person:<name>`, `/Items?PersonIds=`), and clearing a resume point; Play hands over to today's player (`lib/encore/play.ts`, `/#/play/a:<kind>:<id>`). Hidden in Encore's build: Calendar, Activity, Playlists, Watch together, watched marks, ratings, the WebGPU engine. Tests: tv_web_test "the new look: …" (Home rows, library, show, movie, person, the heart, search, Play).
 - **0.2.216:** several own addon links per profile (the owner's call in chat, 2026-12-11; docs/encore-tv-addons.md "Several links of your own"): the first stays in `tv_addon`, the others in `tv_addon_more` (migration), `store.own_addons`/`add_own_addon`/`only_own_addon`/`move_own_addon`/`remove_own_addon`; `addonset.own_parts` (each `"own": True`, `is_own`; a later link's catalog ids `own.<n>:<id>`); versions from all with the same file once (`addonset.same_file`: name and size; a ready one wins); routes `POST|DELETE /api/tv/addon/links/<id>`, `…/admin/users/<uid>/addon/links/<id>`, `{"add": true}`; the bulk box's `mode` replace|add. Per-addon roles (option 3) wait until the owner has tried it. Tests: tv_addons_test "own links: …", "several: add/replace", test_addons `test_several_own_links_the_same_file_once`, tv_web_test (Account's second link, the bulk box's question).
 - **0.2.217:** the new look's step 2, second piece (docs/ui-overhaul-research.md "Step 2, second piece"): fork commit a8faf2afc2. An episode card without its numbers takes them from its id (`map.ts` `cardItem`: Play says "Resume S02E03", not "Resume from 0:30"). `router.ts` `tmdbViews`/`tmdbPage`: `view:movie:tmdb` and `view:series:tmdb` libraries from `/api/tv/addon/discover` (genres from its options; each page's start remembered), in Discover only (`app/home/page.tsx` leaves them out). Tests: tv_web_test "TMDB's films as a library in Discover…", "Home: TMDB's libraries aren't rows there".
+- **0.2.218:** the owner's answers on the decisions page (2026-12-11). Favourites: store `tv_favourites` (up to 1000, newest first, not sent to Trakt), `GET`/`POST /api/tv/addon/favourites`; the new look's heart and the rail's Favourites (Your list comes back with the Library, step 4). Watched marks: store `tv_marks` (a movie or an episode marked watched or not, over what playing works out: `seen_ids`), `POST /api/tv/addon/watched` {items, watched} (marked watched moves the watch log on, forgets where you stopped, and goes to Trakt's history at once: `trakt.sync_history`; marked not takes it out of both; watching to the end again lifts a "not watched"); the new look's Mark watched / unwatched, Mark watched up to here, a season's and a show's (`setWatched` in `router.ts`). Remind me in an episode's menu when it isn't out yet (`/Encore/Reminders` in `router.ts`, `lib/encore/remind.ts`: Encore's reminders). Fork commits 03b429c59, 2cf8e8ab8, 68c6834fa, 4eee4439e (British English for any English browser, as the rest of Encore: "Favourites"), 9f61d7895 (the page's Mark watched button shown). Tests: tv_addons_test "Favourites: …", "watched marks: …"; tv_web_test the heart, the rail, Mark watched, Remind me.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

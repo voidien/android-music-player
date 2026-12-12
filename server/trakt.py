@@ -243,6 +243,23 @@ def add_history(token, item):
     return True
 
 
+def sync_history(token, targets, remove=False):
+    """Several movies and episodes (target()s) into the profile's Trakt history at once, or out of it (remove)."""
+    movies, shows = [], {}
+    for w in targets:
+        if "movie" in w:
+            movies.append(w["movie"])
+        elif "show" in w:
+            s = shows.setdefault(w["show"]["ids"]["imdb"], {})
+            s.setdefault(w["episode"]["season"], []).append({"number": w["episode"]["number"]})
+    if not movies and not shows:
+        return False
+    body = {"movies": movies, "shows": [{"ids": {"imdb": imdb}, "seasons": [{"number": n, "episodes": eps} for n, eps in seasons.items()]}
+                                        for imdb, seasons in shows.items()]}
+    _call("POST", "/sync/history/remove" if remove else "/sync/history", body, token=token)
+    return True
+
+
 def scrobble(token, action, what, progress):
     """Live progress (what: a target()): "start" while it plays, "pause" when it pauses or stops partway (Trakt keeps
     the place, for any app), "stop" when it's finished (80% or more: Trakt marks it watched and drops the place).

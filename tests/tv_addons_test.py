@@ -1158,6 +1158,56 @@ def main():
         for bad in ({"kind": "book", "id": "tt1", "status": "want"}, {"kind": "movie", "id": "../x", "status": "want"},
                     {"kind": "movie", "id": "tt0000001", "status": "loved"}, {"kind": "movie", "id": "a:b:c", "status": "want"}):
             check(f"Library: refused ({bad})", a.req("/api/tv/addon/library", "POST", bad)[0] == 400)
+        # Favourites (the new look's heart; the owner, 2026-12-11): apart from the Library, never sent to Trakt
+        calls("trakt")
+        lib_before = a.j("/api/tv/addon/library")["items"]
+        a.j("/api/tv/addon/favourites", method="POST", body={"kind": "movie", "id": "tt0000001", "name": "Test Movie", "year": 2021,
+                                                              "poster": "http://evil.example/p.jpg"})
+        a.j("/api/tv/addon/favourites", method="POST", body={"kind": "series", "id": "tt0000002", "name": "Test Show"})
+        fav = a.j("/api/tv/addon/favourites")["items"]
+        check("Favourites: newest first; a poster from anywhere isn't kept", [x["key"] for x in fav] == ["series:tt0000002", "movie:tt0000001"]
+              and fav[1]["name"] == "Test Movie" and fav[1]["year"] == 2021 and fav[1].get("poster") is None)
+        check("Favourites: apart from the Library (it isn't changed)", a.j("/api/tv/addon/library")["items"] == lib_before)
+        a.j("/api/tv/addon/favourites", method="POST", body={"kind": "movie", "id": "tt0000001", "name": "Test Movie (again)"})
+        check("Favourites: again keeps its place and freshens its name", [x["key"] for x in a.j("/api/tv/addon/favourites")["items"]]
+              == ["series:tt0000002", "movie:tt0000001"] and a.j("/api/tv/addon/favourites")["items"][1]["name"] == "Test Movie (again)")
+        a.j("/api/tv/addon/favourites", method="POST", body={"kind": "series", "id": "tt0000002", "remove": True})
+        check("Favourites: taken off", [x["key"] for x in a.j("/api/tv/addon/favourites")["items"]] == ["movie:tt0000001"])
+        check("Favourites: other profiles have their own", b.j("/api/tv/addon/favourites")["items"] == [])
+        time.sleep(0.3)
+        check("Favourites: nothing sent to Trakt", not [c for c in calls("trakt") if c.get("watchlist") or c.get("favorites")])
+        for bad in ({"kind": "book", "id": "tt1"}, {"kind": "movie", "id": "../x"}, {"kind": "movie", "id": "a:b:c"}, {"kind": "episode", "id": "tt1:1:1"}):
+            check(f"Favourites: refused ({bad})", a.req("/api/tv/addon/favourites", "POST", bad)[0] == 400)
+        # watched marks (the new look's tick; the owner, 2026-12-11): over what playing worked out, and Trakt's history hears
+        seen = lambda c=a: set(c.j("/api/tv/seen")["ids"])
+        def trakt_sent(pred):
+            got = []
+            for _ in range(50):
+                got += [c for c in calls("trakt") if pred(c)]
+                if got:
+                    return got
+                time.sleep(0.1)
+            return got
+        calls("trakt")
+        r = a.j("/api/tv/addon/watched", method="POST", body={"items": ["a:series:tt0000002:1:3", "a:series:tt0000002:1:2"], "watched": True, "name": "Test Show"})
+        sent = trakt_sent(lambda c: c.get("shows") and c.get("history") is None)
+        check("watched marks: two episodes marked watched, and into Trakt's history at once", r["watched"] is True
+              and {"a:series:tt0000002:1:3", "a:series:tt0000002:1:2"} <= seen()
+              and sent and sent[0]["shows"][0]["seasons"][0]["episodes"] == [{"number": 3}, {"number": 2}])
+        r = a.j("/api/tv/addon/watched", method="POST", body={"items": ["a:series:tt0000002:1:3"], "watched": False})
+        sent = trakt_sent(lambda c: c.get("history") == "remove")
+        check("watched marks: marked not watched, and out of Trakt's history", "a:series:tt0000002:1:3" not in seen()
+              and "a:series:tt0000002:1:2" in seen() and sent and sent[0]["shows"][0]["seasons"] == [{"number": 1, "episodes": [{"number": 3}]}])
+        a.j("/api/tv/addon/watched", method="POST", body={"items": ["a:movie:tt0000001"], "watched": False})
+        check("watched marks: a movie you finished, marked not watched", "a:movie:tt0000001" not in seen()
+              and "a:movie:tt0000001" not in a.j("/api/tv/positions")["positions"])
+        a.j("/api/tv/positions", method="POST", body={"video": {"id": "a:movie:tt0000001", "name": "Test Movie"}, "pos": 3500, "dur": 3600})
+        check("watched marks: watching it to the end again counts again", "a:movie:tt0000001" in seen())
+        check("watched marks: other profiles' are their own", "a:series:tt0000002:1:2" not in seen(b))
+        for bad in ({"items": ["a:series:tt0000002"], "watched": True}, {"items": ["a:movie:tt1:1:1"], "watched": True},
+                    {"items": ["a:movie:tt0000001"]}, {"items": [], "watched": True}, {"items": ["a:movie:tt0000001"] * 2 + ["x"], "watched": True},
+                    {"items": [f"a:movie:tt{n:07d}" for n in range(501)], "watched": True}):
+            check(f"watched marks: refused ({str(bad)[:60]})", a.req("/api/tv/addon/watched", "POST", bad)[0] == 400)
         check("Continue watching: a movie can be taken off it", a.req("/api/tv/positions/a%3Amovie%3Att0000001", "DELETE")[0] == 200
               and "a:movie:tt0000001" not in a.j("/api/tv/positions")["positions"])
         check("Trakt: disconnect", a.j("/api/tv/trakt", method="DELETE") == {"connected": False} and any(c.get("revoke") == "acc1" for c in calls("trakt")))

@@ -827,6 +827,9 @@ def trakt_api(method, path, body, headers):
     if p == "/sync/ratings" and method == "POST":
         TRAKT_CALLS.append({"ratings": body})
         return ok({"added": {"movies": 1}}, 201)
+    if p == "/sync/history/remove" and method == "POST":
+        TRAKT_CALLS.append({"history": "remove", **body})
+        return ok({"deleted": {"movies": len(body.get("movies") or []), "episodes": 1 if body.get("shows") else 0}})
     if p.startswith("/sync/history") and method == "POST":
         TRAKT_CALLS.append(body)
         return ok({"added": {"movies": len(body.get("movies") or []), "episodes": 1 if body.get("shows") else 0}}, 201)

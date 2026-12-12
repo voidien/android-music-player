@@ -584,6 +584,17 @@ picks below, and told the owner:
   (`tmdbViews`, `tmdbPage` in `router.ts`; a page's start remembered, as Encore may leave some of TMDB's 20 out).
   Not on Home, whose rows stay your addon's (the owner's call 4).
 
+### Favourites (0.2.218)
+- The owner's answer on the decisions page (2026-12-11): "Let's create a favourites, and replace or shelve the rest".
+  The heart keeps a title on Favourites, a list of its own on the server (`tv_favourites`; `GET`/`POST
+  /api/tv/addon/favourites`), not Your list; the rail's Favourites shows it. Calendar, Activity, Playlists and Watch
+  together stay shelved.
+- Watched marks, the owner's other answer: per movie and episode on the server (`tv_marks`, `POST
+  /api/tv/addon/watched`), sent to Trakt's history; the new look's tick, Mark watched up to here, a season's, a show's.
+- Remind me (step 2's Hold menus): an episode not out yet has Remind me when it's out in its menu (Encore's
+  reminders, `/Encore/Reminders` in `router.ts`, `lib/encore/remind.ts`). Wrong episode? waits for their player
+  (step 3): it needs the version that played, and today's player has it under the picture.
+
 ### The calls as first asked
 1. Approve this plan, or change its order (step 4's order especially).
 2. The new page at `/next/` beside today's, or replace today's page at once? (I'd keep `/next/`.)

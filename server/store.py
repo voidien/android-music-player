@@ -432,6 +432,16 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_addon_more (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) "
      "ON DELETE CASCADE, url TEXT NOT NULL, manifest TEXT NOT NULL, position INTEGER NOT NULL, updated REAL NOT NULL)",
      "DROP TABLE IF EXISTS tv_addon_more"),
+    # Encore TV watched marks (the new look's tick, Mark watched up to here: the owner, 2026-12-11): a movie or an episode
+    # ("a:movie:tt…", "a:series:tt…:1:2") marked watched (1) or not (0), over what Encore works out from playing it
+    ("CREATE TABLE IF NOT EXISTS tv_marks (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "item TEXT NOT NULL, watched INTEGER NOT NULL, at REAL NOT NULL, PRIMARY KEY (user_id, item))",
+     "DROP TABLE IF EXISTS tv_marks"),
+    # Encore TV Favourites (the new look's heart: the owner, 2026-12-11): movies and shows a profile loves, apart
+    # from its Library (want to watch, watching, watched)
+    ("CREATE TABLE IF NOT EXISTS tv_favourites (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "title_key TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, added REAL NOT NULL, PRIMARY KEY (user_id, title_key))",
+     "DROP TABLE IF EXISTS tv_favourites"),
 ]
 
 
@@ -1388,6 +1398,8 @@ def note_title_watch(uid, item, pos, dur):
         if kind == "series":
             ep = {"id": item["item"], "season": item.get("season"), "episode": item.get("episode")}
             done = t.get("done") or []
+            if done_now:   # (watched again: a mark saying it wasn't goes)
+                c.execute("DELETE FROM tv_marks WHERE user_id=? AND item=? AND watched=0", (uid, f"a:series:{ep['id']}"))
             if done_now and ep["id"] not in done:
                 done = (done + [ep["id"]])[-DONE_KEEP:]
                 newly = {"kind": "series", "imdb": show, "season": ep["season"], "episode": ep["episode"]}
@@ -1398,6 +1410,8 @@ def note_title_watch(uid, item, pos, dur):
             t["episodes_done"] = len(done)
             progress = max(progress, r["progress"] if r else 0)
         else:
+            if done_now:
+                c.execute("DELETE FROM tv_marks WHERE user_id=? AND item=? AND watched=0", (uid, f"a:movie:{item['item']}"))
             if done_now and not finished:
                 newly = {"kind": "movie", "imdb": item["item"], "season": None, "episode": None}
             finished = finished or done_now
@@ -1408,6 +1422,53 @@ def note_title_watch(uid, item, pos, dur):
         c.execute("""DELETE FROM tv_title_watch WHERE user_id=? AND title_key NOT IN
                      (SELECT title_key FROM tv_title_watch WHERE user_id=? ORDER BY last DESC LIMIT ?)""", (uid, uid, WATCH_KEEP))
     return (newly if newly and newly["imdb"].startswith("tt") else None), bool(newly or not r)
+
+
+MARKS_MAX = 20000
+
+
+def set_marks(uid, items, watched):
+    """Movies and episodes ("a:<kind>:<id>") marked watched, or not; the newest MARKS_MAX kept."""
+    now = time.time()
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        c.executemany("INSERT OR REPLACE INTO tv_marks (user_id, item, watched, at) VALUES (?,?,?,?)",
+                      [(uid, i, int(bool(watched)), now) for i in items])
+        c.execute("DELETE FROM tv_marks WHERE user_id=? AND item NOT IN (SELECT item FROM tv_marks WHERE user_id=? ORDER BY at DESC LIMIT ?)",
+                  (uid, uid, MARKS_MAX))
+
+
+def marks(uid):
+    """{item: True (marked watched) or False (marked not)}."""
+    return {r["item"]: bool(r["watched"]) for r in conn().execute("SELECT item, watched FROM tv_marks WHERE user_id=?", (uid,))}
+
+
+def unnote_title_watch(uid, item):
+    """A movie or an episode (tv.clean_addon_item) marked not watched: out of the watch log's finished ones (the
+    show's last episode then the latest still finished)."""
+    kind = item["kind"]
+    show = item.get("show") or item["item"].split(":")[0]
+    key = f"{kind}:{show if kind == 'series' else item['item']}"
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT * FROM tv_title_watch WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+        if not r:
+            return
+        if kind != "series":
+            c.execute("UPDATE tv_title_watch SET finished=0, progress=0 WHERE user_id=? AND title_key=?", (uid, key))
+            return
+        t = json.loads(r["title"])
+        done = [d for d in (t.get("done") or []) if d != item["item"]]
+        t["done"], t["episodes_done"] = done, len(done)
+        if (t.get("last_episode") or {}).get("id") == item["item"]:
+            def se(d):
+                p = d.split(":")
+                return (int(p[-2]), int(p[-1])) if len(p) >= 3 and p[-2].isdigit() and p[-1].isdigit() else None
+            best = max(((se(d), d) for d in done if se(d)), default=None)
+            t["last_episode"] = {"id": best[1], "season": best[0][0], "episode": best[0][1]} if best else None
+        c.execute("UPDATE tv_title_watch SET title=? WHERE user_id=? AND title_key=?", (json.dumps(t), uid, key))
 
 
 def title_watches(uid, limit=60):
@@ -1792,6 +1853,32 @@ def library_get(uid, key):
 
 def library(uid):
     return [_row_library(r) for r in conn().execute("SELECT * FROM tv_title_library WHERE user_id=? ORDER BY updated DESC", (uid,))]
+
+
+FAVOURITES_MAX = 1000
+
+
+def favourite_set(uid, key, kind, title):
+    """A movie or show on the profile's Favourites (title: {id, name, poster, year}); again: its details refreshed."""
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT * FROM tv_favourites WHERE user_id=? AND title_key=?", (uid, key)).fetchone()
+        if not r and c.execute("SELECT COUNT(*) FROM tv_favourites WHERE user_id=?", (uid,)).fetchone()[0] >= FAVOURITES_MAX:
+            raise ValueError(f"Favourites holds up to {FAVOURITES_MAX} movies and shows")
+        t = {**(json.loads(r["title"]) if r else {}), **{k: v for k, v in title.items() if v not in (None, "")}}
+        c.execute("INSERT OR REPLACE INTO tv_favourites (user_id, title_key, kind, title, added) VALUES (?,?,?,?,?)",
+                  (uid, key, kind, json.dumps(t), r["added"] if r else time.time()))
+
+
+def favourite_remove(uid, key):
+    _tx("DELETE FROM tv_favourites WHERE user_id=? AND title_key=?", (uid, key))
+
+
+def favourites(uid):
+    """Newest first."""
+    return [{**json.loads(r["title"]), "key": r["title_key"], "kind": r["kind"], "added": r["added"]}
+            for r in conn().execute("SELECT * FROM tv_favourites WHERE user_id=? ORDER BY added DESC, rowid DESC", (uid,))]
 
 
 def library_progress(uid, key, finished):
