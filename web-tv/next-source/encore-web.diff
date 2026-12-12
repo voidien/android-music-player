@@ -310,18 +310,21 @@ index c429df2f6..d92d7539d 100644
              )}
            </>
 diff --git a/packages/web/src/app/home/page.tsx b/packages/web/src/app/home/page.tsx
-index dbcefdfdb..acd4710ee 100644
+index dbcefdfdb..0510e083a 100644
 --- a/packages/web/src/app/home/page.tsx
 +++ b/packages/web/src/app/home/page.tsx
-@@ -106,7 +106,13 @@ export function HomePage() {
+@@ -104,9 +104,15 @@ export function HomePage() {
+   );
+ 
    const all = views.data?.Items ?? [];
-   const noCatalogs = views.isSuccess && !all.length;
+-  const noCatalogs = views.isSuccess && !all.length;
    const genreRequired = useFeature('genreRequired');
 -  const onHome = genreRequired ? all.filter((v) => !needsGenre(v)) : all;
-+  // (Encore TV: TMDB's libraries are for Discover; Home's rows are your addon's)
++  // (Encore TV: TMDB's libraries and Your list are for Discover; Home's rows are your addon's)
 +  const libraries = __ENCORE__
-+    ? all.filter((v) => !v.Id?.endsWith(':tmdb'))
++    ? all.filter((v) => !v.Id?.endsWith(':tmdb') && v.Id !== 'view:list:mine')
 +    : all;
++  const noCatalogs = views.isSuccess && !(__ENCORE__ ? libraries : all).length;
 +  const onHome = genreRequired
 +    ? libraries.filter((v) => !needsGenre(v))
 +    : libraries;
@@ -1296,10 +1299,10 @@ index 000000000..a56f03829
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..9acc789ca
+index 000000000..477a585ba
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,924 @@
+@@ -0,0 +1,1001 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -1455,6 +1458,64 @@ index 000000000..9acc789ca
 +      throw error;
 +    })
 +);
++
++/** Your list (the Library on today's page): movies and shows you want to watch, are watching or watched. In the new
++ * look it's a library of its own (`view:list:mine`), first in Discover; its statuses are its genres. */
++export const LIST_VIEW = { type: 'list', id: 'mine' };
++
++interface LibraryEntry extends ListEntry {
++  status?: string;
++}
++
++const LIST_STATUSES: [string, () => string][] = [
++  ['want', () => t`Want to watch`],
++  ['watching', () => t`Watching`],
++  ['watched', () => t`Watched`],
++];
++
++const yourList = kept(15_000, () =>
++  encore<{ items?: LibraryEntry[] }>('GET', '/api/tv/addon/library')
++    .then((d) => d.items ?? [])
++    .catch((error: unknown) => {
++      if (error instanceof JellyfinError && [403, 404].includes(error.status))
++        return null;
++      throw error;
++    })
++);
++
++/** Your list's titles, newest change first; with a status's name as its genre, only those. */
++async function listPage(query: Query) {
++  const name =
++    typeof query.GenreIds === 'string' ? genreName(query.GenreIds) : null;
++  const status = LIST_STATUSES.find(([, label]) => label() === name)?.[0];
++  const parent = viewId(LIST_VIEW);
++  const items = ofTypes(
++    ((await yourList('')) ?? [])
++      .filter((x) => x.kind === 'movie' || x.kind === 'series')
++      .filter((x) => !status || x.status === status)
++      .map((x) =>
++        titleItem(
++          {
++            type: 'title',
++            kind: x.kind,
++            id: x.id,
++            name: x.name || x.id,
++            poster: x.poster,
++            year: x.year,
++            library: x.status,
++          } as EncoreTitle,
++          parent
++        )
++      ),
++    query.IncludeItemTypes
++  );
++  const start = int(query.StartIndex, 0);
++  return {
++    Items: items.slice(start, start + int(query.Limit, 100)),
++    TotalRecordCount: items.length,
++    StartIndex: start,
++  };
++}
 +
 +/** Puts a title on Favourites, or takes it off. */
 +async function setFavourite(itemIdText: string, on: boolean) {
@@ -1866,16 +1927,23 @@ index 000000000..9acc789ca
 +    /^\/UserViews$/,
 +    async () => {
 +      const seen = new Set<string>();
-+      const [rows, tmdb] = await Promise.all([homeRows(''), tmdbViews()]);
++      const [rows, tmdb, list] = await Promise.all([
++        homeRows(''),
++        tmdbViews(),
++        yourList('').catch(() => null),
++      ]);
++      const mine = list ? [viewItem({ ...LIST_VIEW, name: t`Your list` })] : [];
 +      return page(
-+        rows
-+          .map((r) => r.catalog)
-+          .filter((c) => {
-+            const key = `${c.type}:${c.id}`;
-+            return !seen.has(key) && !!seen.add(key);
-+          })
-+          .concat(rows.length ? tmdb : [])
-+          .map(viewItem)
++        mine.concat(
++          rows
++            .map((r) => r.catalog)
++            .filter((c) => {
++              const key = `${c.type}:${c.id}`;
++              return !seen.has(key) && !!seen.add(key);
++            })
++            .concat(rows.length ? tmdb : [])
++            .map(viewItem)
++        )
 +      );
 +    },
 +  ],
@@ -1887,6 +1955,17 @@ index 000000000..9acc789ca
 +      const view =
 +        typeof query.ParentId === 'string' ? splitView(query.ParentId) : null;
 +      if (!view) return page([]);
++      if (view.type === LIST_VIEW.type)
++        return page(
++          LIST_STATUSES.map(
++            ([, label]) =>
++              ({
++                Id: genreId(label()),
++                Name: label(),
++                Type: 'Genre',
++              }) as BaseItemDto
++          )
++        );
 +      if (view.id === TMDB_VIEW)
 +        return page(
 +          ((await discoverOptions(view.type))?.genres ?? []).map(
@@ -1931,6 +2010,7 @@ index 000000000..9acc789ca
 +        );
 +      const view =
 +        typeof query.ParentId === 'string' ? splitView(query.ParentId) : null;
++      if (view?.type === LIST_VIEW.type) return listPage(query);
 +      if (view?.id === TMDB_VIEW) return tmdbPage(view, query, signal);
 +      if (view) return catalogPage(view, query, signal);
 +      // A person's films and shows
@@ -2441,7 +2521,7 @@ index 937b14dc3..3c9e72d7c 100644
      ? 'auto'
      : raw === 'none'
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..ca9b93a88 100644
+index 565b0956d..4883302ae 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -545,9 +545,8 @@ msgstr "Add another language"
@@ -2679,7 +2759,34 @@ index 565b0956d..ca9b93a88 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -6568,14 +6656,27 @@ msgstr "You left the party."
+@@ -6275,6 +6363,10 @@ msgstr "Waiting for approval…"
+ msgid "Waiting for peers to send…"
+ msgstr "Waiting for peers to send…"
+ 
++#: src/lib/encore/router.ts
++msgid "Want to watch"
++msgstr "Want to watch"
++
+ #: src/lib/streams/index.ts
+ msgid "Wasted"
+ msgstr "Wasted"
+@@ -6314,6 +6406,7 @@ msgstr "Watch together"
+ #: src/app/discover/page.tsx
+ #: src/app/history/page.tsx
+ #: src/app/item/_components/actions.tsx
++#: src/lib/encore/router.ts
+ msgid "Watched"
+ msgstr "Watched"
+ 
+@@ -6327,6 +6420,7 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+ 
+ #: src/app/settings/page.tsx
+ #: src/features/party/in-party.tsx
++#: src/lib/encore/router.ts
+ msgid "Watching"
+ msgstr "Watching"
+ 
+@@ -6568,14 +6662,26 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  
@@ -2699,10 +2806,9 @@ index 565b0956d..ca9b93a88 100644
  msgid "Your badges"
  msgstr "Your badges"
  
-+#: src/app/favourites/page.tsx
-+#: src/components/shell/layout.tsx
-+#~ msgid "Your list"
-+#~ msgstr "Your list"
++#: src/lib/encore/router.ts
++msgid "Your list"
++msgstr "Your list"
 +
  #: src/lib/playback/player-choice.ts
  msgid "Your own {name}"

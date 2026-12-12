@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.219",
+  "date": "2026-12-12",
+  "title": "Your list in the new look",
+  "notes": [
+   "The new look's Discover has Your list as a library of its own: Want to watch, Watching and Watched are its filters. Home stays as it was."
+  ]
+ },
+ {
   "version": "0.2.218",
   "date": "2026-12-12",
   "title": "Favourites, watched marks and Remind me in the new look",
@@ -424,14 +432,6 @@
   "title": "Now Playing's \"3 of 12\" stays right when you change the queue",
   "notes": [
    "In music, the count in Now Playing now follows the queue: Add to queue, Play next, moving or removing a song, and radio adding more update it (it changed only when the next song started)."
-  ]
- },
- {
-  "version": "0.2.179",
-  "date": "2026-11-06",
-  "title": "The cast button says \"Play on a screen\" in a browser",
-  "notes": [
-   "In music, the player's cast button now says what it opens: \"Play on a screen\" in a browser (it said \"Cast to a Chromecast\", and there's no Chromecast there), \"Play on a screen or a Chromecast\" in the apps when one is in reach, and \"Casting to …\" while casting."
   ]
  }
 ]

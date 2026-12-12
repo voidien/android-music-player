@@ -54,6 +54,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   marked not takes it back off; watching to the end again lifts a "not watched"). Not in the new look yet: ratings,
   Calendar, Activity, Playlists, Watch
   together, their GPU player engine. Remove from Continue watching forgets where you stopped.
+- **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):
+  **Your list** (0.2.219) is a library of its own in Discover (`view:list:mine`, from `/api/tv/addon/library`), its
+  statuses (Want to watch, Watching, Watched) as its genres (`LIST_VIEW`, `listPage` in `router.ts`); not a row on Home.
+  Adding to it or moving a title along stays on today's page for now.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

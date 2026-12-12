@@ -2283,9 +2283,24 @@ try {
     await page.goto(BASE + "/next/#/discover/view:movie:tmdb?genre=Comedy");
     await page.waitForFunction(() => /All movies \(TMDB\)/.test(document.body?.innerText || "") && /Test Movie \(TMDB\)/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     await noError("TMDB's films as a library in Discover, by its genres");
+    // Your list (the Library) as a library in Discover, its statuses as its genres (0.2.219); not a row on Home
+    const listWas = await page.evaluate(() => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.find((i) => i.key === "movie:tt0000001")?.status || null));
+    const setList = (status) => page.evaluate((status) => fetch("/api/tv/addon/library", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(status ? { kind: "movie", id: "tt0000001", name: "Test Movie", status } : { kind: "movie", id: "tt0000001", remove: true }) }), status);
+    await setList("watching");
+    await page.goto(BASE + "/next/#/discover/view:list:mine?genre=Watching");
+    await page.reload();   // (only the hash changed: the page keeps Your list 15 s, from before setList)
+    await page.waitForFunction(() => /Your list/.test(document.body?.innerText || "") && /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    await noError("Your list as a library in Discover");
+    await page.goto(BASE + "/next/#/discover/view:list:mine?genre=" + encodeURIComponent("Want to watch"));
+    await page.waitForFunction(() => /Want to watch/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    ok(!/Test Movie/.test(await text()), "the new look: Your list by status (Want to watch leaves out what you're watching)");
+    await setList(listWas);
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!/All (movies|shows) \(TMDB\)/.test(await text()), "the new look's Home: TMDB's libraries aren't rows there");
+    ok(!/Your list/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: Your list isn't a row there");
     await page.goto(BASE + "/next/#/item/series:tt0000002");
     await page.waitForFunction(() => /Season 1/.test(document.body?.innerText || "") && /Episode 1/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     // (its main button: "Play S01E01", "Resume S01E02", or "Resume from 0:30" once a show is partway, as after the tests above)
