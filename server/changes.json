@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.245",
+  "date": "2026-12-12",
+  "title": "Your anime list on an anime's page, and YouTube's own search, in the new look",
+  "notes": [
+   "In the new look, an anime's page has your anime list's entry for it: its status, episodes watched, your score, and sub or dub, kept on Encore and on AniList when connected. Its seasons, arcs and filler are a link away, on today's page.",
+   "In the new look, the YouTube library in Discover has Search YouTube: a search of YouTube's videos alone. The main search still never mixes YouTube into movies and shows."
+  ]
+ },
+ {
   "version": "0.2.244",
   "date": "2026-12-12",
   "title": "Wrong episode? in the new look",
@@ -354,16 +363,6 @@
    "Wrong episode? on an episode's page (and in the TV app's More, after the app update): marks that release as numbered another way for the season, for everyone on the server, and plays the episode again in a version that's right. Undo on its note takes it back.",
    "Continue watching and a show's Resume no longer go back to an episode you left part-way once you've watched past it.",
    "When Up next moves on at the credits, the episode counts as watched instead of staying half-watched."
-  ]
- },
- {
-  "version": "0.2.205",
-  "date": "2026-12-10",
-  "title": "More time before the next episode plays by itself",
-  "notes": [
-   "Up next now counts down 30 seconds at a show's credits before the next episode plays (it was 10).",
-   "Account → Shows → Next episode after: 10 seconds, 30 seconds, 1 minute, or Wait for me (nothing plays until you press Play now). It's kept on your profile, so it's the same on every device.",
-   "The countdown gets its full time: when the episode ends first, the next one waits for it instead of starting at once."
   ]
  }
 ]

@@ -2394,6 +2394,29 @@ try {
       await noError("YouTube in Discover, your playlist");
       await page.evaluate((pid) => fetch(`/api/tv/playlists/${pid}`, { method: "DELETE" }), pid);
     }
+    // YouTube's own search in the new look (0.2.245): Search YouTube in its library, videos alone, never movies or shows (N31)
+    {
+      await page.goto(BASE + "/next/#/discover/view:yt:all");
+      await page.reload();
+      await page.locator("[data-ui=search-youtube]").click();
+      await page.waitForURL((u) => u.hash.startsWith("#/search") && u.hash.includes("in=youtube"), { timeout: 15000 });
+      await page.locator("input[data-ui=search-input], [data-ui=search-input] input").first().fill("Test");
+      // (all of it waited for together: the first try once read the page between YouTube's row and the rest)
+      const ytAlone = await page.waitForFunction(() => {
+        const main = document.querySelector("main")?.innerText || "";
+        return /First Video/.test(document.querySelector("[data-row='search:youtube']")?.textContent || "")
+          && /Search YouTube/.test([...document.querySelectorAll("h1")].map((h) => h.textContent).join(" ")) && /Second Video/.test(main);
+      }, null, { timeout: 20000 }).then(() => true, () => false);
+      await page.waitForTimeout(1500);
+      const main = await page.$eval("main", (m) => m.innerText).catch(() => "");
+      ok(ytAlone && !/Test Movie|Test Show/.test(main) && !(await page.$("[data-row='search:people'], [data-row='search:movies']")),
+        "the new look: Search YouTube from its library finds videos alone, never movies or shows");
+      await page.waitForURL((u) => /q=Test/.test(u.hash) && u.hash.includes("in=youtube"), { timeout: 10000 });
+      await noError("YouTube's own search");
+      await page.goto(BASE + "/next/#/search?q=Test");
+      await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+      ok(!/First Video/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "…and the main search still finds no YouTube");
+    }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!/YouTube/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: YouTube isn't a row there");
@@ -2408,6 +2431,27 @@ try {
     await page.goto(BASE + "/next/#/discover/view:anime:all");
     await page.waitForFunction(() => /Watching/.test(document.body?.innerText || "") && /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     ok(true, "the new look: Anime's filters are your list's statuses, This season and Trending");
+    // (0.2.245) an anime's page in the new look: your anime list's entry for it (the Anime tab's page's), editable
+    {
+      const animeEntry = () => page.evaluate(() => fetch("/api/tv/anime/1001").then((r) => r.json()).then((d) => d.entry));
+      const before = await animeEntry();
+      await page.goto(BASE + "/next/#/item/series:kitsu:1");
+      const panel = page.locator("[data-ui=section][data-name=encore-anime]");
+      await panel.locator("[data-ui=anime-progress]").waitFor({ timeout: 20000 });
+      ok(/Your anime list/.test(await panel.innerText()) && await panel.locator("[data-name=anime-status]").count() === 1
+        && await panel.locator("[data-name=anime-score]").count() === 1 && await panel.locator("[data-name=anime-audio]").count() === 1,
+        "the new look: an anime's page has your anime list's entry (status, episodes watched, score, sub or dub)");
+      await panel.locator("[data-name=anime-more]").click();
+      await waitFor(page, (n) => fetch("/api/tv/anime/1001").then((r) => r.json()).then((d) => d.entry?.progress === n), (before?.progress ?? 0) + 1);
+      await page.waitForFunction((n) => (document.querySelector("[data-ui=anime-progress]")?.textContent || "").startsWith(String(n)), (before?.progress ?? 0) + 1, { timeout: 10000 });
+      ok(true, "the new look's anime entry: One more episode watched, on Encore's list and on the page");
+      await page.evaluate((b) => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(b ? { id: 1001, status: b.status, progress: b.progress, score: b.score || 0, audio: b.audio } : { id: 1001, remove: true }) }), before);
+      const series = await page.evaluate(() => fetch("/api/tv/addon/meta/series/tt0000002").then((r) => r.json()));
+      await page.goto(BASE + "/next/#/item/series:tt0000002");
+      await page.locator("[data-ui=item-page] h1, [data-ui=item-page] img[alt]").first().waitFor({ timeout: 20000 });
+      ok(!series.anilist === !(await page.locator("[data-name=encore-anime]").count()), "…and only an anime's page has it");
+    }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!(await page.$$eval("main a[href], main h2, main h3", (es) => es.some((e) => /anime(:|%3A)all/.test(e.getAttribute("href") || "") || e.textContent.trim() === "Anime"))),
@@ -2623,6 +2667,8 @@ try {
     await playMany.waitFor({ timeout: 15000 });
     await playMany.click();
     await page.locator("[data-ui=version-name]").first().waitFor({ timeout: 15000 });
+    // (their names filled in: a busy machine once read the three rows still empty)
+    await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=version-name]")].filter((n) => n.textContent.trim()).length >= 3, null, { timeout: 15000 }).catch(() => {});
     const vNames = await page.locator("[data-ui=version-name]").allInnerTexts();
     ok(vNames.length === 3 && vNames.some((n) => /Elsewhere/.test(n)), "the new look's player: Versions lists Encore's versions: " + vNames.join(" | ").replace(/\s+/g, " "));
     ok(!(await page.locator("[data-name=copy-link]").count()), "the new look's Versions: no Copy stream link (no stream links on devices)");

@@ -134,14 +134,20 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   on Home (N4), not in the movie search (the owner: never mix YouTube into movies and shows). Your own playlists
   (0.2.226) are more filters after the lists (`youtubeLists`, `playlistNamed`, from `/api/tv/playlists`; an empty one,
   or one named like a list, left out); making one and Save to playlist stay on today's page (N20), as do channels,
-  YouTube's own search, comments and SponsorBlock.
+  comments and SponsorBlock. YouTube's own search (0.2.245, N31): Search YouTube in the library opens the search page
+  as `#/search?in=youtube` (`to.search(term, true)`), which then asks only `youtubeSearch` (`/api/tv/search?f=videos`,
+  through `IncludeItemTypes=Video` in `lib/encore/router.ts`) and shows its videos alone; the main search never
+  asks YouTube.
   **Anime** (0.2.223, `lib/encore/anime.ts`): one library in Discover (`view:anime:all`), shown when the profile
   has the Anime tab; its filters are your anime list's statuses that hold anime (`/api/tv/anime/list`), then This
   season and Trending (`/api/tv/anime/home`). An anime opens as the addon's Kitsu show (`series:kitsu:<id>`, a film
   `movie:kitsu:<id>`), as anime in the rows do (N5), so Play plays it the same way. The Kitsu id comes on each card
   from the server (`kitsu` in `anime.with_entry`, from `animemap.kitsu_known`: the id list only, never a Kitsu
-  lookup per card); a card without one is left out. Not on Home (N4). The Anime tab's own page (an anime's
-  seasons, arcs, filler, your score, sub or dub) stays on today's page for now.
+  lookup per card); a card without one is left out. Not on Home (N4). An anime's page (0.2.245, N32,
+  `app/item/_components/anime.tsx`, shown when its item has an AniList id: `anilist` → `ProviderIds.AniList` in
+  `map.ts`) has your anime list's entry for it: status, episodes watched (−/+), your score, sub or dub, from
+  `/api/tv/anime/<id>` and kept with `POST /api/tv/anime/list` (so on AniList too when connected). Its seasons,
+  arcs and filler stay on today's page (`/#/anime/<id>`, its link).
   **Activity** (0.2.229, N23, `lib/encore/activity.ts`): their Activity page (the rail's Activity, `/history`) is
   what you watched each day, from Your stats' counted time (`/api/tv/stats/days?before=`, `stats.days_page`: movies,
   shows, YouTube videos and, since 0.2.231, Live TV channels (`channel:lt:…`, their pages), 14 days a page, newest
