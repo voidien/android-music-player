@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.244",
+  "date": "2026-12-12",
+  "title": "Wrong episode? in the new look",
+  "notes": [
+   "In the new look, a version that played the wrong episode can be marked from Versions (in the player, its ⋮ menu): say which episode it was and Encore puts that release's numbering right for the whole season and plays the right file from the start, as today's Wrong episode? does. Not sure stops using that version for the season. Undo takes either back."
+  ]
+ },
+ {
   "version": "0.2.243",
   "date": "2026-12-12",
   "title": "Get it ready on Real-Debrid from the new look",
@@ -356,18 +364,6 @@
    "Up next now counts down 30 seconds at a show's credits before the next episode plays (it was 10).",
    "Account → Shows → Next episode after: 10 seconds, 30 seconds, 1 minute, or Wait for me (nothing plays until you press Play now). It's kept on your profile, so it's the same on every device.",
    "The countdown gets its full time: when the episode ends first, the next one waits for it instead of starting at once."
-  ]
- },
- {
-  "version": "0.2.204",
-  "date": "2026-12-10",
-  "title": "Live recordings from the stream's start, and Delete for each",
-  "notes": [
-   "YouTube live recordings now start from the very beginning of the stream (up to 120 hours back), not just the last hour or so. If YouTube won't give a stream from its start, it's recorded the old way and the server's log says why.",
-   "Each recording on Live recording says whether it has the start: \"From the start\", or \"Missed the first 1 h 12 min\".",
-   "Each recording on Live recording has a Delete button (press it twice). Delete, and Remove on Downloads, now remove only that one recording, not every copy of the video.",
-   "Recordings cut short when the server restarted (each update does) used to stay on the disk where nothing showed them. They now appear on Live recording, marked \"Cut short by a restart\", so you can watch or delete them.",
-   "In Chrome on a computer, Pop out no longer closes the moment it opens: the player stays in its own window."
   ]
  }
 ]

@@ -93,7 +93,13 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   `askReady`): with the profile's key (the list's `debrid`), a version that isn't ready and names its torrent
   (`hashed`) has a cloud button (in the ⋮ menu on a narrow screen): Get it ready, then how far it has got (`rdNow`),
   waiting for room, or nobody sharing it (the next one instead). Nothing plays; the alert says when it's done.
-  `encoreVersion` (playback.ts) keeps Encore's versions per item for it. Still to come: Wrong episode? and the app's
+  `encoreVersion` (playback.ts) keeps Encore's versions per item for it.
+  **0.2.244:** Wrong episode? for an episode's version in their Versions list (from the player too: its ⋮ menu;
+  `features/versions/wrong-episode.tsx`, today's `wrongEpisode`): which episode it played instead (the next and the
+  one before first, Another episode… for the rest of the season, from `/api/tv/addon/meta/series/<show>`), so Encore
+  puts the release's numbering right for the season and plays its right file from the start (epshift.py); Not sure
+  marks it and plays the next version that plays here; an anime's own numbering is only marked. Undo on the toast.
+  Still to come: the app's
   bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. Live TV, recordings and YouTube
   still play in today's player.
 - **Step 4, the rest of Encore TV** (begun while step 3, their player, waits on the owner; `.claude/solo-questions.md` N14):

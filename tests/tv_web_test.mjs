@@ -2657,6 +2657,32 @@ try {
     ok(true, "the new look's Versions: then how far Real-Debrid has got");
     await page.keyboard.press("Escape");
     await rdAsk("/api/tv/debrid", null, "DELETE");
+    // (0.2.244) Wrong episode? in their Versions list, from the player (S1 E2's FHD file is E3 in the fake addon's release):
+    // which episode it was, the next and the one before first; Encore puts the release's numbering right and plays its
+    // right file (the E1 file) from the start; Undo takes it back
+    const wrongE1 = (await (await page.request.get(BASE + "/api/tv/addon/streams/series/tt0000002:1:1")).json()).versions.find((v) => /FHD/.test(v.name)).v;
+    await page.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+    await page.waitForFunction(() => { const e = document.querySelector("video"); return !!e && e.currentTime > 0.3; }, null, { timeout: 30000 });
+    await page.mouse.move(400, 300);
+    await page.locator("[data-name=versions]").first().click();
+    await page.locator("[data-ui=version]", { hasText: "FHD" }).getByRole("button", { name: "More" }).click();
+    await page.locator("[role=menuitem][data-name=wrong-episode]").click();
+    const wrongDlg = page.locator("[role=dialog][data-name=wrong-episode]");
+    await wrongDlg.locator("[data-name=it-was]").first().waitFor({ timeout: 15000 });
+    const wrongRows = await wrongDlg.locator("button[data-name]").allInnerTexts();
+    ok(/^It was E3/.test(wrongRows[0]) && /^It was E1/.test(wrongRows[1]) && wrongRows.some((r) => /^Not sure: just stop using this version/.test(r))
+      && /instead of S1 E2/.test(await wrongDlg.innerText()), "the new look's Wrong episode?: which episode it was, the next and the one before first, and Not sure " + JSON.stringify(wrongRows));
+    await wrongDlg.locator("[data-name=it-was][data-episode='3']").click();
+    await page.waitForFunction((v) => { const e = document.querySelector("video"); return !!e && e.currentSrc.includes(v) && e.currentTime > 0.3; }, wrongE1, { timeout: 30000 });
+    const fixedToast = page.locator("[data-sonner-toast]", { hasText: "Fixed: this release numbers season 1 one lower" });
+    await fixedToast.waitFor({ timeout: 10000 });
+    ok((await (await page.request.get(BASE + "/api/tv/addon/streams/series/tt0000002:1:2")).json()).versions.find((v) => v.v === wrongE1)?.remapped === 1,
+      "the new look's Wrong episode?: the release's numbering put right, and its right file plays from the start");
+    await fixedToast.getByRole("button", { name: "Undo" }).click();
+    await waitFor(page, async () => !(await (await fetch("/api/tv/addon/streams/series/tt0000002:1:2")).json()).versions.some((v) => v.other || v.remapped));
+    ok(true, "the new look's Wrong episode?: Undo takes it back");
+    await page.goto(BASE + "/next/#/");
+    await page.evaluate(() => fetch("/api/tv/positions/" + encodeURIComponent("a:series:tt0000002:1:2"), { method: "DELETE" }));
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     await page.getByRole("button", { name: /^(Play|Resume)/ }).first().waitFor({ timeout: 15000 });
     await page.keyboard.press("Escape");
