@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.267",
+  "date": "2026-12-12",
+  "title": "A long anime's filler episodes marked in the new look",
+  "notes": [
+   "In the new look, a long anime's filler episodes (from Anime Filler List, as on the Anime tab's page) are marked Filler in its episode list, and Playback's Skip fillers lets Up next pass them by"
+  ]
+ },
+ {
   "version": "0.2.266",
   "date": "2026-12-12",
   "title": "Addons for everyone in the new look's Profiles & server",
@@ -325,14 +333,6 @@
   "title": "Leave the kids profile from the new look",
   "notes": [
    "In the new look, a kids profile's Account has \"Leave the kids profile\" in place of Sign out. It opens today's Account, where its grown-up's PIN takes the device back, as before. Switch profile is gone from a kids profile's Account and side rail, as a kids profile can't switch."
-  ]
- },
- {
-  "version": "0.2.227",
-  "date": "2026-12-12",
-  "title": "The new look on a kids profile",
-  "notes": [
-   "In the new look, a kids profile no longer sees buttons that a kids profile can't use: no heart (Favourites), no watched marks, no Remind me, and no Your list or Follow in a title's menu. In Live TV, picking a later programme says reminders aren't on a kids profile. A kids profile's own Home, bedtime and Leave are still on today's page."
   ]
  }
 ]

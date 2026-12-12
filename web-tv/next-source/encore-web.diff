@@ -9136,10 +9136,10 @@ index 000000000..efaeb1e01
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..3f7cc3473
+index 000000000..786b4a93b
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1320 @@
+@@ -0,0 +1,1355 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -9818,20 +9818,55 @@ index 000000000..3f7cc3473
 +  };
 +}
 +
++/** A long anime's filler episodes (its first season's numbers), as the Anime tab's page marks them (anime.py
++ * `filler_of`: Anime Filler List, read in the background the first time, so an empty answer is asked again later). */
++const LONG_ANIME = 50;
++const fillers = new Map<number, { at: number; marks: Promise<Set<number>> }>();
++function fillersOf(anilist: number): Promise<Set<number>> {
++  const was = fillers.get(anilist);
++  if (was) return was.marks;
++  const marks = encore<{ episodes?: { n: number; filler?: string | null }[] }>(
++    'GET',
++    `/api/tv/anime/${anilist}`
++  )
++    .then(
++      (d) =>
++        new Set(
++          (d.episodes ?? []).filter((x) => x.filler === 'filler').map((x) => x.n)
++        )
++    )
++    .catch(() => new Set<number>());
++  fillers.set(anilist, { at: Date.now(), marks });
++  void marks.then((m) => {
++    if (!m.size) setTimeout(() => fillers.delete(anilist), 5 * 60_000);
++  });
++  return marks;
++}
++
 +/** A show's episodes, with where you left each; `season` for one season. */
 +async function episodesOf(seriesId: string, season?: number) {
 +  const { id } = splitId(seriesId);
 +  const [t, w] = await Promise.all([titleOf(`series:${id}`), watched('')]);
 +  for (const e of t.episodes ?? []) showOfEpisode.set(e.id, t.id);
++  const anilist = Number((t as { anilist?: number | null }).anilist);
++  const firsts = (t.episodes ?? []).filter((e) => e.season === 1).length;
++  const filler =
++    anilist > 0 && firsts > LONG_ANIME
++      ? await fillersOf(anilist)
++      : new Set<number>();
 +  return (t.episodes ?? [])
 +    .filter((e) => season == null || e.season === season)
 +    .map((e) => {
 +      const at = w.positions[`a:series:${e.id}`];
-+      return episodeItem(t, e, {
++      const item = episodeItem(t, e, {
 +        pos: at?.pos,
 +        dur: at?.dur,
 +        seen: w.seen.has(`a:series:${e.id}`),
 +      });
++      // (their Filler mark and Up next's Skip fillers: lib/format.ts episodeMarks)
++      return e.season === 1 && filler.has(e.episode)
++        ? { ...item, aiostreams: { filler: true } }
++        : item;
 +    });
 +}
 +
@@ -9858,7 +9893,7 @@ index 000000000..3f7cc3473
 +          configureUrl: '/#/account',
 +          // (each catalog that needs a genre gets its first from Encore by itself)
 +          // (history: the Activity page, as what you watched each day: lib/encore/activity.ts)
-+          features: { genreRequired: true, history: true },
++          features: { genreRequired: true, history: true, fillers: 1 },
 +          version: { tag: `v${state.version}`, channel: 'stable' },
 +          parties: null,
 +          reports: null,

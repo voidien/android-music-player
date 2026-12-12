@@ -157,8 +157,11 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   lookup per card); a card without one is left out. Not on Home (N4). An anime's page (0.2.245, N32,
   `app/item/_components/anime.tsx`, shown when its item has an AniList id: `anilist` → `ProviderIds.AniList` in
   `map.ts`) has your anime list's entry for it: status, episodes watched (−/+), your score, sub or dub, from
-  `/api/tv/anime/<id>` and kept with `POST /api/tv/anime/list` (so on AniList too when connected). Its seasons,
-  arcs and filler stay on today's page (`/#/anime/<id>`, its link).
+  `/api/tv/anime/<id>` and kept with `POST /api/tv/anime/list` (so on AniList too when connected). Filler since
+  0.2.267: a long anime's (over 50 first-season episodes) filler episodes are marked Filler in their episode list
+  (`fillersOf` in router.ts, from `/api/tv/anime/<id>`'s `filler`, as `aiostreams.filler` for their `episodeMarks`;
+  the `fillers` feature on, so their Playback setting Skip fillers in Up next works too; no browser check: no long
+  anime in the fakes). Its seasons and arcs stay on today's page (`/#/anime/<id>`, its link).
   **Activity** (0.2.229, N23, `lib/encore/activity.ts`): their Activity page (the rail's Activity, `/history`) is
   what you watched each day, from Your stats' counted time (`/api/tv/stats/days?before=`, `stats.days_page`: movies,
   shows, YouTube videos and, since 0.2.231, Live TV channels (`channel:lt:…`, their pages), 14 days a page, newest
