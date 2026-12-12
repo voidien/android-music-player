@@ -352,6 +352,7 @@
 - **0.2.253:** tests only: tv_web_test's "loading: from a paused video too…" and "cast: resumed and paused on the TV itself…" stop the fake app's clock (`P.hold`) first: a slow run's 6-second clip ended and autoplay's next video undid the pause (flaky in r240b, r242 and GitHub's first green run).
 - **0.2.254:** tests only: tv_addons_test's "Bandwidth: Tailscale's own counters" takes any whole number of reads of the fake counters (`ts_counting` also reads them every 30 s: a slow run read them once more; first-try failure in 5 cycles on 2026-12-12). livetv_test's Record check reads what's on afresh before recording, waiting out a half-hour edge under 2 min off and reading the guide again once past one (the fake guide moves on each half hour; r246c recorded a programme read just before one: 404). 0.2.253's message had no "- " line (its What's new empty, tests/test_changes.py red): its note written into server/changes.json, `tools/server_changes.py` keeps a note the file has when the commit has none, and `tools/release.sh` refuses a message without a "- " line.
 - **0.2.255:** tests only: tv_web_test's "TV: moving fast on a big page keeps up" measures a second burst of presses (25 rows further down) when the first settles over 300 ms, and says both (2 of 89 runs settled at 412/454 ms on a busy PC, r243 and r245b; the rest under 140 ms).
+- **0.2.256:** N34's answer: the Calendar (`api_tv_addon_calendar` + `calendar_more` in tv.py) adds each anime you're Watching's next episode (AniList's `next`, as `kitsu:<id>`, only with a known Kitsu id) and Remind me's (series and anime; programmes not: N39). Fork a68a91e27 (comment only). tv_web_test: anime 1002 set Watching, a reminder on an unfollowed show, both on it; restored after. And the release gate moved to GitHub (the owner, 13:10): `tools/gh-ci.sh` (push `roadie/ci-<commit>`, wait for checks.yml there), `tools/release.sh gh`, checks.yml also on `roadie/ci-*`; CLAUDE.md and "Checks before a release" here say so.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
@@ -564,8 +565,15 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
 - **Kotlin** (`android-tv/`) compiles only in CI (the android-tv job), unless you have the Android SDK.
   - Pure-Kotlin unit tests: `testDebugUnitTest` (SoundDspTest).
   - `tools/sync_shared.py --check`: `Passkeys.kt` must match between `android/` and `android-tv/`.
-- **Local checks before a push:** all of them in one run, `tools/ci-full.sh <tag>` (ends "CYCLE GREEN"; logs in
-  /tmp/encore-ci/<tag>). It waits for memory before each suite and, if the PC runs short during one, stops that
+- **Checks before a release (since 2026-12-12: GitHub, the owner's "allow GitHub to gate releases. Use minimal local
+  resources"):** commit the candidate in a worktree, then `sh tools/gh-ci.sh`: it pushes it as `roadie/ci-<commit>`,
+  Forgejo mirrors that to GitHub, `.github/workflows/checks.yml` runs all of `tools/ci-full.sh` there (about 15
+  minutes), and it waits (asking GitHub once a minute) and ends "CYCLE GREEN" or with the failure (logs: `gh run
+  download <id> -R voidien/android-music-player -n ci-logs`). Then `tools/release.sh gh <old> <new> <message file>
+  [<handover line file>]` releases exactly that commit (it asks GitHub; it refuses anything else) and deletes the
+  `roadie/ci-` branch. On this PC run only the checks a change touches.
+- **The same run on this PC** (only when the owner asks): `tools/ci-full.sh <tag>` (ends "CYCLE GREEN"; logs in
+  /tmp/encore-ci/<tag>), then `tools/release.sh <tag> ...`. It waits for memory before each suite and, if the PC runs short during one, stops that
   suite and runs it again when there's room, so it never has to be stopped from outside (the owner's pick,
   2026-11-07). Then `tools/release.sh <tag> <old> <new> <message file> [<handover line file>]` releases exactly the
   tree that run passed (it refuses anything else), on top of the last release, to both release branches. What it
@@ -579,8 +587,8 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
 - **GitHub again (2026-12-12):** the owner got `voidien` back, made `github.com/voidien/android-music-player` public,
   and set Forgejo to push-mirror every branch there (Forgejo stays `origin`; servers still fetch from Forgejo).
   `.github/workflows/checks.yml` runs `tools/ci-full.sh gh` on GitHub's free runners for each push to the release
-  branch (about 15 minutes; logs kept as the run's `ci-logs`): a second run, not the gate, which stays the full
-  cycle on the PC until the owner says otherwise. The apps' workflows (`android.yml`, `android-tv.yml`) are switched
+  branch and each `roadie/ci-*` candidate (about 15 minutes; logs kept as the run's `ci-logs`): the release gate
+  since 2026-12-12 (the owner's pick), see "Checks before a release". The apps' workflows (`android.yml`, `android-tv.yml`) are switched
   off on GitHub (`gh workflow disable`): APKs are published from the PC. GitHub's ffmpeg is older (6 against 9), so
   tests that measure what ffmpeg makes allow a little room (borrowed subtitles: 0.1 s).
 - **The phone app's key (2026-12-12):** the old one was committed (public with the repo now). A new key is at

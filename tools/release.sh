@@ -1,6 +1,7 @@
 #!/bin/bash
 # tools/release.sh <tag> <old version> <new version> <message file> [<handover line file>]: releases the tree this
-# worktree has, which tools/ci-full.sh <tag> passed, as one commit on top of the release branches.
+# worktree has, which GitHub's Checks passed (<tag> gh: tools/gh-ci.sh, the gate since 2026-12-12) or
+# tools/ci-full.sh <tag> on this PC, as one commit on top of the release branches.
 # - it refuses unless that run was green on exactly this tree, the worktree is clean, and the release branches are
 #   where this release starts from (it builds on the newest release: the parent is read from origin);
 # - it puts the handover line (if given) after the old version's in docs/handover.md, bumps the version in the five
@@ -14,7 +15,14 @@ cd "$ROOT"
 [ -d "$HOME/.local/share/encore-venv/bin" ] && export PATH=$HOME/.local/share/encore-venv/bin:$PATH
 GREEN=${ENCORE_CI_LOGS:-/tmp/encore-ci}/$TAG/green
 [ -z "$(git status --short)" ] || { echo "not released: the worktree has changes"; git status --short | head; exit 1; }
-[ -f "$GREEN" ] && [ "$(cat "$GREEN")" = "$(git rev-parse 'HEAD^{tree}')" ] || { echo "not released: tools/ci-full.sh $TAG wasn't green on this tree"; exit 1; }
+if [ "$TAG" = gh ]; then   # (the gate since 2026-12-12: GitHub's Checks on exactly this commit, tools/gh-ci.sh)
+  SHA=$(git rev-parse HEAD)
+  ok=$(gh run list -R voidien/android-music-player --workflow checks.yml --commit "$SHA" --json conclusion -q '[.[] | select(.conclusion == "success")] | length')
+  [ "${ok:-0}" -ge 1 ] || { echo "not released: GitHub's Checks weren't green on $SHA (tools/gh-ci.sh)"; exit 1; }
+else   # (a full run on this PC, when the owner asks for one)
+  [ -f "$GREEN" ] && [ "$(cat "$GREEN")" = "$(git rev-parse 'HEAD^{tree}')" ] || { echo "not released: tools/ci-full.sh $TAG wasn't green on this tree"; exit 1; }
+fi
+TESTED=$(git rev-parse --short=10 HEAD)
 git fetch -q origin ccr-24ed2358-dv4y3a android-app
 PARENT=$(git rev-parse origin/ccr-24ed2358-dv4y3a)
 [ "$PARENT" = "$(git rev-parse origin/android-app)" ] || { echo "not released: the two release branches differ"; exit 1; }
@@ -53,3 +61,5 @@ sha=$(git rev-parse HEAD)
 echo "release $NEW = $sha"
 git push -q origin "$sha:ccr-24ed2358-dv4y3a" "$sha:android-app"
 git ls-remote origin ccr-24ed2358-dv4y3a android-app
+# (the branch tools/gh-ci.sh pushed for GitHub's Checks has done its job: gone, here and, through the mirror, there)
+git push -q origin --delete "roadie/ci-$TESTED" 2> /dev/null || true

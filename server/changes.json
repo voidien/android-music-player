@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.256",
+  "date": "2026-12-12",
+  "title": "The Calendar has anime you're Watching and your Remind me's too",
+  "notes": [
+   "the next episode of each anime you're Watching, at AniList's airing time; it opens as the anime's show, as anime do elsewhere in the new look",
+   "your Remind me's: an episode of a show you don't follow, and an anime's, on their day"
+  ]
+ },
+ {
   "version": "0.2.255",
   "date": "2026-12-12",
   "title": "One more of the release checks made steadier (nothing changes for you)",
@@ -332,17 +341,6 @@
    "Discover in the new look (Account → App & updates → Encore TV's new look → Try it) now has All movies (TMDB) and All shows (TMDB) next to your addon's rows. You can browse them by TMDB's genres, and open any title from there.",
    "Home is unchanged: its rows are still your addon's.",
    "A show's Resume button names its episode again (Resume S02E03) instead of only a time."
-  ]
- },
- {
-  "version": "0.2.216",
-  "date": "2026-12-11",
-  "title": "Several addon links of your own",
-  "notes": [
-   "Account → Movies & shows takes more than one addon link of your own, such as two AIOStreams setups. Add another link, put them in order with ↑ ↓, and remove any one of them.",
-   "Home shows the rows from all of your links, in the order you set. Versions… lists every link's versions, and the same file shows only once.",
-   "Admins can add a link beside a profile's others, or put one in place of all of them, and remove any one of them. \"Only admins change their addon\" covers every link.",
-   "\"One addon for several profiles\" now asks whether the link replaces their addons or joins them."
   ]
  }
 ]

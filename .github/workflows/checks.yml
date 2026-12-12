@@ -1,13 +1,14 @@
 # Checks on GitHub's free runners (the owner, 2026-12-12: Forgejo pushes a mirror here, and the repo is public, so
-# its standard runners cost nothing). It runs exactly what releases are gated on, tools/ci-full.sh, on each push to
-# the release branch, and keeps the logs. It publishes nothing: the apps' own workflows (android.yml,
+# its standard runners cost nothing). It runs all of tools/ci-full.sh and keeps the logs. Since 2026-12-12 it is the
+# release gate (the owner: "allow GitHub to gate releases. Use minimal local resources"): tools/gh-ci.sh pushes a
+# candidate as roadie/ci-<commit>, this runs on it, and tools/release.sh gh releases only that commit once it's
+# green. Each release's own push runs it again. It publishes nothing: the apps' own workflows (android.yml,
 # android-tv.yml) are switched off here, as APKs are published from the owner's PC (tools/publish_apk.sh).
-# The gate stays tools/ci-full.sh on that PC until the owner says otherwise; this is a second, independent run.
 name: Checks
 
 on:
   push:
-    branches: [ccr-24ed2358-dv4y3a]
+    branches: [ccr-24ed2358-dv4y3a, "roadie/ci-*"]
   workflow_dispatch:
 
 concurrency:
