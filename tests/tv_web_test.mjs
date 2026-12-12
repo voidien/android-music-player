@@ -2626,9 +2626,19 @@ try {
     await adminCard.waitFor({ timeout: 15000 });
     ok(/Profiles & server/.test(await adminCard.innerText()) && /Server stats/.test(await adminCard.innerText()),
       "the new look's Account: an admin's Profiles & server and Server stats");
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/admin/stats", { timeout: 15000 }),
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/admin/stats", { timeout: 15000 }),
       adminCard.getByRole("button", { name: "Open" }).nth(1).click()]);
-    ok(true, "the new look's Server stats: today's page");
+    // Server stats in the new look (0.2.248): Health, What went wrong, Put right by itself, Bandwidth, Speed, the server's errors
+    await page.waitForFunction(() => document.querySelectorAll("[data-ui=stats-part][data-name=health] [data-ui=stat]").length === 5
+      && document.querySelectorAll("[data-ui=stats-part][data-name=bandwidth] [data-ui=stat]").length === 4
+      && !document.querySelector("[data-ui=server-stats] [data-ui=stats-part] .animate-pulse"), null, { timeout: 20000 });
+    const statParts = await page.$$eval("[data-ui=stats-part]", (p) => p.map((x) => x.dataset.name).join());
+    ok(statParts === "health,wrong,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
+      && /Last 7 days/.test(await page.locator("[data-ui=stats-part][data-name=bandwidth]").innerText()),
+      "the new look's Server stats: Health, What went wrong, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
+    ok(await page.locator("[data-ui=stats-part][data-name=speed] [data-ui=speed-row]").count() > 0,
+      "the new look's Server stats: Speed, how long things took");
+    await noError("Server stats");
     // (0.2.236) an admin's Downloads from the same card: today's page
     await page.goto(BASE + "/next/#/settings?tab=account");
     await adminCard.waitFor({ timeout: 15000 });

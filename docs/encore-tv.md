@@ -163,8 +163,12 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   answers `/AIOStreams/History` and `/AIOStreams/Activity` (no one else's, no sessions); `features.history` is on.
   **An admin's pages** (0.2.230, N24): the new look's Settings → Account has, for an admin (not a kids profile), an
   "Encore TV server" card (`encore-admin`, `app/settings/account.tsx`) with Profiles & server and Server stats, which
-  open today's `#/admin` and `#/admin/stats`, and since 0.2.236 Downloads (`#/downloads`, admins only there too); the
-  pages themselves are not in the new look yet.
+  open today's `#/admin` and `#/admin/stats`, and since 0.2.236 Downloads (`#/downloads`, admins only there too).
+  **Server stats** (0.2.248, `app/admin/stats.tsx`, `/admin/stats`; the card's Server stats opens it): Health and
+  the server's errors (every 10 s), What went wrong (Last 7 days or Last week), Put right by itself with Undo,
+  Bandwidth (every 3 s: Now, Streams now, Today, Last 7 days, Speed tests, Now, Recent, Per day) and Speed (Refresh,
+  Start again, Export), from the same answers as today's page; Tailscale's direct-or-relayed panel stays on today's
+  page (a link). Profiles & server is still today's page.
   **More of Encore TV** (0.2.232, N25): beside it, for anyone but a kids profile, a card (`encore-more`) with Your
   other settings first (today's `#/account`, 0.2.237: everything the new look's Account doesn't have yet), New
   for you (its own page since 0.2.247) and Pair with another profile's TV (`#/pair`; not in the app on a TV); with a

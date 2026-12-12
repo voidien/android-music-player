@@ -13,7 +13,7 @@
   failover as today's, a kids profile to today's page), 0.2.243 (Get it ready on Real-Debrid in their Versions
   list; the wording of 0.2.241-0.2.242's toasts, which showed as codes), 0.2.244 (Wrong episode? in their
   Versions list), 0.2.245 (an anime's list entry on its page; YouTube's own search), 0.2.246 (YouTube channels' and playlists'
-  pages), 0.2.247 (New for you: a bell and its page).
+  pages), 0.2.247 (New for you: a bell and its page), 0.2.248 (Server stats).
 - **Looking at /next/ with the look script** (`look.mjs` serves `/next/` from `dist-encore` via page.route):
   Chromium then blocks the page's fetches to TheIntroDB on 127.0.0.1 (Local Network Access). Launch it with
   `--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults` (`LOOK_ARGS`). The real
@@ -344,6 +344,7 @@
 - **0.2.245:** step 4: an anime's list entry on its page in the new look (`app/item/_components/anime.tsx`: status, episodes watched, score, sub or dub; `/api/tv/anime/<id>`, `POST /api/tv/anime/list`; seasons, arcs and filler link to today's `#/anime/<id>`, N32) and YouTube's own search (`#/search?in=youtube`, `youtubeSearch`, Discover's Search YouTube; N31). Tests: tv_web_test "the new look: an anime's page has your anime list's entry…", "…One more episode watched…", "…and only an anime's page has it", "the new look: Search YouTube from its library finds videos alone…", "…and the main search still finds no YouTube".
 - **0.2.246:** step 4: YouTube channels' and playlists' pages in the new look (`ytchannel:<id>`, `ytlist:<id>` as collections of their videos: `youtubeParentById`, `youtubeMembers` in `lib/encore/youtube.ts`; Subscribe, Bell and today's other tabs in `app/item/_components/youtube-channel.tsx`; a video's channel linked in Details; YouTube's search asked once with a Channels and playlists row). Tests: tv_web_test "the new look: a YouTube video's page links its channel", "…a YouTube channel's page lists its videos…", "…and its next page from YouTube…", "…Subscribe…", "…its Bell…", "…a YouTube playlist's page…", "…YouTube's search has its channels and playlists too".
 - **0.2.247:** step 4: New for you in the new look (`lib/encore/alerts.ts`, `app/alerts/page.tsx`, `NewForYouIcon` in `components/shell/layout.tsx`: a bell with a dot while unread, its page, seen on looking; each alert opens on today's page, N33). Tests: tv_web_test "the new look: the bell has a dot while something's new", "…New for you, newest first…", "…looking clears the dot…", "the new look's New for you: its own page".
+- **0.2.248:** step 4, the admin pages' first: Server stats in the new look (`app/admin/stats.tsx`, `/admin/stats`, today's `Admin.serverStats` without Tailscale's panel, which it links). Tests: tv_web_test "the new look's Server stats: Health, What went wrong…", "…Speed, how long things took".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

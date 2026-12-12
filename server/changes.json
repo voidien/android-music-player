@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.248",
+  "date": "2026-12-12",
+  "title": "Server stats in the new look",
+  "notes": [
+   "For admins, Server stats are in the new look: Health, What went wrong, Put right by itself (with Undo), Bandwidth, Speed (with Export) and the server's errors, updating as you look."
+  ]
+ },
+ {
   "version": "0.2.247",
   "date": "2026-12-12",
   "title": "New for you in the new look",
@@ -349,16 +357,6 @@
    "Encore also finds these by itself: a file whose name gives another episode's title; once a week per season you watch, a release with one file about twice the size of the others and none for the last episode; and a file about twice as long as its episode.",
    "Versions say when a file is under another number: \"its file says E7: this release numbers the season one lower, so it's this episode\".",
    "From the episode's versions on the TV, Wrong episode? goes straight to the version you played last, with No, go back."
-  ]
- },
- {
-  "version": "0.2.208",
-  "date": "2026-12-10",
-  "title": "Wrong episode? where you hold OK on an episode",
-  "notes": [
-   "On the TV, holding OK on an episode opens its versions, and Wrong episode? is now the last row there. It asks which version played another episode (the one you played last is first), marks it and goes back to the versions.",
-   "Holding a version in that list has Wrong episode? in its menu too.",
-   "When the version you mark isn't the one playing, nothing starts playing: it's only marked, with Undo on the note."
   ]
  }
 ]
