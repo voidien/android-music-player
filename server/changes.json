@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.222",
+  "date": "2026-12-12",
+  "title": "YouTube in the new look",
+  "notes": [
+   "The new look's Discover has YouTube: new videos from your subscriptions, Watch later, Liked videos and History. A video plays in Encore TV's player, as before.",
+   "YouTube stays out of Home and out of the movie and show search, as you asked."
+  ]
+ },
+ {
   "version": "0.2.221",
   "date": "2026-12-12",
   "title": "Live TV's Discover in the new look",
@@ -427,14 +436,6 @@
    "Library → Recordings lists your series first: when the next one records, how many more are planned, and Stop the series. Stopping keeps what it already recorded.",
    "Take one airing off (Don't record it) and the series won't plan it again.",
    "Repeats are recorded too, and only on the channel you asked on (questions for the owner in .claude/solo-questions.md 9)."
-  ]
- },
- {
-  "version": "0.2.182",
-  "date": "2026-11-07",
-  "title": "An album with no songs, or an artist with no albums, says so",
-  "notes": [
-   "In music, an album with nothing that can be played now says \"No songs from this album can be played here.\" (it was blank, and Play and Shuffle loaded an empty queue), and an artist's Albums or Singles & EPs page with none says so."
   ]
  }
 ]

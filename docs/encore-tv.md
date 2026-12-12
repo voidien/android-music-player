@@ -74,6 +74,12 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   Tonight (6 pm to 3 am) and Tomorrow, and the Kinds that time has (`/api/tv/livetv/discover`'s facets); your
   favourite channels first, then the ones you watch most. One on now plays its channel in today's player; a later
   one sets Remind me (Encore's, as the Guide's). Country, Language, a search and Show: Channels stay on today's page.
+  **YouTube** (0.2.222, `lib/encore/youtube.ts`): one library in Discover (`view:yt:all`), your lists as its
+  filters: From your subscriptions (`/api/tv/feed`), Watch later (`/api/tv/later?mine=1`), Liked videos and History;
+  All is every list, each video once. A video is a Movie with id `video:<id>` (so it gets Play), with no heart or
+  watched mark (`encoreUnmarked` in `map.ts`, as a recording); Play opens today's watch page (`/#/watch/<id>`). Not
+  on Home (N4), not in the movie search (the owner: never mix YouTube into movies and shows). Channels, playlists,
+  YouTube's own search, comments and SponsorBlock stay on today's page for now.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

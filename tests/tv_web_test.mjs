@@ -2362,6 +2362,26 @@ try {
     await page.goto(BASE + "/next/#/search?q=Test");
     await page.waitForFunction(() => /Test Show/.test(document.body?.innerText || "") && /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     ok(true, "the new look: search");
+    // YouTube in the new look (0.2.222): a library in Discover, your lists as its filters; a video plays on today's watch page
+    const likedWas = await page.evaluate(() => fetch("/api/tv/likes/ids").then((r) => r.json()).then((d) => d.ids.includes("vvvvvvvvvv1")));
+    const likeIt = (on) => page.evaluate((on) => fetch("/api/tv/likes", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video: { type: "video", id: "vvvvvvvvvv1", title: "First Video", channel: { name: "Fake Channel", id: "UCfakechannel00000000001" }, duration: 300 }, liked: on }) }), on);
+    await likeIt(true);
+    await page.goto(BASE + "/next/#/discover/view:yt:all?genre=" + encodeURIComponent("Liked videos"));
+    await page.reload();   // (only the hash changed: the page keeps a list 2 minutes)
+    await page.waitForFunction(() => /YouTube/.test(document.querySelector("h1")?.textContent || "") && /First Video/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 15000 });
+    await noError("YouTube in Discover, Liked videos");
+    await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+    const ytPlay = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    await ytPlay.waitFor({ timeout: 15000 });
+    ok(!(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')) && /Fake Channel/.test(await text()),
+      "the new look: a YouTube video's page, its channel, Play, and no heart or watched mark");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/watch/vvvvvvvvvv1", { timeout: 15000 }), ytPlay.click()]);
+    ok(true, "the new look: a YouTube video plays on today's watch page");
+    if (!likedWas) await likeIt(false);
+    await page.goto(BASE + "/next/#/");
+    await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
+    ok(!/YouTube/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: YouTube isn't a row there");
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     const playBtn = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await playBtn.waitFor({ timeout: 15000 });
