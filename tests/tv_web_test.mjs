@@ -2530,6 +2530,35 @@ try {
   const covSays = await page.textContent("#addons-panel .lt-cover");
   ok(/Guide coverage: \d+ of \d+ channels have programmes \(\d+%\)/.test(covSays) && /Guides, read /.test(covSays) && /127\.0\.0\.1 /.test(covSays) && !covSays.includes("?"),
     "Admin → Live TV: a list's guide coverage, each guide by its site and file (" + covSays.replace(/\s+/g, " ").slice(0, 200) + ")");
+  // The new look's Live TV (step 4, 0.2.220): the rail's Live TV, the channels by group with what's on, a favourite
+  // channel (Encore's), and Watch opens today's player on the channel
+  {
+    const errs = [];
+    const onErr = (e) => errs.push(String(e));
+    page.on("pageerror", onErr);
+    await page.goto(BASE + "/next/#/live?view=list");
+    await page.waitForFunction(() => /Test News/.test(document.body?.innerText || "") && /Kids Fun/.test(document.body?.innerText || ""), null, { timeout: 20000 });
+    const rail = await page.$$eval("[data-ui=sidebar] nav [data-name]", (els) => els.map((e) => e.dataset.name));
+    const pills = await page.$$eval("button", (bs) => bs.map((b) => b.textContent.trim()).filter((t) => /^(All channels|News|Kids|Movies)$/.test(t)));
+    ok(rail.includes("live") && pills.join("|") === "All channels|News|Kids|Movies" && !(await page.$("[data-luffy-error-image]")),
+      "the new look: Live TV in the rail, the channels with what's on, their groups" + (pills.length === 4 ? "" : ` (${pills.join("|")})`));
+    await page.goto(BASE + "/next/#/live?view=list&group=" + encodeURIComponent("genre:Kids"));
+    await page.waitForFunction(() => /Kids Fun/.test(document.body?.innerText || "") && !/Late Movies/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    ok(true, "the new look: a group's channels only");
+    const shown = () => page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.favourites.length));
+    const favs = await shown();
+    await page.click('button[aria-label="Add favourite"]', { timeout: 10000 });
+    await waitFor(page, (n) => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.favourites.length === n + 1), favs);
+    await page.click('button[aria-label="Remove favourite"]', { timeout: 10000 });
+    await waitFor(page, (n) => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.favourites.length === n), favs);
+    ok(true, "the new look: a channel's heart is Encore's favourite channels (on, then off again)");
+    const watchBtn = page.getByRole("button", { name: /^Watch$/ }).last();
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && /^#\/play\/lt%3A\d+%3A[0-9a-f]{12}$/.test(u.hash), { timeout: 15000 }), watchBtn.click()]);
+    ok(true, "the new look: Watch plays the channel in today's player");
+    await page.goto(BASE + "/#/");
+    page.off("pageerror", onErr);
+    ok(!errs.length, "the new look's Live TV: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));
+  }
   await page.goto(BASE + "/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   // Remind me (right-click, long-press or hold OK on a later programme): set and marked; at its start an open page shows a
@@ -2685,6 +2714,19 @@ try {
     ok(/Morning News/.test(card) && /Test News/.test(card) && /Recording/.test(card),
       `a recording where you stopped: in Continue watching, with its channel ("${card.trim().replace(/\s+/g, " ")}")`);
     await page.evaluate((id) => fetch(`/api/tv/positions/${encodeURIComponent(id)}`, { method: "DELETE" }), rid);
+  }
+  {   // the new look's Recordings (0.2.220): a library in Discover; a recording's page has Play (today's player), and no
+      // heart or watched mark
+    await page.evaluate(() => Player.stop());
+    await page.goto(BASE + "/next/#/discover/view:rec:all");
+    await page.waitForFunction(() => /Recordings/.test(document.body?.innerText || "") && /Morning News/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+    await page.goto(BASE + "/next/#/item/recording:" + recNow.id);
+    const recPlay = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    await recPlay.waitFor({ timeout: 15000 });
+    ok(!(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')),
+      "the new look: Recordings in Discover; a recording's page has Play, and no heart or watched mark");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/play/" + encodeURIComponent("rec:" + recNow.id), { timeout: 15000 }), recPlay.click()]);
+    ok(true, "the new look: a recording plays in today's player");
   }
   await page.evaluate(() => Player.stop());
   await page.goto(BASE + "/#/live/recordings");

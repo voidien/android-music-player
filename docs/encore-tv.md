@@ -58,6 +58,17 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   **Your list** (0.2.219) is a library of its own in Discover (`view:list:mine`, from `/api/tv/addon/library`), its
   statuses (Want to watch, Watching, Watched) as its genres (`LIST_VIEW`, `listPage` in `router.ts`); not a row on Home.
   Adding to it or moving a title along stays on today's page for now.
+  **Live TV** (0.2.220, `lib/encore/live.ts`): the rail's Live TV (`view:live:tv`, CollectionType `livetv`, when the
+  profile has channels), the channels by group (`/LiveTv/Channels` from `/api/tv/livetv`, kept a minute; groups as
+  the view's genres), what's on, the Guide (`POST /LiveTv/Programs` from `POST /api/tv/livetv/guide`, 12 hours at a
+  time; `/LiveTv/GuideInfo`: now to 36 hours on), the heart as Encore's favourite channels (`/api/tv/livetv/fav`),
+  and Remind me on a later programme kept on Encore (`/api/tv/reminders`, `programme:<channel>:<start>`; the app's
+  own list on the device is loaded from Encore, `/Encore/LiveReminders`). Watch plays the channel in today's player
+  (`/#/play/lt:…`); their in-page preview is off in Encore's build until step 3 (`canPreview`). Live TV sits in the
+  rail, not on Home (their setting's default is `nav` in Encore's build). No catch-up (Encore has none).
+  **Recordings** (0.2.220): a library in Discover (`view:rec:all`, from `/api/tv/livetv/recordings`: recorded or
+  recording, not planned ones), each a Movie so it plays (`recording:<id>`, Play → `/#/play/rec:<id>`), with no
+  heart or watched mark (`map.ts` `encoreRecording`). Recording, Keep and Delete stay on today's page for now.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

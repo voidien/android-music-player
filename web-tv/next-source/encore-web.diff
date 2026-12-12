@@ -310,10 +310,10 @@ index c429df2f6..d92d7539d 100644
              )}
            </>
 diff --git a/packages/web/src/app/home/page.tsx b/packages/web/src/app/home/page.tsx
-index dbcefdfdb..0510e083a 100644
+index dbcefdfdb..f846f308e 100644
 --- a/packages/web/src/app/home/page.tsx
 +++ b/packages/web/src/app/home/page.tsx
-@@ -104,9 +104,15 @@ export function HomePage() {
+@@ -104,9 +104,20 @@ export function HomePage() {
    );
  
    const all = views.data?.Items ?? [];
@@ -322,7 +322,12 @@ index dbcefdfdb..0510e083a 100644
 -  const onHome = genreRequired ? all.filter((v) => !needsGenre(v)) : all;
 +  // (Encore TV: TMDB's libraries and Your list are for Discover; Home's rows are your addon's)
 +  const libraries = __ENCORE__
-+    ? all.filter((v) => !v.Id?.endsWith(':tmdb') && v.Id !== 'view:list:mine')
++    ? all.filter(
++        (v) =>
++          !v.Id?.endsWith(':tmdb') &&
++          v.Id !== 'view:list:mine' &&
++          v.Id !== 'view:rec:all'
++      )
 +    : all;
 +  const noCatalogs = views.isSuccess && !(__ENCORE__ ? libraries : all).length;
 +  const onHome = genreRequired
@@ -331,7 +336,7 @@ index dbcefdfdb..0510e083a 100644
    // A removed catalog is skipped, and a list left without any is automatic.
    const live =
      featured === 'auto' || !views.data
-@@ -156,15 +162,18 @@ export function HomePage() {
+@@ -156,15 +167,18 @@ export function HomePage() {
          loading={continueLoading}
          nextUp={nextUpIds}
          action={
@@ -359,7 +364,7 @@ index dbcefdfdb..0510e083a 100644
          }
        />
        {!mergeNextUp && (
-@@ -296,15 +305,18 @@ function UpcomingRow() {
+@@ -296,15 +310,18 @@ function UpcomingRow() {
        shape="wide"
        loading={upcoming.isLoading}
        action={
@@ -388,10 +393,15 @@ index dbcefdfdb..0510e083a 100644
      >
        {upcoming.data?.Items?.map((item) => (
 diff --git a/packages/web/src/app/item/_components/actions.tsx b/packages/web/src/app/item/_components/actions.tsx
-index 6c07c2327..595f1c566 100644
+index 6c07c2327..c62042e87 100644
 --- a/packages/web/src/app/item/_components/actions.tsx
 +++ b/packages/web/src/app/item/_components/actions.tsx
-@@ -17,6 +17,7 @@ import { Tooltip } from '@aiostreams/ui/tooltip';
+@@ -1,3 +1,4 @@
++import { encoreRecording } from '@/lib/encore/map';
+ import React from 'react';
+ import { t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+@@ -17,6 +18,7 @@ import { Tooltip } from '@aiostreams/ui/tooltip';
  import { useFeature } from '@/lib/jellyfin/server-info';
  import {
    useSetDropped,
@@ -399,13 +409,16 @@ index 6c07c2327..595f1c566 100644
    offersFavourite,
    useSetFavorite,
    useSetPlayed,
-@@ -63,16 +64,18 @@ function useOffered(item: BaseItemDto, target?: BaseItemDto) {
+@@ -63,16 +65,19 @@ function useOffered(item: BaseItemDto, target?: BaseItemDto) {
    const type = item.Type;
    return {
      trailer: !!trailersOf(item).length,
+-    watched: type !== 'BoxSet',
+-    favourite: offersFavourite(type, !!item.UserData?.IsFavorite),
 +    // (Encore TV: watched marks on Encore's server; ratings aren't part of the new look yet)
-     watched: type !== 'BoxSet',
-     favourite: offersFavourite(type, !!item.UserData?.IsFavorite),
++    // (and not on a recording: lib/encore/live.ts)
++    watched: type !== 'BoxSet' && !encoreRecording(item.Id),
++    favourite: offersFavourite(type, !!item.UserData?.IsFavorite, item.Id),
      download:
        mayDownload &&
        ((type === 'Movie' && item.LocationType !== 'Virtual') ||
@@ -421,7 +434,25 @@ index 6c07c2327..595f1c566 100644
      'play-on': !!target && !!devices.data?.length,
      drop: canDrop && type === 'Series',
    } satisfies Record<(typeof QUICK)[number], boolean>;
-@@ -314,7 +317,7 @@ const ItemToggles = React.memo(function ItemToggles({
+@@ -282,7 +287,7 @@ const ItemToggles = React.memo(function ItemToggles({
+   const canDrop = useFeature('dropped');
+   return (
+     <>
+-      {type !== 'BoxSet' && (
++      {type !== 'BoxSet' && !encoreRecording(itemId) && (
+         <Captioned ui={caption} name="watched" label={t`Watched`}>
+           <Tooltip
+             trigger={
+@@ -303,7 +308,7 @@ const ItemToggles = React.memo(function ItemToggles({
+           </Tooltip>
+         </Captioned>
+       )}
+-      {offersFavourite(type, favorite) && (
++      {offersFavourite(type, favorite, itemId) && (
+         <Captioned ui={caption} name="favourite" label={t`Favourite`}>
+           <Tooltip
+             trigger={
+@@ -314,7 +319,7 @@ const ItemToggles = React.memo(function ItemToggles({
                  intent={favorite ? 'alert-subtle' : 'gray-subtle'}
                  className="rounded-full"
                  icon={favorite ? <BiSolidHeart /> : <BiHeart />}
@@ -430,7 +461,7 @@ index 6c07c2327..595f1c566 100644
                  loading={setFavorite.isPending}
                  onClick={() =>
                    setFavorite.mutate({ itemId, favorite: !favorite })
-@@ -322,7 +325,7 @@ const ItemToggles = React.memo(function ItemToggles({
+@@ -322,7 +327,7 @@ const ItemToggles = React.memo(function ItemToggles({
                />
              }
            >
@@ -439,6 +470,19 @@ index 6c07c2327..595f1c566 100644
            </Tooltip>
          </Captioned>
        )}
+diff --git a/packages/web/src/app/item/_components/header.tsx b/packages/web/src/app/item/_components/header.tsx
+index 9beeb5306..d805b5a18 100644
+--- a/packages/web/src/app/item/_components/header.tsx
++++ b/packages/web/src/app/item/_components/header.tsx
+@@ -207,7 +207,7 @@ export function Header({
+   const labelled =
+     quick &&
+     (item.Type !== 'BoxSet' ||
+-      offersFavourite(item.Type, !!item.UserData?.IsFavorite) ||
++      offersFavourite(item.Type, !!item.UserData?.IsFavorite, item.Id) ||
+       !!trailersOf(item).length);
+   const shown = useQuickActions(item, target);
+   const [more, setMore] = React.useState(false);
 diff --git a/packages/web/src/app/item/_components/seasons.tsx b/packages/web/src/app/item/_components/seasons.tsx
 index 4fffac81e..df3f18212 100644
 --- a/packages/web/src/app/item/_components/seasons.tsx
@@ -585,10 +629,15 @@ index c8b825984..0ccb59c82 100644
        <div className={cn('w-full max-w-3xl space-y-8', className)}>
          <motion.div
 diff --git a/packages/web/src/components/media/item-menu.tsx b/packages/web/src/components/media/item-menu.tsx
-index 968b58d3a..0ef3f1090 100644
+index 968b58d3a..b0d5a61b3 100644
 --- a/packages/web/src/components/media/item-menu.tsx
 +++ b/packages/web/src/components/media/item-menu.tsx
-@@ -7,6 +7,7 @@ import {
+@@ -1,3 +1,4 @@
++import { encoreRecording } from '@/lib/encore/map';
+ import { t } from '@lingui/core/macro';
+ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
+@@ -7,6 +8,7 @@ import {
    BiCheck,
    BiCheckDouble,
    BiDislike,
@@ -596,7 +645,7 @@ index 968b58d3a..0ef3f1090 100644
    BiDownload,
    BiHeart,
    BiInfoCircle,
-@@ -28,6 +29,7 @@ import {
+@@ -28,6 +30,7 @@ import {
    ContextMenuTrigger,
  } from '@aiostreams/ui/context-menu';
  import {
@@ -604,7 +653,7 @@ index 968b58d3a..0ef3f1090 100644
    offersFavourite,
    useClearResume,
    useSetDropped,
-@@ -57,6 +59,7 @@ import { useCardPreview } from './card-preview';
+@@ -57,6 +60,7 @@ import { useCardPreview } from './card-preview';
  import { useArtTarget } from '@/lib/artwork/background';
  import { openAddToPlaylist } from '@/features/playlists/playlists';
  import { playable as canPlay } from '@/lib/playlists';
@@ -612,7 +661,7 @@ index 968b58d3a..0ef3f1090 100644
  import { usingKeys } from '@/lib/input';
  import type { BaseItemDto } from '@/lib/jellyfin/types';
  
-@@ -282,6 +285,8 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
+@@ -282,6 +286,8 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
    const played = !!item.UserData?.Played;
    const favorite = !!item.UserData?.IsFavorite;
    const resumeMs = ticksToMs(item.UserData?.PlaybackPositionTicks);
@@ -621,7 +670,7 @@ index 968b58d3a..0ef3f1090 100644
  
    return (
      <ContextMenuContent
-@@ -302,7 +307,7 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
+@@ -302,7 +308,7 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
          {onPage ? item.Name : itemTitle(item)}
        </ContextMenuLabel>
        {playable && <PlayEntries item={item} />}
@@ -630,7 +679,16 @@ index 968b58d3a..0ef3f1090 100644
          <ContextMenuItem
            data-name="add-to-playlist"
            onSelect={() => openAddToPlaylist([item])}
-@@ -351,6 +356,17 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
+@@ -340,7 +346,7 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
+           )}
+         </ContextMenuItem>
+       )}
+-      {item.Type !== 'BoxSet' && !channel && (
++      {item.Type !== 'BoxSet' && !channel && !encoreRecording(item.Id) && (
+         <>
+           {(playable || !onPage) && <ContextMenuSeparator />}
+           <ContextMenuItem
+@@ -351,6 +357,17 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
            >
              <BiCheck /> {played ? t`Mark unwatched` : t`Mark watched`}
            </ContextMenuItem>
@@ -648,7 +706,16 @@ index 968b58d3a..0ef3f1090 100644
            {item.Type === 'Episode' && item.SeriesId && (
              <ContextMenuItem
                data-name="watched-up-to"
-@@ -387,7 +403,7 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
+@@ -379,7 +396,7 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
+           )}
+         </>
+       )}
+-      {offersFavourite(item.Type, favorite) && (
++      {offersFavourite(item.Type, favorite, item.Id) && (
+         <ContextMenuItem
+           data-name="favourite"
+           onSelect={() =>
+@@ -387,7 +404,7 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
            }
          >
            {favorite ? <BiSolidHeart /> : <BiHeart />}
@@ -746,6 +813,60 @@ index 3f7c734ae..348e1fbf2 100644
  
  /** The commit this build comes from, with its date. */
  declare const __APP_COMMIT__: string;
+diff --git a/packages/web/src/features/live-tv/live-tv.ts b/packages/web/src/features/live-tv/live-tv.ts
+index d2c708fc6..f373740d2 100644
+--- a/packages/web/src/features/live-tv/live-tv.ts
++++ b/packages/web/src/features/live-tv/live-tv.ts
+@@ -77,9 +77,32 @@ export function setReminders(userId: string, list: Reminder[]): void {
+ }
+ 
+ export function useReminders() {
+-  const { user } = useSession();
++  const { client, user } = useSession();
+   const userId = user.Id!;
+   const version = useLive(remindersVersion);
++  // Encore TV: reminders are Encore's (the phone app tells you too, and they follow you between devices)
++  React.useEffect(() => {
++    if (!__ENCORE__) return;
++    let gone = false;
++    client
++      .get<{ Items?: Reminder[] }>('/Encore/LiveReminders')
++      .then((d) => {
++        if (!gone) setReminders(userId, d.Items ?? []);
++      })
++      .catch(() => {});
++    return () => {
++      gone = true;
++    };
++  }, [client, userId]);
++  const tellEncore = (id: string, on: boolean) => {
++    if (!__ENCORE__) return;
++    const path = `/Encore/Reminders/${encodeURIComponent(id)}`;
++    (on ? client.post(path) : client.delete(path)).catch(() => {
++      // Not kept on Encore: put this device's list back as it was
++      const now = remindersOf(userId);
++      setReminders(userId, on ? now.filter((r) => r.id !== id) : now);
++    });
++  };
+   // eslint-disable-next-line react-hooks/exhaustive-deps -- read again on each change
+   const list = React.useMemo(() => remindersOf(userId), [userId, version]);
+   return {
+@@ -94,6 +117,7 @@ export function useReminders() {
+           userId,
+           current.filter((r) => r.id !== programme.Id)
+         );
++        tellEncore(programme.Id!, false);
+         return false;
+       }
+       setReminders(userId, [
+@@ -106,6 +130,7 @@ export function useReminders() {
+           channelName: programme.ChannelName ?? '',
+         },
+       ]);
++      tellEncore(programme.Id!, true);
+       return true;
+     },
+   };
 diff --git a/packages/web/src/features/remote/server-events.ts b/packages/web/src/features/remote/server-events.ts
 index 6ab7847f4..4188e242f 100644
 --- a/packages/web/src/features/remote/server-events.ts
@@ -879,12 +1000,425 @@ index 000000000..eb94ff8ec
 +  version: string;
 +  features?: Record<string, boolean>;
 +}
+diff --git a/packages/web/src/lib/encore/live.ts b/packages/web/src/lib/encore/live.ts
+new file mode 100644
+index 000000000..f8376c4e4
+--- /dev/null
++++ b/packages/web/src/lib/encore/live.ts
+@@ -0,0 +1,407 @@
++/*
++ * Encore TV's Live TV in the new look (step 4): the channels of the lists an admin added (Encore's IPTV addon,
++ * server/livetv.py), their groups, this profile's favourite channels, what's on, and the guide, as Jellyfin's Live TV
++ * answers them. A channel plays in today's player (`/#/play/lt:…`, lib/encore/play.ts); its stream stays Encore's own.
++ */
++import { t } from '@lingui/core/macro';
++import { JellyfinError, type Query } from '@/lib/jellyfin/client';
++import type { BaseItemDto } from '@/lib/jellyfin/types';
++import { encore } from './api';
++import { genreId, genreName, splitId } from './map';
++
++/** The Live TV library's id (`view:live:tv`): the rail's Live TV, with its channel groups as genres. */
++export const LIVE_VIEW_ID = 'view:live:tv';
++export const LIVE_VIEW_TYPE = 'live';
++
++interface EncoreProgramme {
++  start: number;
++  stop: number;
++  title?: string | null;
++  sub?: string | null;
++  desc?: string | null;
++  episode?: string | null;
++  rating?: string | null;
++  category?: string | null;
++  /** False: not for this profile (a kids profile's limit), which hides its details. */
++  ok?: boolean;
++}
++
++interface EncoreChannel {
++  id: string;
++  name: string;
++  group: string;
++  number: number | null;
++  logo: string | null;
++  now?: EncoreProgramme | null;
++  next?: EncoreProgramme | null;
++  ok?: boolean;
++}
++
++interface EncoreLive {
++  sources: { name: string; channels: number; guide: boolean }[];
++  favourites: string[];
++  groups: string[];
++  channels: EncoreChannel[];
++}
++
++/** The Live tab's answer, kept a minute (it's every channel with what's on: big for a long list). */
++let asked: { at: number; value: Promise<EncoreLive | null> } | null = null;
++
++export function liveData(): Promise<EncoreLive | null> {
++  if (asked && Date.now() - asked.at < 60_000) return asked.value;
++  const value = encore<EncoreLive>('GET', '/api/tv/livetv').catch(
++    (error: unknown) => {
++      // Live TV off for this profile, or no list added: no Live TV in the new look
++      if (
++        error instanceof JellyfinError &&
++        [400, 403, 404].includes(error.status)
++      )
++        return null;
++      asked = null;
++      throw error;
++    }
++  );
++  asked = { at: Date.now(), value };
++  return value;
++}
++
++const dropLive = () => {
++  asked = null;
++};
++
++const iso = (s: number) => new Date(s * 1000).toISOString();
++
++export const programmeId = (channel: string, start: number) =>
++  `programme:${channel}:${Math.floor(start)}`;
++
++/** `programme:<channel id>:<start>` back to its parts, or null. */
++export function splitProgramme(
++  id: string
++): { channel: string; start: number } | null {
++  const m = /^programme:(lt:\d{1,9}:[0-9a-f]{12}):(\d{1,12})$/.exec(id);
++  return m ? { channel: m[1], start: Number(m[2]) } : null;
++}
++
++/** `channel:lt:<list>:<key>` back to Encore's channel id, or null. */
++export function channelOf(id: string): string | null {
++  const { kind, id: rest } = splitId(id);
++  return kind === 'channel' && /^lt:\d{1,9}:[0-9a-f]{12}$/.test(rest)
++    ? rest
++    : null;
++}
++
++function programmeItem(c: EncoreChannel, p: EncoreProgramme): BaseItemDto {
++  const hidden = p.ok === false;
++  return {
++    Id: programmeId(c.id, p.start),
++    ServerId: 'encore',
++    Name: hidden ? t`Not for this profile` : p.title || c.name,
++    EpisodeTitle: (!hidden && p.sub) || undefined,
++    Overview: (!hidden && p.desc) || undefined,
++    Type: 'Program',
++    MediaType: 'Video',
++    StartDate: iso(p.start),
++    EndDate: iso(p.stop),
++    ChannelId: `channel:${c.id}`,
++    ChannelName: c.name,
++    ChannelPrimaryImageTag: c.logo || undefined,
++    OfficialRating: p.rating || undefined,
++    Genres: !hidden && p.category ? [p.category] : [],
++    ImageTags: {},
++    UserData: { Played: false, IsFavorite: false },
++  } as BaseItemDto;
++}
++
++function channelItem(c: EncoreChannel, favourite: boolean): BaseItemDto {
++  return {
++    Id: `channel:${c.id}`,
++    ServerId: 'encore',
++    Name: c.name,
++    Type: 'TvChannel',
++    ChannelType: 'TV',
++    MediaType: 'Video',
++    ChannelNumber: c.number == null ? undefined : String(c.number),
++    Number: c.number == null ? undefined : String(c.number),
++    Genres: [c.group],
++    ImageTags: c.logo ? { Primary: c.logo } : {},
++    CurrentProgram: c.now
++      ? programmeItem(c, { ...c.now, ok: c.ok })
++      : undefined,
++    UserData: { Played: false, IsFavorite: favourite },
++  } as BaseItemDto;
++}
++
++/** The rail's Live TV, when this profile has channels. */
++export async function liveView(): Promise<BaseItemDto | null> {
++  const d = await liveData().catch(() => null);
++  if (!d?.channels.length) return null;
++  return {
++    Id: LIVE_VIEW_ID,
++    Name: t`Live TV`,
++    Type: 'CollectionFolder',
++    IsFolder: true,
++    CollectionType: 'livetv',
++    ImageTags: {},
++    aiostreams: { groups: true, guide: d.sources.some((s) => s.guide) },
++  } as BaseItemDto;
++}
++
++/** The channel groups, as the Live TV library's genres. */
++export async function liveGroups(): Promise<BaseItemDto[]> {
++  const d = await liveData();
++  return (d?.groups ?? []).map(
++    (g) => ({ Id: genreId(g), Name: g, Type: 'Genre' }) as BaseItemDto
++  );
++}
++
++const int = (v: unknown, dflt: number) => {
++  const n = Number(v);
++  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : dflt;
++};
++
++/** `/LiveTv/Channels`: all, a group's (`GenreIds`) or your favourites (in your order), by number. */
++export async function liveChannels(query: Query) {
++  const d = await liveData();
++  if (!d) return { Items: [], TotalRecordCount: 0, StartIndex: 0 };
++  const favs = new Set(d.favourites);
++  const group =
++    typeof query.GenreIds === 'string' ? genreName(query.GenreIds) : null;
++  let list: EncoreChannel[];
++  if (query.IsFavorite === true || query.IsFavorite === 'true') {
++    const byId = new Map(d.channels.map((c) => [c.id, c]));
++    list = d.favourites
++      .map((id) => byId.get(id))
++      .filter((c): c is EncoreChannel => !!c);
++  } else list = d.channels.filter((c) => !group || c.group === group);
++  const start = int(query.StartIndex, 0);
++  const items = list
++    .slice(start, start + int(query.Limit, 100))
++    .map((c) => channelItem(c, favs.has(c.id)));
++  return { Items: items, TotalRecordCount: list.length, StartIndex: start };
++}
++
++/** A channel by its id, for the app's recent channels and its pages. */
++export async function liveChannel(id: string): Promise<BaseItemDto | null> {
++  const cid = channelOf(id);
++  const d = cid ? await liveData() : null;
++  const c = d?.channels.find((x) => x.id === cid);
++  return c ? channelItem(c, d!.favourites.includes(c.id)) : null;
++}
++
++/** Channels by number or name (the remote's digits, a search). */
++export async function liveSearch(term: string): Promise<BaseItemDto[]> {
++  const d = await liveData().catch(() => null);
++  const q = term.trim().toLowerCase();
++  if (!d || !q) return [];
++  const favs = new Set(d.favourites);
++  return d.channels
++    .filter(
++      (c) =>
++        (c.number != null && String(c.number) === q) ||
++        c.name.toLowerCase().includes(q)
++    )
++    .sort(
++      (a, b) => Number(String(b.number) === q) - Number(String(a.number) === q)
++    )
++    .slice(0, 50)
++    .map((c) => channelItem(c, favs.has(c.id)));
++}
++
++/** How far the guide goes: from now (no catch-up), 36 hours on (livetv.py's GUIDE_AHEAD). */
++export function liveGuideInfo() {
++  const now = Date.now();
++  return {
++    StartDate: new Date(now).toISOString(),
++    EndDate: new Date(now + 36 * 3_600_000).toISOString(),
++  };
++}
++
++const GUIDE_CHUNK_H = 12;
++
++/** `POST /LiveTv/Programs`: the channels' programmes between two times (Encore's guide, 12 hours at a time). */
++export async function livePrograms(body: unknown) {
++  const b = (body ?? {}) as {
++    ChannelIds?: string[];
++    MinEndDate?: string;
++    MaxStartDate?: string;
++  };
++  const ids = (b.ChannelIds ?? [])
++    .map((id) => channelOf(id))
++    .filter((x): x is string => !!x)
++    .slice(0, 1000);
++  const d = await liveData();
++  if (!d || !ids.length) return { Items: [], TotalRecordCount: 0 };
++  const now = Date.now() / 1000;
++  const from = Math.max(
++    now - 6 * 3600,
++    (Date.parse(b.MinEndDate ?? '') || Date.now()) / 1000
++  );
++  const to = Math.max(
++    from + 1800,
++    Math.min(
++      now + 36 * 3600,
++      (Date.parse(b.MaxStartDate ?? '') || Date.now() + 6 * 3_600_000) / 1000
++    )
++  );
++  const byId = new Map(d.channels.map((c) => [c.id, c]));
++  const items: BaseItemDto[] = [];
++  const seen = new Set<string>();
++  for (let start = from; start < to; start += GUIDE_CHUNK_H * 3600) {
++    const hours = Math.min(GUIDE_CHUNK_H, (to - start) / 3600);
++    const g = await encore<{ programmes?: Record<string, EncoreProgramme[]> }>(
++      'POST',
++      '/api/tv/livetv/guide',
++      { start, hours: Math.max(0.5, hours), ids }
++    );
++    for (const [cid, list] of Object.entries(g.programmes ?? {})) {
++      const c = byId.get(cid);
++      if (!c) continue;
++      for (const p of list) {
++        const item = programmeItem(c, p);
++        if (seen.has(item.Id!)) continue;
++        seen.add(item.Id!);
++        items.push(item);
++      }
++    }
++  }
++  items.sort((a, b) => Date.parse(a.StartDate!) - Date.parse(b.StartDate!));
++  return { Items: items, TotalRecordCount: items.length };
++}
++
++/** A channel on your favourites, or off them. */
++export async function setLiveFavourite(id: string, on: boolean) {
++  const cid = channelOf(id);
++  if (!cid) return false;
++  await encore('POST', '/api/tv/livetv/fav', { id: cid, on });
++  dropLive();
++  return true;
++}
++
++/** Remind me when a programme starts (Encore's reminders: a note on an open page, the phone app's notification). */
++export async function remindProgramme(id: string, on: boolean) {
++  const p = splitProgramme(id);
++  if (!p) return false;
++  await encore('POST', '/api/tv/reminders', {
++    kind: 'programme',
++    channel: p.channel,
++    start: p.start,
++    ...(on ? {} : { remove: true }),
++  });
++  return true;
++}
++
++/** The reminders' programme ids, from Encore's keys (`prog:<channel>:<start>`). */
++export const programmeReminders = (keys: string[]) =>
++  keys
++    .filter((k) => k.startsWith('prog:'))
++    .map((k) => `programme:${k.slice('prog:'.length)}`);
++
++/** Recordings (Encore's, from the Guide: server/record.py) as a library of their own in Discover (`view:rec:all`):
++ * what's recorded or recording, newest first; one plays in today's player (`/#/play/rec:<id>`). */
++export const REC_VIEW = { type: 'rec', id: 'all' };
++
++interface EncoreRecording {
++  id: number;
++  channel: string;
++  name: string;
++  logo?: string | null;
++  title: string;
++  sub?: string | null;
++  start: number;
++  stop: number;
++  state: string;
++  kept?: boolean;
++  secs: number;
++  expires?: number | null;
++}
++
++function recordingsAsked(): Promise<EncoreRecording[] | null> {
++  return encore<{ items?: EncoreRecording[] }>(
++    'GET',
++    '/api/tv/livetv/recordings'
++  )
++    .then((d) =>
++      (d.items ?? []).filter((r) => r.state !== 'planned' && r.secs > 0)
++    )
++    .catch((error: unknown) => {
++      if (
++        error instanceof JellyfinError &&
++        [400, 403, 404].includes(error.status)
++      )
++        return null;
++      throw error;
++    });
++}
++
++const when = (s: number) =>
++  new Date(s * 1000).toLocaleString([], {
++    weekday: 'short',
++    day: 'numeric',
++    month: 'short',
++    hour: 'numeric',
++    minute: '2-digit',
++  });
++
++function recordingItem(r: EncoreRecording): BaseItemDto {
++  const said = [
++    r.name,
++    when(r.start),
++    r.state === 'recording'
++      ? t`Recording now`
++      : r.kept
++        ? t`Kept`
++        : r.expires
++          ? t`Kept until ${new Date(r.expires * 1000).toLocaleDateString()}`
++          : '',
++  ].filter(Boolean);
++  return {
++    Id: `recording:${r.id}`,
++    ServerId: 'encore',
++    Name: r.title || r.name,
++    EpisodeTitle: r.sub || undefined,
++    Overview: said.join(' · '),
++    // (a Movie, so it plays; no heart or watched mark: map.ts `encoreRecording`)
++    Type: 'Movie',
++    MediaType: 'Video',
++    IsFolder: false,
++    RunTimeTicks: r.secs * 10_000_000,
++    PremiereDate: iso(r.start),
++    ChannelName: r.name,
++    ParentId: `view:${REC_VIEW.type}:${REC_VIEW.id}`,
++    PrimaryImageAspectRatio: 16 / 9,
++    ImageTags: r.logo ? { Primary: r.logo } : {},
++    UserData: { Played: false, IsFavorite: false, PlaybackPositionTicks: 0 },
++  } as BaseItemDto;
++}
++
++/** Recordings in Discover, when this profile has any to play. */
++export async function recordingsView(): Promise<BaseItemDto | null> {
++  const list = await recordingsAsked().catch(() => null);
++  if (!list?.length) return null;
++  return {
++    Id: `view:${REC_VIEW.type}:${REC_VIEW.id}`,
++    Name: t`Recordings`,
++    Type: 'CollectionFolder',
++    IsFolder: true,
++    ImageTags: {},
++  } as BaseItemDto;
++}
++
++export async function recordingsPage(query: Query) {
++  const list = ((await recordingsAsked()) ?? []).map(recordingItem);
++  const start = int(query.StartIndex, 0);
++  return {
++    Items: list.slice(start, start + int(query.Limit, 100)),
++    TotalRecordCount: list.length,
++    StartIndex: start,
++  };
++}
++
++export async function recordingById(id: string): Promise<BaseItemDto | null> {
++  const m = /^recording:(\d{1,9})$/.exec(id);
++  if (!m) return null;
++  const r = ((await recordingsAsked()) ?? []).find(
++    (x) => x.id === Number(m[1])
++  );
++  return r ? recordingItem(r) : null;
++}
 diff --git a/packages/web/src/lib/encore/map.ts b/packages/web/src/lib/encore/map.ts
 new file mode 100644
-index 000000000..4f70f8c3a
+index 000000000..01ff99ebc
 --- /dev/null
 +++ b/packages/web/src/lib/encore/map.ts
-@@ -0,0 +1,333 @@
+@@ -0,0 +1,337 @@
 +/*
 + * Encore TV: Encore's answers in the shape the app's screens read. The screens
 + * keep their item shape (a Jellyfin item, used here only as the app's own
@@ -924,6 +1458,10 @@ index 000000000..4f70f8c3a
 +export const itemId = (kind: string, id: string) => `${kind}:${id}`;
 +
 +/** `<kind>:<Encore id>` back to its parts. */
++/** A recording (Encore's, from the Guide; lib/encore/live.ts): it plays, but has no heart or watched mark. */
++export const encoreRecording = (id: string | null | undefined) =>
++  __ENCORE__ && !!id?.startsWith('recording:');
++
 +export function splitId(id: string): { kind: string; id: string } {
 +  const at = id.indexOf(':');
 +  return at < 0
@@ -1220,10 +1758,10 @@ index 000000000..4f70f8c3a
 +}
 diff --git a/packages/web/src/lib/encore/play.ts b/packages/web/src/lib/encore/play.ts
 new file mode 100644
-index 000000000..d9f864e0e
+index 000000000..3a5321028
 --- /dev/null
 +++ b/packages/web/src/lib/encore/play.ts
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,30 @@
 +/*
 + * Encore TV: Play, for now, opens today's player (the page at `/`), which
 + * plays through Encore's server and remembers where you stopped. Back there
@@ -1231,13 +1769,19 @@ index 000000000..d9f864e0e
 + */
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { splitId } from './map';
++import { channelOf, splitProgramme } from './live';
 +
-+/** Today's page's key for a movie or an episode (`a:movie:<id>`, `a:series:<episode id>`), else null. */
++/** Today's page's key for a movie, an episode or a channel (`a:movie:<id>`, `a:series:<episode id>`, `lt:…`), else null. */
 +export function encoreKey(item: BaseItemDto): string | null {
 +  if (!item.Id) return null;
 +  const { kind, id } = splitId(item.Id);
 +  if (kind === 'movie') return `a:movie:${id}`;
 +  if (kind === 'episode') return `a:series:${id}`;
++  // A Live TV channel, or a programme on it (on now: Encore has no catch-up), plays the channel
++  if (kind === 'channel') return channelOf(item.Id);
++  if (kind === 'programme') return splitProgramme(item.Id)?.channel ?? null;
++  // A recording from the Guide (Library → Recordings on today's page)
++  if (kind === 'recording' && /^\d{1,9}$/.test(id)) return `rec:${id}`;
 +  return null;
 +}
 +
@@ -1299,10 +1843,10 @@ index 000000000..a56f03829
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..477a585ba
+index 000000000..57827716a
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1001 @@
+@@ -0,0 +1,1081 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -1335,6 +1879,24 @@ index 000000000..477a585ba
 +  type EncoreCatalog,
 +  type EncoreTitle,
 +} from './map';
++import {
++  LIVE_VIEW_TYPE,
++  REC_VIEW,
++  recordingById,
++  recordingsPage,
++  recordingsView,
++  liveChannel,
++  liveChannels,
++  liveGroups,
++  liveGuideInfo,
++  livePrograms,
++  liveSearch,
++  liveView,
++  programmeReminders,
++  remindProgramme,
++  setLiveFavourite,
++  splitProgramme,
++} from './live';
 +
 +type Method = 'GET' | 'POST' | 'DELETE';
 +interface Request {
@@ -1824,6 +2386,8 @@ index 000000000..477a585ba
 +    return e ? episodeItem(t, e, await watchOf(e.id)) : null;
 +  }
 +  if (kind === 'person') return personItem(rest);
++  if (kind === 'channel') return liveChannel(id);
++  if (kind === 'recording') return recordingById(id);
 +  if (kind !== 'movie' && kind !== 'series') return null;
 +  const [t, w, list, credits] = await Promise.all([
 +    titleOf(id),
@@ -1927,23 +2491,28 @@ index 000000000..477a585ba
 +    /^\/UserViews$/,
 +    async () => {
 +      const seen = new Set<string>();
-+      const [rows, tmdb, list] = await Promise.all([
++      const [rows, tmdb, list, live, recs] = await Promise.all([
 +        homeRows(''),
 +        tmdbViews(),
 +        yourList('').catch(() => null),
++        liveView(),
++        recordingsView(),
 +      ]);
 +      const mine = list ? [viewItem({ ...LIST_VIEW, name: t`Your list` })] : [];
 +      return page(
-+        mine.concat(
-+          rows
-+            .map((r) => r.catalog)
-+            .filter((c) => {
-+              const key = `${c.type}:${c.id}`;
-+              return !seen.has(key) && !!seen.add(key);
-+            })
-+            .concat(rows.length ? tmdb : [])
-+            .map(viewItem)
-+        )
++        mine
++          .concat(
++            rows
++              .map((r) => r.catalog)
++              .filter((c) => {
++                const key = `${c.type}:${c.id}`;
++                return !seen.has(key) && !!seen.add(key);
++              })
++              .concat(rows.length ? tmdb : [])
++              .map(viewItem)
++          )
++          .concat(recs ? [recs] : [])
++          .concat(live ? [live] : [])
 +      );
 +    },
 +  ],
@@ -1955,6 +2524,8 @@ index 000000000..477a585ba
 +      const view =
 +        typeof query.ParentId === 'string' ? splitView(query.ParentId) : null;
 +      if (!view) return page([]);
++      if (view.type === LIVE_VIEW_TYPE) return page(await liveGroups());
++      if (view.type === REC_VIEW.type) return page([]);
 +      if (view.type === LIST_VIEW.type)
 +        return page(
 +          LIST_STATUSES.map(
@@ -2001,6 +2572,11 @@ index 000000000..477a585ba
 +        );
 +        return page(found.filter((i): i is BaseItemDto => !!i));
 +      }
++      if (
++        typeof query.SearchTerm === 'string' &&
++        query.IncludeItemTypes === 'TvChannel'
++      )
++        return page(await liveSearch(query.SearchTerm));
 +      if (typeof query.SearchTerm === 'string')
 +        return page(
 +          ofTypes(
@@ -2011,6 +2587,7 @@ index 000000000..477a585ba
 +      const view =
 +        typeof query.ParentId === 'string' ? splitView(query.ParentId) : null;
 +      if (view?.type === LIST_VIEW.type) return listPage(query);
++      if (view?.type === REC_VIEW.type) return recordingsPage(query);
 +      if (view?.id === TMDB_VIEW) return tmdbPage(view, query, signal);
 +      if (view) return catalogPage(view, query, signal);
 +      // A person's films and shows
@@ -2222,33 +2799,76 @@ index 000000000..477a585ba
 +        'GET',
 +        '/api/tv/reminders'
 +      );
++      const keys = (d.items ?? []).map((r) => r.key);
 +      return {
-+        Ids: (d.items ?? [])
-+          .filter((r) => r.key.startsWith('series:'))
-+          .map((r) => `episode:${r.key.slice('series:'.length)}`),
++        Ids: keys
++          .filter((k) => k.startsWith('series:'))
++          .map((k) => `episode:${k.slice('series:'.length)}`)
++          .concat(programmeReminders(keys)),
++      };
++    },
++  ],
++  // Live TV's reminders, as the app keeps them (features/live-tv/live-tv.ts `Reminder`)
++  [
++    'GET',
++    /^\/Encore\/LiveReminders$/,
++    async () => {
++      const d = await encore<{
++        items?: {
++          key: string;
++          title?: string;
++          channel?: string;
++          name?: string;
++        }[];
++      }>('GET', '/api/tv/reminders');
++      return {
++        Items: (d.items ?? [])
++          .filter((r) => r.key.startsWith('prog:') && r.channel)
++          .map((r) => {
++            const id = `programme:${r.key.slice('prog:'.length)}`;
++            return {
++              id,
++              title: r.title ?? '',
++              start: (splitProgramme(id)?.start ?? 0) * 1000,
++              channelId: `channel:${r.channel}`,
++              channelName: r.name ?? '',
++            };
++          }),
 +      };
 +    },
 +  ],
 +  [
 +    'POST',
 +    /^\/Encore\/Reminders\/([^/]+)$/,
-+    async ({ match }) => remindOf(decodeURIComponent(match[1]), true),
++    async ({ match }) =>
++      splitProgramme(decodeURIComponent(match[1]))
++        ? remindProgramme(decodeURIComponent(match[1]), true).then(() => ({}))
++        : remindOf(decodeURIComponent(match[1]), true),
 +  ],
 +  [
 +    'DELETE',
 +    /^\/Encore\/Reminders\/([^/]+)$/,
-+    async ({ match }) => remindOf(decodeURIComponent(match[1]), false),
++    async ({ match }) =>
++      splitProgramme(decodeURIComponent(match[1]))
++        ? remindProgramme(decodeURIComponent(match[1]), false).then(() => ({}))
++        : remindOf(decodeURIComponent(match[1]), false),
 +  ],
 +  // The heart: Favourites
 +  [
 +    'POST',
 +    /^\/(Users\/[^/]+\/Favorite|UserFavorite)Items\/([^/]+)$/,
-+    async ({ match }) => setFavourite(decodeURIComponent(match[2]), true),
++    async ({ match }) =>
++      (await setLiveFavourite(decodeURIComponent(match[2]), true))
++        ? {}
++        : setFavourite(decodeURIComponent(match[2]), true),
 +  ],
 +  [
 +    'DELETE',
 +    /^\/(Users\/[^/]+\/Favorite|UserFavorite)Items\/([^/]+)$/,
-+    async ({ match }) => setFavourite(decodeURIComponent(match[2]), false),
++    async ({ match }) =>
++      (await setLiveFavourite(decodeURIComponent(match[2]), false))
++        ? {}
++        : setFavourite(decodeURIComponent(match[2]), false),
 +  ],
 +  // Remove from Continue watching: where you stopped, forgotten
 +  [
@@ -2271,6 +2891,10 @@ index 000000000..477a585ba
 +      return {};
 +    },
 +  ],
++  // Live TV (lib/encore/live.ts): channels, groups, what's on, the guide
++  ['GET', /^\/LiveTv\/Channels$/, async ({ query }) => liveChannels(query)],
++  ['GET', /^\/LiveTv\/GuideInfo$/, async () => liveGuideInfo()],
++  ['POST', /^\/LiveTv\/Programs$/, async ({ body }) => livePrograms(body)],
 +  // What the app tells a Jellyfin server about itself: Encore keeps its own (its devices)
 +  ['POST', /^\/Sessions\/Capabilities(\/Full)?$/, async () => undefined],
 +];
@@ -2473,26 +3097,53 @@ index 03c7dded2..4d1382733 100644
        Authorization: this.authorization,
      };
 diff --git a/packages/web/src/lib/jellyfin/watch-state.ts b/packages/web/src/lib/jellyfin/watch-state.ts
-index 3dd77a95b..dae242df1 100644
+index 3dd77a95b..d4221580c 100644
 --- a/packages/web/src/lib/jellyfin/watch-state.ts
 +++ b/packages/web/src/lib/jellyfin/watch-state.ts
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++import { encoreRecording } from '@/lib/encore/map';
 +import { t } from '@lingui/core/macro';
  import { useMutation, useQueryClient } from '@tanstack/react-query';
  import { useSession } from './session';
  import { useFeature } from './server-info';
-@@ -123,6 +124,11 @@ export function useSetPlayedUpTo() {
- export const offersFavourite = (type: BaseItemDto['Type'], favorite: boolean) =>
-   favorite || type === 'Movie' || type === 'Series' || type === 'TvChannel';
- 
+@@ -120,8 +122,18 @@ export function useSetPlayedUpTo() {
+  * Only movies, shows and channels are listed as favourites; anything else
+  * already one can still be taken off.
+  */
+-export const offersFavourite = (type: BaseItemDto['Type'], favorite: boolean) =>
+-  favorite || type === 'Movie' || type === 'Series' || type === 'TvChannel';
++export const offersFavourite = (
++  type: BaseItemDto['Type'],
++  favorite: boolean,
++  id?: string | null
++) =>
++  !encoreRecording(id) &&
++  (favorite || type === 'Movie' || type === 'Series' || type === 'TvChannel');
++
 +/** Encore TV too: the heart keeps a title on your Favourites (the owner, 2026-12-11). */
 +export function favouriteLabel(favorite: boolean) {
 +  return favorite ? t`Remove favourite` : t`Add favourite`;
 +}
-+
+ 
  export function useSetFavorite() {
    const { client, user } = useSession();
-   const refresh = useRefreshAll();
+diff --git a/packages/web/src/lib/playback/session.ts b/packages/web/src/lib/playback/session.ts
+index 0ccca13f0..4c3bdd381 100644
+--- a/packages/web/src/lib/playback/session.ts
++++ b/packages/web/src/lib/playback/session.ts
+@@ -71,9 +71,10 @@ function framed(): boolean {
+ 
+ export const canMinimise = (): boolean => !currentHost().tv && framed();
+ 
+-/** A page's preview, which TVs show too, needs the app's own player. */
++/** A page's preview, which TVs show too, needs the app's own player. (Encore TV: none until their player comes in
++ * step 3; a channel plays in today's player.) */
+ export const canPreview = (): boolean =>
+-  framed() && chosenPlayer().kind === 'app';
++  !__ENCORE__ && framed() && chosenPlayer().kind === 'app';
+ 
+ /** The player's page opened: what already plays grows back, anything else starts afresh. */
+ export function openPlayback(next: Playback | LinkPlayback): void {
 diff --git a/packages/web/src/lib/playback/webgpu.ts b/packages/web/src/lib/playback/webgpu.ts
 index e182ab78c..2fa908f8f 100644
 --- a/packages/web/src/lib/playback/webgpu.ts
@@ -2507,7 +3158,7 @@ index e182ab78c..2fa908f8f 100644
      /* webpackIgnore: true */ new URL(
        __WEBGPU_PLAYER_MODULE__,
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index 937b14dc3..3c9e72d7c 100644
+index 937b14dc3..cbe4489fe 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
 @@ -342,7 +342,8 @@ export const DOWNLOAD_SEARCHES = [1, 2, 3, 4, 6, 8] as const;
@@ -2520,8 +3171,22 @@ index 937b14dc3..3c9e72d7c 100644
    raw === 'auto'
      ? 'auto'
      : raw === 'none'
+@@ -476,7 +477,12 @@ export const settings = {
+     blurSpoilers: syncedFlag('blurSpoilers'),
+     heroMode: syncedChoice<HeroMode>('heroMode', HERO_MODES, 'rotate'),
+     heroSeconds: syncedChoice<number>('heroSeconds', HERO_SECONDS, 9),
+-    liveTv: syncedChoice<LiveTvPlace>('liveTv', LIVE_TV_PLACES, 'home'),
++    // (Encore TV: in the rail, not a row on Home, whose rows are your addon's; Settings → Browsing changes it)
++    liveTv: syncedChoice<LiveTvPlace>(
++      'liveTv',
++      LIVE_TV_PLACES,
++      __ENCORE__ ? 'nav' : 'home'
++    ),
+     episodeLayout: device<EpisodeLayout>(
+       'aiostreams-web-interface-episode-layout',
+       'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..4883302ae 100644
+index 565b0956d..964190e83 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -545,9 +545,8 @@ msgstr "Add another language"
@@ -2621,7 +3286,38 @@ index 565b0956d..4883302ae 100644
  #: src/app/settings/about.tsx
  msgid "Its Metal and AVFoundation video outputs."
  msgstr "Its Metal and AVFoundation video outputs."
-@@ -3022,6 +3058,10 @@ msgstr "No episodes to download there"
+@@ -2503,6 +2539,10 @@ msgstr "Keeps the sound going with the screen off, or when you leave without pic
+ msgid "Keeps the video playing in a small window when you leave the app."
+ msgstr "Keeps the video playing in a small window when you leave the app."
+ 
++#: src/lib/encore/live.ts
++msgid "Kept"
++msgstr "Kept"
++
+ #: src/app/settings/_components/common.tsx
+ #: src/app/settings/_components/settings-card.tsx
+ msgid "Kept on this device."
+@@ -2512,6 +2552,11 @@ msgstr "Kept on this device."
+ msgid "Kept on this device. Select + and press a key to add it; a remote, a gamepad or the scroll wheel works too."
+ msgstr "Kept on this device. Select + and press a key to add it; a remote, a gamepad or the scroll wheel works too."
+ 
++#. placeholder {0}: new Date(r.expires * 1000).toLocaleDateString()
++#: src/lib/encore/live.ts
++msgid "Kept until {0}"
++msgstr "Kept until {0}"
++
+ #: src/components/shell/input-setup.tsx
+ #: src/lib/input/actions.ts
+ msgid "Keyboard shortcuts"
+@@ -2651,6 +2696,7 @@ msgstr "Live"
+ #: src/app/settings/browsing.tsx
+ #: src/app/settings/interface.tsx
+ #: src/components/shell/layout.tsx
++#: src/lib/encore/live.ts
+ #: src/lib/input/actions.ts
+ msgid "Live TV"
+ msgstr "Live TV"
+@@ -3022,6 +3068,10 @@ msgstr "No episodes to download there"
  msgid "No favourite channels yet."
  msgstr "No favourite channels yet."
  
@@ -2632,7 +3328,18 @@ index 565b0956d..4883302ae 100644
  #: src/app/settings/cache.tsx
  #: src/app/settings/streaming.tsx
  msgid "No limit"
-@@ -3144,6 +3184,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
+@@ -3131,6 +3181,10 @@ msgstr "Not aired yet"
+ msgid "Not checked yet."
+ msgstr "Not checked yet."
+ 
++#: src/lib/encore/live.ts
++msgid "Not for this profile"
++msgstr "Not for this profile"
++
+ #: src/lib/hosts/shell/player.ts
+ msgid "not found"
+ msgstr "not found"
+@@ -3144,6 +3198,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
  msgid "Not now"
  msgstr "Not now"
  
@@ -2643,7 +3350,7 @@ index 565b0956d..4883302ae 100644
  #: src/features/party/chat.tsx
  msgid "Not sent. Try again"
  msgstr "Not sent. Try again"
-@@ -3201,6 +3245,10 @@ msgstr "Nothing marked as a favourite yet."
+@@ -3201,6 +3259,10 @@ msgstr "Nothing marked as a favourite yet."
  msgid "Nothing matches."
  msgstr "Nothing matches."
  
@@ -2654,7 +3361,7 @@ index 565b0956d..4883302ae 100644
  #: src/features/party/not-in-party.tsx
  msgid "Nothing playing yet."
  msgstr "Nothing playing yet."
-@@ -3343,6 +3391,10 @@ msgstr "One network only"
+@@ -3343,6 +3405,10 @@ msgstr "One network only"
  msgid "Only {names} files can be added"
  msgstr "Only {names} files can be added"
  
@@ -2665,7 +3372,7 @@ index 565b0956d..4883302ae 100644
  #: src/app/settings/subtitles.tsx
  msgid "Only forced"
  msgstr "Only forced"
-@@ -3351,6 +3403,18 @@ msgstr "Only forced"
+@@ -3351,6 +3417,18 @@ msgstr "Only forced"
  msgid "Only I control playback"
  msgstr "Only I control playback"
  
@@ -2684,7 +3391,22 @@ index 565b0956d..4883302ae 100644
  #: src/app/settings/downloads.tsx
  msgid "Only on Wi-Fi"
  msgstr "Only on Wi-Fi"
-@@ -4199,10 +4263,22 @@ msgstr "Remember picks per show"
+@@ -4161,6 +4239,14 @@ msgstr "Reconnecting to the party…"
+ msgid "Reconnecting…"
+ msgstr "Reconnecting…"
+ 
++#: src/lib/encore/live.ts
++msgid "Recording now"
++msgstr "Recording now"
++
++#: src/lib/encore/live.ts
++msgid "Recordings"
++msgstr "Recordings"
++
+ #: src/lib/i18n.ts
+ msgid "Red"
+ msgstr "Red"
+@@ -4199,10 +4285,22 @@ msgstr "Remember picks per show"
  msgid "Remind me"
  msgstr "Remind me"
  
@@ -2707,7 +3429,7 @@ index 565b0956d..4883302ae 100644
  #: src/app/live-tv/page.tsx
  msgid "Reminder removed"
  msgstr "Reminder removed"
-@@ -4236,9 +4312,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
+@@ -4236,9 +4334,8 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
  msgid "Remove {term}"
  msgstr "Remove {term}"
  
@@ -2718,7 +3440,7 @@ index 565b0956d..4883302ae 100644
  msgid "Remove favourite"
  msgstr "Remove favourite"
  
-@@ -5297,6 +5372,10 @@ msgstr "Tab names"
+@@ -5297,6 +5394,10 @@ msgstr "Tab names"
  msgid "Table"
  msgstr "Table"
  
@@ -2729,7 +3451,7 @@ index 565b0956d..4883302ae 100644
  #: src/app/settings/_components/css-items.tsx
  msgid "Taken down from the community site"
  msgstr "Taken down from the community site"
-@@ -5410,6 +5489,10 @@ msgstr "The app did not answer"
+@@ -5410,6 +5511,10 @@ msgstr "The app did not answer"
  msgid "The app saves what you download and plays it without a connection."
  msgstr "The app saves what you download and plays it without a connection."
  
@@ -2740,7 +3462,7 @@ index 565b0956d..4883302ae 100644
  #: src/app/settings/downloads.tsx
  msgid "The app's downloads"
  msgstr "The app's downloads"
-@@ -5696,6 +5779,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
+@@ -5696,6 +5801,10 @@ msgstr "This browser's own player, which plays the formats this browser supports
  msgid "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  msgstr "This browser's own window of the video alone, without that bar, but with no subtitles and only the browser's play and pause."
  
@@ -2751,7 +3473,7 @@ index 565b0956d..4883302ae 100644
  #: src/app/sign-in/page.tsx
  msgid "This code has expired."
  msgstr "This code has expired."
-@@ -5740,6 +5827,7 @@ msgstr "This isn't a .wgsl pass file."
+@@ -5740,6 +5849,7 @@ msgstr "This isn't a .wgsl pass file."
  msgid "This isn't a link the app can play."
  msgstr "This isn't a link the app can play."
  
@@ -2759,7 +3481,7 @@ index 565b0956d..4883302ae 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -6275,6 +6363,10 @@ msgstr "Waiting for approval…"
+@@ -6275,6 +6385,10 @@ msgstr "Waiting for approval…"
  msgid "Waiting for peers to send…"
  msgstr "Waiting for peers to send…"
  
@@ -2770,7 +3492,7 @@ index 565b0956d..4883302ae 100644
  #: src/lib/streams/index.ts
  msgid "Wasted"
  msgstr "Wasted"
-@@ -6314,6 +6406,7 @@ msgstr "Watch together"
+@@ -6314,6 +6428,7 @@ msgstr "Watch together"
  #: src/app/discover/page.tsx
  #: src/app/history/page.tsx
  #: src/app/item/_components/actions.tsx
@@ -2778,7 +3500,7 @@ index 565b0956d..4883302ae 100644
  msgid "Watched"
  msgstr "Watched"
  
-@@ -6327,6 +6420,7 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+@@ -6327,6 +6442,7 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
  
  #: src/app/settings/page.tsx
  #: src/features/party/in-party.tsx
@@ -2786,7 +3508,7 @@ index 565b0956d..4883302ae 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6568,14 +6662,26 @@ msgstr "You left the party."
+@@ -6568,14 +6684,26 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  

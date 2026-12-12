@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.220",
+  "date": "2026-12-12",
+  "title": "Live TV in the new look",
+  "notes": [
+   "The new look has Live TV in its side rail: the channels by group with what's on now, the Guide, and your favourite channels. Watch plays the channel in Encore TV's player.",
+   "Your recordings from the Guide are in the new look's Discover, and play in Encore TV's player.",
+   "A later programme in the new look's Guide sets Remind me, the same reminder as on Encore TV's own Guide (the phone app tells you when it starts)."
+  ]
+ },
+ {
   "version": "0.2.219",
   "date": "2026-12-12",
   "title": "Your list in the new look",
@@ -424,14 +434,6 @@
   "title": "Library doesn't say \"Sign in to YouTube\" after a failed load",
   "notes": [
    "In music, if Library's YouTube playlists fail to load once, later visits no longer say \"Sign in to YouTube\" while you're signed in: that part is left out until it loads, and each visit asks again."
-  ]
- },
- {
-  "version": "0.2.180",
-  "date": "2026-11-06",
-  "title": "Now Playing's \"3 of 12\" stays right when you change the queue",
-  "notes": [
-   "In music, the count in Now Playing now follows the queue: Add to queue, Play next, moving or removing a song, and radio adding more update it (it changed only when the next song started)."
   ]
  }
 ]
