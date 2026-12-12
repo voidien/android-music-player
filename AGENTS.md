@@ -52,6 +52,19 @@ The Android app is a shell: the screens are the server's web page, loaded from t
 - CSP is strict (`script-src 'self'`, no inline script, no eval). Don't add inline handlers or `eval`.
 - All HTML is built with template strings: always wrap data in `esc()` (and `enc()` for URL parts).
 
+### Encore TV's new look (`web-tv/next`, served at `/next/`)
+- Built, not edited here: it's AIOStreams' web app (React, TypeScript, AGPL-3.0) with Encore's changes, kept in its
+  own repo beside this one (`../encore-web`, branch `encore`; `ENCORE_WEB` to say elsewhere). Change it there,
+  commit there, then `sh tools/build_next.sh` here, which puts the built files in `web-tv/next/` and Encore's
+  changes as a diff in `web-tv/next-source/` (the source download). `sh tools/build_next.sh --check` says whether
+  they match the fork's commit. Commit both folders with the release.
+- Needs Node 24 and pnpm 11 through corepack (`NODE24`, default `~/.local/share/encore-node24`; the system Node can
+  stay older). It installs with `--ignore-scripts`.
+- Encore's build: `rsbuild build --env-mode encore` (`__ENCORE__` in their code). Its requests go to
+  `src/lib/encore/router.ts`, which answers their Jellyfin-shaped paths from Encore's `/api/...`; the plan and what
+  each step adds: docs/ui-overhaul-research.md section 8. Their new wording goes in `src/locales/en-GB.po` only
+  (`pnpm exec lingui extract --locale en-GB`), or it shows as a code.
+
 ### Android
 - AGP 8.7.3, Kotlin 2.0.21, Gradle 8.10.2 (wrapper), JDK 17.
 - compileSdk/targetSdk 35, minSdk 26.

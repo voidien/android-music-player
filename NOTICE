@@ -1,0 +1,28 @@
+Encore
+Licensed under the GNU Affero General Public License, version 3 (LICENSE).
+
+Encore is written with a lot of help from AI (Anthropic's Claude), working with its owner, who decides what it does
+and reviews what goes out.
+
+Anyone using Encore over a network can have its source: signed in, Account → Source code (or /api/source). That
+download has the files the server runs and the new look's changes to AIOStreams (web-tv/next-source).
+
+
+Encore TV's new look (web-tv/next, served at /next/) is built from:
+
+  AIOStreams, by Viren070 and contributors: its web app (packages/web) and interface kit (packages/ui)
+    https://github.com/Viren070/AIOStreams                     GNU AGPL-3.0
+  whose interface kit is built on Seanime's components, by 5rahim
+    https://github.com/5rahim/seanime                          GNU GPL-3.0
+
+Encore's changes to it are kept on the `encore` branch of a fork of AIOStreams, starting at their v2.39.0, and come
+with the source download as web-tv/next-source/encore-web.diff.
+
+The new look also includes open-source libraries under their own licences (MIT, ISC, Apache-2.0, BSD, OFL and
+others): React, TanStack Router and Query, Tailwind CSS, Radix UI, Motion, Lingui and more. Their names, versions and
+licences are listed in the new look under Settings → About → Licences.
+
+
+The rest of Encore uses, at run time and not copied into it:
+  yt-dlp (Unlicense), ytmusicapi (MIT), FFmpeg (LGPL/GPL), Deno (MIT), Python (PSF).
+The Android apps use AndroidX Media3 / ExoPlayer (Apache-2.0).

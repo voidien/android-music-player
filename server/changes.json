@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.213",
+  "date": "2026-12-11",
+  "title": "A first look at the new Encore TV, and Encore is open source (AGPL-3.0)",
+  "notes": [
+   "The new look has started: in a browser, Account → App & updates → Encore TV's new look → Try it. It's built on AIOStreams' app, in Encore's colours and with Encore's logo. For now it signs you in and has the new layout. Movies and shows come in its next update, and Back to Encore TV takes you back.",
+   "Encore now carries the GNU AGPL-3.0 licence, the same one as AIOStreams' app it builds on. Anyone signed in can download its source: Account → App & updates → Source code."
+  ]
+ },
+ {
   "version": "0.2.212",
   "date": "2026-12-11",
   "title": "Reload after a server update puts the new page on",
@@ -415,16 +424,6 @@
    "Your recordings are in Library → Recordings, and on the Live tab: watch one (even while it's still recording), keep it, or delete it. A recording goes 30 days after it ends unless you keep it.",
    "Each profile has its own recordings; a kids profile only records what it may watch.",
    "No app update needed. Not tried on the TV box yet. Record a series comes later."
-  ]
- },
- {
-  "version": "0.2.173",
-  "date": "2026-11-06",
-  "title": "A film carries on as sound with a phone's screen off",
-  "notes": [
-   "Watching a movie or an episode in a phone's browser, turning the screen off (or switching apps) no longer stops it: its sound carries on from your server, in the language you picked, as YouTube videos already did.",
-   "Pause, play and moving through it work on the sound meanwhile. Turn the screen back on and the picture picks up from where the sound got to.",
-   "Not tried on a phone yet."
   ]
  }
 ]

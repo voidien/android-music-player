@@ -66,7 +66,36 @@ def main():
         check("link to the music site (Tailscale)", json.loads(op.open(r, timeout=10).read())["music_url"] == "https://encore.tail1234.ts.net")
         check("link to the music site (home network)", anon.j("/api/auth/state")["music_url"] == "http://127.0.0.1:8081")
         check("music site's state has no link", "music_url" not in json.loads(page(MUSIC, "/api/auth/state")))
+        # Encore TV's new look (web-tv/next, built by tools/build_next.sh) at /next/: its page, its files kept for good
+        # (their names change with each build), nothing outside its folder; the old page's worker leaves it alone
+        import urllib.error
+        nxt = page(st.BASE, "/next/")
+        check("the new look at /next/", "<title>Encore TV</title>" in nxt and 'src="/next/early.js"' in nxt
+              and not _re.search(r"<script(?![^>]*\bsrc=)[^>]*>", nxt) and page(st.BASE, "/next") == nxt)
+        rs = op.open(st.BASE + "/next/", timeout=10)
+        hashed = _re.search(r'src="(/next/static/js/[^"]+\.js)"', nxt).group(1)
+        rh = op.open(st.BASE + hashed, timeout=10)
+        check("its page fresh each time, its built files kept for good", rs.headers["Cache-Control"] == "no-cache"
+              and "immutable" in rh.headers["Cache-Control"] and rh.headers["Content-Type"].startswith("text/javascript"))
+
+        def code(p):
+            try:
+                return op.open(st.BASE + p, timeout=10).status
+            except urllib.error.HTTPError as e:
+                return e.code
+        check("nothing else under /next/", code("/next/nope.js") == 404 and code("/next/%2e%2e/app.js") == 404
+              and code("/next/..%2f..%2fserver/app.py") == 404)
+        check("the old page's worker leaves /next/ alone", 'p.startsWith("/next/")' in page(st.BASE, "/sw.js"))
+        # Encore's source (its licence, the AGPL-3.0): for anyone signed in, never the built copy, data or .env
+        check("the source needs a session", anon.req("/api/source")[0] == 401)
         me.j("/api/auth/setup", method="POST", body={"username": "viewer", "password": "long enough pw"})
+        import io as _io
+        import tarfile as _tar
+        s, h, b = me.req("/api/source")
+        names = [n.split("/", 1)[1] for n in _tar.open(fileobj=_io.BytesIO(b)).getnames() if "/" in n]
+        check("Encore's source, for anyone signed in", s == 200 and {"LICENSE", "NOTICE", "server/app.py", "web-tv/app.js",
+              "web-tv/next-source/encore-web.diff"} <= set(names) and not any(n.startswith(("web-tv/next/", "data", ".env"))
+              or n.endswith(".pyc") for n in names))
 
         # --- search
         r = me.j("/api/tv/search?q=cats")["results"]

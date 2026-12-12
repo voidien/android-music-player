@@ -126,7 +126,11 @@ window.AccountKit = (cfg) => {
         ${info?.changes?.length ? `<div class="sb-row"><span><b>What's new on the server</b><br><span class="muted small">Encore ${esc(info.changes[0].version)}: ${esc(info.changes[0].title)}</span></span>
           <button class="btn" id="upd-news">What's new</button></div>` : ""}`;
       const serverAddr = native ? `<div class="sb-row"><span><b>Connected to</b><br><span class="muted small">${esc(location.host)}</span></span><button class="btn" id="upd-change">Change server</button></div>` : "";
-      return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}</div>`;
+      // Encore TV's new look (/next/, docs/ui-overhaul-research.md section 8): in a browser for now, the apps learn it
+      // with its player; Encore's source, for anyone signed in (its licence, the AGPL-3.0: server/app.py source_archive)
+      const nextRow = cfg.app === "tv" && !native ? `<div class="sb-row"><span><b>Encore TV's new look</b><br><span class="muted small">Being built: a peek at what's coming</span></span><a class="btn" href="/next/" id="upd-next">Try it</a></div>` : "";
+      const sourceRow = `<div class="sb-row"><span><b>Source code</b><br><span class="muted small">${native ? `Encore's code, under the GNU AGPL-3.0: in a browser, ${esc(location.host)}/api/source` : "Encore's code, under the GNU AGPL-3.0: yours to read and change"}</span></span>${native ? "" : '<a class="btn" href="/api/source" download>Download</a>'}</div>`;
+      return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}${nextRow}${sourceRow}</div>`;
     }
     // Reload (and after Update server): the page's copies the service worker keeps are dropped first, so the new page
     // comes from the server, not the copy it kept (the owner, 2026-12-11: after updating the server, Reload didn't put

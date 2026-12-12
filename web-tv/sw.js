@@ -3,7 +3,7 @@
 //  - keeps the page itself available (cached copy first, refreshed in the background)
 //  - keeps thumbnails it has shown
 // Videos are never cached here: they stream through the server.
-const VERSION = "0.2.212";   // must match APP_VERSION in app.js / server/app.py
+const VERSION = "0.2.213";   // must match APP_VERSION in app.js / server/app.py
 const SHELL = `tv-shell-${VERSION}`;
 const DATA = "tv-data";
 const SHELL_FILES = ["/", "/app.js", "/style.css", "/shared/theme.js", "/shared/passkey.js", "/shared/cast.js", "/shared/screens.js", "/shared/links.js", "/shared/core.js", "/shared/account.js", "/shared/admin.js", "/shared/textlock.js", "/shared/pinlock.js", "/shared/admin.css", "/logo.svg", "/manifest.webmanifest",
@@ -28,6 +28,7 @@ self.addEventListener("fetch", (e) => {
   const p = url.pathname;
   if (p === "/api/img") return e.respondWith(cacheFirst(req, DATA));
   if (p.startsWith("/api/") || p === "/healthz") return;   // live only (videos, pages, sign-in)
+  if (p === "/next" || p.startsWith("/next/")) return;   // the new look (web-tv/next): its own files, hashed, not this page's shell
   if (req.mode === "navigate") return e.respondWith(staleWhileRevalidate(new Request("/"), SHELL, e));
   return e.respondWith(staleWhileRevalidate(req, SHELL, e));
 });

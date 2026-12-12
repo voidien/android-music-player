@@ -9,6 +9,8 @@ COPY --chown=root:root server ./server
 COPY --chown=root:root web ./web
 COPY --chown=root:root web-shared ./web-shared
 COPY --chown=root:root web-tv ./web-tv
+# (Encore's licence and credits, which come with its source: Account → Source code, /api/source)
+COPY --chown=root:root LICENSE NOTICE README.md ./
 COPY --chown=root:root entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh
 # a newer yt-dlp downloaded at runtime goes in /data/.pylib and wins over the built-in one

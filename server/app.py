@@ -9,6 +9,7 @@ import collections
 import concurrent.futures
 import hashlib
 import hmac
+import io
 import ipaddress
 import http.client
 import importlib
@@ -21,6 +22,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import traceback
@@ -56,7 +58,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.212"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.213"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -193,6 +195,9 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("audio/mp4", ".m4a")
 mimetypes.add_type("audio/ogg", ".opus")
+mimetypes.add_type("application/wasm", ".wasm")   # (Encore TV's new look, web-tv/next: a slim image may not know these)
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("font/woff", ".woff")
 
 
 LOG_TAIL = collections.deque(maxlen=500)   # the log's last lines (Profiles & server → Export; addresses taken out there)
@@ -1220,6 +1225,35 @@ def page_html(full):
         out = OWN_ASSET_RE.sub(lambda m: f'{m.group(1)}{m.group(2)}?v={APP_VERSION}"', f.read()).encode()
     PAGE_HTML[full] = (key, out)
     return out
+
+
+# Encore's source, for anyone signed in (its licence, the AGPL-3.0, asks that people using it over a network can have
+# it): the files this server runs, and the new look's changes to AIOStreams (web-tv/next-source, made by
+# tools/build_next.sh), not its built copy. Never data/ or .env: only these.
+SOURCE_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SOURCE_PARTS = ("LICENSE", "NOTICE", "README.md", "Dockerfile", "docker-compose.yml", "entrypoint.sh",
+                "server", "web", "web-shared", "web-tv")
+
+
+def source_archive():
+    def keep(info):
+        name = info.name.split("/", 1)[-1]
+        if "__pycache__" in name.split("/") or name.endswith((".pyc", ".tmp")):
+            return None
+        if name == "web-tv/next" or name.startswith("web-tv/next/"):   # built from web-tv/next-source
+            return None
+        if not (info.isfile() or info.isdir()):
+            return None
+        info.uid = info.gid = 0
+        info.uname = info.gname = ""
+        return info
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for part in SOURCE_PARTS:
+            full = os.path.join(SOURCE_ROOT, part)
+            if os.path.exists(full):
+                tar.add(full, arcname=f"encore-{APP_VERSION}/{part}", filter=keep)
+    return buf.getvalue()
 
 
 class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, BaseHTTPRequestHandler):
@@ -2671,6 +2705,17 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
         BW.test_result(self.uid, tv.device_of(self.headers.get("User-Agent", "")), self.conn_path(), float(mbps))
         self.send_json({"ok": True})
 
+    def api_source(self, qs):
+        """Encore's source as a .tar.gz (source_archive)."""
+        body = source_archive()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Content-Disposition", f'attachment; filename="encore-{APP_VERSION}-source.tar.gz"')
+        self.end_headers()
+        self.wfile.write(body)
+
     def api_admin_diagnostics(self, qs):
         """Profiles & server → Export: everything the admin page shows about how the server is doing, in one file
         (?download=1: as a file to save): Speed (with every timing kept), Bandwidth, problems, Server stats, the
@@ -2844,6 +2889,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_update, A),
     ("DELETE", r"^/api/admin/users/(\d{1,9})$", Handler.api_admin_user_delete, A),
     ("GET", r"^/api/updates$", Handler.api_updates, False),
+    ("GET", r"^/api/source$", Handler.api_source, False),
     ("POST", r"^/api/updates/seen$", Handler.api_updates_seen, False),
     ("POST", r"^/api/cast/link$", Handler.api_cast_link, False),
     ("POST", r"^/api/passkey/register/options$", Handler.api_passkey_register_options, False),

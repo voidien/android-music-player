@@ -52,6 +52,7 @@ import watchsites
 app = None   # the server module (app.py), set by setup()
 tvp = None   # the TV provider module (ytv.py)
 WEB_TV_DIR = os.path.abspath(os.environ.get("WEB_TV_DIR", os.path.join(os.path.dirname(__file__), "..", "web-tv")))
+NEXT_DIR = os.path.join(WEB_TV_DIR, "next")   # Encore TV's new look (AIOStreams' web app with Encore's changes), at /next/
 ITAG_RE = re.compile(r"^[0-9A-Za-z-]{1,16}$")
 CHANNEL_RE = re.compile(r"^(UC[A-Za-z0-9_-]{22}|@[A-Za-z0-9._-]{3,100})$")
 HEAD_BYTES = 16 * 1024   # enough to see an MP4's box headers up to its index
@@ -4739,7 +4740,18 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
     # -- the TV web page, at / on Encore TV's own address
     def serve_tv_static(self, path):
         rel = path.lstrip("/") or "index.html"
+        if rel in ("next", "next/"):   # the new look (web-tv/next, built by tools/build_next.sh): its own page
+            rel = "next/index.html"   # (its files' addresses are whole: /next/static/…)
         full = os.path.abspath(os.path.join(WEB_TV_DIR, rel))
+        if rel.startswith("next/"):
+            # its files are named by their contents, so a device may keep them; a file it doesn't have is a 404 (its
+            # page routes by the address's #, so nothing under /next/ falls back to a page)
+            if not full.startswith(NEXT_DIR + os.sep) or not os.path.isfile(full):
+                raise app.HTTPError(404, "not found")
+            if full == os.path.join(NEXT_DIR, "index.html"):
+                return self.serve_file(full, cache="no-cache")
+            hashed = os.sep + "static" + os.sep in full
+            return self.serve_file(full, cache="public, max-age=31536000, immutable" if hashed else "no-cache")
         if not full.startswith(WEB_TV_DIR + os.sep) or not os.path.isfile(full):
             full = os.path.join(WEB_TV_DIR, "index.html")  # SPA fallback
         if full.endswith(os.sep + "index.html"):

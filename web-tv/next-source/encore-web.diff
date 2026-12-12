@@ -1,0 +1,1027 @@
+diff --git a/.gitignore b/.gitignore
+index 43716469f..87d8aad22 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,6 +1,7 @@
+ node_modules/
+ dist/
+ dist-standalone/
++dist-encore/
+ *.tsbuildinfo
+ out/
+ .next/
+diff --git a/packages/ui/src/shared/luffy-error.tsx b/packages/ui/src/shared/luffy-error.tsx
+index 55f63b52e..673346ed2 100644
+--- a/packages/ui/src/shared/luffy-error.tsx
++++ b/packages/ui/src/shared/luffy-error.tsx
+@@ -3,6 +3,9 @@ import { cn } from '../core/styling';
+ import React from 'react';
+ import { uiText } from '../core/text';
+ 
++/** The picture an error shows: the app's own logo, where it names one. */
++export const luffyImage = { src: '/logo.png' };
++
+ interface LuffyErrorProps {
+   children?: React.ReactNode;
+   className?: string;
+@@ -37,7 +40,7 @@ export const LuffyError: React.FC<LuffyErrorProps> = (props) => {
+           >
+             <img
+               data-luffy-error-image
+-              src="/logo.png"
++              src={luffyImage.src}
+               alt={''}
+               className="absolute inset-0 w-full h-full object-contain object-top"
+             />
+diff --git a/packages/web/encore/early.js b/packages/web/encore/early.js
+new file mode 100644
+index 000000000..8211d4872
+--- /dev/null
++++ b/packages/web/encore/early.js
+@@ -0,0 +1,8 @@
++// Encore TV's build: before the app's own script, as the AIOStreams template does inline (Encore's pages allow no
++// inline scripts). Players drawn beneath the page show through it, which the apps' web views only render for a page
++// transparent from the start.
++if (window.jmpInfo || window.aiostreamsApp || window.tizen) {
++  document.documentElement.classList.add('see-through');
++  var scheme = document.querySelector('meta[name="color-scheme"]');
++  if (scheme) scheme.remove();
++}
+diff --git a/packages/web/encore/encore.css b/packages/web/encore/encore.css
+new file mode 100644
+index 000000000..00a421d64
+--- /dev/null
++++ b/packages/web/encore/encore.css
+@@ -0,0 +1,21 @@
++/* Encore TV's look on the AIOStreams components: Encore's coral accent (#ff4d5a, web-tv/style.css --accent) in place
++   of their violet, and Encore's near-black. The components read these variables (packages/ui/theme.css); `html` makes
++   these win over theirs, which load after this file. */
++html:root,
++html.dark {
++  --color-brand-50: 255 241 242;
++  --color-brand-100: 255 228 230;
++  --color-brand-200: 255 204 208;
++  --color-brand-300: 255 166 173;
++  --color-brand-400: 255 116 128;
++  --color-brand-500: 255 77 90;
++  --color-brand-600: 237 48 64;
++  --color-brand-700: 200 30 47;
++  --color-brand-800: 165 26 41;
++  --color-brand-900: 136 27 39;
++  --color-brand-950: 75 9 17;
++  --color-brand-default: 255 77 90;
++}
++html.dark {
++  --background: #0f0f10;
++}
+diff --git a/packages/web/encore/logo.svg b/packages/web/encore/logo.svg
+new file mode 100644
+index 000000000..96b48580b
+--- /dev/null
++++ b/packages/web/encore/logo.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="9" width="56" height="40" rx="9" fill="#ff4d5a"/><rect x="22" y="53" width="20" height="4" rx="2" fill="#ff4d5a"/><path fill="#f1f1f3" d="M27 20.5v17a1.5 1.5 0 0 0 2.3 1.27l13.5-8.5a1.5 1.5 0 0 0 0-2.54l-13.5-8.5A1.5 1.5 0 0 0 27 20.5z"/></svg>
+diff --git a/packages/web/index.encore.html b/packages/web/index.encore.html
+new file mode 100644
+index 000000000..a931f89a7
+--- /dev/null
++++ b/packages/web/index.encore.html
+@@ -0,0 +1,20 @@
++<!doctype html>
++<html lang="en" class="dark">
++  <head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
++    <title>Encore TV</title>
++    <meta name="apple-mobile-web-app-title" content="Encore TV" />
++    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
++    <meta name="theme-color" content="#0f0f10" />
++    <meta name="color-scheme" content="dark" />
++    <meta name="darkreader-lock" />
++    <link rel="icon" href="/next/logo.svg" type="image/svg+xml" />
++    <link rel="stylesheet" href="/next/encore.css" />
++    <!-- Encore's pages run only their own files (no inline scripts): what the AIOStreams template does inline is here -->
++    <script src="/next/early.js"></script>
++  </head>
++  <body>
++    <div id="root"></div>
++  </body>
++</html>
+diff --git a/packages/web/rsbuild.config.ts b/packages/web/rsbuild.config.ts
+index 1508c31ea..d53702299 100644
+--- a/packages/web/rsbuild.config.ts
++++ b/packages/web/rsbuild.config.ts
+@@ -127,22 +127,28 @@ function usageStats(standalone: boolean) {
+   return standalone && appKey && host ? { appKey, host } : null;
+ }
+ 
++/** Where an Encore server serves this build. */
++const ENCORE_PREFIX = '/next/';
++
+ /**
+  * `--env-mode standalone` builds the app on its own, with a server list,
+  * instead of the copy each server hosts at `/web`.
+  */
+ export default defineConfig(async ({ envMode }) => {
+   const standalone = envMode === 'standalone';
++  // Encore TV's build: served by an Encore server at /next/, talking to its own API (src/lib/encore)
++  const encore = envMode === 'encore';
+   const engine = webGpuPlayer();
+   const define = {
+     // Read by @aiostreams/ui components.
+     'process.env.NEXT_PUBLIC_PLATFORM': JSON.stringify(''),
+     __STANDALONE__: JSON.stringify(standalone),
++    __ENCORE__: JSON.stringify(encore),
+     __APP_COMMIT__: JSON.stringify(buildCommit()),
+     __UNFINISHED_LOCALES__: JSON.stringify(await unfinishedLocales()),
+     __LICENSES_FILE__: JSON.stringify(LICENSES_FILE),
+     __WEBGPU_PLAYER_MODULE__: JSON.stringify(engine.module),
+-    __USAGE_STATS__: JSON.stringify(usageStats(standalone)),
++    __USAGE_STATS__: JSON.stringify(encore ? null : usageStats(standalone)),
+     // Set by the TV apps' build: they have no bridge to tell the page.
+     __APP_VERSION__: JSON.stringify(process.env.APP_VERSION || null),
+   };
+@@ -178,6 +184,23 @@ export default defineConfig(async ({ envMode }) => {
+       },
+     },
+   };
++  if (encore) {
++    return {
++      plugins: [pluginReact(), pluginLicenses([engine.root])],
++      source,
++      tools,
++      html: { template: './index.encore.html' },
++      output: {
++        distPath: { root: 'dist-encore' },
++        assetPrefix: ENCORE_PREFIX,
++        // No inline scripts: Encore's pages allow only their own files ('self')
++        inlineScripts: false,
++        // (the WebGPU engine's 9 MB of files come with the player, step 3 of Encore's plan)
++        copy: [{ from: './encore/early.js', to: 'early.js' }, { from: './encore/logo.svg', to: 'logo.svg' }, { from: './encore/encore.css', to: 'encore.css' }],
++      },
++      server: { port: devServerPort + 2 },
++    };
++  }
+   if (standalone) {
+     return {
+       plugins: [pluginReact(), pluginLicenses([engine.root])],
+diff --git a/packages/web/src/app.tsx b/packages/web/src/app.tsx
+index 041c46d7a..910bcfc08 100644
+--- a/packages/web/src/app.tsx
++++ b/packages/web/src/app.tsx
+@@ -4,7 +4,8 @@ import { RouterProvider } from '@tanstack/react-router';
+ import { useQueryClient } from '@tanstack/react-query';
+ import { t } from '@lingui/core/macro';
+ import { useLingui } from '@lingui/react';
+-import { ThemeProvider } from 'next-themes';
++import { ThemeProvider as NextThemes } from 'next-themes';
++import { luffyImage } from '@aiostreams/ui/shared/luffy-error';
+ import { Toaster } from '@aiostreams/ui/toaster';
+ import { DirectionProvider } from '@aiostreams/ui/core/direction';
+ import { LoadingOverlay } from '@aiostreams/ui/loading-spinner';
+@@ -15,6 +16,7 @@ import {
+   SessionProvider,
+   useSessionPhase,
+ } from './lib/jellyfin/session';
++import { useEncoreSessionPhase } from './lib/encore/session';
+ import { pickerServers, usePickerProfiles } from './lib/profiles';
+ import { webRouter } from './router';
+ import { SignInScreen, Unreachable, UserPicker } from './app/sign-in/page';
+@@ -54,6 +56,8 @@ import { InputSetup } from './components/shell/input-setup';
+ import { CrashReportDialog } from './components/shell/crash-report';
+ import { SplashEnd } from './lib/splash';
+ 
++if (__ENCORE__) luffyImage.src = '/next/logo.svg';
++
+ /** The web app served at the Jellyfin API's `/web`. */
+ export default function JellyfinWebApp() {
+   React.useEffect(() => {
+@@ -71,7 +75,7 @@ export default function JellyfinWebApp() {
+   const rtl = isRtl(i18n.locale);
+   return (
+     <DirectionProvider dir={rtl ? 'rtl' : 'ltr'}>
+-      <ThemeProvider attribute="class" defaultTheme="dark" forcedTheme="dark">
++      <ThemeProvider>
+         <MotionConfig reducedMotion="user">
+           <Toaster
+             // It reads its props once.
+@@ -125,7 +129,11 @@ function useNoFileDrops() {
+ }
+ 
+ function Served() {
+-  const base = React.useMemo(apiBase, []);
++  // Encore TV: the Encore server this page came from
++  const base = React.useMemo(
++    () => (__ENCORE__ ? location.origin : apiBase()),
++    []
++  );
+   return <Session base={base} />;
+ }
+ 
+@@ -295,8 +303,9 @@ function Session({
+   changeServer?: () => void;
+   askAll?: () => void;
+ }) {
++  // Encore TV: signed in by Encore's own session (lib/encore/session.ts); the build constant never changes
+   const { phase, signIn, signInWithQuickConnect, switchUser, signOut, retry } =
+-    useSessionPhase(base, askAll);
++    __ENCORE__ ? useEncoreSessionPhase(base) : useSessionPhase(base, askAll);
+   const changeServer = leave ?? currentHost().selectServer;
+ 
+   React.useEffect(() => currentHost().start?.({ base }), [base]);
+@@ -316,7 +325,7 @@ function Session({
+     [infoQuery.data, branding]
+   );
+   React.useEffect(() => {
+-    document.title = info.name || 'AIOStreams';
++    document.title = info.name || (__ENCORE__ ? 'Encore TV' : 'AIOStreams');
+   }, [info.name]);
+   React.useEffect(() => {
+     if (ready) currentHost().signedIn?.(ready.client);
+@@ -407,3 +416,13 @@ function Session({
+     </ServerInfoProvider>
+   );
+ }
++
++/** Always dark. Encore TV's page is dark from its own HTML: next-themes' inline script is one its rules refuse. */
++function ThemeProvider({ children }: { children: React.ReactNode }) {
++  if (__ENCORE__) return <>{children}</>;
++  return (
++    <NextThemes attribute="class" defaultTheme="dark" forcedTheme="dark">
++      {children}
++    </NextThemes>
++  );
++}
+diff --git a/packages/web/src/app/settings/_components/settings-card.tsx b/packages/web/src/app/settings/_components/settings-card.tsx
+index 21c71771e..6f8104766 100644
+--- a/packages/web/src/app/settings/_components/settings-card.tsx
++++ b/packages/web/src/app/settings/_components/settings-card.tsx
+@@ -160,7 +160,7 @@ export function SettingsPageHeader({
+   return (
+     <div data-ui="settings-header" className="flex items-center gap-3">
+       {leading ?? (
+-        <div className="rounded-lg border border-brand-500/15 bg-gradient-to-br from-brand-500/10 to-purple-500/10 p-2">
++        <div className="rounded-lg border border-brand-500/15 bg-gradient-to-br from-brand-500/10 to-brand-700/10 p-2">
+           <Icon className="text-2xl text-brand-400" />
+         </div>
+       )}
+diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
+index 0e7b0eac4..822f01cd4 100644
+--- a/packages/web/src/app/settings/about.tsx
++++ b/packages/web/src/app/settings/about.tsx
+@@ -20,7 +20,23 @@ const REPO_URL = 'https://github.com/Viren070/AIOStreams';
+ /** The desktop app's stable release, whose notes link each download. */
+ const DESKTOP_DOWNLOAD_URL = `${REPO_URL}/releases/tag/desktop`;
+ 
+-const links = () => [
++const links = () =>
++  __ENCORE__
++    ? [
++        {
++          name: t`Source code`,
++          help: t`Encore's own code, and its changes to AIOStreams' app: under the GNU AGPL-3.0, yours to read and change.`,
++          url: '/api/source',
++        },
++        {
++          name: 'AIOStreams',
++          help: t`The app this look is built on.`,
++          url: REPO_URL,
++        },
++      ]
++    : linksAio();
++
++const linksAio = () => [
+   {
+     name: t`Source code`,
+     help: t`Where the app is made, and where to report a problem.`,
+@@ -54,7 +70,12 @@ export function AboutSection() {
+           : info.data.ServerName),
+     ],
+     [t`Address`, serverAddress(client.base)],
+-    [t`Jellyfin API`, info.data?.Version],
++    ...(__ENCORE__
++      ? []
++      : ([[t`Jellyfin API`, info.data?.Version]] as [
++          string,
++          string | undefined,
++        ][])),
+     [t`Web app`, __APP_COMMIT__],
+     ...(shell
+       ? ([
+@@ -82,7 +103,7 @@ export function AboutSection() {
+             </span>
+           </SettingsRow>
+         ))}
+-        {currentHost().name === 'browser' && (
++        {!__ENCORE__ && currentHost().name === 'browser' && (
+           <SettingsRow
+             label={t`Desktop app`}
+             help={t`This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux.`}
+@@ -103,9 +124,17 @@ export function AboutSection() {
+             <Button
+               intent="gray-outline"
+               className="w-full rounded-full sm:w-auto"
+-              onClick={() => window.open(link.url, '_blank', 'noopener')}
++              onClick={() =>
++                link.url.startsWith('/api/')
++                  ? location.assign(link.url)
++                  : window.open(link.url, '_blank', 'noopener')
++              }
+             >
+-              <Trans>Visit</Trans>
++              {link.url.startsWith('/api/') ? (
++                <Trans>Download</Trans>
++              ) : (
++                <Trans>Visit</Trans>
++              )}
+             </Button>
+           </SettingsRow>
+         ))}
+@@ -154,16 +183,29 @@ function credits(
+   shell: ShellInfo | null
+ ): { name: string; help: string; url: string }[] {
+   return [
++    ...(__ENCORE__
++      ? [
++          {
++            name: 'AIOStreams',
++            help: t`By Viren070 and contributors: this look is their app, with Encore's changes.`,
++            url: REPO_URL,
++          },
++        ]
++      : []),
+     {
+       name: 'Seanime',
+       help: t`The interface is built on its components.`,
+       url: 'https://github.com/5rahim/seanime',
+     },
+-    {
+-      name: 'Jellyfin',
+-      help: t`The API this app speaks.`,
+-      url: 'https://jellyfin.org',
+-    },
++    ...(__ENCORE__
++      ? []
++      : [
++          {
++            name: 'Jellyfin',
++            help: t`The API this app speaks.`,
++            url: 'https://jellyfin.org',
++          },
++        ]),
+     ...(shell
+       ? [
+           { name: 'mpv', help: t`Plays the video.`, url: 'https://mpv.io' },
+diff --git a/packages/web/src/app/sign-in/page.tsx b/packages/web/src/app/sign-in/page.tsx
+index c8b825984..0ccb59c82 100644
+--- a/packages/web/src/app/sign-in/page.tsx
++++ b/packages/web/src/app/sign-in/page.tsx
+@@ -109,7 +109,7 @@ export function Screen({
+     <div
+       data-page="sign-in"
+       data-name={name}
+-      className="relative flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.18),transparent_60%)] px-4 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))]"
++      className="relative flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,rgb(var(--color-brand-500)/0.14),transparent_60%)] px-4 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))]"
+     >
+       <div className={cn('w-full max-w-3xl space-y-8', className)}>
+         <motion.div
+diff --git a/packages/web/src/components/media/no-catalogs.tsx b/packages/web/src/components/media/no-catalogs.tsx
+index 2137335e6..49c1fd52f 100644
+--- a/packages/web/src/components/media/no-catalogs.tsx
++++ b/packages/web/src/components/media/no-catalogs.tsx
+@@ -17,6 +17,33 @@ export function NoCatalogs() {
+   const several = useCanSwitch();
+   const button = 'rounded-full';
+ 
++  if (__ENCORE__)
++    return (
++      <LuffyError title={t`Encore TV's new look`} className="mt-0">
++        <p className="text-sm text-[--muted]">
++          {t`It's still being built: movies and shows come in its next update. Until then, everything is on Encore TV as you know it.`}
++        </p>
++        <div className="mt-4 flex flex-wrap justify-center gap-2">
++          <Button
++            intent="white"
++            className={button}
++            onClick={() => location.assign('/')}
++          >
++            <Trans>Back to Encore TV</Trans>
++          </Button>
++          {configure && (
++            <Button
++              intent="gray-subtle"
++              className={button}
++              onClick={() => location.assign(configure)}
++            >
++              <Trans>Your addons</Trans>
++            </Button>
++          )}
++        </div>
++      </LuffyError>
++    );
++
+   return (
+     <LuffyError title={t`No catalogs yet`} className="mt-0">
+       <p className="text-sm text-[--muted]">
+diff --git a/packages/web/src/env.d.ts b/packages/web/src/env.d.ts
+index 3f7c734ae..348e1fbf2 100644
+--- a/packages/web/src/env.d.ts
++++ b/packages/web/src/env.d.ts
+@@ -2,6 +2,8 @@
+ 
+ /** True in the standalone build, which picks its server instead of being served by one. */
+ declare const __STANDALONE__: boolean;
++/** Encore TV's build (`--env-mode encore`), served by an Encore server and talking to its API. */
++declare const __ENCORE__: boolean;
+ 
+ /** The commit this build comes from, with its date. */
+ declare const __APP_COMMIT__: string;
+diff --git a/packages/web/src/features/remote/server-events.ts b/packages/web/src/features/remote/server-events.ts
+index 6ab7847f4..4188e242f 100644
+--- a/packages/web/src/features/remote/server-events.ts
++++ b/packages/web/src/features/remote/server-events.ts
+@@ -37,6 +37,8 @@ export function useServerEvents(playing: boolean): void {
+   const isPlaying = useLatest(playing);
+   const held = React.useRef(false);
+   React.useEffect(() => {
++    // Encore TV: no Jellyfin events socket; Encore's own come with the screens that use them
++    if (__ENCORE__) return;
+     const token = client.token;
+     if (!token) return;
+     let socket: WebSocket | undefined;
+diff --git a/packages/web/src/lib/encore/api.ts b/packages/web/src/lib/encore/api.ts
+new file mode 100644
+index 000000000..eb94ff8ec
+--- /dev/null
++++ b/packages/web/src/lib/encore/api.ts
+@@ -0,0 +1,70 @@
++/*
++ * Encore TV: the app talks to the Encore server that serves it, on the same
++ * address, signed in by Encore's own session cookie. No token is kept here.
++ */
++import { t } from '@lingui/core/macro';
++import { reached, unreachable } from '@/lib/jellyfin/connection';
++import { ConnectionError, JellyfinError } from '@/lib/jellyfin/client';
++
++const GATEWAY_DOWN = new Set([502, 504, 520, 521, 522, 523, 524, 530]);
++
++/** One of Encore's own answers, as JSON; its errors are thrown as the app's own. */
++export async function encore<T>(
++  method: 'GET' | 'POST' | 'DELETE',
++  path: string,
++  body?: unknown,
++  signal?: AbortSignal
++): Promise<T> {
++  let res: Response;
++  try {
++    res = await fetch(path, {
++      method,
++      credentials: 'same-origin',
++      // Encore takes a POST only as JSON (its same-origin check)
++      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
++      body: body === undefined ? undefined : JSON.stringify(body),
++      signal,
++    });
++  } catch (error) {
++    if (signal?.aborted) throw error;
++    unreachable();
++    throw new ConnectionError();
++  }
++  if (GATEWAY_DOWN.has(res.status)) {
++    unreachable();
++    throw new ConnectionError();
++  }
++  reached();
++  const text = await res.text();
++  let data: unknown;
++  try {
++    data = text ? JSON.parse(text) : undefined;
++  } catch {
++    data = undefined;
++  }
++  if (!res.ok) {
++    const message = (data as { error?: string } | undefined)?.error;
++    throw new JellyfinError(
++      res.status,
++      message || t`Encore answered ${res.status}`
++    );
++  }
++  return data as T;
++}
++
++/** Encore's profile, as `/api/me` and `/api/auth/state` give it. */
++export interface EncoreUser {
++  id: number;
++  username: string;
++  is_admin?: boolean;
++  kid?: boolean;
++  avatar?: string | null;
++  [key: string]: unknown;
++}
++
++export interface EncoreAuthState {
++  setup_needed: boolean;
++  user: EncoreUser | null;
++  version: string;
++  features?: Record<string, boolean>;
++}
+diff --git a/packages/web/src/lib/encore/map.ts b/packages/web/src/lib/encore/map.ts
+new file mode 100644
+index 000000000..fce533b0c
+--- /dev/null
++++ b/packages/web/src/lib/encore/map.ts
+@@ -0,0 +1,115 @@
++/*
++ * Encore TV: Encore's answers in the shape the app's screens read. The screens
++ * keep their item shape (a Jellyfin item, used here only as the app's own
++ * in-memory model); nothing in that shape goes to or comes from a Jellyfin
++ * server. An item's id is `<kind>:<Encore id>`, e.g. `movie:tt0000047` or
++ * `series:tt0000001:1:2` (an episode).
++ */
++import type { BaseItemDto, UserDto } from '@/lib/jellyfin/types';
++import type { EncoreUser } from './api';
++
++const TICKS = 10_000_000;
++
++/** An Encore card: Continue watching, Up next, a row's title. */
++export interface EncoreCard {
++  type?: string;
++  id?: string;
++  kind: 'movie' | 'series' | string;
++  item: string;
++  show?: string;
++  name?: string;
++  episode_name?: string;
++  season?: number;
++  episode?: number;
++  released?: string;
++  poster?: string | null;
++  thumb?: string | null;
++  background?: string | null;
++  pos?: number;
++  dur?: number;
++  updated?: number;
++  next?: boolean;
++  year?: number | string;
++  [key: string]: unknown;
++}
++
++export const itemId = (kind: string, id: string) => `${kind}:${id}`;
++
++/** `<kind>:<Encore id>` back to its parts. */
++export function splitId(id: string): { kind: string; id: string } {
++  const at = id.indexOf(':');
++  return at < 0
++    ? { kind: 'movie', id }
++    : { kind: id.slice(0, at), id: id.slice(at + 1) };
++}
++
++/** A picture's address as an image "tag": the app asks `client.url` for it, which gives it back (client.ts). */
++const tag = (url: string | null | undefined) => url || undefined;
++
++const iso = (s: number | undefined) =>
++  s ? new Date(s * 1000).toISOString() : undefined;
++
++export function userOf(u: EncoreUser): UserDto {
++  return {
++    Id: String(u.id),
++    Name: u.username,
++    ServerId: 'encore',
++    HasPassword: true,
++    Policy: {
++      IsAdministrator: !!u.is_admin,
++      EnableUserPreferenceAccess: true,
++      EnableContentDownloading: false,
++      EnableVideoPlaybackTranscoding: false,
++    } as UserDto['Policy'],
++  };
++}
++
++/** Continue watching, Up next and the like: a movie, or an episode of a show. */
++export function cardItem(c: EncoreCard): BaseItemDto {
++  const pos = c.pos || 0;
++  const dur = c.dur || 0;
++  const userData = {
++    PlaybackPositionTicks: Math.round(pos * TICKS),
++    PlayedPercentage: dur ? Math.min(100, (pos / dur) * 100) : undefined,
++    Played: false,
++    LastPlayedDate: iso(c.updated),
++  };
++  if (c.kind === 'series' && c.show && c.season != null) {
++    return {
++      Id: itemId('series', c.item),
++      Type: 'Episode',
++      Name: c.episode_name || c.name,
++      SeriesName: c.name,
++      SeriesId: itemId('series', c.show),
++      ParentIndexNumber: c.season,
++      IndexNumber: c.episode,
++      PremiereDate: c.released || undefined,
++      RunTimeTicks: dur ? Math.round(dur * TICKS) : undefined,
++      ImageTags: { Primary: tag(c.thumb || c.poster) } as Record<string, string>,
++      SeriesPrimaryImageTag: tag(c.poster),
++      UserData: userData,
++      MediaType: 'Video',
++    } as BaseItemDto;
++  }
++  return {
++    Id: itemId(c.kind || 'movie', c.item),
++    Type: c.kind === 'series' ? 'Series' : 'Movie',
++    Name: c.name,
++    ProductionYear: c.year ? Number(c.year) || undefined : undefined,
++    RunTimeTicks: dur ? Math.round(dur * TICKS) : undefined,
++    ImageTags: {
++      ...(c.poster ? { Primary: c.poster } : {}),
++      ...(c.thumb || c.background
++        ? { Thumb: (c.thumb || c.background) as string }
++        : {}),
++    },
++    UserData: userData,
++    MediaType: 'Video',
++  } as BaseItemDto;
++}
++
++export const page = (items: BaseItemDto[]) => ({
++  Items: items,
++  TotalRecordCount: items.length,
++  StartIndex: 0,
++});
+diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
+new file mode 100644
+index 000000000..a600c717c
+--- /dev/null
++++ b/packages/web/src/lib/encore/router.ts
+@@ -0,0 +1,134 @@
++/*
++ * Encore TV: the app's requests, answered from Encore's own API. The screens
++ * ask their client for paths like `/UserItems/Resume`; in Encore's build the
++ * client (lib/jellyfin/client.ts) hands each one here instead of sending it,
++ * and this asks Encore (`/api/...`) and puts the answer in the shape the
++ * screens read (map.ts). Nothing of the Jellyfin API goes over the network.
++ *
++ * A path with no answer here yet fails with 501, so a screen shows its own
++ * error instead of something made up; what's built comes one screen at a time.
++ */
++import { t } from '@lingui/core/macro';
++import { JellyfinError, type Query } from '@/lib/jellyfin/client';
++import type { BaseItemDto } from '@/lib/jellyfin/types';
++import { encore, type EncoreAuthState, type EncoreUser } from './api';
++import { cardItem, page, userOf, type EncoreCard } from './map';
++
++type Method = 'GET' | 'POST' | 'DELETE';
++interface Request {
++  method: Method;
++  path: string;
++  query: Query;
++  body: unknown;
++  signal?: AbortSignal;
++  match: RegExpMatchArray;
++}
++type Handler = (req: Request) => Promise<unknown>;
++
++/** The version of the Encore server this page talks to (from /api/auth/state). */
++let encoreVersion: string | null = null;
++
++async function continueCards(signal?: AbortSignal): Promise<EncoreCard[]> {
++  const out = await encore<{ items?: EncoreCard[] }>(
++    'GET',
++    '/api/tv/addon/continue',
++    undefined,
++    signal
++  ).catch((error: unknown) => {
++    // No addon set up yet (400), or movies and shows switched off for this profile: nothing to continue
++    if (
++      error instanceof JellyfinError &&
++      [400, 403, 404].includes(error.status)
++    )
++      return { items: [] };
++    throw error;
++  });
++  return out.items ?? [];
++}
++
++const ROUTES: [Method, RegExp, Handler][] = [
++  // What this server is: Encore TV, with its name and logo
++  [
++    'GET',
++    /^\/System\/Info\/Public$/,
++    async ({ signal }) => {
++      const state = await encore<EncoreAuthState>(
++        'GET',
++        '/api/auth/state',
++        undefined,
++        signal
++      );
++      encoreVersion = state.version;
++      return {
++        ServerName: 'Encore TV',
++        ProductName: 'Encore TV',
++        Version: state.version,
++        aiostreams: {
++          logo: '/next/logo.svg',
++          // Where a profile sets up its addon: Encore TV's Account
++          configureUrl: '/#/account',
++          features: {},
++          version: { tag: `v${state.version}`, channel: 'stable' },
++          parties: null,
++          reports: null,
++        },
++      };
++    },
++  ],
++  [
++    'GET',
++    /^\/Users\/Me$/,
++    async ({ signal }) =>
++      userOf(await encore<EncoreUser>('GET', '/api/me', undefined, signal)),
++  ],
++  // Libraries: Movies and Shows come with the screens that list them (step 2 of the plan)
++  ['GET', /^\/UserViews$/, async () => page([])],
++  // Continue watching: what you stopped partway
++  [
++    'GET',
++    /^\/UserItems\/Resume$/,
++    async ({ signal }) =>
++      page((await continueCards(signal)).filter((c) => !c.next).map(cardItem)),
++  ],
++  // Up next: the next episode of a show you're watching
++  [
++    'GET',
++    /^\/Shows\/NextUp$/,
++    async ({ signal }) =>
++      page((await continueCards(signal)).filter((c) => c.next).map(cardItem)),
++  ],
++  // What's coming: Encore's Coming this week, with the Home screens of step 2
++  ['GET', /^\/Shows\/Upcoming$/, async () => page([])],
++  // What the app tells a Jellyfin server about itself: Encore keeps its own (its devices)
++  ['POST', /^\/Sessions\/Capabilities(\/Full)?$/, async () => undefined],
++];
++
++/** The app's request, answered from Encore's API. */
++export async function answer(
++  method: Method,
++  path: string,
++  init: { query?: Query; body?: unknown; signal?: AbortSignal } = {}
++): Promise<unknown> {
++  for (const [m, re, handler] of ROUTES) {
++    if (m !== method) continue;
++    const match = path.match(re);
++    if (match)
++      return await handler({
++        method,
++        path,
++        query: init.query ?? {},
++        body: init.body,
++        signal: init.signal,
++        match,
++      });
++  }
++  if (import.meta.env.DEV)
++    console.warn('[encore] not answered yet:', method, path);
++  throw new JellyfinError(501, t`Not part of Encore TV's new look yet`);
++}
++
++/** For the About screen: the Encore server's version, once known. */
++export const serverVersion = () => encoreVersion;
++
++/** Items of a page of results, for answers that list. */
++export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
+diff --git a/packages/web/src/lib/encore/session.ts b/packages/web/src/lib/encore/session.ts
+new file mode 100644
+index 000000000..77835e3d1
+--- /dev/null
++++ b/packages/web/src/lib/encore/session.ts
+@@ -0,0 +1,99 @@
++/*
++ * Encore TV: signed in by Encore's own session (its cookie), the same profile
++ * as Encore TV's other pages on this address. Takes the place of the Jellyfin
++ * sign-in in `useSessionPhase` (lib/jellyfin/session.tsx), with the same shape.
++ */
++import * as React from 'react';
++import { useQueryClient } from '@tanstack/react-query';
++import { JellyfinClient } from '@/lib/jellyfin/client';
++import type { SessionPhase } from '@/lib/jellyfin/session';
++import { isUnauthorized } from '@/lib/jellyfin/session';
++import { encore, type EncoreAuthState, type EncoreUser } from './api';
++import { userOf } from './map';
++
++/** The token the app's client carries in Encore's build: the cookie does the work. */
++const COOKIE = 'encore-session';
++
++export function useEncoreSessionPhase(base: string) {
++  const queryClient = useQueryClient();
++  const [phase, setPhase] = React.useState<SessionPhase>({ kind: 'loading' });
++  const client = React.useMemo(() => new JellyfinClient(base, COOKIE), [base]);
++
++  const adopt = React.useCallback(
++    (u: EncoreUser) =>
++      setPhase({ kind: 'ready', client, user: userOf(u) }),
++    [client]
++  );
++
++  const check = React.useCallback(async () => {
++    try {
++      const state = await encore<EncoreAuthState>('GET', '/api/auth/state');
++      if (state.user) adopt(state.user);
++      else setPhase({ kind: 'signed-out' });
++    } catch (error) {
++      setPhase(
++        isUnauthorized(error) ? { kind: 'signed-out' } : { kind: 'unreachable' }
++      );
++    }
++  }, [adopt]);
++
++  React.useEffect(() => {
++    void check();
++  }, [check]);
++
++  const signIn = React.useCallback(
++    async (username: string, password: string) => {
++      const out = await encore<{ user: EncoreUser }>('POST', '/api/auth/login', {
++        username,
++        password,
++      });
++      queryClient.removeQueries({ queryKey: ['jf'] });
++      adopt(out.user);
++    },
++    [adopt, queryClient]
++  );
++
++  const signOut = React.useCallback(async () => {
++    await encore('POST', '/api/auth/logout', {}).catch(() => undefined);
++    queryClient.removeQueries({ queryKey: ['jf'] });
++    setPhase({ kind: 'signed-out' });
++  }, [queryClient]);
++
++  // Another profile: Encore TV's other page asks Who's watching? as it opens (for now)
++  const switchUser = React.useCallback(() => {
++    location.assign('/');
++  }, []);
++
++  // Encore has no Quick Connect: a phone pairs a TV with Encore's own code
++  const signInWithQuickConnect = React.useCallback(async () => {
++    throw new Error('Quick Connect is not part of Encore');
++  }, []);
++
++  const retry = React.useCallback(() => {
++    setPhase({ kind: 'loading' });
++    void check();
++  }, [check]);
++
++  // Signed out elsewhere: every page would fail, so the session ends here too.
++  React.useEffect(() => {
++    if (phase.kind !== 'ready') return;
++    return queryClient.getQueryCache().subscribe((event) => {
++      if (
++        event.type === 'updated' &&
++        event.action.type === 'error' &&
++        isUnauthorized(event.action.error)
++      )
++        setPhase({ kind: 'signed-out' });
++    });
++  }, [phase.kind, queryClient]);
++
++  return {
++    base,
++    phase,
++    signIn,
++    signInWithQuickConnect,
++    switchUser,
++    signOut,
++    retry,
++  };
++}
+diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
+index 8d161fcae..39614a7bd 100644
+--- a/packages/web/src/lib/hosts/index.ts
++++ b/packages/web/src/lib/hosts/index.ts
+@@ -141,8 +141,8 @@ export function currentHost(): Host {
+     jellyfinDesktopHost() ??
+     androidHost() ??
+     nativeShellHost() ??
+-    webosHost() ??
+-    tizenHost() ??
++    // (Encore TV never runs in their LG or Samsung shells: left out of its build, with the YouTube key they use)
++    (__ENCORE__ ? null : (webosHost() ?? tizenHost())) ??
+     browserHost
+   );
+ }
+diff --git a/packages/web/src/lib/jellyfin/client.ts b/packages/web/src/lib/jellyfin/client.ts
+index 03c7dded2..f7e36f44c 100644
+--- a/packages/web/src/lib/jellyfin/client.ts
++++ b/packages/web/src/lib/jellyfin/client.ts
+@@ -1,3 +1,4 @@
++import { answer as encoreAnswer } from '@/lib/encore/router';
+ import { t } from '@lingui/core/macro';
+ import { storage } from '@/lib/storage';
+ import { currentHost } from '@/lib/hosts';
+@@ -166,6 +167,9 @@ export class JellyfinClient {
+   }
+ 
+   url(path: string, query?: Query): string {
++    // Encore TV: an item's picture is its own address, given as the image's tag (lib/encore/map.ts)
++    if (__ENCORE__ && /\/Images\//.test(path) && typeof query?.tag === 'string')
++      return query.tag;
+     const params = new URLSearchParams();
+     for (const [key, value] of Object.entries(query ?? {})) {
+       if (value === undefined || value === null || value === '') continue;
+@@ -186,6 +190,9 @@ export class JellyfinClient {
+       signal?: AbortSignal;
+     } = {}
+   ): Promise<T> {
++    // Encore TV: answered from Encore's own API (lib/encore/router.ts), never sent as is
++    if (__ENCORE__)
++      return (await encoreAnswer(method, path, init)) as T;
+     const headers: Record<string, string> = {
+       Authorization: this.authorization,
+     };
+diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
+index 565b0956d..b65795338 100644
+--- a/packages/web/src/locales/en-GB.po
++++ b/packages/web/src/locales/en-GB.po
+@@ -845,6 +845,10 @@ msgstr "Back button"
+ msgid "Back in the player"
+ msgstr "Back in the player"
+ 
++#: src/components/media/no-catalogs.tsx
++msgid "Back to Encore TV"
++msgstr "Back to Encore TV"
++
+ #: src/app/settings/_components/version-settings.tsx
+ #: src/app/settings/subtitles.tsx
+ #: src/app/settings/theme.tsx
+@@ -982,6 +986,10 @@ msgstr "Built-in player"
+ msgid "Buttons, progress bars and highlights."
+ msgstr "Buttons, progress bars and highlights."
+ 
++#: src/app/settings/about.tsx
++msgid "By Viren070 and contributors: this look is their app, with Encore's changes."
++msgstr "By Viren070 and contributors: this look is their app, with Encore's changes."
++
+ #: src/lib/streams/index.ts
+ msgid "Bytes already played were wrong"
+ msgstr "Bytes already played were wrong"
+@@ -1831,6 +1839,19 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
+ msgid "Edit"
+ msgstr "Edit"
+ 
++#. placeholder {0}: res.status
++#: src/lib/encore/api.ts
++msgid "Encore answered {0}"
++msgstr "Encore answered {0}"
++
++#: src/components/media/no-catalogs.tsx
++msgid "Encore TV's new look"
++msgstr "Encore TV's new look"
++
++#: src/app/settings/about.tsx
++msgid "Encore's own code, and its changes to AIOStreams' app: under the GNU AGPL-3.0, yours to read and change."
++msgstr "Encore's own code, and its changes to AIOStreams' app: under the GNU AGPL-3.0, yours to read and change."
++
+ #: src/features/player/controls.tsx
+ msgid "Ends at {endsAt}"
+ msgstr "Ends at {endsAt}"
+@@ -2442,6 +2463,10 @@ msgstr "It didn't reach the developer, only this server: {forwardError}"
+ msgid "It will be undone unless you keep it."
+ msgstr "It will be undone unless you keep it."
+ 
++#: src/components/media/no-catalogs.tsx
++msgid "It's still being built: movies and shows come in its next update. Until then, everything is on Encore TV as you know it."
++msgstr "It's still being built: movies and shows come in its next update. Until then, everything is on Encore TV as you know it."
++
+ #: src/app/settings/about.tsx
+ msgid "Its Metal and AVFoundation video outputs."
+ msgstr "Its Metal and AVFoundation video outputs."
+@@ -3144,6 +3169,10 @@ msgstr "Not found on this computer. Choose where {name} is installed."
+ msgid "Not now"
+ msgstr "Not now"
+ 
++#: src/lib/encore/router.ts
++msgid "Not part of Encore TV's new look yet"
++msgstr "Not part of Encore TV's new look yet"
++
+ #: src/features/party/chat.tsx
+ msgid "Not sent. Try again"
+ msgstr "Not sent. Try again"
+@@ -5410,6 +5439,10 @@ msgstr "The app did not answer"
+ msgid "The app saves what you download and plays it without a connection."
+ msgstr "The app saves what you download and plays it without a connection."
+ 
++#: src/app/settings/about.tsx
++msgid "The app this look is built on."
++msgstr "The app this look is built on."
++
+ #: src/app/settings/downloads.tsx
+ msgid "The app's downloads"
+ msgstr "The app's downloads"
+@@ -6572,6 +6605,10 @@ msgstr "You'll be reminded at {time}"
+ msgid "Your {name}"
+ msgstr "Your {name}"
+ 
++#: src/components/media/no-catalogs.tsx
++msgid "Your addons"
++msgstr "Your addons"
++
+ #: src/app/settings/_components/version-settings.tsx
+ msgid "Your badges"
+ msgstr "Your badges"

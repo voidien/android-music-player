@@ -21,6 +21,36 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
 | Android app | `android-tv/` | Forked from `android/`: WebView + bridge (`window.EncoreTVAndroid`) + Media3 service. Adds DASH, a native `PlayerView`, PiP, TV launcher |
 | CI / publishing | `checks.yml` (job `android-tv`), `android-tv.yml` | Publishes to the `android-tv-apk` branch and `android-tv-latest` release; signing key from secrets |
 
+## The new look (`/next/`, from 0.2.213)
+
+The UI overhaul (docs/ui-overhaul-research.md section 8, approved 2026-12-11): AIOStreams' web app and interface kit
+(AGPL-3.0), in Encore's colours and name, on Encore's own server. It's not a Jellyfin client, and stream links stay on
+the server. It grows at `/next/` beside today's page, one step at a time: foundations (0.2.213), movies and shows,
+their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
+
+- **The fork** is kept beside this repo (`../encore-web`, branch `encore` from their v2.39.0). Encore's build is
+  `--env-mode encore` (`__ENCORE__`): `index.encore.html` (no inline scripts, for Encore's CSP), `encore/early.js`,
+  `encore/encore.css` (Encore's coral as the brand scale, its background), its logo. Their `src/lib/jellyfin/client.ts`
+  hands each request to `src/lib/encore/router.ts`: Jellyfin-shaped paths answered from Encore's API, the results
+  mapped to their item shape in memory only (`map.ts`; ids `movie:tt…`, `series:tt…`). Pictures ride in `ImageTags`
+  as their address. Signing in is Encore's own (`session.ts`: the cookie, `/api/auth/state`, `/api/auth/login`).
+  Anything not built yet answers 501 "Not part of Encore TV's new look yet".
+- **Step 1 (0.2.213):** sign in, the shell (their rail, Settings) in Encore's look, Home's Continue watching and Up
+  next from `/api/tv/addon/continue`. An empty Home says the new look is being built, with Back to Encore TV. No
+  Jellyfin events socket, no next-themes (an inline script). Settings → About: Encore's source and the credits.
+- **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
+  kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
+  The old page's service worker leaves `/next/` alone.
+- **Shipped** in git, not inside the installer (about 11 MB): the installer copies `web-tv/next` and
+  `web-tv/next-source` from the checkout it's in (`beside` in tools/build_installer.py), and `tools/update.sh` runs
+  it from there.
+- **The licence:** Encore is AGPL-3.0 from 0.2.213 (`LICENSE`, `NOTICE`). Anyone signed in can download its source
+  (`GET /api/source`: the files the server runs, without data, `.env` or the built new look, plus the new look's
+  changes to AIOStreams as `web-tv/next-source/encore-web.diff`): Account → App & updates → Source code, and the new
+  look's Settings → About.
+- **Tests:** tv_smoke_test ("the new look at /next/", its caching, 404s, the worker, the source), tv_web_test (Try it
+  from Account, signed in as you, Encore's coral and logo, Back to Encore TV, no page errors).
+
 ## How playback works
 
 1. `/api/tv/play/<id>?caps=…`: the device says which codecs it decodes **in hardware** and up to what size

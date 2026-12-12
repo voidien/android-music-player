@@ -669,6 +669,24 @@ try {
   await Promise.all([page.waitForEvent("load", { timeout: 15000 }), page.click("#upd-page")]);
   await page.unroute(/\/api\/updates\?/);
   ok(!(await page.evaluate(() => caches.keys())).includes("tv-shell-0.0.1-test"), "Reload: the service worker's kept copies are dropped first, then the page loads again");
+  // Encore TV's new look (web-tv/next, AIOStreams' app with Encore's changes: docs/ui-overhaul-research.md section 8):
+  // Account → Try it opens it signed in as you, in Encore's colours; Back to Encore TV comes back. And the source.
+  await page.goto(BASE + "/#/account");
+  await page.waitForSelector(".upd-panel #upd-next", { timeout: 15000 });
+  ok(await page.$eval(".upd-panel a[href='/api/source']", (a) => a.hasAttribute("download")), "Account → App & updates: Encore's source, a download");
+  const nextErrs = [];
+  const onNextErr = (e) => nextErrs.push(String(e));
+  page.on("pageerror", onNextErr);
+  await page.click("#upd-next");
+  await page.waitForFunction(() => /Encore TV's new look/.test(document.body?.textContent || ""), null, { timeout: 20000 });
+  ok(await page.evaluate(() => location.pathname) === "/next/" && await page.title() === "Encore TV",
+    "the new look at /next/: signed in as you, no sign-in to do");
+  ok(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim()) === "255 77 90",
+    "the new look: Encore's coral, not AIOStreams' colours");
+  ok(await page.$eval("[data-luffy-error-image]", (i) => i.getAttribute("src")) === "/next/logo.svg", "the new look: Encore's logo");
+  await Promise.all([page.waitForURL(BASE + "/", { timeout: 15000 }), page.click("text=Back to Encore TV")]);
+  page.off("pageerror", onNextErr);
+  ok(!nextErrs.length, "the new look: Back to Encore TV, and nothing went wrong on it" + (nextErrs.length ? `: ${nextErrs[0]}` : ""));
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");

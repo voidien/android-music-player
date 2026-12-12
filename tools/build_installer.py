@@ -8,10 +8,13 @@ import os
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-INCLUDE = ["Dockerfile", "docker-compose.yml", "docker-compose.tv-kernel.yml", "entrypoint.sh", ".env.example", ".dockerignore", ".gitignore",
+INCLUDE = ["LICENSE", "NOTICE", "Dockerfile", "docker-compose.yml", "docker-compose.tv-kernel.yml", "entrypoint.sh", ".env.example", ".dockerignore", ".gitignore",
            "README.md", "tailscale/serve.json", "tailscale/serve-private.json",
            "tailscale/serve-tv.json", "tailscale/serve-tv-private.json", "server", "web", "web-shared", "web-tv", "tests"]
 SKIP_DIRS = {"__pycache__"}
+# Encore TV's new look, built (tools/build_next.sh): about 11 MB that would be in every release's installer. The
+# installer copies these from the checkout beside it instead (tools/update.sh runs it from there).
+BESIDE = ["web-tv/next", "web-tv/next-source"]
 
 TEMPLATE = '''#!/usr/bin/env python3
 """Encore installer.
@@ -40,6 +43,7 @@ def main():
         with open(path, "wb") as f:
             f.write(zlib.decompress(base64.b64decode(blob)))
         print("  wrote", rel)
+    beside(target)
     os.makedirs(os.path.join(target, "data"), exist_ok=True)
     os.makedirs(os.path.join(target, "tailscale", "state"), exist_ok=True)
     os.makedirs(os.path.join(target, "tailscale", "state-tv"), exist_ok=True)
@@ -58,6 +62,23 @@ def main():
           f"Encore TV (videos) is at https://encore-tv.<your-tailnet>.ts.net")
 
 
+def beside(target):
+    """Encore TV's new look (BESIDE in tools/build_installer.py): copied whole from the checkout this installer is in,
+    its old files gone, as its names change with each build."""
+    import shutil
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for rel in ("web-tv/next", "web-tv/next-source"):   # (BESIDE)
+        src, dst = os.path.join(here, rel), os.path.join(target, rel)
+        if not os.path.isdir(src) or os.path.abspath(src) == os.path.abspath(dst):
+            continue
+        tmp = dst + ".new"
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(src, tmp)
+        shutil.rmtree(dst, ignore_errors=True)
+        os.rename(tmp, dst)
+        print("  copied", rel)
+
+
 if __name__ == "__main__":
     main()
 '''
@@ -70,7 +91,8 @@ def files():
             yield item
             continue
         for d, dirs, names in os.walk(full):
-            dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
+            dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS
+                             and os.path.relpath(os.path.join(d, x), ROOT) not in BESIDE)
             for n in sorted(names):
                 if n.endswith((".pyc", ".tmp")):
                     continue

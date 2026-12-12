@@ -196,7 +196,7 @@ but browsing from the car needs the Android app.
 
 ## Automatic updates
 
-    sudo sh /home/void/projects/encore-src/tools/install-auto-update.sh
+    sudo sh /path/to/encore-src/tools/install-auto-update.sh
 
 Every hour the server checks GitHub (using the access your copy already has, so the repository
 can stay private). A new Android app build goes to phones straight away; new server code

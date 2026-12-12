@@ -1,0 +1,1 @@
+if(window.jmpInfo||window.aiostreamsApp||window.tizen){document.documentElement.classList.add("see-through");var e=document.querySelector('meta[name="color-scheme"]');e&&e.remove()}

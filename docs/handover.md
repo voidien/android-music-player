@@ -1,5 +1,28 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-11: the UI overhaul, Encore TV's new look (step 1 of 5 in 0.2.213)
+
+- **The owner's direction** (memory ui-overhaul-direction-2026-12-11): use AIOStreams' actual front-end code, Encore
+  taking on the AGPL-3.0; Encore stays its own app (not a Jellyfin client), keeps its own backend, and stream links
+  stay on the server. The plan (docs/ui-overhaul-research.md section 8) was approved: "Approve. Let's make this a
+  really nice UI but make it ours." The 5 calls, my picks, told to the owner: the order as planned; `/next/` beside
+  today's page; **Encore's colours and identity** on their components; their Home hero off by default; our Android
+  app taught their bridge.
+- **The steps:** 1 foundations (0.2.213: sign in, the shell, Continue watching / Up next, licence, source) → 2 movies
+  and shows (libraries, items, seasons, episodes, Versions, search, Discover: more routes in `router.ts`) → 3 their
+  player on Encore's streams (Encore's relay; CSP will need `'wasm-unsafe-eval'` for jassub/WebGPU; the app's bridge
+  `window.aiostreamsApp` taught to the TV app; build_next.sh then copies their WebGPU engine) → 4 the rest of Encore TV
+  → 5 the switch (`/next/` → `/`, today's page to `/classic/` for a while).
+- **The fork:** `/home/void/Projects/encore-web`, branch `encore` from their tag v2.39.0, remote `upstream` = their
+  GitHub. Never pushed anywhere yet: it lives only on this PC (its source is in each release's
+  `web-tv/next-source/encore-web.diff`, so nothing is lost). A Forgejo repo for it is still to make (the read token
+  can't create one: ask the owner). How to work in it: AGENTS.md "Encore TV's new look".
+- **Mechanics that bit:** their wording must go in `src/locales/en-GB.po` (`lingui extract --locale en-GB`) or it shows
+  as a code like "xGqD5I"; the ui kit (`packages/ui`) doesn't know `__ENCORE__` (only `packages/web` does: set things
+  from the app, as `luffyImage`); next-themes' inline script is refused by Encore's CSP (skipped in Encore's build);
+  never commit `dist-encore` in the fork (their built JS holds YouTube's public InnerTube key, which a secret scan
+  flags).
+
 ## 2026-11-06 evening: a /solo stretch (17:04 – 21:04 CST): the guide fix, the UI audit, then the audit's plain bugs
 
 - **Briefing answers:** fix the Live TV guide first ("slow or never loads", "no programmes on channels") and release it
@@ -188,6 +211,7 @@
 - **0.2.210:** the decisions page's answers (DgoweWdGFYj7oXn5K2C2bo, 2026-12-11): w3 Wrong episode?'s "It was E…" counts for the whole season (start 1; an episode with no file of the release before it keeps its own); i2 Server stats → Put right by itself, with Undo (`epshift.fixes`, `store.release_shift_undo`: source "undone", not worked out again). Kept: the addon's answers, weekly, 1.7x; no anime (i1 not now).
 - **0.2.211:** Wrong episode? from any device (the owner's phone screenshot, 2026-12-11: a list of "FHD", "FHD"… for what played on the TV): the server keeps each profile's last-played version per episode (`tv_played_versions`, `last_v`), the list's rows have Versions…' lines (`verSub`), Wrong episode? is Versions…' first row; TV app 1.0.195: a Wrong episode? button on the player's controls (`ControlsStyle.wrongB`/`wrongStd`, `MainActivity.openWrongEpisode`).
 - **0.2.212:** Reload after a server update (the owner, 2026-12-11: the apps kept the old page, Reload or closed): Cloudflare in front of `encore-tv.cosmicallyvoid.com` turned `no-cache` on .js/.css into `max-age=14400` (the owner set Browser Cache TTL → Respect Existing Headers); `app.serve_page`/`page_html` serve index.html with its own scripts as `?v=<version>`, and account.js `fresh()` drops the service worker's copies before Reload. Tests: tv_smoke_test "the page's scripts under its version", tv_web_test "Reload: the service worker's kept copies are dropped first".
+- **0.2.213:** the UI overhaul's step 1 (see "2026-12-11: the UI overhaul" at the top; docs/encore-tv.md "The new look"): AIOStreams' web app with Encore's changes (fork `../encore-web`, branch `encore`), built by `tools/build_next.sh` into `web-tv/next` and served at `/next/` (`serve_tv_static`; the old worker leaves it alone); the installer copies it from the checkout (`BESIDE`). Encore is AGPL-3.0 (`LICENSE`, `NOTICE`), its source at `GET /api/source` (signed in; `source_archive`). Tests: tv_smoke_test "the new look at /next/" and "Encore's source", tv_web_test "the new look: …".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
