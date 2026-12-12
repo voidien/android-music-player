@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.268",
+  "date": "2026-12-12",
+  "title": "A long anime's story arcs on its page in the new look",
+  "notes": [
+   "In the new look, a long anime's page lists its story arcs, as the Anime tab's page does: each one's episodes, how many of them are filler, and a link to its first episode"
+  ]
+ },
+ {
   "version": "0.2.267",
   "date": "2026-12-12",
   "title": "A long anime's filler episodes marked in the new look",
@@ -325,14 +333,6 @@
   "title": "Activity in the new look",
   "notes": [
    "The new look's side rail has Activity: what you watched each day, newest first. Your stats' totals (today, this week, this month, the streak) are at the top. Each movie, show and YouTube video is listed with the time you spent on it that day, with the day's total. It comes from Your stats, so Live TV and recordings are left out. Export downloads your history file, and a Your stats button opens today's Your stats page."
-  ]
- },
- {
-  "version": "0.2.228",
-  "date": "2026-12-12",
-  "title": "Leave the kids profile from the new look",
-  "notes": [
-   "In the new look, a kids profile's Account has \"Leave the kids profile\" in place of Sign out. It opens today's Account, where its grown-up's PIN takes the device back, as before. Switch profile is gone from a kids profile's Account and side rail, as a kids profile can't switch."
   ]
  }
 ]

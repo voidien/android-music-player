@@ -161,7 +161,11 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   0.2.267: a long anime's (over 50 first-season episodes) filler episodes are marked Filler in their episode list
   (`fillersOf` in router.ts, from `/api/tv/anime/<id>`'s `filler`, as `aiostreams.filler` for their `episodeMarks`;
   the `fillers` feature on, so their Playback setting Skip fillers in Up next works too; no browser check: no long
-  anime in the fakes). Its seasons and arcs stay on today's page (`/#/anime/<id>`, its link).
+  anime in the fakes). Story arcs since 0.2.268 (`AnimeArcs` in
+  anime.tsx, from the same `/api/tv/anime/<id>`'s `arcs`: TMDB's, for a long anime that is its own TMDB show): each
+  one's episodes, how many are filler, a link to its first episode's page (a Kitsu episode id `kitsu:<id>:<n>` now
+  finds its show in router.ts `showOf` without the show's page first); no browser check (no long anime in the
+  fakes). Its seasons stay on today's page (`/#/anime/<id>`, its link "Seasons and more").
   **Activity** (0.2.229, N23, `lib/encore/activity.ts`): their Activity page (the rail's Activity, `/history`) is
   what you watched each day, from Your stats' counted time (`/api/tv/stats/days?before=`, `stats.days_page`: movies,
   shows, YouTube videos and, since 0.2.231, Live TV channels (`channel:lt:…`, their pages), 14 days a page, newest
