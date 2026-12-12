@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.230",
+  "date": "2026-12-12",
+  "title": "An admin's pages from the new look",
+  "notes": [
+   "In the new look, an admin's Settings → Account has an \"Encore TV server\" card: Profiles & server and Server stats, each opening today's page."
+  ]
+ },
+ {
   "version": "0.2.229",
   "date": "2026-12-12",
   "title": "Activity in the new look",
@@ -380,16 +388,6 @@
    "Both apps' own screens use Material 3, in Encore's red on its near-black (never the wallpaper's colours). Their dialogs (Quality, CC, Sound, the sleep timer, Still watching?, the update prompt) are Material 3 dialogs, still opening at once, and the focused row is as easy to see as before. Encore TV's notifications are in Encore's red.",
    "The TV app's player buttons have Material 3's tonal look: a soft disc behind each icon and a soft pill behind each named button. On focus, the light disc and white ring as before, easy to see from the couch. On a phone too.",
    "The phone remote's Audio and Subtitles can list the TV's tracks on the phone, for a tap to pick one. This comes with the TV app's next update; until then they open the TV's own menu, as now."
-  ]
- },
- {
-  "version": "0.2.190",
-  "date": "2026-11-07",
-  "title": "Both apps on Android 16's SDK, with predictive back",
-  "notes": [
-   "Both apps now target Android 16 (SDK 36), so a phone on Android 16 or 17 runs them natively, not in compatibility mode.",
-   "Back is predictive: on a phone at Home with nothing open, swiping back shows Android's own preview and leaves the app. Anywhere else, Back does what it did: it closes a menu or panel, leaves a full-screen video, or goes back a page. On a TV, Back on Home still says \"Press Back again to leave\".",
-   "The TV app: Back with the caption mover, the Up next card or the screen-off cover showing closes that first, as before."
   ]
  }
 ]

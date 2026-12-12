@@ -101,6 +101,9 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   stats' history file (CSV), Your stats' totals sit on top (Today, This week, This month, the streak: `/Encore/Stats`), and Your stats opens today's
   page (the 30-day chart, top titles). The router
   answers `/AIOStreams/History` and `/AIOStreams/Activity` (no one else's, no sessions); `features.history` is on.
+  **An admin's pages** (0.2.230, N24): the new look's Settings → Account has, for an admin (not a kids profile), an
+  "Encore TV server" card (`encore-admin`, `app/settings/account.tsx`) with Profiles & server and Server stats, which
+  open today's `#/admin` and `#/admin/stats`; the pages themselves are not in the new look yet.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.
   `setKidsProfile` (from `kid` in `/api/me`, `session.ts`) makes `encoreUnmarked` true for everything but a channel
   (no heart, no watched marks), `remindable` false, and the router answers `/Encore/List` and `/Encore/Follows` 403
