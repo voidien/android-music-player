@@ -123,7 +123,9 @@ def watch(vid, cookiefile=None):
     v = BY_ID.get(vid)
     if not v or vid == "gggggggggg1" or (_restricted(cookiefile) and vid in RESTRICTED_OUT):
         raise ProviderError("This video isn't available.")
-    details = {**v, "description": f"About {v['title']}", "likes": 10, "subscribers": 1000,
+    # (Second Video's: a time and links, as the new look's description draws them: 0.2.310)
+    about = f"About {v['title']}" + ("\nJump to 0:03. More: https://youtu.be/vvvvvvvvvv1 and https://example.com/page." if vid == "vvvvvvvvvv2" else "")
+    details = {**v, "description": about, "likes": 10, "subscribers": 1000,
                "chapters": [{"start": 0, "title": "Start"}, {"start": 3, "title": "Middle"}], "upcoming": False,
                **({"began": int(BEGAN)} if v.get("live") else {}),
                "storyboards": [{"level": "sb1", "width": 160, "height": 90, "cols": 5, "rows": 5, "interval": 2.0, "count": 3}]}

@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.310",
+  "date": "2026-12-13",
+  "title": "A YouTube video's page in the new look gets Subscribe, Share, and clickable times and links",
+  "notes": [
+   "A YouTube video's page in the new look: Subscribe and Share, as today's watch page",
+   "A video's description in the new look: its times play from there, its links open"
+  ]
+ },
+ {
   "version": "0.2.309",
   "date": "2026-12-13",
   "title": "The release checks now try the browser's own Back from the new look's player",
@@ -394,14 +403,6 @@
   "title": "A YouTube channel's playlists, Shorts and Live in the new look",
   "notes": [
    "In the new look, a YouTube channel's page has its playlists as a row, and Shorts and Live buttons that open those videos as pages of their own; its search and sort are still on today's channel page"
-  ]
- },
- {
-  "version": "0.2.270",
-  "date": "2026-12-12",
-  "title": "Record the series in the new look's Guide",
-  "notes": [
-   "In the new look's Guide, Record the series beside Record: every airing of the programme on that channel, by its name, from now on; press Series recorded to stop it (it asks first; what it recorded stays)"
   ]
  }
 ]

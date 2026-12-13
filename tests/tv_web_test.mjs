@@ -6039,6 +6039,46 @@ try {
     await vp.waitForFunction(() => document.querySelector("[data-ui=youtube-video-actions] [data-name=video-later]")?.getAttribute("aria-pressed") === "false", null, { timeout: 10000 });
     ok(true, "a video's page in the new look: Watch later (it showed In Watch later) takes it out");
     await vp.close();
+    // (0.2.310) a video's page: Subscribe to its channel, Share, and its description's times and links, as today's
+    // watch page
+    {
+      const sp = await ctx.newPage();
+      const serrs = []; sp.on("pageerror", (e) => serrs.push(String(e)));
+      const subbed = (w) => fetch("/api/tv/subscriptions").then((r) => r.json())
+        .then((d) => d.channels.some((c) => c.id === "UCfakechannel00000000001" && c.encore)).then((on) => w === undefined ? on : on === w);
+      await sp.goto(BASE + "/next/#/item/video:vvvvvvvvvv2");
+      const sub = sp.locator("[data-ui=youtube-video-actions] [data-name=subscribe]:not([disabled])");
+      await sub.waitFor({ timeout: 20000 });
+      const was = await sp.evaluate(subbed);
+      await sub.click();
+      ok(await waitFor(sp, subbed, !was),
+        "a video's page in the new look: Subscribe follows (or leaves) its channel, as today's watch page");
+      await sp.locator("[data-ui=youtube-video-actions] [data-name=subscribe]:not([disabled])").click();
+      await waitFor(sp, subbed, was);
+      // Share: the YouTube link or this site's (copied here: a browser with no share of its own)
+      await sp.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: (u) => { window.__copied.push(u); return Promise.resolve(); } }, configurable: true }); });
+      await sp.locator("[data-ui=youtube-video-actions] [data-name=video-share]").click();
+      await sp.locator("[data-name=share-youtube]").click();
+      await sp.locator("[data-ui=youtube-video-actions] [data-name=video-share]").click();
+      await sp.locator("[data-name=share-encore]").click();
+      const copied = await waitFor(sp, () => window.__copied.length === 2 && window.__copied);
+      ok(copied[0] === "https://youtu.be/vvvvvvvvvv2" && /\/next\/#\/item\/video:vvvvvvvvvv2$/.test(copied[1]),
+        "a video's page in the new look: Share gives the YouTube link or this site's (" + copied.join(" | ") + ")");
+      // the description: a time plays the video from there, a YouTube link opens that video here, others outside
+      const desc = await waitFor(sp, () => {
+        const box = document.querySelector("[data-ui=overview]");
+        const time = box?.querySelector("[data-ui=text-time]"), links = [...(box?.querySelectorAll("[data-ui=text-link]") || [])];
+        return time && links.length === 2 && { time: time.dataset.seek, here: links[0].getAttribute("href"), out: [links[1].getAttribute("href"), links[1].target] };
+      });
+      ok(desc.time === "3" && desc.here === "#/item/video:vvvvvvvvvv1" && desc.out[0] === "https://example.com/page" && desc.out[1] === "_blank",
+        "a video's page in the new look: its description's time and links, as today's (" + JSON.stringify(desc) + ")");
+      await sp.locator("[data-ui=overview] [data-ui=text-time]").click();
+      await sp.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv2\?/.test(location.hash) && /start=3000/.test(location.hash), null, { timeout: 10000 });
+      ok(true, "a video's page in the new look: a time in its description plays it from there");
+      ok(!serrs.length, "a video's page in the new look: no page errors (" + serrs.slice(0, 3).join(" | ") + ")");
+      await sp.close();
+    }
     await mark({ video: { type: "video", id: "vvvvvvvvvv1", title: "First Video" }, liked: false }, "/api/tv/likes");
     await mark({ video: { type: "video", id: "vvvvvvvvvv1", title: "First Video" }, on: false }, "/api/tv/later");
     ok(!errs.length, "the TV app's YouTube buttons in the new look: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
