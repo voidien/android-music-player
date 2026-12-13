@@ -1,7 +1,7 @@
 Encore TV's new look (web-tv/next) is AIOStreams' web app with Encore's changes.
 
   AIOStreams: https://github.com/Viren070/AIOStreams (GNU AGPL-3.0), release v2.39.0
-  Encore's changes: encore-web.diff here (fork commit b7085078e8)
+  Encore's changes: encore-web.diff here (fork commit e78dbc70ca)
 
 To build it: clone AIOStreams, check out v2.39.0, apply the changes (git apply encore-web.diff), then with Node 24 and
 pnpm 11: pnpm install --filter "@aiostreams/web..." and in packages/web: pnpm exec rsbuild build --env-mode encore

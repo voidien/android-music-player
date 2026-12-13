@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.298",
+  "date": "2026-12-13",
+  "title": "The new look's Server stats shows AIOStreams' new releases too",
+  "notes": [
+   "The new look's Server stats (Account → Server stats) now has the same \"AIOStreams\" part as today's page, after Addon rows: what our two copies start from, each AIOStreams release since then with what it adds, fixes and breaks, a security fix marked, and a link to its notes on GitHub",
+   "\"Check now\" asks GitHub at once, as on today's page"
+  ]
+ },
+ {
   "version": "0.2.297",
   "date": "2026-12-13",
   "title": "Server stats → AIOStreams, their new releases since our copies, and a weekly note to admins",
@@ -392,14 +401,6 @@
    "the same YouTube format today's player would pick for this browser, through Encore's server as always",
    "it resumes where you stopped, and keeps your place the way today's player does (Continue watching, Stats and Server stats see it as before)",
    "In a browser, YouTube videos now play in the new look's own player"
-  ]
- },
- {
-  "version": "0.2.258",
-  "date": "2026-12-12",
-  "title": "The Calendar has the Live TV programmes you're reminded of too",
-  "notes": [
-   "The Calendar has the Live TV programmes you're reminded of, opening their channel"
   ]
  }
 ]

@@ -1,5 +1,42 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-13 from 00:15 CST: an 8-hour /solo stretch (3): the TV layout, the AIOStreams cut, the player fixes
+
+- **The briefing (memory `briefing-2026-12-13-solo3`):** the TV layout (copy today's 10-ft layout closely, small
+  releases, checked at 1280 wide) and the AIOStreams fork first (a1 yes, keep WebDAV and NFS; c1 all five catalog
+  changes; g1 a Real-Debrid stand-in); the player fixes after. Questions and the defaults taken: `.claude/solo-questions.md`
+  "Stretch 3", then one decisions page at the end.
+- **Released / queued, one at a time through GitHub's Checks:** 0.2.290 the rail and ring, 0.2.291 a title's page,
+  0.2.292 the focused card's zoom, 0.2.293 Server stats → Addon rows (`server/cathealth.py`), 0.2.294 Live TV through
+  hls.js + seek-recover + `appBackKind`, 0.2.295 the app's corner player on a phone, 0.2.296 the new look at today's
+  size (rem from innerHeight/540 × today's Size `tv.uiSize`), 0.2.297 the weekly AIOStreams note
+  (`server/aioreleases.py`: Server stats → AIOStreams, the admins' Sunday alert), 0.2.298 that note in the new look's
+  Server stats. Each one's line is below with the others.
+- **0.2.292 failed once on GitHub (01:26):** its zoom check found a WIDE card (Continue watching) with 12 px of room
+  for 12.7 px of zoom and ring. Fork zoom commit amended (TV rows `-ms-4`/`ps-4`), the fork stack rebased, 292–298
+  rebuilt on it, and the queue restarted as one chain at 01:33.
+- **0.2.295 failed once on GitHub (02:27):** the phone's Back (`history.back()`) from the player stopped the video:
+  the fork's `usePlayerLeaving` (`components/shell/layout.tsx`) read every way out of the player as "replace", because
+  the router's history index moves a render before its matches. Fixed (the player's own index kept until the location
+  has left it; an entry the router didn't make, a typed link or an outside hash, still reads "replace": the second
+  GitHub run caught that; encore-app-corner2 de8279d48), 295–298 rebuilt. In a browser its Back now follows
+  Settings → Player → Back too (the mini player). Found with a quick local run of only that block: tv_web_test's setup (lines 1–175), the
+  addon, then the block. Also `tools/gh-ci.sh` now waits until the run is completed (its `gh run watch` quit early once).
+- **0.2.296 and 0.2.297 failed on GitHub, test races only (03:30, 04:10, 04:25):** 296's size check measured the
+  first card's frame, a wide Continue watching card (now a poster's, `basis-[9rem]`); 297's anime-plan check never saw
+  its row (rows load only within 400 px, `useNear`, and the admins' Sunday AIOStreams alert adds a row at the top of
+  Home: it scrolls to the row now); then 296's size check took a poster before its frame was drawn (it waits for
+  `[data-focus-frame]` now) and the Versions check read the names before they were shown (it waits for `innerText`).
+- **The stretch's decisions page:** https://claude.ai/artifact/8DMr3iyX21bnPpDBZnLxTY (db collection `picks`; slug
+  3a69be10-91aa-4fac-aa7c-4175e68d5507): t1–t5 the TV look, f1–f6 the cut, p1–p2 the browser's Back, i1 ideas.
+- **The cut (`../aiostreams-streams`, branch `streams` of encore-web, NOT pushed, nothing on the owner's server):**
+  a1 (WebDAV and NFS kept), a7, a10, g1 (`encore-rd/`: the RD account's files in the shares + a qBittorrent-style API,
+  tested against a fake RD), c1 3–5 (the Catalogs step); then, from its first look in a browser on the test container
+  (`docker build -f Dockerfile.encore -t encore-aiostreams:test`), New and best (RPDB) asks for the RPDB key first, and
+  the dashboard stops polling the removed engine. Map: `encore/CUT.md`, `encore/CATALOGS.md`.
+- **Left for the owner:** the stretch's decisions page (the TV menu's 12 items, Search's pill order, grid zoom, the
+  cut's defaults, a Trakt sign-in, the community trust list); pushing `streams`; booking the move to the cut (a11).
+
 ## 2026-12-12 from 15:30 CST: an 8-hour /solo stretch (carries on the afternoon's queue): kids profiles in the new look
 
 - **~20:56 the owner's direction, "it decides the future of the build":** fork the AIOStreams they self-host (the
@@ -501,6 +538,7 @@
 - **0.2.295:** the corner player in the app on a phone (held since 0.2.290's try), fork `encore-app-corner2` (the corner commits from `encore-app-corner` on `encore-live-hls`, without 9fa0246cdb's history-index try): `app-engine.ts` `appCorner`/`appCornerGone` (bridge `videoCorner`, `dockOpen` taps), `appBackTo`, `appCornerReady` (session.ts counts the app's corner as a mini player's place), `mini-player.tsx`, `app-watch-page.tsx`. It rests on 0.2.294's `appBackKind` (the stale "tab" Back was why it failed on the owner's phone). Tests: tv_web_test "Back on the app's video leaves it, the video plays on in the corner…", "a tap on the corner video…", "the page's own Back arrow…", "the phone's Back (the page's history)…", "closing the corner player…". Untested on a phone.
 - **0.2.296:** the new look at today's 10-foot size (TV look step 4), fork `encore-tv-size`: `lib/tv.ts` `tenFootSize` (Encore only) sets the root font to 16 × max(1, min(4, innerHeight/540)) × today's Size (`tv.uiSize`, 0.7–1.3, as web-tv/app.js `Layout`), on resize too; breakpoints stay (media queries use the browser's rem). Cards in rem as today's (`media-row.tsx` TV basis 10.375rem/15.5rem = today's 150/232 px art + 1rem gap); item title `[[data-tv]_&]:lg:text-[1.6rem]` (today's TV h1); the stacked rail's sizes in em with `font-size: min(1rem, 100vh / (5 + 3.4 × items))` so its ~12 items fit (today's has 7). Measured at 1280×720: Size 100% root 21.33 px, poster 200 px, title 34 px; 70% → 140 px; 130% → 260 px; rail fits at all. Tests: tv_web_test "today's size…", "today's Size (70%) as well…", rail width ≤ 120.
 - **0.2.297:** the weekly upstream note (AIOStreams fork a2/a9): `server/aioreleases.py` reads GitHub's AIOStreams releases (`AIOSTREAMS_RELEASES_URL`, per_page=100, stable `vX.Y.Z` only; empty turns it off), every 12 h into `DATA_DIR/upstream-releases.json` (last good list kept on a failure); bases = the cut (`AIOSTREAMS_CUT_BASE`, v2.39.1) and the new look (`web-tv/next-source/README.txt`, v2.39.0). Server stats → AIOStreams (`aioReleases` in web-shared/admin.js, "Check now" = POST `/api/admin/upstream/check`; GET `/api/admin/upstream`). Admins' alert Sunday–Tuesday (`week_alert`, kind "wrong", key `upstream:<sunday>`). The new look's Server stats doesn't show it yet (no fork change). Tests: test_aioreleases.py, mock_media `/github/releases`, tv_addons_test and tv_web_test "AIOStreams" checks.
+- **0.2.298:** the new look's Server stats → AIOStreams (a2/a9 after 0.2.297), fork `encore-stats-aio`: `app/admin/stats.tsx` `Upstream` (part `aiostreams` after `catalogs`; `GET /api/admin/upstream`, Check now `[data-name=aio-check]` = POST `/api/admin/upstream/check`; releases `[data-aio-tag]`, linked to github.com/Viren070/AIOStreams/releases). Tests: tv_web_test's parts list and "the new look's Server stats: AIOStreams…".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

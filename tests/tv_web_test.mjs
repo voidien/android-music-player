@@ -2840,9 +2840,17 @@ try {
       && document.querySelectorAll("[data-ui=stats-part][data-name=bandwidth] [data-ui=stat]").length === 4
       && !document.querySelector("[data-ui=server-stats] [data-ui=stats-part] .animate-pulse"), null, { timeout: 20000 });
     const statParts = await page.$$eval("[data-ui=stats-part]", (p) => p.map((x) => x.dataset.name).join());
-    ok(statParts === "health,wrong,catalogs,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
+    ok(statParts === "health,wrong,catalogs,aiostreams,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
       && /Last 7 days/.test(await page.locator("[data-ui=stats-part][data-name=bandwidth]").innerText()),
-      "the new look's Server stats: Health, What went wrong, Addon rows, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
+      "the new look's Server stats: Health, What went wrong, Addon rows, AIOStreams, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
+    // (0.2.298, the owner's a2/a9) its AIOStreams part: Check now reads mock_media.py's pretend GitHub
+    const aioPart = page.locator("[data-ui=stats-part][data-name=aiostreams]");
+    await aioPart.locator("[data-name=aio-check]").click();
+    await aioPart.locator('[data-aio-tag="v99.1.0"]').waitFor({ timeout: 20000 });
+    const aioNew = (await aioPart.innerText()).replace(/\s+/g, " ");
+    ok(/Security/.test(aioNew) && /debrid: close a security hole/.test(aioNew) && /on v2\.\d+\.\d+/.test(aioNew) && !/nightly|smart-tv/.test(aioNew)
+      && !(await aioPart.locator('[data-aio-tag="v1.0.0"]').count()),
+      "the new look's Server stats: AIOStreams, their releases since our copies, a security fix marked, no nightlies, their apps' or older ones (" + aioNew.slice(0, 200) + ")");
     ok(await page.locator("[data-ui=stats-part][data-name=speed] [data-ui=speed-row]").count() > 0,
       "the new look's Server stats: Speed, how long things took");
     await noError("Server stats");
