@@ -2382,7 +2382,7 @@ try {
     await page.goto(BASE + "/next/#/person/" + encodeURIComponent("person:A. Actor"));
     await page.waitForFunction(() => /Test Actor|A\. Actor/.test(document.querySelector("h1")?.textContent || ""), null, { timeout: 15000 });
     await noError("a person's page (from a cast name)");
-    await page.goto(BASE + "/next/#/search?q=Test");
+    await page.goto(BASE + "/next/#/search?in=titles&q=Test");
     await page.waitForFunction(() => /Test Show/.test(document.body?.innerText || "") && /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     ok(true, "the new look: search");
     // YouTube in the new look (0.2.222): a library in Discover, your lists as its filters; a video plays on today's watch page
@@ -2514,9 +2514,9 @@ try {
         "the new look: Search YouTube from its library finds videos alone, never movies or shows");
       await page.waitForURL((u) => /q=Test/.test(u.hash) && u.hash.includes("in=youtube"), { timeout: 10000 });
       await noError("YouTube's own search");
-      await page.goto(BASE + "/next/#/search?q=Test");
+      await page.goto(BASE + "/next/#/search?in=titles&q=Test");
       await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || ""), null, { timeout: 15000 });
-      ok(!/First Video/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "…and the main search still finds no YouTube");
+      ok(!/First Video/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "…and Movies and shows still finds no YouTube");
     }
     // YouTube channels' and playlists' pages in the new look (0.2.246): their videos, Subscribe, from a video's page and the search
     {
@@ -6217,7 +6217,7 @@ try {
     await hp.close();
   }
   // A YouTube tab in the new look (0.2.284, the owner's i7): after Home, opening on your subscriptions; Discover
-  // isn't marked while there. Search's pills: Movies and shows | YouTube, a press apart and never mixed (N31)
+  // isn't marked while there. Search's pills: YouTube | Movies and shows | Anime, a press apart and never mixed (N31, t4)
   {
     const yp = await ctx.newPage();
     const errs = []; yp.on("pageerror", (e) => errs.push(String(e)));
@@ -6249,16 +6249,35 @@ try {
       ok(!(await yp.getByRole("option", { name: /^YouTube/ }).count()), "the new look's Discover: YouTube isn't one of its catalogs");
       await yp.keyboard.press("Escape");
     }
+    // (0.2.307, the owner's t4: YouTube | Movies and shows | Anime, as today's page; YouTube until one is picked, then the last pick)
+    await yp.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("encore-search-in:")).forEach((k) => localStorage.removeItem(k)));
     await yp.goto(BASE + "/next/#/search?q=" + encodeURIComponent("Test"));
-    await yp.locator("[data-name=search-in-youtube]").waitFor({ timeout: 15000 });
-    ok((await yp.locator("[data-name=search-in-titles]").getAttribute("aria-pressed")) === "true", "the new look's Search: Movies and shows by default");
+    await yp.locator("[data-name=search-in-anime]").waitFor({ timeout: 15000 });
+    const pills = await yp.locator("[data-ui=search-in] [data-name]").evaluateAll((b) => b.map((x) => x.dataset.name));
+    ok(pills.join() === "search-in-youtube,search-in-titles,search-in-anime", "the new look's Search: YouTube first, then Movies and shows, then Anime (" + pills.join(",") + ")");
+    ok((await yp.locator("[data-name=search-in-youtube]").getAttribute("aria-pressed")) === "true"
+      && /Search YouTube/.test(await yp.locator("[data-ui=page-title]").innerText()), "the new look's Search: YouTube by default, as today's page");
+    await yp.locator("[data-name=search-in-titles]").click();
+    await yp.waitForFunction(() => /in=titles/.test(location.hash) && /q=Test/.test(location.hash), null, { timeout: 10000 });
+    await yp.waitForFunction(() => /Test Movie/.test(document.querySelector("[data-ui=search-results]")?.innerText || ""), null, { timeout: 15000 });
+    ok((await yp.locator("[data-name=search-in-titles]").getAttribute("aria-pressed")) === "true", "the new look's Search: the Movies and shows pill searches the addon alone, the term kept");
+    await yp.goto(BASE + "/next/#/search");
+    await yp.locator("[data-name=search-in-titles][aria-pressed=true]").waitFor({ timeout: 15000 });
+    ok(true, "the new look's Search: starts on the last pick, as today's page");
+    await yp.goto(BASE + "/next/#/search?in=titles&q=Test");
+    await yp.locator("[data-name=search-in-anime]").click();
+    await yp.waitForFunction(() => /in=anime/.test(location.hash) && /q=Test/.test(location.hash), null, { timeout: 10000 });
+    const animeCard = await yp.waitForFunction(() => {
+      const row = document.querySelector("[data-row='search:anime']");
+      return !!row && /Test/.test(row.innerText) && !document.querySelector("[data-row='search:movies'], [data-row='search:youtube']");
+    }, null, { timeout: 20000 }).then(() => true, () => false);
+    ok(animeCard && /Search anime/.test(await yp.locator("[data-ui=page-title]").innerText()), "the new look's Search: the Anime pill searches AniList alone, the term kept");
+    const animeHref = await yp.locator("[data-row='search:anime'] a[href]").first().getAttribute("href").catch(() => "");
+    ok(/kitsu/.test(decodeURIComponent(animeHref || "")), "the new look's Search: an anime found opens as its show (" + animeHref + ")");
     await yp.locator("[data-name=search-in-youtube]").click();
     await yp.waitForFunction(() => /in=youtube/.test(location.hash) && /q=Test/.test(location.hash), null, { timeout: 10000 });
     await yp.waitForFunction(() => document.querySelector("[data-name=search-in-youtube]")?.getAttribute("aria-pressed") === "true", null, { timeout: 10000 });
-    ok(/Search YouTube/.test(await yp.locator("[data-ui=page-title]").innerText()), "the new look's Search: the YouTube pill searches YouTube alone, the term kept");
-    await yp.locator("[data-name=search-in-titles]").click();
-    await yp.waitForFunction(() => !/in=youtube/.test(location.hash) && /q=Test/.test(location.hash), null, { timeout: 10000 });
-    ok(true, "the new look's Search: back to movies and shows, the term kept");
+    ok(/Search YouTube/.test(await yp.locator("[data-ui=page-title]").innerText()), "the new look's Search: back to YouTube, the term kept");
     ok(!errs.length, "the new look's YouTube tab and Search pills: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await yp.close();
   }

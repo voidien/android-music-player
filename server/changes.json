@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.307",
+  "date": "2026-12-13",
+  "title": "The new look's Search puts YouTube first, and has Anime too",
+  "notes": [
+   "The new look's Search: YouTube first, then Movies and shows, then Anime, as today's page",
+   "Search opens on YouTube, then on the last one you picked"
+  ]
+ },
+ {
   "version": "0.2.306",
   "date": "2026-12-13",
   "title": "The TV app's YouTube buttons work in the new look, with a panel over the video",
@@ -393,14 +402,6 @@
   "title": "A long anime's story arcs on its page in the new look",
   "notes": [
    "In the new look, a long anime's page lists its story arcs, as the Anime tab's page does: each one's episodes, how many of them are filler, and a link to its first episode"
-  ]
- },
- {
-  "version": "0.2.267",
-  "date": "2026-12-12",
-  "title": "A long anime's filler episodes marked in the new look",
-  "notes": [
-   "In the new look, a long anime's filler episodes (from Anime Filler List, as on the Anime tab's page) are marked Filler in its episode list, and Playback's Skip fillers lets Up next pass them by"
   ]
  }
 ]
