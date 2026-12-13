@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.309",
+  "date": "2026-12-13",
+  "title": "The release checks now try the browser's own Back from the new look's player",
+  "notes": [
+   "Behind the scenes: the release checks try the browser's Back from the new look's player"
+  ]
+ },
+ {
   "version": "0.2.308",
   "date": "2026-12-13",
   "title": "The new look's Home opens with \"Hi\" and a box that searches YouTube, as today's Home",
@@ -394,14 +402,6 @@
   "title": "Record the series in the new look's Guide",
   "notes": [
    "In the new look's Guide, Record the series beside Record: every airing of the programme on that channel, by its name, from now on; press Series recorded to stop it (it asks first; what it recorded stays)"
-  ]
- },
- {
-  "version": "0.2.269",
-  "date": "2026-12-12",
-  "title": "Record in the new look's Guide",
-  "notes": [
-   "In the new look's Guide, the programme you're on has Record (on now, or later), as today's Guide has it; press it again to take it off (it asks first once something of it is recorded); Record a series is still on today's Guide"
   ]
  }
 ]

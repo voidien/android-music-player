@@ -3095,6 +3095,23 @@ try {
     ok(!/#\/play\//.test(await page.evaluate(() => location.hash))
       && await page.evaluate(() => [...document.querySelectorAll("video")].some((v) => !v.paused)),
       "the new look's player in a browser: Back keeps it playing in the mini player (Settings → Player → Back: Stop, as before)");
+    // (0.2.309, the owner's p2) the browser's own Back from the player, as its Back button: the page you came from, the
+    // video playing on in the mini player (0.2.295: Settings → Player → Back at mini, the default)
+    await page.goto(BASE + "/next/#/");
+    await page.reload();
+    await page.locator("[data-ui=home-rows]").waitFor({ timeout: 20000 });
+    ok(!(await page.locator("[data-ui=mini-player]").count()), "the new look's player in a browser: no mini player before (the browser's Back check)");
+    // (opened as a person does, by an in-app link through the router's history: a hash set from outside counts as
+    // "replace", which stops it, as layout.tsx says)
+    await page.evaluate(() => { const a = document.createElement("a"); a.href = "#/play/episode:tt0000002:2:1"; a.textContent = "play";
+      document.querySelector("main")?.append(a); a.click(); a.remove(); });
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return !!v && !v.paused && v.currentTime > 2; }, null, { timeout: 30000 });
+    await page.goBack();
+    await page.locator("[data-ui=mini-player]").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const backed = await page.evaluate(() => ({ hash: location.hash, playing: [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 2) }));
+    ok(!/#\/play\//.test(backed.hash) && backed.playing,
+      "the new look's player in a browser: the browser's Back too keeps it playing in the mini player (" + JSON.stringify(backed) + ")");
     await page.unroute(/\/api\/tv\/addon\/media\/series\/tt0000002:2:1\//);
     // several versions: their Versions list, with Encore's
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
