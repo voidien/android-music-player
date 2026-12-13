@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.287",
+  "date": "2026-12-12",
+  "title": "In the app on a phone, the video's page under the video, not a second player; Back to the mini player",
+  "notes": [
+   "In the Encore TV app on a phone (or a tablet), the app draws the video and its own controls above the page, as with today's page; the new look drew its whole player again under it (two play buttons, two bars). Now the page under the video is the video's page: its name and description, Save to playlist and comments for a YouTube video, Pick a version for a movie or an episode. Turned sideways, the video fills the screen as before",
+   "In a browser, Back from the player keeps it playing in the mini player on the page (your 21:50 ask); Settings → Player → Back in the player sets it back to Stop. In the app, Back still stops for now: the app's own corner player is the next piece"
+  ]
+ },
+ {
   "version": "0.2.286",
   "date": "2026-12-12",
   "title": "Discover's movies and shows back, the best version by itself, Edit Home for your addon's rows",
@@ -364,14 +373,6 @@
   "title": "Server stats in the new look",
   "notes": [
    "For admins, Server stats are in the new look: Health, What went wrong, Put right by itself (with Undo), Bandwidth, Speed (with Export) and the server's errors, updating as you look."
-  ]
- },
- {
-  "version": "0.2.247",
-  "date": "2026-12-12",
-  "title": "New for you in the new look",
-  "notes": [
-   "The new look has a bell in its navigation, with a dot while something's new: New episodes of shows you follow, anime you're watching, new videos from channels with a bell, and your reminders. Its page lists them, newest first, and each opens where it always has."
   ]
  }
 ]

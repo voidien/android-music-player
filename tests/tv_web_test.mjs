@@ -3066,6 +3066,12 @@ try {
     await waitFor(page, () => fetch("/api/tv/shows/skips/series/tt0000002:2:2?len=360").then((r) => r.json())
       .then((d) => d.learned.some((x) => x.category === "intro" && x.start >= 3 && x.start < 8 && Math.abs(x.end - 50) < 2)), null, { timeout: 20000 });
     ok(true, "the new look's player: a skip by hand early in an episode, learned for the show (its next episodes' Skip intro)");
+    await page.mouse.move(400, 300);
+    await page.locator("[data-ui=player-button][data-name=exit]").first().click({ timeout: 10000 });
+    await page.locator("[data-ui=mini-player]").waitFor({ timeout: 15000 });
+    ok(!/#\/play\//.test(await page.evaluate(() => location.hash))
+      && await page.evaluate(() => [...document.querySelectorAll("video")].some((v) => !v.paused)),
+      "the new look's player in a browser: Back keeps it playing in the mini player (Settings → Player → Back: Stop, as before)");
     await page.unroute(/\/api\/tv\/addon\/media\/series\/tt0000002:2:1\//);
     // several versions: their Versions list, with Encore's
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
@@ -5849,6 +5855,13 @@ try {
     // it, as today's page does; the app's Back on it goes back to the page, and the video stops and goes
     ok(await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "showVideo" && l[1] === true)),
       "the new look in the app: the app's video view shows what plays (not out of sight)");
+    // (0.2.287, the owner's note: two play buttons and two bars) on a phone the app's video and controls are above the
+    // page: under them the video's page, not a second player
+    await nl.locator("[data-ui=app-watch]").waitFor({ timeout: 15000 });
+    ok(/Test Movie|tt0000047|\w/.test(await nl.locator("[data-ui=app-watch-title]").innerText())
+      && !(await nl.locator("[data-ui=player-controls], [data-ui=seek-bar]").count()),
+      "the new look in the app (a phone): under the app's video, the video's page, not a second player");
+    ok(await nl.locator("[data-name=app-watch-versions]").count() === 1, "the new look in the app (a phone): Pick a version there");
     await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
     ok(await waitFor(nl, () => !/#\/play\//.test(location.hash) && window.__fake.log.some((l) => l[0] === "stop")
       && window.__fake.log.filter((l) => l[0] === "showVideo").at(-1)?.[1] === false),
