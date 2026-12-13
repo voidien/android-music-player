@@ -3018,6 +3018,11 @@ try {
       await page.waitForTimeout(500);
       ok(!(await page.locator("[data-ui=anime-airing]").count()), "the new look's Anime: Airing this week only under All");
       await page.goto(BASE + "/next/#/discover/view:anime:all");
+      // its cards' corner, as today's: the next episode and when while it airs, else ★ its score
+      const corners = page.locator("[data-ui=video-corner][data-kind=anime]");
+      await corners.first().waitFor({ timeout: 15000 });
+      const said = (await corners.allInnerTexts()).map((x) => x.trim());
+      ok(said.some((x) => /^★ \d/.test(x) || /^Ep \d+ /.test(x)), "the new look's Anime: a card's corner says ★ its score or its next episode, as today's (" + said.join(" | ") + ")");
     }
     // (0.2.324) an anime you're watching says the episode you're on under its card, as today's Anime tab (Ep 3 / 4)
     {

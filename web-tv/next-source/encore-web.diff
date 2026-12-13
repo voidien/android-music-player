@@ -9871,14 +9871,15 @@ index a3e506391..1e444866f 100644
          ) : (
 diff --git a/packages/web/src/components/media/video-corner.tsx b/packages/web/src/components/media/video-corner.tsx
 new file mode 100644
-index 000000000..127b5b6ce
+index 000000000..57638c130
 --- /dev/null
 +++ b/packages/web/src/components/media/video-corner.tsx
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,80 @@
 +import type React from 'react';
 +import { Trans } from '@lingui/react/macro';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { startsText } from '@/lib/format';
++import { CORNER } from '@/lib/encore/anime';
 +
 +const length = (s: number) => {
 +  const h = Math.floor(s / 3600);
@@ -9906,9 +9907,21 @@ index 000000000..127b5b6ce
 +
 +/** A YouTube video card's corner, as today's: LIVE, when a stream yet to start begins, or its length (Encore). */
 +export function VideoCorner({ item }: { item: BaseItemDto }) {
-+  if (!item.Id?.startsWith('video:')) return null;
 +  const tags = item.Tags ?? [];
 +  const box = 'rounded px-1.5 py-0.5 text-xs font-semibold shadow';
++  // (an anime's: its next episode and when, or ★ its score, as today's Anime tab: lib/encore/anime.ts)
++  const anime = tags.find((x) => x.startsWith(CORNER));
++  if (anime)
++    return (
++      <span
++        data-ui="video-corner"
++        data-kind="anime"
++        className={`${box} bg-black/80 text-white`}
++      >
++        {anime.slice(CORNER.length)}
++      </span>
++    );
++  if (!item.Id?.startsWith('video:')) return null;
 +  if (tags.includes('yt-live'))
 +    return (
 +      <span
@@ -15268,10 +15281,10 @@ index 000000000..b606665b3
 +  a.link?.startsWith('#/') ? `/${a.link}` : '/#/alerts';
 diff --git a/packages/web/src/lib/encore/anime.ts b/packages/web/src/lib/encore/anime.ts
 new file mode 100644
-index 000000000..42e43f87a
+index 000000000..572e074e7
 --- /dev/null
 +++ b/packages/web/src/lib/encore/anime.ts
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,269 @@
 +/*
 + * Encore TV's Anime tab in the new look (step 4, a first piece): one library in Discover (`view:anime:all`), your
 + * anime list by its statuses (server/anime.py's list; AniList's when connected), then this season's and trending
@@ -15300,6 +15313,8 @@ index 000000000..42e43f87a
 +  episodes?: number | null;
 +  /** (a later season's or part's name, as today's card says it) */
 +  part?: string | null;
++  /** AniList's average score out of 10 (today's card's ★ 8.1). */
++  score?: number | null;
 +  /** The next episode's air time (seconds) and number, from AniList. */
 +  next?: { at?: number | null; episode?: number | null } | null;
 +  entry?: {
@@ -15398,7 +15413,22 @@ index 000000000..42e43f87a
 +    ANIME_VIEW_ID
 +  );
 +  const line = listLine(c);
-+  return line ? { ...item, Taglines: [line] } : item;
++  const corner = animeCorner(c);
++  return {
++    ...item,
++    ...(line ? { Taglines: [line] } : {}),
++    ...(corner ? { Tags: [...(item.Tags ?? []), CORNER + corner] } : {}),
++  };
++}
++
++/** A card's corner, as today's Anime tab: the next episode and when it airs while it's airing, else ★ its score
++ * (VideoCorner shows it). */
++export const CORNER = 'encore-corner:';
++
++function animeCorner(c: AnimeCard): string {
++  if (c.next?.at && c.next.episode)
++    return t`Ep ${c.next.episode} ${airsLabel(c.next.at)}`;
++  return c.score ? `★ ${c.score}` : '';
 +}
 +
 +/** Anime in Discover, when this profile has the Anime tab. */

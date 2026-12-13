@@ -98,6 +98,9 @@
   an endless grid, so a row under it couldn't be reached); the gap before a channel's or playlist's name is its picture,
   which the Checks' fake server can't load. Also: the anime page check in tv_web_test waits for the title, not the
   backdrop (`img[alt=""]`, hidden until it loads since 0.2.323), which failed the 0.2.323 commit's own run twice.
+- **0.2.326, anime cards' corner in the new look** (324's pictures): the next episode and when while it airs, else ★
+  AniList's score, as today's Anime tab (`animeCorner`, tag `encore-corner:` in the fork's `lib/encore/anime.ts`, shown by
+  `VideoCorner` as `data-kind=anime`). tv_web_test checks it under Anime, All.
 - **15:32 the owner's format (the owner: "update the format to be a little better"):** Tamtaro's custom format
   (superscripts, small caps, zero-width spacing; no ⏱️/🌱/🗣️ for Encore to read) replaced by a clean one in Prism's
   style that Encore parses: name `1080p ⚡ Ready (RD)` / `⏳ Not ready (RD)`, lines title · quality/HDR/encode/⏱️ ·
