@@ -233,8 +233,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   what plays to the app's own player over the calls today's page makes (`EncoreTVAndroid.play`/`pause`/`resume`/
   `seek`/`stop`, `window.__encoreTVNative` back), so no new app version. The new look's Settings → Account has The
   new look on this device (`lib/encore/new-look.ts`): Play in the app's player (off: today's player plays it, as
-  before) and Back to today's Encore TV (both keys off, today's Home). Its Switch profile opens today's `#/who`
-  (Who's watching? over Home; closed without switching, on to the new look again). A locked session's 423 sends the
+  before) and Back to today's Encore TV (both keys off, today's Home). Its Switch profile opened today's `#/who`
+  (Who's watching? over Home; closed without switching, on to the new look again) until 0.2.279 brought Who's
+  watching? into the new look (below); when the app asks it as it starts, today's page sends the device to
+  `/next/?who=1` instead of asking itself (`NewLook.open(false, Who.asking())`). A locked session's 423 sends the
   new look to today's page for its number pad. Each start sent there counts as a try (`encore.newLook.tries`) until
   its layout is up and clears it; after two that never got that far (a WebView too old for it, say), today's page turns
   it off for the device and says so, rather than the app opening at a page that doesn't work, with no way back.
@@ -248,7 +250,7 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   programme says reminders aren't on a kids profile. The server already filters every list to the kid's level; the
   kids profile's own Home, bedtime and Leave (with the PIN) stay on today's page. The new look's Account (0.2.228, N22)
   has Leave the kids profile in place of Sign out: it opens today's `#/account`, whose PIN pad takes the device back;
-  `useCanSwitch` is false for a kid, so no Switch profile there or in the rail.
+  `useCanSwitch` was false for a kid, so no Switch profile there or in the rail (since 0.2.279 it is there, below).
   **Since 0.2.242** (the owner's answer to N21 on the step 4 page, 2026-12-12): a kids profile opening `/next/` goes to
   today's page (`adopt` in `session.ts`) until the new look's kids piece is whole; the code above stays for then.
   **Since 0.2.273 the kids piece is whole** (the briefing's default, 2026-12-12), so a kids profile stays in `/next/`
@@ -259,8 +261,20 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   PIN for 30; it goes when `/api/kids/status` says bedtime's over); Ask to watch under a search's results
   (`AskToWatch`: the titles Encore leaves in as `{"type": "locked"}`, on the grown-up's phone or their PIN here:
   allowed for today); and Account's Leave the kids profile opens its own PIN pad (`LeaveKids`, `POST /api/kids/leave`)
-  instead of today's Account. `PinPad` takes a remote's or a keyboard's number keys too. Still on today's page:
-  Who's watching? (N46).
+  instead of today's Account. `PinPad` takes a remote's or a keyboard's number keys too.
+  **Who's watching? in the new look** (0.2.279, the owner's N46: "I like Encore's, just change the appearance";
+  `features/who/who.tsx` in the fork): today's (server/devices.py), drawn in the new look's style: the profiles
+  signed in on this device and their kids profiles (`GET /api/tv/profiles`), each marked Kids, PIN, Now; Add a
+  profile (`POST /api/auth/logout {switch}`, then its sign-in) when not on a kids profile; Not now (and Back, Escape);
+  a PIN on the `PinPad`, titled whose PIN it takes ("<grown-up>'s PIN for <name>"), sent with
+  `POST /api/tv/profiles/switch`, which loads `/next/` again as the picked profile. `WhoHost` in the layout opens it
+  for Switch profile (`openWho`, from `switchUser` in `session.ts`) and for `?who=1` (the app starting). Switch
+  profile shows (Settings → Account, the rail) wherever the device has more than one profile (`useCanSwitch` from
+  `useWhoProfiles`), a kids profile too: leaving it takes a grown-up's PIN, as on today's page. Upstream's Who's
+  watching card (Ask when the app opens) is hidden: the app asks. It also carries today's ways back for a TV locked
+  to a kids profile (15 minutes out of sight, 30 unused with nothing playing: `POST /api/tv/profiles/start`) and asks
+  again after four hours away on a TV with several profiles. The rail's or Account's Switch profile, an app start,
+  a kid's PIN: tv_web_test "Who's watching? in the new look".
   **The grown-up's side since 0.2.274** (`features/kids/grown-up.tsx`): Settings → Account has Kids profiles
   (`KidsProfiles`: their asks with Yes / Always / No, each kid's age level, bedtimes, channels (suggested or found,
   taken off), titles allowed (taken off), devices locked to it (Unlock), What <kid> watched, Put this device in its

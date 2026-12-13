@@ -1300,6 +1300,9 @@ def main():
         check("a title it may not see: not even its page (R)", tvbox.req("/api/tv/addon/meta/movie/tmdb:102")[0] == 403)
         check("nor play it", tvbox.req("/api/tv/addon/streams/movie/tmdb:102")[0] == 403)
         check("one it may: its page (PG, asked by IMDb id)", tvbox.req("/api/tv/addon/meta/movie/tt0000001")[0] != 403)
+        today = time.strftime("%Y-%m-%d")
+        check("its Calendar opens (0.2.274: its own follows, Remind me's and anime list; it was refused, so the page said it couldn't load)",
+              tvbox.req(f"/api/tv/addon/calendar?from={today}&to={today}")[0] == 200)
         st_, _, body = tvbox.req("/api/tv/addon/similar/movie/tt0000001")
         check("borrowed tracks: not for a kids profile", tvbox.req("/api/tv/addon/borrow", "POST", {"kind": "movie", "item": "tt0000048", "v": "0" * 16})[0] == 403)
         kr = tvbox.j("/api/tv/recap")

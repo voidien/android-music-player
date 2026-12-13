@@ -5857,6 +5857,76 @@ try {
     ok(!nlErrs.length, "the new look in the app: no page errors (" + nlErrs.slice(0, 3).join(" | ") + ")");
     await nlc.close();
   }
+  {   // --- (0.2.279, the owner's N46) Who's watching? in the new look: today's (server/devices.py), in its style; the app
+    // opens the new look with it when it asks as it starts; Switch profile in Settings; a kids profile switches with a PIN
+    const wc = await browser.newContext({ viewport: { width: 1280, height: 800 }, userAgent: "Mozilla/5.0 (Linux; Android 12) EncoreTVAndroid/1.0.999" });
+    await wc.addInitScript(FAKE);
+    await wc.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; window.EncoreTVAndroid.deviceName = () => "Den TV"; });
+    const errs = [];
+    const post = (p, path, body) => p.evaluate(([u, b]) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), [path, body]);
+    const who = (p) => p.evaluate(async () => (await (await fetch("/api/auth/state")).json()).user?.username);
+    await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "robin", password: "password99" }) }));
+    let wp = await wc.newPage();
+    await wp.goto(BASE + "/");
+    await post(wp, "/api/auth/login", { username: "viewer", password: "long enough pw" });
+    await post(wp, "/api/auth/logout", { switch: true });   // (Add a profile)
+    await post(wp, "/api/auth/login", { username: "robin", password: "password99" });
+    await wp.evaluate(() => { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); });
+    await wp.close();
+    wp = await wc.newPage();   // (the app starting: a new page, so a new run)
+    wp.on("pageerror", (e) => errs.push(e.message));
+    await wp.goto(BASE + "/#/");
+    await wp.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 });
+    const cover = wp.locator("[data-ui=whos-watching]");
+    await cover.waitFor({ timeout: 15000 });
+    const names = await cover.locator("[data-ui=who-name]").allInnerTexts();
+    ok(JSON.stringify(names) === JSON.stringify(["viewer", "robin", "Add a profile"]) && !(await wp.$("#who")) && !/who=1/.test(wp.url()),
+      "Who's watching? in the new look: the app starting on a TV with two profiles opens the new look with it (not today's) " + JSON.stringify(names));
+    ok(await wp.evaluate(() => document.activeElement?.getAttribute("data-current") === "true" && /Now/.test(document.activeElement.textContent)),
+      "Who's watching? in the new look: the remote starts on who's in now, marked Now");
+    await wp.keyboard.press("Escape");
+    await cover.waitFor({ state: "detached", timeout: 10000 });
+    ok(await who(wp) === "robin", "Who's watching? in the new look: Back is Not now (who's in stays in)");
+    await wp.goto(BASE + "/next/#/settings?tab=account");
+    await wp.getByRole("button", { name: "Switch", exact: true }).click({ timeout: 15000 });
+    await cover.waitFor({ timeout: 10000 });
+    await Promise.all([wp.waitForEvent("load", { timeout: 20000 }), cover.locator('[data-who]:has-text("viewer")').click()]);
+    await wp.waitForFunction(() => location.pathname === "/next/");
+    ok(await who(wp) === "viewer", "Who's watching? in the new look: Settings → Account → Switch, a profile with no PIN, straight in");
+    // a kids profile: free from its grown-up's profile; leaving it takes the grown-up's PIN
+    await post(wp, "/api/lock/pin", { pin: "2468" });
+    await post(wp, "/api/kids", { name: "Kiddo", level: "kids" });
+    await wp.goto(BASE + "/next/#/settings?tab=account");
+    await wp.getByRole("button", { name: "Switch", exact: true }).click({ timeout: 15000 });
+    await cover.waitFor({ timeout: 10000 });
+    const kidTile = cover.locator('[data-who]:has-text("Kiddo")');
+    ok(/Kids/.test(await kidTile.innerText()) && !/PIN/.test(await kidTile.innerText()), "Who's watching? in the new look: a kids profile, marked Kids, no PIN from its grown-up's");
+    await Promise.all([wp.waitForEvent("load", { timeout: 20000 }), kidTile.click()]);
+    await wp.waitForFunction(() => location.pathname === "/next/");
+    ok(await who(wp) === "Kiddo", "Who's watching? in the new look: into the kids profile");
+    await wp.goto(BASE + "/next/#/settings?tab=account");
+    await wp.getByRole("button", { name: "Switch", exact: true }).click({ timeout: 15000 });
+    await cover.waitFor({ timeout: 10000 });
+    ok(!(await cover.locator('[data-who="add"]').count()) && /PIN/.test(await cover.locator('[data-who]:has-text("viewer")').innerText()),
+      "Who's watching? on a kids profile in the new look: Switch is there, the grown-ups take a PIN, no Add a profile");
+    await cover.locator('[data-who]:has-text("viewer")').click();
+    const pinBox = wp.locator("[data-ui=who-pin]");
+    await pinBox.waitFor({ timeout: 10000 });
+    ok(/viewer's PIN for viewer/.test(await pinBox.innerText()), "Who's watching? in the new look: whose PIN it asks for");
+    for (const k of ["1", "1", "1", "1", "ok"]) await pinBox.locator(`[data-k="${k}"]`).click();
+    await wp.waitForFunction(() => /Wrong PIN/.test(document.querySelector("[data-ui=who-pin] [data-ui=pin-msg]")?.textContent || ""), null, { timeout: 10000 });
+    ok(await who(wp) === "Kiddo", "Who's watching? in the new look: a wrong PIN says so, and the kids profile stays");
+    await Promise.all([wp.waitForEvent("load", { timeout: 20000 }), (async () => { for (const k of ["2", "4", "6", "8", "ok"]) await pinBox.locator(`[data-k="${k}"]`).click(); })()]);
+    await wp.waitForFunction(() => location.pathname === "/next/");
+    ok(await who(wp) === "viewer", "Who's watching? in the new look: the grown-up's PIN takes the device back to them");
+    ok(!errs.length, "Who's watching? in the new look: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await wp.evaluate(async () => {
+      for (const k of (await (await fetch("/api/kids")).json()).kids) await fetch(`/api/kids/${k.id}`, { method: "DELETE" });
+      await fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "2468" }) });
+    });
+    await wc.close();
+    await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => fetch(`/api/admin/users/${d.users.find((u) => u.username === "robin").id}`, { method: "DELETE" })));
+  }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {
   console.error(e);

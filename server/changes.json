@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.279",
+  "date": "2026-12-12",
+  "title": "Who's watching? in the new look",
+  "notes": [
+   "Who's watching? in the new look works as today's: the profiles signed in on this TV and their kids profiles, marked Kids, PIN and Now, with Add a profile and Not now",
+   "A profile with a PIN asks for it on a number pad a remote can use, saying whose PIN it takes",
+   "Switch profile is in the new look's Settings → Account and its navigation whenever this device has more than one profile, a kids profile too (a grown-up's PIN to leave it)",
+   "With the new look on in the app, the app opens the new look with Who's watching? when it asks as it starts, instead of showing today's first",
+   "A TV locked to a kids profile goes back into it from the new look too (15 minutes out of sight, or 30 unused with nothing playing)",
+   "Also: a test that a kids profile's Calendar opens (the fix in 0.2.274)"
+  ]
+ },
+ {
   "version": "0.2.278",
   "date": "2026-12-12",
   "title": "Try the new look in the Encore TV app, one device at a time",
@@ -342,15 +355,6 @@
   "notes": [
    "In a browser, the new look's player now lists all of a version's sound tracks in its Audio menu, as today's player does. A browser can only play a file's first track itself, so the others come from the server, in step with the picture.",
    "It starts in English, or in the language you picked for that show or movie last time, on any device. The audio you pick there is kept for the next episode."
-  ]
- },
- {
-  "version": "0.2.239",
-  "date": "2026-12-12",
-  "title": "Skip intro in the new look's player",
-  "notes": [
-   "The new look's player has Skip intro, Skip recap and Skip credits, with the same times as today's player: AniSkip for anime, TheIntroDB or IntroDB for shows, or the intro Encore learned from your skips. Anything you set to Off in Account stays off.",
-   "When the credits' start is known, the next episode is offered there."
   ]
  }
 ]

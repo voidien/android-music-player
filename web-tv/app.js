@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.278";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.279";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1272,7 +1272,7 @@ const Gate = (() => {
     state.musicUrl = st.music_url || null;
     if (st.version && st.version !== APP_VERSION) navigator.serviceWorker?.getRegistration("/").then((r) => r?.update()).catch(() => {});
     if (await Who.boot(st)) return;   // (a TV locked to a kids profile: back into it, and the page again)
-    if (st.user && !Who.asking() && await NewLook.open()) return;   // (0.2.278: the app opens at the new look on this device)
+    if (st.user && await NewLook.open(false, Who.asking())) return;   // (0.2.278: the app opens at the new look on this device; 0.2.279: Who's watching? there, when it asks)
     if (st.user) { window.SiteLock?.arm(api); start(st.user); }
     else form(st.setup_needed ? "setup" : "login", st.setup_code);
     Who.after();   // (Who's watching?, on a TV box with more than one profile, as the app starts)
@@ -8799,13 +8799,15 @@ const Kids = (() => {
 // app then opens at the new look (/next/) in place of today's Home, after Who's watching? when that's asked. Today's
 // player, a link, a remote, the admin's pages and the rest still open here (the new look sends them here, and Back
 // returns there); a locked session stays for its PIN pad (TV boxes don't lock). Its Settings → Account turn it off.
+// Who's watching?, when the app asks it as it starts, is the new look's own since 0.2.279 (the owner's N46: its
+// features/who, opened by /next/?who=1); today's still answers #/who.
 const NewLook = (() => {
   const KEY = "encore.newLook", PLAYER = "encore.next.appPlayer", TRIES = "encore.newLook.tries";   // (the new look's lib/encore/new-look.ts)
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* none here */ } return null; };
   const on = () => !!window.EncoreTVAndroid && store(KEY) === "1";
   // (at today's Home as the app opens; or, from Who's watching?, at #/who: the new look's Switch profile)
   const home = (who) => (who ? /^#?\/?(who)?$/ : /^#?\/?$/).test(location.hash);
-  async function open(who = false) {   // -> true when it's on its way there
+  async function open(who = false, ask = false) {   // -> true when it's on its way there (ask: with Who's watching? open)
     if (!on() || !home(who)) return false;
     const lock = await api("/api/lock/state", { timeout: 4000 }).catch(() => null);
     if (lock?.locked || !home(who)) return false;
@@ -8818,7 +8820,7 @@ const NewLook = (() => {
       return false;
     }
     store(TRIES, String(tries + 1));
-    location.replace("/next/");
+    location.replace(ask ? "/next/?who=1" : "/next/");
     return true;
   }
   return { on, open };
