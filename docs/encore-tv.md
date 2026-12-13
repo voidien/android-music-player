@@ -149,8 +149,9 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   its videos, newest first (`/api/tv/channel/<id>?tab=videos&page=`, more pages asked as you near the end;
   `/api/tv/playlist/<id>`); a video's page links its channel (Details → Channel), and a channel's page has Subscribe
   (`/api/tv/subscriptions`), its Bell (`tv_bells`) its playlists as a Playlists row (since 0.2.271: their sub-collections row, from `?tab=playlists`), and Shorts and Live
-  as pages of their own (`ytchannel:<id>:shorts`, `:streams`, linking back to the channel); its search and sort stay on
-  today's `#/channel/<id>` ("Search it on today's page").
+  as pages of their own (`ytchannel:<id>:shorts`, `:streams`, linking back to the channel); its videos Popular or
+  Oldest first the same way since 0.2.272 (`:popular`, `:oldest`: `?tab=videos&sort=`); its search stays on today's
+  `#/channel/<id>` ("Search it on today's page").
   **Anime** (0.2.223, `lib/encore/anime.ts`): one library in Discover (`view:anime:all`), shown when the profile
   has the Anime tab; its filters are your anime list's statuses that hold anime (`/api/tv/anime/list`), then This
   season and Trending (`/api/tv/anime/home`). An anime opens as the addon's Kitsu show (`series:kitsu:<id>`, a film

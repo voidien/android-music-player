@@ -2445,9 +2445,9 @@ try {
       const show = page.locator("[data-ui=youtube-comments-show]");
       await show.waitFor({ timeout: 15000 });
       await show.click();
-      const first = await page.waitForFunction(() => /Comment number 0\b/.test(document.querySelector("[data-ui=youtube-comments-list]")?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false);
+      const first = await page.waitForFunction(() => /Comment number 0\b/.test(document.querySelector("[data-ui=youtube-comments-list]")?.textContent || ""), null, { timeout: 15000 }).then(() => true, () => false);
       await page.locator("[data-ui=youtube-comments-more]").click().catch(() => {});
-      const more = first && await page.waitForFunction(() => /Comment number 54\b/.test(document.querySelector("[data-ui=youtube-comments-list]")?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false);
+      const more = first && await page.waitForFunction(() => /Comment number 54\b/.test(document.querySelector("[data-ui=youtube-comments-list]")?.textContent || ""), null, { timeout: 15000 }).then(() => true, () => false);
       ok(first && more, "the new look: a YouTube video's comments on its page, when asked, and More");
       await noError("YouTube comments");
     }
@@ -2552,6 +2552,14 @@ try {
         && [...document.querySelectorAll("[data-ui=section][data-name=collection]")].some((c) => /First Video/.test(c.textContent)), null, { timeout: 20000 }).then(() => true, () => false);
       ok(shorts && /Fake Channel/.test(await page.locator("[data-ui=channel-link]").innerText().catch(() => "")), "the new look: a YouTube channel's Shorts, a page of its own linking its channel");
       await noError("a YouTube channel's Shorts");
+      // (0.2.272) its videos Oldest first: a page of its own (YouTube has no such list: the server reverses its uploads)
+      await page.goto("about:blank");
+      await page.goto(BASE + `/next/#/item/ytchannel:${CH}:oldest`);
+      const oldest = await page.waitForFunction(() => [...document.querySelectorAll("h1[data-ui=item-title]")].some((h) => /Fake Channel · Oldest first/.test(h.textContent))
+        && /Upload 129(?!\d)/.test(document.querySelector("[data-ui=section][data-name=collection]")?.innerText || "")
+        && !/First Video/.test(document.querySelector("[data-ui=section][data-name=collection]")?.textContent || ""), null, { timeout: 20000 }).then(() => true, () => false);
+      ok(oldest, "the new look: a YouTube channel's videos, Oldest first" + (oldest ? "" : " (" + (await page.locator("[data-ui=section][data-name=collection] a").first().innerText().catch(() => "none")) + ")"));
+      await noError("a YouTube channel's videos, oldest first");
       // (a fresh page: a new hash alone keeps that video playing small, its page and channel link still there)
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
