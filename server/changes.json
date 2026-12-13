@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.285",
+  "date": "2026-12-12",
+  "title": "Home's slips in the new look, mended",
+  "notes": [
+   "Anime: plan to watch showed your whole anime list; now only what's Plan to watch",
+   "Edit Home's Done no longer waits for every row on Home to load again before it closes",
+   "In Edit Home, moving a row to the top or the bottom keeps the focus on that row (it was lost, stranding a TV remote)"
+  ]
+ },
+ {
   "version": "0.2.284",
   "date": "2026-12-12",
   "title": "A YouTube tab and Search's YouTube pill in the new look",
@@ -358,15 +368,6 @@
   "notes": [
    "In the new look, a YouTube channel has its own page: its videos, newest first, with Subscribe and its Bell. A video's page links its channel, and Search YouTube finds channels and playlists too.",
    "A YouTube playlist has its own page in the new look, its videos in order."
-  ]
- },
- {
-  "version": "0.2.245",
-  "date": "2026-12-12",
-  "title": "Your anime list on an anime's page, and YouTube's own search, in the new look",
-  "notes": [
-   "In the new look, an anime's page has your anime list's entry for it: its status, episodes watched, your score, and sub or dub, kept on Encore and on AniList when connected. Its seasons, arcs and filler are a link away, on today's page.",
-   "In the new look, the YouTube library in Discover has Search YouTube: a search of YouTube's videos alone. The main search still never mixes YouTube into movies and shows."
   ]
  }
 ]

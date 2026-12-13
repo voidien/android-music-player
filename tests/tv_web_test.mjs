@@ -6047,6 +6047,9 @@ try {
     await ed.locator('[data-ed="up"][data-i="5"]').click();   // (Watch later: up, twice)
     await ed.locator('[data-ed="up"][data-i="4"]').click();
     ok(await hp.evaluate(() => document.activeElement?.matches('[data-ed="up"][data-i="3"]')), "Edit Home in the new look: the focus follows the row you move");
+    // (0.2.285) moved to the top, its Up is off: the focus stays on that row, not lost to the page
+    await ed.locator('[data-ed="up"][data-i="1"]').click();
+    ok(await hp.evaluate(() => document.activeElement?.matches('[data-i="0"]:not([disabled])')), "Edit Home in the new look: moved to the top, the focus stays on its row");
     await hp.locator("[data-name=home-edit-done]").click();
     await ed.waitFor({ state: "detached", timeout: 10000 });
     const saved = (await (await hp.request.get(BASE + "/api/me")).json()).settings.tv_home;
@@ -6090,6 +6093,19 @@ try {
     ok(true, "the new look's Search: back to movies and shows, the term kept");
     ok(!errs.length, "the new look's YouTube tab and Search pills: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await yp.close();
+  }
+  // Home's Anime: plan to watch (0.2.285): only what's Plan to watch on your list, not the whole list
+  {
+    const ap = await ctx.newPage();
+    await ap.goto(BASE + "/next/#/");
+    const post = (b) => ap.evaluate((b) => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), b);
+    const st = [await post({ id: 1003, status: "PLANNING" }), await post({ id: 1100, status: "CURRENT" })];
+    await ap.reload();
+    const row = ap.locator('[data-row="anime-plan"]');
+    await ap.waitForFunction(() => /Anime Film/.test(document.querySelector('[data-row="anime-plan"]')?.textContent || ""), null, { timeout: 30000 });
+    ok(!/Long Anime/.test(await row.textContent()), "the new look's Home: Anime: plan to watch holds only what's Plan to watch (" + st.join() + ")");
+    await post({ id: 1003, remove: true }); await post({ id: 1100, remove: true });
+    await ap.close();
   }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

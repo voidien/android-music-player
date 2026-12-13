@@ -21,6 +21,10 @@
 - **0.2.284** a YouTube tab after Home and Search's Movies and shows | YouTube pills (fork `encore-youtube-tab`,
   `../encore-wt-284`), queued after 0.2.283. That finishes i7; after it, tests and polish only (and the AIOStreams
   plan once the owner answers a1).
+- **0.2.285** Home's slips a fresh review found (fork `encore-home-polish`, `../encore-wt-285`): Anime: plan to watch
+  showed the whole anime list (asked by `genre`, read by `GenreIds`), Edit Home's Done waited for every row to reload
+  (`HOME_KEY` is every row's key's prefix: `exact: true`), a row moved to an end lost the focus. Left: Home's keys
+  don't carry the profile (a switch reloads the page, so unseen); `/api/me` failing hides Home's rows silently.
 - **~20:45 the owner (phone app):** Home in the new look as it will look (no "still being built" box) and Back to
   Encore TV under You: folded into 0.2.282.
 - **~20:31 the owner in chat: "The new look doesn't [play]back video on android".** Cause: the bridge (0.2.278,
@@ -458,6 +462,7 @@
 - **0.2.282:** Home in the new look as YouTube-forward as today's (the owner's i7, part 1; reverses my N4 default). Fork encore-home-rows 2a9f19ad7: `lib/encore/home.ts` (today's `HomeRows` list, `homeOrder` = `HomeRows.list`'s merge of settings `tv_home`, `useHomeRows` from `/api/me`), `features/home/encore-rows.tsx` (YouTube's Live now/Coming up live, subscriptions, For you, Watch later; New for you; New episodes/Pick back up? cards; Your list), `app/home/page.tsx` (Encore's rows in that order; the Spotlight as the hero; Continue watching with YouTube's `/api/tv/continue`). tv_web_test "Home in the new look as YouTube-forward as today's"; N4's "isn't a row there" checks now check the libraries only. Also the owner's note (~20:45): no no-catalogs message on Home; Back to Encore TV under You (phone menu).
 - **0.2.283:** Edit Home in the new look (the owner's i7, part 2). Fork encore-edit-home 243f63135: `features/home/edit-home.tsx` (a Modal from the button at Home's bottom: Up, Down, Shown/Hidden, Done saves `tv_home` as today's page does, Back to the usual rows saves []). tv_web_test "Edit Home in the new look".
 - **0.2.284:** a YouTube tab and Search's pills in the new look (the owner's i7, part 3). Fork encore-youtube-tab: `layout.tsx` (a `youtube` nav item after Home, `BAR_PAGES` in `nav/common.tsx`, opening `view:yt:all` on From your subscriptions; not on kids), `app/search/page.tsx` (`search-in-titles` / `search-in-youtube` pills). tv_web_test "A YouTube tab in the new look".
+- **0.2.285:** Home's slips in the new look (fork encore-home-polish a85f7269a): Anime: plan to watch asks `genreId` (the anime list reads `GenreIds`), Edit Home's save invalidates `HOME_KEY` exactly, the focus falls back to the moved row's other button at an end. tv_web_test: "moved to the top, the focus stays on its row", "Anime: plan to watch holds only what's Plan to watch".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

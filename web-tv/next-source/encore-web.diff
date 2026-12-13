@@ -3556,7 +3556,7 @@ index 09af3918c..21122dab9 100644
      try {
        const data = await client.get<unknown>('/AIOStreams/History/Export');
 diff --git a/packages/web/src/app/home/page.tsx b/packages/web/src/app/home/page.tsx
-index dbcefdfdb..4f22e27fa 100644
+index dbcefdfdb..a325528a4 100644
 --- a/packages/web/src/app/home/page.tsx
 +++ b/packages/web/src/app/home/page.tsx
 @@ -18,7 +18,7 @@ import {
@@ -3577,13 +3577,18 @@ index dbcefdfdb..4f22e27fa 100644
  import { ItemMenu } from '@/components/media/item-menu';
  import {
    useStraightPlay,
-@@ -56,8 +56,27 @@ import { NoCatalogs } from '@/components/media/no-catalogs';
+@@ -56,8 +56,32 @@ import { NoCatalogs } from '@/components/media/no-catalogs';
  import { FILL_WINDOW, PAGE_TOP } from '@/components/shell/page';
  import type { BaseItemDto } from '@/lib/jellyfin/types';
  import { currentHost } from '@/lib/hosts';
 +import { useQuery } from '@tanstack/react-query';
 +import { encore } from '@/lib/encore/api';
-+import { encoreKid, titleItem, type EncoreTitle } from '@/lib/encore/map';
++import {
++  encoreKid,
++  genreId,
++  titleItem,
++  type EncoreTitle,
++} from '@/lib/encore/map';
 +import { videoItem, type EncoreVideo } from '@/lib/encore/youtube';
 +import { kidParent } from '@/features/kids/kids';
 +import { useHomeRows, type HomeRow } from '@/lib/encore/home';
@@ -3605,7 +3610,7 @@ index dbcefdfdb..4f22e27fa 100644
  const HERO_MAX = 10;
  
  /** The first movie and series catalogs, or the first library without them. */
-@@ -86,7 +105,12 @@ function interleave(lists: BaseItemDto[][], max: number): BaseItemDto[] {
+@@ -86,7 +110,12 @@ function interleave(lists: BaseItemDto[][], max: number): BaseItemDto[] {
    return out;
  }
  
@@ -3618,7 +3623,7 @@ index dbcefdfdb..4f22e27fa 100644
    const resume = useResume();
    const nextUp = useNextUp();
    const views = useViews();
-@@ -97,16 +121,45 @@ export function HomePage() {
+@@ -97,16 +126,45 @@ export function HomePage() {
        mergeRows(resume.data?.Items, mergeNextUp ? nextUp.data?.Items : null),
      [resume.data, nextUp.data, mergeNextUp]
    );
@@ -3667,7 +3672,7 @@ index dbcefdfdb..4f22e27fa 100644
    // A removed catalog is skipped, and a list left without any is automatic.
    const live =
      featured === 'auto' || !views.data
-@@ -146,25 +199,31 @@ export function HomePage() {
+@@ -146,25 +204,31 @@ export function HomePage() {
    );
    const canFollow = pointer || !!currentHost().tv;
    const follow = heroMode !== 'rotate' && canFollow;
@@ -3710,7 +3715,7 @@ index dbcefdfdb..4f22e27fa 100644
          }
        />
        {!mergeNextUp && (
-@@ -176,8 +235,29 @@ export function HomePage() {
+@@ -176,8 +240,29 @@ export function HomePage() {
            nextUp={nextUpIds}
          />
        )}
@@ -3741,7 +3746,7 @@ index dbcefdfdb..4f22e27fa 100644
        {noCatalogs ? (
          <div className="flex flex-1 flex-col justify-center">
            <NoCatalogs />
-@@ -187,11 +267,13 @@ export function HomePage() {
+@@ -187,11 +272,13 @@ export function HomePage() {
            <LibraryRow key={view.Id} view={view} first={i === 0} />
          ))
        )}
@@ -3756,7 +3761,7 @@ index dbcefdfdb..4f22e27fa 100644
      return (
        <FollowHero
          items={heroItems.length ? heroItems : continueItems}
-@@ -208,11 +290,11 @@ export function HomePage() {
+@@ -208,11 +295,11 @@ export function HomePage() {
      );
    return (
      <div className={cn('pb-16', noCatalogs && ['flex flex-col', FILL_WINDOW])}>
@@ -3770,7 +3775,7 @@ index dbcefdfdb..4f22e27fa 100644
              ? 'relative z-[1] space-y-10 px-4 pt-2 lg:ps-0 lg:pe-10'
              : ['relative z-[1] space-y-10 px-4 lg:ps-0 lg:pe-10', PAGE_TOP],
            noCatalogs && 'flex flex-1 flex-col'
-@@ -225,6 +307,214 @@ export function HomePage() {
+@@ -225,6 +312,214 @@ export function HomePage() {
    );
  }
  
@@ -3826,7 +3831,7 @@ index dbcefdfdb..4f22e27fa 100644
 +        <ItemsRow
 +          id="anime-plan"
 +          parentId="view:anime:all"
-+          query={{ genre: ANIME_PLANNING }}
++          query={{ genreId: genreId(ANIME_PLANNING) }}
 +          title={t`Anime: plan to watch`}
 +          link={to.discover('view:anime:all', { genre: ANIME_PLANNING })}
 +          first={false}
@@ -3985,7 +3990,7 @@ index dbcefdfdb..4f22e27fa 100644
  /**
   * Resume points and next episodes play from the row, or list their versions
   * on their own page, which stays behind.
-@@ -296,15 +586,18 @@ function UpcomingRow() {
+@@ -296,15 +591,18 @@ function UpcomingRow() {
        shape="wide"
        loading={upcoming.isLoading}
        action={
@@ -6755,10 +6760,10 @@ index 3f7c734ae..348e1fbf2 100644
  declare const __APP_COMMIT__: string;
 diff --git a/packages/web/src/features/home/edit-home.tsx b/packages/web/src/features/home/edit-home.tsx
 new file mode 100644
-index 000000000..2080f9e7c
+index 000000000..dbda37da5
 --- /dev/null
 +++ b/packages/web/src/features/home/edit-home.tsx
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,165 @@
 +/*
 + * Encore TV: Edit Home in the new look (0.2.282, the owner's i7 part 2), as today's (`HomeRows.edit` in
 + * web-tv/app.js): each of Home's rows with Up, Down and Shown / Hidden; Done saves them for this profile on every
@@ -6807,16 +6812,19 @@ index 000000000..2080f9e7c
 +  const box = React.useRef<HTMLDivElement>(null);
 +  React.useLayoutEffect(() => {
 +    // (the focus follows the row you move, as today's)
-+    if (!focusAfter.current) return;
-+    box.current
-+      ?.querySelector<HTMLButtonElement>(focusAfter.current)
-+      ?.focus({ preventScroll: false });
++    // (at the top or the bottom that button is off, so its row's other one, as today's falls back)
++    const [same, row] = focusAfter.current?.split('|') ?? [];
++    if (!same) return;
++    (
++      box.current?.querySelector<HTMLButtonElement>(same) ??
++      box.current?.querySelector<HTMLButtonElement>(row!)
++    )?.focus({ preventScroll: false });
 +    focusAfter.current = null;
 +  });
 +  const move = (i: number, to: number, what: string) => {
 +    const next = [...list];
 +    [next[i], next[to]] = [next[to]!, next[i]!];
-+    focusAfter.current = `[data-ed="${what}"][data-i="${to}"]:not([disabled])`;
++    focusAfter.current = `[data-ed="${what}"][data-i="${to}"]:not([disabled])|[data-i="${to}"]:not([disabled])`;
 +    setRows(next);
 +  };
 +  const flip = (i: number) => {
@@ -6828,7 +6836,8 @@ index 000000000..2080f9e7c
 +    setBusy(true);
 +    try {
 +      await saveHomeOrder(to);
-+      await client.invalidateQueries({ queryKey: HOME_KEY });
++      // (only the list itself: every row's key starts with it, and waiting for them all kept Done spinning)
++      await client.invalidateQueries({ queryKey: HOME_KEY, exact: true });
 +      toast.success(to.length ? t`Home saved` : t`Home: the usual rows`);
 +      onClose();
 +    } catch (error) {
