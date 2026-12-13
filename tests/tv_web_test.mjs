@@ -5482,6 +5482,17 @@ try {
     await kp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector('[data-ui="kids-home"] h1')?.textContent || ""), null, { timeout: 20000 });
     await kp.waitForFunction(() => /Movies/.test(document.querySelector('[data-ui="kids-home"]')?.innerText || ""), null, { timeout: 20000 });
     ok(true, "the new look on a kids profile: its own Home (Hi, Kiddo), with movies for its level");
+    // (0.2.274) the new look's other pages on a kids profile: none fails on what Encore's kids gate refuses
+    const kidBad = [], badRx = /Could not load[^\n]*|couldn't be loaded|Not in the kids profile|Encore answered \d+/;
+    for (const [where, path] of [["Discover", "/next/#/discover"], ["Calendar", "/next/#/calendar"], ["Favourites", "/next/#/favourites"],
+      ["Activity", "/next/#/history"], ["Live TV", "/next/#/live"], ["Settings", "/next/#/settings?tab=account"]]) {
+      await kp.goto(BASE + path);
+      await kp.reload();
+      await kp.waitForTimeout(2500);
+      const said = (await kp.evaluate(() => document.querySelector("main")?.innerText || document.body.innerText)).match(badRx);
+      if (said) kidBad.push(`${where}: ${said[0]}`);
+    }
+    ok(!kidBad.length, "the new look's pages on a kids profile: none fails on what its gate refuses" + (kidBad.length ? ` (${kidBad.join("; ")})` : ""));
     await kp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
     await kp.reload();
     await kp.getByRole("button", { name: /^(Play|Resume)/ }).first().click({ timeout: 15000 });
@@ -5489,6 +5500,8 @@ try {
     await kp.waitForSelector(`${kbed} [data-more]`, { timeout: 15000 });
     ok(await kp.$$eval(`${kbed} [data-more]`, (b) => b.length) === 3 && /It's bedtime/.test(await kp.locator(kbed).innerText())
       && !!(await kp.$(`${kbed} [data-ui="pin-pad"] [data-k="ok"]`)), "the new look at bedtime: nothing new starts; ask for 15, 30 or 60 more minutes, or the grown-up's PIN");
+    await kp.click(`${kbed} [data-more="15"]`);   // (0.2.274: its grown-up answers it in the new look, further down)
+    await kp.waitForFunction(() => /Asked viewer/.test(document.body.innerText), null, { timeout: 15000 });
     await kp.goto(BASE + "/next/#/search?q=Another");
     await kp.reload();
     const klock = await kp.waitForSelector('[data-ui="kids-locked"] button:has-text("Another Film")', { timeout: 20000 });
@@ -5521,6 +5534,32 @@ try {
     await Promise.all([kp.waitForEvent("load", { timeout: 20000 }), kp.click(`${kleave} [data-k="ok"]`)]);   // (back to the adult: the page starts again)
     ok((await kp.evaluate(async () => (await (await fetch("/api/me")).json()).username)) === "viewer",
       "Leave the kids profile: the adult's PIN (a pad the remote can use) takes the device back");
+    // (0.2.274) the grown-up's side in the new look: the asks bar on every page, Kids profiles in Settings → Account, Allow for kids
+    const kasks = await kp.waitForSelector('[data-ui="kid-asks"]', { timeout: 30000 });
+    ok(/15 more minutes/.test(await kasks.innerText()), "the new look: a kid's ask, in a bar at the bottom for its grown-up (" + (await kasks.innerText()).replace(/\s+/g, " ").slice(0, 60) + ")");
+    await kp.click('[data-ui="kid-asks"] [data-answer="no"]');
+    await kp.waitForFunction(() => /Said no/.test(document.body.innerText) && !document.querySelector('[data-ui="kid-asks"]'), null, { timeout: 15000 });
+    ok(true, "the asks bar: No answers it, and it goes");
+    await kp.goto(BASE + "/next/#/settings?tab=account");
+    await kp.reload();
+    const kcard = '[data-ui="kids-profiles"] [data-kid][data-name="Kiddo"]';
+    await kp.waitForSelector(kcard, { timeout: 20000 });
+    ok(/said no/.test(await kp.locator('[data-ui="kids-asklist"]').innerText()), "the new look's Settings → Account: Kids profiles, with their asks and what was said");
+    await kp.click(`${kcard} [data-act="activity"]`);
+    await kp.waitForFunction((sel) => /This week:/.test(document.querySelector(`${sel} [data-ui="kid-activity"]`)?.innerText || ""), kcard, { timeout: 15000 });
+    ok(/Another/.test(await kp.locator(`${kcard} [data-ui="kid-activity"]`).innerText()), "Kids profiles: what Kiddo watched and searched this week");
+    await kp.goto(BASE + "/next/#/item/movie:tt0000003");
+    await kp.reload();
+    await kp.click('button[data-name="allow-for-kids"]', { timeout: 20000 });
+    await kp.click('[data-ui="dialog"][data-name="allow-for-kids"] button:has-text("Kiddo")');
+    await kp.waitForFunction(() => /Kiddo can watch it now/.test(document.body.innerText), null, { timeout: 15000 });
+    ok((await kp.evaluate(async () => (await (await fetch("/api/kids")).json()).kids[0].allowed.map((a) => a.key))).includes("movie:tt0000003"),
+      "the new look's Allow for kids on a title's page: Kiddo can watch it");
+    await kp.goto(BASE + "/next/#/settings?tab=account");
+    await kp.reload();
+    await kp.click(`${kcard} button[aria-label="Not allowed any more: Another Film"]`, { timeout: 20000 });
+    await kp.waitForFunction(async () => !(await (await fetch("/api/kids")).json()).kids[0].allowed.length, null, { timeout: 15000, polling: 500 });
+    ok(true, "Kids profiles: a title taken off what Kiddo is allowed");
     await kp.evaluate(async () => {
       for (const k of (await (await fetch("/api/kids")).json()).kids) await fetch(`/api/kids/${k.id}`, { method: "DELETE" });
       await fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "2468" }) });

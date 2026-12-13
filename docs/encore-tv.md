@@ -235,8 +235,17 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   PIN for 30; it goes when `/api/kids/status` says bedtime's over); Ask to watch under a search's results
   (`AskToWatch`: the titles Encore leaves in as `{"type": "locked"}`, on the grown-up's phone or their PIN here:
   allowed for today); and Account's Leave the kids profile opens its own PIN pad (`LeaveKids`, `POST /api/kids/leave`)
-  instead of today's Account. `PinPad` takes a remote's or a keyboard's number keys too. Still on today's page: the
-  grown-up's side (Kids profiles on Account, the asks bar) and Who's watching?.
+  instead of today's Account. `PinPad` takes a remote's or a keyboard's number keys too. Still on today's page:
+  Who's watching? (N46).
+  **The grown-up's side since 0.2.274** (`features/kids/grown-up.tsx`): Settings → Account has Kids profiles
+  (`KidsProfiles`: their asks with Yes / Always / No, each kid's age level, bedtimes, channels (suggested or found,
+  taken off), titles allowed (taken off), devices locked to it (Unlock), What <kid> watched, Put this device in its
+  profile, Lock this device to it, Remove; Add a kids profile once there's a PIN); `KidAsksHost` in the layout is a
+  bar at the bottom of every page while one of their kids' asks waits (`/api/kids/asks` every 20 s); a movie's or a
+  show's page has Allow for kids (`AllowForKids`, `kids` in `/api/me`, kept by `setKidsOf` in map.ts).
+  tv_web_test opens each of the new look's pages on a kids profile and checks none fails on what Encore's kids gate
+  refuses; the Calendar did (`/api/tv/addon/calendar`, 403), so `kids.ALLOW` lets a kids profile read its own: its
+  follows, Remind me's and anime list, each reached through the checks.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

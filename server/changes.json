@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.274",
+  "date": "2026-12-12",
+  "title": "A grown-up's side of kids profiles in the new look",
+  "notes": [
+   "Settings → Account has Kids profiles: each one's age level, bedtimes, channels, titles allowed, devices locked to it and what it watched; put this device in it, lock this device to it, remove it, or add one",
+   "A kid's ask (more time, a title) shows in a bar at the bottom of every page, with Yes, Always and No",
+   "A movie's or a show's page has Allow for kids",
+   "A kids profile's Calendar opens (its own shows and reminders) instead of saying it couldn't load"
+  ]
+ },
+ {
   "version": "0.2.273",
   "date": "2026-12-12",
   "title": "A kids profile in the new look",
@@ -329,14 +340,6 @@
   "title": "The phone remote from the new look",
   "notes": [
    "The new look's More of Encore TV (Settings → Account) lists the screens open on your profile (your TVs, your kids profiles' and paired ones), each with Remote: today's phone remote for it."
-  ]
- },
- {
-  "version": "0.2.234",
-  "date": "2026-12-12",
-  "title": "Your Real-Debrid from the new look",
-  "notes": [
-   "With a Real-Debrid key on your profile, the new look's More of Encore TV (Settings → Account) has Your Real-Debrid, opening today's page: what you asked to get ready lately and what's on your account."
   ]
  }
 ]

@@ -1,5 +1,17 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-12 from 15:30 CST: an 8-hour /solo stretch (carries on the afternoon's queue): kids profiles in the new look
+
+- **The briefing page** https://claude.ai/artifact/MZ3x6RipbR4ZkgWMuCD4Xf (db collection `picks`; read it with
+  `db_list`): unanswered by 15:55, so its defaults: b1 the kids piece first (N21's "until the kids piece is whole");
+  b2 no switch this stretch; N40 the bridge stays on its branch; b3 a failed release is fixed and sent again, the
+  later ones wait. Read `picks` again before starting anything new: a late tick changes what comes next.
+- **Built and queued after the afternoon's 0.2.264–0.2.272:** 0.2.273 a kids profile in the new look (fork
+  `encore-kids`; worktree `../encore-wt-273`), 0.2.274 the grown-up's side (`encore-kids2`, `../encore-wt-274`, also
+  a sweep of the new look's pages on a kids profile in tv_web_test).
+- **After those:** the b1 page's other options are unpicked, so tests and polish only (the morning's briefing: no
+  new unpicked features). Questions: N46 on (Who's watching? stays on today's page).
+
 ## 2026-12-12 afternoon: /solo stretch (14:35 – 18:35 CST): YouTube's extras and the gaps, in the new look
 
 - **The briefing** (memory `briefing-2026-12-12-solo2`): YouTube's extras in their player first (SponsorBlock,
@@ -388,6 +400,7 @@
 - **0.2.271:** a channel's playlists, Shorts and Live in the new look. Fork encore-yttabs 0b36063fb: `lib/encore/youtube.ts` `channelTab` (`ytchannel:<id>[:shorts|:streams]`, `channelOf(cid, tab)`), `playlistsOf` (the channel's `?tab=playlists` as `ytlist:` items, answered for `IncludeItemTypes=BoxSet` so their SubCollections row shows them, titled Playlists in collection.tsx); `youtube-channel.tsx` Shorts and Live buttons, "Search it on today's page". tv_web_test: the Playlists row has Fake Playlist; Shorts opens its own page linking the channel.
 - **0.2.272:** a channel's videos Popular or Oldest first in the new look. Fork encore-ytsort 17021f1e2: `CHANNEL_TABS` gains `popular` and `oldest` (`ytchannel:<id>:popular`, `:oldest`; `tabQuery` asks `?tab=videos&sort=`), buttons in `youtube-channel.tsx`. tv_web_test: Oldest first starts at Upload 129, with no newest video on its first page.
 - **0.2.273:** a kids profile in the new look (b1 default; N21 whole). Fork encore-kids 59cc24d05: `features/kids/kids.tsx` (`PinPad`, `BedtimeHost` on the `encore-bedtime` event `api.ts` sends for a 403 "It's bedtime", `LeaveKids`, `AskToWatch` from search's `{"type":"locked"}`), `KidsHome` in `app/home/page.tsx`, `setKidInfo` in map.ts, `session.ts` no longer sends a kid to today's page; the bedtime check stops once it's over; only its own asks' answers are told; Movies, Shows and Ask to watch share one search (`searchAnswer`, `lockedFound` in router.ts); no comments on a kids profile. tv_web_test: its Home, the bedtime cover, Ask to watch with the PIN, Leave (wrong PIN, then right).
+- **0.2.274:** a grown-up's side of kids profiles in the new look. Fork encore-kids2 b49cf35af: `features/kids/grown-up.tsx` (`KidsProfiles` in Settings → Account, `KidAsksHost` in the layout, `AllowForKids` on a movie's or show's page), `setKidsOf`/`encoreKidsOf`/`subscribeKidsOf` in map.ts from `kids` in /api/me. tv_web_test: the asks bar (No), Kids profiles with the asks and What Kiddo watched, Allow for kids, a title taken off, and every new-look page on a kids profile without a refused-call error.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

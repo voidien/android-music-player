@@ -61,9 +61,10 @@ ALLOW = [
     # this TV as a screen (its adult's phone can take it over); never casting to another one
     _A("GET", r"^/api/(tv/)?screens(/events)?$"), _A("POST", r"^/api/(tv/)?screens/[A-Za-z0-9_-]{8,40}/(state|now)$"),
     _A("GET", r"^/api/tv/android/(latest|apk)$"),
-    # movies and shows (through its adult's addon; titles checked)
+    # movies and shows (through its adult's addon; titles checked), and its Calendar (0.2.274: only its own follows,
+    # Remind me's and anime list, each reached through the checks)
     _A("GET", r"^/api/tv/addon$"),
-    _A("GET", r"^/api/tv/addon/(home|search|continue|pickup|spotlight|person|person/\d{1,9})$"),
+    _A("GET", r"^/api/tv/addon/(home|search|continue|pickup|spotlight|person|person/\d{1,9}|calendar)$"),
     _A("GET", r"^/api/tv/addon/(catalog|meta|streams|play|sub|credits|where|similar|collection)/"), _A("GET|HEAD", r"^/api/tv/addon/media/"),
     _A("POST", r"^/api/tv/addon/prefetch$"), _A("POST", r"^/api/tv/addon/pickup/hide$"),
     # anime (titles checked)
