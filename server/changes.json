@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.271",
+  "date": "2026-12-12",
+  "title": "A YouTube channel's playlists, Shorts and Live in the new look",
+  "notes": [
+   "In the new look, a YouTube channel's page has its playlists as a row, and Shorts and Live buttons that open those videos as pages of their own; its search and sort are still on today's channel page"
+  ]
+ },
+ {
   "version": "0.2.270",
   "date": "2026-12-12",
   "title": "Record the series in the new look's Guide",
@@ -325,14 +333,6 @@
   "title": "More of Encore TV from the new look's Account",
   "notes": [
    "In the new look, Settings → Account has a More of Encore TV card: New for you (your alerts) and Pair with another profile's TV, each opening today's page. A kids profile doesn't see it."
-  ]
- },
- {
-  "version": "0.2.231",
-  "date": "2026-12-12",
-  "title": "Live TV channels in the new look's Activity",
-  "notes": [
-   "The new look's Activity now lists the Live TV channels you watched each day too, with the time on each, linked to the channel's page. Recordings are still only in Your stats."
   ]
  }
 ]
