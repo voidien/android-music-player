@@ -6246,7 +6246,7 @@ index 2137335e6..bb14088c4 100644
      <LuffyError title={t`No catalogs yet`} className="mt-0">
        <p className="text-sm text-[--muted]">
 diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
-index 30432e475..edc9e09fb 100644
+index 30432e475..919d238b1 100644
 --- a/packages/web/src/components/shell/layout.tsx
 +++ b/packages/web/src/components/shell/layout.tsx
 @@ -1,5 +1,5 @@
@@ -6279,7 +6279,7 @@ index 30432e475..edc9e09fb 100644
  import { useLiveTvShown } from '@/features/live-tv/live-tv';
  import { useCanSwitch } from '@/lib/profiles';
  import { navigate, to } from '@/lib/paths';
-@@ -55,6 +59,11 @@ import { RemoteTarget } from '@/features/remote/remote-target';
+@@ -55,6 +59,12 @@ import { RemoteTarget } from '@/features/remote/remote-target';
  import { RemoteSheet } from '@/features/remote/remote-sheet';
  import { WatchNextSync } from './watch-next';
  import { ReminderHost } from '@/features/live-tv/live-reminders';
@@ -6287,11 +6287,12 @@ index 30432e475..edc9e09fb 100644
 +import { KidAsksHost } from '@/features/kids/grown-up';
 +import { openScreens, ScreensHost } from '@/features/screens/screens';
 +import { WhoHost } from '@/features/who/who';
++import { RemoteHost } from '@/features/screens/remote';
 +import { newLookOpened } from '@/lib/encore/new-look';
  import { RandomPick } from '@/components/media/random-pick';
  import { ItemMenuHost } from '@/components/media/item-menu';
  import { PlayerPage } from '@/app/player/page';
-@@ -138,8 +147,29 @@ function useWebGpuWarmUp() {
+@@ -138,8 +148,29 @@ function useWebGpuWarmUp() {
  /** After the app's first pages have loaded what they need. */
  const WARM_UP_AFTER_MS = 10_000;
  
@@ -6321,7 +6322,7 @@ index 30432e475..edc9e09fb 100644
    const several = useCanSwitch();
    const pathname = useRouterState({ select: (s) => s.location.pathname });
    // From the match the outlet shows, which can trail the location for a render.
-@@ -159,6 +189,27 @@ export function WebLayout() {
+@@ -159,6 +190,27 @@ export function WebLayout() {
      isCurrent: pathname.startsWith('/history'),
      onClick: () => navigate(to.history),
    };
@@ -6349,7 +6350,7 @@ index 30432e475..edc9e09fb 100644
    const downloads: SidebarItem | null = downloadsHost()
      ? {
          id: 'downloads',
-@@ -244,16 +295,23 @@ export function WebLayout() {
+@@ -244,16 +296,23 @@ export function WebLayout() {
      },
      {
        id: 'favourites',
@@ -6377,18 +6378,19 @@ index 30432e475..edc9e09fb 100644
      ...(downloads ? [downloads] : []),
    ];
  
-@@ -402,6 +460,10 @@ export function WebLayout() {
+@@ -402,6 +461,11 @@ export function WebLayout() {
                  <VersionPickerProvider>
                    <RemoteTarget />
                    <ReminderHost />
 +                  {__ENCORE__ && <BedtimeHost />}
 +                  {__ENCORE__ && <KidAsksHost />}
 +                  {__ENCORE__ && <ScreensHost />}
++                  {__ENCORE__ && <RemoteHost />}
 +                  {__ENCORE__ && <WhoHost playing={playing || !!playback} />}
                    <RandomPick />
                    <PlaylistsHost />
                    {currentHost().watchNext && <WatchNextSync />}
-@@ -420,10 +482,14 @@ export function WebLayout() {
+@@ -420,10 +484,14 @@ export function WebLayout() {
                places={[
                  ...(live ? [live] : []),
                  ...(downloads ? [downloads] : []),
@@ -7714,12 +7716,760 @@ index 6ab7847f4..4188e242f 100644
      const token = client.token;
      if (!token) return;
      let socket: WebSocket | undefined;
+diff --git a/packages/web/src/features/screens/remote.tsx b/packages/web/src/features/screens/remote.tsx
+new file mode 100644
+index 000000000..d80ec1b47
+--- /dev/null
++++ b/packages/web/src/features/screens/remote.tsx
+@@ -0,0 +1,742 @@
++/*
++ * Encore TV: a screen's remote in the new look (0.2.280, the owner's N47: "a remote of the new look's own"; with N46's
++ * "I like Encore's, just change the appearance"). Today's phone remote (web-tv/app.js `renderRemote`, web-shared/
++ * screens.js `Cast` and `wireRemote`), in the new look's style, opened from Cast to a screen: what the screen plays
++ * (its picture, title, the seek bar with SponsorBlock's marks), Previous, -10, Play/Pause, +10, Next, its volume, the
++ * TV's arrows, OK and Back, its Audio and Subtitles, Type on it, its Sleep timer, Reconnect, Continue here, Leave it
++ * playing and Stop casting. What it plays comes over `/api/tv/screens/<id>/watch` (an event stream; "hello" on each
++ * connect and every 4 minutes, as the screen only reports while a phone drives it); each button is a command
++ * (`POST /api/tv/screens/<id>/command`, server/tv.py `Screens`). A Chromecast isn't one of the new look's screens.
++ */
++import React from 'react';
++import { t } from '@lingui/core/macro';
++import { toast } from 'sonner';
++import {
++  LuArrowLeft,
++  LuAudioLines,
++  LuCaptions,
++  LuCast,
++  LuChevronDown,
++  LuChevronLeft,
++  LuChevronRight,
++  LuChevronUp,
++  LuMoon,
++  LuPause,
++  LuPlay,
++  LuRefreshCw,
++  LuSkipBack,
++  LuSkipForward,
++  LuSmartphone,
++  LuSquare,
++  LuUnplug,
++  LuVolume1,
++  LuVolume2,
++} from 'react-icons/lu';
++import { Drawer } from '@aiostreams/ui/drawer';
++import { Button, IconButton } from '@aiostreams/ui/button';
++import { Select } from '@aiostreams/ui/select';
++import { Slider } from '@aiostreams/ui/slider';
++import { TextInput } from '@aiostreams/ui/text-input';
++import { cn } from '@aiostreams/ui/core/styling';
++import { clock } from '@/lib/format';
++import { encore } from '@/lib/encore/api';
++import { imageUrl } from '@/lib/encore/map';
++import { sponsorMarks, type SponsorMark } from '@/lib/encore/playback';
++import { createLive, useLive } from '@/lib/live-value';
++import { navigate, to } from '@/lib/paths';
++import { useRestoreFocus } from '@/lib/input';
++
++/** A screen as `/api/tv/screens` lists it. */
++export interface RemoteScreen {
++  id: string;
++  name: string;
++  state?: ScreenState | null;
++  text?: ScreenText | null;
++}
++
++interface ScreenVideo {
++  type?: string;
++  id?: string;
++  title?: string;
++  name?: string;
++  thumb?: string;
++  kind?: string;
++  item?: string;
++  season?: number | null;
++  episode?: number | null;
++  channel?: string | { name?: string } | null;
++}
++
++interface Track {
++  label: string;
++  on?: boolean;
++}
++
++/** What a screen says it plays (web-tv/app.js `Screen.state`). */
++interface ScreenState {
++  video?: ScreenVideo | null;
++  pos?: number;
++  dur?: number;
++  live?: boolean;
++  playing?: boolean;
++  volume?: number | null;
++  sleep?: { mode?: string; left?: number } | null;
++  tracks?: { audio?: Track[]; text?: Track[]; textOff?: boolean } | null;
++}
++
++/** A text box open on the screen (Type with your phone). */
++interface ScreenText {
++  field: string;
++  label: string;
++  value?: string;
++  kind?: string;
++}
++
++const remote = createLive<RemoteScreen | null>(null);
++
++/** Opens a screen's remote (Cast to a screen). */
++export const openRemote = (screen: RemoteScreen) => remote.set(screen);
++const closeRemote = () => remote.set(null);
++
++const command = (id: string, body: Record<string, unknown>) =>
++  encore('POST', `/api/tv/screens/${encodeURIComponent(id)}/command`, body);
++
++function showEpisode(
++  show: string,
++  season: number,
++  episode: number | string | null | undefined
++): string {
++  const ep = episode ?? '';
++  return t`${show} · S${season} E${ep}`;
++}
++
++/** "Show · S1 E2", or a video's channel, as today's remote says under the title. */
++function subOf(v: ScreenVideo | null | undefined): string {
++  if (!v) return '';
++  if (v.type === 'addon')
++    return v.season != null
++      ? showEpisode(v.name || '', v.season, v.episode)
++      : v.name && v.name !== v.title
++        ? v.name
++        : '';
++  return typeof v.channel === 'string' ? v.channel : v.channel?.name || '';
++}
++
++/** Where Continue here opens what played there, in the new look (its page: Resume picks up where the screen was). */
++function hereOf(v: ScreenVideo | null | undefined): string | null {
++  if (!v?.id) return null;
++  if (v.type === 'addon' && v.kind && v.item)
++    return to.item(
++      v.kind === 'movie'
++        ? `movie:${v.item}`
++        : v.season != null
++          ? `episode:${v.item}`
++          : `series:${v.item}`
++    );
++  if (v.type === 'livetv' || v.id.startsWith('lt:'))
++    return to.item(`channel:${v.id}`);
++  if (/^[\w-]{11}$/.test(v.id)) return to.item(`video:${v.id}`);
++  return null;
++}
++
++const SLEEP: [string, () => string][] = [
++  ['off', () => t`Off`],
++  ['end', () => t`At the end of this episode or video`],
++  ['15', () => t`15 minutes`],
++  ['30', () => t`30 minutes`],
++  ['60', () => t`1 hour`],
++  ['90', () => t`1 hour 30 minutes`],
++];
++
++/** Mounted once in the layout: the remote of the screen picked in Cast to a screen. */
++export function RemoteHost() {
++  const screen = useLive(remote);
++  const screenName = screen?.name ?? '';
++  const restoreFocus = useRestoreFocus(!!screen);
++  return (
++    <Drawer
++      data-ui="dialog"
++      data-name="screen-remote"
++      open={!!screen}
++      onOpenChange={(next) => !next && closeRemote()}
++      onCloseAutoFocus={restoreFocus}
++      title={screen ? t`Playing on ${screenName}` : t`Remote`}
++      side="right"
++      size="sm"
++      contentClass="flex flex-col gap-0 overflow-hidden p-0"
++      headerClass="ps-4 pe-[max(1rem,env(safe-area-inset-right))] pb-3 pt-[calc(1rem+env(safe-area-inset-top))]"
++      closeClass="end-[max(0.5rem,env(safe-area-inset-right))] top-[calc(0.75rem+env(safe-area-inset-top))]"
++    >
++      <div
++        data-nav-group
++        className="min-h-0 flex-1 overflow-y-auto ps-4 pe-[max(1rem,env(safe-area-inset-right))] pb-[calc(1rem+env(safe-area-inset-bottom))]"
++      >
++        {screen && <Remote key={screen.id} screen={screen} />}
++      </div>
++    </Drawer>
++  );
++}
++
++/** The screen's state and text box as they change, and whether the line to it is broken for now. */
++function useScreen(screen: RemoteScreen) {
++  const screenName = screen.name;
++  const [state, setState] = React.useState<ScreenState>(screen.state || {});
++  const [text, setText] = React.useState<ScreenText | null>(
++    screen.text || null
++  );
++  const [lost, setLost] = React.useState(false);
++  const [gen, setGen] = React.useState(0);
++  const id = screen.id;
++  React.useEffect(() => {
++    let es: EventSource | null = null;
++    let retry = 0;
++    let since = 0;
++    let done = false;
++    const hello = () => void command(id, { cmd: 'hello' }).catch(() => {});
++    // the line broke: find the screen again (it may be reconnecting itself), for up to 2 minutes
++    const reconnect = async () => {
++      es?.close();
++      es = null;
++      setLost(true);
++      since ||= Date.now();
++      const found = await encore<{ screens?: RemoteScreen[] }>(
++        'GET',
++        '/api/tv/screens'
++      )
++        .then((d) => d.screens?.find((x) => x.id === id))
++        .catch(() => undefined);
++      if (done) return;
++      if (found) {
++        setText(found.text || null);
++        listen();
++        return;
++      }
++      if (Date.now() - since > 120_000) {
++        toast(t`${screenName} went away`);
++        closeRemote();
++        return;
++      }
++      retry = window.setTimeout(() => void reconnect(), 5000);
++    };
++    const listen = () => {
++      const my = (es = new EventSource(
++        `/api/tv/screens/${encodeURIComponent(id)}/watch`
++      ));
++      my.onopen = () => {
++        since = 0;
++        setLost(false);
++        hello();
++      };
++      my.onmessage = (e) => {
++        let m:
++          ({ type?: string; text?: ScreenText | null } & ScreenState) | null =
++          null;
++        try {
++          m = JSON.parse(e.data);
++        } catch {
++          return;
++        }
++        if (!m) return;
++        if (m.type === 'state') {
++          setLost(false);
++          setState((was) => (!m.video && was.video ? was : m));
++        } else if (m.type === 'text') setText(m.text || null);
++        else if (m.type === 'gone') void reconnect();
++      };
++      my.onerror = () => {
++        if (my === es && my.readyState === EventSource.CLOSED) void reconnect();
++      };
++    };
++    listen();
++    const every = window.setInterval(hello, 240_000);
++    const seen = () => {
++      if (document.hidden) return;
++      if (!es || es.readyState === EventSource.CLOSED) void reconnect();
++      else hello();
++    };
++    document.addEventListener('visibilitychange', seen);
++    return () => {
++      done = true;
++      es?.close();
++      window.clearTimeout(retry);
++      window.clearInterval(every);
++      document.removeEventListener('visibilitychange', seen);
++    };
++  }, [id, gen, screenName]);
++  return { state, setState, text, lost, reconnect: () => setGen((g) => g + 1) };
++}
++
++/** Where the screen is now, moved on from its last report while it plays. */
++function usePosition(state: ScreenState) {
++  const [base, setBase] = React.useState({
++    pos: state.pos || 0,
++    at: Date.now(),
++  });
++  React.useEffect(() => {
++    setBase({ pos: state.pos || 0, at: Date.now() });
++  }, [state.pos, state.video?.id]);
++  const [, tick] = React.useState(0);
++  React.useEffect(() => {
++    if (!state.playing) return;
++    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
++    return () => window.clearInterval(timer);
++  }, [state.playing]);
++  const moved = state.playing ? (Date.now() - base.at) / 1000 : 0;
++  return Math.min(base.pos + moved, state.dur || Infinity);
++}
++
++function Remote({ screen }: { screen: RemoteScreen }) {
++  const { state, setState, text, lost, reconnect } = useScreen(screen);
++  const id = screen.id;
++  const screenName = screen.name;
++  const v = state.video;
++  const position = usePosition(state);
++  const [seeking, setSeeking] = React.useState<number | null>(null);
++  const [marks, setMarks] = React.useState<SponsorMark[]>([]);
++  const send = (body: Record<string, unknown>) =>
++    command(id, body).catch((e: Error) => {
++      toast(e.message);
++      throw e;
++    });
++  const fire = (body: Record<string, unknown>) =>
++    void send(body).catch(() => {});
++
++  // SponsorBlock along the bar, in its colours (the kinds this profile skips or offers): a YouTube video's only
++  const vid = v?.id && /^[\w-]{11}$/.test(v.id) ? v.id : null;
++  React.useEffect(() => {
++    setMarks([]);
++    if (!vid) return;
++    let on = true;
++    void sponsorMarks(vid).then((m) => on && setMarks(m));
++    return () => {
++      on = false;
++    };
++  }, [vid]);
++
++  const dur = state.dur || 0;
++  const shown = seeking ?? position;
++  const tracks = state.tracks;
++  const isTitle = v?.type === 'addon';
++
++  const pickTrack = (kind: 'audio' | 'text', value: string) => {
++    const list = tracks?.[kind] ?? [];
++    const i = Number(value);
++    fire({ cmd: 'tracks', kind, pick: i });
++    const label = i < 0 ? t`Off` : list[i]?.label;
++    toast(
++      kind === 'audio'
++        ? t`Audio on ${screenName}: ${label}`
++        : t`Subtitles on ${screenName}: ${label}`
++    );
++  };
++  // (a TV app that doesn't list them: its own menu opens there, to pick with the arrows and OK)
++  const openTracks = (kind: 'audio' | 'text') => {
++    fire({ cmd: 'tracks', kind });
++    toast(
++      kind === 'audio'
++        ? t`Audio is open on ${screenName}: pick with the arrows and OK`
++        : t`Subtitles are open on ${screenName}: pick with the arrows and OK`
++    );
++  };
++
++  const here = async () => {
++    const at = Math.floor(position);
++    const path = hereOf(v);
++    try {
++      await send({ cmd: 'stop' });
++    } catch {
++      return;
++    }
++    closeRemote();
++    if (path) {
++      navigate(path);
++      const stoppedAt = clock(at * 1000);
++      toast(t`Stopped on ${screenName} at ${stoppedAt}: Resume picks up there`);
++    }
++  };
++
++  const sleepMins = Math.ceil((state.sleep?.left || 0) / 60);
++  const volume = Math.round(state.volume ?? 0);
++  const sleepText = !state.sleep
++    ? t`Sleep timer`
++    : state.sleep.mode === 'end'
++      ? t`Sleep: at the end of this one`
++      : t`Sleep: ${sleepMins} min left`;
++
++  const pad = (key: string, icon: React.ReactNode, label: string) => (
++    <IconButton
++      intent={key === 'ok' ? 'white' : 'gray-subtle'}
++      size="lg"
++      className="rounded-full"
++      data-key={key}
++      icon={icon}
++      aria-label={label}
++      onClick={() => fire({ cmd: 'key', key })}
++    />
++  );
++
++  return (
++    <div data-ui="screen-remote" className="space-y-5 py-2">
++      <div className="space-y-3">
++        {v?.thumb ? (
++          <img
++            src={imageUrl(v.thumb, 640)}
++            alt=""
++            className="aspect-video w-full rounded-xl bg-gray-900 object-cover"
++          />
++        ) : (
++          <div className="flex aspect-video w-full items-center justify-center rounded-xl bg-gray-900 text-4xl text-[--muted]">
++            <LuCast aria-hidden />
++          </div>
++        )}
++        <div className="min-w-0">
++          <div data-ui="remote-title" className="truncate font-semibold">
++            {v?.title || t`Nothing playing yet`}
++          </div>
++          <div className="truncate text-sm text-[--muted]">{subOf(v)}</div>
++        </div>
++      </div>
++      {lost && (
++        <p data-ui="remote-lost" className="text-sm text-[--muted]">
++          {t`Reconnecting to ${screenName}… (what's on keeps playing)`}
++        </p>
++      )}
++      {state.live ? (
++        <div className="text-xs font-semibold text-red-400">{t`LIVE`}</div>
++      ) : (
++        dur > 0 && (
++          <div className="space-y-1">
++            <div className="relative">
++              <Slider
++                aria-label={t`Seek`}
++                min={0}
++                max={Math.max(1, Math.floor(dur))}
++                step={1}
++                value={[Math.floor(shown)]}
++                onValueChange={([x]) => setSeeking(x)}
++                onValueCommit={([x]) => {
++                  setSeeking(null);
++                  setState((s) => ({ ...s, pos: x }));
++                  fire({ cmd: 'seek', at: x });
++                }}
++              />
++              <div
++                data-ui="remote-marks"
++                className="pointer-events-none absolute inset-x-0 -bottom-1 h-1"
++              >
++                {marks.map((m, i) => (
++                  <i
++                    key={i}
++                    title={m.label}
++                    className="absolute h-1 rounded-sm"
++                    style={{
++                      left: `${(m.start / dur) * 100}%`,
++                      width: `${Math.max(0.8, ((m.end - m.start) / dur) * 100)}%`,
++                      background: m.color,
++                    }}
++                  />
++                ))}
++              </div>
++            </div>
++            <div className="flex justify-between text-xs tabular-nums text-[--muted]">
++              <span>{clock(shown * 1000)}</span>
++              <span>{clock(dur * 1000)}</span>
++            </div>
++          </div>
++        )
++      )}
++      <div className="flex items-center justify-center gap-2">
++        <IconButton
++          intent="gray-subtle"
++          className="rounded-full"
++          icon={<LuSkipBack />}
++          aria-label={t`Previous`}
++          data-name="remote-previous"
++          onClick={() => fire({ cmd: 'previous' })}
++        />
++        <Button
++          intent="gray-subtle"
++          className="rounded-full"
++          aria-label={t`Back 10 seconds`}
++          onClick={() => fire({ cmd: 'seek', by: -10 })}
++        >
++          −10
++        </Button>
++        <IconButton
++          intent="white"
++          size="lg"
++          className="rounded-full"
++          data-name="remote-play"
++          icon={state.playing ? <LuPause /> : <LuPlay />}
++          aria-label={state.playing ? t`Pause` : t`Play`}
++          onClick={() => {
++            const next = !state.playing;
++            setState((s) => ({ ...s, playing: next }));
++            fire({ cmd: next ? 'resume' : 'pause' });
++          }}
++        />
++        <Button
++          intent="gray-subtle"
++          className="rounded-full"
++          aria-label={t`Forward 10 seconds`}
++          onClick={() => fire({ cmd: 'seek', by: 10 })}
++        >
++          +10
++        </Button>
++        <IconButton
++          intent="gray-subtle"
++          className="rounded-full"
++          icon={<LuSkipForward />}
++          aria-label={t`Next`}
++          data-name="remote-next"
++          onClick={() => fire({ cmd: 'next' })}
++        />
++      </div>
++      <div className="flex items-center justify-center gap-3">
++        <IconButton
++          intent="gray-subtle"
++          className="rounded-full"
++          icon={<LuVolume1 />}
++          aria-label={t`Volume down`}
++          onClick={() => fire({ cmd: 'volume', by: -10 })}
++        />
++        <span
++          data-ui="remote-volume"
++          className="min-w-24 text-center text-sm text-[--muted]"
++        >
++          {state.volume != null ? t`Volume ${volume}` : ''}
++        </span>
++        <IconButton
++          intent="gray-subtle"
++          className="rounded-full"
++          icon={<LuVolume2 />}
++          aria-label={t`Volume up`}
++          onClick={() => fire({ cmd: 'volume', by: 10 })}
++        />
++      </div>
++      <div
++        role="group"
++        aria-label={t`${screenName}'s arrows`}
++        data-ui="remote-pad"
++        className="mx-auto grid w-fit grid-cols-3 gap-2"
++      >
++        <span />
++        {pad('up', <LuChevronUp />, t`Up`)}
++        <span />
++        {pad('left', <LuChevronLeft />, t`Left`)}
++        {pad(
++          'ok',
++          <span className="text-sm font-semibold">{t`OK`}</span>,
++          t`OK`
++        )}
++        {pad('right', <LuChevronRight />, t`Right`)}
++        <span />
++        {pad('down', <LuChevronDown />, t`Down`)}
++        <span />
++      </div>
++      <div className="flex flex-wrap justify-center gap-2">
++        <Button
++          intent="gray-outline"
++          className="rounded-full"
++          leftIcon={<LuArrowLeft />}
++          data-key="back"
++          aria-label={t`Back on ${screenName}`}
++          onClick={() => fire({ cmd: 'key', key: 'back' })}
++        >
++          {t`Back`}
++        </Button>
++        {isTitle && !tracks?.audio && (
++          <Button
++            intent="gray-outline"
++            className="rounded-full"
++            leftIcon={<LuAudioLines />}
++            data-tracks="audio"
++            onClick={() => openTracks('audio')}
++          >
++            {t`Audio`}
++          </Button>
++        )}
++        {isTitle && !tracks?.text && (
++          <Button
++            intent="gray-outline"
++            className="rounded-full"
++            leftIcon={<LuCaptions />}
++            data-tracks="text"
++            onClick={() => openTracks('text')}
++          >
++            {t`Subtitles`}
++          </Button>
++        )}
++      </div>
++      {isTitle && !!tracks?.audio?.length && (
++        <Select
++          label={t`Audio on ${screenName}`}
++          options={tracks.audio.map((x, i) => ({
++            value: String(i),
++            label: x.label,
++          }))}
++          value={String(
++            Math.max(
++              0,
++              tracks.audio.findIndex((x) => x.on)
++            )
++          )}
++          onValueChange={(x) => pickTrack('audio', x)}
++        />
++      )}
++      {isTitle && Array.isArray(tracks?.text) && (
++        <Select
++          label={t`Subtitles on ${screenName}`}
++          options={[
++            {
++              value: '-1',
++              label: tracks.text.length
++                ? t`Off`
++                : t`Off (this version has none)`,
++            },
++            ...tracks.text.map((x, i) => ({
++              value: String(i),
++              label: x.label,
++            })),
++          ]}
++          value={
++            tracks.textOff ? '-1' : String(tracks.text.findIndex((x) => x.on))
++          }
++          onValueChange={(x) => pickTrack('text', x)}
++        />
++      )}
++      <TypeOn screen={screen} text={text} send={fire} />
++      <Select
++        label={
++          <span className="inline-flex items-center gap-2">
++            <LuMoon aria-hidden /> {sleepText}
++          </span>
++        }
++        help={t`The sound fades out, the video pauses and the screen goes black. Any button on the TV's remote brings it back.`}
++        options={SLEEP.map(([value, label]) => ({ value, label: label() }))}
++        value={!state.sleep ? 'off' : state.sleep.mode === 'end' ? 'end' : ''}
++        onValueChange={(x) => {
++          fire({ cmd: 'sleep', value: x });
++          const name = SLEEP.find(([k]) => k === x)?.[1]() ?? '';
++          toast(x === 'off' ? t`Sleep timer off` : t`Sleep timer: ${name}`);
++        }}
++      />
++      <div className="grid grid-cols-2 gap-2">
++        <Button
++          intent="gray-outline"
++          className="rounded-full"
++          leftIcon={<LuRefreshCw />}
++          aria-label={t`Reconnect to the screen`}
++          data-name="remote-reconnect"
++          onClick={() => {
++            reconnect();
++            toast(t`Back in touch with ${screenName}`);
++          }}
++        >
++          {t`Reconnect`}
++        </Button>
++        <Button
++          intent="gray-outline"
++          className="rounded-full"
++          leftIcon={<LuSmartphone />}
++          data-name="remote-here"
++          disabled={!hereOf(v)}
++          onClick={() => void here()}
++        >
++          {t`Continue here`}
++        </Button>
++        <Button
++          intent="gray-outline"
++          className="rounded-full"
++          leftIcon={<LuUnplug />}
++          aria-label={t`Disconnect this phone; the video keeps playing on the screen`}
++          data-name="remote-leave"
++          onClick={() => {
++            closeRemote();
++            toast(t`Disconnected: it keeps playing on ${screenName}`);
++          }}
++        >
++          {t`Leave it playing`}
++        </Button>
++        <Button
++          intent="alert-subtle"
++          className="rounded-full"
++          leftIcon={<LuSquare />}
++          data-name="remote-stop"
++          onClick={() => void send({ cmd: 'stop' }).then(closeRemote, () => {})}
++        >
++          {t`Stop casting`}
++        </Button>
++      </div>
++    </div>
++  );
++}
++
++/** Type with your phone: always here; when the screen opens a text box it says which and has what's in it (letters
++ * go as you type; Enter is Enter there). Nothing open on it: what you type opens its Search, as you type. */
++function TypeOn({
++  screen,
++  text,
++  send,
++}: {
++  screen: RemoteScreen;
++  text: ScreenText | null;
++  send: (body: Record<string, unknown>) => void;
++}) {
++  const screenName = screen.name;
++  const typing = text?.label ?? '';
++  const [value, setValue] = React.useState(text?.value || '');
++  const field = text?.field || null;
++  const was = React.useRef<string | null>(field);
++  const input = React.useRef<HTMLInputElement>(null);
++  const timer = React.useRef(0);
++  React.useEffect(() => {
++    if (field && field !== was.current) {
++      setValue(text?.value || '');
++      input.current?.focus({ preventScroll: true });
++    } else if (!field && was.current) setValue('');
++    was.current = field;
++  }, [field, text?.value]);
++  const go = (next: string, enter = false) =>
++    send({
++      cmd: 'type',
++      text: next.slice(0, 300),
++      ...(field ? { field } : {}),
++      ...(enter ? { enter: true } : {}),
++    });
++  return (
++    <form
++      data-ui="remote-type"
++      role="search"
++      autoComplete="off"
++      onSubmit={(e) => {
++        e.preventDefault();
++        window.clearTimeout(timer.current);
++        go(value, true);
++        if (!field) setValue('');
++        input.current?.blur();
++      }}
++    >
++      <TextInput
++        ref={input}
++        label={
++          text
++            ? t`Typing on ${screenName}: ${typing}`
++            : t`Type on ${screenName}`
++        }
++        placeholder={text ? text.label : t`Type to search there`}
++        type={text?.kind === 'password' ? 'password' : 'text'}
++        enterKeyHint="search"
++        autoCapitalize="off"
++        spellCheck={false}
++        value={value}
++        onValueChange={(next) => {
++          setValue(next);
++          window.clearTimeout(timer.current);
++          timer.current = window.setTimeout(() => go(next), 120);
++        }}
++        className={cn('w-full')}
++      />
++    </form>
++  );
++}
 diff --git a/packages/web/src/features/screens/screens.tsx b/packages/web/src/features/screens/screens.tsx
 new file mode 100644
-index 000000000..f5c23c4e1
+index 000000000..13be235c2
 --- /dev/null
 +++ b/packages/web/src/features/screens/screens.tsx
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,97 @@
 +import React from 'react';
 +import { t } from '@lingui/core/macro';
 +import { useQuery } from '@tanstack/react-query';
@@ -7728,14 +8478,15 @@ index 000000000..f5c23c4e1
 +import { Skeleton } from '@aiostreams/ui/skeleton';
 +import { encore } from '@/lib/encore/api';
 +import { createLive, useLive } from '@/lib/live-value';
++import { openRemote, type RemoteScreen } from './remote';
 +
 +/**
 + * Encore TV: Cast to a screen, from anywhere in the new look (the owner's pick i5, 2026-12-12). It lists the
 + * profile's open screens as today's cast button does (`/api/tv/screens`: Encore TV on a TV, a phone or a computer
 + * used as a screen, a kids profile's TV, one paired by its code), each with what it's playing; picking one opens its
-+ * remote on today's page (`/#/remote/<id>`: play, pause, seek, the arrows, typing), where Back comes back here.
++ * remote, the new look's own since 0.2.280 (features/screens/remote.tsx, the owner's N47; it was today's `/#/remote/<id>`).
 + */
-+interface EncoreScreen {
++interface EncoreScreen extends RemoteScreen {
 +  id: string;
 +  name: string;
 +  now?: { playing?: boolean; video?: { title?: string } } | null;
@@ -7790,11 +8541,15 @@ index 000000000..f5c23c4e1
 +      ) : (
 +        <div className="flex flex-col gap-2" data-ui="screens">
 +          {list.map((screen) => (
-+            <a
++            <button
 +              key={screen.id}
++              type="button"
 +              data-ui="screen"
-+              href={`/#/remote/${encodeURIComponent(screen.id)}`}
-+              className="flex items-center gap-3 rounded-lg border border-[--border] px-4 py-3 hover:bg-[--subtle] focus-visible:bg-[--subtle]"
++              onClick={() => {
++                shown.set(false);
++                openRemote(screen);
++              }}
++              className="flex items-center gap-3 rounded-lg border border-[--border] px-4 py-3 text-start hover:bg-[--subtle] focus-visible:bg-[--subtle]"
 +            >
 +              <BiCast className="size-5 shrink-0 text-[--muted]" />
 +              <span className="min-w-0">
@@ -7805,11 +8560,8 @@ index 000000000..f5c23c4e1
 +                  {playingOn(screen)}
 +                </span>
 +              </span>
-+            </a>
++            </button>
 +          ))}
-+          <p className="pt-1 text-xs text-[--muted]">
-+            {t`Its remote opens on today's page; Back comes back here.`}
-+          </p>
 +        </div>
 +      )}
 +    </Modal>
@@ -10816,10 +11568,10 @@ index 000000000..36c4a1a56
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..a8b4ec470
+index 000000000..08408fed7
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,918 @@
+@@ -0,0 +1,954 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -11653,6 +12405,39 @@ index 000000000..a8b4ec470
 +  };
 +}
 +
++/** A YouTube video's SponsorBlock marks for a screen's remote (features/screens/remote.tsx, 0.2.280): the kinds this
++ * profile skips or offers, in today's colours; none when its Markers are off. Seconds. */
++export interface SponsorMark {
++  start: number;
++  end: number;
++  color: string;
++  label: string;
++}
++
++export async function sponsorMarks(vid: string): Promise<SponsorMark[]> {
++  const me = await encore<{ settings?: Record<string, unknown> }>(
++    'GET',
++    '/api/me'
++  ).catch(() => null);
++  const { Items } = await sponsorSegmentsOf('remote', vid, me?.settings ?? {});
++  return (
++    Items as {
++      StartTicks: number;
++      EndTicks: number;
++      EncoreColor: string;
++      EncoreLabel: string;
++      EncoreHidden: boolean;
++    }[]
++  )
++    .filter((x) => !x.EncoreHidden)
++    .map((x) => ({
++      start: x.StartTicks / TICKS_PER_SECOND,
++      end: x.EndTicks / TICKS_PER_SECOND,
++      color: x.EncoreColor,
++      label: x.EncoreLabel,
++    }));
++}
++
 +/**
 + * `GET /MediaSegments/<id>`: an episode's or a film's intro, recap and credits, from Encore's sources as today's
 + * player has them: an anime's from AniSkip (`/api/tv/anime/skips`), a show's from TheIntroDB or IntroDB (asked from
@@ -11670,7 +12455,10 @@ index 000000000..a8b4ec470
 +    return sponsorSegmentsOf(
 +      itemId,
 +      yt,
-+      ((await me().catch(() => null))?.settings ?? {}) as Record<string, unknown>
++      ((await me().catch(() => null))?.settings ?? {}) as Record<
++        string,
++        unknown
++      >
 +    );
 +  const a = addonOf(itemId);
 +  if (!a) return { Items: [] };
@@ -15168,7 +15956,7 @@ index 937b14dc3..cbe4489fe 100644
        'aiostreams-web-interface-episode-layout',
        'auto',
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..e9bedbda8 100644
+index 565b0956d..374dcb370 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -7,15 +7,168 @@ msgstr ""
@@ -15405,7 +16193,33 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "{packs} and {own}"
  msgstr "{packs} and {own}"
-@@ -303,6 +496,10 @@ msgstr "{stepSeconds, plural, one {Back # second} other {Back # seconds}}"
+@@ -261,6 +454,14 @@ msgstr "{rest, plural, one {# more} other {# more}}"
+ msgid "{s}%"
+ msgstr "{s}%"
+ 
++#: src/features/screens/remote.tsx
++msgid "{screenName} went away"
++msgstr "{screenName} went away"
++
++#: src/features/screens/remote.tsx
++msgid "{screenName}'s arrows"
++msgstr "{screenName}'s arrows"
++
+ #: src/lib/streams/index.ts
+ msgid "{seconds} s ({bytes})"
+ msgstr "{seconds} s ({bytes})"
+@@ -281,6 +482,10 @@ msgstr "{selected, plural, one {# selected} other {# selected}}"
+ msgid "{sending} working, {connected} open, {known} allowed"
+ msgstr "{sending} working, {connected} open, {known} allowed"
+ 
++#: src/features/screens/remote.tsx
++msgid "{show} · S{season} E{ep}"
++msgstr "{show} · S{season} E{ep}"
++
+ #: src/features/player/keys.ts
+ msgid "{shown}×"
+ msgstr "{shown}×"
+@@ -303,6 +508,10 @@ msgstr "{stepSeconds, plural, one {Back # second} other {Back # seconds}}"
  msgid "{stepSeconds, plural, one {Forward # second} other {Forward # seconds}}"
  msgstr "{stepSeconds, plural, one {Forward # second} other {Forward # seconds}}"
  
@@ -15416,7 +16230,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/history/page.tsx
  msgid "{time} watched"
  msgstr "{time} watched"
-@@ -319,6 +516,10 @@ msgstr "{total, plural, one {# title} other {# titles}}"
+@@ -319,6 +528,10 @@ msgstr "{total, plural, one {# title} other {# titles}}"
  msgid "{unairedCount, plural, one {# unaired} other {# unaired}}"
  msgstr "{unairedCount, plural, one {# unaired} other {# unaired}}"
  
@@ -15427,7 +16241,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/options.tsx
  msgid "{unread, plural, one {Watch party, # new message} other {Watch party, # new messages}}"
  msgstr "{unread, plural, one {Watch party, # new message} other {Watch party, # new messages}}"
-@@ -356,6 +557,10 @@ msgstr "{who} resumed"
+@@ -356,6 +569,10 @@ msgstr "{who} resumed"
  msgid "{who} started {title}"
  msgstr "{who} started {title}"
  
@@ -15438,10 +16252,18 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/playback/sound.ts
  msgid "+{amount} ms"
  msgstr "+{amount} ms"
-@@ -388,10 +593,19 @@ msgstr "−{time}"
+@@ -388,18 +605,51 @@ msgstr "−{time}"
  msgid "0 to 9"
  msgstr "0 to 9"
  
++#: src/features/screens/remote.tsx
++msgid "1 hour"
++msgstr "1 hour"
++
++#: src/features/screens/remote.tsx
++msgid "1 hour 30 minutes"
++msgstr "1 hour 30 minutes"
++
 +#. placeholder {0}: secs(k.p90)
 +#: src/app/admin/stats.tsx
 +msgid "1 in 10 over {0}"
@@ -15458,10 +16280,19 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/interface.tsx
  msgid "12-hour ({twelve})"
  msgstr "12-hour ({twelve})"
-@@ -400,6 +614,14 @@ msgstr "12-hour ({twelve})"
+ 
++#: src/features/screens/remote.tsx
++msgid "15 minutes"
++msgstr "15 minutes"
++
+ #: src/app/settings/interface.tsx
  msgid "24-hour ({twentyFour})"
  msgstr "24-hour ({twentyFour})"
  
++#: src/features/screens/remote.tsx
++msgid "30 minutes"
++msgstr "30 minutes"
++
 +#: src/features/kids/kids.tsx
 +msgid "30 more minutes"
 +msgstr "30 more minutes"
@@ -15473,7 +16304,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/audio.tsx
  msgid "5.1 surround"
  msgstr "5.1 surround"
-@@ -420,6 +642,10 @@ msgstr "A code is looked up on the relay picked above."
+@@ -420,6 +670,10 @@ msgstr "A code is looked up on the relay picked above."
  msgid "A day"
  msgstr "A day"
  
@@ -15484,7 +16315,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/cache.tsx
  msgid "A month"
  msgstr "A month"
-@@ -428,6 +654,18 @@ msgstr "A month"
+@@ -428,6 +682,18 @@ msgstr "A month"
  msgid "A new major version can change how it looks a lot."
  msgstr "A new major version can change how it looks a lot."
  
@@ -15503,7 +16334,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "A regular expression. Case never matters."
  msgstr "A regular expression. Case never matters."
-@@ -448,6 +686,10 @@ msgstr "A set time before the end."
+@@ -448,6 +714,10 @@ msgstr "A set time before the end."
  msgid "A small window with the player in it: subtitles, controls and the seek bar. The browser adds a bar of its own at the top."
  msgstr "A small window with the player in it: subtitles, controls and the seek bar. The browser adds a bar of its own at the top."
  
@@ -15514,7 +16345,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/audio.tsx
  msgid "A track the version marks as its default plays even when another is in one of your languages. Turn this off for your languages to always win."
  msgstr "A track the version marks as its default plays even when another is in one of your languages. Turn this off for your languages to always win."
-@@ -501,6 +743,7 @@ msgstr "Actions"
+@@ -501,6 +771,7 @@ msgstr "Actions"
  msgid "Activity"
  msgstr "Activity"
  
@@ -15522,7 +16353,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/css-items.tsx
  #: src/app/settings/_components/pack-list.tsx
  #: src/app/settings/streaming.tsx
-@@ -524,10 +767,19 @@ msgstr "Add a filter"
+@@ -524,10 +795,19 @@ msgstr "Add a filter"
  msgid "Add a key for {label}"
  msgstr "Add a key for {label}"
  
@@ -15542,7 +16373,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app.tsx
  #: src/app/servers/page.tsx
  msgid "Add a server"
-@@ -541,13 +793,24 @@ msgstr "Add a shader"
+@@ -541,13 +821,24 @@ msgstr "Add a shader"
  msgid "Add another language"
  msgstr "Add another language"
  
@@ -15569,7 +16400,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "Add favourite"
  msgstr "Add favourite"
  
-@@ -555,6 +818,30 @@ msgstr "Add favourite"
+@@ -555,6 +846,30 @@ msgstr "Add favourite"
  msgid "Add from Continue watching"
  msgstr "Add from Continue watching"
  
@@ -15600,7 +16431,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/item/_components/actions.tsx
  #: src/components/media/item-menu.tsx
  #: src/features/playlists/playlists.tsx
-@@ -565,6 +852,10 @@ msgstr "Add to playlist"
+@@ -565,6 +880,10 @@ msgstr "Add to playlist"
  msgid "Add to this playlist"
  msgstr "Add to this playlist"
  
@@ -15611,7 +16442,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/community/browser.tsx
  msgid "Added"
  msgstr "Added"
-@@ -573,15 +864,62 @@ msgstr "Added"
+@@ -573,15 +892,62 @@ msgstr "Added"
  msgid "Added {name}"
  msgstr "Added {name}"
  
@@ -15674,7 +16505,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/about.tsx
  msgid "Address"
  msgstr "Address"
-@@ -590,6 +928,14 @@ msgstr "Address"
+@@ -590,6 +956,14 @@ msgstr "Address"
  msgid "Address of a CSS file"
  msgstr "Address of a CSS file"
  
@@ -15689,7 +16520,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/playback.tsx
  msgid "Ads"
  msgstr "Ads"
-@@ -598,10 +944,18 @@ msgstr "Ads"
+@@ -598,10 +972,18 @@ msgstr "Ads"
  msgid "Advanced"
  msgstr "Advanced"
  
@@ -15708,7 +16539,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/i18n.ts
  msgid "AIOStreams is a solo project built and maintained by me in my free time. If you find it useful, please consider supporting my work. Your donation helps me keep the project alive and improve it for everyone!"
  msgstr "AIOStreams is a solo project built and maintained by me in my free time. If you find it useful, please consider supporting my work. Your donation helps me keep the project alive and improve it for everyone!"
-@@ -621,6 +975,11 @@ msgstr "Airs {day} · {until}"
+@@ -621,6 +1003,11 @@ msgstr "Airs {day} · {until}"
  msgid "All"
  msgstr "All"
  
@@ -15720,7 +16551,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/home/page.tsx
  #: src/features/live-tv/live-tv.ts
  msgid "All channels"
-@@ -634,6 +993,10 @@ msgstr "All episodes"
+@@ -634,6 +1021,10 @@ msgstr "All episodes"
  msgid "All fields"
  msgstr "All fields"
  
@@ -15731,7 +16562,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/gesture-settings.tsx
  msgid "All on"
  msgstr "All on"
-@@ -642,6 +1005,31 @@ msgstr "All on"
+@@ -642,6 +1033,31 @@ msgstr "All on"
  msgid "All playlists"
  msgstr "All playlists"
  
@@ -15763,7 +16594,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/downloads/index.ts
  msgid "Already downloaded or on the way"
  msgstr "Already downloaded or on the way"
-@@ -650,6 +1038,10 @@ msgstr "Already downloaded or on the way"
+@@ -650,6 +1066,10 @@ msgstr "Already downloaded or on the way"
  msgid "Already in {name}"
  msgstr "Already in {name}"
  
@@ -15774,7 +16605,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/send-report.tsx
  msgid "Also send to the developer"
  msgstr "Also send to the developer"
-@@ -665,6 +1057,7 @@ msgstr "Alt"
+@@ -665,6 +1085,7 @@ msgstr "Alt"
  #: src/app/settings/audio.tsx
  #: src/app/settings/interface.tsx
  #: src/app/settings/subtitles.tsx
@@ -15782,7 +16613,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "Always"
  msgstr "Always"
  
-@@ -672,10 +1065,23 @@ msgstr "Always"
+@@ -672,10 +1093,23 @@ msgstr "Always"
  msgid "Always shows subtitles, in your language when the version has them."
  msgstr "Always shows subtitles, in your language when the version has them."
  
@@ -15806,7 +16637,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/about.tsx
  #: src/app/settings/page.tsx
  #: src/lib/hosts/jellyfin-android.ts
-@@ -686,6 +1092,16 @@ msgstr "Android app"
+@@ -686,6 +1120,16 @@ msgstr "Android app"
  msgid "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
  msgstr "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
  
@@ -15823,7 +16654,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/player.tsx
  #: src/lib/input/actions.ts
  msgid "Anime upscaling"
-@@ -699,6 +1115,14 @@ msgstr "Anime upscaling: off"
+@@ -699,6 +1143,14 @@ msgstr "Anime upscaling: off"
  msgid "Anime upscaling: on"
  msgstr "Anime upscaling: on"
  
@@ -15838,7 +16669,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/party/not-in-party.tsx
  msgid "Another relay"
  msgstr "Another relay"
-@@ -764,6 +1188,10 @@ msgstr "Articles the file can't play without are missing"
+@@ -764,6 +1216,10 @@ msgstr "Articles the file can't play without are missing"
  msgid "Artwork"
  msgstr "Artwork"
  
@@ -15849,7 +16680,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/party/in-party.tsx
  msgid "As the host"
  msgstr "As the host"
-@@ -772,14 +1200,47 @@ msgstr "As the host"
+@@ -772,21 +1228,59 @@ msgstr "As the host"
  msgid "Ascending"
  msgstr "Ascending"
  
@@ -15897,7 +16728,42 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/subtitles.tsx
  msgid "At 0% there is no background."
  msgstr "At 0% there is no background."
-@@ -821,6 +1282,11 @@ msgstr "Automatic"
+ 
++#: src/features/screens/remote.tsx
++msgid "At the end of this episode or video"
++msgstr "At the end of this episode or video"
++
+ #: src/app/settings/page.tsx
+ #: src/features/player/options.tsx
+ #: src/features/remote/remote-sheet.tsx
++#: src/features/screens/remote.tsx
+ msgid "Audio"
+ msgstr "Audio"
+ 
+@@ -794,10 +1288,22 @@ msgstr "Audio"
+ msgid "Audio description, narrating what is on screen"
+ msgstr "Audio description, narrating what is on screen"
+ 
++#: src/features/screens/remote.tsx
++msgid "Audio is open on {screenName}: pick with the arrows and OK"
++msgstr "Audio is open on {screenName}: pick with the arrows and OK"
++
+ #: src/app/settings/audio.tsx
+ msgid "Audio languages"
+ msgstr "Audio languages"
+ 
++#: src/features/screens/remote.tsx
++msgid "Audio on {screenName}"
++msgstr "Audio on {screenName}"
++
++#: src/features/screens/remote.tsx
++msgid "Audio on {screenName}: {label}"
++msgstr "Audio on {screenName}: {label}"
++
+ #: src/app/settings/audio.tsx
+ msgid "Audio types"
+ msgstr "Audio types"
+@@ -821,6 +1327,11 @@ msgstr "Automatic"
  msgid "Automatic lists episodes on narrow screens and puts them in a row on wide ones."
  msgstr "Automatic lists episodes on narrow screens and puts them in a row on wide ones."
  
@@ -15909,18 +16775,35 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/link/page.tsx
  #: src/app/player/page.tsx
  #: src/app/servers/page.tsx
-@@ -833,6 +1299,7 @@ msgstr "Automatic lists episodes on narrow screens and puts them in a row on wid
+@@ -833,10 +1344,16 @@ msgstr "Automatic lists episodes on narrow screens and puts them in a row on wid
  #: src/features/player/controls.tsx
  #: src/features/player/failure.tsx
  #: src/features/player/next-episode.tsx
++#: src/features/screens/remote.tsx
 +#: src/features/who/who.tsx
  #: src/lib/input/actions.ts
  msgid "Back"
  msgstr "Back"
-@@ -845,6 +1312,14 @@ msgstr "Back button"
+ 
++#: src/features/screens/remote.tsx
++msgid "Back 10 seconds"
++msgstr "Back 10 seconds"
++
+ #: src/lib/input/keys.ts
+ msgid "Back button"
+ msgstr "Back button"
+@@ -845,6 +1362,22 @@ msgstr "Back button"
  msgid "Back in the player"
  msgstr "Back in the player"
  
++#: src/features/screens/remote.tsx
++msgid "Back in touch with {screenName}"
++msgstr "Back in touch with {screenName}"
++
++#: src/features/screens/remote.tsx
++msgid "Back on {screenName}"
++msgstr "Back on {screenName}"
++
 +#: src/components/media/no-catalogs.tsx
 +msgid "Back to Encore TV"
 +msgstr "Back to Encore TV"
@@ -15932,7 +16815,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  #: src/app/settings/subtitles.tsx
  #: src/app/settings/theme.tsx
-@@ -867,18 +1342,42 @@ msgstr "Badges"
+@@ -867,18 +1400,42 @@ msgstr "Badges"
  msgid "Badges from the community"
  msgstr "Badges from the community"
  
@@ -15975,7 +16858,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/options.tsx
  #: src/lib/input/actions.ts
  msgid "Bigger subtitles"
-@@ -982,6 +1481,10 @@ msgstr "Built-in player"
+@@ -982,6 +1539,10 @@ msgstr "Built-in player"
  msgid "Buttons, progress bars and highlights."
  msgstr "Buttons, progress bars and highlights."
  
@@ -15986,7 +16869,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "Bytes already played were wrong"
  msgstr "Bytes already played were wrong"
-@@ -991,10 +1494,18 @@ msgstr "Bytes already played were wrong"
+@@ -991,10 +1552,18 @@ msgstr "Bytes already played were wrong"
  msgid "Cache"
  msgstr "Cache"
  
@@ -16005,7 +16888,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/calendar/page.tsx
  #: src/app/home/page.tsx
  #: src/app/settings/apps.tsx
-@@ -1035,6 +1546,11 @@ msgstr "Cards"
+@@ -1035,6 +1604,11 @@ msgstr "Cards"
  msgid "Cast"
  msgstr "Cast"
  
@@ -16017,7 +16900,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/subtitles.tsx
  msgid "Casual"
  msgstr "Casual"
-@@ -1073,6 +1589,7 @@ msgstr "Change speed to catch up"
+@@ -1073,6 +1647,7 @@ msgstr "Change speed to catch up"
  msgid "Change these on a phone, a computer or in a browser."
  msgstr "Change these on a phone, a computer or in a browser."
  
@@ -16025,7 +16908,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/apps.tsx
  msgid "Channel"
  msgstr "Channel"
-@@ -1089,12 +1606,17 @@ msgstr "Channel up"
+@@ -1089,12 +1664,17 @@ msgstr "Channel up"
  #: src/app/live-tv/page.tsx
  #: src/app/search/page.tsx
  #: src/app/settings/audio.tsx
@@ -16043,7 +16926,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/live-tv/page.tsx
  msgid "Channels show here once your setup has an addon with live TV."
  msgstr "Channels show here once your setup has an addon with live TV."
-@@ -1113,15 +1635,24 @@ msgstr "Chapters"
+@@ -1113,15 +1693,24 @@ msgstr "Chapters"
  msgid "Chat"
  msgstr "Chat"
  
@@ -16068,7 +16951,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/player.tsx
  msgid "Choose"
  msgstr "Choose"
-@@ -1142,11 +1673,18 @@ msgstr "Choose a server"
+@@ -1142,11 +1731,18 @@ msgstr "Choose a server"
  msgid "Choose a version"
  msgstr "Choose a version"
  
@@ -16087,7 +16970,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/search/page.tsx
  msgid "Clear all"
  msgstr "Clear all"
-@@ -1163,6 +1701,14 @@ msgstr "Clear rating"
+@@ -1163,6 +1759,14 @@ msgstr "Clear rating"
  msgid "Clear selection"
  msgstr "Clear selection"
  
@@ -16102,7 +16985,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/shell/crash-report.tsx
  #: src/components/shell/window-controls.tsx
  #: src/features/player/mini-player.tsx
-@@ -1210,6 +1756,15 @@ msgstr "Combine movie and show results"
+@@ -1210,6 +1814,15 @@ msgstr "Combine movie and show results"
  msgid "Commentary"
  msgstr "Commentary"
  
@@ -16118,7 +17001,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/css-items.tsx
  msgid "Community, version {version}"
  msgstr "Community, version {version}"
-@@ -1263,6 +1818,7 @@ msgstr "Connecting to the usenet servers…"
+@@ -1263,6 +1876,7 @@ msgstr "Connecting to the usenet servers…"
  msgid "Connection lost"
  msgstr "Connection lost"
  
@@ -16126,7 +17009,17 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "Connections"
  msgstr "Connections"
-@@ -1278,6 +1834,10 @@ msgstr "Continue"
+@@ -1272,12 +1886,20 @@ msgstr "Connections"
+ msgid "Continue"
+ msgstr "Continue"
+ 
++#: src/features/screens/remote.tsx
++msgid "Continue here"
++msgstr "Continue here"
++
+ #: src/app/home/page.tsx
+ #: src/app/settings/browsing.tsx
+ #: src/features/player/next-episode.tsx
  msgid "Continue watching"
  msgstr "Continue watching"
  
@@ -16137,7 +17030,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/player.tsx
  msgid "Controls"
  msgstr "Controls"
-@@ -1368,6 +1928,10 @@ msgstr "Could not join"
+@@ -1368,6 +1990,10 @@ msgstr "Could not join"
  msgid "Could not list the episodes"
  msgstr "Could not list the episodes"
  
@@ -16148,7 +17041,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/live-tv/page.tsx
  msgid "Could not load Live TV"
  msgstr "Could not load Live TV"
-@@ -1444,6 +2008,10 @@ msgstr "Couldn't add it. Try again in a moment."
+@@ -1444,6 +2070,10 @@ msgstr "Couldn't add it. Try again in a moment."
  msgid "Couldn't fetch the update. Try again in a moment."
  msgstr "Couldn't fetch the update. Try again in a moment."
  
@@ -16159,7 +17052,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/party/follow.ts
  msgid "Couldn't open {title}."
  msgstr "Couldn't open {title}."
-@@ -1456,10 +2024,20 @@ msgstr "Couldn't reach {relay}."
+@@ -1456,10 +2086,20 @@ msgstr "Couldn't reach {relay}."
  msgid "Couldn't read CSS from that address. Its host has to allow other sites to read the file."
  msgstr "Couldn't read CSS from that address. Its host has to allow other sites to read the file."
  
@@ -16180,7 +17073,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/item/_components/details.tsx
  msgid "Country"
  msgstr "Country"
-@@ -1585,11 +2163,19 @@ msgstr "Delay"
+@@ -1585,11 +2225,19 @@ msgstr "Delay"
  msgid "Delay: {delayLabel}"
  msgstr "Delay: {delayLabel}"
  
@@ -16200,7 +17093,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/playlists/playlists.tsx
  msgid "Delete {name}"
  msgstr "Delete {name}"
-@@ -1602,6 +2188,10 @@ msgstr "Delete all"
+@@ -1602,6 +2250,10 @@ msgstr "Delete all"
  msgid "Delete playlist"
  msgstr "Delete playlist"
  
@@ -16211,7 +17104,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/media/sort-picker.tsx
  msgid "Descending"
  msgstr "Descending"
-@@ -1621,6 +2211,10 @@ msgstr "Desktop app"
+@@ -1621,6 +2273,10 @@ msgstr "Desktop app"
  msgid "Details"
  msgstr "Details"
  
@@ -16222,7 +17115,22 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/cache.tsx
  msgid "Details, seasons and episodes of what you open."
  msgstr "Details, seasons and episodes of what you open."
-@@ -1670,12 +2264,17 @@ msgid "Discord refused the status: {message}"
+@@ -1657,6 +2313,14 @@ msgstr "Died {date} (aged {age})"
+ msgid "Director"
+ msgstr "Director"
+ 
++#: src/features/screens/remote.tsx
++msgid "Disconnect this phone; the video keeps playing on the screen"
++msgstr "Disconnect this phone; the video keeps playing on the screen"
++
++#: src/features/screens/remote.tsx
++msgid "Disconnected: it keeps playing on {screenName}"
++msgstr "Disconnected: it keeps playing on {screenName}"
++
+ #: src/app/settings/apps.tsx
+ msgid "Discord"
+ msgstr "Discord"
+@@ -1670,12 +2334,17 @@ msgid "Discord refused the status: {message}"
  msgstr "Discord refused the status: {message}"
  
  #: src/app/discover/page.tsx
@@ -16240,15 +17148,16 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/shell/unreachable.tsx
  #: src/features/live-tv/live-reminders.tsx
  msgid "Dismiss"
-@@ -1730,6 +2329,7 @@ msgstr "Done"
+@@ -1730,6 +2399,8 @@ msgstr "Done"
  msgid "Double tap to skip"
  msgstr "Double tap to skip"
  
 +#: src/app/admin/everyone-addons.tsx
++#: src/features/screens/remote.tsx
  #: src/lib/input/actions.ts
  msgid "Down"
  msgstr "Down"
-@@ -1781,7 +2381,9 @@ msgstr "Downloading version {version}…"
+@@ -1781,7 +2452,9 @@ msgstr "Downloading version {version}…"
  msgid "Downloading, {percent}%"
  msgstr "Downloading, {percent}%"
  
@@ -16258,7 +17167,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/interface.tsx
  #: src/app/settings/page.tsx
  #: src/components/shell/layout.tsx
-@@ -1818,6 +2420,15 @@ msgstr "Drop show"
+@@ -1818,6 +2491,15 @@ msgstr "Drop show"
  msgid "Drop to add subtitles"
  msgstr "Drop to add subtitles"
  
@@ -16274,7 +17183,7 @@ index 565b0956d..e9bedbda8 100644
  #. An episode number, as in E04
  #: src/lib/format.ts
  msgid "E{e}"
-@@ -1831,6 +2442,39 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
+@@ -1831,6 +2513,39 @@ msgstr "Each filter shows as a pill above the version list. Its search is words
  msgid "Edit"
  msgstr "Edit"
  
@@ -16314,7 +17223,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/controls.tsx
  msgid "Ends at {endsAt}"
  msgstr "Ends at {endsAt}"
-@@ -1839,6 +2483,14 @@ msgstr "Ends at {endsAt}"
+@@ -1839,6 +2554,14 @@ msgstr "Ends at {endsAt}"
  msgid "Engine"
  msgstr "Engine"
  
@@ -16329,7 +17238,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/input/keys.ts
  msgid "Enter"
  msgstr "Enter"
-@@ -1871,6 +2523,15 @@ msgstr "Enter this code under Quick Connect in an app already signed in, or appr
+@@ -1871,6 +2594,15 @@ msgstr "Enter this code under Quick Connect in an app already signed in, or appr
  msgid "Enter your password."
  msgstr "Enter your password."
  
@@ -16345,7 +17254,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/media/episodes.tsx
  #: src/features/player/pause-screen.tsx
  msgid "Episode {number}"
-@@ -1892,6 +2553,12 @@ msgstr "Episode layout"
+@@ -1892,6 +2624,12 @@ msgstr "Episode layout"
  msgid "Episodes"
  msgstr "Episodes"
  
@@ -16358,7 +17267,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/playback.tsx
  msgid "Episodes end without offering the next one."
  msgstr "Episodes end without offering the next one."
-@@ -1900,10 +2567,18 @@ msgstr "Episodes end without offering the next one."
+@@ -1900,10 +2638,18 @@ msgstr "Episodes end without offering the next one."
  msgid "Episodes that haven't aired yet show as unaired, ask before playing, and are passed over when playing on or downloading a season. Turn off if their air dates are often wrong."
  msgstr "Episodes that haven't aired yet show as unaired, ask before playing, and are passed over when playing on or downloading a season. Turn off if their air dates are often wrong."
  
@@ -16377,7 +17286,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/audio.tsx
  msgid "Evens out loud and quiet scenes, for listening at a low volume. Not for sound passed through."
  msgstr "Evens out loud and quiet scenes, for listening at a low volume. Not for sound passed through."
-@@ -1916,12 +2591,17 @@ msgstr "Every {list}"
+@@ -1916,12 +2662,17 @@ msgstr "Every {list}"
  msgid "Every {list} at {time}"
  msgstr "Every {list} at {time}"
  
@@ -16395,7 +17304,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "Everything"
  msgstr "Everything"
  
-@@ -1942,6 +2622,7 @@ msgstr "Exit picture-in-picture"
+@@ -1942,6 +2693,7 @@ msgstr "Exit picture-in-picture"
  msgid "ExoPlayer, which uses less battery, and mpv for a video this device has no decoder for."
  msgstr "ExoPlayer, which uses less battery, and mpv for a video this device has no decoder for."
  
@@ -16403,7 +17312,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/history/page.tsx
  msgid "Export"
  msgstr "Export"
-@@ -1950,6 +2631,10 @@ msgstr "Export"
+@@ -1950,6 +2702,10 @@ msgstr "Export"
  msgid "Fade"
  msgstr "Fade"
  
@@ -16414,7 +17323,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/downloads/page.tsx
  #: src/lib/streams/index.ts
  msgid "Failed"
-@@ -1964,6 +2649,11 @@ msgstr "Fast forward"
+@@ -1964,6 +2720,11 @@ msgstr "Fast forward"
  msgid "Faster"
  msgstr "Faster"
  
@@ -16426,7 +17335,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/item/_components/actions.tsx
  #: src/features/live-tv/channel-list.tsx
  msgid "Favourite"
-@@ -1990,6 +2680,10 @@ msgstr "Fields"
+@@ -1990,6 +2751,10 @@ msgstr "Fields"
  msgid "File"
  msgstr "File"
  
@@ -16437,7 +17346,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/format.ts
  msgid "Filler"
  msgstr "Filler"
-@@ -2006,6 +2700,15 @@ msgstr "Filter"
+@@ -2006,6 +2771,15 @@ msgstr "Filter"
  msgid "Filter versions"
  msgstr "Filter versions"
  
@@ -16453,7 +17362,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/playback.tsx
  msgid "Find versions when a title opens"
  msgstr "Find versions when a title opens"
-@@ -2024,6 +2727,10 @@ msgstr "Finding a version…"
+@@ -2024,6 +2798,10 @@ msgstr "Finding a version…"
  msgid "Finding peers…"
  msgstr "Finding peers…"
  
@@ -16464,7 +17373,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/versions/version-list.tsx
  msgid "Finding versions"
  msgstr "Finding versions"
-@@ -2040,6 +2747,10 @@ msgstr "First aired"
+@@ -2040,6 +2818,10 @@ msgstr "First aired"
  msgid "Fit"
  msgstr "Fit"
  
@@ -16475,7 +17384,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/interface.tsx
  msgid "Floating"
  msgstr "Floating"
-@@ -2052,10 +2763,18 @@ msgstr "Floating pills"
+@@ -2052,10 +2834,18 @@ msgstr "Floating pills"
  msgid "Folder"
  msgstr "Folder"
  
@@ -16494,7 +17403,15 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/browsing.tsx
  msgid "Follows the selected card"
  msgstr "Follows the selected card"
-@@ -2096,6 +2815,15 @@ msgstr "Forward"
+@@ -2092,10 +2882,23 @@ msgstr "Formats"
+ msgid "Forward"
+ msgstr "Forward"
+ 
++#: src/features/screens/remote.tsx
++msgid "Forward 10 seconds"
++msgstr "Forward 10 seconds"
++
+ #: src/lib/hosts/shell/player.ts
  msgid "Frame timings"
  msgstr "Frame timings"
  
@@ -16510,7 +17427,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "From the cache"
  msgstr "From the cache"
-@@ -2106,6 +2834,10 @@ msgstr "From the cache"
+@@ -2106,6 +2909,10 @@ msgstr "From the cache"
  msgid "From the start"
  msgstr "From the start"
  
@@ -16521,7 +17438,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/theme.tsx
  msgid "Frosted glass"
  msgstr "Frosted glass"
-@@ -2120,6 +2852,10 @@ msgstr "Full"
+@@ -2120,6 +2927,10 @@ msgstr "Full"
  msgid "Full screen"
  msgstr "Full screen"
  
@@ -16532,7 +17449,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/input/actions.ts
  msgid "General"
  msgstr "General"
-@@ -2128,6 +2864,19 @@ msgstr "General"
+@@ -2128,6 +2939,19 @@ msgstr "General"
  msgid "Gestures"
  msgstr "Gestures"
  
@@ -16552,7 +17469,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "Getting the torrent's details…"
  msgstr "Getting the torrent's details…"
-@@ -2198,6 +2947,10 @@ msgstr "Hardware decoding"
+@@ -2198,6 +3022,10 @@ msgstr "Hardware decoding"
  msgid "Has a PIN"
  msgstr "Has a PIN"
  
@@ -16563,7 +17480,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/player.tsx
  msgid "Has the graphics card sharpen video as it enlarges it to fill the screen. Some cards also turn SDR video into HDR on a screen in HDR mode, and some need these turned on in their own app first. HDR videos stay as they are, and Anime upscaling takes over for anime where it's on. Uses more power, and turns itself off for a video this device can't keep up with."
  msgstr "Has the graphics card sharpen video as it enlarges it to fill the screen. Some cards also turn SDR video into HDR on a screen in HDR mode, and some need these turned on in their own app first. HDR videos stay as they are, and Anime upscaling takes over for anime where it's on. Uses more power, and turns itself off for a video this device can't keep up with."
-@@ -2210,6 +2963,14 @@ msgstr "Hash failures"
+@@ -2210,6 +3038,14 @@ msgstr "Hash failures"
  msgid "HDR output"
  msgstr "HDR output"
  
@@ -16578,7 +17495,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/subtitle-sync.tsx
  msgid "Heard"
  msgstr "Heard"
-@@ -2218,6 +2979,10 @@ msgstr "Heard"
+@@ -2218,6 +3054,10 @@ msgstr "Heard"
  msgid "Heard the line"
  msgstr "Heard the line"
  
@@ -16589,7 +17506,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/options.tsx
  msgid "Height"
  msgstr "Height"
-@@ -2242,6 +3007,11 @@ msgstr "Here"
+@@ -2242,6 +3082,11 @@ msgstr "Here"
  msgid "Hero"
  msgstr "Hero"
  
@@ -16601,7 +17518,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/browsing.tsx
  #: src/app/settings/interface.tsx
  msgid "Hidden"
-@@ -2263,6 +3033,14 @@ msgstr "Hide episodes"
+@@ -2263,6 +3108,14 @@ msgstr "Hide episodes"
  msgid "Hide QR code"
  msgstr "Hide QR code"
  
@@ -16616,7 +17533,7 @@ index 565b0956d..e9bedbda8 100644
  #. Holding the next key down, as in Hold + Enter
  #: src/lib/input/keys.ts
  msgid "Hold"
-@@ -2284,6 +3062,10 @@ msgstr "Home"
+@@ -2284,6 +3137,10 @@ msgstr "Home"
  msgid "Home and libraries"
  msgstr "Home and libraries"
  
@@ -16627,7 +17544,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/page.tsx
  msgid "Home, posters, trailers and episodes"
  msgstr "Home, posters, trailers and episodes"
-@@ -2320,6 +3102,10 @@ msgstr "How long a later version that is ready waits for an earlier one still st
+@@ -2320,6 +3177,10 @@ msgstr "How long a later version that is ready waits for an earlier one still st
  msgid "How long the hero stays on a featured title while it rotates."
  msgstr "How long the hero stays on a featured title while it rotates."
  
@@ -16638,7 +17555,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/player.tsx
  msgid "How much of the video the player holds in memory: ahead, to ride out a slow connection, and behind, to seek back at once. Automatic sizes it from this device's memory."
  msgstr "How much of the video the player holds in memory: ahead, to ride out a slow connection, and behind, to seek back at once. Automatic sizes it from this device's memory."
-@@ -2360,6 +3146,11 @@ msgstr "Import"
+@@ -2360,6 +3221,11 @@ msgstr "Import"
  msgid "Import a file"
  msgstr "Import a file"
  
@@ -16650,7 +17567,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/discord.ts
  msgid "In Activity"
  msgstr "In Activity"
-@@ -2372,6 +3163,14 @@ msgstr "In Discover"
+@@ -2372,6 +3238,14 @@ msgstr "In Discover"
  msgid "In Favourites"
  msgstr "In Favourites"
  
@@ -16665,7 +17582,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/discover/page.tsx
  msgid "In progress"
  msgstr "In progress"
-@@ -2410,6 +3209,14 @@ msgstr "Install catalog addons from Addons → Marketplace. For one that isn't l
+@@ -2410,6 +3284,14 @@ msgstr "Install catalog addons from Addons → Marketplace. For one that isn't l
  msgid "Interface"
  msgstr "Interface"
  
@@ -16680,7 +17597,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/playback.tsx
  msgid "Intros"
  msgstr "Intros"
-@@ -2426,6 +3233,10 @@ msgstr "Invite code or link"
+@@ -2426,6 +3308,10 @@ msgstr "Invite code or link"
  msgid "Invite link copied"
  msgstr "Invite link copied"
  
@@ -16691,7 +17608,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/licenses.tsx
  msgid "It came with no licence text."
  msgstr "It came with no licence text."
-@@ -2438,14 +3249,73 @@ msgstr "It carries this device's details and the app's recent log. Passwords and
+@@ -2438,14 +3324,69 @@ msgstr "It carries this device's details and the app's recent log. Passwords and
  msgid "It didn't reach the developer, only this server: {forwardError}"
  msgstr "It didn't reach the developer, only this server: {forwardError}"
  
@@ -16750,10 +17667,6 @@ index 565b0956d..e9bedbda8 100644
 +msgid "Its name"
 +msgstr "Its name"
 +
-+#: src/features/screens/screens.tsx
-+msgid "Its remote opens on today's page; Back comes back here."
-+msgstr "Its remote opens on today's page; Back comes back here."
-+
 +#: src/app/admin/everyone-addons.tsx
 +msgid "Its rows and versions go from every profile. Where they stopped is kept."
 +msgstr "Its rows and versions go from every profile. Where they stopped is kept."
@@ -16765,7 +17678,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/about.tsx
  msgid "Jellyfin API"
  msgstr "Jellyfin API"
-@@ -2475,6 +3345,7 @@ msgstr "Jump through the video"
+@@ -2475,6 +3416,7 @@ msgstr "Jump through the video"
  msgid "just now"
  msgstr "just now"
  
@@ -16773,7 +17686,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/theme.tsx
  msgid "Keep"
  msgstr "Keep"
-@@ -2503,6 +3374,11 @@ msgstr "Keeps the sound going with the screen off, or when you leave without pic
+@@ -2503,6 +3445,11 @@ msgstr "Keeps the sound going with the screen off, or when you leave without pic
  msgid "Keeps the video playing in a small window when you leave the app."
  msgstr "Keeps the video playing in a small window when you leave the app."
  
@@ -16785,7 +17698,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/common.tsx
  #: src/app/settings/_components/settings-card.tsx
  msgid "Kept on this device."
-@@ -2512,6 +3388,15 @@ msgstr "Kept on this device."
+@@ -2512,6 +3459,15 @@ msgstr "Kept on this device."
  msgid "Kept on this device. Select + and press a key to add it; a remote, a gamepad or the scroll wheel works too."
  msgstr "Kept on this device. Select + and press a key to add it; a remote, a gamepad or the scroll wheel works too."
  
@@ -16801,7 +17714,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/shell/input-setup.tsx
  #: src/lib/input/actions.ts
  msgid "Keyboard shortcuts"
-@@ -2521,6 +3406,18 @@ msgstr "Keyboard shortcuts"
+@@ -2521,6 +3477,18 @@ msgstr "Keyboard shortcuts"
  msgid "Keys, remotes and gamepads"
  msgstr "Keys, remotes and gamepads"
  
@@ -16820,7 +17733,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "Label"
  msgstr "Label"
-@@ -2549,6 +3446,42 @@ msgstr "Language and output"
+@@ -2549,6 +3517,42 @@ msgstr "Language and output"
  msgid "Large"
  msgstr "Large"
  
@@ -16863,7 +17776,15 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/live-tv/_components/channel-details.tsx
  #: src/components/shell/update-prompt.tsx
  msgid "Later"
-@@ -2566,6 +3499,10 @@ msgstr "Leave {from} to open this on {target}?"
+@@ -2562,10 +3566,18 @@ msgstr "Leave {from} to add {adding}?"
+ msgid "Leave {from} to open this on {target}?"
+ msgstr "Leave {from} to open this on {target}?"
+ 
++#: src/features/screens/remote.tsx
++msgid "Leave it playing"
++msgstr "Leave it playing"
++
+ #: src/app/servers/page.tsx
  msgid "Leave off the profile picker"
  msgstr "Leave off the profile picker"
  
@@ -16874,7 +17795,15 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/party/in-party.tsx
  msgid "Leave the party"
  msgstr "Leave the party"
-@@ -2610,6 +3547,10 @@ msgstr "Lets the TV's decoder keep picture and sound in step itself, which plays
+@@ -2578,6 +3590,7 @@ msgstr "Leave this server to add {adding}?"
+ msgid "Leaving the app"
+ msgstr "Leaving the app"
+ 
++#: src/features/screens/remote.tsx
+ #: src/lib/input/actions.ts
+ msgid "Left"
+ msgstr "Left"
+@@ -2610,6 +3623,10 @@ msgstr "Lets the TV's decoder keep picture and sound in step itself, which plays
  msgid "Licences"
  msgstr "Licences"
  
@@ -16885,7 +17814,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "Link a pack someone shares, in this app's format or the one Fusion and Nuvio use. It stays up to date with its author's changes."
  msgstr "Link a pack someone shares, in this app's format or the one Fusion and Nuvio use. It stays up to date with its author's changes."
-@@ -2642,7 +3583,10 @@ msgstr "Lists versions that play straight from a torrent's peers."
+@@ -2642,15 +3659,23 @@ msgstr "Lists versions that play straight from a torrent's peers."
  msgid "Lists versions this device downloads from usenet itself, from the servers your setup names. Its connections count toward each server's limit."
  msgstr "Lists versions this device downloads from usenet itself, from the servers your setup names. Its connections count toward each server's limit."
  
@@ -16896,7 +17825,12 @@ index 565b0956d..e9bedbda8 100644
  msgid "Live"
  msgstr "Live"
  
-@@ -2651,6 +3595,7 @@ msgstr "Live"
++#: src/features/screens/remote.tsx
++msgid "LIVE"
++msgstr "LIVE"
++
+ #: src/app/home/page.tsx
+ #: src/app/live-tv/page.tsx
  #: src/app/settings/browsing.tsx
  #: src/app/settings/interface.tsx
  #: src/components/shell/layout.tsx
@@ -16904,7 +17838,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/input/actions.ts
  msgid "Live TV"
  msgstr "Live TV"
-@@ -2659,6 +3604,11 @@ msgstr "Live TV"
+@@ -2659,6 +3684,11 @@ msgstr "Live TV"
  msgid "Loading"
  msgstr "Loading"
  
@@ -16916,7 +17850,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/pack-list.tsx
  #: src/app/settings/streaming.tsx
  msgid "Loading…"
-@@ -2668,6 +3618,20 @@ msgstr "Loading…"
+@@ -2668,6 +3698,20 @@ msgstr "Loading…"
  msgid "Lock screen"
  msgstr "Lock screen"
  
@@ -16937,7 +17871,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/apps.tsx
  msgid "Logs"
  msgstr "Logs"
-@@ -2688,6 +3652,10 @@ msgstr "Looks for versions as soon as a title's page opens, so Play and the vers
+@@ -2688,6 +3732,10 @@ msgstr "Looks for versions as soon as a title's page opens, so Play and the vers
  msgid "Lost the connection to {relay}. Reconnecting… Your player carries on, and gets back in step once it's back."
  msgstr "Lost the connection to {relay}. Reconnecting… Your player carries on, and gets back in step once it's back."
  
@@ -16948,7 +17882,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/options.tsx
  #: src/lib/input/actions.ts
  msgid "Lower subtitles"
-@@ -2705,6 +3673,14 @@ msgstr "Magenta"
+@@ -2705,6 +3753,14 @@ msgstr "Magenta"
  msgid "Main"
  msgstr "Main"
  
@@ -16963,7 +17897,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app.tsx
  msgid "Manage servers"
  msgstr "Manage servers"
-@@ -2740,6 +3716,14 @@ msgstr "Marked as watched"
+@@ -2740,6 +3796,14 @@ msgstr "Marked as watched"
  msgid "Marked unwatched"
  msgstr "Marked unwatched"
  
@@ -16978,7 +17912,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/player.tsx
  msgid "Match the video's frame rate"
  msgstr "Match the video's frame rate"
-@@ -2748,6 +3732,10 @@ msgstr "Match the video's frame rate"
+@@ -2748,6 +3812,10 @@ msgstr "Match the video's frame rate"
  msgid "Maximise"
  msgstr "Maximise"
  
@@ -16989,7 +17923,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/browsing.tsx
  msgid "Medium"
  msgstr "Medium"
-@@ -2805,10 +3793,18 @@ msgstr "Monospace"
+@@ -2805,10 +3873,18 @@ msgstr "Monospace"
  msgid "More"
  msgstr "More"
  
@@ -17008,7 +17942,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/options.tsx
  msgid "More dialogue boost"
  msgstr "More dialogue boost"
-@@ -2825,6 +3821,23 @@ msgstr "More languages ({hidden})"
+@@ -2825,6 +3901,23 @@ msgstr "More languages ({hidden})"
  msgid "More like this"
  msgstr "More like this"
  
@@ -17032,7 +17966,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/common.tsx
  msgid "Move {name} down"
  msgstr "Move {name} down"
-@@ -2847,6 +3860,10 @@ msgstr "Move up"
+@@ -2847,6 +3940,10 @@ msgstr "Move up"
  msgid "Moves between what's on screen, and to Search and Home. A gamepad's d-pad and left stick move too."
  msgstr "Moves between what's on screen, and to Search and Home. A gamepad's d-pad and left stick move too."
  
@@ -17043,7 +17977,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/discover/page.tsx
  #: src/app/favourites/page.tsx
  #: src/app/search/page.tsx
-@@ -2856,6 +3873,14 @@ msgstr "Moves between what's on screen, and to Search and Home. A gamepad's d-pa
+@@ -2856,6 +3953,14 @@ msgstr "Moves between what's on screen, and to Search and Home. A gamepad's d-pa
  msgid "Movies"
  msgstr "Movies"
  
@@ -17058,7 +17992,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/search/page.tsx
  msgid "Movies, shows, people or a link"
  msgstr "Movies, shows, people or a link"
-@@ -2916,14 +3941,61 @@ msgstr "Network"
+@@ -2916,16 +4021,64 @@ msgstr "Network"
  msgid "Never"
  msgstr "Never"
  
@@ -17109,6 +18043,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "New playlist"
  msgstr "New playlist"
  
+-#: src/features/player/controls.tsx
 +#: src/app/alerts/page.tsx
 +msgid "New video"
 +msgstr "New video"
@@ -17117,10 +18052,13 @@ index 565b0956d..e9bedbda8 100644
 +msgid "Newest"
 +msgstr "Newest"
 +
- #: src/features/player/controls.tsx
++#: src/features/player/controls.tsx
  #: src/features/remote/remote-sheet.tsx
++#: src/features/screens/remote.tsx
  #: src/lib/i18n.ts
-@@ -2990,6 +4062,18 @@ msgstr "Nightly"
+ msgid "Next"
+ msgstr "Next"
+@@ -2990,6 +4143,18 @@ msgstr "Nightly"
  msgid "Nightly builds come from every change, ahead of releases, and can break."
  msgstr "Nightly builds come from every change, ahead of releases, and can break."
  
@@ -17139,7 +18077,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "No badges match."
  msgstr "No badges match."
-@@ -3002,10 +4086,18 @@ msgstr "No catalogs yet"
+@@ -3002,10 +4167,18 @@ msgstr "No catalogs yet"
  msgid "No channel {typed}"
  msgstr "No channel {typed}"
  
@@ -17158,7 +18096,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/item/_components/no-details.tsx
  msgid "No details for this title"
  msgstr "No details for this title"
-@@ -3022,6 +4114,10 @@ msgstr "No episodes to download there"
+@@ -3022,6 +4195,10 @@ msgstr "No episodes to download there"
  msgid "No favourite channels yet."
  msgstr "No favourite channels yet."
  
@@ -17169,7 +18107,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/cache.tsx
  #: src/app/settings/streaming.tsx
  msgid "No limit"
-@@ -3039,6 +4135,11 @@ msgstr "No live TV here"
+@@ -3039,6 +4216,11 @@ msgstr "No live TV here"
  msgid "No messages yet. Say hello."
  msgstr "No messages yet. Say hello."
  
@@ -17181,7 +18119,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/remote/remote-sheet.tsx
  msgid "No other device is ready. Open the app on another device signed in here, and it shows up."
  msgstr "No other device is ready. Open the app on another device signed in here, and it shows up."
-@@ -3067,6 +4168,14 @@ msgstr "No playable version was found"
+@@ -3067,6 +4249,14 @@ msgstr "No playable version was found"
  msgid "No playlists yet. Make one here, or add a title to one from its menu."
  msgstr "No playlists yet. Make one here, or add a title to one from its menu."
  
@@ -17196,7 +18134,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/jellyfin/servers.ts
  msgid "No server answered at that address."
  msgstr "No server answered at that address."
-@@ -3099,8 +4208,26 @@ msgstr "No versions match."
+@@ -3099,8 +4289,26 @@ msgstr "No versions match."
  msgid "No versions were found."
  msgstr "No versions were found."
  
@@ -17223,7 +18161,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "None"
  msgstr "None"
  
-@@ -3108,10 +4235,23 @@ msgstr "None"
+@@ -3108,10 +4316,23 @@ msgstr "None"
  msgid "None of your addons has details for {id}. Add a metadata addon to your configuration, then refresh."
  msgstr "None of your addons has details for {id}. Add a metadata addon to your configuration, then refresh."
  
@@ -17247,7 +18185,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/subtitles.tsx
  #: src/features/player/keys.ts
  #: src/lib/subtitles/style.ts
-@@ -3123,14 +4263,40 @@ msgstr "Normal"
+@@ -3123,14 +4344,40 @@ msgstr "Normal"
  msgid "Normal speed"
  msgstr "Normal speed"
  
@@ -17288,7 +18226,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/hosts/shell/player.ts
  msgid "not found"
  msgstr "not found"
-@@ -3141,13 +4307,38 @@ msgstr "Not found on this computer. Choose where {name} is installed."
+@@ -3141,13 +4388,38 @@ msgstr "Not found on this computer. Choose where {name} is installed."
  
  #: src/app/settings/_components/css-items.tsx
  #: src/features/versions/external-prompt.tsx
@@ -17327,7 +18265,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/browsing.tsx
  #: src/app/settings/streaming.tsx
  msgid "Nothing"
-@@ -3165,6 +4356,10 @@ msgstr "Nothing downloaded yet. Download a movie or episode from its page, or a
+@@ -3165,6 +4437,10 @@ msgstr "Nothing downloaded yet. Download a movie or episode from its page, or a
  msgid "Nothing found for “{query}”."
  msgstr "Nothing found for “{query}”."
  
@@ -17338,7 +18276,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/person/page.tsx
  msgid "Nothing found."
  msgstr "Nothing found."
-@@ -3186,6 +4381,10 @@ msgstr "Nothing here."
+@@ -3186,6 +4462,10 @@ msgstr "Nothing here."
  msgid "Nothing is playing there."
  msgstr "Nothing is playing there."
  
@@ -17349,7 +18287,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/favourites/page.tsx
  #: src/components/media/random-pick.tsx
  msgid "Nothing marked as a favourite yet."
-@@ -3201,6 +4400,14 @@ msgstr "Nothing marked as a favourite yet."
+@@ -3201,6 +4481,18 @@ msgstr "Nothing marked as a favourite yet."
  msgid "Nothing matches."
  msgstr "Nothing matches."
  
@@ -17361,10 +18299,14 @@ index 565b0956d..e9bedbda8 100644
 +msgid "Nothing playing"
 +msgstr "Nothing playing"
 +
++#: src/features/screens/remote.tsx
++msgid "Nothing playing yet"
++msgstr "Nothing playing yet"
++
  #: src/features/party/not-in-party.tsx
  msgid "Nothing playing yet."
  msgstr "Nothing playing yet."
-@@ -3209,22 +4416,68 @@ msgstr "Nothing playing yet."
+@@ -3209,22 +4501,68 @@ msgstr "Nothing playing yet."
  msgid "Nothing plays on this channel right now."
  msgstr "Nothing plays on this channel right now."
  
@@ -17433,7 +18375,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/history/_components/sessions.tsx
  msgid "Now playing"
  msgstr "Now playing"
-@@ -3246,6 +4499,11 @@ msgstr "Now: {shown}"
+@@ -3246,6 +4584,11 @@ msgstr "Now: {shown}"
  msgid "Nowhere"
  msgstr "Nowhere"
  
@@ -17445,10 +18387,19 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/playback/links.ts
  msgid "NZB links can't play in the app yet."
  msgstr "NZB links can't play in the app yet."
-@@ -3267,10 +4525,18 @@ msgstr "Ocean"
+@@ -3263,14 +4606,27 @@ msgstr "Ocean"
+ #: src/app/settings/subtitles.tsx
+ #: src/features/player/options.tsx
+ #: src/features/remote/remote-sheet.tsx
++#: src/features/screens/remote.tsx
+ #: src/lib/playback/sound.ts
  msgid "Off"
  msgstr "Off"
  
++#: src/features/screens/remote.tsx
++msgid "Off (this version has none)"
++msgstr "Off (this version has none)"
++
 +#: src/app/admin/everyone-addons.tsx
 +msgid "Off for everyone"
 +msgstr "Off for everyone"
@@ -17464,15 +18415,16 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/browsing.tsx
  msgid "Off, a trailer still plays with sound once you open it whole."
  msgstr "Off, a trailer still plays with sound once you open it whole."
-@@ -3280,6 +4546,7 @@ msgid "Off, the video jumps instead."
+@@ -3280,6 +4636,8 @@ msgid "Off, the video jumps instead."
  msgstr "Off, the video jumps instead."
  
  #: src/components/shell/usage-stats.tsx
 +#: src/features/kids/kids.tsx
++#: src/features/screens/remote.tsx
  msgid "OK"
  msgstr "OK"
  
-@@ -3287,6 +4554,16 @@ msgstr "OK"
+@@ -3287,6 +4645,16 @@ msgstr "OK"
  msgid "Older ones wait for the server instead. Without a connection, everything saved is shown."
  msgstr "Older ones wait for the server instead. Without a connection, everything saved is shown."
  
@@ -17489,7 +18441,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/party/in-party.tsx
  msgid "on {relay}"
  msgstr "on {relay}"
-@@ -3295,6 +4572,15 @@ msgstr "on {relay}"
+@@ -3295,6 +4663,15 @@ msgstr "on {relay}"
  msgid "On either side of the video, by the skip length."
  msgstr "On either side of the video, by the skip length."
  
@@ -17505,7 +18457,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/browsing.tsx
  msgid "On home and in the navigation"
  msgstr "On home and in the navigation"
-@@ -3303,6 +4589,18 @@ msgstr "On home and in the navigation"
+@@ -3303,6 +4680,18 @@ msgstr "On home and in the navigation"
  msgid "On home while the hero rotates, in search and in grids. Under a mouse a card pops out; with a keyboard or remote it opens out to its details."
  msgstr "On home while the hero rotates, in search and in grids. Under a mouse a card pops out; with a keyboard or remote it opens out to its details."
  
@@ -17524,7 +18476,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/discord.ts
  msgid "On the calendar"
  msgstr "On the calendar"
-@@ -3319,6 +4617,10 @@ msgstr "On this server"
+@@ -3319,6 +4708,10 @@ msgstr "On this server"
  msgid "On wide screens"
  msgstr "On wide screens"
  
@@ -17535,7 +18487,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/shell/usage-stats.tsx
  msgid "Once a day, the app sends an anonymous count with your type of device, system, app version, language, and country and region. Nothing that identifies you or what you watch is kept."
  msgstr "Once a day, the app sends an anonymous count with your type of device, system, app version, language, and country and region. Nothing that identifies you or what you watch is kept."
-@@ -3331,10 +4633,34 @@ msgstr "Once one of the controls is selected, the arrow keys move between the co
+@@ -3331,10 +4724,34 @@ msgstr "Once one of the controls is selected, the arrow keys move between the co
  msgid "Once you rest on a title for a moment. In the hero, only one you went to."
  msgstr "Once you rest on a title for a moment. In the hero, only one you went to."
  
@@ -17570,7 +18522,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/streaming.tsx
  msgid "One network only"
  msgstr "One network only"
-@@ -3343,6 +4669,18 @@ msgstr "One network only"
+@@ -3343,6 +4760,18 @@ msgstr "One network only"
  msgid "Only {names} files can be added"
  msgstr "Only {names} files can be added"
  
@@ -17589,7 +18541,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/subtitles.tsx
  msgid "Only forced"
  msgstr "Only forced"
-@@ -3351,6 +4689,18 @@ msgstr "Only forced"
+@@ -3351,6 +4780,18 @@ msgstr "Only forced"
  msgid "Only I control playback"
  msgstr "Only I control playback"
  
@@ -17608,7 +18560,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/downloads.tsx
  msgid "Only on Wi-Fi"
  msgstr "Only on Wi-Fi"
-@@ -3359,6 +4709,10 @@ msgstr "Only on Wi-Fi"
+@@ -3359,6 +4800,10 @@ msgstr "Only on Wi-Fi"
  msgid "Only people signed in to this server can join."
  msgstr "Only people signed in to this server can join."
  
@@ -17619,7 +18571,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/subtitles.tsx
  msgid "Only subtitles for foreign-language parts."
  msgstr "Only subtitles for foreign-language parts."
-@@ -3394,6 +4748,10 @@ msgstr "Open"
+@@ -3394,6 +4839,10 @@ msgstr "Open"
  msgid "Open folder"
  msgstr "Open folder"
  
@@ -17630,7 +18582,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/trailer/page.tsx
  msgid "Open its page"
  msgstr "Open its page"
-@@ -3406,6 +4764,10 @@ msgstr "Open link"
+@@ -3406,6 +4855,10 @@ msgstr "Open link"
  msgid "Open main menu"
  msgstr "Open main menu"
  
@@ -17641,7 +18593,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/playlists/playlists.tsx
  msgid "Open playlist"
  msgstr "Open playlist"
-@@ -3466,6 +4828,10 @@ msgstr "Options for the built-in mpv, one per line, as mpv's manual lists them."
+@@ -3466,6 +4919,10 @@ msgstr "Options for the built-in mpv, one per line, as mpv's manual lists them."
  msgid "Options the app keeps for itself."
  msgstr "Options the app keeps for itself."
  
@@ -17652,7 +18604,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/reaction-setting.tsx
  msgid "Or type one"
  msgstr "Or type one"
-@@ -3506,6 +4872,10 @@ msgstr "Otherwise the next episode's version list opens when it has more than on
+@@ -3506,6 +4963,10 @@ msgstr "Otherwise the next episode's version list opens when it has more than on
  msgid "Otherwise the next episode's version list opens when none is like the one you watched."
  msgstr "Otherwise the next episode's version list opens when none is like the one you watched."
  
@@ -17663,7 +18615,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/subtitles.tsx
  msgid "Outline and shadow"
  msgstr "Outline and shadow"
-@@ -3514,6 +4884,10 @@ msgstr "Outline and shadow"
+@@ -3514,6 +4975,10 @@ msgstr "Outline and shadow"
  msgid "Output"
  msgstr "Output"
  
@@ -17674,7 +18626,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/party/in-party.tsx
  msgid "Over the video"
  msgstr "Over the video"
-@@ -3559,6 +4933,10 @@ msgstr "Pages and panels take their shades from it. Dark colours read best."
+@@ -3559,6 +5024,10 @@ msgstr "Pages and panels take their shades from it. Dark colours read best."
  msgid "Pages load from the server again until they are saved anew."
  msgstr "Pages load from the server again until they are saved anew."
  
@@ -17685,7 +18637,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/audio.tsx
  msgid "Pass surround audio through"
  msgstr "Pass surround audio through"
-@@ -3567,6 +4945,14 @@ msgstr "Pass surround audio through"
+@@ -3567,6 +5036,14 @@ msgstr "Pass surround audio through"
  msgid "Password"
  msgstr "Password"
  
@@ -17700,7 +18652,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/cache.tsx
  msgid "Past this, what was used longest ago goes first."
  msgstr "Past this, what was used longest ago goes first."
-@@ -3583,6 +4969,10 @@ msgstr "Paste quick filters as JSON to add them to yours, or paste a pack's addr
+@@ -3583,6 +5060,10 @@ msgstr "Paste quick filters as JSON to add them to yours, or paste a pack's addr
  msgid "Paste the .conf file your VPN service gives out, or import it. It stays on this device."
  msgstr "Paste the .conf file your VPN service gives out, or import it. It stays on this device."
  
@@ -17711,7 +18663,15 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "Pattern"
  msgstr "Pattern"
-@@ -3617,6 +5007,10 @@ msgstr "Paused on {name}"
+@@ -3592,6 +5073,7 @@ msgstr "Pattern"
+ #: src/features/player/mini-player.tsx
+ #: src/features/player/picture-in-picture.tsx
+ #: src/features/remote/remote-sheet.tsx
++#: src/features/screens/remote.tsx
+ #: src/lib/input/actions.ts
+ #: src/lib/input/keys.ts
+ msgid "Pause"
+@@ -3617,6 +5099,10 @@ msgstr "Paused on {name}"
  msgid "Paused on {name}, {at} in"
  msgstr "Paused on {name}, {at} in"
  
@@ -17722,7 +18682,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/playback.tsx
  msgid "Pauses and asks before the next episode once this many have played in a row without a key, click or button press."
  msgstr "Pauses and asks before the next episode once this many have played in a row without a key, click or button press."
-@@ -3633,6 +5027,10 @@ msgstr "People"
+@@ -3633,6 +5119,10 @@ msgstr "People"
  msgid "People and invite"
  msgstr "People and invite"
  
@@ -17733,7 +18693,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/i18n.ts
  msgid "Pick a colour"
  msgstr "Pick a colour"
-@@ -3688,6 +5086,7 @@ msgid "Pills above the version list that each apply a search you save, such as o
+@@ -3688,6 +5178,7 @@ msgid "Pills above the version list that each apply a search you save, such as o
  msgstr "Pills above the version list that each apply a search you save, such as one for 4K versions."
  
  #: src/app/sign-in/page.tsx
@@ -17741,7 +18701,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "PIN"
  msgstr "PIN"
  
-@@ -3703,6 +5102,10 @@ msgstr "Pinch to fill the screen"
+@@ -3703,6 +5194,10 @@ msgstr "Pinch to fill the screen"
  msgid "Pink"
  msgstr "Pink"
  
@@ -17752,7 +18712,15 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/item/_components/header.tsx
  #: src/app/item/_components/no-details.tsx
  #: src/app/live-tv/_components/channel-details.tsx
-@@ -3743,6 +5146,10 @@ msgstr "Play from the start"
+@@ -3714,6 +5209,7 @@ msgstr "Pink"
+ #: src/features/player/picture-in-picture.tsx
+ #: src/features/playlists/playlists.tsx
+ #: src/features/remote/remote-sheet.tsx
++#: src/features/screens/remote.tsx
+ #: src/lib/input/actions.ts
+ #: src/lib/input/keys.ts
+ msgid "Play"
+@@ -3743,6 +5239,10 @@ msgstr "Play from the start"
  msgid "Play in {seconds}s"
  msgstr "Play in {seconds}s"
  
@@ -17763,7 +18731,15 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/player.tsx
  msgid "Play in the background"
  msgstr "Play in the background"
-@@ -3910,12 +5317,17 @@ msgstr "Playing on {name}"
+@@ -3906,16 +5406,25 @@ msgstr "Playing in your player"
+ msgid "Playing on {name}"
+ msgstr "Playing on {name}"
+ 
++#: src/features/screens/remote.tsx
++msgid "Playing on {screenName}"
++msgstr "Playing on {screenName}"
++
+ #: src/app/settings/playback.tsx
  msgid "Playing on and the next and previous buttons pass over episodes marked as filler. You can still play one yourself."
  msgstr "Playing on and the next and previous buttons pass over episodes marked as filler. You can still play one yourself."
  
@@ -17781,7 +18757,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/shell/layout.tsx
  #: src/features/playlists/playlists.tsx
  msgid "Playlists"
-@@ -3937,10 +5349,19 @@ msgstr "Plays Dolby Vision where the screen shows it. Turn it off to play the HD
+@@ -3937,10 +5446,19 @@ msgstr "Plays Dolby Vision where the screen shows it. Turn it off to play the HD
  msgid "Plays faster for as long as the key is held, at the speed set in Playback settings."
  msgstr "Plays faster for as long as the key is held, at the speed set in Playback settings."
  
@@ -17801,7 +18777,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/remote/remote-sheet.tsx
  msgid "Position"
  msgstr "Position"
-@@ -3973,6 +5394,10 @@ msgstr "Press Back again to leave"
+@@ -3973,6 +5491,10 @@ msgstr "Press Back again to leave"
  msgid "Press Up for playback controls"
  msgstr "Press Up for playback controls"
  
@@ -17812,7 +18788,15 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  #: src/app/settings/subtitles.tsx
  msgid "Preview"
-@@ -4034,6 +5459,46 @@ msgstr "Producer"
+@@ -3989,6 +5511,7 @@ msgstr "Previews"
+ 
+ #: src/features/player/controls.tsx
+ #: src/features/remote/remote-sheet.tsx
++#: src/features/screens/remote.tsx
+ #: src/lib/i18n.ts
+ msgid "Previous"
+ msgstr "Previous"
+@@ -4034,6 +5557,46 @@ msgstr "Producer"
  msgid "Profile"
  msgstr "Profile"
  
@@ -17859,7 +18843,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/shortcut-settings.tsx
  msgid "Puts every key back the way it came."
  msgstr "Puts every key back the way it came."
-@@ -4123,10 +5588,22 @@ msgstr "React with {emoji}"
+@@ -4123,10 +5686,22 @@ msgstr "React with {emoji}"
  msgid "Reactions"
  msgstr "Reactions"
  
@@ -17882,7 +18866,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "Reading the release…"
  msgstr "Reading the release…"
-@@ -4135,6 +5612,15 @@ msgstr "Reading the release…"
+@@ -4135,6 +5710,15 @@ msgstr "Reading the release…"
  msgid "Reads and decodes the file itself and draws it on the graphics card, so it also plays formats this browser can't, such as HEVC, Dolby Vision, AC-3, E-AC-3, TrueHD and DTS. A version it can't play goes to this browser's own player."
  msgstr "Reads and decodes the file itself and draws it on the graphics card, so it also plays formats this browser can't, such as HEVC, Dolby Vision, AC-3, E-AC-3, TrueHD and DTS. A version it can't play goes to this browser's own player."
  
@@ -17898,7 +18882,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/format.ts
  msgid "Recap"
  msgstr "Recap"
-@@ -4143,6 +5629,7 @@ msgstr "Recap"
+@@ -4143,6 +5727,7 @@ msgstr "Recap"
  msgid "Recaps"
  msgstr "Recaps"
  
@@ -17906,7 +18890,26 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/live-tv/live-tv.ts
  msgid "Recent"
  msgstr "Recent"
-@@ -4161,10 +5648,47 @@ msgstr "Reconnecting to the party…"
+@@ -4151,6 +5736,18 @@ msgstr "Recent"
+ msgid "Recent searches"
+ msgstr "Recent searches"
+ 
++#: src/features/screens/remote.tsx
++msgid "Reconnect"
++msgstr "Reconnect"
++
++#: src/features/screens/remote.tsx
++msgid "Reconnect to the screen"
++msgstr "Reconnect to the screen"
++
++#: src/features/screens/remote.tsx
++msgid "Reconnecting to {screenName}… (what's on keeps playing)"
++msgstr "Reconnecting to {screenName}… (what's on keeps playing)"
++
+ #: src/features/party/party-layer.tsx
+ msgid "Reconnecting to the party…"
+ msgstr "Reconnecting to the party…"
+@@ -4161,10 +5758,47 @@ msgstr "Reconnecting to the party…"
  msgid "Reconnecting…"
  msgstr "Reconnecting…"
  
@@ -17954,7 +18957,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/item/_components/no-details.tsx
  #: src/components/media/no-catalogs.tsx
  msgid "Refresh"
-@@ -4190,6 +5714,10 @@ msgstr "Release date"
+@@ -4190,6 +5824,10 @@ msgstr "Release date"
  msgid "Released"
  msgstr "Released"
  
@@ -17965,7 +18968,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/audio.tsx
  #: src/app/settings/subtitles.tsx
  msgid "Remember picks per show"
-@@ -4199,26 +5727,74 @@ msgstr "Remember picks per show"
+@@ -4199,26 +5837,75 @@ msgstr "Remember picks per show"
  msgid "Remind me"
  msgstr "Remind me"
  
@@ -18003,6 +19006,7 @@ index 565b0956d..e9bedbda8 100644
 +msgstr "Reminders aren't on a kids profile"
 +
 +#: src/app/settings/account.tsx
++#: src/features/screens/remote.tsx
 +msgid "Remote"
 +msgstr "Remote"
 +
@@ -18040,7 +19044,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/shortcut-settings.tsx
  msgid "Remove {key}"
  msgstr "Remove {key}"
-@@ -4228,6 +5804,11 @@ msgstr "Remove {key}"
+@@ -4228,6 +5915,11 @@ msgstr "Remove {key}"
  msgid "Remove {name}"
  msgstr "Remove {name}"
  
@@ -18052,7 +19056,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/servers/page.tsx
  msgid "Remove {targetName} from this device? You will need to add it and sign in again."
  msgstr "Remove {targetName} from this device? You will need to add it and sign in again."
-@@ -4236,9 +5817,25 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
+@@ -4236,9 +5928,25 @@ msgstr "Remove {targetName} from this device? You will need to add it and sign i
  msgid "Remove {term}"
  msgstr "Remove {term}"
  
@@ -18080,7 +19084,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "Remove favourite"
  msgstr "Remove favourite"
  
-@@ -4262,14 +5859,37 @@ msgstr "Remove from the list, keep the file"
+@@ -4262,14 +5970,37 @@ msgstr "Remove from the list, keep the file"
  msgid "Remove server"
  msgstr "Remove server"
  
@@ -18118,7 +19122,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/playlists/playlists.tsx
  msgid "Repeat"
  msgstr "Repeat"
-@@ -4278,6 +5898,14 @@ msgstr "Repeat"
+@@ -4278,6 +6009,14 @@ msgstr "Repeat"
  msgid "Replace"
  msgstr "Replace"
  
@@ -18133,7 +19137,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/apps.tsx
  msgid "Report a problem"
  msgstr "Report a problem"
-@@ -4320,6 +5948,10 @@ msgstr "Reset delay"
+@@ -4320,6 +6059,10 @@ msgstr "Reset delay"
  msgid "Reset history"
  msgstr "Reset history"
  
@@ -18144,7 +19148,15 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/theme.tsx
  msgid "Reset theme"
  msgstr "Reset theme"
-@@ -4414,10 +6046,29 @@ msgstr "Runtime"
+@@ -4377,6 +6120,7 @@ msgstr "Retry"
+ msgid "Rewind"
+ msgstr "Rewind"
+ 
++#: src/features/screens/remote.tsx
+ #: src/lib/input/actions.ts
+ msgid "Right"
+ msgstr "Right"
+@@ -4414,10 +6158,29 @@ msgstr "Runtime"
  msgid "S{s}E{e}"
  msgstr "S{s}E{e}"
  
@@ -18174,7 +19186,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  #: src/app/settings/player.tsx
  #: src/app/settings/streaming.tsx
-@@ -4457,11 +6108,18 @@ msgstr "Save subtitles"
+@@ -4457,11 +6220,18 @@ msgstr "Save subtitles"
  msgid "Save title pages"
  msgstr "Save title pages"
  
@@ -18193,7 +19205,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "Saved"
  msgstr "Saved"
  
-@@ -4473,6 +6131,10 @@ msgstr "Saved on this device"
+@@ -4473,6 +6243,10 @@ msgstr "Saved on this device"
  msgid "Saved to {folder}"
  msgstr "Saved to {folder}"
  
@@ -18204,7 +19216,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/settings-card.tsx
  msgid "Saved to this profile, on every device it signs in on."
  msgstr "Saved to this profile, on every device it signs in on."
-@@ -4501,6 +6163,10 @@ msgstr "Saw"
+@@ -4501,6 +6275,10 @@ msgstr "Saw"
  msgid "Saw its subtitle"
  msgstr "Saw its subtitle"
  
@@ -18215,7 +19227,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/item/_components/trailer.tsx
  msgid "Scroll up for playback controls"
  msgstr "Scroll up for playback controls"
-@@ -4532,6 +6198,10 @@ msgstr "Search again"
+@@ -4532,6 +6310,10 @@ msgstr "Search again"
  msgid "Search by voice"
  msgstr "Search by voice"
  
@@ -18226,7 +19238,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/community/browser.tsx
  msgid "Search names, summaries and authors"
  msgstr "Search names, summaries and authors"
-@@ -4544,6 +6214,15 @@ msgstr "Search settings"
+@@ -4544,6 +6326,15 @@ msgstr "Search settings"
  msgid "Search the lines"
  msgstr "Search the lines"
  
@@ -18242,7 +19254,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/cache.tsx
  msgid "Searches"
  msgstr "Searches"
-@@ -4552,10 +6231,19 @@ msgstr "Searches"
+@@ -4552,10 +6343,19 @@ msgstr "Searches"
  msgid "Searching"
  msgstr "Searching"
  
@@ -18262,7 +19274,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/media/item-menu.tsx
  msgid "See the download"
  msgstr "See the download"
-@@ -4564,6 +6252,10 @@ msgstr "See the download"
+@@ -4564,11 +6364,16 @@ msgstr "See the download"
  msgid "See what changed on the community site"
  msgstr "See what changed on the community site"
  
@@ -18273,7 +19285,13 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "Seeds"
  msgstr "Seeds"
-@@ -4586,8 +6278,13 @@ msgstr "Select"
+ 
+ #: src/features/player/seek-bar.tsx
++#: src/features/screens/remote.tsx
+ msgid "Seek"
+ msgstr "Seek"
+ 
+@@ -4586,8 +6391,13 @@ msgstr "Select"
  msgid "Select all"
  msgstr "Select all"
  
@@ -18287,7 +19305,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "Send"
  msgstr "Send"
  
-@@ -4600,6 +6297,12 @@ msgstr "Send a report"
+@@ -4600,6 +6410,12 @@ msgstr "Send a report"
  msgid "Send report"
  msgstr "Send report"
  
@@ -18300,7 +19318,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/about.tsx
  msgid "Send usage statistics"
  msgstr "Send usage statistics"
-@@ -4632,14 +6335,23 @@ msgstr "Sends this device's details and the app's recent log to the server, with
+@@ -4632,14 +6448,23 @@ msgstr "Sends this device's details and the app's recent log to the server, with
  msgid "Sends this device's torrent and usenet traffic through a VPN. While the VPN isn't up, that traffic stops rather than leaving another way. Versions that play from a link go straight to the player and don't use it."
  msgstr "Sends this device's torrent and usenet traffic through a VPN. While the VPN isn't up, that traffic stops rather than leaving another way. Versions that play from a link go straight to the player and don't use it."
  
@@ -18324,7 +19342,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/about.tsx
  #: src/app/settings/account.tsx
  msgid "Server"
-@@ -4653,10 +6365,57 @@ msgstr "Server address"
+@@ -4653,10 +6478,57 @@ msgstr "Server address"
  msgid "server error"
  msgstr "server error"
  
@@ -18382,7 +19400,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/page.tsx
  #: src/components/shell/layout.tsx
  msgid "Settings"
-@@ -4698,6 +6457,11 @@ msgstr "Shift"
+@@ -4698,6 +6570,11 @@ msgstr "Shift"
  msgid "Shortcuts"
  msgstr "Shortcuts"
  
@@ -18394,7 +19412,7 @@ index 565b0956d..e9bedbda8 100644
  #. A dot under the banner that brings this title up
  #: src/components/media/hero.tsx
  msgid "Show {name}"
-@@ -4707,6 +6471,10 @@ msgstr "Show {name}"
+@@ -4707,6 +6584,10 @@ msgstr "Show {name}"
  msgid "Show a skip button"
  msgstr "Show a skip button"
  
@@ -18405,7 +19423,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/history/page.tsx
  msgid "Show episodes"
  msgstr "Show episodes"
-@@ -4796,6 +6564,10 @@ msgstr "Shows subtitles in your language unless the audio already is."
+@@ -4796,6 +6677,10 @@ msgstr "Shows subtitles in your language unless the audio already is."
  msgid "Shows the time of day at the top of the player with the controls."
  msgstr "Shows the time of day at the top of the player with the controls."
  
@@ -18416,7 +19434,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/playlists/playlists.tsx
  msgid "Shuffle"
  msgstr "Shuffle"
-@@ -4824,6 +6596,10 @@ msgstr "Sign in"
+@@ -4824,6 +6709,10 @@ msgstr "Sign in"
  msgid "Sign in failed"
  msgstr "Sign in failed"
  
@@ -18427,7 +19445,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/servers/page.tsx
  #: src/app/settings/account.tsx
  msgid "Sign out"
-@@ -4841,6 +6617,10 @@ msgstr "Sign out of this browser?"
+@@ -4841,6 +6730,10 @@ msgstr "Sign out of this browser?"
  msgid "Sign out of this server?"
  msgstr "Sign out of this server?"
  
@@ -18438,7 +19456,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/servers/page.tsx
  msgid "Signed out"
  msgstr "Signed out"
-@@ -4859,6 +6639,11 @@ msgstr "Size"
+@@ -4859,6 +6752,11 @@ msgstr "Size"
  msgid "Skip"
  msgstr "Skip"
  
@@ -18450,7 +19468,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/segments.ts
  msgid "Skip ad"
  msgstr "Skip ad"
-@@ -4911,6 +6696,11 @@ msgstr "Skip recap episodes"
+@@ -4911,6 +6809,11 @@ msgstr "Skip recap episodes"
  msgid "Skip the intro or credits"
  msgstr "Skip the intro or credits"
  
@@ -18462,7 +19480,34 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/segments.ts
  msgid "Skipped ad"
  msgstr "Skipped ad"
-@@ -4947,6 +6737,16 @@ msgstr "Slot {n}: {emoji}"
+@@ -4939,6 +6842,26 @@ msgstr "Skipped segment"
+ msgid "Skipping"
+ msgstr "Skipping"
+ 
++#: src/features/screens/remote.tsx
++msgid "Sleep timer"
++msgstr "Sleep timer"
++
++#: src/features/screens/remote.tsx
++msgid "Sleep timer off"
++msgstr "Sleep timer off"
++
++#: src/features/screens/remote.tsx
++msgid "Sleep timer: {name}"
++msgstr "Sleep timer: {name}"
++
++#: src/features/screens/remote.tsx
++msgid "Sleep: {sleepMins} min left"
++msgstr "Sleep: {sleepMins} min left"
++
++#: src/features/screens/remote.tsx
++msgid "Sleep: at the end of this one"
++msgstr "Sleep: at the end of this one"
++
+ #: src/app/settings/_components/reaction-setting.tsx
+ msgid "Slot {n}: {emoji}"
+ msgstr "Slot {n}: {emoji}"
+@@ -4947,6 +6870,16 @@ msgstr "Slot {n}: {emoji}"
  msgid "Slower"
  msgstr "Slower"
  
@@ -18479,7 +19524,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/browsing.tsx
  #: src/lib/subtitles/style.ts
  msgid "Small"
-@@ -4978,6 +6778,10 @@ msgstr "something this device cannot read"
+@@ -4978,6 +6911,10 @@ msgstr "something this device cannot read"
  msgid "Something this device cannot read"
  msgstr "Something this device cannot read"
  
@@ -18490,7 +19535,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/components/media/sort-picker.tsx
  msgid "Sort by"
  msgstr "Sort by"
-@@ -4988,6 +6792,10 @@ msgstr "Sort by"
+@@ -4988,6 +6925,10 @@ msgstr "Sort by"
  msgid "Sound"
  msgstr "Sound"
  
@@ -18501,7 +19546,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/history/page.tsx
  msgid "Source"
  msgstr "Source"
-@@ -5008,6 +6816,7 @@ msgstr "Space to use"
+@@ -5008,6 +6949,7 @@ msgstr "Space to use"
  msgid "Specials"
  msgstr "Specials"
  
@@ -18509,7 +19554,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/options.tsx
  msgid "Speed"
  msgstr "Speed"
-@@ -5016,10 +6825,26 @@ msgstr "Speed"
+@@ -5016,10 +6958,26 @@ msgstr "Speed"
  msgid "Speed {shown}×"
  msgstr "Speed {shown}×"
  
@@ -18536,7 +19581,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/apps.tsx
  msgid "Stable"
  msgstr "Stable"
-@@ -5028,6 +6853,10 @@ msgstr "Stable"
+@@ -5028,6 +6986,10 @@ msgstr "Stable"
  msgid "Start a party"
  msgstr "Start a party"
  
@@ -18547,7 +19592,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/interface.tsx
  msgid "Start on"
  msgstr "Start on"
-@@ -5044,6 +6873,10 @@ msgstr "Starting"
+@@ -5044,6 +7006,10 @@ msgstr "Starting"
  msgid "Starting playback"
  msgstr "Starting playback"
  
@@ -18558,7 +19603,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/remote/remote-sheet.tsx
  msgid "Starting…"
  msgstr "Starting…"
-@@ -5062,6 +6895,7 @@ msgid "Statistics"
+@@ -5062,6 +7028,7 @@ msgid "Statistics"
  msgstr "Statistics"
  
  #: src/app/history/page.tsx
@@ -18566,10 +19611,14 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/apps.tsx
  msgid "Status"
  msgstr "Status"
-@@ -5076,14 +6910,42 @@ msgstr "Stereo"
+@@ -5076,14 +7043,50 @@ msgstr "Stereo"
  msgid "Stop"
  msgstr "Stop"
  
++#: src/features/screens/remote.tsx
++msgid "Stop casting"
++msgstr "Stop casting"
++
 +#: src/components/media/item-menu.tsx
 +msgid "Stop following"
 +msgstr "Stop following"
@@ -18594,6 +19643,10 @@ index 565b0956d..e9bedbda8 100644
 +msgid "Stop the series"
 +msgstr "Stop the series"
 +
++#: src/features/screens/remote.tsx
++msgid "Stopped on {screenName} at {stoppedAt}: Resume picks up there"
++msgstr "Stopped on {screenName} at {stoppedAt}: Resume picks up there"
++
  #: src/app/settings/player.tsx
  msgid "Stops playing"
  msgstr "Stops playing"
@@ -18609,7 +19662,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/about.tsx
  #: src/lib/playback/use-player.ts
  msgid "Stream engine"
-@@ -5102,6 +6964,18 @@ msgstr "Streaming"
+@@ -5102,6 +7105,18 @@ msgstr "Streaming"
  msgid "Streaming on this device"
  msgstr "Streaming on this device"
  
@@ -18628,7 +19681,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/options.tsx
  msgid "Stretch"
  msgstr "Stretch"
-@@ -5119,6 +6993,27 @@ msgstr "Style"
+@@ -5119,6 +7134,27 @@ msgstr "Style"
  msgid "Styled subtitles, common in anime, keep their own fonts and colours unless this is on. Blu-ray and DVD subtitles always keep their look and never grow past their own size. Only in the desktop app."
  msgstr "Styled subtitles, common in anime, keep their own fonts and colours unless this is on. Blu-ray and DVD subtitles always keep their look and never grow past their own size. Only in the desktop app."
  
@@ -18656,7 +19709,41 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/downloads.tsx
  msgid "Subtitle files go next to the video, named so players find them."
  msgstr "Subtitle files go next to the video, named so players find them."
-@@ -5230,6 +7125,10 @@ msgstr "Swipe up or down on the right for volume"
+@@ -5143,6 +7179,7 @@ msgstr "Subtitle types"
+ #: src/app/settings/subtitles.tsx
+ #: src/features/player/options.tsx
+ #: src/features/remote/remote-sheet.tsx
++#: src/features/screens/remote.tsx
+ msgid "Subtitles"
+ msgstr "Subtitles"
+ 
+@@ -5150,6 +7187,10 @@ msgstr "Subtitles"
+ msgid "Subtitles {amount}"
+ msgstr "Subtitles {amount}"
+ 
++#: src/features/screens/remote.tsx
++msgid "Subtitles are open on {screenName}: pick with the arrows and OK"
++msgstr "Subtitles are open on {screenName}: pick with the arrows and OK"
++
+ #: src/features/player/subtitle-sync.tsx
+ msgid "Subtitles back in sync. Another line refines it."
+ msgstr "Subtitles back in sync. Another line refines it."
+@@ -5170,6 +7211,14 @@ msgstr "Subtitles later"
+ msgid "Subtitles off"
+ msgstr "Subtitles off"
+ 
++#: src/features/screens/remote.tsx
++msgid "Subtitles on {screenName}"
++msgstr "Subtitles on {screenName}"
++
++#: src/features/screens/remote.tsx
++msgid "Subtitles on {screenName}: {label}"
++msgstr "Subtitles on {screenName}: {label}"
++
+ #: src/lib/input/actions.ts
+ msgid "Subtitles on or off"
+ msgstr "Subtitles on or off"
+@@ -5230,6 +7279,10 @@ msgstr "Swipe up or down on the right for volume"
  msgid "Switch"
  msgstr "Switch"
  
@@ -18667,7 +19754,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/account.tsx
  #: src/components/media/no-catalogs.tsx
  #: src/components/shell/layout.tsx
-@@ -5297,10 +7196,43 @@ msgstr "Tab names"
+@@ -5297,10 +7350,43 @@ msgstr "Tab names"
  msgid "Table"
  msgstr "Table"
  
@@ -18711,7 +19798,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/lock.tsx
  msgid "Tap to unlock"
  msgstr "Tap to unlock"
-@@ -5309,6 +7241,14 @@ msgstr "Tap to unlock"
+@@ -5309,6 +7395,14 @@ msgstr "Tap to unlock"
  msgid "Tap when you hear a line and when its subtitle shows, in either order."
  msgstr "Tap when you hear a line and when its subtitle shows, in either order."
  
@@ -18726,7 +19813,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  #: src/app/settings/subtitles.tsx
  msgid "Text"
-@@ -5406,10 +7346,18 @@ msgstr "The app closed unexpectedly"
+@@ -5406,10 +7500,18 @@ msgstr "The app closed unexpectedly"
  msgid "The app did not answer"
  msgstr "The app did not answer"
  
@@ -18745,7 +19832,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/downloads.tsx
  msgid "The app's downloads"
  msgstr "The app's downloads"
-@@ -5454,6 +7402,10 @@ msgstr "The device is signed in"
+@@ -5454,6 +7556,10 @@ msgstr "The device is signed in"
  msgid "The file at this address changed since you added it."
  msgstr "The file at this address changed since you added it."
  
@@ -18756,7 +19843,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/party/party.ts
  msgid "The host removed you from the party."
  msgstr "The host removed you from the party."
-@@ -5462,6 +7414,10 @@ msgstr "The host removed you from the party."
+@@ -5462,6 +7568,10 @@ msgstr "The host removed you from the party."
  msgid "The interface is built on its components."
  msgstr "The interface is built on its components."
  
@@ -18767,7 +19854,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/licenses.tsx
  msgid "The licences couldn't be loaded."
  msgstr "The licences couldn't be loaded."
-@@ -5499,6 +7455,14 @@ msgstr "The most a version may stream at. Above it, the server converts it down,
+@@ -5499,6 +7609,14 @@ msgstr "The most a version may stream at. Above it, the server converts it down,
  msgid "The movie or show whose page is open."
  msgstr "The movie or show whose page is open."
  
@@ -18782,7 +19869,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/player.tsx
  msgid "The older way mpv draws, for Macs where the others fail. Some Dolby Vision videos show the wrong colours."
  msgstr "The older way mpv draws, for Macs where the others fail. Some Dolby Vision videos show the wrong colours."
-@@ -5563,15 +7527,27 @@ msgstr "The relay could not read that."
+@@ -5563,15 +7681,31 @@ msgstr "The relay could not read that."
  msgid "The rest wait their turn."
  msgstr "The rest wait their turn."
  
@@ -18803,6 +19890,10 @@ index 565b0956d..e9bedbda8 100644
  msgid "the server could not convert this version"
  msgstr "the server could not convert this version"
  
++#: src/features/screens/remote.tsx
++msgid "The sound fades out, the video pauses and the screen goes black. Any button on the TV's remote brings it back."
++msgstr "The sound fades out, the video pauses and the screen goes black. Any button on the TV's remote brings it back."
++
 +#: src/app/admin/stats.tsx
 +msgid "the source {hiccups} (asked again from that spot)"
 +msgstr "the source {hiccups} (asked again from that spot)"
@@ -18810,7 +19901,7 @@ index 565b0956d..e9bedbda8 100644
  #. Follows "Playback failed:"
  #: src/lib/playback/use-player.ts
  msgid "the stream ended early"
-@@ -5582,6 +7558,7 @@ msgstr "the stream ended early"
+@@ -5582,6 +7716,7 @@ msgstr "the stream ended early"
  msgid "the stream stalled"
  msgstr "the stream stalled"
  
@@ -18818,7 +19909,7 @@ index 565b0956d..e9bedbda8 100644
  #. Follows "Playback failed:"
  #: src/lib/playback/video.ts
  msgid "the stream stopped loading"
-@@ -5591,6 +7568,10 @@ msgstr "the stream stopped loading"
+@@ -5591,6 +7726,10 @@ msgstr "the stream stopped loading"
  msgid "The stream was closed"
  msgstr "The stream was closed"
  
@@ -18829,7 +19920,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/apps.tsx
  msgid "The title, the episode and the time left."
  msgstr "The title, the episode and the time left."
-@@ -5611,6 +7592,10 @@ msgstr "the TV could not load the stream"
+@@ -5611,6 +7750,10 @@ msgstr "the TV could not load the stream"
  msgid "the TV's player failed ({code})"
  msgstr "the TV's player failed ({code})"
  
@@ -18840,7 +19931,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "The usenet servers refused the sign-in"
  msgstr "The usenet servers refused the sign-in"
-@@ -5623,10 +7608,26 @@ msgstr "the video app Android picks"
+@@ -5623,10 +7766,26 @@ msgstr "the video app Android picks"
  msgid "The video output changes when the app opens again."
  msgstr "The video output changes when the app opens again."
  
@@ -18867,7 +19958,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/page.tsx
  msgid "Theme"
  msgstr "Theme"
-@@ -5643,6 +7644,10 @@ msgstr "There are no quick filters this app can read at that address."
+@@ -5643,6 +7802,10 @@ msgstr "There are no quick filters this app can read at that address."
  msgid "There is nothing here"
  msgstr "There is nothing here"
  
@@ -18878,7 +19969,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "These come before the packs' badges. Badges that share a group are alternatives: only the first that matches shows."
  msgstr "These come before the packs' badges. Badges that share a group are alternatives: only the first that matches shows."
-@@ -5671,6 +7676,10 @@ msgstr "Thick"
+@@ -5671,6 +7834,10 @@ msgstr "Thick"
  msgid "Thin"
  msgstr "Thin"
  
@@ -18889,7 +19980,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/audio.tsx
  msgid "This app decodes Dolby and DTS audio itself, which loses Atmos."
  msgstr "This app decodes Dolby and DTS audio itself, which loses Atmos."
-@@ -5740,6 +7749,7 @@ msgstr "This isn't a .wgsl pass file."
+@@ -5740,6 +7907,7 @@ msgstr "This isn't a .wgsl pass file."
  msgid "This isn't a link the app can play."
  msgstr "This isn't a link the app can play."
  
@@ -18897,7 +19988,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/jellyfin/queries.ts
  msgid "This item was not found"
  msgstr "This item was not found"
-@@ -5748,14 +7758,20 @@ msgstr "This item was not found"
+@@ -5748,14 +7916,20 @@ msgstr "This item was not found"
  msgid "This link didn't start: {error}"
  msgstr "This link didn't start: {error}"
  
@@ -18918,7 +20009,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/party/not-in-party.tsx
  msgid "This server"
  msgstr "This server"
-@@ -5817,14 +7833,42 @@ msgstr "This video didn't load."
+@@ -5817,14 +7991,42 @@ msgstr "This video didn't load."
  msgid "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
  msgstr "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
  
@@ -18961,7 +20052,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/interface.tsx
  msgid "Time format"
  msgstr "Time format"
-@@ -5857,15 +7901,34 @@ msgstr "Title pages"
+@@ -5857,15 +8059,34 @@ msgstr "Title pages"
  msgid "Titles, synopses and version names stay in the language the server sends."
  msgstr "Titles, synopses and version names stay in the language the server sends."
  
@@ -18996,7 +20087,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/hosts/shell/player.ts
  msgid "too many requests"
  msgstr "too many requests"
-@@ -5878,6 +7941,10 @@ msgstr "Too many tries. Wait a moment and try again."
+@@ -5878,6 +8099,10 @@ msgstr "Too many tries. Wait a moment and try again."
  msgid "Too many tries. Wait a moment, then try again."
  msgstr "Too many tries. Wait a moment, then try again."
  
@@ -19007,7 +20098,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/interface.tsx
  msgid "Top bar"
  msgstr "Top bar"
-@@ -5913,6 +7980,14 @@ msgstr "Trailer"
+@@ -5913,6 +8138,14 @@ msgstr "Trailer"
  msgid "Trailers"
  msgstr "Trailers"
  
@@ -19022,7 +20113,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/subtitles.tsx
  msgid "Tried in order for the subtitles the setting below shows."
  msgstr "Tried in order for the subtitles the setting below shows."
-@@ -5972,6 +8047,10 @@ msgstr "Turning one off also clears it."
+@@ -5972,6 +8205,10 @@ msgstr "Turning one off also clears it."
  msgid "Turns it on or off for what is playing."
  msgstr "Turns it on or off for what is playing."
  
@@ -19033,7 +20124,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/cache.tsx
  msgid "Two weeks"
  msgstr "Two weeks"
-@@ -5980,6 +8059,10 @@ msgstr "Two weeks"
+@@ -5980,19 +8217,55 @@ msgstr "Two weeks"
  msgid "Type a release name to see the badges it gets."
  msgstr "Type a release name to see the badges it gets."
  
@@ -19041,10 +20132,24 @@ index 565b0956d..e9bedbda8 100644
 +msgid "Type it again"
 +msgstr "Type it again"
 +
++#: src/features/screens/remote.tsx
++msgid "Type on {screenName}"
++msgstr "Type on {screenName}"
++
++#: src/features/screens/remote.tsx
++msgid "Type to search there"
++msgstr "Type to search there"
++
  #: src/app/settings/subtitles.tsx
  msgid "Typewriter"
  msgstr "Typewriter"
-@@ -5989,10 +8072,30 @@ msgstr "Typewriter"
+ 
++#: src/features/screens/remote.tsx
++msgid "Typing on {screenName}: {typing}"
++msgstr "Typing on {screenName}: {typing}"
++
+ #: src/components/media/episodes.tsx
+ #: src/lib/format.ts
  msgid "Unaired"
  msgstr "Unaired"
  
@@ -19075,7 +20180,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/item/_components/actions.tsx
  msgid "Undrop show"
  msgstr "Undrop show"
-@@ -6005,6 +8108,15 @@ msgstr "Unfinished"
+@@ -6005,6 +8278,15 @@ msgstr "Unfinished"
  msgid "Unknown language"
  msgstr "Unknown language"
  
@@ -19091,7 +20196,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/picture-in-picture.tsx
  #: src/features/player/volume.tsx
  msgid "Unmute"
-@@ -6014,6 +8126,15 @@ msgstr "Unmute"
+@@ -6014,6 +8296,15 @@ msgstr "Unmute"
  msgid "Unnamed"
  msgstr "Unnamed"
  
@@ -19107,11 +20212,12 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/discover/page.tsx
  msgid "Unwatched"
  msgstr "Unwatched"
-@@ -6026,10 +8147,15 @@ msgstr "Unwatched in {seasonName}"
+@@ -6026,10 +8317,16 @@ msgstr "Unwatched in {seasonName}"
  msgid "Unwatched in this season"
  msgstr "Unwatched in this season"
  
 +#: src/app/admin/everyone-addons.tsx
++#: src/features/screens/remote.tsx
  #: src/lib/input/actions.ts
  msgid "Up"
  msgstr "Up"
@@ -19123,7 +20229,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/features/player/next-episode.tsx
  msgid "Up next"
  msgstr "Up next"
-@@ -6058,10 +8184,26 @@ msgstr "Update"
+@@ -6058,10 +8355,26 @@ msgstr "Update"
  msgid "Update {name} to version {version}?"
  msgstr "Update {name} to version {version}?"
  
@@ -19150,7 +20256,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/apps.tsx
  msgid "Updates"
  msgstr "Updates"
-@@ -6074,6 +8216,10 @@ msgstr "Updates and troubleshooting"
+@@ -6074,6 +8387,10 @@ msgstr "Updates and troubleshooting"
  msgid "Updates, Discord and troubleshooting"
  msgstr "Updates, Discord and troubleshooting"
  
@@ -19161,7 +20267,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "Upload"
  msgstr "Upload"
-@@ -6082,6 +8228,10 @@ msgstr "Upload"
+@@ -6082,6 +8399,10 @@ msgstr "Upload"
  msgid "Upload while playing"
  msgstr "Upload while playing"
  
@@ -19172,7 +20278,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/about.tsx
  #: src/components/shell/usage-stats.tsx
  msgid "Usage statistics"
-@@ -6139,6 +8289,10 @@ msgstr "User name"
+@@ -6139,6 +8460,10 @@ msgstr "User name"
  msgid "User or UUID"
  msgstr "User or UUID"
  
@@ -19183,7 +20289,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/sign-in/page.tsx
  msgid "UUID or alias"
  msgstr "UUID or alias"
-@@ -6147,6 +8301,16 @@ msgstr "UUID or alias"
+@@ -6147,6 +8472,16 @@ msgstr "UUID or alias"
  msgid "Version"
  msgstr "Version"
  
@@ -19200,7 +20306,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/hosts/shell/index.ts
  msgid "Version {version} installs on the next start."
  msgstr "Version {version} installs on the next start."
-@@ -6205,6 +8369,14 @@ msgstr "Video only"
+@@ -6205,6 +8540,14 @@ msgstr "Video only"
  msgid "Video output"
  msgstr "Video output"
  
@@ -19215,7 +20321,27 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/licenses.tsx
  msgid "View"
  msgstr "View"
-@@ -6255,6 +8427,11 @@ msgstr "VPN"
+@@ -6227,6 +8570,11 @@ msgstr "Volume"
+ msgid "Volume {percent}%"
+ msgstr "Volume {percent}%"
+ 
++#: src/features/screens/remote.tsx
++msgid "Volume {volume}"
++msgstr "Volume {volume}"
++
++#: src/features/screens/remote.tsx
+ #: src/lib/input/actions.ts
+ msgid "Volume down"
+ msgstr "Volume down"
+@@ -6239,6 +8587,7 @@ msgstr "Volume down key"
+ msgid "Volume step"
+ msgstr "Volume step"
+ 
++#: src/features/screens/remote.tsx
+ #: src/lib/input/actions.ts
+ msgid "Volume up"
+ msgstr "Volume up"
+@@ -6255,6 +8604,11 @@ msgstr "VPN"
  msgid "Wait for the one chosen"
  msgstr "Wait for the one chosen"
  
@@ -19227,7 +20353,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/downloads/page.tsx
  msgid "Waiting"
  msgstr "Waiting"
-@@ -6275,6 +8452,15 @@ msgstr "Waiting for approval…"
+@@ -6275,6 +8629,15 @@ msgstr "Waiting for approval…"
  msgid "Waiting for peers to send…"
  msgstr "Waiting for peers to send…"
  
@@ -19243,7 +20369,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/streams/index.ts
  msgid "Wasted"
  msgstr "Wasted"
-@@ -6292,6 +8478,10 @@ msgstr "Watch along"
+@@ -6292,6 +8655,10 @@ msgstr "Watch along"
  msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  msgstr "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  
@@ -19254,7 +20380,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/playback.tsx
  msgid "Watch parties"
  msgstr "Watch parties"
-@@ -6314,6 +8504,9 @@ msgstr "Watch together"
+@@ -6314,6 +8681,9 @@ msgstr "Watch together"
  #: src/app/discover/page.tsx
  #: src/app/history/page.tsx
  #: src/app/item/_components/actions.tsx
@@ -19264,7 +20390,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "Watched"
  msgstr "Watched"
  
-@@ -6327,6 +8520,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+@@ -6327,6 +8697,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
  
  #: src/app/settings/page.tsx
  #: src/features/party/in-party.tsx
@@ -19273,7 +20399,7 @@ index 565b0956d..e9bedbda8 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6346,10 +8541,36 @@ msgstr "Watching {name}, {at} in"
+@@ -6346,10 +8718,36 @@ msgstr "Watching {name}, {at} in"
  msgid "Web app"
  msgstr "Web app"
  
@@ -19310,7 +20436,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/streaming.tsx
  msgid "What other peers may download from this device each second, while a torrent is open."
  msgstr "What other peers may download from this device each second, while a torrent is open."
-@@ -6382,10 +8603,26 @@ msgstr "What to save"
+@@ -6382,10 +8780,26 @@ msgstr "What to save"
  msgid "What touching or holding the video does."
  msgstr "What touching or holding the video does."
  
@@ -19337,7 +20463,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/apps.tsx
  msgid "What your Discord profile shows."
  msgstr "What your Discord profile shows."
-@@ -6394,10 +8631,18 @@ msgstr "What your Discord profile shows."
+@@ -6394,10 +8808,18 @@ msgstr "What your Discord profile shows."
  msgid "What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in."
  msgstr "What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in."
  
@@ -19356,7 +20482,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/input/keys.ts
  msgid "Wheel down"
  msgstr "Wheel down"
-@@ -6442,6 +8687,10 @@ msgstr "When the TV or receiver decodes it"
+@@ -6442,6 +8864,10 @@ msgstr "When the TV or receiver decodes it"
  msgid "Where a file names its intro, credits, recap or preview chapters, skipping uses them instead of the server's times, since they fit that exact file. The rest still come from the server."
  msgstr "Where a file names its intro, credits, recap or preview chapters, skipping uses them instead of the server's times, since they fit that exact file. The rest still come from the server."
  
@@ -19367,7 +20493,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/about.tsx
  msgid "Where the app is made, and where to report a problem."
  msgstr "Where the app is made, and where to report a problem."
-@@ -6458,6 +8707,10 @@ msgstr "Where the navigation goes when the window is wide enough for a sidebar."
+@@ -6458,6 +8884,10 @@ msgstr "Where the navigation goes when the window is wide enough for a sidebar."
  msgid "Where they go and how many run at once"
  msgstr "Where they go and how many run at once"
  
@@ -19378,7 +20504,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/interface.tsx
  msgid "Whether the bar at the bottom, and tabs along the top, name each page."
  msgstr "Whether the bar at the bottom, and tabs along the top, name each page."
-@@ -6474,6 +8727,14 @@ msgstr "Whether the rail names each page under its icon."
+@@ -6474,6 +8904,14 @@ msgstr "Whether the rail names each page under its icon."
  msgid "Whether the tabs name each page beside its icon."
  msgstr "Whether the tabs name each page beside its icon."
  
@@ -19393,7 +20519,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/shortcut-settings.tsx
  msgid "While a channel plays. On a TV, up and down change channel too, and the number keys pick one by its number."
  msgstr "While a channel plays. On a TV, up and down change channel too, and the number keys pick one by its number."
-@@ -6503,9 +8764,19 @@ msgid "Who's watching"
+@@ -6503,9 +8941,19 @@ msgid "Who's watching"
  msgstr "Who's watching"
  
  #: src/app/sign-in/page.tsx
@@ -19413,7 +20539,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/subtitles.tsx
  msgid "Width"
  msgstr "Width"
-@@ -6534,6 +8805,16 @@ msgstr "Words or /pattern/"
+@@ -6534,6 +8982,16 @@ msgstr "Words or /pattern/"
  msgid "Writer"
  msgstr "Writer"
  
@@ -19430,7 +20556,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/browsing.tsx
  msgid "Year"
  msgstr "Year"
-@@ -6542,6 +8823,24 @@ msgstr "Year"
+@@ -6542,6 +9000,24 @@ msgstr "Year"
  msgid "Yellow"
  msgstr "Yellow"
  
@@ -19455,7 +20581,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/live-tv/page.tsx
  msgid "Yesterday"
  msgstr "Yesterday"
-@@ -6568,18 +8867,76 @@ msgstr "You left the party."
+@@ -6568,18 +9044,76 @@ msgstr "You left the party."
  msgid "You'll be reminded at {time}"
  msgstr "You'll be reminded at {time}"
  
@@ -19532,7 +20658,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/lib/playback/player-choice.ts
  msgid "your player"
  msgstr "your player"
-@@ -6596,6 +8953,10 @@ msgstr "Your player does not report back, so mark it as watched once you finish.
+@@ -6596,6 +9130,10 @@ msgstr "Your player does not report back, so mark it as watched once you finish.
  msgid "Your player plays in another app, which can't follow a party. Choose the app's own player in settings to watch along."
  msgstr "Your player plays in another app, which can't follow a party. Choose the app's own player in settings to watch along."
  
@@ -19543,7 +20669,7 @@ index 565b0956d..e9bedbda8 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "Your quick filters"
  msgstr "Your quick filters"
-@@ -6604,10 +8965,61 @@ msgstr "Your quick filters"
+@@ -6604,10 +9142,61 @@ msgstr "Your quick filters"
  msgid "Your rating"
  msgstr "Your rating"
  

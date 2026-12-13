@@ -221,8 +221,16 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   **Cast to a screen** (0.2.276, i5, the owner's pick, `features/screens/screens.tsx`): a Cast item in the navigation
   (after New for you; not on a kids profile) opens a window with your open screens (`GET /api/tv/screens`, the same
   list as today's cast button: a TV, or a phone or computer with Use this device as a screen on) and what each
-  plays; a screen opens its remote on today's page (`/#/remote/<id>`): the new look has no remote of its own yet, and
-  no "Play this on…" (N47). With none open it says how to add one.
+  plays; picking one opens its remote (0.2.280, below). No "Play this on…" yet. With none open it says how to add one.
+  **A screen's remote in the new look** (0.2.280, the owner's N47: "I like Encore's, just change the appearance";
+  `features/screens/remote.tsx`): today's remote (`renderRemote`, screens.js `wireRemote`) in the new look's style, a
+  drawer (`RemoteHost` in the layout, `openRemote(screen)` from Cast to a screen): what the screen plays and where
+  (its picture, the seek bar with SponsorBlock's marks), Previous, −10, Play/Pause, +10, Next, its volume, the arrows,
+  OK and Back, Audio and Subtitles (its tracks to pick when the screen lists them, else opened there), Type on the
+  screen, Sleep, Reconnect, Continue here (stops it there and opens its page in the new look, where Resume picks up),
+  Leave it playing and Stop casting. It follows the screen over `/api/tv/screens/<id>/watch` (hello every 4 minutes,
+  reconnecting for 2) and sends the same commands as today's through `/command`. tv_web_test "A screen's remote in
+  the new look".
   **The new look in the app** (0.2.278, the owner's N48: "a test mode first", then a toggle): per device, off until
   turned on. In the Encore TV app, today's Account → App & updates has Encore TV's new look → Try it (a browser keeps
   its plain Try it link): it sets `localStorage` `encore.newLook` and `encore.next.appPlayer` on that device and opens

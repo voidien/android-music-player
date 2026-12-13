@@ -2602,7 +2602,7 @@ try {
       await page.unroute("**/api/tv/alerts/seen"); await page.unroute("**/api/tv/alerts");
     }
     // Cast to a screen in the new look (0.2.276, the owner's pick i5): your open screens and what each plays, in the
-    // navigation; a screen opens its remote on today's page
+    // navigation; a screen opens its remote (the new look's own since 0.2.280: tried at the end)
     {
       const fakeScreens = { screens: [
         { id: "scrfake000000001", name: "Living room TV", since: 1, state: {}, now: { playing: true, video: { id: "vvvvvvvvvv1", title: "First Video" } } },
@@ -2613,10 +2613,10 @@ try {
       await page.reload();
       await page.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().click({ timeout: 20000 });
       await page.waitForFunction(() => document.querySelectorAll("[data-ui=screens] [data-ui=screen]").length === 2, null, { timeout: 15000 });
-      const castRows = await page.$$eval("[data-ui=screens] [data-ui=screen]", (r) => r.map((a) => [a.getAttribute("href"), a.innerText.replace(/\s+/g, " ").trim()]));
-      ok(castRows[0][0] === "/#/remote/scrfake000000001" && /Living room TV/.test(castRows[0][1]) && /Playing: First Video/.test(castRows[0][1])
+      const castRows = await page.$$eval("[data-ui=screens] [data-ui=screen]", (r) => r.map((a) => [a.tagName, a.innerText.replace(/\s+/g, " ").trim()]));
+      ok(castRows[0][0] === "BUTTON" && /Living room TV/.test(castRows[0][1]) && /Playing: First Video/.test(castRows[0][1])
         && /Bedroom TV \(Kiddo\)/.test(castRows[1][1]) && /Nothing playing/.test(castRows[1][1]),
-        "the new look: Cast to a screen lists your screens and what each plays, each opening its remote on today's page (" + JSON.stringify(castRows) + ")");
+        "the new look: Cast to a screen lists your screens and what each plays, each a button for its remote (" + JSON.stringify(castRows) + ")");
       await page.keyboard.press("Escape");
       await page.locator("[data-ui=screens]").waitFor({ state: "detached", timeout: 10000 });
       screensAnswer = { screens: [] };
@@ -5926,6 +5926,51 @@ try {
     });
     await wc.close();
     await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => fetch(`/api/admin/users/${d.users.find((u) => u.username === "robin").id}`, { method: "DELETE" })));
+  }
+  // A screen's remote in the new look (0.2.280, the owner's N47: "I like Encore's, just change the appearance"): Cast
+  // to a screen → a screen → its remote, a drawer: what it plays, Play/Pause, its volume, the arrows and Back
+  {
+    const tc = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+    await tc.addInitScript(FAKE);
+    await tc.addInitScript(() => { try { localStorage.setItem("tv.screenId", JSON.stringify("remotetesttv0001")); } catch { /* fine */ }
+      window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Remote test TV";
+      b.volume = () => 30; b.setVolume = (l) => window.__fake.log.push(["volume", l]); });
+    const tv = await tc.newPage();
+    await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 });
+    await tv.evaluate(() => { window.__fake.P.hold = true; window.__rk = []; window.EncoreTVAndroid.remoteKey = (k) => window.__rk.push(k); });
+    const rc = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+    const rp = await rc.newPage();
+    const errs = []; rp.on("pageerror", (e) => errs.push(String(e)));
+    await rp.goto(BASE + "/next/#/");
+    await rp.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().click({ timeout: 20000 });
+    const mine = rp.locator('[data-ui=screens] [data-ui=screen]:has-text("Remote test TV")');
+    await mine.waitFor({ timeout: 15000 });
+    await mine.click();
+    const remote = rp.locator("[data-ui=screen-remote]");
+    await remote.waitFor({ timeout: 10000 });
+    await rp.locator("[data-ui=screens]").waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+    const remoteSays = await rp.waitForFunction(() => /Playing on Remote test TV/.test(document.querySelector("[data-name=screen-remote][role=dialog], [role=dialog][data-name=screen-remote], [role=dialog]:has([data-ui=screen-remote])")?.textContent || ""), null, { timeout: 10000 })
+      .then(() => "", () => rp.evaluate(() => [...document.querySelectorAll("[role=dialog]")].map((d) => d.getAttribute("data-name") + ": " + d.textContent.slice(0, 120)).join(" | ")));
+    ok(!remoteSays && !(await rp.locator("[data-ui=screens]").count()),
+      "the new look's remote: picking a screen in Cast to a screen opens its remote, titled where it plays" + (remoteSays ? " (" + remoteSays + ")" : ""));
+    await rp.waitForFunction(() => document.querySelector("[data-ui=remote-title]")?.textContent.trim() === "First Video", null, { timeout: 15000 });
+    ok(true, "the new look's remote: shows what the screen plays");
+    await remote.locator("[data-name=remote-play]").click();
+    await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "pause"), null, { timeout: 10000 });
+    ok(true, "the new look's remote: Pause reaches the screen");
+    await remote.getByRole("button", { name: "Volume up", exact: true }).click();
+    await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "volume" && l[1] === 40), null, { timeout: 10000 });
+    ok(true, "the new look's remote: the screen's volume");
+    await remote.locator('[data-key="up"]').click();
+    await remote.locator('[data-key="back"]').click();
+    await tv.waitForFunction(() => window.__rk.join(",") === "up,back", null, { timeout: 10000 });
+    ok(true, "the new look's remote: the arrows and Back go to the screen as its own remote's");
+    await remote.locator("[data-name=remote-leave]").click();
+    await remote.waitFor({ state: "detached", timeout: 10000 });
+    ok(!(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "stop" || l[0] === "end"))), "the new look's remote: Leave it playing closes it, the screen plays on");
+    ok(!errs.length, "the new look's remote: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await rc.close(); await tc.close();
   }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

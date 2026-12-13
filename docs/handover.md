@@ -21,6 +21,11 @@
   `../encore-wt-277`). Both candidates built, tested locally and queued on the chain after 0.2.275. **N48 (the owner
   in chat, ~18:50: yes):** 0.2.278 the new look per device in the app (fork `encore-newlook-app`, `../encore-wt-278`),
   the app's bridge in but off except there; queued after 0.2.277. Questions: N46, N47 (Cast opens today's remote).
+- **N46/N47 answered (~19:28, the owner: "I like Encore's, just change the appearance"):** 0.2.279 Who's watching? in
+  the new look (fork `encore-whos-watching`, `../encore-wt-279`) and 0.2.280 a screen's remote of the new look's own
+  (`encore-screen-remote`, `../encore-wt-280`), each today's behaviour in the new look's style, queued on the chain
+  after 0.2.278. **i7 open** on the decisions page (a670644b…): the new look as YouTube-forward as today's page (memory
+  `feedback-youtube-forward`); not started until answered. After 0.2.280: tests and polish only.
 
 ## 2026-12-12 afternoon: /solo stretch (14:35 – 18:35 CST): YouTube's extras and the gaps, in the new look
 
@@ -416,6 +421,7 @@
 - **0.2.277:** Your stats' 30-day chart and most watched atop the new look's Activity (the owner's pick i6). Fork encore-yourstats: `features/stats/your-stats.tsx` (`YourStats`: `DaysChart`, `TopList`), /Encore/Stats now from `/api/tv/stats?range=month` with its days, titles and channels (5 each). tv_web_test: 30 bars with today's up, Activity Film most watched, linked.
 - **0.2.278:** the new look per device in the Encore TV app (the owner's N48). Today's Account (web-shared/account.js) sets `encore.newLook` + `encore.next.appPlayer`; `NewLook` in web-tv/app.js opens /next/ as the app starts at Home (after Who's watching?, not when locked); `#/who`. Fork encore-newlook-app: the app bridge (`app-engine.ts`), `lib/encore/new-look.ts`, Settings → The new look on this device, Switch profile → `/#/who`, 423 → today's page. tv_web_test: in a pretend app, on, opens at it, Play to the app's player, off.
 - **0.2.279:** Who's watching? in the new look (the owner's N46: "I like Encore's, just change the appearance"). Fork encore-whos-watching 0a7edaf12: `features/who/who.tsx` (`WhoHost` in the layout, `openWho` from `session.ts` `switchUser`, `?who=1`; `useWhoProfiles` → `useCanSwitch` in Encore's build, kids too; the locked TV's 15/30-minute ways back and the 4-hour ask, as today's `Who`); upstream's Ask when the app opens card hidden. Today's page: `NewLook.open(false, Who.asking())` sends the app's start to `/next/?who=1`. tv_web_test "Who's watching? in the new look" (12 checks); tv_addons_test "its Calendar opens" for a kids profile.
+- **0.2.280:** A screen's remote in the new look (the owner's N47). Fork encore-screen-remote 56b6a16e2: `features/screens/remote.tsx` (`RemoteHost` drawer in the layout, `openRemote` from Cast to a screen's list, now buttons; `useScreen` over `/api/tv/screens/<id>/watch`; today's commands through `/command`); `playback.ts` exports `sponsorMarks`. tv_web_test "A screen's remote in the new look" (7 checks); the 0.2.276 Cast check now expects buttons.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

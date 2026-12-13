@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.280",
+  "date": "2026-12-12",
+  "title": "A screen's remote in the new look",
+  "notes": [
+   "Cast to a screen → a screen now opens its remote right there in the new look, instead of on today's page",
+   "It shows what the screen plays and where it is, with SponsorBlock's parts on the bar",
+   "Previous, back 10 seconds, Play/Pause, forward 10, Next, and the screen's volume",
+   "The screen's arrows, OK and Back; its Audio and Subtitles; Type on it from here; a Sleep timer",
+   "Reconnect, Continue here (stops it there, opens it here to resume), Leave it playing and Stop casting"
+  ]
+ },
+ {
   "version": "0.2.279",
   "date": "2026-12-12",
   "title": "Who's watching? in the new look",
@@ -346,15 +358,6 @@
    "In the new look's player, skipping forward by hand early in a show's episode now teaches Encore that show's intro, as today's player does: the next episodes get Skip intro even where TheIntroDB and IntroDB have nothing. With your TheIntroDB key in Account, it offers to send the intro there too.",
    "When English audio from another version is ready, the new look's player starts in it, as today's player does.",
    "The new look no longer offers \"Copy stream link\": Encore's versions play only through your server."
-  ]
- },
- {
-  "version": "0.2.240",
-  "date": "2026-12-12",
-  "title": "The new look's player has every sound track in a browser",
-  "notes": [
-   "In a browser, the new look's player now lists all of a version's sound tracks in its Audio menu, as today's player does. A browser can only play a file's first track itself, so the others come from the server, in step with the picture.",
-   "It starts in English, or in the language you picked for that show or movie last time, on any device. The audio you pick there is kept for the next episode."
   ]
  }
 ]
