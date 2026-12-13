@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.306",
+  "date": "2026-12-13",
+  "title": "The TV app's YouTube buttons work in the new look, with a panel over the video",
+  "notes": [
+   "The TV app's YouTube buttons (Like, Watch later, the channel, More, Comments...) work in the new look",
+   "On a TV, Down while a YouTube video plays opens a panel beside it: Up next, Queue, About, Comments",
+   "A YouTube video's page in the new look has Like and Watch later"
+  ]
+ },
+ {
   "version": "0.2.305",
   "date": "2026-12-13",
   "title": "A YouTube video that YouTube refuses at first is looked up again by itself",
@@ -391,14 +401,6 @@
   "title": "A long anime's filler episodes marked in the new look",
   "notes": [
    "In the new look, a long anime's filler episodes (from Anime Filler List, as on the Anime tab's page) are marked Filler in its episode list, and Playback's Skip fillers lets Up next pass them by"
-  ]
- },
- {
-  "version": "0.2.266",
-  "date": "2026-12-12",
-  "title": "Addons for everyone in the new look's Profiles & server",
-  "notes": [
-   "In the new look's Profiles & server, an admin can add a Stremio addon for everyone by its link, switch it on or off for everyone, move it up or down, rename it and remove it (after asking); Live TV's lists and Xtream are still set up on today's Profiles & server"
   ]
  }
 ]

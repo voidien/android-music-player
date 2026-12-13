@@ -5960,6 +5960,73 @@ try {
     ok(!nlErrs.length, "the new look in the app: no page errors (" + nlErrs.slice(0, 3).join(" | ") + ")");
     await nlc.close();
   }
+  {   // --- (0.2.306, the owner at 10:12: the TV app's YouTube buttons in the new look, "all of them") a YouTube video
+    // through the app's player on a TV: its Like, Watch later and More answered as today's page answers them, the TV's
+    // Down opens the page's panel over the video (Up next, Queue, About, Comments), Back closes it, the video playing on;
+    // and a video's page has Like and Watch later (today's watch page has them)
+    const yc = await browser.newContext({ viewport: { width: 1280, height: 720 }, userAgent: "Mozilla/5.0 (Linux; Android 12) EncoreTVAndroid/1.0.999", storageState: await ctx.storageState() });
+    await yc.addInitScript(FAKE);
+    await yc.addInitScript(() => {
+      window.EncoreTVAndroid.isTV = () => true;
+      try { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); } catch { /* none */ }
+    });
+    const yp = await yc.newPage();
+    const errs = []; yp.on("pageerror", (e) => errs.push(String(e)));
+    const send = (m) => yp.evaluate((m) => window.__encoreTVNative(JSON.stringify(m)), m);
+    const mark = (body, path) => yp.evaluate(([b, p]) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), [body, path]);
+    await yp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=yt");
+    await waitFor(yp, () => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "video:vvvvvvvvvv1"));
+    ok(await waitFor(yp, () => { const m = window.__fake.metas.at(-1); return !!m && m.id === "video:vvvvvvvvvv1" && m.addon === false; }),
+      "the TV app's YouTube buttons in the new look: its controls show a YouTube video's own buttons (Like, Watch later...)");
+    await send({ type: "command", name: "action", what: "like" });
+    ok(await waitFor(yp, () => window.__fake.metas.at(-1)?.liked === true), "the TV app's YouTube buttons in the new look: Like likes it, and its button says so");
+    ok((await yp.evaluate(() => fetch("/api/tv/likes/ids").then((r) => r.json()))).ids.includes("vvvvvvvvvv1"), "the TV app's YouTube buttons in the new look: the like is kept on the server");
+    await send({ type: "command", name: "action", what: "later" });
+    ok(await waitFor(yp, () => window.__fake.metas.at(-1)?.later === true), "the TV app's YouTube buttons in the new look: Watch later saves it");
+    // Down on the TV remote (the app's overlay): the page's panel, the video beside it, the page see-through
+    await send({ type: "command", name: "overlay", on: true });
+    await yp.locator("[data-ui=tv-panel]").waitFor({ timeout: 10000 });
+    ok(await waitFor(yp, () => document.querySelectorAll("[data-ui=tv-panel-video]").length > 0), "the new look's panel over the TV app's video: Up next lists related videos");
+    ok(await yp.evaluate(() => !!document.activeElement?.closest("[data-ui=tv-panel]")), "the new look's panel over the TV app's video: the remote's focus is in it");
+    ok(await yp.evaluate(() => getComputedStyle(document.body).backgroundColor === "rgba(0, 0, 0, 0)" && document.documentElement.hasAttribute("data-tv-panel")),
+      "the new look's panel over the TV app's video: the page see-through around it (the video shows)");
+    await send({ type: "command", name: "action", what: "comments" });
+    ok(await waitFor(yp, () => document.querySelector("[data-ui=tv-panel-body]")?.dataset.tab === "comments"), "the new look's panel: the app's Comments opens its Comments");
+    await send({ type: "command", name: "action", what: "info" });
+    ok(await waitFor(yp, () => document.querySelector("[data-ui=tv-panel-body]")?.dataset.tab === "about"
+      && document.querySelector("[data-ui=tv-panel] [data-name=video-like]")?.getAttribute("aria-pressed") === "true"
+      && !!document.querySelector("[data-ui=tv-panel] [data-name=save-to-playlist]")),
+      "the new look's panel: the app's About shows the video, Liked, and Save to playlist");
+    await send({ type: "command", name: "back" });
+    ok(await waitFor(yp, () => !document.querySelector("[data-ui=tv-panel]") && window.__fake.log.at(-1)?.[0] === "closeOverlay" && /#\/play\//.test(location.hash)
+      && !document.documentElement.hasAttribute("data-tv-panel")),
+      "the new look's panel: Back closes it (the app told), the video playing on");
+    // a related video picked in the panel plays (the panel closes)
+    await send({ type: "command", name: "overlay", on: true });
+    const first = yp.locator("[data-ui=tv-panel-video]").first();
+    await first.waitFor({ timeout: 10000 });
+    const pick = await first.getAttribute("data-id");
+    await first.click();
+    ok(await waitFor(yp, (id) => window.__fake.log.filter((l) => l[0] === "play").at(-1)?.[1].id === id && !document.querySelector("[data-ui=tv-panel]"), pick),
+      "the new look's panel: a video picked in Up next plays (" + pick + ")");
+    // a video's page (a computer): Like and Watch later, as today's watch page
+    const vp = await ctx.newPage();
+    await vp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+    const like = vp.locator("[data-ui=youtube-video-actions] [data-name=video-like]");
+    await like.waitFor({ timeout: 20000 });
+    await vp.waitForFunction(() => document.querySelector("[data-ui=youtube-video-actions] [data-name=video-like]")?.getAttribute("aria-pressed") === "true", null, { timeout: 10000 });
+    await like.click();
+    await vp.waitForFunction(() => document.querySelector("[data-ui=youtube-video-actions] [data-name=video-like]")?.getAttribute("aria-pressed") === "false", null, { timeout: 10000 });
+    ok(!(await vp.evaluate(() => fetch("/api/tv/likes/ids").then((r) => r.json()))).ids.includes("vvvvvvvvvv1"), "a video's page in the new look: Like (it showed Liked) takes the like back");
+    await vp.locator("[data-ui=youtube-video-actions] [data-name=video-later]").click();
+    await vp.waitForFunction(() => document.querySelector("[data-ui=youtube-video-actions] [data-name=video-later]")?.getAttribute("aria-pressed") === "false", null, { timeout: 10000 });
+    ok(true, "a video's page in the new look: Watch later (it showed In Watch later) takes it out");
+    await vp.close();
+    await mark({ video: { type: "video", id: "vvvvvvvvvv1", title: "First Video" }, liked: false }, "/api/tv/likes");
+    await mark({ video: { type: "video", id: "vvvvvvvvvv1", title: "First Video" }, on: false }, "/api/tv/later");
+    ok(!errs.length, "the TV app's YouTube buttons in the new look: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await yc.close();
+  }
   {   // --- (0.2.279, the owner's N46) Who's watching? in the new look: today's (server/devices.py), in its style; the app
     // opens the new look with it when it asks as it starts; Switch profile in Settings; a kids profile switches with a PIN
     const wc = await browser.newContext({ viewport: { width: 1280, height: 800 }, userAgent: "Mozilla/5.0 (Linux; Android 12) EncoreTVAndroid/1.0.999" });
