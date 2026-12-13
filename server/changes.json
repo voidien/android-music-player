@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.291",
+  "date": "2026-12-13",
+  "title": "The new look on a TV, a title's page as today's",
+  "notes": [
+   "A film's or show's page on a TV starts at the top, as today's, with the poster beside it, not halfway down the screen",
+   "Its title is smaller, about today's size",
+   "Each button has its name under its icon (From the start, Versions, Trailer, Watched, Favourite), so nothing is a bare icon from across the room",
+   "Not yet seen on the box: the screenshots here were taken at the TV's 1280 × 720"
+  ]
+ },
+ {
   "version": "0.2.290",
   "date": "2026-12-13",
   "title": "The new look on a TV, today's menu and ring",
@@ -372,14 +383,6 @@
   "title": "A profile's addons and One addon for several profiles, in the new look",
   "notes": [
    "For admins, Profiles & server in the new look can now set up a profile's addon, add another beside it or put one in its place, and remove them, and set One addon for several profiles at once. The link is never shown again."
-  ]
- },
- {
-  "version": "0.2.251",
-  "date": "2026-12-12",
-  "title": "Profiles & server's Encore TV switches and Server settings in the new look",
-  "notes": [
-   "For admins, Profiles & server in the new look now has each profile's Encore TV (Movies & shows, Anime, Only admins change their addon, More addons) and Server settings: the new features, addon addresses, and the TMDB, Trakt and AniList keys, with Test. Keys are never shown again."
   ]
  }
 ]

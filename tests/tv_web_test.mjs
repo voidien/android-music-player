@@ -6218,6 +6218,23 @@ try {
     const nums = (x) => (String(x).match(/\d+(\.\d+)?/g) || []).slice(0, 3).join();
     ok(ring && ring.w === "3px" && nums(ring.c) === nums(ring.accent),
       "the new look on a TV: today's ring, 3 px in the accent (" + JSON.stringify(ring) + ")");
+    // (0.2.291, the owner's pick at 00:15: today's 10-ft layout, closely) a title's page as today's: at the top, a smaller
+    // title, each button's name under its icon
+    await tp.goto(BASE + "/next/#/item/movie:tt0000001");
+    await tp.locator("[data-ui=item-title]").first().waitFor({ timeout: 20000 });
+    await tp.locator("[data-ui=item-tv-action]").first().waitFor({ timeout: 15000 });
+    await tp.waitForTimeout(500);
+    const itemLook = await tp.evaluate(() => {
+      const title = document.querySelector("[data-ui=item-title]");
+      const named = [...document.querySelectorAll("[data-ui=item-tv-action]")].map((c) => {
+        const btn = c.querySelector("button"), label = c.lastElementChild;
+        return { name: c.dataset.name, label: label.textContent, under: label.getBoundingClientRect().top >= btn.getBoundingClientRect().bottom - 1,
+          cut: label.scrollWidth > label.clientWidth + 1 };
+      });
+      return { size: parseFloat(getComputedStyle(title).fontSize), top: Math.round(title.getBoundingClientRect().top), named };
+    });
+    ok(itemLook.size <= 36 && itemLook.top <= 160 && itemLook.named.length >= 2 && itemLook.named.every((n) => n.under && !n.cut && n.label),
+      "the new look on a TV: a title's page as today's, at the top, a smaller title, each button's name under its icon (" + JSON.stringify(itemLook) + ")");
     ok(!errs.length, "the new look on a TV: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await tvn.close();
   }
