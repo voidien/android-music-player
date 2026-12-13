@@ -3547,10 +3547,35 @@ index 000000000..faff296c2
 +  );
 +}
 diff --git a/packages/web/src/app/discover/page.tsx b/packages/web/src/app/discover/page.tsx
-index 92171a117..3c12d402d 100644
+index 92171a117..e517a0574 100644
 --- a/packages/web/src/app/discover/page.tsx
 +++ b/packages/web/src/app/discover/page.tsx
-@@ -232,7 +232,9 @@ export function DiscoverPage({
+@@ -108,6 +108,12 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
+ /** Stands for "no filter" in the picker, which has no empty option. */
+ const ALL = '\u0000all';
+ 
++/** (Encore TV: YouTube is its own tab, not one of Discover's catalogs: no Movies or Shows on it, and
++ * Discover's catalogs and its opening one leave it out) */
++function isYouTube(view: BaseItemDto | undefined): boolean {
++  return __ENCORE__ && !!view?.Id?.startsWith('view:yt:');
++}
++
+ function kindOf(view: BaseItemDto | undefined): Kind | undefined {
+   return KINDS.find((k) => k.collectionType === view?.CollectionType)?.kind;
+ }
+@@ -225,14 +231,19 @@ export function DiscoverPage({
+   const { client } = useSession();
+   const views = useViews();
+   const genres = useGenres(viewId);
+-  const all = views.data?.Items ?? [];
+-  const view = all.find((v) => v.Id === viewId);
++  const every = views.data?.Items ?? [];
++  const view = every.find((v) => v.Id === viewId);
++  const youtube = isYouTube(view);
++  // On YouTube, only YouTube; elsewhere, everything but YouTube.
++  const all = every.filter((v) => isYouTube(v) === youtube);
+   const { stock } = useServerInfo();
+   const filters = stock
      ? FILTERS
      : FILTERS.filter((f) => !f.value || !STOCK_FILTERS.includes(f.value));
    const [filterParam, setFilterParam] = useSearchParam('filter');
@@ -3561,7 +3586,31 @@ index 92171a117..3c12d402d 100644
    const [sort, setSort] = useSortParam(LIBRARY_SORTS, 'name');
    const [sortParam] = useSearchParam('sort');
    const kept = { filter: filterParam, sort: sortParam };
-@@ -399,6 +401,16 @@ export function DiscoverPage({
+@@ -251,9 +262,10 @@ export function DiscoverPage({
+   );
+   const offered = KINDS.filter(
+     (k) =>
+-      k.kind === current ||
++      !youtube &&
++      (k.kind === current ||
+       all.some((v) => kindOf(v) === k.kind) ||
+-      (untyped && k.kind !== 'BoxSet')
++      (untyped && k.kind !== 'BoxSet'))
+   );
+ 
+   const required = useFeature('genreRequired') && needsGenre(view);
+@@ -287,8 +299,8 @@ export function DiscoverPage({
+   const label = view ? libraryLabel(view) : undefined;
+ 
+   React.useEffect(() => {
+-    if (view) rememberCatalog(viewId, current);
+-  }, [view, viewId, current]);
++    if (view && !youtube) rememberCatalog(viewId, current);
++  }, [view, viewId, current, youtube]);
+ 
+   // A genre carried from another catalog is dropped when this one lacks it.
+   React.useEffect(() => {
+@@ -399,6 +411,16 @@ export function DiscoverPage({
                  }
                />
                {!genrePills && genreFilter}
@@ -3578,7 +3627,7 @@ index 92171a117..3c12d402d 100644
                {stock && (
                  <SortPicker
                    keys={LIBRARY_SORTS}
-@@ -420,12 +432,15 @@ export function DiscoverPage({
+@@ -420,12 +442,15 @@ export function DiscoverPage({
              />
            )}
            {genrePills && genreFilter}
@@ -3600,6 +3649,15 @@ index 92171a117..3c12d402d 100644
          </div>
  
          {pages.isError ? (
+@@ -458,7 +483,7 @@ export function DiscoverPage({
+ /** Opens the catalog last browsed on this device, or the first one. */
+ export function DiscoverIndex({ lastViewId }: { lastViewId: string | null }) {
+   const views = useViews();
+-  const all = views.data?.Items ?? [];
++  const all = (views.data?.Items ?? []).filter((v) => !isYouTube(v));
+   const target = all.find((v) => v.Id === lastViewId) ?? all[0];
+ 
+   React.useEffect(() => {
 diff --git a/packages/web/src/app/favourites/page.tsx b/packages/web/src/app/favourites/page.tsx
 index c429df2f6..d92d7539d 100644
 --- a/packages/web/src/app/favourites/page.tsx

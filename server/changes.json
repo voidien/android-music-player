@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.303",
+  "date": "2026-12-13",
+  "title": "The new look's YouTube and Discover kept apart",
+  "notes": [
+   "The new look: the YouTube tab has no Movies or Shows pills, and Discover is the movies and shows catalogs, never YouTube"
+  ]
+ },
+ {
   "version": "0.2.302",
   "date": "2026-12-13",
   "title": "The new look's Update now works, and no Cast button on a TV",
@@ -391,14 +399,6 @@
   "title": "A recording's page in the new look has Keep and Delete",
   "notes": [
    "In the new look, a recording's page has Keep (so it isn't taken off after 30 days) and Delete (after asking), as today's Recordings list has"
-  ]
- },
- {
-  "version": "0.2.263",
-  "date": "2026-12-12",
-  "title": "A YouTube video's comments on its page in the new look",
-  "notes": [
-   "In the new look, a YouTube video's page has its comments under it when you press Show comments: top or newest first, 40 at a time, then More comments (read-only for now; replies are still on today's watch page)"
   ]
  }
 ]

@@ -6158,6 +6158,23 @@ try {
     await yp.waitForFunction(() => document.querySelector('[data-ui=sidebar] nav [data-name=youtube][data-current=true]')
       && !document.querySelector('[data-ui=sidebar] nav [data-name=discover][data-current=true]'), null, { timeout: 10000 });
     ok(true, "the new look's YouTube tab: marked as where you are, Discover not");
+    // (0.2.303, the owner: "The YouTube menu has chips for movies and shows, and the discover page is just a renamed
+    // YouTube menu": YouTube has no Movies/Shows pills, and Discover opens on a catalog of the addon's, not YouTube)
+    await yp.waitForFunction(() => /YouTube/.test(document.querySelector("[data-ui=page-title]")?.innerText || ""), null, { timeout: 15000 });
+    await yp.waitForTimeout(800);
+    ok(!(await yp.locator("[data-ui=pill-tabs][data-name=kind]").count()), "the new look's YouTube tab: no Movies or Shows pills");
+    ok(!(await yp.locator("[data-ui=catalog-picker]").count()), "the new look's YouTube tab: no picker of the addon's catalogs");
+    await nav.locator("[data-name=discover]").first().click();
+    await yp.waitForFunction(() => /^#\/discover\/./.test(location.hash) && !decodeURIComponent(location.hash).includes("view:yt:"), null, { timeout: 15000 });
+    await yp.waitForFunction(() => !!document.querySelector("[data-ui=page-title]") && !/YouTube/.test(document.querySelector("[data-ui=page-title]").innerText), null, { timeout: 15000 });
+    const dTabs = await yp.locator("[data-ui=pill-tabs][data-name=kind] [data-ui=pill-tab]").allInnerTexts();
+    ok(!dTabs.some((x) => /YouTube/.test(x)), "the new look's Discover: opens on the addon's catalogs, not YouTube, after the YouTube tab (" + decodeURIComponent(await yp.evaluate(() => location.hash)) + ")");
+    if (await yp.locator("[data-ui=catalog-picker]").count()) {
+      await yp.locator("[data-ui=catalog-picker]").first().click();
+      await yp.waitForTimeout(500);
+      ok(!(await yp.getByRole("option", { name: /^YouTube/ }).count()), "the new look's Discover: YouTube isn't one of its catalogs");
+      await yp.keyboard.press("Escape");
+    }
     await yp.goto(BASE + "/next/#/search?q=" + encodeURIComponent("Test"));
     await yp.locator("[data-name=search-in-youtube]").waitFor({ timeout: 15000 });
     ok((await yp.locator("[data-name=search-in-titles]").getAttribute("aria-pressed")) === "true", "the new look's Search: Movies and shows by default");
