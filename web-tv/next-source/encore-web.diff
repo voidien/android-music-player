@@ -7070,7 +7070,7 @@ index 2137335e6..bb14088c4 100644
      <LuffyError title={t`No catalogs yet`} className="mt-0">
        <p className="text-sm text-[--muted]">
 diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
-index 30432e475..f7a5e865c 100644
+index 30432e475..e8bff0f75 100644
 --- a/packages/web/src/components/shell/layout.tsx
 +++ b/packages/web/src/components/shell/layout.tsx
 @@ -1,5 +1,5 @@
@@ -7177,7 +7177,7 @@ index 30432e475..f7a5e865c 100644
    // Another user, or signing out, takes what played with the pages.
    React.useEffect(() => closePlayback, [user.Id]);
    const activity: SidebarItem = {
-@@ -159,6 +201,27 @@ export function WebLayout() {
+@@ -159,6 +201,28 @@ export function WebLayout() {
      isCurrent: pathname.startsWith('/history'),
      onClick: () => navigate(to.history),
    };
@@ -7192,9 +7192,10 @@ index 30432e475..f7a5e865c 100644
 +          onClick: () => navigate(to.alerts),
 +        }
 +      : null;
-+  // (Encore TV: Cast to a screen, a remote for any of your screens: features/screens; not on a kids profile)
++  // (Encore TV: Cast to a screen, a remote for any of your screens: features/screens; not on a kids profile, nor on
++  // a TV, where it's what you cast to, as today's page hides its Cast there: the owner, 13 Dec, "un needed")
 +  const screens: SidebarItem | null =
-+    __ENCORE__ && !encoreKid()
++    __ENCORE__ && !encoreKid() && !currentHost().tv
 +      ? {
 +          id: 'screens',
 +          name: t`Cast to a screen`,
@@ -7205,7 +7206,7 @@ index 30432e475..f7a5e865c 100644
    const downloads: SidebarItem | null = downloadsHost()
      ? {
          id: 'downloads',
-@@ -186,7 +249,9 @@ export function WebLayout() {
+@@ -186,7 +250,9 @@ export function WebLayout() {
    const shape = nav === 'rail' || nav === 'tv-rail' ? railShape : undefined;
    const side = nav === 'sidebar' || shape === 'docked';
    const named =
@@ -7216,7 +7217,7 @@ index 30432e475..f7a5e865c 100644
    React.useEffect(() => {
      document.documentElement.dataset.nav = nav;
    }, [nav]);
-@@ -219,6 +284,24 @@ export function WebLayout() {
+@@ -219,6 +285,24 @@ export function WebLayout() {
      iconType: BiListUl,
      onClick: () => openPlaylists(),
    };
@@ -7241,7 +7242,7 @@ index 30432e475..f7a5e865c 100644
    const items: SidebarItem[] = [
      {
        id: 'home',
-@@ -227,12 +310,14 @@ export function WebLayout() {
+@@ -227,12 +311,14 @@ export function WebLayout() {
        isCurrent: pathname === '/',
        onClick: () => navigate(to.home),
      },
@@ -7257,7 +7258,7 @@ index 30432e475..f7a5e865c 100644
        onClick: () => navigate(to.discover()),
      },
      {
-@@ -244,16 +329,23 @@ export function WebLayout() {
+@@ -244,16 +330,23 @@ export function WebLayout() {
      },
      {
        id: 'favourites',
@@ -7285,7 +7286,7 @@ index 30432e475..f7a5e865c 100644
      ...(downloads ? [downloads] : []),
    ];
  
-@@ -271,6 +363,15 @@ export function WebLayout() {
+@@ -271,6 +364,15 @@ export function WebLayout() {
      iconType: BiTransferAlt,
      onClick: switchUser,
    };
@@ -7301,7 +7302,7 @@ index 30432e475..f7a5e865c 100644
    const you: SidebarItem = several
      ? switchItem
      : {
-@@ -306,7 +407,9 @@ export function WebLayout() {
+@@ -306,7 +408,9 @@ export function WebLayout() {
          <AppSidebarProvider>
            <AppLayout
              withSidebar={side}
@@ -7312,7 +7313,7 @@ index 30432e475..f7a5e865c 100644
            >
              {side && (
                <AppLayoutSidebar data-ui="sidebar">
-@@ -378,7 +481,9 @@ export function WebLayout() {
+@@ -378,7 +482,9 @@ export function WebLayout() {
                      (nav === 'rail'
                        ? 'lg:[--top-bar:calc(1rem+3.875rem)]'
                        : '[--top-bar:calc(1.5rem+3.875rem)]'),
@@ -7323,7 +7324,7 @@ index 30432e475..f7a5e865c 100644
                  )}
                >
                  {shape === 'corner' && (
-@@ -402,6 +507,12 @@ export function WebLayout() {
+@@ -402,6 +508,12 @@ export function WebLayout() {
                  <VersionPickerProvider>
                    <RemoteTarget />
                    <ReminderHost />
@@ -7336,7 +7337,7 @@ index 30432e475..f7a5e865c 100644
                    <RandomPick />
                    <PlaylistsHost />
                    {currentHost().watchNext && <WatchNextSync />}
-@@ -420,13 +531,21 @@ export function WebLayout() {
+@@ -420,13 +532,21 @@ export function WebLayout() {
                places={[
                  ...(live ? [live] : []),
                  ...(downloads ? [downloads] : []),
@@ -7363,7 +7364,7 @@ index 30432e475..f7a5e865c 100644
                wide={nav === 'bar'}
                named={tabNames === 'shown'}
              />
-@@ -472,19 +591,32 @@ function usePlayerLeaving() {
+@@ -472,19 +592,32 @@ function usePlayerLeaving() {
    const index = useRouterState({
      select: (s) => s.location.state.__TSR_index ?? 0,
    });
@@ -11897,10 +11898,10 @@ index 000000000..4a234d4be
 +}
 diff --git a/packages/web/src/lib/encore/api.ts b/packages/web/src/lib/encore/api.ts
 new file mode 100644
-index 000000000..9a0cc50af
+index 000000000..31101c2b6
 --- /dev/null
 +++ b/packages/web/src/lib/encore/api.ts
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,85 @@
 +/*
 + * Encore TV: the app talks to the Encore server that serves it, on the same
 + * address, signed in by Encore's own session cookie. No token is kept here.
@@ -11926,8 +11927,12 @@ index 000000000..9a0cc50af
 +    res = await fetch(path, {
 +      method,
 +      credentials: 'same-origin',
-+      // Encore takes a POST only as JSON (its same-origin check)
-+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
++      // Encore takes a POST only as JSON (its same-origin check), one with nothing to send too (Update now, Check
++      // now: the owner's "expected application/json"), as today's page's api() sends it
++      headers:
++        body === undefined && method !== 'POST'
++          ? {}
++          : { 'Content-Type': 'application/json' },
 +      body: body === undefined ? undefined : JSON.stringify(body),
 +      signal,
 +    });

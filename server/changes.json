@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.302",
+  "date": "2026-12-13",
+  "title": "The new look's Update now works, and no Cast button on a TV",
+  "notes": [
+   "The new look: Update now and Check now (Profiles & server) work again, and so do Speed's Clear and a grown-up stepping into a kids profile",
+   "On a TV, the new look's menu has no Cast button (it's for phones and computers)"
+  ]
+ },
+ {
   "version": "0.2.301",
   "date": "2026-12-13",
   "title": "In the TV app on a TV, the new look at the size it was made for (an app update)",
@@ -390,14 +399,6 @@
   "title": "A YouTube video's comments on its page in the new look",
   "notes": [
    "In the new look, a YouTube video's page has its comments under it when you press Show comments: top or newest first, 40 at a time, then More comments (read-only for now; replies are still on today's watch page)"
-  ]
- },
- {
-  "version": "0.2.262",
-  "date": "2026-12-12",
-  "title": "Up next after a YouTube video in the new look's player",
-  "notes": [
-   "In a browser, when a YouTube video ends in the new look's player, YouTube's next suggestion plays, as today's player does (not one you've seen, not a live one, and nothing after a Short)"
   ]
  }
 ]

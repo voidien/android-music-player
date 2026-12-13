@@ -2886,6 +2886,17 @@ try {
     await page.locator("[data-ui=admin-part][data-name=server] [data-ui=stat]").first().waitFor({ timeout: 15000 });
     ok(await page.locator("[data-ui=admin-part][data-name=server] [data-name=update-ytdlp]").count() === 1,
       "the new look's Profiles & server: the server's versions, disk and Check now");
+    // (0.2.302, the owner: Update now said "expected application/json") a POST with nothing to send goes as JSON,
+    // as today's page sends it (the server refuses any other POST); caught here, so nothing really updates
+    {
+      let sentAs = null;
+      await page.route("**/api/admin/update-ytdlp", (r) => { sentAs = r.request().headers()["content-type"] || ""; return r.fulfill({ json: { ok: true } }); });
+      await page.locator("[data-ui=admin-part][data-name=server] [data-name=update-ytdlp]").click();
+      await page.waitForFunction(() => /Checking for a new yt-dlp/.test(document.body.innerText), null, { timeout: 10000 }).catch(() => {});
+      await page.unroute("**/api/admin/update-ytdlp");
+      ok(/^application\/json/.test(sentAs || "") && /Checking for a new yt-dlp/.test(await page.evaluate(() => document.body.innerText)),
+        "the new look's Profiles & server: Check now (and Update now) sent as the server takes them, as JSON (" + sentAs + ")");
+    }
     await noError("Profiles & server");
     // (0.2.266) Addons for everyone in the new look's Profiles & server (N36): add one by its link, on for everyone, remove
     {
@@ -6240,10 +6251,13 @@ try {
       const r = document.querySelector("[data-ui=tv-rail]").getBoundingClientRect();
       const row = document.querySelector("[data-ui=media-row-item]")?.getBoundingClientRect();
       return { w: innerWidth, rail: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), rowLeft: row ? Math.round(row.left) : null,
-        items: document.querySelectorAll("[data-ui=tv-rail] [data-ui=nav-item]").length };
+        items: document.querySelectorAll("[data-ui=tv-rail] [data-ui=nav-item]").length,
+        cast: !!document.querySelector("[data-ui=tv-rail] [data-name=screens]") };
     });
     ok(small.w === 960 && small.rail > 40 && small.h > 300 && small.left >= 0 && small.items >= 5 && (small.rowLeft == null || small.rowLeft >= small.rail),
       "the new look on a TV whose web view keeps 960 wide (the TV app's): its menu down the side, the page beside it (" + JSON.stringify(small) + ")");
+    // (0.2.302, the owner: "there is a cast button on the tv. That's un needed") as today's page, no Cast on a TV
+    ok(!small.cast, "the new look on a TV: no Cast to a screen in its menu (the TV is what's cast to), as today's page");
     await tvs.close();
   }
   {   // (0.2.288, the owner at 22:45: "on the tv layout there is no menu ... the cards are too big", "not really the 10 ft
