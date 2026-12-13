@@ -6191,6 +6191,28 @@ try {
     ok(!errs.length, "the new look on a TV: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await tvn.close();
   }
+  {   // (0.2.289, the owner's yes at 21:53) the server updated: What's new once in the new look, as today's page
+    const up = await ctx.newPage();
+    const errs = []; up.on("pageerror", (e) => errs.push(String(e)));
+    await up.goto(BASE + "/next/#/");
+    const was = await up.evaluate(() => fetch("/api/updates?app=tv").then((r) => r.json()));
+    await up.evaluate(() => fetch("/api/updates/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "0.2.1" }) }));
+    await up.reload();
+    const news = up.locator("[data-ui=dialog][data-name=server-news]");
+    await news.waitFor({ timeout: 20000 });
+    const said = await news.innerText();
+    ok(/What's new on your server/.test(said) && said.includes("0.2.1") && said.includes(was.changes[0].title),
+      "the new look: after the server updates, What's new on your server, once (" + said.slice(0, 120).replace(/\n/g, " ") + ")");
+    await up.locator("[data-name=server-news-ok]").click();
+    await news.waitFor({ state: "detached", timeout: 10000 });
+    ok(await waitFor(up, (v) => fetch("/api/updates?app=tv").then((r) => r.json()).then((d) => d.seen === v), was.version),
+      "the new look: What's new seen is kept for the profile (one device shows it)");
+    await up.reload();
+    await up.waitForTimeout(3000);
+    ok(!(await news.count()), "the new look: What's new isn't shown again");
+    ok(!errs.length, "the new look's What's new: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await up.close();
+  }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {
   console.error(e);

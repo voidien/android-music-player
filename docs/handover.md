@@ -30,7 +30,23 @@
   Play takes the best version (`autoPlayFirst` on in Encore, `bestFirst`), Pick a version beside Play; YouTube plays
   straight; Edit Home's "Your addon's rows" (`tv_rows`); today's search box on a phone; the tuner's
   `-dts_delta_threshold 1` (Rugrats on Pluto repeated its last seconds at an ad).
-- **Owner's notes still to build (22:00):** (1) in the app on a phone the app draws the video and its controls at the
+- **Owner's notes at 22:45–22:52:** the new look on the TV isn't its 10-ft layout (no menu, soft thumbnails, cards too
+  big): 0.2.288 (TV told as today's page tells it, named rail, ~7 posters, sharper posters); default taken: copy today's
+  TV layout closely (more of it: focus ring, text sizes, after a box look). "Did you just try to adb into my tv?": not
+  this session; an adb server left from Fri 11 Dec 06:49 was stopped at the owner's word (22:52).
+- **0.2.286 held back once (~22:46), then out at 22:53:** its kids bedtime check failed on GitHub: a refused start
+  (403, bedtime) on the player page opened the Versions list over the bedtime cover. Fixed in fork f003b996a
+  (`app/player/page.tsx` `refused` → back to the item's page); 286–289 rebuilt on it and sent one at a time.
+- **0.2.290 (the app's own corner player on a phone) is HELD, not released:** fork branch `encore-app-corner`
+  (0318d936e4), worktree `../encore-wt-290` (uncommitted: test290's checks + a history-back check). Works in the test:
+  the app's `back` command and the page's Back arrow put the video in the app's corner (`videoCorner`), a tap opens it
+  again (`dockOpen`), closing stops it. Needed for it: `canMinimise()` counts the Encore app's corner
+  (`appCornerReady()` in `lib/encore/app-engine.ts`, used by `framed()` in `lib/playback/session.ts`), and `appBackTo`.
+  **Still wrong:** the phone's own Back held upright is the page's history (`MainActivity.handleBack` → `goBack()`), and
+  a history back from the player page stops the video instead of cornering it (diagnostic: `stop`, no mini player,
+  `__TSR_index` 0). Look at `leftPlayback`'s `keep` (`lib/playback/session.ts`) for that path; a throwaway fork branch
+  `diag290` logs it (`DIAGLEFT`). Ship 290 only once that check passes and after a phone look at 0.2.287.
+- **Owner's notes still to build (22:00, (1) done in 0.2.287):** (1) in the app on a phone the app draws the video and its controls at the
   top and the new look's player page draws its whole player again below (two play buttons, two bars, no description,
   comments or remote): there, leave the controls to the app and show the video's page below, as today's; (2) the mini
   player (Back and the tabs, the app); (3) times off in a laptop browser whose clock is right: likely a privacy
