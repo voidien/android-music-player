@@ -76,7 +76,8 @@ def main():
            "TRAKT_CLIENT_ID": "tid", "TRAKT_CLIENT_SECRET": "tsecret", "TRAKT_URL": f"http://127.0.0.1:{MEDIA}/trakt",
            "REAL_DEBRID_URL": f"http://127.0.0.1:{MEDIA}/rd/rest/1.0", "DEBRID_CHECK_EVERY": "1", "DEBRID_CHECK_FOR": "120",
            "DEBRID_DEAD_AFTER": "1", "DEBRID_TIDY_AFTER": "3", "DEBRID_TIDY_EVERY": "1",
-           "TS_METRICS_URLS": f"encore=http://127.0.0.1:9/metrics,encore-tv=http://127.0.0.1:{MEDIA}/ts-metrics"}
+           "TS_METRICS_URLS": f"encore=http://127.0.0.1:9/metrics,encore-tv=http://127.0.0.1:{MEDIA}/ts-metrics",
+           "AIOSTREAMS_RELEASES_URL": f"http://127.0.0.1:{MEDIA}/github/releases"}
     procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_media.py"), str(MEDIA)], env=env),
              subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "app.py")], env=env)]
     try:
@@ -255,6 +256,16 @@ def main():
         check("Server stats → Addon rows: each row Home asked, its name, titles and time, no addresses or profiles",
               top is not None and top["name"] == "Popular movies" and top["asked"] >= 1 and top["items"] > 0 and top["state"] in ("ok", "slow")
               and "http" not in json.dumps(ch) and "Sam" not in json.dumps(ch) and b.req("/api/admin/catalog-health")[0] == 403)
+        a.req("/api/admin/upstream/check", "POST", {})   # (aioreleases.py, the owner's a2/a9: AIOStreams' releases since our forks')
+        for _ in range(40):
+            up = a.j("/api/admin/upstream")
+            if up["checked"]:
+                break
+            time.sleep(0.25)
+        check("Server stats → AIOStreams: their server's releases since our forks', no nightlies or their apps', a security fix marked, admins only",
+              [r["tag"] for r in up["releases"]] == ["v99.1.0"] and up["releases"][0]["security"] and up["latest"] == "v99.1.0"
+              and up["releases"][0]["lines"][0]["text"] == "debrid: close a security hole" and not up["error"]
+              and b.req("/api/admin/upstream")[0] == 403 and b.req("/api/admin/upstream/check", "POST", {})[0] == 403)
         found = a.j("/api/tv/addon/search?q=show")["rows"]
         check("search: across the catalogs that search", any(i["name"] == "Test Show" for r in found for i in r["items"]))
         check("search: empty asks nothing", a.j("/api/tv/addon/search?q=")["rows"] == [])

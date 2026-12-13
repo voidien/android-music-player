@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.297",
+  "date": "2026-12-13",
+  "title": "Server stats → AIOStreams, their new releases since our copies, and a weekly note to admins",
+  "notes": [
+   "Server stats (today's page, #/admin/stats) has a new \"AIOStreams\" part: the releases AIOStreams has put out since the versions our two copies are based on (the server cut on v2.39.1, the new look on v2.39.0), each with what it adds, fixes and breaks, a few lines of its notes and a link to it on GitHub. A security fix is marked",
+   "The server checks GitHub's list of releases twice a day (test builds and the apps' own releases are left out) and keeps the last good list if GitHub doesn't answer. \"Check now\" asks at once",
+   "Admins get an alert on Sunday (it stays until Tuesday) when there were new releases the week before: \"AIOStreams: 2 new releases last week\", with the newest version, how many new things and fixes, and whether any breaks something or closes a security hole",
+   "Nothing is updated by itself: the note only tells you, so you can decide what to bring over"
+  ]
+ },
+ {
   "version": "0.2.296",
   "date": "2026-12-13",
   "title": "On a TV, the new look at today's size, your Size setting included",
@@ -389,15 +400,6 @@
   "title": "The Calendar has the Live TV programmes you're reminded of too",
   "notes": [
    "The Calendar has the Live TV programmes you're reminded of, opening their channel"
-  ]
- },
- {
-  "version": "0.2.257",
-  "date": "2026-12-12",
-  "title": "Recordings and Live TV channels play in the new look's own player",
-  "notes": [
-   "a recording (Library → Recordings), even one still recording; where you stopped is kept as before",
-   "a Live TV channel, or a programme on now, live from the channel's shared tuner"
   ]
  }
 ]

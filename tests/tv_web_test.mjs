@@ -73,7 +73,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons,tv_anime",
   TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "", TV_PROBE_ITEMS: "^movie:tt0000047$", TV_OPENSUBTITLES_URL: "",
-  TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US",   // a fake TMDB and Trakt, on the media host
+  TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US", AIOSTREAMS_RELEASES_URL: `http://127.0.0.1:${MEDIA}/github/releases`,   // a fake TMDB and Trakt, on the media host
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
   ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000", ANILIST_BURST: "1000", FILLER_URL: `http://127.0.0.1:${MEDIA}/afl`,   // a fake AniList
   ANILIST_CLIENT_ID: "alid", ANILIST_CLIENT_SECRET: "alsecret", ANILIST_REDIRECT_URL: `http://127.0.0.1:${TV}/al/done`,
@@ -3082,8 +3082,9 @@ try {
     await playMany.waitFor({ timeout: 15000 });
     await playMany.click();
     await page.locator("[data-ui=version-name]").first().waitFor({ timeout: 15000 });
-    // (their names filled in: a busy machine once read the three rows still empty)
-    await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=version-name]")].filter((n) => n.textContent.trim()).length >= 3, null, { timeout: 15000 }).catch(() => {});
+    // (their names filled in and drawn: a busy machine once read the three rows still empty, and GitHub's once read
+    // them with their text there but not yet shown, so the wait asks for the drawn text, as the check reads it)
+    await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=version-name]")].filter((n) => n.innerText.trim()).length >= 3, null, { timeout: 20000 }).catch(() => {});
     const vNames = await page.locator("[data-ui=version-name]").allInnerTexts();
     ok(vNames.length === 3 && vNames.some((n) => /Elsewhere/.test(n)), "the new look's player: Versions lists Encore's versions: " + vNames.join(" | ").replace(/\s+/g, " "));
     ok(!(await page.locator("[data-name=copy-link]").count()), "the new look's Versions: no Copy stream link (no stream links on devices)");
@@ -3785,6 +3786,12 @@ try {
   const catSays = (await page.textContent("#ss-cats")).replace(/\s+/g, " ");
   ok(/No addon rows asked|Asked \d+× on \d+ day/.test(catSays) && !/https?:/.test(catSays),
     "Server stats: Addon rows, each row's last 7 days, no addresses (" + catSays.slice(0, 200) + ")");
+  // (0.2.297, the owner's a2/a9) AIOStreams: their server's releases since our forks' (mock_media.py's pretend GitHub)
+  await page.click("#aio-check");
+  await page.waitForSelector('#ss-aio [data-aio-tag="v99.1.0"]', { timeout: 20000 });
+  const aioSays = (await page.textContent("#ss-aio")).replace(/\s+/g, " ");
+  ok(/v99\.1\.0/.test(aioSays) && /Security/.test(aioSays) && /debrid: close a security hole/.test(aioSays) && !/nightly|smart-tv|https?:/.test(aioSays),
+    "Server stats: AIOStreams, their releases since our forks', a security fix marked, no nightlies or their apps' (" + aioSays.slice(0, 200) + ")");
   await page.waitForSelector("#ss-fixes .fix-row");
   const fixSays = (await page.textContent("#ss-fixes")).replace(/\s+/g, " ");
   ok(/The Middle · Season 3/.test(fixSays) && /Numbered one lower from E2: its file E1 plays for E2/.test(fixSays) && /the season's versions/.test(fixSays),
@@ -6153,7 +6160,13 @@ try {
     const st = [await post({ id: 1003, status: "PLANNING" }), await post({ id: 1100, status: "CURRENT" })];
     await ap.reload();
     const row = ap.locator('[data-row="anime-plan"]');
-    await ap.waitForFunction(() => /Anime Film/.test(document.querySelector('[data-row="anime-plan"]')?.textContent || ""), null, { timeout: 30000 });
+    // (Home's rows load only near the screen: brought into view, as a person scrolls to it; on a Sunday the admins' notes,
+    // AIOStreams' since 0.2.297, put a New for you row above it)
+    await ap.waitForFunction(() => {
+      const r = document.querySelector('[data-row="anime-plan"]');
+      r?.scrollIntoView({ block: "center" });
+      return /Anime Film/.test(r?.textContent || "");
+    }, null, { timeout: 30000 });
     ok(!/Long Anime/.test(await row.textContent()), "the new look's Home: Anime: plan to watch holds only what's Plan to watch (" + st.join() + ")");
     await post({ id: 1003, remove: true }); await post({ id: 1100, remove: true });
     await ap.close();
@@ -6224,7 +6237,9 @@ try {
     for (let i = 0; i < 40 && !(await shown()); i++) await tp.waitForTimeout(250);
     ok(await shown(),
       "the new look on a TV: its menu down the side with names, as today's");
-    const poster = tp.locator('[data-ui=media-row-item][class*="basis-[9rem]"]').first();
+    // (a poster drawn, its frame there: a row's cards wait until it's near the screen, and a Sunday's New for you row,
+    // the admins' AIOStreams note since 0.2.297, can stand first)
+    const poster = tp.locator('[data-ui=media-row-item][class*="basis-[9rem]"] [data-focus-frame]').first();
     await poster.waitFor({ timeout: 20000 });
     // (0.2.296) today's size: today's 10-foot page is drawn for 960 x 540, scaled to the screen and then by its Size
     // (Account); the new look's rem scales the same way (lib/tv.ts), its posters today's 150 px of that
