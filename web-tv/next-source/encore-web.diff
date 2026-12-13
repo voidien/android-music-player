@@ -12047,10 +12047,10 @@ index 000000000..31101c2b6
 +}
 diff --git a/packages/web/src/lib/encore/app-engine.test.ts b/packages/web/src/lib/encore/app-engine.test.ts
 new file mode 100644
-index 000000000..17fb41f00
+index 000000000..7b4cf9938
 --- /dev/null
 +++ b/packages/web/src/lib/encore/app-engine.test.ts
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,217 @@
 +// The bridge to the Encore TV app's player (app-engine.ts), with a fake app. Node alone:
 +//   node --test --experimental-strip-types packages/web/src/lib/encore/app-engine.test.ts
 +import { test } from 'node:test';
@@ -12076,6 +12076,7 @@ index 000000000..17fb41f00
 +    stop: () => calls.push(['stop']),
 +    showVideo: (on: boolean) => calls.push(['showVideo', on]),
 +    closeOverlay: () => calls.push(['closeOverlay']),
++    setVideoMeta: (j: string) => calls.push(['meta', JSON.parse(j)]),
 +  };
 +  g.location = { href: 'https://tv.example/next/#/play/x', hash: '#/play/x' };
 +  g.history = { length: 3, back: () => calls.push(['back']) };
@@ -12154,6 +12155,47 @@ index 000000000..17fb41f00
 +  assert.equal(live.startMs, -1);
 +});
 +
++test("the app's controls are told each play's title (not the one before's)", () => {
++  const app = fakeApp();
++  const engine = encoreAppEngine(() => {}, {});
++  engine.load(
++    file({
++      item: {
++        Id: 'tt1',
++        Name: 'A film',
++        ProductionYear: 1999,
++        RunTimeTicks: 1,
++      },
++      source: { Id: 'm', Container: 'mkv' },
++    })
++  );
++  engine.load(
++    file({
++      item: {
++        Id: 'video:abcdefghijk',
++        Name: 'A video',
++        Studios: [{ Name: 'A channel' }],
++      },
++    })
++  );
++  const metas = app.calls.filter((c) => c[0] === 'meta').map((c) => c[1]) as {
++    id: string;
++    title: string;
++    sub: string;
++    addon: boolean;
++  }[];
++  assert.equal(metas.length, 2);
++  assert.deepEqual(
++    metas.map((m) => [m.id, m.title, m.sub]),
++    [
++      ['tt1', 'A film', '1999'],
++      ['video:abcdefghijk', 'A video', 'A channel'],
++    ]
++  );
++  assert.ok(metas.every((m) => m.addon));
++  engine.close();
++});
++
 +test('drives the app and hears back from it', () => {
 +  const app = fakeApp();
 +  const events: Record<string, unknown>[] = [];
@@ -12194,7 +12236,7 @@ index 000000000..17fb41f00
 +  engine.setPaused(false);
 +  engine.seek(61_000);
 +  assert.deepEqual(
-+    app.calls.slice(2).map((c) => c.join(':')),
++    app.calls.slice(3).map((c) => c.join(':')),
 +    ['pause', 'resume', 'seek:61000']
 +  );
 +  app.send({ type: 'ended', id: 'video:abcdefghijk' });
@@ -12228,10 +12270,10 @@ index 000000000..17fb41f00
 +});
 diff --git a/packages/web/src/lib/encore/app-engine.ts b/packages/web/src/lib/encore/app-engine.ts
 new file mode 100644
-index 000000000..8e103cbb9
+index 000000000..6d7a41ace
 --- /dev/null
 +++ b/packages/web/src/lib/encore/app-engine.ts
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,348 @@
 +/**
 + * Encore TV: the bridge from their player to the Encore TV app's own (ExoPlayer, Android), over the calls today's page
 + * makes (`NativeEngine` in web-tv/app.js: `EncoreTVAndroid.play(json)`, `pause`, `resume`, `seek(ms)`, `stop`; what it
@@ -12264,6 +12306,8 @@ index 000000000..8e103cbb9
 +  /** Where the page's corner player is ({x, y, w, h, vw, vh} in the page's pixels), the app's video drawn there while
 +   * its video view is off; "null": none. */
 +  videoCorner?(json: string): void;
++  /** What the app's own controls show over its video: title, the line under it, and which buttons. */
++  setVideoMeta?(json: string): void;
 +}
 +
 +interface AppMessage {
@@ -12432,6 +12476,40 @@ index 000000000..8e103cbb9
 +  };
 +}
 +
++/**
++ * What the app's controls show (Bridge.setVideoMeta, ControlsStyle.meta): told with each play, as today's page does
++ * (`tellApp`), or they keep the title of whatever played before (the owner's TV, 2026-12-13: a YouTube video after a
++ * movie, the movie's name on it). `addon`: no YouTube buttons (Like, Watch later, the channel), which send the page
++ * commands the new look doesn't take yet.
++ */
++export function appMetaJson(file: EngineFile) {
++  const { item, source } = file;
++  const show = item.SeriesName ? `${item.SeriesName} · ` : '';
++  const episode =
++    item.ParentIndexNumber != null && item.IndexNumber != null
++      ? `S${item.ParentIndexNumber} E${item.IndexNumber}`
++      : '';
++  const sub = [
++    item.Studios?.[0]?.Name && !item.SeriesName ? item.Studios[0].Name : '',
++    episode,
++    item.ProductionYear && !episode ? String(item.ProductionYear) : '',
++  ]
++    .filter(Boolean)
++    .join(' • ');
++  return {
++    id: item.Id ?? '',
++    title: `${show}${item.Name ?? ''}`,
++    sub,
++    liked: false,
++    later: false,
++    channel: false,
++    shuffle: false,
++    live: !!source.IsInfiniteStream,
++    addon: true,
++    wrongep: false,
++  };
++}
++
 +/** Their player's engine over the app's player. */
 +export const encoreAppEngine: EngineFactory = (emit) => {
 +  const w = win();
@@ -12505,6 +12583,7 @@ index 000000000..8e103cbb9
 +      // (the app's video view shows it: without this the app plays it out of sight, sound only, as on the owner's
 +      // Android device, 2026-12-12)
 +      call(() => app.showVideo?.(true));
++      call(() => app.setVideoMeta?.(JSON.stringify(appMetaJson(file))));
 +      emit({ type: 'state', state: { paused: !!file.paused } });
 +      if (file.paused) call(() => app.pause());
 +    },

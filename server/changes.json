@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.304",
+  "date": "2026-12-13",
+  "title": "In the TV app, the new look's player shows the title of what's playing",
+  "notes": [
+   "On the TV, the new look's player shows the title of what's playing, not the one before's"
+  ]
+ },
+ {
   "version": "0.2.303",
   "date": "2026-12-13",
   "title": "The new look's YouTube and Discover kept apart",
@@ -391,14 +399,6 @@
   "title": "Save to playlist on a YouTube video's page in the new look",
   "notes": [
    "In the new look, a YouTube video's page has Save to playlist: put it in one of your playlists, or make a new playlist with it"
-  ]
- },
- {
-  "version": "0.2.264",
-  "date": "2026-12-12",
-  "title": "A recording's page in the new look has Keep and Delete",
-  "notes": [
-   "In the new look, a recording's page has Keep (so it isn't taken off after 30 days) and Delete (after asking), as today's Recordings list has"
   ]
  }
 ]

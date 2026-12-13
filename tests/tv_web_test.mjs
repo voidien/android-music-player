@@ -97,7 +97,8 @@ const FAKE = () => {
   }, 100);
   const sb = [];   // SponsorBlock segments handed to the app (kept apart from the player calls)
   const notes = [];   // the page's notes handed to the app (apart too: checks look at the player calls' last one)
-  window.__fake = { P, log, sb, notes };
+  const metas = [];   // what the app's controls are told (setVideoMeta: title, the line under it), apart too
+  window.__fake = { P, log, sb, notes, metas };
   window.EncoreTVAndroid = {
     appVersion: () => "1.0.test",
     share: (j) => log.push(["share", JSON.parse(j)]),
@@ -127,6 +128,7 @@ const FAKE = () => {
     changeServer: () => log.push(["changeServer"]),
     setSegments: (j) => sb.push(JSON.parse(j)),
     closeOverlay: () => log.push(["closeOverlay"]),
+    setVideoMeta: (j) => metas.push(JSON.parse(j)),
     backWanted: (on) => log.push(["backWanted", on]),
     castAvailable: () => true,
     castStart: () => { log.push(["castStart"]); setTimeout(() => window.__castNative(JSON.stringify({ type: "session", name: "Bedroom Chromecast" })), 30); },
@@ -5898,6 +5900,11 @@ try {
     // it, as today's page does; the app's Back on it goes back to the page, and the video stops and goes
     ok(await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "showVideo" && l[1] === true)),
       "the new look in the app: the app's video view shows what plays (not out of sight)");
+    // (0.2.304, the owner's TV: a YouTube video after a movie kept the movie's name) the app's controls are told the
+    // title of what plays now, as today's page tells them
+    const meta = await nl.evaluate(() => window.__fake.metas.at(-1) || null);
+    ok(!!handed && meta?.id === handed.id && meta?.title === handed.title && !!meta.title,
+      "the new look in the app: the app's controls are told this play's title (" + JSON.stringify(meta && meta.title) + ")");
     // (0.2.287, the owner's note: two play buttons and two bars) on a phone the app's video and controls are above the
     // page: under them the video's page, not a second player
     await nl.locator("[data-ui=app-watch]").waitFor({ timeout: 15000 });
