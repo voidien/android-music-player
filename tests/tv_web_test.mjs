@@ -3336,6 +3336,9 @@ try {
     await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash.startsWith("#/play/") && /lt:\d+:[0-9a-f]{12}/.test(decodeURIComponent(u.hash)), { timeout: 15000 }), watchBtn.click()]);
     await page.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.currentTime > 1; }, null, { timeout: 45000 });
     ok(true, "the new look: Watch plays the channel in its own player (Encore's HLS from the shared tuner)");
+    // (0.2.294) through hls.js (a blob: from Media Source), as today's page plays Live TV: it picks a stalled channel up again
+    ok(await page.evaluate(() => (document.querySelector("video")?.src || "").startsWith("blob:")),
+      "the new look: a channel plays through hls.js (Media Source), as today's player, so a stall is picked up again");
     await waitFor(page, () => fetch("/api/tv/admin/stats").then((r) => r.json())
       .then((d) => d.online.some((o) => o.players.some((x) => x.video && /^lt:/.test(x.video.id) && x.video.type === "livetv"))));
     ok(!(await page.$("[data-luffy-error-image]")), "the new look: a channel playing sends the heartbeat as today's player does (lt:…, a Live TV channel), no error shown");
@@ -5844,6 +5847,13 @@ try {
     await nl.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 });
     ok(await waitFor(nl, () => localStorage.getItem("encore.newLook.tries") === null),
       "the new look in the app: on this device the app opens at it, in place of today's Home (its pages up: no try counted)");
+    // (0.2.294) the app's Back follows the new look's pages: its Home is "home", every other page goes back through its
+    // history (a "tab" left from today's page sent Back to Home, and leaving the player stopped the video)
+    ok(await waitFor(nl, () => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1] === "home"),
+      "the new look in the app: on its Home it tells the app Back is Home's");
+    await nl.goto(BASE + "/next/#/live");
+    ok(await waitFor(nl, () => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1] === ""),
+      "the new look in the app: on another page it tells the app Back goes back (not a tab's way home)");
     await nl.goto(BASE + "/#/library");
     await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
     await nl.waitForTimeout(1500);

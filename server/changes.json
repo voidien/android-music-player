@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.294",
+  "date": "2026-12-13",
+  "title": "Live TV in the new look picked up again after a stall; the app's Back no longer jumps to Home",
+  "notes": [
+   "Live TV in the new look now plays through the same kind of player today's page uses (hls.js), even where the device could play it itself: a channel that stops for a moment is picked up again where it was (up to 6 tries), instead of showing an error",
+   "A seek made with the media keys or the phone's notification now counts: if a piece fails right after, it picks up where you seeked to",
+   "In the app, the new look now tells the app which page it's on: on its Home, Back is Home's; everywhere else Back goes back a page. Until now the app kept what today's page last told it (\"a tab\"), which sent Back straight to Home. This is the likely cause of the corner player losing the video; not yet tried on a phone"
+  ]
+ },
+ {
   "version": "0.2.293",
   "date": "2026-12-13",
   "title": "Server stats → Addon rows, how each addon row has answered this week",
@@ -381,14 +391,6 @@
   "title": "One more of the release checks made steadier (nothing changes for you)",
   "notes": [
    "Nothing changes for you: another of the checks run before each release made steadier."
-  ]
- },
- {
-  "version": "0.2.254",
-  "date": "2026-12-12",
-  "title": "Two more of the release checks made steadier (nothing changes for you)",
-  "notes": [
-   "Nothing changes for you: more of the checks run before each release made steadier."
   ]
  }
 ]

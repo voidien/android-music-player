@@ -6882,7 +6882,7 @@ index 2137335e6..bb14088c4 100644
      <LuffyError title={t`No catalogs yet`} className="mt-0">
        <p className="text-sm text-[--muted]">
 diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
-index 30432e475..183637fe4 100644
+index 30432e475..88cad6bdb 100644
 --- a/packages/web/src/components/shell/layout.tsx
 +++ b/packages/web/src/components/shell/layout.tsx
 @@ -1,5 +1,5 @@
@@ -6914,16 +6914,17 @@ index 30432e475..183637fe4 100644
  } from 'react-icons/bi';
  import {
    AppLayout,
-@@ -30,6 +34,8 @@ import { Sidebar, type SidebarItem } from '@aiostreams/ui/shared/sidebar';
+@@ -30,6 +34,9 @@ import { Sidebar, type SidebarItem } from '@aiostreams/ui/shared/sidebar';
  import { cn } from '@aiostreams/ui/core/styling';
  import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
  import { useSession } from '@/lib/jellyfin/session';
 +import { useAlerts } from '@/lib/encore/alerts';
 +import { encoreKid } from '@/lib/encore/map';
++import { appBackKind } from '@/lib/encore/app-engine';
  import { useLiveTvShown } from '@/features/live-tv/live-tv';
  import { useCanSwitch } from '@/lib/profiles';
  import { navigate, to } from '@/lib/paths';
-@@ -55,6 +61,13 @@ import { RemoteTarget } from '@/features/remote/remote-target';
+@@ -55,6 +62,13 @@ import { RemoteTarget } from '@/features/remote/remote-target';
  import { RemoteSheet } from '@/features/remote/remote-sheet';
  import { WatchNextSync } from './watch-next';
  import { ReminderHost } from '@/features/live-tv/live-reminders';
@@ -6937,7 +6938,7 @@ index 30432e475..183637fe4 100644
  import { RandomPick } from '@/components/media/random-pick';
  import { ItemMenuHost } from '@/components/media/item-menu';
  import { PlayerPage } from '@/app/player/page';
-@@ -85,6 +98,9 @@ import { TvRail } from './nav/tv-rail';
+@@ -85,6 +99,9 @@ import { TvRail } from './nav/tv-rail';
  import { CornerMenu } from './nav/corner-menu';
  import { TOP_BAR_HEIGHT, TopTabs } from './nav/top-tabs';
  
@@ -6947,7 +6948,7 @@ index 30432e475..183637fe4 100644
  /**
   * The backdrop as one element that never fades with the screens, so a
   * transparent page shows nothing beneath it; the player hides it.
-@@ -138,8 +154,29 @@ function useWebGpuWarmUp() {
+@@ -138,8 +155,29 @@ function useWebGpuWarmUp() {
  /** After the app's first pages have loaded what they need. */
  const WARM_UP_AFTER_MS = 10_000;
  
@@ -6977,7 +6978,18 @@ index 30432e475..183637fe4 100644
    const several = useCanSwitch();
    const pathname = useRouterState({ select: (s) => s.location.pathname });
    // From the match the outlet shows, which can trail the location for a render.
-@@ -159,6 +196,27 @@ export function WebLayout() {
+@@ -150,6 +188,10 @@ export function WebLayout() {
+   const playback = usePlayback();
+   const trailerCovers = useTrailerCovers();
+   usePlayerLeaving();
++  // (Encore TV: the app's Back follows this page, not what today's page last told it)
++  React.useEffect(() => {
++    if (__ENCORE__) appBackKind(pathname === '/' ? 'home' : '');
++  }, [pathname]);
+   // Another user, or signing out, takes what played with the pages.
+   React.useEffect(() => closePlayback, [user.Id]);
+   const activity: SidebarItem = {
+@@ -159,6 +201,27 @@ export function WebLayout() {
      isCurrent: pathname.startsWith('/history'),
      onClick: () => navigate(to.history),
    };
@@ -7005,7 +7017,7 @@ index 30432e475..183637fe4 100644
    const downloads: SidebarItem | null = downloadsHost()
      ? {
          id: 'downloads',
-@@ -186,7 +244,9 @@ export function WebLayout() {
+@@ -186,7 +249,9 @@ export function WebLayout() {
    const shape = nav === 'rail' || nav === 'tv-rail' ? railShape : undefined;
    const side = nav === 'sidebar' || shape === 'docked';
    const named =
@@ -7016,7 +7028,7 @@ index 30432e475..183637fe4 100644
    React.useEffect(() => {
      document.documentElement.dataset.nav = nav;
    }, [nav]);
-@@ -219,6 +279,24 @@ export function WebLayout() {
+@@ -219,6 +284,24 @@ export function WebLayout() {
      iconType: BiListUl,
      onClick: () => openPlaylists(),
    };
@@ -7041,7 +7053,7 @@ index 30432e475..183637fe4 100644
    const items: SidebarItem[] = [
      {
        id: 'home',
-@@ -227,12 +305,14 @@ export function WebLayout() {
+@@ -227,12 +310,14 @@ export function WebLayout() {
        isCurrent: pathname === '/',
        onClick: () => navigate(to.home),
      },
@@ -7057,7 +7069,7 @@ index 30432e475..183637fe4 100644
        onClick: () => navigate(to.discover()),
      },
      {
-@@ -244,16 +324,23 @@ export function WebLayout() {
+@@ -244,16 +329,23 @@ export function WebLayout() {
      },
      {
        id: 'favourites',
@@ -7085,7 +7097,7 @@ index 30432e475..183637fe4 100644
      ...(downloads ? [downloads] : []),
    ];
  
-@@ -271,6 +358,15 @@ export function WebLayout() {
+@@ -271,6 +363,15 @@ export function WebLayout() {
      iconType: BiTransferAlt,
      onClick: switchUser,
    };
@@ -7101,7 +7113,7 @@ index 30432e475..183637fe4 100644
    const you: SidebarItem = several
      ? switchItem
      : {
-@@ -306,7 +402,9 @@ export function WebLayout() {
+@@ -306,7 +407,9 @@ export function WebLayout() {
          <AppSidebarProvider>
            <AppLayout
              withSidebar={side}
@@ -7112,7 +7124,7 @@ index 30432e475..183637fe4 100644
            >
              {side && (
                <AppLayoutSidebar data-ui="sidebar">
-@@ -378,7 +476,9 @@ export function WebLayout() {
+@@ -378,7 +481,9 @@ export function WebLayout() {
                      (nav === 'rail'
                        ? 'lg:[--top-bar:calc(1rem+3.875rem)]'
                        : '[--top-bar:calc(1.5rem+3.875rem)]'),
@@ -7123,7 +7135,7 @@ index 30432e475..183637fe4 100644
                  )}
                >
                  {shape === 'corner' && (
-@@ -402,6 +502,12 @@ export function WebLayout() {
+@@ -402,6 +507,12 @@ export function WebLayout() {
                  <VersionPickerProvider>
                    <RemoteTarget />
                    <ReminderHost />
@@ -7136,7 +7148,7 @@ index 30432e475..183637fe4 100644
                    <RandomPick />
                    <PlaylistsHost />
                    {currentHost().watchNext && <WatchNextSync />}
-@@ -420,13 +526,21 @@ export function WebLayout() {
+@@ -420,13 +531,21 @@ export function WebLayout() {
                places={[
                  ...(live ? [live] : []),
                  ...(downloads ? [downloads] : []),
@@ -11876,10 +11888,10 @@ index 000000000..17fb41f00
 +});
 diff --git a/packages/web/src/lib/encore/app-engine.ts b/packages/web/src/lib/encore/app-engine.ts
 new file mode 100644
-index 000000000..00dee9a2e
+index 000000000..71535064c
 --- /dev/null
 +++ b/packages/web/src/lib/encore/app-engine.ts
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,238 @@
 +/**
 + * Encore TV: the bridge from their player to the Encore TV app's own (ExoPlayer, Android), over the calls today's page
 + * makes (`NativeEngine` in web-tv/app.js: `EncoreTVAndroid.play(json)`, `pause`, `resume`, `seek(ms)`, `stop`; what it
@@ -11907,6 +11919,8 @@ index 000000000..00dee9a2e
 +  showVideo?(on: boolean): void;
 +  /** The page's panel over the video (Down on a TV) closed. */
 +  closeOverlay?(): void;
++  /** What the app's Back does: "home" asks, then leaves; "tab" goes Home; "" goes back in the page's history. */
++  setBack?(kind: string): void;
 +}
 +
 +interface AppMessage {
@@ -11931,6 +11945,21 @@ index 000000000..00dee9a2e
 +};
 +
 +const win = () => globalThis as unknown as AppWindow;
++
++/**
++ * The app's Back for this page (MainActivity.handleBack): today's page tells it each page's kind (web-tv/app.js), and
++ * the app kept the last one when the new look opened. Left at "tab" (opened from today's Account), Back set
++ * `location.hash = '#/'` from every page: Home, as a new history entry, so leaving the player read as a replace and
++ * stopped the video in place of the corner player (the owner's phone, 2026-12-12: DIAGLEFT how "replace"). The new
++ * look tells it: its Home "home", every other page "" (Back through its own history).
++ */
++export function appBackKind(kind: 'home' | 'tab' | ''): void {
++  try {
++    win().EncoreTVAndroid?.setBack?.(kind);
++  } catch {
++    // (an older app)
++  }
++}
 +
 +export const APP_PLAYER_KEY = 'encore.next.appPlayer';
 +
@@ -17770,7 +17799,7 @@ index 1cc1a4c26..29e4b5641 100644
            'info',
            `player: the next engine plays this version: ${event.reason}`
 diff --git a/packages/web/src/lib/playback/video.ts b/packages/web/src/lib/playback/video.ts
-index f9a8bf51f..829cc7d94 100644
+index f9a8bf51f..8e343dcfa 100644
 --- a/packages/web/src/lib/playback/video.ts
 +++ b/packages/web/src/lib/playback/video.ts
 @@ -1,4 +1,6 @@
@@ -17780,7 +17809,66 @@ index f9a8bf51f..829cc7d94 100644
  import type React from 'react';
  import { currentHost } from '@/lib/hosts';
  import type { VideoFit } from '@/lib/settings';
-@@ -73,6 +75,91 @@ async function openHls(
+@@ -53,26 +55,142 @@ async function openHls(
+   const { default: Hls } = await import('hls.js/light');
+   if (!current()) return null;
+   if (!Hls.isSupported()) {
+-    failed(browserCannot());
++    // (Encore TV: hls.js is picked over a browser's own HLS player; with no hls.js here, the browser's own after all)
++    if (__ENCORE__ && el.canPlayType(HLS)) el.src = file.url;
++    else failed(browserCannot());
+     return null;
+   }
+   const hls = new Hls({
+     startPosition: file.source.IsInfiniteStream ? -1 : file.startMs / 1000,
+   });
++  // (Encore TV: a stream that stops for a moment, as a Live TV channel's tuner can, is picked up again where it was,
++  // as today's page's shaka does, before it counts as stopped: the stability test, 2026-12-12, 11 s of black)
++  // (only once it has played: a stream that never loaded, as from a site without CORS, fails at once as before)
++  let played = false;
++  let tries = 0;
++  let mediaTries = 0;
++  hls.on(Hls.Events.FRAG_LOADED, () => {
++    played = true;
++    tries = 0;
++  });
+   hls.on(Hls.Events.ERROR, (_, data) => {
+-    if (data.fatal)
+-      failed(
+-        t({
+-          comment: 'Follows "Playback failed:"',
+-          message: 'the stream stopped loading',
+-        })
+-      );
++    if (!data.fatal) return;
++    if (
++      __ENCORE__ &&
++      played &&
++      data.type === Hls.ErrorTypes.NETWORK_ERROR &&
++      tries < 6
++    ) {
++      tries++;
++      setTimeout(() => current() && hls.startLoad(), 1000 * tries);
++      return;
++    }
++    if (
++      __ENCORE__ &&
++      data.type === Hls.ErrorTypes.MEDIA_ERROR &&
++      mediaTries < 2
++    ) {
++      mediaTries++;
++      hls.recoverMediaError();
++      return;
++    }
++    failed(
++      t({
++        comment: 'Follows "Playback failed:"',
++        message: 'the stream stopped loading',
++      })
++    );
+   });
+   hls.loadSource(file.url);
+   hls.attachMedia(el);
    return hls;
  }
  
@@ -17872,7 +17960,7 @@ index f9a8bf51f..829cc7d94 100644
  /** Null before the video says. */
  function bufferedAhead(el: HTMLVideoElement): number | null {
    const { buffered, currentTime } = el;
-@@ -170,9 +257,22 @@ export function videoEngine(
+@@ -170,9 +288,22 @@ export function videoEngine(
      let ownText: { el: HTMLVideoElement; track: TextTrack } | null = null;
      let stopOwnText = () => {};
      let detach = () => {};
@@ -17897,7 +17985,7 @@ index f9a8bf51f..829cc7d94 100644
        hls = null;
      };
      // A text track's cues load late, so each one remembers the shift it has.
-@@ -254,8 +354,18 @@ export function videoEngine(
+@@ -254,8 +385,18 @@ export function videoEngine(
      const listTracks = () => {
        const audio = video.current && audioTracksOf(video.current);
        const audioTracks = audio ? listed(audio) : [];
@@ -17917,7 +18005,7 @@ index f9a8bf51f..829cc7d94 100644
            id: String(i),
            type: 'audio' as const,
            label: ownTrackLabel(t.label, t.language, i + 1),
-@@ -271,6 +381,11 @@ export function videoEngine(
+@@ -271,6 +412,11 @@ export function videoEngine(
          })),
        ];
        emit({ type: 'tracks', tracks });
@@ -17929,7 +18017,7 @@ index f9a8bf51f..829cc7d94 100644
        const on = audioTracks.findIndex((t) => t.enabled);
        set({ audio: on < 0 ? null : String(on) });
      };
-@@ -373,14 +488,22 @@ export function videoEngine(
+@@ -373,14 +519,22 @@ export function videoEngine(
              endMs: ranges.end(i) * 1000,
            }));
          };
@@ -17954,11 +18042,17 @@ index f9a8bf51f..829cc7d94 100644
            playing: () => {
              embedded?.setPlaying(true);
              set({ started: true, paused: false, waiting: false });
-@@ -398,7 +521,10 @@ export function videoEngine(
+@@ -398,7 +552,16 @@ export function videoEngine(
              });
            },
            progress: () => emit({ type: 'position', buffered: buffered() }),
 -          volumechange: () => set({ volume: el.volume, muted: el.muted }),
++          // (Encore TV: a seek not made by the controls, as the phone's or a remote's media keys make, is where it is
++          // at once: a piece that fails before it lands opens it again there, not where it was before, as today's page)
++          seeking: () => {
++            if (__ENCORE__)
++              emit({ type: 'position', positionMs: el.currentTime * 1000 });
++          },
 +          volumechange: () => {
 +            // (the server's sound playing: the video stays muted, and its volume is the sound's)
 +            if (!sound?.active) set({ volume: el.volume, muted: el.muted });
@@ -17966,7 +18060,7 @@ index f9a8bf51f..829cc7d94 100644
            ratechange: () => set({ rate: el.playbackRate }),
            ended: () => emit({ type: 'ended' }),
            error: () => {
-@@ -439,22 +565,46 @@ export function videoEngine(
+@@ -439,22 +602,51 @@ export function videoEngine(
          onFullscreen();
          el.autoplay = !next.paused;
          if (next.paused) set({ paused: true });
@@ -17998,7 +18092,12 @@ index f9a8bf51f..829cc7d94 100644
 +                else return opened?.destroy();
 +              })
 +            );
-+          else if (linkType(next.url) === HLS && !el.canPlayType(HLS))
++          // (Encore TV: HLS through hls.js even where the browser has its own player, as today's page uses its own:
++          // a browser's own was slow to start a Live TV channel and went black after a short gap, the stability test)
++          else if (
++            linkType(next.url) === HLS &&
++            (__ENCORE__ || !el.canPlayType(HLS))
++          )
 +            void openHls(
 +              el,
 +              next,
@@ -18026,7 +18125,7 @@ index f9a8bf51f..829cc7d94 100644
          detach();
          detach = () => {};
          dropHls();
-@@ -478,6 +628,11 @@ export function videoEngine(
+@@ -478,6 +670,11 @@ export function videoEngine(
        setVolume(volume, muted) {
          const el = video.current;
          if (!el) return;
@@ -18038,7 +18137,7 @@ index f9a8bf51f..829cc7d94 100644
          el.volume = Math.min(1, volume);
          el.muted = muted;
        },
-@@ -485,6 +640,10 @@ export function videoEngine(
+@@ -485,6 +682,10 @@ export function videoEngine(
          if (video.current) video.current.playbackRate = rate;
        },
        setAudio(id) {
