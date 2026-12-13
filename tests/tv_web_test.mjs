@@ -6159,6 +6159,18 @@ try {
       && usual.indexOf("yt-subs") < usual.findIndex((x) => x.startsWith("view:")),
       "the new look's Home: YouTube's rows, New from your subscriptions before the addon's rows, as today's (" + usual.join(",") + ")");
     ok(usual.indexOf("yt-subs") < usual.indexOf("library") || !usual.includes("library"), "the new look's Home: today's order, YouTube before Your list");
+    // (0.2.308, the owner's i1) today's Home opens with "Hi, <name>" and a box that always searches YouTube
+    const top = await hp.evaluate(() => {
+      const t = document.querySelector("[data-ui=home-top]"), rows = document.querySelector("[data-ui=home-rows] [data-row]");
+      return { hello: t?.querySelector("[data-ui=home-hello]")?.textContent, box: !!t?.querySelector("input[type=search]"),
+        above: !!t && !!rows && !!(t.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING) };
+    });
+    ok(top.hello === "Hi, viewer" && top.box && top.above, "the new look's Home: \"Hi, viewer\" and a YouTube search box above the rows, as today's (" + JSON.stringify(top) + ")");
+    await hp.locator("[data-ui=home-top] input[type=search]").fill("cats");
+    await hp.keyboard.press("Enter");
+    await hp.waitForFunction(() => /^#\/search\?/.test(location.hash) && /in=youtube/.test(location.hash) && /q=cats/.test(location.hash), null, { timeout: 10000 });
+    ok(/Search YouTube/.test(await hp.locator("[data-ui=page-title]").innerText()), "the new look's Home: its box searches YouTube, whatever Search did last");
+    await hp.goto(BASE + "/next/#/");
     // (the Spotlight is the hero, hidden with it: not seen here, as the test addon's titles have no backdrops to show)
     // Edit Home's choices (saved on today's page): subscriptions and the Spotlight hidden, Your list up front
     await setHome([{ id: "library" }, { id: "subs", on: false }, { id: "spotlight", on: false }]);
@@ -6170,7 +6182,10 @@ try {
     ok(!mine.includes("library") || mine.indexOf("library") < mine.findIndex((x) => x.startsWith("view:")), "the new look's Home: in the profile's order");
     await setHome([]);
     await hp.reload();
-    // a video plays from its card, as on today's Home
+    // a video plays from its card, as on today's Home (scrolled to, as a person would: rows load near the screen, and
+    // Home's greeting and box sit above them since 0.2.308)
+    await hp.locator('[data-row="yt-subs"]').waitFor({ state: "attached", timeout: 30000 });
+    await hp.locator('[data-row="yt-subs"]').scrollIntoViewIfNeeded();
     const card = hp.locator('[data-row="yt-subs"] [data-ui=wide-card-image]').first();
     await card.waitFor({ timeout: 30000 });
     await card.click();
@@ -6477,6 +6492,17 @@ try {
     });
     ok(itemLook.size <= 36 && itemLook.top <= 160 && itemLook.named.length >= 2 && itemLook.named.every((n) => n.under && !n.cut && n.label),
       "the new look on a TV: a title's page as today's, at the top, a smaller title, each button's name under its icon (" + JSON.stringify(itemLook) + ")");
+    // (0.2.308, the owner's i1) on a TV, Home's "Hi, <name>" and Search YouTube: a button that opens Search YouTube, so the
+    // remote never lands in a text field on Home
+    await tp.goto(BASE + "/next/#/");
+    await tp.locator("[data-ui=home-hello]").waitFor({ timeout: 20000 });
+    const tvTop = await tp.evaluate(() => ({ hello: document.querySelector("[data-ui=home-hello]")?.textContent,
+      button: document.querySelector("[data-ui=home-search]")?.tagName, input: !!document.querySelector("[data-ui=home-top] input") }));
+    ok(tvTop.hello === "Hi, viewer" && tvTop.button === "BUTTON" && !tvTop.input, "the new look on a TV: Home's \"Hi, viewer\" and Search YouTube, a button, no text field (" + JSON.stringify(tvTop) + ")");
+    await tp.locator("[data-ui=home-search]").focus();
+    await tp.keyboard.press("Enter");
+    await tp.waitForFunction(() => /^#\/search/.test(location.hash) && /in=youtube/.test(location.hash), null, { timeout: 10000 });
+    ok(true, "the new look on a TV: Home's Search YouTube opens Search YouTube");
     ok(!errs.length, "the new look on a TV: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await tvn.close();
   }

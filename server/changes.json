@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.308",
+  "date": "2026-12-13",
+  "title": "The new look's Home opens with \"Hi\" and a box that searches YouTube, as today's Home",
+  "notes": [
+   "The new look's Home: \"Hi\", Search YouTube and your recent searches at the top, as today's Home"
+  ]
+ },
+ {
   "version": "0.2.307",
   "date": "2026-12-13",
   "title": "The new look's Search puts YouTube first, and has Anime too",
@@ -394,14 +402,6 @@
   "title": "Record in the new look's Guide",
   "notes": [
    "In the new look's Guide, the programme you're on has Record (on now, or later), as today's Guide has it; press it again to take it off (it asks first once something of it is recorded); Record a series is still on today's Guide"
-  ]
- },
- {
-  "version": "0.2.268",
-  "date": "2026-12-12",
-  "title": "A long anime's story arcs on its page in the new look",
-  "notes": [
-   "In the new look, a long anime's page lists its story arcs, as the Anime tab's page does: each one's episodes, how many of them are filler, and a link to its first episode"
   ]
  }
 ]
