@@ -5879,10 +5879,30 @@ try {
       && !(await nl.locator("[data-ui=player-controls], [data-ui=seek-bar]").count()),
       "the new look in the app (a phone): under the app's video, the video's page, not a second player");
     ok(await nl.locator("[data-name=app-watch-versions]").count() === 1, "the new look in the app (a phone): Pick a version there");
+    // (0.2.295) Back on the app's video: the page again, the video playing on in the corner player, drawn by the app
+    // where the page's corner player is (as today's corner()); a tap on it there: the player again
     await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
-    ok(await waitFor(nl, () => !/#\/play\//.test(location.hash) && window.__fake.log.some((l) => l[0] === "stop")
-      && window.__fake.log.filter((l) => l[0] === "showVideo").at(-1)?.[1] === false),
-      "the new look in the app: Back on the app's video leaves it, and the video stops and goes");
+    await nl.locator("[data-ui=mini-player]").waitFor({ timeout: 15000 });
+    ok(await waitFor(nl, () => !/#\/play\//.test(location.hash) && !window.__fake.log.some((l) => l[0] === "stop")
+      && window.__fake.log.filter((l) => l[0] === "showVideo").at(-1)?.[1] === false
+      && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1]?.w > 0),
+      "the new look in the app: Back on the app's video leaves it, the video plays on in the corner, drawn by the app");
+    await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "dockOpen" })));
+    ok(await waitFor(nl, () => /#\/play\//.test(location.hash) && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1] === null
+      && window.__fake.log.filter((l) => l[0] === "showVideo").at(-1)?.[1] === true),
+      "the new look in the app: a tap on the corner video opens the player again, the video above the page");
+    const cornered = () => !/#\/play\//.test(location.hash) && !window.__fake.log.some((l) => l[0] === "stop")
+      && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1]?.w > 0;
+    await nl.locator("[data-ui=app-watch] [data-name=app-watch-back]").click();
+    ok(await waitFor(nl, cornered), "the new look in the app: the page's own Back arrow puts it in the corner too");
+    await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "dockOpen" })));
+    await waitFor(nl, () => /#\/play\//.test(location.hash) && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1] === null);
+    // (a phone held upright: the app's Back is the page's history, MainActivity.handleBack's goBack)
+    await nl.evaluate(() => history.back());
+    ok(await waitFor(nl, cornered), "the new look in the app: the phone's Back (the page's history) keeps it playing in the corner as well");
+    await nl.locator("[data-ui=mini-player] [data-name=close]").click({ timeout: 15000 });
+    ok(await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "stop") && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1] === null),
+      "the new look in the app: closing the corner player stops the video and empties the corner");
     await nl.evaluate(() => { window.__fake.P.hold = true; });
     await nl.goto(BASE + "/next/#/settings?tab=account");
     const nlCard = nl.locator("[data-ui=settings-card][data-name=encore-new-look]");
