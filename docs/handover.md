@@ -15,7 +15,7 @@
 - **s1:** yt-dlp's "does not have a streams tab" was only in the error's `.raw`, so a bell channel that never streamed
   counted as a failure every hour; `live_now` now skips such a channel for 24 h (`NO_STREAMS`).
 - **Released:** 0.2.321 (s1, n5, n4, release.sh), 0.2.322 (YouTube cards), 0.2.323 (more gaps), 0.2.324 (anime line,
-  short-copy check, relay log, Red Dwarf's release key), 0.2.325 (versions seen before); lines below.
+  short-copy check, relay log, Red Dwarf's release key), 0.2.325 (versions seen before), 0.2.326 (Anime's Airing this week, Live TV's empty page); lines below.
 - **0.2.322 failed Checks once:** a playlist's card now names its channel, so "YouTube's search, Playlists only" saw
   "Fake Channel" in the lists row. The filter check reads the cards' links now (`ytchannel:`/`ytlist:`).
 - **The owner's Red Dwarf (14:34, the TEST profile):** S1E1's 1080p copy wouldn't start and the player fell back to
@@ -68,6 +68,12 @@
   Closest in AIOStreams: Zilean and StremThru Torz (both use DMM's hashlists); and its filters (excludeUncached,
   deduplicator single_result, resultLimits per resolution/quality/addon/releaseGroup) cut lists down. The owner's to
   change; nothing touched.
+- **0.2.326 (fork `encore-tv-gaps-326` from 7208ce281):** the new look's Anime, All, has today's Airing this week
+  (`animeAiring`/`airsLabel` in `lib/encore/anime.ts` from `/api/tv/anime/home`'s `airing`; `AnimeAiring` in
+  `app/discover/page.tsx`), and Live TV with nothing to show says where it comes from, with Profiles & server for an
+  admin (`NoLiveTv` in `app/live-tv/page.tsx`). 0.2.323's pictures: the rest of the YouTube gaps are closed (video
+  page's subscribers and likes, round channels, no broken pictures); a missing thumbnail still shows the card's title
+  where today's shows Encore's mark (left: real videos have thumbnails).
 - **Gaps seen in the pictures and left as they are (by design, earlier decisions):** Discover opens on Your list
   (today's Watch opens on For you), a title's Follow and Remind me sit in its ≡ menu, and the Crew row is below the
   picture's frame.
