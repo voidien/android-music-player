@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.283",
+  "date": "2026-12-12",
+  "title": "Edit Home in the new look",
+  "notes": [
+   "An Edit Home button at the bottom of the new look's Home, as on today's page",
+   "Each row with Up, Down and Shown / Hidden; the focus follows the row you move",
+   "Done saves it for this profile on every device, the same choice today's page keeps (change it in either, both follow)",
+   "Back to the usual rows puts Home back as it came"
+  ]
+ },
+ {
   "version": "0.2.282",
   "date": "2026-12-12",
   "title": "Home in the new look, YouTube first, as today's",
@@ -354,15 +365,6 @@
   "title": "Wrong episode? in the new look",
   "notes": [
    "In the new look, a version that played the wrong episode can be marked from Versions (in the player, its ⋮ menu): say which episode it was and Encore puts that release's numbering right for the whole season and plays the right file from the start, as today's Wrong episode? does. Not sure stops using that version for the season. Undo takes either back."
-  ]
- },
- {
-  "version": "0.2.243",
-  "date": "2026-12-12",
-  "title": "Get it ready on Real-Debrid from the new look",
-  "notes": [
-   "In the new look's Versions list, with your Real-Debrid key, a version that isn't ready there has a button to get it ready, as in today's Versions…: then it says how far Real-Debrid has got, and Encore tells you when it's done.",
-   "Two messages in the new look's player showed as a code instead of words: the offer to send an intro to TheIntroDB, and \"English audio is ready\". They read properly now."
   ]
  }
 ]

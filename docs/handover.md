@@ -13,6 +13,11 @@
   freeze with a weekly note of upstream changes worth taking (taken by hand when the owner says), scraper health in
   Server stats, one repository; **a plan on a page first, after 0.2.282–0.2.284, then build**. A draft from before
   the answers: worktree `../aiostreams-streams`, branch `streams` (v2.39.1 + `ENCORE_STREAMS_ONLY`), not pushed.
+- **21:14 the AIOStreams plan page** https://claude.ai/artifact/Ca6mySAeob3gYh3EgZmSKm (slug 5db3a0fe…, db `picks`
+  a1–a11): the plan's steps, then a1 OK to build (no default), a2 my reading of f6, a3 how to cut (whole folders +
+  switches, so upstream merges stay small), a4–a7 the edges (Usenet sites, Prowlarr/Jackett, proxy, configure page),
+  a8–a11 running it (where built, the weekly note, scraper health, the move). Nothing built on the fork before a1 = yes.
+- **0.2.283** Edit Home in the new look (fork `encore-edit-home`, `../encore-wt-283`), queued after 0.2.282.
 - **~20:45 the owner (phone app):** Home in the new look as it will look (no "still being built" box) and Back to
   Encore TV under You: folded into 0.2.282.
 - **~20:31 the owner in chat: "The new look doesn't [play]back video on android".** Cause: the bridge (0.2.278,
@@ -448,6 +453,7 @@
 - **0.2.280:** A screen's remote in the new look (the owner's N47). Fork encore-screen-remote 56b6a16e2: `features/screens/remote.tsx` (`RemoteHost` drawer in the layout, `openRemote` from Cast to a screen's list, now buttons; `useScreen` over `/api/tv/screens/<id>/watch`; today's commands through `/command`); `playback.ts` exports `sponsorMarks`. tv_web_test "A screen's remote in the new look" (7 checks); the 0.2.276 Cast check now expects buttons.
 - **0.2.281:** the new look plays video in the Encore TV app (the owner, ~20:31: "The new look doesn't playback video on android"). Fork encore-app-video: `app-engine.ts` calls `showVideo(true)` with play and `showVideo(false)` with stop and on a failure; the app's Back on its video goes back; Down (overlay) closes at once. Unit test app-engine.test.ts; tv_web_test "the new look in the app".
 - **0.2.282:** Home in the new look as YouTube-forward as today's (the owner's i7, part 1; reverses my N4 default). Fork encore-home-rows 2a9f19ad7: `lib/encore/home.ts` (today's `HomeRows` list, `homeOrder` = `HomeRows.list`'s merge of settings `tv_home`, `useHomeRows` from `/api/me`), `features/home/encore-rows.tsx` (YouTube's Live now/Coming up live, subscriptions, For you, Watch later; New for you; New episodes/Pick back up? cards; Your list), `app/home/page.tsx` (Encore's rows in that order; the Spotlight as the hero; Continue watching with YouTube's `/api/tv/continue`). tv_web_test "Home in the new look as YouTube-forward as today's"; N4's "isn't a row there" checks now check the libraries only. Also the owner's note (~20:45): no no-catalogs message on Home; Back to Encore TV under You (phone menu).
+- **0.2.283:** Edit Home in the new look (the owner's i7, part 2). Fork encore-edit-home 243f63135: `features/home/edit-home.tsx` (a Modal from the button at Home's bottom: Up, Down, Shown/Hidden, Done saves `tv_home` as today's page does, Back to the usual rows saves []). tv_web_test "Edit Home in the new look".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

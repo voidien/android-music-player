@@ -237,6 +237,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   TV"): Home looks as it will (the owner, ~20:45: "make the homepage the way it would look. Move 'back to encore'
   under 'you'"); Back to Encore TV (`leaveNewLook`) is in the phone's You menu (`menuItems` in `layout.tsx`), and in
   the app in Settings → Account as before.
+  **Edit Home in the new look** (0.2.283, i7 part 2, `features/home/edit-home.tsx`): a button at the bottom of Home
+  opens today's Edit Home (`HomeRows.edit`) in a window: each row with Up, Down and Shown / Hidden, the focus following
+  the row you move; Done saves `tv_home` for the profile (the same list today's page saves: either page's change shows
+  in both), Back to the usual rows saves an empty list.
   **A screen's remote in the new look** (0.2.280, the owner's N47: "I like Encore's, just change the appearance";
   `features/screens/remote.tsx`): today's remote (`renderRemote`, screens.js `wireRemote`) in the new look's style, a
   drawer (`RemoteHost` in the layout, `openRemote(screen)` from Cast to a screen): what the screen plays and where

@@ -6027,6 +6027,39 @@ try {
     ok(!errs.length, "the new look's Home: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await hp.close();
   }
+  // Edit Home in the new look (0.2.283, the owner's i7): today's rows with Up, Down and Shown / Hidden; Done saves
+  // them for the profile (the same tv_home today's page saves), Back to the usual rows clears it
+  {
+    const hp = await ctx.newPage();
+    const errs = []; hp.on("pageerror", (e) => errs.push(String(e)));
+    await hp.goto(BASE + "/next/#/");
+    await hp.evaluate(() => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_home: [] }) }));
+    await hp.reload();
+    await hp.locator("[data-name=home-edit]:not([data-ui=dialog])").first().click({ timeout: 30000 });
+    const ed = hp.locator("[data-ui=home-ed]");
+    await ed.waitFor({ timeout: 10000 });
+    const edRows = () => ed.locator("[data-ui=home-ed-row]").evaluateAll((r) => r.map((x) => x.dataset.row));
+    ok((await edRows()).slice(0, 6).join() === "spotlight,continue,live,subs,foryou,later", "Edit Home in the new look: today's rows in the usual order (" + (await edRows()).join(",") + ")");
+    await ed.locator('[data-ed="on"][data-i="3"]').click();   // (subscriptions: hidden)
+    ok((await ed.locator('[data-ed="on"][data-i="3"]').getAttribute("aria-pressed")) === "false", "Edit Home in the new look: Shown / Hidden");
+    await ed.locator('[data-ed="up"][data-i="5"]').click();   // (Watch later: up, twice)
+    await ed.locator('[data-ed="up"][data-i="4"]').click();
+    ok(await hp.evaluate(() => document.activeElement?.matches('[data-ed="up"][data-i="3"]')), "Edit Home in the new look: the focus follows the row you move");
+    await hp.locator("[data-name=home-edit-done]").click();
+    await ed.waitFor({ state: "detached", timeout: 10000 });
+    const saved = (await (await hp.request.get(BASE + "/api/me")).json()).settings.tv_home;
+    ok(saved.find((r) => r.id === "subs")?.on === false && saved[3]?.id === "later", "Edit Home in the new look: saved to the profile, as today's page saves it");
+    await hp.waitForFunction(() => !document.querySelector('[data-ui=home-rows] [data-row="yt-subs"]'), null, { timeout: 10000 });
+    ok(true, "Edit Home in the new look: a hidden row leaves Home at once");
+    await hp.locator("[data-name=home-edit]:not([data-ui=dialog])").first().click();
+    await ed.waitFor({ timeout: 10000 });
+    await hp.locator("[data-name=home-edit-usual]").click();
+    await ed.waitFor({ state: "detached", timeout: 10000 });
+    ok(!((await (await hp.request.get(BASE + "/api/me")).json()).settings.tv_home || []).length, "Edit Home in the new look: Back to the usual rows");
+    await hp.waitForFunction(() => !!document.querySelector('[data-ui=home-rows] [data-row="yt-subs"]'), null, { timeout: 20000 });
+    ok(!errs.length, "Edit Home in the new look: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await hp.close();
+  }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {
   console.error(e);
