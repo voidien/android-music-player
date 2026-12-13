@@ -2601,6 +2601,32 @@ try {
       await noError("New for you");
       await page.unroute("**/api/tv/alerts/seen"); await page.unroute("**/api/tv/alerts");
     }
+    // Cast to a screen in the new look (0.2.276, the owner's pick i5): your open screens and what each plays, in the
+    // navigation; a screen opens its remote on today's page
+    {
+      const fakeScreens = { screens: [
+        { id: "scrfake000000001", name: "Living room TV", since: 1, state: {}, now: { playing: true, video: { id: "vvvvvvvvvv1", title: "First Video" } } },
+        { id: "scrfake000000002", name: "Bedroom TV (Kiddo)", since: 1, state: {}, now: null }] };
+      let screensAnswer = fakeScreens;
+      await page.route("**/api/tv/screens", (r) => r.fulfill({ json: screensAnswer }));
+      await page.goto(BASE + "/next/#/");
+      await page.reload();
+      await page.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().click({ timeout: 20000 });
+      await page.waitForFunction(() => document.querySelectorAll("[data-ui=screens] [data-ui=screen]").length === 2, null, { timeout: 15000 });
+      const castRows = await page.$$eval("[data-ui=screens] [data-ui=screen]", (r) => r.map((a) => [a.getAttribute("href"), a.innerText.replace(/\s+/g, " ").trim()]));
+      ok(castRows[0][0] === "/#/remote/scrfake000000001" && /Living room TV/.test(castRows[0][1]) && /Playing: First Video/.test(castRows[0][1])
+        && /Bedroom TV \(Kiddo\)/.test(castRows[1][1]) && /Nothing playing/.test(castRows[1][1]),
+        "the new look: Cast to a screen lists your screens and what each plays, each opening its remote on today's page (" + JSON.stringify(castRows) + ")");
+      await page.keyboard.press("Escape");
+      await page.locator("[data-ui=screens]").waitFor({ state: "detached", timeout: 10000 });
+      screensAnswer = { screens: [] };
+      await page.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().click();
+      await page.locator("[data-ui=screens-none]").waitFor({ timeout: 15000 });
+      ok(/Open Encore TV on your TV/.test(await page.locator("[data-ui=screens-none]").innerText()), "the new look: Cast to a screen with none open says how to add one");
+      await page.keyboard.press("Escape");
+      await noError("Cast to a screen");
+      await page.unroute("**/api/tv/screens");
+    }
     // Their Calendar in the new look (0.2.249): the shows you follow, each episode on the day it's out
     {
       const followed = await page.evaluate(() => fetch("/api/tv/addon/follows").then((r) => r.json()).then((d) => d.items.some((i) => i.key === "series:tt0000002")));
@@ -5500,6 +5526,9 @@ try {
       if (said) kidBad.push(`${where}: ${said[0]}`);
     }
     ok(!kidBad.length, "the new look's pages on a kids profile: none fails on what its gate refuses" + (kidBad.length ? ` (${kidBad.join("; ")})` : ""));
+    // (0.2.276) and no Cast to a screen in its navigation (a kid's remote for the household's screens)
+    ok(await kp.locator("[data-ui=sidebar] nav [data-name=activity]").count() > 0 && !(await kp.locator("[data-ui=sidebar] nav [data-name=screens]").count()),
+      "the new look on a kids profile: no Cast to a screen in its navigation");
     await kp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
     await kp.reload();
     await kp.getByRole("button", { name: /^(Play|Resume)/ }).first().click({ timeout: 15000 });

@@ -215,6 +215,11 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   episode (`calendar_more`). Since 0.2.258 (N39, the owner: yes) a Live TV programme you're reminded of too, at its
   start (`kind: "programme"`, `programme:<channel>:<start>`), shown as an episode of its channel so it opens the
   channel's page (`programmeEntry` in the fork's calendar.ts). No movies on it.
+  **Cast to a screen** (0.2.276, i5, the owner's pick, `features/screens/screens.tsx`): a Cast item in the navigation
+  (after New for you; not on a kids profile) opens a window with your open screens (`GET /api/tv/screens`, the same
+  list as today's cast button: a TV, or a phone or computer with Use this device as a screen on) and what each
+  plays; a screen opens its remote on today's page (`/#/remote/<id>`): the new look has no remote of its own yet, and
+  no "Play this on…" (N47). With none open it says how to add one.
   **The year's recap** (0.2.233, N26): while it's out (`recap` in `/api/me`, 1 Dec – 31 Jan), Activity has
   "Your <year>" (`encore-recap`), opening today's `#/recap`; a kids profile too. No banner on the new look's Home.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.

@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.276",
+  "date": "2026-12-12",
+  "title": "Cast to a screen from anywhere in the new look",
+  "notes": [
+   "The new look's navigation has Cast to a screen: your open screens (a TV running Encore TV, a phone or computer used as a screen, a kids profile's TV, one paired by its code), each saying what it's playing",
+   "Picking one opens its remote on today's page (play, pause, seek, the arrows, typing); Back comes back",
+   "Not on a kids profile"
+  ]
+ },
+ {
   "version": "0.2.275",
   "date": "2026-12-12",
   "title": "Fixes in the new look's player and recordings",
@@ -336,14 +346,6 @@
   "title": "Your other settings from the new look",
   "notes": [
    "The new look's Settings → Account has Your other settings first in More of Encore TV: sound, skipping, the next episode's wait, subtitles' look, the PIN lock and your addons, on today's Account."
-  ]
- },
- {
-  "version": "0.2.236",
-  "date": "2026-12-12",
-  "title": "Downloads from the new look",
-  "notes": [
-   "An admin's Encore TV server card in the new look's Settings → Account has Downloads too (what's on the server and its download queue), opening today's page."
   ]
  }
 ]
