@@ -227,6 +227,16 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   `useCanSwitch` is false for a kid, so no Switch profile there or in the rail.
   **Since 0.2.242** (the owner's answer to N21 on the step 4 page, 2026-12-12): a kids profile opening `/next/` goes to
   today's page (`adopt` in `session.ts`) until the new look's kids piece is whole; the code above stays for then.
+  **Since 0.2.273 the kids piece is whole** (the briefing's default, 2026-12-12), so a kids profile stays in `/next/`
+  (`features/kids/kids.tsx` in the fork): its own Home (`KidsHome` in `app/home/page.tsx`: "Hi, <name>", Continue
+  watching, Your channels from `/api/tv/feed`, then `/api/kids/home`'s Movies and Shows; "<grown-up> can pick
+  channels for you" when it has none); the bedtime cover (`BedtimeHost` in the layout: `encore()` in `api.ts` sends
+  `encore-bedtime` when a start is refused with "It's bedtime…"; ask for 15, 30 or 60 more minutes, or the grown-up's
+  PIN for 30; it goes when `/api/kids/status` says bedtime's over); Ask to watch under a search's results
+  (`AskToWatch`: the titles Encore leaves in as `{"type": "locked"}`, on the grown-up's phone or their PIN here:
+  allowed for today); and Account's Leave the kids profile opens its own PIN pad (`LeaveKids`, `POST /api/kids/leave`)
+  instead of today's Account. `PinPad` takes a remote's or a keyboard's number keys too. Still on today's page: the
+  grown-up's side (Kids profiles on Account, the asks bar) and Who's watching?.
 - **Served** by `serve_tv_static`: `/next/` and `/next` are its `index.html` (`no-cache`), files under `static/` are
   kept for good (`immutable`: their names change with each build), anything missing or outside the folder is 404.
   The old page's service worker leaves `/next/` alone.

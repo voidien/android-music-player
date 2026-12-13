@@ -5476,27 +5476,51 @@ try {
       && getComputedStyle(document.querySelector("#top-alerts")).display === "none"), "the device in the kids profile: its own Home; For you and the bell hidden");
     await kp.waitForFunction(() => !document.querySelector("#kid-rows .spinner"), null, { timeout: 20000 });
     ok(await kp.evaluate(() => [...document.querySelectorAll("#kid-rows h2")].map((h) => h.textContent).includes("Movies")), "its Home: movies for its level");
+    // (0.2.273) the new look on a kids profile, now that its piece is whole (N21): its own Home, the bedtime cover, Ask to
+    // watch in a search, and Leave with its grown-up's PIN (further down)
+    await kp.goto(BASE + "/next/#/");
+    await kp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector('[data-ui="kids-home"] h1')?.textContent || ""), null, { timeout: 20000 });
+    await kp.waitForFunction(() => /Movies/.test(document.querySelector('[data-ui="kids-home"]')?.innerText || ""), null, { timeout: 20000 });
+    ok(true, "the new look on a kids profile: its own Home (Hi, Kiddo), with movies for its level");
+    await kp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+    await kp.reload();
+    await kp.getByRole("button", { name: /^(Play|Resume)/ }).first().click({ timeout: 15000 });
+    const kbed = '[data-ui="dialog"][data-name="kids-bedtime"]';
+    await kp.waitForSelector(`${kbed} [data-more]`, { timeout: 15000 });
+    ok(await kp.$$eval(`${kbed} [data-more]`, (b) => b.length) === 3 && /It's bedtime/.test(await kp.locator(kbed).innerText())
+      && !!(await kp.$(`${kbed} [data-ui="pin-pad"] [data-k="ok"]`)), "the new look at bedtime: nothing new starts; ask for 15, 30 or 60 more minutes, or the grown-up's PIN");
+    await kp.goto(BASE + "/next/#/search?q=Another");
+    await kp.reload();
+    const klock = await kp.waitForSelector('[data-ui="kids-locked"] button:has-text("Another Film")', { timeout: 20000 });
+    ok(!/Another Film/.test(await kp.evaluate(() => [...document.querySelectorAll('[data-row="search:movies"]')].map((r) => r.innerText).join(" "))),
+      "the new look's search on a kids profile: a title it may not see is only its name, under Ask to watch");
+    await klock.click();
+    await kp.click('[data-name="kids-ask-pin"]');
+    for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`[data-ui="pin-pad"][data-name="kids-ask"] [data-k="${k}"]`);
+    await kp.waitForFunction(() => /Allowed for today/.test(document.body.innerText), null, { timeout: 15000 });
+    ok(true, "Ask to watch: its grown-up's PIN here allows it for today");
+    await kp.goto(BASE + "/#/");
+    await kp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector("#view h1")?.textContent || ""), null, { timeout: 20000 });
     await kp.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv1"; });
     await kp.waitForFunction(() => /It's bedtime/.test(document.querySelector(".kid-bed h1")?.textContent || ""), null, { timeout: 15000 });
     ok(await kp.$$eval(".kid-bed [data-more]", (b) => b.length) === 3, "bedtime: nothing new starts; ask for 15, 30 or 60 more minutes");
     for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`#kid-bed-pad [data-k="${k}"]`);
     await kp.waitForFunction(() => /30 more minutes/.test(document.querySelector("#toast")?.textContent || "") && !document.querySelector("#kid-bed"), null, { timeout: 15000 });
     ok(true, "bedtime: its adult's PIN on the TV gives 30 more minutes");
-    // the new look on a kids profile: today's page instead, until the new look's kids piece is whole (the owner's answer to N21, 0.2.242)
-    await kp.goto(BASE + "/next/#/item/movie:tt0000001");
-    await kp.waitForURL((u) => u.pathname === "/", { timeout: 20000 });
-    await kp.waitForFunction(() => document.body.classList.contains("kid"), null, { timeout: 20000 });
-    ok(true, "the new look on a kids profile: today's page instead (the owner's pick, N21)");
-    // Leave the kids profile: today's Account and its PIN pad
+    // Leave the kids profile: today's Account has its PIN pad; the new look's Account too (0.2.273)
     await kp.goto(BASE + "/#/account");
     await kp.waitForSelector("#kid-leave .kid-pad", { timeout: 20000 });
     ok(true, "today's Account on a kids profile: Leave, with its PIN pad");
-    for (const k of ["1", "1", "1", "1", "ok"]) await kp.click(`#kid-leave [data-k="${k}"]`);
-    await kp.waitForFunction(() => /Wrong PIN/.test(document.querySelector("#kid-leave .kid-msg")?.textContent || ""));
+    await kp.goto(BASE + "/next/#/settings?tab=account");
+    await kp.click('button[data-name="kids-leave"]', { timeout: 20000 });
+    const kleave = '[data-ui="pin-pad"][data-name="kids-leave"]';
+    for (const k of ["1", "1", "1", "1", "ok"]) await kp.click(`${kleave} [data-k="${k}"]`);
+    await kp.waitForFunction((sel) => /Wrong PIN/.test(document.querySelector(`${sel} [data-ui="pin-msg"]`)?.textContent || ""), kleave);
     ok(true, "Leave the kids profile: a wrong PIN is refused");
-    for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`#kid-leave [data-k="${k}"]`);
-    await kp.waitForFunction(() => /Hi, viewer/.test(document.querySelector("#view h1")?.textContent || "") && !document.body.classList.contains("kid"), null, { timeout: 20000 });
-    ok(true, "Leave the kids profile: the adult's PIN (a pad the remote can use) takes the device back");
+    for (const k of ["2", "4", "6", "8"]) await kp.click(`${kleave} [data-k="${k}"]`);
+    await Promise.all([kp.waitForEvent("load", { timeout: 20000 }), kp.click(`${kleave} [data-k="ok"]`)]);   // (back to the adult: the page starts again)
+    ok((await kp.evaluate(async () => (await (await fetch("/api/me")).json()).username)) === "viewer",
+      "Leave the kids profile: the adult's PIN (a pad the remote can use) takes the device back");
     await kp.evaluate(async () => {
       for (const k of (await (await fetch("/api/kids")).json()).kids) await fetch(`/api/kids/${k.id}`, { method: "DELETE" });
       await fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "2468" }) });
