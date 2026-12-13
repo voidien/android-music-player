@@ -149,6 +149,17 @@ def test_a_release_said_to_be_numbered_another_way():
     assert addons.release_key({"filename": "The.Middle.S03E08.1080p.WEB.H264-OTHER.mkv"}, 3) != k8
     assert addons.release_key({"filename": "", "lines": ["The.Middle.S03.Pack", "The.Middle.S03E08.1080p.WEB.H264-GRP.mkv"]}, 3) == k8, "a pack's file, in its lines"
     assert addons.release_key({"filename": "Some Show 1080p.mkv"}, 3) is None and addons.release_key({"filename": "Show.S03E08.The.Play.mkv"}, 3) == "show|s3|mkv"
+    # (0.2.324, the owner's Red Dwarf: "Red Dwarf S01E01 The End.mkv", a pack whose name alone says the release) told
+    # apart by its torrent when the addon says which, the same for each of its episodes and not another pack's
+    rd = lambda e, t, tid: {"filename": f"Red Dwarf S01E0{e} {t}.mkv", "torrent": tid}  # noqa: E731
+    assert addons.release_key(rd(1, "The End", "aaa111"), 1) == "red dwarf|s1|torrent aaa111"
+    assert addons.release_key(rd(2, "Future Echoes", "aaa111"), 1) == addons.release_key(rd(1, "The End", "aaa111"), 1)
+    assert addons.release_key(rd(1, "The End", "bbb222"), 1) != addons.release_key(rd(1, "The End", "aaa111"), 1)
+    assert addons.release_key({"filename": "Some Show 1080p.mkv", "torrent": "ccc333"}, 3) == "|s3|torrent ccc333"
+    assert addons.release_key({"filename": "The.Middle.S03E08.1080p.WEB.H264-GRP.mkv", "torrent": "ddd444"}, 3) == k8, "a release's own name still counts first"
+    pub = addons.clean_stream({"url": "https://example.invalid/x", "name": "720P", "infoHash": "a" * 40,
+                               "behaviorHints": {"filename": "Red Dwarf S01E01 The End.mkv"}})["public"]
+    assert pub["torrent"] and "a" * 12 not in pub["torrent"] and addons.release_key(pub, 1) == f"red dwarf|s1|torrent {pub['torrent']}"
     out = [{"public": {"v": "a", "filename": "The.Middle.S03E08.1080p.WEB.H264-GRP.mkv", "lines": []}},
            {"public": {"v": "b", "filename": "The.Middle.S03E08.720p.HDTV.x264-LOL.mkv", "lines": []}}]
     got = addons.other_episodes(out, 3, 8, {8: "Heck's Best Thing"}, {k8})

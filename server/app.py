@@ -60,7 +60,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.323"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.324"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -746,6 +746,15 @@ def upstream(url, headers, rng=None, method="GET", hosts=STREAM_HOSTS, timeout=T
     if rng:
         h["Range"] = rng
     return open_url(urllib.request.Request(url, headers=h, method=method), hosts, timeout)
+
+
+def source_site(e):
+    """An upstream error's site, its last two names only ("real-debrid.com"), for the log: never the link."""
+    try:
+        host = urllib.parse.urlsplit(e.geturl() or "").hostname or ""
+    except Exception:
+        host = ""
+    return ".".join(host.split(".")[-2:]) or "?"
 
 
 def quiet_limit(info):
@@ -2154,7 +2163,16 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
                 if e.code not in (403, 410) or getattr(self, "_sent", False):
                     raise
                 # stream URL expired or was revoked: resolve again once
+                log(f"relay: {kind} {str(what)[:80]}: its source ({source_site(e)}) answered HTTP {e.code}; asking for a fresh link")
                 self.relay(refresh(), refresh)
+        except urllib.error.HTTPError as e:
+            # (the device only sees a 502, ERROR_CODE_IO_BAD_HTTP_STATUS: what the source said, for the log; the owner's
+            # Red Dwarf, 2026-12-13. Its site only, never the link: links hold keys)
+            log(f"relay: {kind} {str(what)[:80]}: its source ({source_site(e)}) answered HTTP {e.code}"
+                + (" partway through" if getattr(self, "_sent", False) else ""))
+            if kind in ("movie", "series"):   # (Server stats → What went wrong: which site, how often)
+                problems.note("service", f"a version's source ({source_site(e)})", f"HTTP {e.code}: {kind} {str(what)[:80]}")
+            raise
         finally:
             if meter:
                 self.unmetered(meter)

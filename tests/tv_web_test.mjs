@@ -1190,6 +1190,12 @@ try {
       const like = { v: "x", height: 2160, codec: "h264", audio: "aac", container: "mp4" };
       return Titles.best(vs, null).v === "fit" && Titles.best(vs, like).v === "fit" && Titles.best([vs[0]], like).v === "big";
     }), "a version too big for this connection: one that fits comes first, picked by itself or like the last one; alone, it still plays");
+    ok(await page.evaluate(() => {   // (0.2.324, the owner's short-copy check: one clearly shorter than its episode is never picked by itself)
+      const vs = [{ v: "cut", height: 1080, codec: "h264", audio: "aac", container: "mp4", cut_short: { min: 19, of: 28, by: "copy" }, name: "", lines: [] },
+        { v: "full", height: 720, codec: "h264", audio: "aac", container: "mp4", name: "", lines: [] }];
+      const like = { v: "x", height: 1080, codec: "h264", audio: "aac", container: "mp4" };
+      return Titles.best(vs, null).v === "full" && Titles.best(vs, like).v === "full";
+    }), "a version cut short: the full one is picked, by itself or like the last one");
     await page.evaluate(() => store.set(ukey("autoplay"), true));
   }
   {   // a browser's Audio menu (the owner, 2026-11-05: "Make sure on a PC there is an option to change the audio language"): the
@@ -2988,6 +2994,15 @@ try {
     await page.goto(BASE + "/next/#/discover/view:anime:all");
     await page.waitForFunction(() => /Watching/.test(document.body?.innerText || "") && /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     ok(true, "the new look: Anime's filters are your list's statuses, This season and Trending");
+    // (0.2.324) an anime you're watching says the episode you're on under its card, as today's Anime tab (Ep 3 / 4)
+    {
+      const subs = await page.waitForFunction(() => {
+        const s = [...document.querySelectorAll("main [data-ui=poster-card-subtitle]")].map((p) => p.textContent.trim());
+        return s.some((x) => /^Ep \d+ \/ \d+$/.test(x)) && s;
+      }, null, { timeout: 15000 }).then((h) => h.jsonValue(), () => null);
+      ok(!!subs, "the new look: an anime you're watching says Ep N / M under its card, as today's" + (subs ? "" : " (" +
+        (await page.$$eval("main [data-ui=poster-card-subtitle]", (ps) => ps.map((p) => p.textContent.trim()).join(", "))) + ")"));
+    }
     // (0.2.316, the owner: "the list is not how it should search": Movies | Shows | Anime is one row of pills, and Anime
     // isn't one of the catalogs in the list)
     {
@@ -6989,6 +7004,9 @@ try {
       ["anime", "/#/anime", "/next/#/discover/view:anime:all"],
       ["live-tv", "/#/live", "/next/#/live"],
       ["history", "/#/history", "/next/#/history"],
+      // (0.2.324) a YouTube channel's page and a playlist's
+      ["channel", "/#/channel/UCfakechannel00000000001", "/next/#/item/ytchannel:UCfakechannel00000000001"],
+      ["playlist", "/#/playlist/PLfakeplaylist01", "/next/#/item/ytlist:PLfakeplaylist01"],
     ];
     // (the owner's n4, 13:58: TV-size pictures too) a computer's size, then a TV's (the app's 960x540, isTV)
     const SIZES = [{ w: 1280, h: 800, tv: false, end: "" }, { w: 960, h: 540, tv: true, end: "-tv" }];
@@ -6997,7 +7015,9 @@ try {
     let sctx;
     try {
       mkdirSync(dir, { recursive: true });
-      sctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, storageState: await ctx.storageState() });
+      // (a TV's: its WebView keeps the page's viewport width, useWideViewPort in MainActivity.kt, so the new look lays out
+      // at 1280 as on the TV; isMobile is what makes Chromium read it)
+      sctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, isMobile: size.tv, storageState: await ctx.storageState() });
       if (size.tv) {
         await sctx.addInitScript(FAKE);
         await sctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });

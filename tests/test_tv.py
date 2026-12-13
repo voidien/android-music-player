@@ -691,3 +691,13 @@ def test_live_now_a_channel_that_never_streamed(monkeypatch):
         raise AssertionError("another error still fails")
     except ytv.ProviderError:
         pass
+
+
+def test_relay_log_names_the_site_never_the_link():
+    """(0.2.324, the owner's Red Dwarf) a relayed version's source answering an error: its site in the log, not its link."""
+    import io
+    import urllib.error
+    import app
+    e = urllib.error.HTTPError("https://27.download.real-debrid.com/d/ABC123/Red.Dwarf.mkv?k=1", 503, "x", {}, io.BytesIO())
+    assert app.source_site(e) == "real-debrid.com"
+    assert app.source_site(urllib.error.HTTPError("", 404, "x", {}, io.BytesIO())) == "?"

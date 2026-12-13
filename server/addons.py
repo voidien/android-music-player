@@ -463,6 +463,8 @@ def clean_stream(s):
               "subtitles": sum(1 for x in s.get("subtitles") or [] if isinstance(x, dict))}
     h = hash_of(s, name + "\n" + desc)
     public["hashed"] = bool(h)
+    if h:   # (which torrent, without its hash: release_key tells a pack's plainly named files apart by it)
+        public["torrent"] = hashlib.sha256(h.encode()).hexdigest()[:12]
     return {"public": public, "url": url, "headers": headers, "mime": CONTAINERS.get(ext, "video/mp4" if not ext else "application/octet-stream"),
             "subs": subs, "hash": h}
 
@@ -682,14 +684,19 @@ def file_episode(p):
 
 def release_key(p, season):
     """What stays the same in a release's file names from one episode to the next: the show's name, the season, and
-    what's said after the episode's title ("the middle|s3|1080p web dl x264 group mkv"); None when no file name says
-    its episode."""
+    what's said after the episode's title ("the middle|s3|1080p web dl x264 group mkv"). When its files say nothing
+    after the title but their container ("Red Dwarf S01E01 The End.mkv": a pack whose name alone says the release) or
+    don't say their episode, the torrent it's from, when the addon says ("torrent", from its hash), else as before
+    ("…|mkv"; None when nothing tells it apart)."""
     text, m = _marked_text(p)
+    tid = p.get("torrent")
     if not m:
-        return None
+        return f"|s{int(season)}|torrent {tid}" if tid else None
     tail = text[m.end():]
     stop = AFTER_TITLE_RE.search(tail)
     rest = _plain(tail[stop.start():]) if stop else ""
+    if tid and (not rest or rest in CONTAINERS):
+        rest = f"torrent {tid}"
     if not rest:
         return None   # (nothing to tell one release from another by)
     return f"{_plain(text[:m.start()])}|s{int(season)}|{rest}"[:300]

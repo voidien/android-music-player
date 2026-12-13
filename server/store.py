@@ -2511,6 +2511,14 @@ def probe_for_item(kind, item):
     return {r["v"]: json.loads(r["info"]) for r in conn().execute("SELECT v, info FROM tv_probes WHERE kind=? AND item=?", (kind, item))}
 
 
+def probe_for_prefix(kind, prefix):
+    """{item: {version: summary}} for items starting with prefix (a season's episodes: "tt123:1:")."""
+    out = {}
+    for r in conn().execute("SELECT item, v, info FROM tv_probes WHERE kind=? AND substr(item, 1, ?)=?", (kind, len(prefix), prefix)):
+        out.setdefault(r["item"], {})[r["v"]] = json.loads(r["info"])
+    return out
+
+
 def probe_put(kind, item, v, info):
     _tx("INSERT INTO tv_probes (kind, item, v, info, probed) VALUES (?,?,?,?,?) ON CONFLICT(kind, item, v) DO UPDATE SET "
         "info=excluded.info, probed=excluded.probed", (kind, item, v, json.dumps(info), time.time()))

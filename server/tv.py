@@ -383,8 +383,14 @@ def addon_streams_for(uid, a, type_, item, fresh=False):
     known = probe.many(type_, item) if found else {}
     if not known:
         return found
-    return [{**s, "public": probe.overlay(type_, item, s["public"], known[s["public"]["v"]])} if s["public"]["v"] in known else s
-            for s in found]
+    out = [{**s, "public": probe.overlay(type_, item, s["public"], known[s["public"]["v"]])} if s["public"]["v"] in known else s
+           for s in found]
+    short = probe.short_marks(item, known) if type_ == "series" else {}
+    if not short:
+        return out
+    # (one clearly shorter than its episode: after the rest but before another title's, and never picked by itself)
+    out = [{**s, "public": {**s["public"], "cut_short": short[s["public"]["v"]]}} if s["public"]["v"] in short else s for s in out]
+    return sorted(out, key=lambda s: 2 if s["public"].get("other") else 1 if s["public"].get("cut_short") else 0)
 
 
 def episode_in_list(a, item):
@@ -2935,7 +2941,7 @@ class AddonRoutes:
         # "not cached yet" clip)
         has = app.store.get_debrid(self.uid) and not getattr(self, "kid", None)
         mine, acct = (debrid.ready_hashes(self.uid), debrid.on_account(self.uid)) if has else ({}, {})
-        ready = [x for x in found if not x["public"].get("other") and (x["public"].get("cached") is not False
+        ready = [x for x in found if not x["public"].get("other") and not x["public"].get("cut_short") and (x["public"].get("cached") is not False
                  or (mine.get(x.get("hash") or "") or {}).get("done") or (x.get("hash") or "") in acct)]
         if not v and ready and not (ready[0]["public"]["v"] in pins):   # (one this device keeps up with before one it doesn't, when that's
             # known: the owner's pick; a pinned one, with the English audio got for it, whatever its speed)

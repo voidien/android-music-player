@@ -130,7 +130,7 @@ def _order(found, s):
         p = x["public"]
         size = p.get("size") or 0
         return (not anchor(p), p.get("cached") is False, size <= 0, size)
-    return sorted((x for x in found if x is not s and _has_english(x["public"]) and not x["public"].get("other")), key=rank)
+    return sorted((x for x in found if x is not s and _has_english(x["public"]) and not x["public"].get("other") and not x["public"].get("cut_short")), key=rank)
 
 
 def donor_for(found, s, maybe=False):

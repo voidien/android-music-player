@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.323";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.324";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3911,13 +3911,13 @@ const Titles = (() => {
     if (!vs?.length) return null;
     // (the addon's first, a Ready one before one that isn't, one this device keeps up with before one it doesn't: v.fits, the
     // server's measure of how fast video reaches it; the owner's pick, 2026-11-06)
-    const ready = (v) => !v.other && (v.cached !== false || v.rd?.ready);
+    const ready = (v) => !v.other && !v.cut_short && (v.cached !== false || v.rd?.ready);   // (short: clearly shorter than its episode, probe.short_marks)
     if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => ready(v) && v.fits !== false) || vs.find(ready) || vs[0];
     const exact = vs.find((v) => v.v === like.v && !v.other);   // (not one marked since: another episode's, Wrong episode?)
     if (exact) return exact;
     let top = null, score = -Infinity;
     vs.forEach((v, i) => {   // (one the debrid service doesn't have yet plays its "not cached" clip: a Ready one first)
-      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) - (v.unsure_season ? 300 : 0)
+      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) - (v.cut_short ? 1500 : 0) - (v.unsure_season ? 300 : 0)
         - (v.fits === false ? 400 : 0) + alike(v, like) - i * 0.5;   // (too big for this connection: one that fits first)
       if (n > score) { score = n; top = v; }
     });
@@ -3997,6 +3997,7 @@ const Titles = (() => {
       : v.other ? (v.episode_said ? `⚠ its file says ${v.title_said ? `"${v.title_said}"` : "another title"}: episode ${v.episode_said}, not this one`   // (addons.other_episodes)
       : v.wrong_release ? "⚠ plays another episode: its release numbers this season another way (Wrong episode?)"
       : v.season_said ? `⚠ says season ${v.season_said}: maybe another season` : "⚠ maybe another title")   // (addons.other_titles: another year, or a show's episodes; other_seasons: another season)
+      : v.cut_short ? `⚠ ${v.cut_short.min} min, the episode is ${v.cut_short.of} min: maybe cut short`   // (probe.short_marks: never picked by itself)
       : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), inside(v.probe), v.from ? `From ${v.from}` : "", rd, shiftNote, warn].filter(Boolean).join("\n");   // (from: an added addon's)   // (the RD mark next to a warning, not instead of it)
@@ -6520,7 +6521,7 @@ function wrongEpisode(k, p, show, which = null, back = null, name = "") {
       await mark(true);
       toast("Marked. Finding another version…", 30000);
       const vs = (await api(`/api/tv/addon/streams/${p.kind}/${enc(p.item)}`, { timeout: 60000 })).versions || [];
-      const next = Titles.best(vs.filter((v) => v.v !== was && !v.other && Titles.webOk(v)), vs.find((v) => v.v === was) || null);
+      const next = Titles.best(vs.filter((v) => v.v !== was && !v.other && !v.cut_short && Titles.webOk(v)), vs.find((v) => v.v === was) || null);
       if (!next) { toast(`Marked. No other version of ${said} plays here: pick one in Versions…`, 10000, undo); if (back) back(); return; }
       await play(next.v, [`Marked: playing ${Titles.label(next)} from the start`, undo]);
     } catch (er) { toast(er.message, 8000); }

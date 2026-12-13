@@ -140,3 +140,30 @@ def test_whole_season_and_undo():
     f = next(f for f in epshift.fixes(lambda show: 1 / 0, lambda uid: None) if f["rkey"] == k)
     assert f["name"] == "The Middle" and f["who"] is None and f["why"] == "the season's versions"
     store.release_shift_del(SHOW, SEASON, k)
+
+
+# --- a version clearly shorter than its episode (probe.short_marks; the owner's short-copy check, 2026-12-13)
+
+def test_short_copy_marks(monkeypatch):
+    import probe
+    use_app()
+    probe.app = epshift.app
+    show, other = "tt0094535", "tt1442464"   # (Red Dwarf: its episodes run about 28 minutes against TMDB's 30)
+    rts = {(show, 1): {1: 30, 2: 30, 3: 30}, (other, 2): {1: 30, 2: 30}}
+    monkeypatch.setattr(epshift, "runtimes", lambda sh, se: rts.get((sh, se), {}))
+    d = lambda m: {"v": probe.VERSION, "duration": m * 60.0}   # noqa: E731
+    # another copy of the same episode clearly longer: the short one is marked, by copy
+    marks = probe.short_marks(f"{show}:1:1", {"full": d(28), "cut": d(19)})
+    assert list(marks) == ["cut"] and marks["cut"]["by"] == "copy" and marks["cut"]["of"] == 28
+    # a minute or two apart (another cut, PAL speed): nothing
+    assert probe.short_marks(f"{show}:1:1", {"a": d(28), "b": d(26.9)}) == {}
+    # short of TMDB's runtime alone: not without another episode of the season about as long as TMDB says
+    assert probe.short_marks(f"{show}:1:2", {"one": d(22)}) == {}
+    store.probe_put("series", f"{show}:1:3", "x", d(28.5))
+    marks = probe.short_marks(f"{show}:1:2", {"one": d(22)})
+    assert marks == {"one": {"min": 22, "of": 30, "by": "runtime"}}
+    # a sitcom whose every episode runs 22 minutes against TMDB's 30: nothing (no episode reaches its runtime)
+    store.probe_put("series", f"{other}:2:2", "y", d(21.5))
+    assert probe.short_marks(f"{other}:2:1", {"z": d(21.8)}) == {}
+    # a movie: nothing
+    assert probe.short_marks("tt0000001", {"m": d(10)}) == {}

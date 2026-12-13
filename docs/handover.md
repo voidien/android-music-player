@@ -14,7 +14,37 @@
   fork itself stays on the forge.
 - **s1:** yt-dlp's "does not have a streams tab" was only in the error's `.raw`, so a bell channel that never streamed
   counted as a failure every hour; `live_now` now skips such a channel for 24 h (`NO_STREAMS`).
-- **Released:** 0.2.321 (s1, n5, n4, release.sh), 0.2.322 (YouTube cards), 0.2.323 (more gaps); lines below.
+- **Released:** 0.2.321 (s1, n5, n4, release.sh), 0.2.322 (YouTube cards), 0.2.323 (more gaps), 0.2.324 (anime line,
+  short-copy check, relay log, Red Dwarf's release key); lines below.
+- **0.2.322 failed Checks once:** a playlist's card now names its channel, so "YouTube's search, Playlists only" saw
+  "Fake Channel" in the lists row. The filter check reads the cards' links now (`ytchannel:`/`ytlist:`).
+- **The owner's Red Dwarf (14:34, the TEST profile):** S1E1's 1080p copy wouldn't start and the player fell back to
+  720p. iota's What went wrong (read-only, the owner's OK): "This version wouldn't play (… ERROR_CODE_IO_BAD_HTTP_STATUS)"
+  ×4, also for House, AFV and Fringe in two days: the relay's source answered an HTTP error, a 502 to the device, and
+  nothing was logged. Now (0.2.324) `proxy_stream` logs `relay: <kind> <item>: its source (<site>) answered HTTP
+  <code>` (`app.source_site`: the host's last two names, never the link), and Server stats → What went wrong counts it under Other services ("a version's source (<site>)"). Their addon list had 2 copies against
+  Torrentio's 49: AIOStreams' filters are the owner's (see below).
+- **Short-copy check (the owner, 14:50: "Yes"):** `probe.short_marks` marks a read episode version `cut_short`
+  ({min, of, by}) when another read copy of it is clearly longer (< 90% and 3+ min less) or it's under 83% of TMDB's
+  runtime while another episode of the season has a copy at 92%+ of its own (TMDB rounds: a 22-min sitcom listed as
+  30 alone isn't short). `tv.addon_streams_for` sorts them after the rest (before `other`); the play route's pick,
+  borrow's donors, Get it ready's next episode, today's page's `Titles.best` and failover, and the new look's
+  `bestVersion` skip them; Versions says "⚠ N min, the episode is M min: maybe cut short".
+- **15:10 the owner's AIOStreams is now Encore's cut (the owner, 15:02: "switch to our instance's aios asap with the
+  zilean install and your other suggestions"; SSH OK 15:05).** It runs on **root@racknerd-1gb-2** (1 CPU, 1 GB, not
+  iota), `/root/projects/AIOstream`: `compose.encore.yaml` (image `encore-aiostreams:cut-1d26042`, built on the Omen
+  from `streams` 1d2604272, already on the forge, and sent with `docker save | ssh docker load`: the box is too small
+  to build), same container name `aiostreams`, port 3001, `.env` and `./data`, so every config and the address carried
+  over. Tested first on 127.0.0.1:3002 with a copy of the data: Red Dwarf S1E1 the same 2 versions as 2.39.0.
+  Back: `docker compose -f compose.encore.yaml down && docker compose -f compose.yaml up -d` (2.39.0's data, before the
+  swap: `/root/aios-data-bak-20261213-v2.39.0`). Zilean: the public one for now (the owner's pick), ours later; the
+  sources and filters are in the owner's config (their password), a list for them in the report.
+- **DMM vs AIOStreams (the owner asked):** DMM keeps every result it has ever found per season in its own database
+  (its own scrapers: btdigg, apibay, RuTor, TorrentGalaxy; plus a public AIOStreams fan-out once a day; Debridio,
+  Torrentio, Peerflix), and its ⚡ comes from its users' finished RD downloads. An addon asks per episode, live.
+  Closest in AIOStreams: Zilean and StremThru Torz (both use DMM's hashlists); and its filters (excludeUncached,
+  deduplicator single_result, resultLimits per resolution/quality/addon/releaseGroup) cut lists down. The owner's to
+  change; nothing touched.
 - **Gaps seen in the pictures and left as they are (by design, earlier decisions):** Discover opens on Your list
   (today's Watch opens on For you), a title's Follow and Remind me sit in its ≡ menu, and the Crew row is below the
   picture's frame.
@@ -604,6 +634,7 @@
 - **0.2.321:** solo 5 (the owner's 14:15 briefing). s1: `ytv.live_now` looks for "does not have a streams tab" in the error's `.raw`/cause (iota's log: 11 bell channels, ~1,000 a day) and skips such a channel for a day (`NO_STREAMS`); test_tv "live_now a channel that never streamed". n5: `tools/build_next.sh --source` (diff only, `web-tv/next-source/BUILD`: commit/branch/base), `tools/next_from_source.sh` (AIOStreams' tag + diff → `build_next.sh --ci`), checks.yml builds it with Node 24 before the checks and uploads `web-tv-next`; `release.sh gh` downloads it from the green run and checks its BUILD commit. n4: tv_web_test SIDE_BY_SIDE at 1280x800 and 960x540 isTV (`-tv.png`). release.sh's handover step takes the old version's last line, either shape.
 - **0.2.322:** solo 5 gaps (side-by-side pictures). Fork `encore-tv-yt-cards`: youtube.ts `videoItem` sets `Taglines` (channel · views), `Tags` (`yt-live`/`yt-upcoming`), `StartDate`; views as YouTube (1.2K/12K/1.5M); format.ts `videoAge`, `startsText`, `itemSubtitle` for `video:`/`ytchannel:`/`ytlist:` (Taglines + age); `components/media/video-corner.tsx` `VideoCorner` in PosterCard/WideCard's new `corner` slot (encore-rows, search, items-row, mixed-grid, collection, subscriptions' live); header.tsx `item-video-line` (useVideoLine, not the tagline for videos); search-history.ts uses today's `tv.u<id>:recentSearches` (old list merged once). tv_web_test: the card line/corner, Home live/starts corners, search lists' lines, item-video-line, shared Recent searches.
 - **0.2.323:** solo 5 gaps (side-by-side pictures). Fork `encore-tv-gaps-323`: `useVideoLine` adds `subscribersText`/`likesText` (youtube.ts, today's n0 shape: 1.0K); `roundCard` (video-corner.tsx: `ytchannel:<id>` only) → PosterCard `round` (`data-round`, rounded-full, centred name) in items-row, mixed-grid, search, collection; `LiveHeading` (red LIVE) on Home's and Subscriptions' Live now; `CachedImage` hides itself on error (Encore) and replaces raw `<img>` in youtube-related, youtube-queue, subscriptions, playlists, alerts; PersonCard shows initials when a photo fails; your-stats channel label `name || id || '?'`; router maps TMDB "Creator" crew to Creator. tv_web_test: item-video-line with subscribers and likes, round channel card, related thumbnails hidden on error, no blank Most watched on YouTube line.
+- **0.2.324:** solo 5 gaps and the owner's Red Dwarf. Fork `encore-tv-gaps-324`: anime.ts `listLine` (an anime on your list: Ep N / M while watching, else its status and score, as today's Anime tab) as `Taglines`, shown by `itemSubtitle` for `series|movie:kitsu:`; your-stats leaves out titles with 0 seconds; playback.ts `bestVersion` skips `cut_short` and its description warns. Server: `probe.short_marks` (`cut_short`: shorter than another read copy, or than TMDB's runtime when another episode of the season reaches its own; store `probe_for_prefix`), `tv.addon_streams_for` sorts them before `other`, skipped by the play route, borrow, debrid's next episode, `Titles.best` and failover, Versions' "⚠ … maybe cut short"; `proxy_stream` logs the source's HTTP status and site (`source_site`, never the link) and notes it in What went wrong (service "a version's source (<site>)"); `addons.release_key`: a file saying nothing after its title but its container, or no episode, is told apart by `public["torrent"]` (sha256 of its hash, 12 hex; `clean_stream`). Checks: test_epshift short copies, test_tv source_site, test_addons "numbered another way", tv_web_test Anime's Ep N / M and a cut-short version never picked; SIDE_BY_SIDE gains 12-channel and 13-playlist, and its TV-size pictures use `isMobile` so the new look lays out at the viewport width the TV app uses (1280, `useWideViewPort`).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

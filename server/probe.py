@@ -140,6 +140,50 @@ def overlay(kind, item, p, info=None):
     return q
 
 
+# A version clearly shorter than its episode (the owner, 2026-12-13, after Red Dwarf: "a check that warns about a version
+# clearly shorter than its episode's runtime and never picks it by itself"). TMDB's runtimes are often rounded (a
+# 22-minute sitcom listed as 30), so its runtime alone isn't enough: either another read copy of the same episode is
+# clearly longer, or the copy is short of TMDB's runtime and another episode of the season has a copy that isn't (the
+# show's episodes really are that long).
+SHORT_OF_COPY, SHORT_GAP_S = 0.9, 180     # under 90% of another copy's length and 3 minutes less
+SHORT_OF_RUNTIME = 0.83                   # under 83% of TMDB's runtime (25 of 30 minutes)...
+FULL_OF_RUNTIME = 0.92                    # ...where another episode's copy has at least 92% of its own
+
+
+def short_marks(item, known):
+    """{version: {"min", "of", "by"}} for an episode's read versions that are clearly shorter than the episode, from the
+    readings known ({version: summary}); {} for a movie or none."""
+    import epshift
+    m = epshift.ITEM_RE.match(item or "")
+    durs = {v: x["duration"] for v, x in (known or {}).items() if x.get("duration")}
+    if not m or not durs:
+        return {}
+    out = {}
+    longest = max(durs.values())
+    for v, d in durs.items():
+        if longest - d >= SHORT_GAP_S and d < SHORT_OF_COPY * longest:
+            out[v] = {"min": round(d / 60), "of": round(longest / 60), "by": "copy"}
+    show, season, ep = m.group(1), int(m.group(2)), int(m.group(3))
+    low = {v: d for v, d in durs.items() if v not in out}
+    rts = epshift.runtimes(show, season) if low else {}
+    rt = rts.get(ep)
+    low = {v: d for v, d in low.items() if rt and d < SHORT_OF_RUNTIME * rt * 60}
+    if low and _season_full(show, season, ep, rts):
+        for v, d in low.items():
+            out[v] = {"min": round(d / 60), "of": rt, "by": "runtime"}
+    return out
+
+
+def _season_full(show, season, ep, rts):
+    """Whether another episode of the season has a read copy about as long as TMDB's runtime for it."""
+    for it, vs in app.store.probe_for_prefix("series", f"{show}:{season}:").items():
+        e = int(it.rsplit(":", 1)[1])
+        best = max((x.get("duration") or 0 for x in vs.values()), default=0)
+        if e != ep and rts.get(e) and best >= FULL_OF_RUNTIME * rts[e] * 60:
+            return True
+    return False
+
+
 def _allowed(uid):
     now = time.time()
     with LOCK:

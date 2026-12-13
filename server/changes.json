@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.324",
+  "date": "2026-12-13",
+  "title": "A version clearly shorter than its episode is never picked by itself, and anime on your list says the episode you're on",
+  "notes": [
+   "A version clearly shorter than its episode is marked and never picked by itself",
+   "The server's log says what a version's source answered when it won't load",
+   "The new look: anime on your list says the episode you're on, as today's Anime tab"
+  ]
+ },
+ {
   "version": "0.2.323",
   "date": "2026-12-13",
   "title": "The new look's video page gets subscribers and likes, channels are round, and failed pictures are hidden",
@@ -384,18 +394,6 @@
    "Back on the video goes back to the page you came from, and the video stops",
    "If a video can't play, you see the page and its message, not a stopped picture",
    "On a TV, Down on the video does nothing for now (today's panel over the video isn't in the new look yet)"
-  ]
- },
- {
-  "version": "0.2.280",
-  "date": "2026-12-12",
-  "title": "A screen's remote in the new look",
-  "notes": [
-   "Cast to a screen → a screen now opens its remote right there in the new look, instead of on today's page",
-   "It shows what the screen plays and where it is, with SponsorBlock's parts on the bar",
-   "Previous, back 10 seconds, Play/Pause, forward 10, Next, and the screen's volume",
-   "The screen's arrows, OK and Back; its Audio and Subtitles; Type on it from here; a Sleep timer",
-   "Reconnect, Continue here (stops it there, opens it here to resume), Leave it playing and Stop casting"
   ]
  }
 ]
