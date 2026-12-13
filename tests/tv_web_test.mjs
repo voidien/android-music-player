@@ -2406,7 +2406,7 @@ try {
       "the new look: a YouTube video's page, its channel, Play, and no heart or watched mark");
     // (0.2.259) it plays in the new look's own player (today's watch page before): Encore's DASH through shaka-player
     // (0.2.260) with SponsorBlock as today's player has it: the fake answers an intro at 0-1.5 s (a Skip intro button by
-    // default) and a sponsor at 2-3.6 s (skipped by itself by default; their player counts a segment until 1 s before its end, so the fake's 0.8 s was never "in" it); what the player showed is noted as it shows
+    // default) and a sponsor at 2-4 s (skipped by itself by default; their player counts a segment until 1 s before its end, so the fake's 0.8 s was never "in" it, and 2-3.6 s left a slow runner's playhead 0.6 s, which it jumped over twice); what the player showed is noted as it shows
     await page.evaluate(() => {
       window.__sb = { offered: false, skipped: false };
       new MutationObserver(() => {

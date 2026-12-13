@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.299",
+  "date": "2026-12-13",
+  "title": "The new look's SponsorBlock release check made steadier (nothing changes for you)",
+  "notes": [
+   "Nothing changes for you: one of the release checks is steadier"
+  ]
+ },
+ {
   "version": "0.2.298",
   "date": "2026-12-13",
   "title": "The new look's Server stats shows AIOStreams' new releases too",
@@ -391,16 +399,6 @@
   "notes": [
    "In a browser, a YouTube video in the new look's player skips sponsors and offers Skip intro as today's player does, with your SponsorBlock choices from Account, and marks them along the seek bar",
    "0.2.259's What's new note that was cut off at a line's end now reads in full"
-  ]
- },
- {
-  "version": "0.2.259",
-  "date": "2026-12-12",
-  "title": "YouTube videos play in the new look's own player too",
-  "notes": [
-   "the same YouTube format today's player would pick for this browser, through Encore's server as always",
-   "it resumes where you stopped, and keeps your place the way today's player does (Continue watching, Stats and Server stats see it as before)",
-   "In a browser, YouTube videos now play in the new look's own player"
   ]
  }
 ]

@@ -140,7 +140,7 @@ def main():
         # --- SponsorBlock (asked by hash prefix; the other video sharing it is left out)
         sb = me.j("/api/tv/segments/vvvvvvvvvv1")["items"]
         check("sponsorblock: this video's segments, in order", [(x["category"], x["start"], x["end"]) for x in sb] ==
-              [("intro", 0, 1.5), ("sponsor", 2, 3.6), ("poi_highlight", 5, 5)])
+              [("intro", 0, 1.5), ("sponsor", 2, 4.0), ("poi_highlight", 5, 5)])
         check("sponsorblock: nothing for a video it doesn't know (404)", me.j("/api/tv/segments/vvvvvvvvvv2") == {"items": []})
         check("sponsorblock: bad id refused", me.req("/api/tv/segments/nope")[0] == 400)
         check("sponsorblock: SmartTube-style defaults", me.j("/api/me")["settings"]["sponsorblock"]["sponsor"] == "auto")
