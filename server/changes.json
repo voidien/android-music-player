@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.325",
+  "date": "2026-12-13",
+  "title": "Versions seen before stay on the list, ready to get onto Real-Debrid",
+  "notes": [
+   "Versions you've seen before stay under Versions, to get ready on Real-Debrid"
+  ]
+ },
+ {
   "version": "0.2.324",
   "date": "2026-12-13",
   "title": "A version clearly shorter than its episode is never picked by itself, and anime on your list says the episode you're on",
@@ -383,17 +391,6 @@
    "No \"still being built\" message on Home any more: it looks as it will (your note)",
    "Back to Encore TV is under You on the phone (your note); in the app it's also in Settings → Account",
    "Next: Edit Home in the new look itself, then a YouTube tab and Search YouTube"
-  ]
- },
- {
-  "version": "0.2.281",
-  "date": "2026-12-12",
-  "title": "The new look plays video in the Encore TV app again",
-  "notes": [
-   "In the app, the new look handed the video to the app's player but never asked it to show the picture, so it played out of sight. It shows now, as on today's page",
-   "Back on the video goes back to the page you came from, and the video stops",
-   "If a video can't play, you see the page and its message, not a stopped picture",
-   "On a TV, Down on the video does nothing for now (today's panel over the video isn't in the new look yet)"
   ]
  }
 ]

@@ -379,7 +379,7 @@ def addon_streams_for(uid, a, type_, item, fresh=False):
     """A movie's or an episode's versions, kept 30 min per profile; one being got ready early is waited for. A version
     read once (probe.py) says what's really in it (its sound's languages, its picture) over what its name says, for the
     page and for every choice made here (borrowed English, the default pick)."""
-    found = mark_episodes(a, type_, item, _addon_streams(uid, a, type_, item, fresh), uid)
+    found = mark_episodes(a, type_, item, with_seen(uid, type_, item, _addon_streams(uid, a, type_, item, fresh)), uid)
     known = probe.many(type_, item) if found else {}
     if not known:
         return found
@@ -465,7 +465,56 @@ def _addon_streams(uid, a, type_, item, fresh=False):
     found = addonset.streams(a, type_, item, lambda p: part_call(p, "streams", type_, item))
     if type_ == "series":   # (versions that say another season: last, never picked for you)
         found = addons.other_seasons(found, season_asked(item))
+    try:
+        seen_record(uid, type_, item, found)
+    except Exception as e:
+        app.log("versions seen couldn't be kept:", str(e)[:120])
     return app.CACHE.put(key, found, 1800)
+
+
+# --- versions seen before (the owner, 2026-12-13: "having a history for versions could help", as Debrid Media Manager
+# keeps every version it has found): a profile with a Real-Debrid key keeps the versions with a torrent its addons have
+# listed for each movie and episode (their public facts and hash, never a link), and one gone from today's list is
+# shown after the rest, "Seen before": it plays straight from Real-Debrid once it's there (Get it ready), never picked
+# by itself before that.
+SEEN_KEEP_DAYS = 120
+SEEN_PER_ITEM = 30
+SEEN_DROP = ("cached", "rd", "pinned", "fits", "probe", "other", "episode_said", "title_said", "wrong_release",
+             "season_said", "unsure_season", "shifted", "remapped", "shift", "cut_short", "remembered", "debrid")
+_SEEN_TIDIED = [0.0]
+
+
+def seen_record(uid, type_, item, found):
+    if not uid or not app.store.get_debrid(uid):
+        return
+    rows = [(s["hash"], {"public": {k: v for k, v in s["public"].items() if k not in SEEN_DROP}, "mime": s.get("mime") or ""})
+            for s in found if s.get("hash") and not s["public"].get("other")]
+    if rows:
+        app.store.seen_put(uid, type_, item, rows, time.time(), SEEN_PER_ITEM)
+    if time.time() - _SEEN_TIDIED[0] > 86400:
+        _SEEN_TIDIED[0] = time.time()
+        app.store.seen_tidy(time.time() - SEEN_KEEP_DAYS * 86400)
+
+
+def with_seen(uid, type_, item, found):
+    """Today's versions, then the ones seen before that aren't among them (a profile with a Real-Debrid key)."""
+    if not uid or not app.store.get_debrid(uid):
+        return found
+    have = {s.get("hash") for s in found if s.get("hash")}
+    vs = {s["public"]["v"] for s in found}
+    acct = debrid.on_account(uid)
+    out = list(found)
+    for r in app.store.seen_for(uid, type_, item):
+        p = r["info"].get("public") or {}
+        if r["h"] in have or not p.get("v") or p["v"] in vs:
+            continue
+        when = time.strftime("%-d %b", time.localtime(r["last"]))
+        pub = {**p, "remembered": {"last": r["last"], "first": r["first"]},
+               "cached": None if r["h"] in acct else False,
+               "lines": [*(p.get("lines") or [])[:7], f"Seen before ({when}): not in your addon's list now"]}
+        out.append({"public": pub, "url": "", "headers": {}, "mime": r["info"].get("mime") or "video/mp4", "subs": [], "hash": r["h"]})
+        vs.add(p["v"])
+    return out
 
 
 def moved_past(c, w):
@@ -1806,7 +1855,7 @@ def version_source(uid, a, kind, item, v):
         d = debrid.direct(uid, h, kind, file_item(s, item))
         if d and addons.url_ok(d["url"]):
             return s, {"url": d["url"], "headers": {}}
-    if s["public"].get("cached") is False:
+    if s["public"].get("cached") is False or not s["url"]:
         return s, None
     if not addons.url_ok(s["url"]):
         raise PermissionError("Encore can't fetch that version's address")
@@ -3092,6 +3141,8 @@ class AddonRoutes:
                 d = None if u else debrid.direct(uid, h, type_, file_item(s, item))
                 if (u or d) and addons.url_ok(u or d["url"]):
                     return {"url": u or d["url"], "headers": {}, "mime": "video/mp4" if u else s["mime"], "hosts": addons.url_ok, "piece": 0}
+            if not s["url"]:   # (seen before, not on Real-Debrid yet: with_seen)
+                raise LookupError("This version was seen before and isn't on your Real-Debrid yet: Get it ready first")
             if not addons.url_ok(s["url"]):
                 raise PermissionError("Encore can't fetch that version's address")
             return {"url": s["url"], "headers": s["headers"], "mime": s["mime"], "hosts": addons.url_ok, "piece": 0}

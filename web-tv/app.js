@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.324";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.325";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3917,7 +3917,7 @@ const Titles = (() => {
     if (exact) return exact;
     let top = null, score = -Infinity;
     vs.forEach((v, i) => {   // (one the debrid service doesn't have yet plays its "not cached" clip: a Ready one first)
-      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) - (v.cut_short ? 1500 : 0) - (v.unsure_season ? 300 : 0)
+      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) - (v.cut_short ? 1500 : 0) - (v.remembered && v.cached === false && !v.rd?.ready ? 1500 : 0) - (v.unsure_season ? 300 : 0)
         - (v.fits === false ? 400 : 0) + alike(v, like) - i * 0.5;   // (too big for this connection: one that fits first)
       if (n > score) { score = n; top = v; }
     });
@@ -6521,7 +6521,7 @@ function wrongEpisode(k, p, show, which = null, back = null, name = "") {
       await mark(true);
       toast("Marked. Finding another version…", 30000);
       const vs = (await api(`/api/tv/addon/streams/${p.kind}/${enc(p.item)}`, { timeout: 60000 })).versions || [];
-      const next = Titles.best(vs.filter((v) => v.v !== was && !v.other && !v.cut_short && Titles.webOk(v)), vs.find((v) => v.v === was) || null);
+      const next = Titles.best(vs.filter((v) => v.v !== was && !v.other && !v.cut_short && !(v.remembered && v.cached === false && !v.rd?.ready) && Titles.webOk(v)), vs.find((v) => v.v === was) || null);
       if (!next) { toast(`Marked. No other version of ${said} plays here: pick one in Versions…`, 10000, undo); if (back) back(); return; }
       await play(next.v, [`Marked: playing ${Titles.label(next)} from the start`, undo]);
     } catch (er) { toast(er.message, 8000); }

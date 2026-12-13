@@ -15,7 +15,7 @@
 - **s1:** yt-dlp's "does not have a streams tab" was only in the error's `.raw`, so a bell channel that never streamed
   counted as a failure every hour; `live_now` now skips such a channel for 24 h (`NO_STREAMS`).
 - **Released:** 0.2.321 (s1, n5, n4, release.sh), 0.2.322 (YouTube cards), 0.2.323 (more gaps), 0.2.324 (anime line,
-  short-copy check, relay log, Red Dwarf's release key); lines below.
+  short-copy check, relay log, Red Dwarf's release key), 0.2.325 (versions seen before); lines below.
 - **0.2.322 failed Checks once:** a playlist's card now names its channel, so "YouTube's search, Playlists only" saw
   "Fake Channel" in the lists row. The filter check reads the cards' links now (`ytchannel:`/`ytlist:`).
 - **The owner's Red Dwarf (14:34, the TEST profile):** S1E1's 1080p copy wouldn't start and the player fell back to
@@ -39,6 +39,29 @@
   Back: `docker compose -f compose.encore.yaml down && docker compose -f compose.yaml up -d` (2.39.0's data, before the
   swap: `/root/aios-data-bak-20261213-v2.39.0`). Zilean: the public one for now (the owner's pick), ours later; the
   sources and filters are in the owner's config (their password), a list for them in the report.
+- **Versions seen before (0.2.325; the owner, 15:02: "having a history for versions could help"):** `tv.seen_record`
+  (in `_addon_streams`, each fresh ask) keeps, for a profile with a Real-Debrid key, every version with a torrent its
+  addons list (store `tv_seen_versions`: public facts minus per-ask marks, `SEEN_DROP`, and the hash; never a link; 30
+  per item, 120 days). `tv.with_seen` (in `addon_streams_for`, before `mark_episodes`) adds the ones gone from today's
+  list after it, `remembered`, `cached` False unless on the account, a line "Seen before (date): not in your addon's
+  list now", `url` "": the play route says Get it ready first; Get it ready (`_version`) and Real-Debrid's direct play
+  work by hash; `Titles.best`/failover skip one not ready. test_seen.
+- **15:20 why the owner's lists are short:** the cut's Scraper health (read with the owner's OK): Red Dwarf S1E1's
+  sources found ~140 (Meteor 83 over 2 asks, Comet 38, Knaben 18), none marked cached (RD retired instant
+  availability), and only the 2 already on Real-Debrid were shown: "Exclude uncached" or the service's cached-only is
+  on in their config. Theirs to turn off.
+- **15:22 the owner's config, changed (the owner, 15:20: "Work on the add-on config"; SSH OK, uncached listed too):**
+  it is Tamtaro's "Complete SEL Setup v3.2.13" template, with Torrentio, MediaFusion, Comet, StremThru Torz, Meteor ×2,
+  Knaben, a Torznab, nekoBT, SeaDex already on and Exclude uncached off. Its last rule, **Final R SELection**, dropped
+  every uncached Real-Debrid version whenever one cached (or P2P/HTTP) one existed, so only what's on the account
+  showed. Switched off (`enabled: false`) and nothing else; SELect Q/R Uncached still keeps 3 per quality and
+  resolution. Red Dwarf S1E1 2 → 16 (Encore reads 6 ready, 10 not), Friends S1E1 8 → 18, The Matrix 16 → 43. How:
+  a script in the container (`docker exec -i aiostreams /nodejs/bin/node --input-type=module -`) opens the config by
+  its alias `void` (the `config_profiles` table: uuid + encrypted password, decrypted with the box's SECRET_KEY),
+  prints names and switches only, and saves through the running server's `PUT /api/v1/user` (a save from another
+  process fails: the builtins' `INTERNAL_SECRET` is random per process). Backup of the row before: on the box,
+  `data/encore-cfg-backup-2026-12-13T21-21-12-034Z.json`. Back: switch Final R SELection on again in the configure
+  page (Filters → Stream expressions), or restore that row.
 - **DMM vs AIOStreams (the owner asked):** DMM keeps every result it has ever found per season in its own database
   (its own scrapers: btdigg, apibay, RuTor, TorrentGalaxy; plus a public AIOStreams fan-out once a day; Debridio,
   Torrentio, Peerflix), and its ⚡ comes from its users' finished RD downloads. An addon asks per episode, live.
@@ -635,6 +658,7 @@
 - **0.2.322:** solo 5 gaps (side-by-side pictures). Fork `encore-tv-yt-cards`: youtube.ts `videoItem` sets `Taglines` (channel · views), `Tags` (`yt-live`/`yt-upcoming`), `StartDate`; views as YouTube (1.2K/12K/1.5M); format.ts `videoAge`, `startsText`, `itemSubtitle` for `video:`/`ytchannel:`/`ytlist:` (Taglines + age); `components/media/video-corner.tsx` `VideoCorner` in PosterCard/WideCard's new `corner` slot (encore-rows, search, items-row, mixed-grid, collection, subscriptions' live); header.tsx `item-video-line` (useVideoLine, not the tagline for videos); search-history.ts uses today's `tv.u<id>:recentSearches` (old list merged once). tv_web_test: the card line/corner, Home live/starts corners, search lists' lines, item-video-line, shared Recent searches.
 - **0.2.323:** solo 5 gaps (side-by-side pictures). Fork `encore-tv-gaps-323`: `useVideoLine` adds `subscribersText`/`likesText` (youtube.ts, today's n0 shape: 1.0K); `roundCard` (video-corner.tsx: `ytchannel:<id>` only) → PosterCard `round` (`data-round`, rounded-full, centred name) in items-row, mixed-grid, search, collection; `LiveHeading` (red LIVE) on Home's and Subscriptions' Live now; `CachedImage` hides itself on error (Encore) and replaces raw `<img>` in youtube-related, youtube-queue, subscriptions, playlists, alerts; PersonCard shows initials when a photo fails; your-stats channel label `name || id || '?'`; router maps TMDB "Creator" crew to Creator. tv_web_test: item-video-line with subscribers and likes, round channel card, related thumbnails hidden on error, no blank Most watched on YouTube line.
 - **0.2.324:** solo 5 gaps and the owner's Red Dwarf. Fork `encore-tv-gaps-324`: anime.ts `listLine` (an anime on your list: Ep N / M while watching, else its status and score, as today's Anime tab) as `Taglines`, shown by `itemSubtitle` for `series|movie:kitsu:`; your-stats leaves out titles with 0 seconds; playback.ts `bestVersion` skips `cut_short` and its description warns. Server: `probe.short_marks` (`cut_short`: shorter than another read copy, or than TMDB's runtime when another episode of the season reaches its own; store `probe_for_prefix`), `tv.addon_streams_for` sorts them before `other`, skipped by the play route, borrow, debrid's next episode, `Titles.best` and failover, Versions' "⚠ … maybe cut short"; `proxy_stream` logs the source's HTTP status and site (`source_site`, never the link) and notes it in What went wrong (service "a version's source (<site>)"); `addons.release_key`: a file saying nothing after its title but its container, or no episode, is told apart by `public["torrent"]` (sha256 of its hash, 12 hex; `clean_stream`). Checks: test_epshift short copies, test_tv source_site, test_addons "numbered another way", tv_web_test Anime's Ep N / M and a cut-short version never picked; SIDE_BY_SIDE gains 12-channel and 13-playlist, and its TV-size pictures use `isMobile` so the new look lays out at the viewport width the TV app uses (1280, `useWideViewPort`).
+- **0.2.325:** the owner's "having a history for versions could help" (15:02). `tv.seen_record` (each fresh ask in `_addon_streams`) keeps a Real-Debrid profile's listed versions with a torrent in store `tv_seen_versions` (public facts minus `SEEN_DROP`, the hash, mime; never a link; `SEEN_PER_ITEM` 30, `SEEN_KEEP_DAYS` 120); `tv.with_seen` (in `addon_streams_for`, before `mark_episodes`) adds the ones missing today after the rest: `remembered`, `cached` False unless on the account, the line "Seen before (date): …", `url` "" (the play route: Get it ready first; `version_source`: none). Page: `Titles.best` and failover skip one not ready. Checks: test_seen.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

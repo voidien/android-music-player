@@ -450,6 +450,13 @@ MIGRATIONS = [
      "slowest REAL NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', at REAL NOT NULL DEFAULT 0, "
      "PRIMARY KEY (day, addon, type, cid))",
      "DROP TABLE IF EXISTS catalog_days"),
+    # versions a profile's addons have listed for a movie or episode, kept (tv.seen_versions; the owner, 2026-12-13: "having
+    # a history for versions could help", as Debrid Media Manager keeps every one it has found): only ones with a
+    # torrent, their public facts and hash, never a link; one gone from today's list plays from Real-Debrid
+    ("CREATE TABLE IF NOT EXISTS tv_seen_versions (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "kind TEXT NOT NULL, item TEXT NOT NULL, h TEXT NOT NULL, info TEXT NOT NULL, first REAL NOT NULL, last REAL NOT NULL, "
+     "PRIMARY KEY (user_id, kind, item, h))",
+     "DROP TABLE IF EXISTS tv_seen_versions"),
 ]
 
 
@@ -2753,3 +2760,26 @@ def debrid_jobs_due(now, every, within):
     """Jobs not done yet, asked for within the last `within` seconds, not looked at for `every`."""
     return [dict(r) for r in conn().execute(
         "SELECT * FROM tv_debrid_jobs WHERE done IS NULL AND torrent!='' AND started >= ? AND checked <= ?", (now - within, now - every))]
+
+
+def seen_put(uid, kind, item, rows, now, keep=30):
+    """rows: [(hash, info dict)] listed now; the item's oldest past `keep` go."""
+    c = conn()
+    with c:
+        for h, info in rows:
+            c.execute("INSERT INTO tv_seen_versions (user_id, kind, item, h, info, first, last) VALUES (?,?,?,?,?,?,?) "
+                      "ON CONFLICT(user_id, kind, item, h) DO UPDATE SET info=excluded.info, last=excluded.last",
+                      (uid, kind, item, h, json.dumps(info), now, now))
+        c.execute("DELETE FROM tv_seen_versions WHERE user_id=? AND kind=? AND item=? AND h NOT IN (SELECT h FROM "
+                  "tv_seen_versions WHERE user_id=? AND kind=? AND item=? ORDER BY last DESC LIMIT ?)",
+                  (uid, kind, item, uid, kind, item, keep))
+
+
+def seen_for(uid, kind, item):
+    """[{"h", "info", "first", "last"}] a profile's addons have listed for this movie or episode, newest first."""
+    return [{"h": r["h"], "info": json.loads(r["info"]), "first": r["first"], "last": r["last"]} for r in conn().execute(
+        "SELECT h, info, first, last FROM tv_seen_versions WHERE user_id=? AND kind=? AND item=? ORDER BY last DESC", (uid, kind, item))]
+
+
+def seen_tidy(before):
+    _tx("DELETE FROM tv_seen_versions WHERE last<?", (before,))
