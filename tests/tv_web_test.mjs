@@ -6221,6 +6221,31 @@ try {
       "the new look: Play takes the best version by itself, no versions list (" + await hp.evaluate(() => location.hash) + ")");
     await hp.close();
   }
+  {   // (0.2.300, the owner: "still doesn't see any menu on the tv app on the new view") the Encore TV app's web view
+    // keeps a page at the screen's own width whatever its viewport tag asks (most boxes: 960 x 540), below the wide
+    // layout's 1024: its menu shows all the same
+    const tvs = await browser.newContext({ viewport: { width: 960, height: 540 }, isMobile: false, storageState: await ctx.storageState() });
+    await tvs.addInitScript(FAKE);
+    await tvs.addInitScript(() => {
+      window.EncoreTVAndroid.isTV = () => true;
+      try { localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer"); } catch { /* none */ }
+    });
+    const sp = await tvs.newPage();
+    await sp.goto(BASE + "/next/#/");
+    await sp.waitForFunction(() => document.documentElement.hasAttribute("data-tv") && !!document.documentElement.dataset.nav, null, { timeout: 20000 });
+    const smallRail = sp.locator("[data-ui=tv-rail]").first();
+    await smallRail.waitFor({ timeout: 20000 });
+    await sp.waitForFunction(() => { const r = document.querySelector("[data-ui=tv-rail]")?.getBoundingClientRect(); return !!r && r.width > 40 && r.height > 300; }, null, { timeout: 20000 }).catch(() => {});
+    const small = await sp.evaluate(() => {
+      const r = document.querySelector("[data-ui=tv-rail]").getBoundingClientRect();
+      const row = document.querySelector("[data-ui=media-row-item]")?.getBoundingClientRect();
+      return { w: innerWidth, rail: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), rowLeft: row ? Math.round(row.left) : null,
+        items: document.querySelectorAll("[data-ui=tv-rail] [data-ui=nav-item]").length };
+    });
+    ok(small.w === 960 && small.rail > 40 && small.h > 300 && small.left >= 0 && small.items >= 5 && (small.rowLeft == null || small.rowLeft >= small.rail),
+      "the new look on a TV whose web view keeps 960 wide (the TV app's): its menu down the side, the page beside it (" + JSON.stringify(small) + ")");
+    await tvs.close();
+  }
   {   // (0.2.288, the owner at 22:45: "on the tv layout there is no menu ... the cards are too big", "not really the 10 ft
     // layout we had before") on a TV the new look is its TV layout, its menu with names, smaller cards, even with the
     // app's player switch off

@@ -23962,7 +23962,7 @@ index af1de80da..06b2bec5d 100644
      favouritesRoute,
      liveRoute,
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
-index 44d50a362..9a36aae58 100644
+index 44d50a362..231e03b98 100644
 --- a/packages/web/src/styles.css
 +++ b/packages/web/src/styles.css
 @@ -353,6 +353,15 @@ html.dark {
@@ -24010,6 +24010,28 @@ index 44d50a362..9a36aae58 100644
  }
  /* A card opened in its row draws its opened layer in place of its own parts.
     While it opens, its frame moves to uncover the layer and draws nothing
+@@ -650,3 +681,21 @@ html[data-blur-spoilers]:not([data-tv])
+     opacity: 0;
+   }
+ }
++/* (Encore TV) A TV's menu even when the page comes out narrower than the wide layout: the Encore TV app's web
++   view keeps a page at the screen's own width (most boxes: 960 x 540), whatever its viewport tag asks for (lib/tv.ts
++   asks for 1280), and the side menu is drawn only from 1024 up, so the owner's TV had no menu at all. */
++@media (max-width: 1023.98px) {
++  html[data-tv] .UI-AppLayoutSidebar__root {
++    display: flex;
++    position: fixed;
++    top: 0;
++    bottom: 0;
++    flex-direction: column;
++  }
++  html[data-tv] .with-sidebar.sidebar-slim > .appLayout {
++    padding-inline-start: 5rem;
++  }
++  html[data-tv] .with-sidebar.sidebar-sm > .appLayout {
++    padding-inline-start: 12rem;
++  }
++}
 diff --git a/packages/web/tsconfig.json b/packages/web/tsconfig.json
 index 7c9ed622a..a373fdfa3 100644
 --- a/packages/web/tsconfig.json

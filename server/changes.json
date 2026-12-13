@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.300",
+  "date": "2026-12-13",
+  "title": "The new look's menu in the TV app on a TV",
+  "notes": [
+   "The new look in the Encore TV app on a TV: its menu down the side is back (You → Back to Encore TV is in it)"
+  ]
+ },
+ {
   "version": "0.2.299",
   "date": "2026-12-13",
   "title": "The new look's SponsorBlock release check made steadier (nothing changes for you)",
@@ -390,15 +398,6 @@
   "title": "A YouTube video's chapters in the new look's player",
   "notes": [
    "In a browser, a YouTube video in the new look's player lists its chapters (the Chapters button) and names them along the seek bar, as today's watch page does"
-  ]
- },
- {
-  "version": "0.2.260",
-  "date": "2026-12-12",
-  "title": "SponsorBlock in the new look's player, and 0.2.259's What's new note mended",
-  "notes": [
-   "In a browser, a YouTube video in the new look's player skips sponsors and offers Skip intro as today's player does, with your SponsorBlock choices from Account, and marks them along the seek bar",
-   "0.2.259's What's new note that was cut off at a line's end now reads in full"
   ]
  }
 ]
