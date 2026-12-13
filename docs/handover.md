@@ -18,6 +18,9 @@
   switches, so upstream merges stay small), a4–a7 the edges (Usenet sites, Prowlarr/Jackett, proxy, configure page),
   a8–a11 running it (where built, the weekly note, scraper health, the move). Nothing built on the fork before a1 = yes.
 - **0.2.283** Edit Home in the new look (fork `encore-edit-home`, `../encore-wt-283`), queued after 0.2.282.
+- **0.2.284** a YouTube tab after Home and Search's Movies and shows | YouTube pills (fork `encore-youtube-tab`,
+  `../encore-wt-284`), queued after 0.2.283. That finishes i7; after it, tests and polish only (and the AIOStreams
+  plan once the owner answers a1).
 - **~20:45 the owner (phone app):** Home in the new look as it will look (no "still being built" box) and Back to
   Encore TV under You: folded into 0.2.282.
 - **~20:31 the owner in chat: "The new look doesn't [play]back video on android".** Cause: the bridge (0.2.278,
@@ -454,6 +457,7 @@
 - **0.2.281:** the new look plays video in the Encore TV app (the owner, ~20:31: "The new look doesn't playback video on android"). Fork encore-app-video: `app-engine.ts` calls `showVideo(true)` with play and `showVideo(false)` with stop and on a failure; the app's Back on its video goes back; Down (overlay) closes at once. Unit test app-engine.test.ts; tv_web_test "the new look in the app".
 - **0.2.282:** Home in the new look as YouTube-forward as today's (the owner's i7, part 1; reverses my N4 default). Fork encore-home-rows 2a9f19ad7: `lib/encore/home.ts` (today's `HomeRows` list, `homeOrder` = `HomeRows.list`'s merge of settings `tv_home`, `useHomeRows` from `/api/me`), `features/home/encore-rows.tsx` (YouTube's Live now/Coming up live, subscriptions, For you, Watch later; New for you; New episodes/Pick back up? cards; Your list), `app/home/page.tsx` (Encore's rows in that order; the Spotlight as the hero; Continue watching with YouTube's `/api/tv/continue`). tv_web_test "Home in the new look as YouTube-forward as today's"; N4's "isn't a row there" checks now check the libraries only. Also the owner's note (~20:45): no no-catalogs message on Home; Back to Encore TV under You (phone menu).
 - **0.2.283:** Edit Home in the new look (the owner's i7, part 2). Fork encore-edit-home 243f63135: `features/home/edit-home.tsx` (a Modal from the button at Home's bottom: Up, Down, Shown/Hidden, Done saves `tv_home` as today's page does, Back to the usual rows saves []). tv_web_test "Edit Home in the new look".
+- **0.2.284:** a YouTube tab and Search's pills in the new look (the owner's i7, part 3). Fork encore-youtube-tab: `layout.tsx` (a `youtube` nav item after Home, `BAR_PAGES` in `nav/common.tsx`, opening `view:yt:all` on From your subscriptions; not on kids), `app/search/page.tsx` (`search-in-titles` / `search-in-youtube` pills). tv_web_test "A YouTube tab in the new look".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

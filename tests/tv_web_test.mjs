@@ -5545,6 +5545,8 @@ try {
     // (0.2.276) and no Cast to a screen in its navigation (a kid's remote for the household's screens)
     ok(await kp.locator("[data-ui=sidebar] nav [data-name=activity]").count() > 0 && !(await kp.locator("[data-ui=sidebar] nav [data-name=screens]").count()),
       "the new look on a kids profile: no Cast to a screen in its navigation");
+    // (0.2.284) and no YouTube tab: a kids profile's channels are on its Home
+    ok(!(await kp.locator("[data-ui=sidebar] nav [data-name=youtube]").count()), "the new look on a kids profile: no YouTube tab");
     await kp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
     await kp.reload();
     await kp.getByRole("button", { name: /^(Play|Resume)/ }).first().click({ timeout: 15000 });
@@ -6059,6 +6061,35 @@ try {
     await hp.waitForFunction(() => !!document.querySelector('[data-ui=home-rows] [data-row="yt-subs"]'), null, { timeout: 20000 });
     ok(!errs.length, "Edit Home in the new look: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await hp.close();
+  }
+  // A YouTube tab in the new look (0.2.284, the owner's i7): after Home, opening on your subscriptions; Discover
+  // isn't marked while there. Search's pills: Movies and shows | YouTube, a press apart and never mixed (N31)
+  {
+    const yp = await ctx.newPage();
+    const errs = []; yp.on("pageerror", (e) => errs.push(String(e)));
+    await yp.goto(BASE + "/next/#/");
+    const nav = yp.locator("[data-ui=sidebar] nav");
+    await nav.locator("[data-name=youtube]").first().waitFor({ timeout: 30000 });
+    const rail = await nav.locator("[data-name]").evaluateAll((els) => els.map((e) => e.dataset.name));
+    ok(rail.indexOf("youtube") === rail.indexOf("home") + 1, "the new look's YouTube tab: right after Home (" + rail.join(",") + ")");
+    await nav.locator("[data-name=youtube]").first().click();
+    await yp.waitForFunction(() => decodeURIComponent(location.hash).startsWith("#/discover/view:yt:all") && /genre=From(\+|%20| )your(\+|%20| )subscriptions/.test(location.hash), null, { timeout: 15000 });
+    ok(true, "the new look's YouTube tab: opens on your subscriptions");
+    await yp.waitForFunction(() => document.querySelector('[data-ui=sidebar] nav [data-name=youtube][data-current=true]')
+      && !document.querySelector('[data-ui=sidebar] nav [data-name=discover][data-current=true]'), null, { timeout: 10000 });
+    ok(true, "the new look's YouTube tab: marked as where you are, Discover not");
+    await yp.goto(BASE + "/next/#/search?q=" + encodeURIComponent("Test"));
+    await yp.locator("[data-name=search-in-youtube]").waitFor({ timeout: 15000 });
+    ok((await yp.locator("[data-name=search-in-titles]").getAttribute("aria-pressed")) === "true", "the new look's Search: Movies and shows by default");
+    await yp.locator("[data-name=search-in-youtube]").click();
+    await yp.waitForFunction(() => /in=youtube/.test(location.hash) && /q=Test/.test(location.hash), null, { timeout: 10000 });
+    await yp.waitForFunction(() => document.querySelector("[data-name=search-in-youtube]")?.getAttribute("aria-pressed") === "true", null, { timeout: 10000 });
+    ok(/Search YouTube/.test(await yp.locator("[data-ui=page-title]").innerText()), "the new look's Search: the YouTube pill searches YouTube alone, the term kept");
+    await yp.locator("[data-name=search-in-titles]").click();
+    await yp.waitForFunction(() => !/in=youtube/.test(location.hash) && /q=Test/.test(location.hash), null, { timeout: 10000 });
+    ok(true, "the new look's Search: back to movies and shows, the term kept");
+    ok(!errs.length, "the new look's YouTube tab and Search pills: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await yp.close();
   }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

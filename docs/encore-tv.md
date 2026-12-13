@@ -241,6 +241,11 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   opens today's Edit Home (`HomeRows.edit`) in a window: each row with Up, Down and Shown / Hidden, the focus following
   the row you move; Done saves `tv_home` for the profile (the same list today's page saves: either page's change shows
   in both), Back to the usual rows saves an empty list.
+  **A YouTube tab and Search's pills in the new look** (0.2.284, i7 part 3, `components/shell/layout.tsx`,
+  `app/search/page.tsx`): YouTube is a tab of its own right after Home (on the phone's bar too), opening Discover's
+  YouTube library on From your subscriptions; Discover isn't marked as where you are while on it. Search has two pills,
+  Movies and shows | YouTube, a press apart with the term kept: never one mixed search (N31). Neither is on a kids
+  profile, whose channels are on its Home.
   **A screen's remote in the new look** (0.2.280, the owner's N47: "I like Encore's, just change the appearance";
   `features/screens/remote.tsx`): today's remote (`renderRemote`, screens.js `wireRemote`) in the new look's style, a
   drawer (`RemoteHost` in the layout, `openRemote(screen)` from Cast to a screen): what the screen plays and where

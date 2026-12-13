@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.284",
+  "date": "2026-12-12",
+  "title": "A YouTube tab and Search's YouTube pill in the new look",
+  "notes": [
+   "YouTube is a tab of its own, right after Home (on the phone's bar too); it opens on the new videos from your subscriptions",
+   "Search has two pills, Movies and shows | YouTube: one press switches, your search stays, and the two are never mixed",
+   "Not on a kids profile: its channels are on its Home"
+  ]
+ },
+ {
   "version": "0.2.283",
   "date": "2026-12-12",
   "title": "Edit Home in the new look",
@@ -357,14 +367,6 @@
   "notes": [
    "In the new look, an anime's page has your anime list's entry for it: its status, episodes watched, your score, and sub or dub, kept on Encore and on AniList when connected. Its seasons, arcs and filler are a link away, on today's page.",
    "In the new look, the YouTube library in Discover has Search YouTube: a search of YouTube's videos alone. The main search still never mixes YouTube into movies and shows."
-  ]
- },
- {
-  "version": "0.2.244",
-  "date": "2026-12-12",
-  "title": "Wrong episode? in the new look",
-  "notes": [
-   "In the new look, a version that played the wrong episode can be marked from Versions (in the player, its ⋮ menu): say which episode it was and Encore puts that release's numbering right for the whole season and plays the right file from the start, as today's Wrong episode? does. Not sure stops using that version for the season. Undo takes either back."
   ]
  }
 ]
