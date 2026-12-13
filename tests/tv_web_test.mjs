@@ -6226,8 +6226,27 @@ try {
       "the new look on a TV: its menu down the side with names, as today's");
     const poster = tp.locator('[data-ui=media-row-item][class*="basis-[9rem]"]').first();
     await poster.waitFor({ timeout: 20000 });
-    const cardW = (await poster.boundingBox()).width;
-    ok(cardW <= 150, "the new look on a TV: smaller cards, about seven posters across (" + cardW + " px of 1280)");
+    // (0.2.296) today's size: today's 10-foot page is drawn for 960 x 540, scaled to the screen and then by its Size
+    // (Account); the new look's rem scales the same way (lib/tv.ts), its posters today's 150 px of that
+    const tvSize = () => tp.evaluate(() => {
+      const fr = document.querySelector('[data-ui=media-row-item] [data-focus-frame]');
+      const rail = document.querySelector("[data-ui=tv-rail]"), items = [...rail.querySelectorAll("[data-ui=nav-item]")];
+      return { root: parseFloat(getComputedStyle(document.documentElement).fontSize), z: innerHeight / 540, frame: Math.round(fr.getBoundingClientRect().width),
+        fits: Math.round(items.at(-1).getBoundingClientRect().bottom) <= innerHeight, cut: items.filter((i) => i.lastElementChild.scrollWidth > i.lastElementChild.clientWidth + 1).length };
+    });
+    const sz = await tvSize();
+    ok(Math.abs(sz.root - 16 * sz.z) < 0.1 && Math.abs(sz.frame - 150 * sz.z) <= 3 && sz.fits && !sz.cut,
+      "the new look on a TV: today's size, a rem and a poster as today's 10-foot page's, its menu fitting the screen (" + JSON.stringify(sz) + ")");
+    await tp.evaluate(() => localStorage.setItem("tv.uiSize", "0.7"));
+    await tp.reload();
+    await poster.waitFor({ timeout: 20000 });
+    const sz7 = await tvSize();
+    ok(Math.abs(sz7.root - 16 * sz7.z * 0.7) < 0.1 && Math.abs(sz7.frame - 105 * sz7.z) <= 3 && sz7.fits && !sz7.cut,
+      "the new look on a TV: today's Size (70%) as well: smaller cards, about seven posters across (" + JSON.stringify(sz7) + ")");
+    await tp.evaluate(() => localStorage.removeItem("tv.uiSize"));
+    await tp.reload();
+    await poster.waitFor({ timeout: 20000 });
+    await rail.waitFor({ timeout: 20000 });
     // (0.2.290, the owner's pick at 00:15: today's 10-ft layout, closely) today's rail: narrow, each icon over its name,
     // nothing cut short; today's ring, 3 px in the accent
     const railLook = await tp.evaluate(() => {
@@ -6239,7 +6258,7 @@ try {
         cut: names.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent), last: nav.querySelector("[data-ui=nav-item]:last-of-type")?.dataset.name,
         names: names.map((n) => n.textContent) };
     });
-    ok(railLook.w <= 96 && railLook.under && !railLook.cut.length && railLook.names.includes("New") && railLook.names.at(-1) === "You",
+    ok(railLook.w <= 120 && railLook.under && !railLook.cut.length && railLook.names.includes("New") && railLook.names.at(-1) === "You",
       "the new look on a TV: today's rail, narrow, each icon over its name, You at the bottom, nothing cut short (" + JSON.stringify(railLook) + ")");
     await tp.keyboard.press("ArrowRight");
     await tp.waitForTimeout(400);

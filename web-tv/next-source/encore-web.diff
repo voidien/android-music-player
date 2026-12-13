@@ -4549,7 +4549,7 @@ index 1667a3d0e..6ac56835b 100644
          'released',
          item.Type === 'Series' ? t`First aired` : t`Released`,
 diff --git a/packages/web/src/app/item/_components/header.tsx b/packages/web/src/app/item/_components/header.tsx
-index 9beeb5306..c636bea7b 100644
+index 9beeb5306..da838fc05 100644
 --- a/packages/web/src/app/item/_components/header.tsx
 +++ b/packages/web/src/app/item/_components/header.tsx
 @@ -1,7 +1,11 @@
@@ -4584,7 +4584,7 @@ index 9beeb5306..c636bea7b 100644
        <h1
          data-ui="item-title"
 -        className="text-3xl font-bold leading-tight max-sm:text-center sm:text-4xl lg:text-5xl"
-+        className="text-3xl font-bold leading-tight max-sm:text-center sm:text-4xl lg:text-5xl [[data-tv]_&]:lg:text-4xl"
++        className="text-3xl font-bold leading-tight max-sm:text-center sm:text-4xl lg:text-5xl [[data-tv]_&]:lg:text-[1.6rem]"
        >
          {item.Name}
        </h1>
@@ -6784,23 +6784,30 @@ index 968b58d3a..2110d312b 100644
        )}
      </ContextMenuContent>
 diff --git a/packages/web/src/components/media/media-row.tsx b/packages/web/src/components/media/media-row.tsx
-index c4bc653b6..78bd7c0ba 100644
+index c4bc653b6..e9d1963e2 100644
 --- a/packages/web/src/components/media/media-row.tsx
 +++ b/packages/web/src/components/media/media-row.tsx
-@@ -29,10 +29,10 @@ import { easeLayers, GLIDE_LAYERS } from '@/lib/input/glide';
+@@ -25,14 +25,16 @@ import { easeLayers, GLIDE_LAYERS } from '@/lib/input/glide';
+ 
+ /**
+  * Each shape's card width, narrowed where a box sets `--row-card-h` so its
+- * artwork, caption and the slide's padding fit that height.
++ * artwork, caption and the slide's padding fit that height. On a TV (Encore),
++ * today's 10-foot cards: a poster 150 and a wide one 232 of today's px, a rem
++ * there being today's (lib/tv.ts), plus the slide's gap.
   */
  const ITEM_WIDTH = {
    poster:
 -    'basis-[9rem] sm:basis-[10.5rem] lg:basis-[11.5rem] 2xl:basis-[12.5rem] max-w-[calc((var(--row-card-h,100vh)-var(--poster-text))*2/3+1rem)]',
-+    'basis-[9rem] sm:basis-[10.5rem] lg:basis-[11.5rem] 2xl:basis-[12.5rem] [[data-tv]_&]:basis-[8.75rem] max-w-[calc((var(--row-card-h,100vh)-var(--poster-text))*2/3+1rem)]',
++    'basis-[9rem] sm:basis-[10.5rem] lg:basis-[11.5rem] 2xl:basis-[12.5rem] [[data-tv]_&]:basis-[10.375rem] max-w-[calc((var(--row-card-h,100vh)-var(--poster-text))*2/3+1rem)]',
    square:
      'basis-[10rem] sm:basis-[11.5rem] lg:basis-[12.5rem] max-w-[calc(var(--row-card-h,100vh)-var(--poster-text)+1rem)]',
 -  wide: 'basis-[16rem] sm:basis-[18rem] lg:basis-[20rem] 2xl:basis-[22rem] max-w-[calc((var(--row-card-h,100vh)-3.25rem)*16/9+1rem)]',
-+  wide: 'basis-[16rem] sm:basis-[18rem] lg:basis-[20rem] 2xl:basis-[22rem] [[data-tv]_&]:basis-[15rem] max-w-[calc((var(--row-card-h,100vh)-3.25rem)*16/9+1rem)]',
++  wide: 'basis-[16rem] sm:basis-[18rem] lg:basis-[20rem] 2xl:basis-[22rem] [[data-tv]_&]:basis-[15.5rem] max-w-[calc((var(--row-card-h,100vh)-3.25rem)*16/9+1rem)]',
  };
  
  const SKELETON_SHAPE = {
-@@ -359,6 +359,9 @@ function NativeRow({
+@@ -359,6 +361,9 @@ function NativeRow({
          CarouselAnatomy.content(),
          // Room for a focused card's ring, which the scroller clips; the row pads its start.
          'relative -mb-1.5 -me-4 -ms-1.5 pb-1.5 lg:-me-10',
@@ -6810,7 +6817,7 @@ index c4bc653b6..78bd7c0ba 100644
          // TV rows move only with focus, so they just clip: a scroller is a
          // layer of its own, rebuilt with every frame's layers.
          !currentHost().tv &&
-@@ -382,7 +385,7 @@ function NativeRow({
+@@ -382,7 +387,7 @@ function NativeRow({
            className={cn(
              CarouselAnatomy.innerContent({ gap: 'md' }),
              // A scroller leaves the last card's margin out of its end.
@@ -6819,7 +6826,7 @@ index c4bc653b6..78bd7c0ba 100644
            )}
          >
            <RowScroller.Provider value={ref}>{children}</RowScroller.Provider>
-@@ -524,8 +527,8 @@ export function MediaRow({
+@@ -524,8 +529,8 @@ export function MediaRow({
            {head}
            {/* Embla counts the last card's margin as the row's end gap. */}
            <CarouselContent
@@ -7221,10 +7228,10 @@ index b811d934d..ed497682e 100644
    'search',
    'favourites',
 diff --git a/packages/web/src/components/shell/nav/tv-rail.tsx b/packages/web/src/components/shell/nav/tv-rail.tsx
-index 1cdf86b64..839f7a35b 100644
+index 1cdf86b64..61bd26ccb 100644
 --- a/packages/web/src/components/shell/nav/tv-rail.tsx
 +++ b/packages/web/src/components/shell/nav/tv-rail.tsx
-@@ -55,6 +55,77 @@ export function TvRail({
+@@ -55,6 +55,83 @@ export function TvRail({
      />
    );
    const divider = <div className="mx-3 my-1 h-px flex-none bg-white/10" />;
@@ -7254,15 +7261,15 @@ index 1cdf86b64..839f7a35b 100644
 +        aria-current={item.isCurrent ? 'page' : undefined}
 +        onClick={onClick}
 +        className={cn(
-+          'flex w-full flex-none flex-col items-center gap-0.5 rounded-2xl px-0.5 py-1.5 text-[0.72rem] font-semibold leading-tight',
++          'flex w-full flex-none flex-col items-center gap-[0.125em] rounded-[1em] px-[0.125em] py-[0.25em] font-semibold leading-tight',
 +          'focus-visible:text-white focus-visible:shadow-[inset_0_0_0_999px_rgb(255_255_255/0.12)] focus-visible:outline focus-visible:outline-[3px] focus-visible:-outline-offset-[3px] focus-visible:outline-[--ring]',
 +          item.isCurrent ? 'bg-white/10 text-white' : 'text-gray-400'
 +        )}
 +      >
-+        <span className="flex h-7 items-center justify-center text-2xl">
++        <span className="flex h-[1.1667em] items-center justify-center text-[1.5em]">
 +          {icon}
 +        </span>
-+        <span className="max-w-full truncate">{short(item)}</span>
++        <span className="max-w-full truncate text-[0.72em]">{short(item)}</span>
 +      </button>
 +    );
 +    const stackedItem = (item: SidebarItem) => {
@@ -7274,6 +7281,11 @@ index 1cdf86b64..839f7a35b 100644
 +        short(item) !== item.name ? item.name : undefined
 +      );
 +    };
++    // Its sizes in em, today's at 1em (a rem on a TV is today's, lib/tv.ts), made
++    // smaller only as far as its items need to fit the screen's height: today's
++    // rail has seven, this one about twelve. Each item 3.4em with its gap; the
++    // logo and the rail's own padding about 5em.
++    const railEm = 5 + 3.4 * (items.length + footerItems.length + 1);
 +    return (
 +      <nav
 +        data-ui="tv-rail"
@@ -7282,11 +7294,12 @@ index 1cdf86b64..839f7a35b 100644
 +        data-nav-back="start"
 +        data-nav-exit="end"
 +        className="absolute inset-y-0 start-0 w-full"
++        style={{ fontSize: `min(1rem, calc(100vh / ${railEm}))` }}
 +      >
-+        <div className="flex h-full flex-col gap-0.5 overflow-hidden border-e border-white/10 px-1.5 py-4">
-+          <BrandLogo className="mx-auto mb-2 h-9 w-10 flex-none object-contain" />
++        <div className="flex h-full flex-col gap-[0.125em] overflow-hidden border-e border-white/10 px-[0.375em] py-[1em]">
++          <BrandLogo className="mx-auto mb-[0.5em] h-[2.25em] w-[2.5em] flex-none object-contain" />
 +          {items.map(stackedItem)}
-+          <div className="mt-auto flex flex-col gap-0.5">
++          <div className="mt-auto flex flex-col gap-[0.125em]">
 +            {footerItems.map(stackedItem)}
 +            {stacked(
 +              { id: 'account', name: t`You` },
@@ -18396,6 +18409,49 @@ index 937b14dc3..121ae35d6 100644
        PLAYER_BACKS
      ),
      pictureInPicture: device<PipWindow>(
+diff --git a/packages/web/src/lib/tv.ts b/packages/web/src/lib/tv.ts
+index b4714e693..52ed8b83a 100644
+--- a/packages/web/src/lib/tv.ts
++++ b/packages/web/src/lib/tv.ts
+@@ -11,10 +11,38 @@ export function setupTv(): void {
+   document
+     .querySelector('meta[name="viewport"]')
+     ?.setAttribute('content', 'width=1280, viewport-fit=cover');
++  if (__ENCORE__) {
++    tenFootSize();
++    addEventListener('resize', tenFootSize);
++  }
+   // webOS opens its keyboard on Select, and a read-only field never gets that.
+   if (currentHost().name !== 'webos') keyboardOnSelect();
+ }
+ 
++/** Today's page's Size (its Account → Layout, this device): 70% to 130%. */
++const SIZE_KEY = 'tv.uiSize';
++
++function todaysSize(): number {
++  try {
++    const v = Number(JSON.parse(localStorage.getItem(SIZE_KEY) ?? '1'));
++    return v >= 0.7 && v <= 1.3 ? Math.round(v * 20) / 20 : 1;
++  } catch {
++    return 1;
++  }
++}
++
++/**
++ * (Encore TV) Today's 10-foot page is drawn for 960 x 540 and scaled up to the
++ * screen, then by the Size picked on it (web-tv/app.js `Layout`). This page is
++ * laid out 1280 wide, so it came out at three quarters of today's. Its rem is
++ * scaled the same way instead (the layout's breakpoints, read in the browser's
++ * own rem, stay put): a rem here is today's on the same TV.
++ */
++function tenFootSize(): void {
++  const zoom = Math.max(1, Math.min(4, innerHeight / 540)) * todaysSize();
++  document.documentElement.style.fontSize = `${16 * zoom}px`;
++}
++
+ type Field = HTMLInputElement | HTMLTextAreaElement;
+ 
+ const asField = (target: EventTarget | null): Field | null =>
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
 index 565b0956d..3fe36ff6f 100644
 --- a/packages/web/src/locales/en-GB.po
