@@ -2253,7 +2253,9 @@ try {
     "My list: a tab per status, with counts");
   await page.click('#al-status [data-status="COMPLETED"]');
   await page.waitForFunction(() => location.hash.includes("status=COMPLETED") && document.querySelector('#al-grid .tcard[href="#/anime/1003"]'));
-  ok(/★ 9/.test(await page.textContent("#al-grid .tcard")), "Completed: the film, with its score");
+  // (the score comes with the list's next read: wait for it rather than reading the first draw)
+  ok(await page.waitForFunction(() => /★ 9/.test(document.querySelector("#al-grid .tcard")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false),
+    "Completed: the film, with its score");
   await page.goto(BASE + "/#/anime/season");
   await page.waitForSelector("#as-grid .tcard");
   await page.selectOption("#as-format", "MOVIE");
@@ -6182,7 +6184,10 @@ try {
     const rail = tp.locator("[data-ui=tv-rail]").first();
     await rail.waitFor({ timeout: 20000 });
     const home = rail.getByText("Home", { exact: true }).first();
-    ok(await home.isVisible() && await home.evaluate((el) => { for (let e = el; e; e = e.parentElement) if (+getComputedStyle(e).opacity < 0.5) return false; return true; }),
+    // (the names fade in: wait for them, as a person would see them a moment later)
+    const shown = async () => await home.isVisible() && await home.evaluate((el) => { for (let e = el; e; e = e.parentElement) if (+getComputedStyle(e).opacity < 0.5) return false; return true; });
+    for (let i = 0; i < 40 && !(await shown()); i++) await tp.waitForTimeout(250);
+    ok(await shown(),
       "the new look on a TV: its menu down the side with names, as today's");
     const poster = tp.locator('[data-ui=media-row-item][class*="basis-[9rem]"]').first();
     await poster.waitFor({ timeout: 20000 });
@@ -6190,6 +6195,28 @@ try {
     ok(cardW <= 150, "the new look on a TV: smaller cards, about seven posters across (" + cardW + " px of 1280)");
     ok(!errs.length, "the new look on a TV: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await tvn.close();
+  }
+  {   // (0.2.289, the owner's yes at 21:53) the server updated: What's new once in the new look, as today's page
+    const up = await ctx.newPage();
+    const errs = []; up.on("pageerror", (e) => errs.push(String(e)));
+    await up.goto(BASE + "/next/#/");
+    const was = await up.evaluate(() => fetch("/api/updates?app=tv").then((r) => r.json()));
+    await up.evaluate(() => fetch("/api/updates/seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "0.2.1" }) }));
+    await up.reload();
+    const news = up.locator("[data-ui=dialog][data-name=server-news]");
+    await news.waitFor({ timeout: 20000 });
+    const said = await news.innerText();
+    ok(/What's new on your server/.test(said) && said.includes("0.2.1") && said.includes(was.changes[0].title),
+      "the new look: after the server updates, What's new on your server, once (" + said.slice(0, 120).replace(/\n/g, " ") + ")");
+    await up.locator("[data-name=server-news-ok]").click();
+    await news.waitFor({ state: "detached", timeout: 10000 });
+    ok(await waitFor(up, (v) => fetch("/api/updates?app=tv").then((r) => r.json()).then((d) => d.seen === v), was.version),
+      "the new look: What's new seen is kept for the profile (one device shows it)");
+    await up.reload();
+    await up.waitForTimeout(3000);
+    ok(!(await news.count()), "the new look: What's new isn't shown again");
+    ok(!errs.length, "the new look's What's new: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await up.close();
   }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

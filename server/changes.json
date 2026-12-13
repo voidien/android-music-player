@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.289",
+  "date": "2026-12-13",
+  "title": "\"Server updated\" in the new look",
+  "notes": [
+   "After the server updates, the new look shows What's new on your server once (one device shows it; not over the player)",
+   "If the server updates while a new-look page is open, a note says so, with Reload to put the new page on",
+   "For an admin: the update waiting shows under Update Encore, and after Update now the page follows the restart and loads the new version"
+  ]
+ },
+ {
   "version": "0.2.288",
   "date": "2026-12-12",
   "title": "The new look on a TV, its 10-ft layout: the menu with names, smaller cards, sharper posters",
@@ -368,14 +378,6 @@
   "title": "Profiles & server in the new look, its first piece",
   "notes": [
    "For admins, Profiles & server is in the new look: each profile (reset its password, rename it, make or remove an admin, delete it after asking), Add a profile, and the server's versions, disk and updates. A profile's Encore TV, addons and the server's settings are still on today's page, a button away."
-  ]
- },
- {
-  "version": "0.2.249",
-  "date": "2026-12-12",
-  "title": "The Calendar in the new look",
-  "notes": [
-   "The new look has a Calendar: every episode of the shows you follow, on the day it comes out, a month at a time."
   ]
  }
 ]
