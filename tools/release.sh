@@ -37,8 +37,11 @@ import sys
 old, linefile = sys.argv[1], sys.argv[2]
 p = "docs/handover.md"
 lines = open(p).read().split("\n")
-start = next(i for i, l in enumerate(lines) if l.startswith(f"- **{old}:**"))
-end = start + 1
+# (a batched release has several lines, one per step: after the last of them; "- **0.2.N** (built as …)" counts too)
+heads = [i for i, l in enumerate(lines) if l.startswith((f"- **{old}:**", f"- **{old}** "))]
+if not heads:
+    sys.exit(f"not released: docs/handover.md has no \"- **{old}:**\" line to put this release's after")
+end = heads[-1] + 1
 while end < len(lines) and lines[end].startswith("  "):
     end += 1
 lines[end:end] = open(linefile).read().rstrip("\n").split("\n")
