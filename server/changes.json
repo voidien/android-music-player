@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.321",
+  "date": "2026-12-13",
+  "title": "Live now stops counting channels that never stream as failures, and the new look is built on GitHub",
+  "notes": [
+   "Live now: channels that never stream no longer count as YouTube failures"
+  ]
+ },
+ {
   "version": "0.2.320",
   "date": "2026-12-13",
   "title": "A YouTube video's channel, views and date under its name on the phone",
@@ -393,16 +401,6 @@
    "Today's Account says Turn off while it's on; a link, a remote and the admin's pages still open on today's page",
    "The new look's Switch profile opens Who's watching?",
    "If the new look doesn't open on a device twice in a row (an old box's browser, say), the app goes back to today's page by itself and says so"
-  ]
- },
- {
-  "version": "0.2.277",
-  "date": "2026-12-12",
-  "title": "Your stats' last 30 days and most watched in the new look's Activity",
-  "notes": [
-   "Activity shows your last 30 days as a chart, a bar a day (each says its day and time to a screen reader)",
-   "Under it, what you watched most these 30 days: movies and shows, and YouTube channels, each with its time and a link to its page",
-   "Your stats on today's page is still a button away, with the rest (the year, genres, everyone's)"
   ]
  }
 ]

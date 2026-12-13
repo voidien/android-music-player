@@ -640,15 +640,26 @@ def subscription_feed(cookiefile):
     return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
 
 
+NO_STREAMS, NO_STREAMS_SECS = {}, 86400   # channels with no Live tab (never streamed): {cid: when seen}, asked again daily
+
+
 def live_now(cid):
     """What a channel has live or scheduled right now: its Live tab's first few entries.
-    -> {"live": [videos], "upcoming": [videos]} (one light request)."""
+    -> {"live": [videos], "upcoming": [videos]} (one light request). A channel that has never streamed has no Live
+    tab: nothing live, and not asked again for a day (0.2.321: iota's log showed 11 such bell channels failing each
+    round, about 1,000 times a day, as "Couldn't get this from YouTube": the words were only on the error's .raw)."""
     if not re.match(r"^UC[A-Za-z0-9_-]{22}$", cid or ""):
         raise ValueError("bad channel id")
+    if time.time() - NO_STREAMS.get(cid, 0) < NO_STREAMS_SECS:
+        return {"live": [], "upcoming": []}
     try:
         info = _extract(f"https://www.youtube.com/channel/{cid}/streams", _opts(flat=True, end=8))
     except ProviderError as e:
-        if "does not have a streams tab" in str(e).lower() or "streams tab" in str(e).lower():
+        said = f"{e} {getattr(e, 'raw', '')} {e.__cause__ or ''}".lower()
+        if "does not have a streams tab" in said:
+            if len(NO_STREAMS) > 5000:
+                NO_STREAMS.clear()
+            NO_STREAMS[cid] = time.time()
             return {"live": [], "upcoming": []}
         raise
     items = [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]

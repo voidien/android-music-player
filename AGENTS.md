@@ -55,9 +55,12 @@ The Android app is a shell: the screens are the server's web page, loaded from t
 ### Encore TV's new look (`web-tv/next`, served at `/next/`)
 - Built, not edited here: it's AIOStreams' web app (React, TypeScript, AGPL-3.0) with Encore's changes, kept in its
   own repo beside this one (`../encore-web`, branch `encore`; `ENCORE_WEB` to say elsewhere). Change it there,
-  commit there, then `sh tools/build_next.sh` here, which puts the built files in `web-tv/next/` and Encore's
-  changes as a diff in `web-tv/next-source/` (the source download). `sh tools/build_next.sh --check` says whether
-  they match the fork's commit. Commit both folders with the release.
+  commit there, then `sh tools/build_next.sh --source` here (git alone): Encore's changes as a diff in
+  `web-tv/next-source/` (the source download; its `BUILD` names the fork commit and AIOStreams' release). Commit that.
+  **GitHub builds it** (the owner's n5, 2026-12-13: this PC runs only git): Checks runs `tools/next_from_source.sh`
+  (AIOStreams' release + the diff → `web-tv/next/`) before the checks, and `tools/release.sh gh` releases that same
+  build from the green run's `web-tv-next` download. `sh tools/build_next.sh` (no flag) still builds here, when asked;
+  `--check` says whether `web-tv/next-source` matches the fork's commit.
 - Needs Node 24 and pnpm 11 through corepack (`NODE24`, default `~/.local/share/encore-node24`; the system Node can
   stay older). It installs with `--ignore-scripts`.
 - Encore's build: `rsbuild build --env-mode encore` (`__ENCORE__` in their code). Its requests go to

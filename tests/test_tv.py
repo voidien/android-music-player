@@ -671,3 +671,23 @@ def test_youtube_error_words_keep_what_yt_dlp_said():
     assert e.raw.startswith("ERROR: [youtube:tab] something new <link> broke"), e.raw
     assert "SECRET" not in e.raw, "links (and their keys) masked"
     assert not hasattr(ytv._friendly(Exception("Private video")), "raw"), "a known one: its words say it"
+
+
+def test_live_now_a_channel_that_never_streamed(monkeypatch):
+    # (0.2.321) yt-dlp's "does not have a streams tab" is only on the error's .raw: nothing live, not a failure,
+    # and that channel isn't asked again for a day
+    cid, calls = "UC" + "n" * 22, []
+    def no_tab(url, opts):
+        calls.append(url)
+        raise ytv._friendly(Exception(f"ERROR: [youtube:tab] {cid}: This channel does not have a streams tab"))
+    monkeypatch.setattr(ytv, "_extract", no_tab)
+    monkeypatch.setattr(ytv, "NO_STREAMS", {})
+    assert ytv.live_now(cid) == {"live": [], "upcoming": []}
+    assert ytv.live_now(cid) == {"live": [], "upcoming": []} and len(calls) == 1, calls
+    other = "UC" + "o" * 22
+    monkeypatch.setattr(ytv, "_extract", lambda url, opts: (_ for _ in ()).throw(ytv._friendly(Exception("ERROR: something else"))))
+    try:
+        ytv.live_now(other)
+        raise AssertionError("another error still fails")
+    except ytv.ProviderError:
+        pass

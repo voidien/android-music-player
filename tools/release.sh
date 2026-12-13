@@ -31,14 +31,31 @@ grep -q "\"${OLD//./\\.}\"" server/app.py || { echo "not released: the server is
 # (What's new shows the "- " lines; a version without one fails tests/test_changes.py until the next release: 0.2.253 had none)
 grep -qE '^- [^ ]' "$MSG" || { echo "not released: $MSG has no \"- \" line for What's new (even \"- Nothing changes for you: ...\")"; exit 1; }
 
+# (the owner's n5, 2026-12-13) the new look as GitHub's Checks built and tested it from web-tv/next-source: that same
+# build, from the green run's web-tv-next download, is what goes out (the owner's PC builds nothing)
+if [ "$TAG" = gh ] && [ -f web-tv/next-source/BUILD ]; then
+  RUN=$(gh run list -R voidien/android-music-player --workflow checks.yml --commit "$SHA" --json databaseId,conclusion \
+        -q '[.[] | select(.conclusion == "success")][0].databaseId')
+  NX=$(mktemp -d)
+  gh run download "$RUN" -R voidien/android-music-player -n web-tv-next -D "$NX/next" \
+    || { echo "not released: run $RUN has no web-tv-next (the new look it built)"; exit 1; }
+  want=$(sed -n 's/^commit //p' web-tv/next-source/BUILD); got=$(sed -n 's/^commit //p' "$NX/next/BUILD" 2>/dev/null || true)
+  [ -n "$want" ] && [ "$got" = "$want" ] || { echo "not released: run $RUN built the new look from ${got:-nothing}, web-tv/next-source is $want"; exit 1; }
+  rm -rf web-tv/next && mv "$NX/next" web-tv/next && rmdir "$NX"
+  echo "the new look: the fork's $want, as run $RUN built it"
+fi
+
 if [ -n "$LINE" ]; then
   python3 - "$OLD" "$LINE" <<'PY'
 import sys
 old, linefile = sys.argv[1], sys.argv[2]
 p = "docs/handover.md"
 lines = open(p).read().split("\n")
-start = next(i for i, l in enumerate(lines) if l.startswith(f"- **{old}:**"))
-end = start + 1
+# (a batched release has several lines, one per step: after the last of them; "- **0.2.N** (built as …)" counts too)
+heads = [i for i, l in enumerate(lines) if l.startswith((f"- **{old}:**", f"- **{old}** "))]
+if not heads:
+    sys.exit(f"not released: docs/handover.md has no \"- **{old}:**\" line to put this release's after")
+end = heads[-1] + 1
 while end < len(lines) and lines[end].startswith("  "):
     end += 1
 lines[end:end] = open(linefile).read().rstrip("\n").split("\n")

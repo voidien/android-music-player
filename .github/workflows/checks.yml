@@ -27,6 +27,25 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"   # (as the owner's PC)
+      # (the owner's n5, 2026-12-13) the new look built here, from the candidate's web-tv/next-source, before the
+      # checks test it; tools/release.sh gh releases this same build (the web-tv-next download below)
+      - uses: actions/setup-node@v7
+        if: hashFiles('web-tv/next-source/BUILD') != ''
+        with:
+          node-version: "24"
+      - name: The new look, built from its source (tools/next_from_source.sh)
+        if: hashFiles('web-tv/next-source/BUILD') != ''
+        run: |
+          export NODE24=$(dirname "$(dirname "$(command -v node)")") COREPACK_HOME="$RUNNER_TEMP/corepack"
+          sh tools/next_from_source.sh "$RUNNER_TEMP/next"
+      - name: The new look as built (for tools/release.sh gh)
+        if: hashFiles('web-tv/next-source/BUILD') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-tv-next
+          path: web-tv/next
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/setup-node@v7
         with:
           node-version: "22"

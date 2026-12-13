@@ -6932,10 +6932,18 @@ try {
       ["live-tv", "/#/live", "/next/#/live"],
       ["history", "/#/history", "/next/#/history"],
     ];
+    // (the owner's n4, 13:58: TV-size pictures too) a computer's size, then a TV's (the app's 960x540, isTV)
+    const SIZES = [{ w: 1280, h: 800, tv: false, end: "" }, { w: 960, h: 540, tv: true, end: "-tv" }];
+    const made = [];
+    for (const size of SIZES) {
     let sctx;
     try {
       mkdirSync(dir, { recursive: true });
-      sctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+      sctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, storageState: await ctx.storageState() });
+      if (size.tv) {
+        await sctx.addInitScript(FAKE);
+        await sctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
+      }
       const sp = await sctx.newPage();
       const snap = async (url) => {
         await sp.goto(BASE + url);
@@ -6943,30 +6951,34 @@ try {
         await sp.waitForTimeout(1500);
         return (await sp.screenshot()).toString("base64");
       };
-      const made = [];
       for (const [i, [name, today, next]] of PAIRS.entries()) {
         try {
           const a = await snap(today), b = await snap(next);
-          const file = `${String(i + 1).padStart(2, "0")}-${name}.png`;
-          const cp = await sctx.newPage();
-          await cp.setViewportSize({ width: 2600, height: 900 });
+          const file = `${String(i + 1).padStart(2, "0")}-${name}${size.end}.png`;
+          const cp = await browser.newPage();
+          await cp.setViewportSize({ width: 2 * size.w + 40, height: size.h + 100 });
           await cp.setContent(`<body style="margin:0;background:#222;color:#eee;font:20px sans-serif">
-            <div style="display:flex;gap:40px;padding:12px 0 0 0"><div style="width:1280px">Today's page · ${today}</div><div style="width:1280px">The new look · ${next}</div></div>
-            <div style="display:flex;gap:40px;padding-top:8px"><img style="width:1280px" src="data:image/png;base64,${a}"><img style="width:1280px" src="data:image/png;base64,${b}"></div></body>`);
+            <div style="display:flex;gap:40px;padding:12px 0 0 0"><div style="width:${size.w}px">Today's page · ${today}${size.tv ? " (TV)" : ""}</div><div style="width:${size.w}px">The new look · ${next}${size.tv ? " (TV)" : ""}</div></div>
+            <div style="display:flex;gap:40px;padding-top:8px"><img style="width:${size.w}px" src="data:image/png;base64,${a}"><img style="width:${size.w}px" src="data:image/png;base64,${b}"></div></body>`);
           await cp.screenshot({ path: path.join(dir, file), fullPage: true });
           await cp.close();
           made.push(file);
         } catch (e) {
-          console.log(`side by side: ${name} left out (${String(e).split("\n")[0]})`);
+          console.log(`side by side: ${name}${size.end} left out (${String(e).split("\n")[0]})`);
         }
       }
-      writeFileSync(path.join(dir, "index.html"), `<!DOCTYPE html><meta charset="utf-8"><title>Today's page and the new look</title>
-<body style="background:#111;color:#eee;font:16px sans-serif">${made.map((f) => `<h2>${f}</h2><img style="max-width:100%" src="${f}">`).join("\n")}</body>`);
-      console.log(`side by side: ${made.length} of ${PAIRS.length} pictures in ${dir}`);
     } catch (e) {
-      console.log(`side by side: none (${String(e).split("\n")[0]})`);
+      console.log(`side by side: none at ${size.w}x${size.h} (${String(e).split("\n")[0]})`);
     } finally {
       await sctx?.close().catch(() => {});
+    }
+    }
+    try {
+      writeFileSync(path.join(dir, "index.html"), `<!DOCTYPE html><meta charset="utf-8"><title>Today's page and the new look</title>
+<body style="background:#111;color:#eee;font:16px sans-serif">${made.map((f) => `<h2>${f}</h2><img style="max-width:100%" src="${f}">`).join("\n")}</body>`);
+      console.log(`side by side: ${made.length} of ${PAIRS.length * SIZES.length} pictures in ${dir}`);
+    } catch (e) {
+      console.log(`side by side: no index (${String(e).split("\n")[0]})`);
     }
   }
   console.log("\nALL TV WEB TESTS PASSED");
