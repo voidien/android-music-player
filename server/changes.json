@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.316",
+  "date": "2026-12-13",
+  "title": "A YouTube channel's search and Related channels, Subscriptions, and Discover's Anime in the new look",
+  "notes": [
+   "The new look: a YouTube channel's search and its Related channels",
+   "The new look: Record live streams on a channel's page, for admins",
+   "The new look: a Subscriptions page (your channels, who's live, Import and Export)",
+   "The new look's Discover: Movies | Shows | Anime chips; Anime isn't a catalog in the list",
+   "An anime your addon can't describe (a season just out) opens with the public Kitsu addon's details",
+   "The new look no longer says \"Reconnecting…\" when an addon, not the server, fails"
+  ]
+ },
+ {
   "version": "0.2.313",
   "date": "2026-12-13",
   "title": "Your own YouTube queue in the new look, as today's Queue",
@@ -389,17 +402,6 @@
    "A live YouTube stream keeps no place to resume at, and Up next never picks a Short",
    "Deleting a recording from its page goes straight back, without a moment's \"couldn't load\"",
    "Record the series shows as on for an airing whose name differs only in spacing or capitals, as Encore already records it"
-  ]
- },
- {
-  "version": "0.2.274",
-  "date": "2026-12-12",
-  "title": "A grown-up's side of kids profiles in the new look",
-  "notes": [
-   "Settings → Account has Kids profiles: each one's age level, bedtimes, channels, titles allowed, devices locked to it and what it watched; put this device in it, lock this device to it, remove it, or add one",
-   "A kid's ask (more time, a title) shows in a bar at the bottom of every page, with Yes, Always and No",
-   "A movie's or a show's page has Allow for kids",
-   "A kids profile's Calendar opens (its own shows and reminders) instead of saying it couldn't load"
   ]
  }
 ]

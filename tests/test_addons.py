@@ -186,6 +186,37 @@ def test_titles_and_episodes():
     assert addons.clean_meta({"id": "tmdb:1", "type": "movie", "name": "x", "behaviorHints": {"defaultVideoId": "../etc"}}, "movie")["video_id"] is None
 
 
+def test_an_anime_the_addon_has_no_details_for(monkeypatch):
+    """A season just out that the profile's addon can't describe gets the public Kitsu addon's details (the owner's
+    2026-12-13 "Could not load this title"); not while the public details are off, nor for other ids."""
+    asked = []
+
+    def fake(url, timeout=None):
+        asked.append(url)
+        if url.startswith(addons.KITSU_META):
+            return {"meta": {"id": "kitsu:46917", "type": "series", "name": "Tensei Shitara Ken Deshita 2nd Season",
+                             "videos": [{"id": "kitsu:46917:1", "episode": 1}]}}
+        raise addons.AddonError("the addon answered 404")
+    monkeypatch.setattr(addons, "get_json", fake)
+    monkeypatch.setattr(addons, "META_FALLBACK", "https://cinemeta.example")
+    m = addons.meta("https://own.example", "series", "kitsu:46917")
+    assert m["name"].startswith("Tensei") and [e["id"] for e in m["episodes"]] == ["kitsu:46917:1"]
+    assert asked[0].startswith("https://own.example/meta/") and asked[-1].startswith(addons.KITSU_META)
+    asked.clear()
+    try:
+        addons.meta("https://own.example", "series", "tmdb:1")
+        raise AssertionError("no details")
+    except addons.AddonError:
+        assert not any(a.startswith(addons.KITSU_META) for a in asked), "only for a Kitsu id"
+    monkeypatch.setattr(addons, "META_FALLBACK", "")
+    asked.clear()
+    try:
+        addons.meta("https://own.example", "series", "kitsu:46917")
+        raise AssertionError("public details off")
+    except addons.AddonError:
+        assert asked == ["https://own.example/meta/series/kitsu:46917.json"]
+
+
 def test_the_manifest():
     m = addons.clean_manifest({"name": "AIOStreams", "resources": ["catalog", {"name": "stream"}, "meta"], "types": ["movie", "series"],
                                "catalogs": [{"type": "movie", "id": "aio.top", "name": "Top", "extra": [{"name": "search"}]},

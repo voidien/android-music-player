@@ -36,6 +36,9 @@ ALLOW = ()   # hosts (host or host:port) on the home network or plain http the a
 META_FALLBACK = "https://v3-cinemeta.strem.io"   # Profiles & server ("" for none)
 # English subtitles for any movie or show by its IMDb id, from OpenSubtitles' free Stremio addon (Profiles & server)
 OPENSUBS = "https://opensubtitles-v3.strem.io"
+# An anime's details by its Kitsu id when the profile's addon has none (a season just out: the owner's 2026-12-13
+# "Could not load this title"); asked only while Stremio's public details above are on
+KITSU_META = "https://anime-kitsu.strem.fun"
 
 TYPE_RE = re.compile(r"^[a-z]{1,12}$")
 # a title's id as addons give it: "tt0111161", "tmdb:603", "kitsu:1"; an episode adds ":season:episode"
@@ -567,6 +570,8 @@ def meta(base, type_, id_, has_meta=True):
             d = None
     if not isinstance(d, dict) and META_FALLBACK and id_.startswith("tt"):
         d = _get(META_FALLBACK, "meta", type_, id_).get("meta")
+    if not isinstance(d, dict) and META_FALLBACK and KITSU_META and re.match(r"^kitsu:\d{1,9}$", id_):
+        d = _get(KITSU_META, "meta", type_, id_).get("meta")
     if not isinstance(d, dict):
         raise AddonError("no details for this title")
     return clean_meta(d, type_)

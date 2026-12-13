@@ -71,7 +71,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   PROVIDER_MODULE: "fake_provider", TV_PROVIDER_MODULE: "fake_tv", FAKE_TV_CODECS: "av1", FAKE_TV_DURATION: "6", TV_MIN_REAL_S: "0",
   REAL_DEBRID_URL: `http://127.0.0.1:${MEDIA}/rd/rest/1.0`, DEBRID_CHECK_EVERY: "1",
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
-  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons,tv_anime",
+  IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons,tv_anime,tv_subs_import",
   TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "", TV_PROBE_ITEMS: "^movie:tt0000047$", TV_OPENSUBTITLES_URL: "",
   TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US", AIOSTREAMS_RELEASES_URL: `http://127.0.0.1:${MEDIA}/github/releases`,   // a fake TMDB and Trakt, on the media host
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
@@ -2580,6 +2580,57 @@ try {
         && !/First Video/.test(document.querySelector("[data-ui=section][data-name=collection]")?.textContent || ""), null, { timeout: 20000 }).then(() => true, () => false);
       ok(oldest, "the new look: a YouTube channel's videos, Oldest first" + (oldest ? "" : " (" + (await page.locator("[data-ui=section][data-name=collection] a").first().innerText().catch(() => "none")) + ")"));
       await noError("a YouTube channel's videos, oldest first");
+      // (0.2.315, the owner's g2) Subscriptions, today's Library → Subscriptions: your channels, Import and Export
+      {
+        const others = ["UCotherchannel0000000001", "UCfeatured00000000000001"];
+        const follows = () => fetch("/api/tv/subscriptions").then((r) => r.json()).then((d) => d.channels.filter((c) => c.encore).map((c) => c.id));
+        const before = await page.evaluate(follows);
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/subscriptions");
+        await page.locator("[data-ui=subscriptions] [data-name=subs-import]").waitFor({ timeout: 20000 });
+        const csv = "Channel Id,Channel Url,Channel Title\r\n" + others.map((id, i) => `${id},http://www.youtube.com/channel/${id},"Imported ${i}"`).join("\r\n") + "\r\n";
+        await page.setInputFiles("[data-name=subs-import-file]", { name: "subscriptions.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+        const shown = await page.waitForFunction((others) => others.every((id) => document.querySelector(`[data-ui=subs-channels] [data-ui=subs-channel][data-id='${id}']`)),
+          others, { timeout: 15000 }).then(() => true, () => false);
+        ok(shown && (await page.evaluate(follows)).filter((id) => others.includes(id)).length === 2,
+          "the new look: Subscriptions, Import (a Google Takeout subscriptions.csv) follows its channels, and the page shows them");
+        const exp = await page.evaluate(() => fetch(document.querySelector("[data-name=subs-export]").getAttribute("href")).then((r) => r.text()));
+        ok(/^Channel Id,Channel Url,Channel Title/.test(exp) && others.every((id) => exp.includes(id)), "the new look: Subscriptions, Export gives them back as a CSV");
+        await noError("Subscriptions");
+        await page.click(`[data-ui=subs-channel][data-id='${others[0]}']`);
+        ok(await page.waitForFunction((id) => decodeURIComponent(location.hash) === `#/item/ytchannel:${id}`, others[0], { timeout: 10000 }).then(() => true, () => false),
+          "the new look: Subscriptions, a channel opens its page");
+        for (const id of others.filter((id) => !before.includes(id)))
+          await page.evaluate((id) => fetch("/api/tv/subscriptions", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ channel: { id, title: "x" }, on: false }) }), id);
+      }
+      // (0.2.314, the owner's g2) its search, its Related channels and an admin's Record live streams, as today's
+      await page.goto("about:blank");
+      await page.goto(BASE + `/next/#/item/ytchannel:${CH}`);
+      const chq = page.locator("[data-ui=channel-search] input");
+      await chq.waitFor({ timeout: 20000 });
+      await chq.fill("Upload 12");
+      await chq.press("Enter");
+      const found = await page.waitForFunction((CH) => decodeURIComponent(location.hash) === `#/item/ytchannel:${CH}:search:Upload+12`
+        && [...document.querySelectorAll("h1[data-ui=item-title]")].some((h) => /Fake Channel · “Upload 12”/.test(h.textContent))
+        && /Upload 12(?!\d)/.test(document.querySelector("main")?.innerText || "") && /Upload 129/.test(document.querySelector("main")?.innerText || "")
+        && !/Upload 11(?!\d)|First Video/.test(document.querySelector("main")?.innerText || ""), CH, { timeout: 20000 }).then(() => true, () => false);
+      ok(found, "the new look: a YouTube channel's search, its matching videos on a page of their own (" + decodeURIComponent(await page.evaluate(() => location.hash)) + ")");
+      await noError("a YouTube channel's search");
+      await page.goto("about:blank");
+      await page.goto(BASE + `/next/#/item/ytchannel:${CH}`);
+      await page.locator("[data-ui=youtube-channel] [data-name=channel-related]").click({ timeout: 20000 });
+      const rel = await page.waitForFunction((CH) => decodeURIComponent(location.hash) === `#/item/ytchannel:${CH}:related`
+        && [...document.querySelectorAll("[data-row='sub-collections']")].some((r) => /Related channels/.test(r.textContent) && /Featured Friend/.test(r.textContent)), CH, { timeout: 20000 }).then(() => true, () => false);
+      ok(rel, "the new look: a YouTube channel's Related channels, a page of their own");
+      await noError("a YouTube channel's Related channels");
+      await page.goto("about:blank");
+      await page.goto(BASE + `/next/#/item/ytchannel:${CH}`);
+      await page.locator("[data-ui=youtube-channel] [data-name=channel-record]").click({ timeout: 20000 });
+      ok(await waitFor(page, (CH) => fetch("/api/tv/admin/live").then((r) => r.json()).then((d) => d.channels.some((c) => c.id === CH)), CH),
+        "the new look: an admin's Record live streams on a channel's page, as today's");
+      await page.evaluate((CH) => fetch("/api/tv/admin/live", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: { id: CH, title: "Fake Channel" }, remove: true }) }), CH);
       // (a fresh page: a new hash alone keeps that video playing small, its page and channel link still there)
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
@@ -2756,6 +2807,41 @@ try {
     await page.goto(BASE + "/next/#/discover/view:anime:all");
     await page.waitForFunction(() => /Watching/.test(document.body?.innerText || "") && /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     ok(true, "the new look: Anime's filters are your list's statuses, This season and Trending");
+    // (0.2.316, the owner: "the list is not how it should search": Movies | Shows | Anime is one row of pills, and Anime
+    // isn't one of the catalogs in the list)
+    {
+      const kindRow = page.locator("[data-ui=pill-tabs][data-name=kind]");
+      await kindRow.waitFor({ timeout: 15000 });
+      const kinds = (await kindRow.locator("[data-ui=pill-tab]").allInnerTexts()).map((x) => x.trim());
+      const picked = (await kindRow.locator("[data-ui=pill-tab][data-selected]").allInnerTexts()).map((x) => x.trim());
+      ok(kinds.includes("Movies") && kinds.includes("Shows") && kinds.at(-1) === "Anime" && picked.join() === "Anime",
+        "the new look's Discover: Movies, Shows and Anime are its kinds, Anime picked on Anime (" + kinds.join(",") + "; " + picked.join() + ")");
+      ok(!(await page.locator("[data-ui=catalog-picker]").count()), "the new look's Discover on Anime: no list of catalogs");
+      await kindRow.locator("[data-ui=pill-tab]", { hasText: /^Shows$/ }).click();
+      await page.waitForFunction(() => /^#\/discover\//.test(location.hash) && !decodeURIComponent(location.hash).includes("view:anime:"), null, { timeout: 15000 });
+      await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=pill-tabs][data-name=kind] [data-selected]")].some((b) => b.textContent.trim() === "Shows"), null, { timeout: 15000 });
+      ok(true, "the new look's Discover: Shows from Anime opens a catalog of shows (" + decodeURIComponent(await page.evaluate(() => location.hash)) + ")");
+      if (await page.locator("[data-ui=catalog-picker]").count()) {
+        await page.locator("[data-ui=catalog-picker]").first().click();
+        await page.waitForTimeout(500);
+        ok(!(await page.getByRole("option", { name: /^Anime/ }).count()), "the new look's Discover: Anime isn't in the list of catalogs");
+        await page.keyboard.press("Escape");
+      }
+      await page.locator("[data-ui=pill-tabs][data-name=kind] [data-ui=pill-tab]:not([data-selected])", { hasText: /^Anime$/ }).last().click();
+      await page.waitForFunction(() => decodeURIComponent(location.hash).includes("view:anime:all"), null, { timeout: 15000 });
+      await noError("Discover's Movies | Shows | Anime");
+    }
+    // (0.2.316) a title whose addon fails (Encore's own 502, `{"error"}`) says so, and the server isn't taken for away:
+    // no "Reconnecting…" over it (the owner's "Could not load this title" with Reconnecting, 2026-12-13)
+    {
+      const st = await page.evaluate(() => fetch("/api/tv/addon/meta/series/tt0999991").then((r) => r.status));
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/item/series:tt0999991");
+      await page.waitForFunction(() => /Could not load this title/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 30000 });
+      await page.waitForTimeout(1500);
+      ok(st === 502 && !(await page.locator("[data-ui=connection-note]").count()),
+        "the new look: a title its addon can't give says Could not load this title, and nothing says the server is away (" + st + ")");
+    }
     // (0.2.245) an anime's page in the new look: your anime list's entry for it (the Anime tab's page's), editable
     {
       const animeEntry = () => page.evaluate(() => fetch("/api/tv/anime/1001").then((r) => r.json()).then((d) => d.entry));
