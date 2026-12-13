@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.281",
+  "date": "2026-12-12",
+  "title": "The new look plays video in the Encore TV app again",
+  "notes": [
+   "In the app, the new look handed the video to the app's player but never asked it to show the picture, so it played out of sight. It shows now, as on today's page",
+   "Back on the video goes back to the page you came from, and the video stops",
+   "If a video can't play, you see the page and its message, not a stopped picture",
+   "On a TV, Down on the video does nothing for now (today's panel over the video isn't in the new look yet)"
+  ]
+ },
+ {
   "version": "0.2.280",
   "date": "2026-12-12",
   "title": "A screen's remote in the new look",
@@ -348,16 +359,6 @@
    "In the new look's player, when English audio is being got from another version (an anime set to Dub, or a show you got English for before), it switches to it as soon as it's ready, as today's player does.",
    "When a version won't play in the new look's player, it tries the next one that your browser can play, up to 3, and each failure shows in Server stats' What went wrong.",
    "A kids profile opening the new look goes to today's page for now, with its own Home, bedtime and Leave."
-  ]
- },
- {
-  "version": "0.2.241",
-  "date": "2026-12-12",
-  "title": "The new look's player learns the intros you skip",
-  "notes": [
-   "In the new look's player, skipping forward by hand early in a show's episode now teaches Encore that show's intro, as today's player does: the next episodes get Skip intro even where TheIntroDB and IntroDB have nothing. With your TheIntroDB key in Account, it offers to send the intro there too.",
-   "When English audio from another version is ready, the new look's player starts in it, as today's player does.",
-   "The new look no longer offers \"Copy stream link\": Encore's versions play only through your server."
   ]
  }
 ]

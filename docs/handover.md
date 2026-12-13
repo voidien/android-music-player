@@ -2,6 +2,11 @@
 
 ## 2026-12-12 from 15:30 CST: an 8-hour /solo stretch (carries on the afternoon's queue): kids profiles in the new look
 
+- **~20:31 the owner in chat: "The new look doesn't [play]back video on android".** Cause: the bridge (0.2.278,
+  `app-engine.ts`) never called the app's `showVideo(true)`, so the app played out of sight; and it ignored the app's
+  Back (`command` `back`) and Down (`overlay`). Fixed as **0.2.281** on its own (fork `encore-app-video` 319c8a496,
+  on 0.2.280's `encore`; worktree `../encore-wt-281v`), ahead of i7: Home's rows move to 0.2.282 (`encore-home-rows`
+  rebased onto it), Edit Home 0.2.283, the YouTube tab 0.2.284. Not yet seen on a real box.
 - **The briefing page** https://claude.ai/artifact/MZ3x6RipbR4ZkgWMuCD4Xf (db collection `picks`; read it with
   `db_list`): unanswered by 15:55, so its defaults: b1 the kids piece first (N21's "until the kids piece is whole");
   b2 no switch this stretch; N40 the bridge stays on its branch; b3 a failed release is fixed and sent again, the
@@ -422,6 +427,7 @@
 - **0.2.278:** the new look per device in the Encore TV app (the owner's N48). Today's Account (web-shared/account.js) sets `encore.newLook` + `encore.next.appPlayer`; `NewLook` in web-tv/app.js opens /next/ as the app starts at Home (after Who's watching?, not when locked); `#/who`. Fork encore-newlook-app: the app bridge (`app-engine.ts`), `lib/encore/new-look.ts`, Settings → The new look on this device, Switch profile → `/#/who`, 423 → today's page. tv_web_test: in a pretend app, on, opens at it, Play to the app's player, off.
 - **0.2.279:** Who's watching? in the new look (the owner's N46: "I like Encore's, just change the appearance"). Fork encore-whos-watching 0a7edaf12: `features/who/who.tsx` (`WhoHost` in the layout, `openWho` from `session.ts` `switchUser`, `?who=1`; `useWhoProfiles` → `useCanSwitch` in Encore's build, kids too; the locked TV's 15/30-minute ways back and the 4-hour ask, as today's `Who`); upstream's Ask when the app opens card hidden. Today's page: `NewLook.open(false, Who.asking())` sends the app's start to `/next/?who=1`. tv_web_test "Who's watching? in the new look" (12 checks); tv_addons_test "its Calendar opens" for a kids profile.
 - **0.2.280:** A screen's remote in the new look (the owner's N47). Fork encore-screen-remote 56b6a16e2: `features/screens/remote.tsx` (`RemoteHost` drawer in the layout, `openRemote` from Cast to a screen's list, now buttons; `useScreen` over `/api/tv/screens/<id>/watch`; today's commands through `/command`); `playback.ts` exports `sponsorMarks`. tv_web_test "A screen's remote in the new look" (7 checks); the 0.2.276 Cast check now expects buttons.
+- **0.2.281:** the new look plays video in the Encore TV app (the owner, ~20:31: "The new look doesn't playback video on android"). Fork encore-app-video: `app-engine.ts` calls `showVideo(true)` with play and `showVideo(false)` with stop and on a failure; the app's Back on its video goes back; Down (overlay) closes at once. Unit test app-engine.test.ts; tv_web_test "the new look in the app".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

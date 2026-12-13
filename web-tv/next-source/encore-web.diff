@@ -9943,15 +9943,20 @@ index 000000000..9a0cc50af
 +}
 diff --git a/packages/web/src/lib/encore/app-engine.test.ts b/packages/web/src/lib/encore/app-engine.test.ts
 new file mode 100644
-index 000000000..129f847ab
+index 000000000..17fb41f00
 --- /dev/null
 +++ b/packages/web/src/lib/encore/app-engine.test.ts
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,175 @@
 +// The bridge to the Encore TV app's player (app-engine.ts), with a fake app. Node alone:
 +//   node --test --experimental-strip-types packages/web/src/lib/encore/app-engine.test.ts
 +import { test } from 'node:test';
 +import assert from 'node:assert/strict';
-+import { appPlayerOn, appPlayJson, encoreAppEngine, APP_PLAYER_KEY } from './app-engine.ts';
++import {
++  appPlayerOn,
++  appPlayJson,
++  encoreAppEngine,
++  APP_PLAYER_KEY,
++} from './app-engine.ts';
 +
 +type Call = [string, ...unknown[]];
 +
@@ -9965,23 +9970,45 @@ index 000000000..129f847ab
 +    resume: () => calls.push(['resume']),
 +    seek: (ms: number) => calls.push(['seek', ms]),
 +    stop: () => calls.push(['stop']),
++    showVideo: (on: boolean) => calls.push(['showVideo', on]),
++    closeOverlay: () => calls.push(['closeOverlay']),
 +  };
-+  g.location = { href: 'https://tv.example/next/#/play/x' };
++  g.location = { href: 'https://tv.example/next/#/play/x', hash: '#/play/x' };
++  g.history = { length: 3, back: () => calls.push(['back']) };
 +  Object.defineProperty(g, 'localStorage', {
 +    configurable: true,
-+    value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) },
++    value: {
++      getItem: (k: string) => store.get(k) ?? null,
++      setItem: (k: string, v: string) => store.set(k, v),
++    },
 +  });
-+  return { calls, store, send: (m: object) => (g.__encoreTVNative as (j: string) => void)(JSON.stringify(m)) };
++  return {
++    calls,
++    store,
++    send: (m: object) =>
++      (g.__encoreTVNative as (j: string) => void)(JSON.stringify(m)),
++  };
 +}
 +
 +const file = (over: Record<string, unknown> = {}) =>
 +  ({
 +    url: '/api/tv/manifest/abc.mpd?k=1',
 +    startMs: 12_500,
-+    item: { Id: 'video:abcdefghijk', Name: 'A video', RunTimeTicks: 3_000_000_000 },
++    item: {
++      Id: 'video:abcdefghijk',
++      Name: 'A video',
++      RunTimeTicks: 3_000_000_000,
++    },
 +    source: { Id: 'yt', Container: 'mp4' },
 +    prefs: {},
-+    subtitles: [{ id: 's1', label: 'English', url: '/api/tv/sub/1.vtt', stream: { Language: 'eng' } }],
++    subtitles: [
++      {
++        id: 's1',
++        label: 'English',
++        url: '/api/tv/sub/1.vtt',
++        stream: { Language: 'eng' },
++      },
++    ],
 +    subtitleDelayMs: 0,
 +    volume: null,
 +    ...over,
@@ -10003,8 +10030,21 @@ index 000000000..129f847ab
 +  assert.equal(j.startMs, 12_500);
 +  assert.equal(j.duration, 300);
 +  assert.equal(j.mime, 'video/mp4');
-+  assert.deepEqual(j.subtitles, [{ id: 's1', lang: 'eng', label: 'English', url: 'https://tv.example/api/tv/sub/1.vtt' }]);
-+  const live = appPlayJson(file({ url: '/api/tv/livetv/play/3/index.m3u8', source: { Id: 'lt', IsInfiniteStream: true } }), 'https://tv.example/');
++  assert.deepEqual(j.subtitles, [
++    {
++      id: 's1',
++      lang: 'eng',
++      label: 'English',
++      url: 'https://tv.example/api/tv/sub/1.vtt',
++    },
++  ]);
++  const live = appPlayJson(
++    file({
++      url: '/api/tv/livetv/play/3/index.m3u8',
++      source: { Id: 'lt', IsInfiniteStream: true },
++    }),
++    'https://tv.example/'
++  );
 +  assert.equal(live.kind, 'hls');
 +  assert.equal(live.live, true);
 +  assert.equal(live.startMs, -1);
@@ -10013,32 +10053,81 @@ index 000000000..129f847ab
 +test('drives the app and hears back from it', () => {
 +  const app = fakeApp();
 +  const events: Record<string, unknown>[] = [];
-+  const engine = encoreAppEngine((e) => events.push(e as Record<string, unknown>), {});
++  const engine = encoreAppEngine(
++    (e) => events.push(e as Record<string, unknown>),
++    {}
++  );
 +  assert.equal(engine.external, 'Encore TV');
 +  engine.load(file());
 +  assert.equal(app.calls[0][0], 'play');
-+  app.send({ type: 'state', id: 'video:abcdefghijk', pos: 20, dur: 300, playing: true });
-+  app.send({ type: 'state', id: 'someone-else', pos: 99, dur: 1, playing: false });
-+  const state = events.filter((e) => e.type === 'state').at(-1) as { state: Record<string, unknown> };
++  // (its video view shown: without it the app plays out of sight, the owner's report, 2026-12-12)
++  assert.deepEqual(app.calls[1], ['showVideo', true]);
++  app.send({
++    type: 'state',
++    id: 'video:abcdefghijk',
++    pos: 20,
++    dur: 300,
++    playing: true,
++  });
++  app.send({
++    type: 'state',
++    id: 'someone-else',
++    pos: 99,
++    dur: 1,
++    playing: false,
++  });
++  const state = events.filter((e) => e.type === 'state').at(-1) as {
++    state: Record<string, unknown>;
++  };
 +  assert.equal(state.state.paused, false);
 +  assert.equal(state.state.durationMs, 300_000);
 +  assert.equal(state.state.started, true);
-+  assert.deepEqual(events.filter((e) => e.type === 'position').at(-1), { type: 'position', positionMs: 20_000 });
++  assert.deepEqual(events.filter((e) => e.type === 'position').at(-1), {
++    type: 'position',
++    positionMs: 20_000,
++  });
 +  engine.setPaused(true);
 +  engine.setPaused(false);
 +  engine.seek(61_000);
-+  assert.deepEqual(app.calls.slice(1).map((c) => c.join(':')), ['pause', 'resume', 'seek:61000']);
++  assert.deepEqual(
++    app.calls.slice(2).map((c) => c.join(':')),
++    ['pause', 'resume', 'seek:61000']
++  );
 +  app.send({ type: 'ended', id: 'video:abcdefghijk' });
 +  assert.equal(events.at(-1)?.type, 'ended');
 +  engine.close();
-+  assert.equal(app.calls.at(-1)?.[0], 'stop');
++  assert.deepEqual(
++    app.calls.slice(-2).map((c) => c.join(':')),
++    ['stop', 'showVideo:false']
++  );
++});
++
++test("the app's Back and Down while its video shows", () => {
++  const app = fakeApp();
++  const events: Record<string, unknown>[] = [];
++  const engine = encoreAppEngine(
++    (e) => events.push(e as Record<string, unknown>),
++    {}
++  );
++  app.send({ type: 'command', name: 'back' }); // (nothing playing: not ours)
++  assert.equal(app.calls.length, 0);
++  engine.load(file());
++  app.send({ type: 'command', name: 'overlay', on: true });
++  assert.deepEqual(app.calls.at(-1), ['closeOverlay']);
++  app.send({ type: 'command', name: 'back' });
++  assert.deepEqual(app.calls.at(-1), ['back']);
++  // a failure: the page and its message, not a stopped picture
++  app.send({ type: 'error', id: 'video:abcdefghijk', message: 'no' });
++  assert.deepEqual(app.calls.at(-1), ['showVideo', false]);
++  assert.deepEqual(events.at(-1), { type: 'failed', error: 'no' });
++  engine.close();
 +});
 diff --git a/packages/web/src/lib/encore/app-engine.ts b/packages/web/src/lib/encore/app-engine.ts
 new file mode 100644
-index 000000000..783271477
+index 000000000..00dee9a2e
 --- /dev/null
 +++ b/packages/web/src/lib/encore/app-engine.ts
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,221 @@
 +/**
 + * Encore TV: the bridge from their player to the Encore TV app's own (ExoPlayer, Android), over the calls today's page
 + * makes (`NativeEngine` in web-tv/app.js: `EncoreTVAndroid.play(json)`, `pause`, `resume`, `seek(ms)`, `stop`; what it
@@ -10062,6 +10151,10 @@ index 000000000..783271477
 +  resume(): void;
 +  seek(ms: number): void;
 +  stop(): void;
++  /** The app's video view on (over the page; a TV: the whole screen) or off. Without it, it plays out of sight. */
++  showVideo?(on: boolean): void;
++  /** The page's panel over the video (Down on a TV) closed. */
++  closeOverlay?(): void;
 +}
 +
 +interface AppMessage {
@@ -10073,13 +10166,16 @@ index 000000000..783271477
 +  buffering?: boolean;
 +  live?: boolean;
 +  message?: string;
++  name?: string;
++  on?: boolean;
 +}
 +
 +type AppWindow = {
 +  EncoreTVAndroid?: EncoreAppBridge;
 +  __encoreTVNative?: (json: string) => void;
 +  localStorage?: Storage;
-+  location?: { href: string };
++  location?: { href: string; hash?: string };
++  history?: { length: number; back(): void };
 +};
 +
 +const win = () => globalThis as unknown as AppWindow;
@@ -10166,6 +10262,13 @@ index 000000000..783271477
 +    } catch {
 +      return;
 +    }
++    // The app's keys while its video shows (MainActivity.handleBack): Back leaves the video, as on today's page; Down
++    // on a TV opens today's panel over it, which the new look doesn't have yet, so it closes again at once
++    if (m.type === 'command' && current) {
++      if (m.name === 'back') leave();
++      else if (m.name === 'overlay' && m.on) call(() => app.closeOverlay?.());
++      return;
++    }
 +    if (!current || m.id !== current) return;
 +    if (m.type === 'state') {
 +      if (m.playing) started = true;
@@ -10176,17 +10279,29 @@ index 000000000..783271477
 +          loaded: true,
 +          paused: !m.playing,
 +          waiting: !!m.buffering,
-+          ...(m.live
-+            ? {}
-+            : { durationMs: Math.max(0, (m.dur ?? 0) * 1000) }),
++          ...(m.live ? {} : { durationMs: Math.max(0, (m.dur ?? 0) * 1000) }),
 +        },
 +      });
 +      // (just after a seek the app still reports where it was)
 +      if (Date.now() - seekAt > 800)
-+        emit({ type: 'position', positionMs: Math.max(0, (m.pos ?? 0) * 1000) });
++        emit({
++          type: 'position',
++          positionMs: Math.max(0, (m.pos ?? 0) * 1000),
++        });
 +    } else if (m.type === 'ended') emit({ type: 'ended' });
-+    else if (m.type === 'error')
-+      emit({ type: 'failed', error: m.message || 'The app could not play this' });
++    else if (m.type === 'error') {
++      // (the page, with its message, instead of a stopped picture: as today's)
++      call(() => app.showVideo?.(false));
++      emit({
++        type: 'failed',
++        error: m.message || 'The app could not play this',
++      });
++    }
++  };
++  /** Back on the app's video: back to the page before the player (which closes this engine), as today's. */
++  const leave = () => {
++    if ((w.history?.length ?? 0) > 1) w.history!.back();
++    else if (w.location) w.location.hash = '#/';
 +  };
 +  const engine: PlayerEngine = {
 +    load(file) {
@@ -10194,11 +10309,17 @@ index 000000000..783271477
 +      current = j.id;
 +      started = false;
 +      call(() => app.play(JSON.stringify(j)));
++      // (the app's video view shows it: without this the app plays it out of sight, sound only, as on the owner's
++      // Android device, 2026-12-12)
++      call(() => app.showVideo?.(true));
 +      emit({ type: 'state', state: { paused: !!file.paused } });
 +      if (file.paused) call(() => app.pause());
 +    },
 +    close() {
-+      if (current) call(() => app.stop());
++      if (current) {
++        call(() => app.stop());
++        call(() => app.showVideo?.(false));
++      }
 +      current = null;
 +      w.__encoreTVNative = was;
 +    },

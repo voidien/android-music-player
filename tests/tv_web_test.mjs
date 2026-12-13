@@ -5833,6 +5833,14 @@ try {
     ok(!!handed && /tt0000047/.test(handed.id) && /^https?:\/\/[^/]+\/api\/tv\/addon\/media\/movie\/tt0000047\//.test(handed.url)
       && await nl.evaluate(() => location.pathname) === "/next/",
       "the new look in the app: Play hands the movie to the app's own player, staying in the new look" + (handed ? "" : " (" + await nl.evaluate(() => location.href) + ")"));
+    // (0.2.281, the owner's report: "The new look doesn't playback video on android") the app's video view shown with
+    // it, as today's page does; the app's Back on it goes back to the page, and the video stops and goes
+    ok(await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "showVideo" && l[1] === true)),
+      "the new look in the app: the app's video view shows what plays (not out of sight)");
+    await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+    ok(await waitFor(nl, () => !/#\/play\//.test(location.hash) && window.__fake.log.some((l) => l[0] === "stop")
+      && window.__fake.log.filter((l) => l[0] === "showVideo").at(-1)?.[1] === false),
+      "the new look in the app: Back on the app's video leaves it, and the video stops and goes");
     await nl.evaluate(() => { window.__fake.P.hold = true; });
     await nl.goto(BASE + "/next/#/settings?tab=account");
     const nlCard = nl.locator("[data-ui=settings-card][data-name=encore-new-look]");

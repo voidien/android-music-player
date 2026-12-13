@@ -239,7 +239,11 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   Today's player, a link, a remote and the admin's pages still open on today's page (the new look sends them there,
   Back returns). The bridge (`lib/encore/app-engine.ts`, `hosts/encore-app.ts`) is on with it: their player hands
   what plays to the app's own player over the calls today's page makes (`EncoreTVAndroid.play`/`pause`/`resume`/
-  `seek`/`stop`, `window.__encoreTVNative` back), so no new app version. The new look's Settings → Account has The
+  `seek`/`stop`, `window.__encoreTVNative` back), so no new app version. Since 0.2.281 (the owner on an Android device: "The new look doesn't
+  playback video"; the app played it out of sight) it also calls `showVideo(true)` with play, as today's page does,
+  and `showVideo(false)` with stop and on a failure; the app's Back on its video (`command` `back`) goes back to the
+  page before the player, and Down on a TV (`overlay`: today's panel over the video, not in the new look yet) calls
+  `closeOverlay` at once. The new look's Settings → Account has The
   new look on this device (`lib/encore/new-look.ts`): Play in the app's player (off: today's player plays it, as
   before) and Back to today's Encore TV (both keys off, today's Home). Its Switch profile opened today's `#/who`
   (Who's watching? over Home; closed without switching, on to the new look again) until 0.2.279 brought Who's
