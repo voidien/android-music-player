@@ -457,6 +457,10 @@ MIGRATIONS = [
      "kind TEXT NOT NULL, item TEXT NOT NULL, h TEXT NOT NULL, info TEXT NOT NULL, first REAL NOT NULL, last REAL NOT NULL, "
      "PRIMARY KEY (user_id, kind, item, h))",
      "DROP TABLE IF EXISTS tv_seen_versions"),
+    # torrents Real-Debrid has taken down (a copyright claim: AIOStreams then sends its "Removed by your debrid" clip;
+    # the owner's Fringe, 2026-12-13): by hash, for everyone, kept 90 days; never picked by itself (tv.removed_marks)
+    ("CREATE TABLE IF NOT EXISTS tv_removed_releases (h TEXT PRIMARY KEY, reason TEXT NOT NULL, at REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_removed_releases"),
 ]
 
 
@@ -1266,6 +1270,25 @@ def add_own_addon(uid, url, manifest):
     else:
         rows.append({"id": None, "url": url, "manifest": manifest, "updated": time.time()})
     _write_own(uid, rows)
+
+
+def reload_own_addons(uid, read):
+    """Every one of the profile's own links read again (Reload: an AIOStreams config changed, its link didn't):
+    read(url) -> its cleaned manifest or an exception. [(name, error or None)], one per link; a link that fails keeps
+    what it had. Each one read gets a new "updated" (in its key: addonset.own_parts), so everything kept from its old
+    answers is asked again."""
+    uid = kid_parent(uid) or uid
+    rows, out = _own_rows(uid), []
+    for r in rows:
+        try:
+            r["manifest"] = read(r["url"])
+            r["updated"] = time.time()
+            out.append((r["manifest"].get("name") or "Your addon", None))
+        except Exception as e:
+            out.append((r["manifest"].get("name") or "Your addon", str(e)[:200] or "failed"))
+    if any(not e for _, e in out):
+        _write_own(uid, rows)
+    return out
 
 
 def only_own_addon(uid, url, manifest):
@@ -2445,6 +2468,25 @@ def wrong_release_set(show, season, rkey, user_id, on=True):
             "DO UPDATE SET user_id=excluded.user_id, at=excluded.at", (show, int(season), rkey, user_id, time.time()))
     else:
         _tx("DELETE FROM tv_wrong_releases WHERE show=? AND season=? AND rkey=?", (show, int(season), rkey))
+
+
+REMOVED_KEEP_DAYS = 90
+
+
+def removed_releases(hashes):
+    """{hash: reason} for the ones Real-Debrid has taken down (kept REMOVED_KEEP_DAYS)."""
+    hs = [h.lower() for h in hashes if h][:500]
+    if not hs:
+        return {}
+    since = time.time() - REMOVED_KEEP_DAYS * 86400
+    return {r["h"]: r["reason"] for r in conn().execute(
+        f"SELECT h, reason FROM tv_removed_releases WHERE at>? AND h IN ({','.join('?' * len(hs))})", (since, *hs))}
+
+
+def removed_release_put(h, reason):
+    _tx("INSERT INTO tv_removed_releases (h, reason, at) VALUES (?,?,?) ON CONFLICT(h) DO UPDATE SET reason=excluded.reason, "
+        "at=excluded.at", (h.lower(), reason, time.time()))
+    _tx("DELETE FROM tv_removed_releases WHERE at<?", (time.time() - REMOVED_KEEP_DAYS * 86400,))
 
 
 def release_shifts(show, season):

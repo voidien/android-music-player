@@ -375,11 +375,31 @@ def _prefetch_done(key, fut):
         app.log("versions not ready early:", str(fut.exception())[:120])
 
 
+def removed_mark(h, reason):
+    """A torrent Real-Debrid has taken down (its addon sent the "Removed by your debrid" clip: app.ErrorVideo), kept for
+    everyone: marked "removed" in Versions…, after the rest, never picked by itself again (the owner's Fringe, 2026-12-13)."""
+    try:
+        app.store.removed_release_put(h, reason)
+        app.log(f"versions: torrent {h[:8]}… marked removed by Real-Debrid ({reason})")
+    except Exception as e:
+        app.log("a removed version couldn't be kept:", str(e)[:120])
+
+
+def removed_marks(found):
+    """Versions whose torrent Real-Debrid has taken down (removed_mark): marked "removed", put after the rest (before
+    another title's)."""
+    gone = app.store.removed_releases([s.get("hash") for s in found if s.get("hash")]) if found else {}
+    if not gone:
+        return found
+    out = [{**s, "public": {**s["public"], "removed": gone[s["hash"]]}} if s.get("hash") in gone else s for s in found]
+    return sorted(out, key=lambda s: 2 if s["public"].get("other") else 1 if s["public"].get("removed") else 0)
+
+
 def addon_streams_for(uid, a, type_, item, fresh=False):
     """A movie's or an episode's versions, kept 30 min per profile; one being got ready early is waited for. A version
     read once (probe.py) says what's really in it (its sound's languages, its picture) over what its name says, for the
     page and for every choice made here (borrowed English, the default pick)."""
-    found = mark_episodes(a, type_, item, with_seen(uid, type_, item, _addon_streams(uid, a, type_, item, fresh)), uid)
+    found = removed_marks(mark_episodes(a, type_, item, with_seen(uid, type_, item, _addon_streams(uid, a, type_, item, fresh)), uid))
     known = probe.many(type_, item) if found else {}
     if not known:
         return found
@@ -390,7 +410,7 @@ def addon_streams_for(uid, a, type_, item, fresh=False):
         return out
     # (one clearly shorter than its episode: after the rest but before another title's, and never picked by itself)
     out = [{**s, "public": {**s["public"], "cut_short": short[s["public"]["v"]]}} if s["public"]["v"] in short else s for s in out]
-    return sorted(out, key=lambda s: 2 if s["public"].get("other") else 1 if s["public"].get("cut_short") else 0)
+    return sorted(out, key=lambda s: 2 if s["public"].get("other") else 1 if s["public"].get("cut_short") or s["public"].get("removed") else 0)
 
 
 def episode_in_list(a, item):
@@ -480,7 +500,7 @@ def _addon_streams(uid, a, type_, item, fresh=False):
 SEEN_KEEP_DAYS = 120
 SEEN_PER_ITEM = 30
 SEEN_DROP = ("cached", "rd", "pinned", "fits", "probe", "other", "episode_said", "title_said", "wrong_release",
-             "season_said", "unsure_season", "shifted", "remapped", "shift", "cut_short", "remembered", "debrid")
+             "season_said", "unsure_season", "shifted", "remapped", "shift", "cut_short", "remembered", "debrid", "removed")
 _SEEN_TIDIED = [0.0]
 
 
@@ -2546,6 +2566,28 @@ class AddonRoutes:
         set_addon(self.uid, self.read_body(), self.user["username"])
         self.send_json(self.addon_state())
 
+    def api_admin_tv_addon_reload(self, qs, uid):
+        """An admin's Reload for a profile's own links (Profiles & server)."""
+        row = self.admin_profile(uid)
+        if not app.store.own_addons(row["id"]):
+            raise ValueError(f"{row['username']} has no addon of their own")
+        done = app.store.reload_own_addons(row["id"], lambda url: addon_link(url)[1])
+        app.log(f"{self.user['username']} (admin) reloaded {row['username']}'s addons: "
+                + ", ".join(f"{n} ({'failed' if e else 'ok'})" for n, e in done)[:200])
+        self.send_json({**self.admin_users(), "reloaded": [{"name": n, **({"error": e} if e else {})} for n, e in done]})
+
+    def api_tv_addon_reload(self, qs):
+        """Reload: every one of the profile's own links read again (the owner, 2026-12-13: "I don't want to have to find
+        the URL each time to refresh it"; an AIOStreams config changed keeps its link), and what was kept from them
+        (rows, versions, details) asked again. {"links": [{"name", "error"?}], ...addon_state}."""
+        app.need_access(self.user, "tv_addons")
+        if not app.store.own_addons(self.uid):
+            raise ValueError("Add your addon (AIOStreams) link first")
+        done = app.store.reload_own_addons(self.uid, lambda url: addon_link(url)[1])
+        app.log(f"{self.user['username']} reloaded their addons: "
+                + ", ".join(f"{n} ({'failed' if e else 'ok'})" for n, e in done)[:200])
+        self.send_json({**self.addon_state(), "reloaded": [{"name": n, **({"error": e} if e else {})} for n, e in done]})
+
     def api_tv_addon_clear(self, qs):
         """Every one of the profile's own links."""
         app.need_access(self.user, "tv_addons")
@@ -2990,7 +3032,8 @@ class AddonRoutes:
         # "not cached yet" clip)
         has = app.store.get_debrid(self.uid) and not getattr(self, "kid", None)
         mine, acct = (debrid.ready_hashes(self.uid), debrid.on_account(self.uid)) if has else ({}, {})
-        ready = [x for x in found if not x["public"].get("other") and not x["public"].get("cut_short") and (x["public"].get("cached") is not False
+        ready = [x for x in found if not x["public"].get("other") and not x["public"].get("cut_short") and not x["public"].get("removed")
+                 and (x["public"].get("cached") is not False
                  or (mine.get(x.get("hash") or "") or {}).get("done") or (x.get("hash") or "") in acct)]
         if not v and ready and not (ready[0]["public"]["v"] in pins):   # (one this device keeps up with before one it doesn't, when that's
             # known: the owner's pick; a pinned one, with the English audio got for it, whatever its speed)
@@ -3126,6 +3169,7 @@ class AddonRoutes:
         light = self.q1(qs, "light") == "1"
         uid = self.uid
         rd_ok = not getattr(self, "kid", None) and bool(app.store.get_debrid(uid))
+        picked = {}
 
         def resolve(fresh=False):
             s = next((x for x in self.addon_streams(a, type_, item, fresh) if x["public"]["v"] == v), None)
@@ -3133,7 +3177,7 @@ class AddonRoutes:
                 s = next((x for x in self.addon_streams(a, type_, item, True) if x["public"]["v"] == v), None)
             if not s:
                 raise LookupError("that version is gone")
-            h = s.get("hash")
+            h = picked["h"] = s.get("hash")
             debrid.played(uid, h)   # (its two weeks to tidying away start again)
             # on the profile's Real-Debrid account: straight from there; a link that fails (fresh) goes back to the addon's
             if rd_ok and h and not fresh:
@@ -3150,6 +3194,10 @@ class AddonRoutes:
         STATS.relay(self.uid, f"a:{type_}:{item}", 1)
         try:
             self.proxy_stream(resolve, type_, item)
+        except app.HTTPError as e:
+            if getattr(e, "error_video", None) == app.ERROR_VIDEO_GONE and picked.get("h"):
+                removed_mark(picked["h"], e.error_video)
+            raise
         finally:
             STATS.relay(self.uid, f"a:{type_}:{item}", -1)
 
@@ -5192,6 +5240,7 @@ ROUTES = [
     ("GET", r"^/api/tv/addon$", TVRoutes.api_tv_addon, False),
     ("POST", r"^/api/tv/addon$", TVRoutes.api_tv_addon_set, False),
     ("DELETE", r"^/api/tv/addon$", TVRoutes.api_tv_addon_clear, False),
+    ("POST", r"^/api/tv/addon/reload$", TVRoutes.api_tv_addon_reload, False),
     ("POST", r"^/api/tv/addon/extra/(\d{1,9})$", TVRoutes.api_tv_addon_extra, False),
     ("POST", r"^/api/tv/addon/links/(\d{1,9})$", TVRoutes.api_tv_addon_link, False),
     ("DELETE", r"^/api/tv/addon/links/(\d{1,9})$", TVRoutes.api_tv_addon_link, False),
@@ -5236,6 +5285,7 @@ ROUTES = [
     ("POST", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_set, True),
     ("POST", r"^/api/admin/tv/addon/several$", TVRoutes.api_admin_tv_addon_several, True),
     ("POST", r"^/api/admin/users/(\d{1,9})/addon/links/(\d{1,9})$", TVRoutes.api_admin_tv_addon_link, True),
+    ("POST", r"^/api/admin/users/(\d{1,9})/addon/reload$", TVRoutes.api_admin_tv_addon_reload, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon/links/(\d{1,9})$", TVRoutes.api_admin_tv_addon_link, True),
     ("DELETE", r"^/api/admin/users/(\d{1,9})/addon$", TVRoutes.api_admin_tv_addon_clear, True),
     ("POST", r"^/api/admin/users/(\d{1,9})/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_profile, True),

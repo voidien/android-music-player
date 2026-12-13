@@ -701,3 +701,21 @@ def test_relay_log_names_the_site_never_the_link():
     e = urllib.error.HTTPError("https://27.download.real-debrid.com/d/ABC123/Red.Dwarf.mkv?k=1", 503, "x", {}, io.BytesIO())
     assert app.source_site(e) == "real-debrid.com"
     assert app.source_site(urllib.error.HTTPError("", 404, "x", {}, io.BytesIO())) == "?"
+
+
+def test_addon_error_video_is_never_followed():
+    """AIOStreams' "Removed by your debrid" clip (a redirect to its /static/<reason>.mp4) fails the version, so the
+    device tries another (the owner's Fringe, 2026-12-13); a real file's address is left alone."""
+    import urllib.request
+    import app
+    assert app.error_video_of("https://aio.example/static/unavailable_for_legal_reasons.mp4") == "unavailable_for_legal_reasons"
+    assert app.error_video_of("https://aio.example/static/downloading.mp4") == "downloading"
+    assert app.error_video_of("https://dl.example/d/ABC/static.mp4") is None
+    assert app.error_video_of("https://dl.example/static/Fringe.S01E01.mp4") is None
+    h = app._SameHostsRedirects(("example",))
+    req = urllib.request.Request("https://aio.example/playback/x")
+    try:
+        h.redirect_request(req, None, 302, "Found", {}, "https://aio.example/static/unavailable_for_legal_reasons.mp4")
+        raise AssertionError("followed the error video")
+    except app.ErrorVideo as e:
+        assert e.code == 451 and e.why == "unavailable_for_legal_reasons"

@@ -53,7 +53,7 @@ def own_parts(uid):
         base = addons.base_of(a["url"])[1]
         out.append({"id": OWN if n == 0 else f"{OWN}.{a['id']}", "own": True, "kind": "stremio",
                     "name": a["manifest"].get("name") or "Your addon", "manifest": a["manifest"], "base": base,
-                    "key": _key(base), "impl": None, "url": a["url"]})
+                    "key": _key(f"{base}|{a.get('updated') or ''}"), "impl": None, "url": a["url"]})   # (read again by Reload: a fresh key)
     return out
 
 

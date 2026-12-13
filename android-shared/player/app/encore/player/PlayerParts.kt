@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.session.CacheBitmapLoader
@@ -50,8 +51,8 @@ object PlayerParts {
 
     /** What plays comes through `data` (the app's own: signed in to the server, or its offline copies); a load that
      *  fails is tried 6 times before the player gives up. */
-    fun sources(context: Context, data: DataSource.Factory): DefaultMediaSourceFactory =
-        DefaultMediaSourceFactory(context)
+    fun sources(context: Context, data: DataSource.Factory, extractors: ExtractorsFactory? = null): DefaultMediaSourceFactory =
+        (if (extractors != null) DefaultMediaSourceFactory(context, extractors) else DefaultMediaSourceFactory(context))   // (Encore TV: DvFallback)
             .setDataSourceFactory(data)
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
 

@@ -879,6 +879,10 @@ try {
   await page.waitForFunction(() => document.querySelectorAll("#addon-links .addon-link").length === 1
     && document.querySelector("#addon-links .addon-link b").textContent === "AIOStreams web" && !document.querySelector("#addon-order"));
   ok(true, "Account: one of them removed; the other stays");
+  // Reload (the owner, 2026-12-13: "I don't want to have to find the URL each time to refresh it")
+  await page.click("#addon-reload");
+  await page.waitForFunction(() => /Reloaded AIOStreams web/.test(document.querySelector("#toast")?.textContent || "") && document.querySelector("#addon-reload:not([disabled])"));
+  ok(!(await page.innerHTML("#addon-panel")).includes("/addon/web/"), "Account: Reload reads your addon again from the link kept (no pasting it)");
   await page.goto(BASE + "/#/movies");
   await page.waitForSelector("#m-rows .tcard");
   ok((await page.$$eval(".watch-tabs .chip", (c) => c.map((x) => x.textContent))).join() === "Movies,Shows,Anime"
@@ -2400,6 +2404,15 @@ try {
     await page.reload();   // (only the hash changed: the page keeps a list 2 minutes)
     await page.waitForFunction(() => /YouTube/.test(document.querySelector("h1")?.textContent || "") && /First Video/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 15000 });
     await noError("YouTube in Discover, Liked videos");
+    // Clear history beside History, as today's History page (found with the side-by-side pictures); not on the other lists
+    // (not clicked here: later checks read History)
+    const clearOnLiked = await page.$("[data-ui=youtube-clear-history]");
+    await page.goto(BASE + "/next/#/discover/view:yt:all?genre=History");
+    await page.locator("[data-ui=youtube-clear-history]").waitFor({ timeout: 15000 });
+    await page.locator("[data-ui=youtube-clear-history]").click();
+    await page.locator("[role=dialog],[role=alertdialog]").getByText("Clear your Encore TV history?").waitFor({ timeout: 10000 });
+    await page.keyboard.press("Escape");
+    ok(!clearOnLiked, "the new look's YouTube: History has Clear history (asked first), as today's History page; Liked videos hasn't");
     // (its place from earlier here forgotten: their player resumes there, and the test clip is 6 s of a "5 min" video)
     await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }));
     await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
@@ -2994,6 +3007,24 @@ try {
     await page.goto(BASE + "/next/#/discover/view:anime:all");
     await page.waitForFunction(() => /Watching/.test(document.body?.innerText || "") && /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     ok(true, "the new look: Anime's filters are your list's statuses, This season and Trending");
+    // (0.2.326, found with the side-by-side pictures) Anime, All: your list's anime airing this week, as today's tab
+    {
+      const airing = page.locator("[data-ui=anime-airing]");
+      await airing.waitFor({ timeout: 15000 });
+      const rows = (await airing.locator("[data-ui=anime-airing-row]").allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
+      ok(rows.some((r) => /Trending Anime · Ep 3/.test(r)), "the new look's Anime: Airing this week, its time, name and episode, as today's tab (" + rows.join(" | ") + ")");
+      await page.goto(BASE + "/next/#/discover/view:anime:all?genre=Trending");
+      await page.waitForFunction(() => /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+      await page.waitForTimeout(500);
+      ok(!(await page.locator("[data-ui=anime-airing]").count()), "the new look's Anime: Airing this week only under All");
+      // its cards' corner, as today's: the next episode and when while it airs, else ★ its score (AniList's, so on
+      // This season's and Trending's cards; your list's cards have neither, on today's page too)
+      const corners = page.locator("[data-ui=video-corner][data-kind=anime]");
+      await corners.first().waitFor({ timeout: 15000 });
+      const said = (await corners.allInnerTexts()).map((x) => x.trim());
+      ok(said.some((x) => /^★ \d/.test(x) || /^Ep \d+ /.test(x)), "the new look's Anime: a card's corner says ★ its score or its next episode, as today's (" + said.join(" | ") + ")");
+      await page.goto(BASE + "/next/#/discover/view:anime:all");
+    }
     // (0.2.324) an anime you're watching says the episode you're on under its card, as today's Anime tab (Ep 3 / 4)
     {
       const subs = await page.waitForFunction(() => {
@@ -3056,7 +3087,7 @@ try {
         body: JSON.stringify(b ? { id: 1001, status: b.status, progress: b.progress, score: b.score || 0, audio: b.audio } : { id: 1001, remove: true }) }), before);
       const series = await page.evaluate(() => fetch("/api/tv/addon/meta/series/tt0000002").then((r) => r.json()));
       await page.goto(BASE + "/next/#/item/series:tt0000002");
-      await page.locator("[data-ui=item-page] h1, [data-ui=item-page] img[alt]").first().waitFor({ timeout: 20000 });
+      await page.locator('[data-ui=item-page] h1, [data-ui=item-page] img[alt]:not([alt=""])').first().waitFor({ timeout: 20000 });   // (not the backdrop, alt="": hidden until it loads, 0.2.323)
       ok(!series.anilist === !(await page.locator("[data-name=encore-anime]").count()), "…and only an anime's page has it");
     }
     await page.goto(BASE + "/next/#/");

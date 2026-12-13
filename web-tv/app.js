@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.325";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.326";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3911,13 +3911,16 @@ const Titles = (() => {
     if (!vs?.length) return null;
     // (the addon's first, a Ready one before one that isn't, one this device keeps up with before one it doesn't: v.fits, the
     // server's measure of how fast video reaches it; the owner's pick, 2026-11-06)
-    const ready = (v) => !v.other && !v.cut_short && (v.cached !== false || v.rd?.ready);   // (short: clearly shorter than its episode, probe.short_marks)
-    if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => ready(v) && v.fits !== false) || vs.find(ready) || vs[0];
+    const ready = (v) => !v.other && !v.cut_short && !v.removed && (v.cached !== false || v.rd?.ready);   // (short: clearly shorter than its episode, probe.short_marks)
+    // (and in the app, one with colours this device shows right before Dolby Vision only, without a Dolby Vision decoder
+    // here: the owner's Pixel, 2026-12-13; the app plays its picture, DvFallback.kt, but its colours are wrong)
+    const right = (v) => ready(v) && !dvOnlyHere(v);
+    if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => right(v) && v.fits !== false) || vs.find(right) || vs.find(ready) || vs[0];
     const exact = vs.find((v) => v.v === like.v && !v.other);   // (not one marked since: another episode's, Wrong episode?)
     if (exact) return exact;
     let top = null, score = -Infinity;
     vs.forEach((v, i) => {   // (one the debrid service doesn't have yet plays its "not cached" clip: a Ready one first)
-      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) - (v.cut_short ? 1500 : 0) - (v.remembered && v.cached === false && !v.rd?.ready ? 1500 : 0) - (v.unsure_season ? 300 : 0)
+      const n = (webOk(v) ? 1000 : 0) - (dvOnlyHere(v) ? 500 : 0) - (v.cached === false && !v.rd?.ready ? 300 : 0) - (v.other ? 2000 : 0) - (v.cut_short ? 1500 : 0) - (v.removed ? 1500 : 0) - (v.remembered && v.cached === false && !v.rd?.ready ? 1500 : 0) - (v.unsure_season ? 300 : 0)
         - (v.fits === false ? 400 : 0) + alike(v, like) - i * 0.5;   // (too big for this connection: one that fits first)
       if (n > score) { score = n; top = v; }
     });
@@ -3997,6 +4000,7 @@ const Titles = (() => {
       : v.other ? (v.episode_said ? `⚠ its file says ${v.title_said ? `"${v.title_said}"` : "another title"}: episode ${v.episode_said}, not this one`   // (addons.other_episodes)
       : v.wrong_release ? "⚠ plays another episode: its release numbers this season another way (Wrong episode?)"
       : v.season_said ? `⚠ says season ${v.season_said}: maybe another season` : "⚠ maybe another title")   // (addons.other_titles: another year, or a show's episodes; other_seasons: another season)
+      : v.removed ? "⚠ Real-Debrid removed this one (a copyright claim): it plays a short notice instead"   // (tv.removed_marks: never picked by itself)
       : v.cut_short ? `⚠ ${v.cut_short.min} min, the episode is ${v.cut_short.of} min: maybe cut short`   // (probe.short_marks: never picked by itself)
       : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
@@ -6521,7 +6525,7 @@ function wrongEpisode(k, p, show, which = null, back = null, name = "") {
       await mark(true);
       toast("Marked. Finding another version…", 30000);
       const vs = (await api(`/api/tv/addon/streams/${p.kind}/${enc(p.item)}`, { timeout: 60000 })).versions || [];
-      const next = Titles.best(vs.filter((v) => v.v !== was && !v.other && !v.cut_short && !(v.remembered && v.cached === false && !v.rd?.ready) && Titles.webOk(v)), vs.find((v) => v.v === was) || null);
+      const next = Titles.best(vs.filter((v) => v.v !== was && !v.other && !v.cut_short && !v.removed && !(v.remembered && v.cached === false && !v.rd?.ready) && Titles.webOk(v)), vs.find((v) => v.v === was) || null);
       if (!next) { toast(`Marked. No other version of ${said} plays here: pick one in Versions…`, 10000, undo); if (back) back(); return; }
       await play(next.v, [`Marked: playing ${Titles.label(next)} from the start`, undo]);
     } catch (er) { toast(er.message, 8000); }
@@ -9092,6 +9096,7 @@ async function addonPanel(el) {
     <p class="muted small" style="margin-top:0">From your own Stremio addons, such as your AIOStreams: paste an install link (Save &amp; Install → Direct Manifest URL, ending in /manifest.json). Each profile has its own. A link holds your configuration's password: it stays on your server and isn't shown again.</p>
     ${links.length ? `<div id="addon-links">${links.map((x, i) => `<div class="sb-row addon-link" data-link="${x.id}"><span><b>${esc(x.name)}</b> <span class="muted small">${esc(x.host)}${x.version ? ` · ${esc(x.version)}` : ""} · ${x.catalogs} catalog${x.catalogs === 1 ? "" : "s"}</span></span>
       ${st.locked ? "" : `<span class="link-acts">${links.length > 1 ? `<button class="btn small" data-lact="up" ${i ? "" : "disabled"} aria-label="Move ${esc(x.name)} up">↑</button><button class="btn small" data-lact="down" ${i < links.length - 1 ? "" : "disabled"} aria-label="Move ${esc(x.name)} down">↓</button>` : ""}<button class="btn small" data-lact="remove"${i ? "" : ' id="addon-remove"'}>Remove</button></span>`}</div>`).join("")}</div>
+      <p class="muted small" id="addon-reload-row">Changed your addon's settings? <button class="btn small" id="addon-reload">Reload</button> reads ${links.length > 1 ? "them" : "it"} again: new rows and versions, no need to paste the link.</p>
       ${links.length > 1 ? '<p class="muted small" id="addon-order">Home shows all their rows, in this order, and Versions… lists every one\'s versions (the same file once).</p>' : ""}` : ""}
     ${st.locked ? `<p class="note" id="addon-locked">Your admin manages this profile's addons${st.configured ? "" : ": ask them to add one"}.</p>` : `<form class="row-form" id="addon-form" autocomplete="off">
       <input class="field" name="url" type="url" inputmode="url" placeholder="${st.configured ? "Paste another addon's link to add it" : "https://…/manifest.json"}" required>
@@ -9114,6 +9119,16 @@ async function addonPanel(el) {
     e.target.querySelector("button").disabled = true;
     try { const r = await api("/api/tv/addon", { method: "POST", body: { url, add: true }, timeout: 45000 }); toast(`Added ${r.links?.at(-1)?.name || r.name}`); addonPanel(el); }
     catch (er) { $("#addon-err").textContent = er.message; e.target.querySelector("button").disabled = false; }
+  };
+  const reload = $("#addon-reload");
+  if (reload) reload.onclick = async () => {   // (every own link's manifest read again, and its kept answers dropped: tv.api_tv_addon_reload)
+    reload.disabled = true; reload.textContent = "Reloading…";
+    try {
+      const r = await api("/api/tv/addon/reload", { method: "POST", timeout: 60000 });
+      const bad = (r.reloaded || []).filter((x) => x.error);
+      toast(bad.length ? `Couldn't reload ${bad.map((x) => `${x.name}: ${x.error}`).join("; ")}` : `Reloaded ${(r.reloaded || []).map((x) => x.name).join(", ")}`);
+      addonPanel(el);
+    } catch (er) { toast(er.message); reload.disabled = false; reload.textContent = "Reload"; }
   };
   el.querySelectorAll("[data-extra]").forEach((box) => box.addEventListener("change", async () => {
     box.disabled = true;

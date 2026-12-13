@@ -15,7 +15,7 @@
 - **s1:** yt-dlp's "does not have a streams tab" was only in the error's `.raw`, so a bell channel that never streamed
   counted as a failure every hour; `live_now` now skips such a channel for 24 h (`NO_STREAMS`).
 - **Released:** 0.2.321 (s1, n5, n4, release.sh), 0.2.322 (YouTube cards), 0.2.323 (more gaps), 0.2.324 (anime line,
-  short-copy check, relay log, Red Dwarf's release key), 0.2.325 (versions seen before); lines below.
+  short-copy check, relay log, Red Dwarf's release key), 0.2.325 (versions seen before), 0.2.326 (Anime's Airing this week, Live TV's empty page, AIOStreams' error videos never played); lines below.
 - **0.2.322 failed Checks once:** a playlist's card now names its channel, so "YouTube's search, Playlists only" saw
   "Fake Channel" in the lists row. The filter check reads the cards' links now (`ytchannel:`/`ytlist:`).
 - **The owner's Red Dwarf (14:34, the TEST profile):** S1E1's 1080p copy wouldn't start and the player fell back to
@@ -68,6 +68,56 @@
   Closest in AIOStreams: Zilean and StremThru Torz (both use DMM's hashlists); and its filters (excludeUncached,
   deduplicator single_result, resultLimits per resolution/quality/addon/releaseGroup) cut lists down. The owner's to
   change; nothing touched.
+- **0.2.326 (fork `encore-tv-gaps-326` from 7208ce281):** the new look's Anime, All, has today's Airing this week
+  (`animeAiring`/`airsLabel` in `lib/encore/anime.ts` from `/api/tv/anime/home`'s `airing`; `AnimeAiring` in
+  `app/discover/page.tsx`), and Live TV with nothing to show says where it comes from, with Profiles & server for an
+  admin (`NoLiveTv` in `app/live-tv/page.tsx`). 0.2.323's pictures: the rest of the YouTube gaps are closed (video
+  page's subscribers and likes, round channels, no broken pictures); a missing thumbnail still shows the card's title
+  where today's shows Encore's mark (left: real videos have thumbnails).
+- **0.2.326, AIOStreams' error videos (the owner, 15:31, Fringe S1E1: "Removed by your debrid" played as the episode,
+  2 min):** AIOStreams redirects a version it can't serve to its `/static/<reason>.mp4` (static-errors.ts). `app.py`:
+  `_SameHostsRedirects` never follows one (`error_video_of`, `ERROR_VIDEOS`), raises `ErrorVideo` (451 taken down,
+  else 424); `proxy_stream` logs `relay: … the addon sent its error video (<reason>)`, notes it in What went wrong,
+  answers the device 451/424 (not 502, which the page reads as the server away), so the page's failover tries
+  another version. test_tv `test_addon_error_video_is_never_followed`. Part 2, remembered: a 451 (taken down) from
+  `api_tv_addon_media` keeps its hash for everyone, 90 days (`tv.removed_mark`, store `tv_removed_releases`,
+  `removed_releases`/`removed_release_put`); `tv.removed_marks` in `addon_streams_for` marks it `public.removed`, after
+  the rest (before another title's); skipped by the play route's `ready`, `Titles.best`/failover and the fork's
+  `bestVersion`; Versions… says "⚠ Real-Debrid removed this one (a copyright claim)". tests/test_removed.py.
+- **0.2.326, Reload (the owner, 15:37: "Can we reload the add-ons, or give a reload button? I don't want to have to find
+  the URL each time to refresh it"):** Account → Movies & shows → Reload (`#addon-reload`, `POST /api/tv/addon/reload`)
+  and the new look's Profiles & server → a profile → Reload addon(s) (`reload-addon` in the fork's
+  `app/admin/addons.tsx`, `POST /api/admin/users/<id>/addon/reload`): `store.reload_own_addons` reads every own link's
+  manifest again from the link kept (one that fails keeps what it had) and stamps `updated`, which is now in each own
+  part's key (`addonset.own_parts`), so every cache keyed by it (rows, versions, details, subtitles) asks again. Added
+  addons (admin's, for everyone) aren't reloaded by it yet. Checks: test_removed, tv_addons_test, tv_web_test.
+- **0.2.326, YouTube's Clear history in the new look** (found in 324's side-by-side pictures): YouTube's library with
+  History picked has Clear history beside Your playlists, asked first (`YoutubeClearHistory` in the fork's
+  `app/discover/page.tsx`, `clearHistory`/`isHistoryList` in `lib/encore/youtube.ts`; `DELETE /api/tv/history`, which
+  also forgets where you stopped, as today's). Looked at and left: a channel's Playlists row above its Videos (Videos is
+  an endless grid, so a row under it couldn't be reached); the gap before a channel's or playlist's name is its picture,
+  which the Checks' fake server can't load. Also: the anime page check in tv_web_test waits for the title, not the
+  backdrop (`img[alt=""]`, hidden until it loads since 0.2.323), which failed the 0.2.323 commit's own run twice.
+- **0.2.326 + the TV app, Dolby Vision on a device without its decoder (the owner, 16:00: "A lot of releases,
+  especially 4k ones play back with black video and only sound on android app, in new and old look"; their Pixel has
+  no Dolby Vision decoder):** Media3 1.8 marks a DV track video/dolby-vision and falls back to a plain decoder only for
+  profiles 4, 8, 9, 10 (`MediaCodecUtil.getAlternativeCodecMimeType`); profile 7 (UHD Blu-ray remuxes, HDR10 underneath)
+  and 5 (WEB-DL "DV") got no decoder, so the video renderer said unsupported and only the sound played.
+  `android-tv/.../DvFallback.kt` (only when the device has no DV decoder): an ExtractorsFactory wrapping
+  DefaultExtractorsFactory whose TrackOutputs relabel those formats as their base layer's codec (HEVC/AVC/AV1, codecs
+  null, colours kept): profile 7 plays as HDR10; profile 5 shows a picture with wrong colours. `PlayerParts.sources`
+  takes the factory (the music app unchanged). Unit test DvFallbackTest. The page (`Titles.best`) and the fork's
+  `bestVersion` put a DV-only version after the rest in the app on such a device (`dvOnlyHere`). Needs the TV app's
+  next build (`tools/publish_apk.sh tv`; the owner OK'd it at 16:03). Not tried on the Pixel before release.
+- **0.2.326, anime cards' corner in the new look** (324's pictures): the next episode and when while it airs, else ★
+  AniList's score, as today's Anime tab (`animeCorner`, tag `encore-corner:` in the fork's `lib/encore/anime.ts`, shown by
+  `VideoCorner` as `data-kind=anime`). tv_web_test checks it under Anime, All.
+- **15:32 the owner's format (the owner: "update the format to be a little better"):** Tamtaro's custom format
+  (superscripts, small caps, zero-width spacing; no ⏱️/🌱/🗣️ for Encore to read) replaced by a clean one in Prism's
+  style that Encore parses: name `1080p ⚡ Ready (RD)` / `⏳ Not ready (RD)`, lines title · quality/HDR/encode/⏱️ ·
+  🎧/🔊/🗣️ flags/📝 flags · 📦/📊/🌱/📅 · 🏷️/📡/🔍 addon. Saved as formatter `custom` and as saved formats "Encore
+  (2026-12-13)" and "Tamtaro (before Encore's, 2026-12-13)" (switch back in the configure page). Backup before:
+  `data/encore-cfg-backup-2026-12-13T21-31-56-742Z.json` on the box. Script `aios/cfg.mjs` mode `format`.
 - **Gaps seen in the pictures and left as they are (by design, earlier decisions):** Discover opens on Your list
   (today's Watch opens on For you), a title's Follow and Remind me sit in its ≡ menu, and the Crew row is below the
   picture's frame.
@@ -659,6 +709,7 @@
 - **0.2.323:** solo 5 gaps (side-by-side pictures). Fork `encore-tv-gaps-323`: `useVideoLine` adds `subscribersText`/`likesText` (youtube.ts, today's n0 shape: 1.0K); `roundCard` (video-corner.tsx: `ytchannel:<id>` only) → PosterCard `round` (`data-round`, rounded-full, centred name) in items-row, mixed-grid, search, collection; `LiveHeading` (red LIVE) on Home's and Subscriptions' Live now; `CachedImage` hides itself on error (Encore) and replaces raw `<img>` in youtube-related, youtube-queue, subscriptions, playlists, alerts; PersonCard shows initials when a photo fails; your-stats channel label `name || id || '?'`; router maps TMDB "Creator" crew to Creator. tv_web_test: item-video-line with subscribers and likes, round channel card, related thumbnails hidden on error, no blank Most watched on YouTube line.
 - **0.2.324:** solo 5 gaps and the owner's Red Dwarf. Fork `encore-tv-gaps-324`: anime.ts `listLine` (an anime on your list: Ep N / M while watching, else its status and score, as today's Anime tab) as `Taglines`, shown by `itemSubtitle` for `series|movie:kitsu:`; your-stats leaves out titles with 0 seconds; playback.ts `bestVersion` skips `cut_short` and its description warns. Server: `probe.short_marks` (`cut_short`: shorter than another read copy, or than TMDB's runtime when another episode of the season reaches its own; store `probe_for_prefix`), `tv.addon_streams_for` sorts them before `other`, skipped by the play route, borrow, debrid's next episode, `Titles.best` and failover, Versions' "⚠ … maybe cut short"; `proxy_stream` logs the source's HTTP status and site (`source_site`, never the link) and notes it in What went wrong (service "a version's source (<site>)"); `addons.release_key`: a file saying nothing after its title but its container, or no episode, is told apart by `public["torrent"]` (sha256 of its hash, 12 hex; `clean_stream`). Checks: test_epshift short copies, test_tv source_site, test_addons "numbered another way", tv_web_test Anime's Ep N / M and a cut-short version never picked; SIDE_BY_SIDE gains 12-channel and 13-playlist, and its TV-size pictures use `isMobile` so the new look lays out at the viewport width the TV app uses (1280, `useWideViewPort`).
 - **0.2.325:** the owner's "having a history for versions could help" (15:02). `tv.seen_record` (each fresh ask in `_addon_streams`) keeps a Real-Debrid profile's listed versions with a torrent in store `tv_seen_versions` (public facts minus `SEEN_DROP`, the hash, mime; never a link; `SEEN_PER_ITEM` 30, `SEEN_KEEP_DAYS` 120); `tv.with_seen` (in `addon_streams_for`, before `mark_episodes`) adds the ones missing today after the rest: `remembered`, `cached` False unless on the account, the line "Seen before (date): …", `url` "" (the play route: Get it ready first; `version_source`: none). Page: `Titles.best` and failover skip one not ready. Checks: test_seen.
+- **0.2.326:** the new look's gaps, found with the side-by-side pictures: Anime, All, says your list's anime airing this week (`animeAiring`, `airsLabel` in the fork's `lib/encore/anime.ts`; `AnimeAiring` in `app/discover/page.tsx`), as today's Anime tab; Live TV with nothing to show says where it comes from, with Profiles & server for an admin (`NoLiveTv`). Checks: tv_web_test (Airing this week under All only). AIOStreams' error videos: `app.error_video_of`/`ErrorVideo` in `_SameHostsRedirects`, `proxy_stream` answers 451/424 (test_tv `test_addon_error_video_is_never_followed`). A removed hash is remembered (`tv.removed_marks`, store `tv_removed_releases`; test_removed). Reload: `POST /api/tv/addon/reload` and the admin's, `store.reload_own_addons`, `updated` in `addonset.own_parts`' key (tv_addons_test, tv_web_test, the fork's `reload-addon`). YouTube's Clear history in the new look (`YoutubeClearHistory`). Anime cards' corner (`animeCorner`). Dolby Vision 5/7 on a device without its decoder: the TV app's `DvFallback` (DvFallbackTest), `dvOnlyHere` in `Titles.best` and the fork's `bestVersion`.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
