@@ -1,3 +1,3 @@
-commit 833b070ffa
-branch encore-live-hls
+commit 834468964a
+branch encore-app-corner2
 source AIOStreams' web app (AGPL-3.0) with Encore's changes; the source: Account → Source code
