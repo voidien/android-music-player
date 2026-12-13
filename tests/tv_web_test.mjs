@@ -2787,12 +2787,28 @@ try {
       ok(await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.innerText || "";
         return /1,000 subscribers/.test(r) && /Fake Channel • 2 videos/.test(r); }, null, { timeout: 20000 }).then(() => true, () => false),
         "the new look: YouTube's search says a channel's subscribers and a playlist's videos under their cards, as today's");
+      // (0.2.323) a channel's card is round, a playlist's isn't, as today's
+      ok(await page.evaluate(() => {
+        const card = (kind) => [...document.querySelectorAll("[data-row='search:youtube-lists'] [data-ui=poster-card]")]
+          .find((a) => decodeURIComponent(a.getAttribute("href") || "").includes(kind + ":"));
+        const ch = card("ytchannel"), pl = card("ytlist");
+        return !!ch && ch.hasAttribute("data-round") && (() => { const f = ch.querySelector("[data-ui=poster-card-image]"); return parseFloat(getComputedStyle(f).borderTopLeftRadius) >= f.offsetWidth / 2; })()
+          && !!pl && !pl.hasAttribute("data-round");
+      }), "the new look: YouTube's search shows a channel's card round, a playlist's not, as today's");
       // (0.2.322) a video's page: channel · views · age under its name (not as a tagline), as today's watch page
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
-      ok(await page.waitForFunction(() => /Fake Channel · 1.2K views · .*ago/.test(document.querySelector("[data-ui=item-video-line]")?.textContent || "")
+      // (0.2.323) with its channel's subscribers and its likes, as today's watch page
+      ok(await page.waitForFunction(() => /Fake Channel · 1\.0K subscribers · 1\.2K views · .*ago · 10 likes/.test(document.querySelector("[data-ui=item-video-line]")?.textContent || "")
         && !document.querySelector("[data-ui=item-tagline]"), null, { timeout: 20000 }).then(() => true, () => false),
-        "the new look: a YouTube video's page says its channel, views and age under its name");
+        "the new look: a YouTube video's page says its channel and subscribers, views, age and likes under its name: "
+        + await page.evaluate(() => document.querySelector("[data-ui=item-video-line]")?.textContent || "(none)"));
+      // (0.2.323) a picture that fails to load is hidden (its frame shows), not the browser's broken-picture mark
+      ok(await page.waitForFunction(() => {
+        const imgs = [...document.querySelectorAll("[data-ui=youtube-related-video] img")];
+        return imgs.length > 0 && imgs.every((i) => i.complete && (i.naturalWidth > 0 || getComputedStyle(i).visibility === "hidden"));
+      }, null, { timeout: 15000 }).then(() => true, () => false),
+        "the new look: Related videos' thumbnails that don't load are hidden, not broken-picture marks");
       // (0.2.322) Recent searches: one list for today's page and the new look
       await page.goto(BASE + "/#/");
       await page.waitForFunction(() => typeof store !== "undefined" && typeof ukey === "function" && !!state.me, null, { timeout: 20000 });
@@ -3698,6 +3714,11 @@ try {
     await chTile.waitFor({ timeout: 15000 });
     ok(!!(await chTile.locator(`a[href*="${encodeURIComponent("channel:" + actCh.id)}"], a[href*="channel:${actCh.id}"]`).count()),
       "the new look: Activity lists a Live TV channel watched today, linked to its page");
+    // (0.2.323) Most watched on YouTube: a channel kept without its name says its id (or ?), as today's, not a blank line
+    await page.waitForSelector("[data-ui=encore-top][data-name=channels] li", { timeout: 5000 }).catch(() => {});
+    const ytTop = await page.evaluate(() => [...document.querySelectorAll("[data-ui=encore-top][data-name=channels] li")]
+      .map((li) => (li.children[1]?.textContent || "").trim()));
+    ok(ytTop.every(Boolean), `the new look: Activity's Most watched on YouTube has no blank line (${ytTop.length} rows: ${ytTop.join(", ")})`);
     // Live TV's Discover in the new look (0.2.221): what's on by when and kind; one starting soon sets Remind me, Encore's
     // (the guide read again first: the mock's Weather then always starts within the hour)
     await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels[0].id.split(":")[1])

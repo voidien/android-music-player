@@ -1,5 +1,24 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
+
+- **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
+  the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
+  stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
+  with the side-by-side pictures, released in batches.
+- **How the new look reaches a release now (n5):** a candidate carries only `web-tv/next-source/` (`sh
+  tools/build_next.sh --source` after committing in the fork: Encore's diff against AIOStreams' tag, and BUILD naming
+  the fork commit). Checks applies it to AIOStreams' public tag (`tools/next_from_source.sh`), builds, tests that
+  build and uploads it as `web-tv-next`; `tools/release.sh gh` downloads that artifact from the green run, checks its
+  BUILD commit and commits it as `web-tv/next/`. `web-tv/next/` in a candidate is stale on purpose. No secrets: the
+  fork itself stays on the forge.
+- **s1:** yt-dlp's "does not have a streams tab" was only in the error's `.raw`, so a bell channel that never streamed
+  counted as a failure every hour; `live_now` now skips such a channel for 24 h (`NO_STREAMS`).
+- **Released:** 0.2.321 (s1, n5, n4, release.sh), 0.2.322 (YouTube cards), 0.2.323 (more gaps); lines below.
+- **Gaps seen in the pictures and left as they are (by design, earlier decisions):** Discover opens on Your list
+  (today's Watch opens on For you), a title's Follow and Remind me sit in its ≡ menu, and the Crew row is below the
+  picture's frame.
+
 ## 2026-12-13 from 10:12 CST: a 4-hour /solo stretch (4): YouTube first-class in the new look
 
 - **The briefing (10:12):** all of the TV app's YouTube buttons in the new look, why YouTube failed on a first try, what
@@ -584,6 +603,7 @@
 - **0.2.320:** the owner at 12:17 (phone screenshot), after 0.2.319's description fix. Fork `encore-tv-yt-watch-line`: `app/item/_components/youtube-related.tsx` `useVideoLine(item)` (the watch answer's channel, `viewsText(views)` and `relativeTime(published)`) is `features/player/app-watch-page.tsx`'s line for a video (`[data-ui=app-watch-line]`); `useVideoDescription` no longer shows the lists' "channel · views" Overview as a description (only if the watch answer fails). tv_web_test, in the app block after "closing the corner player…": "(0.2.320…) a YouTube video under the app's video: its channel, views and date…" and Related playing.
 - **0.2.321:** solo 5 (the owner's 14:15 briefing). s1: `ytv.live_now` looks for "does not have a streams tab" in the error's `.raw`/cause (iota's log: 11 bell channels, ~1,000 a day) and skips such a channel for a day (`NO_STREAMS`); test_tv "live_now a channel that never streamed". n5: `tools/build_next.sh --source` (diff only, `web-tv/next-source/BUILD`: commit/branch/base), `tools/next_from_source.sh` (AIOStreams' tag + diff → `build_next.sh --ci`), checks.yml builds it with Node 24 before the checks and uploads `web-tv-next`; `release.sh gh` downloads it from the green run and checks its BUILD commit. n4: tv_web_test SIDE_BY_SIDE at 1280x800 and 960x540 isTV (`-tv.png`). release.sh's handover step takes the old version's last line, either shape.
 - **0.2.322:** solo 5 gaps (side-by-side pictures). Fork `encore-tv-yt-cards`: youtube.ts `videoItem` sets `Taglines` (channel · views), `Tags` (`yt-live`/`yt-upcoming`), `StartDate`; views as YouTube (1.2K/12K/1.5M); format.ts `videoAge`, `startsText`, `itemSubtitle` for `video:`/`ytchannel:`/`ytlist:` (Taglines + age); `components/media/video-corner.tsx` `VideoCorner` in PosterCard/WideCard's new `corner` slot (encore-rows, search, items-row, mixed-grid, collection, subscriptions' live); header.tsx `item-video-line` (useVideoLine, not the tagline for videos); search-history.ts uses today's `tv.u<id>:recentSearches` (old list merged once). tv_web_test: the card line/corner, Home live/starts corners, search lists' lines, item-video-line, shared Recent searches.
+- **0.2.323:** solo 5 gaps (side-by-side pictures). Fork `encore-tv-gaps-323`: `useVideoLine` adds `subscribersText`/`likesText` (youtube.ts, today's n0 shape: 1.0K); `roundCard` (video-corner.tsx: `ytchannel:<id>` only) → PosterCard `round` (`data-round`, rounded-full, centred name) in items-row, mixed-grid, search, collection; `LiveHeading` (red LIVE) on Home's and Subscriptions' Live now; `CachedImage` hides itself on error (Encore) and replaces raw `<img>` in youtube-related, youtube-queue, subscriptions, playlists, alerts; PersonCard shows initials when a photo fails; your-stats channel label `name || id || '?'`; router maps TMDB "Creator" crew to Creator. tv_web_test: item-video-line with subscribers and likes, round channel card, related thumbnails hidden on error, no blank Most watched on YouTube line.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

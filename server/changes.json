@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.323",
+  "date": "2026-12-13",
+  "title": "The new look's video page gets subscribers and likes, channels are round, and failed pictures are hidden",
+  "notes": [
+   "The new look: a YouTube video's page says its channel's subscribers and its likes",
+   "The new look: YouTube channels' cards are round, as today's",
+   "The new look: pictures that don't load are hidden, not broken marks"
+  ]
+ },
+ {
   "version": "0.2.322",
   "date": "2026-12-13",
   "title": "The new look's YouTube cards say channel, views and age, with LIVE or the length in the corner, as today's",
@@ -386,19 +396,6 @@
    "Previous, back 10 seconds, Play/Pause, forward 10, Next, and the screen's volume",
    "The screen's arrows, OK and Back; its Audio and Subtitles; Type on it from here; a Sleep timer",
    "Reconnect, Continue here (stops it there, opens it here to resume), Leave it playing and Stop casting"
-  ]
- },
- {
-  "version": "0.2.279",
-  "date": "2026-12-12",
-  "title": "Who's watching? in the new look",
-  "notes": [
-   "Who's watching? in the new look works as today's: the profiles signed in on this TV and their kids profiles, marked Kids, PIN and Now, with Add a profile and Not now",
-   "A profile with a PIN asks for it on a number pad a remote can use, saying whose PIN it takes",
-   "Switch profile is in the new look's Settings → Account and its navigation whenever this device has more than one profile, a kids profile too (a grown-up's PIN to leave it)",
-   "With the new look on in the app, the app opens the new look with Who's watching? when it asks as it starts, instead of showing today's first",
-   "A TV locked to a kids profile goes back into it from the new look too (15 minutes out of sight, or 30 unused with nothing playing)",
-   "Also: a test that a kids profile's Calendar opens (the fix in 0.2.274)"
   ]
  }
 ]
