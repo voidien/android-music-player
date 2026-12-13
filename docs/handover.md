@@ -2,6 +2,19 @@
 
 ## 2026-12-12 from 15:30 CST: an 8-hour /solo stretch (carries on the afternoon's queue): kids profiles in the new look
 
+- **~20:56 the owner's direction, "it decides the future of the build":** fork the AIOStreams they self-host (the
+  one serving their addon) and drop what Encore TV doesn't need (its Jellyfin server, torrent engines and the rest):
+  Encore TV is the whole front end (it replaced Stremio, YouTube ReVanced and NewPipe), AIOStreams only the
+  stream-finding pipeline behind it. Questions f1–f8 (which version, where it runs, what goes and stays, profiles,
+  upstream fixes, when, my ideas) are at the top of the stretch's decisions page (a670644b…). Nothing of the fork is
+  built until they're answered. `../encore-web` already holds the whole AIOStreams project (2.39.0). **Answered
+  21:02** (memory `aiostreams-fork-page-2026-12-12`): the newest AIOStreams cut down, its own container (Encore asks it
+  as today), all five groups of extras removed, its configure page kept ("maybe customized a bit?"), per profile,
+  freeze with a weekly note of upstream changes worth taking (taken by hand when the owner says), scraper health in
+  Server stats, one repository; **a plan on a page first, after 0.2.282–0.2.284, then build**. A draft from before
+  the answers: worktree `../aiostreams-streams`, branch `streams` (v2.39.1 + `ENCORE_STREAMS_ONLY`), not pushed.
+- **~20:45 the owner (phone app):** Home in the new look as it will look (no "still being built" box) and Back to
+  Encore TV under You: folded into 0.2.282.
 - **~20:31 the owner in chat: "The new look doesn't [play]back video on android".** Cause: the bridge (0.2.278,
   `app-engine.ts`) never called the app's `showVideo(true)`, so the app played out of sight; and it ignored the app's
   Back (`command` `back`) and Down (`overlay`). Fixed as **0.2.281** on its own (fork `encore-app-video` 319c8a496,
@@ -29,8 +42,14 @@
 - **N46/N47 answered (~19:28, the owner: "I like Encore's, just change the appearance"):** 0.2.279 Who's watching? in
   the new look (fork `encore-whos-watching`, `../encore-wt-279`) and 0.2.280 a screen's remote of the new look's own
   (`encore-screen-remote`, `../encore-wt-280`), each today's behaviour in the new look's style, queued on the chain
-  after 0.2.278. **i7 open** on the decisions page (a670644b…): the new look as YouTube-forward as today's page (memory
-  `feedback-youtube-forward`); not started until answered. After 0.2.280: tests and polish only.
+  after 0.2.278.
+- **i7 answered yes (~19:33, "after Who's watching? and the remote"):** the new look as YouTube-forward as today's
+  page (memory `feedback-youtube-forward`), reversing my N4 default. One release each (after 0.2.281's fix of the new look's video in the app): **0.2.282** Home's rows as
+  today's, YouTube first, in Edit Home's order (`tv_home`; fork `encore-home-rows`: `lib/encore/home.ts`,
+  `features/home/encore-rows.tsx`; `../encore-wt-282`); **0.2.283** Edit Home in the new look (`encore-edit-home`);
+  **0.2.284** a YouTube tab in the nav and Search's "Movies and shows | YouTube" pills (`encore-youtube-tab`; never
+  a mixed search, N31). The IPTV Live TV row and the addon's catalog rows stay after today's rows. Then tests and
+  polish only.
 
 ## 2026-12-12 afternoon: /solo stretch (14:35 – 18:35 CST): YouTube's extras and the gaps, in the new look
 
@@ -428,6 +447,7 @@
 - **0.2.279:** Who's watching? in the new look (the owner's N46: "I like Encore's, just change the appearance"). Fork encore-whos-watching 0a7edaf12: `features/who/who.tsx` (`WhoHost` in the layout, `openWho` from `session.ts` `switchUser`, `?who=1`; `useWhoProfiles` → `useCanSwitch` in Encore's build, kids too; the locked TV's 15/30-minute ways back and the 4-hour ask, as today's `Who`); upstream's Ask when the app opens card hidden. Today's page: `NewLook.open(false, Who.asking())` sends the app's start to `/next/?who=1`. tv_web_test "Who's watching? in the new look" (12 checks); tv_addons_test "its Calendar opens" for a kids profile.
 - **0.2.280:** A screen's remote in the new look (the owner's N47). Fork encore-screen-remote 56b6a16e2: `features/screens/remote.tsx` (`RemoteHost` drawer in the layout, `openRemote` from Cast to a screen's list, now buttons; `useScreen` over `/api/tv/screens/<id>/watch`; today's commands through `/command`); `playback.ts` exports `sponsorMarks`. tv_web_test "A screen's remote in the new look" (7 checks); the 0.2.276 Cast check now expects buttons.
 - **0.2.281:** the new look plays video in the Encore TV app (the owner, ~20:31: "The new look doesn't playback video on android"). Fork encore-app-video: `app-engine.ts` calls `showVideo(true)` with play and `showVideo(false)` with stop and on a failure; the app's Back on its video goes back; Down (overlay) closes at once. Unit test app-engine.test.ts; tv_web_test "the new look in the app".
+- **0.2.282:** Home in the new look as YouTube-forward as today's (the owner's i7, part 1; reverses my N4 default). Fork encore-home-rows 2a9f19ad7: `lib/encore/home.ts` (today's `HomeRows` list, `homeOrder` = `HomeRows.list`'s merge of settings `tv_home`, `useHomeRows` from `/api/me`), `features/home/encore-rows.tsx` (YouTube's Live now/Coming up live, subscriptions, For you, Watch later; New for you; New episodes/Pick back up? cards; Your list), `app/home/page.tsx` (Encore's rows in that order; the Spotlight as the hero; Continue watching with YouTube's `/api/tv/continue`). tv_web_test "Home in the new look as YouTube-forward as today's"; N4's "isn't a row there" checks now check the libraries only. Also the owner's note (~20:45): no no-catalogs message on Home; Back to Encore TV under You (phone menu).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

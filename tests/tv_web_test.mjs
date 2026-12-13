@@ -681,15 +681,24 @@ try {
   const onNextErr = (e) => nextErrs.push(String(e));
   page.on("pageerror", onNextErr);
   await page.click("#upd-next");
-  await page.waitForFunction(() => /Encore TV's new look/.test(document.body?.textContent || ""), null, { timeout: 20000 });
+  await page.waitForSelector("[data-ui=home-rows]", { timeout: 20000 });
   ok(await page.evaluate(() => location.pathname) === "/next/" && await page.title() === "Encore TV",
     "the new look at /next/: signed in as you, no sign-in to do");
   ok(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim()) === "255 77 90",
     "the new look: Encore's coral, not AIOStreams' colours");
-  ok(await page.$eval("[data-luffy-error-image]", (i) => i.getAttribute("src")) === "/next/logo.svg", "the new look: Encore's logo");
-  await Promise.all([page.waitForURL(BASE + "/", { timeout: 15000 }), page.click("text=Back to Encore TV")]);
+  ok(await page.$eval("link[rel=icon]", (l) => l.getAttribute("href")) === "/next/logo.svg", "the new look: Encore's logo");
+  // (0.2.282, the owner: "make the homepage the way it would look. Move 'back to encore' under 'you'") no message on
+  // Home when the addon has no catalogs; Back to Encore TV is in the phone's You menu
+  await page.waitForTimeout(1500);
+  ok(!/still being built/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$("[data-luffy-error-image]")),
+    "the new look's Home: as it will look, no \"still being built\" message");
+  const deskSize = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("[data-ui=mobile-nav-item][aria-label=Account]").click({ timeout: 10000 });
+  await Promise.all([page.waitForURL(BASE + "/", { timeout: 15000 }), page.locator("[data-name=leave-new-look]").click({ timeout: 10000 })]);
+  await page.setViewportSize(deskSize);
   page.off("pageerror", onNextErr);
-  ok(!nextErrs.length, "the new look: Back to Encore TV, and nothing went wrong on it" + (nextErrs.length ? `: ${nextErrs[0]}` : ""));
+  ok(!nextErrs.length, "the new look: Back to Encore TV under You, and nothing went wrong on it" + (nextErrs.length ? `: ${nextErrs[0]}` : ""));
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
@@ -2310,7 +2319,7 @@ try {
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
     ok(!/All (movies|shows) \(TMDB\)/.test(await text()), "the new look's Home: TMDB's libraries aren't rows there");
-    ok(!/Your list/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: Your list isn't a row there");
+    ok(!(await page.$("[data-ui=home-rows] [data-row='view:list:mine']")), "the new look's Home: Your list's library isn't a row of the addon's there (its own row is today's, 0.2.282)");
     await page.goto(BASE + "/next/#/item/series:tt0000002");
     await page.waitForFunction(() => /Season 1/.test(document.body?.innerText || "") && /Episode 1/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     // (its main button: "Play S01E01", "Resume S01E02", or "Resume from 0:30" once a show is partway, as after the tests above)
@@ -2682,7 +2691,7 @@ try {
     }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
-    ok(!/YouTube/.test(await page.$eval("main", (m) => m.innerText).catch(() => "")), "the new look's Home: YouTube isn't a row there");
+    ok(!(await page.$("[data-ui=home-rows] [data-row='view:yt:all']")), "the new look's Home: YouTube's library isn't a row of the addon's there (YouTube's own rows are today's, 0.2.282)");
     // Anime in the new look (0.2.223): a library in Discover, your anime list's statuses, This season and Trending as its
     // filters; an anime opens as the addon's Kitsu show (a film as its film), so Play plays it as anime in the rows do
     await page.goto(BASE + "/next/#/discover/view:anime:all?genre=" + encodeURIComponent("This season"));
@@ -2717,8 +2726,8 @@ try {
     }
     await page.goto(BASE + "/next/#/");
     await page.waitForFunction(() => /Popular movies/.test(document.body?.innerText || ""), null, { timeout: 20000 });
-    ok(!(await page.$$eval("main a[href], main h2, main h3", (es) => es.some((e) => /anime(:|%3A)all/.test(e.getAttribute("href") || "") || e.textContent.trim() === "Anime"))),
-      "the new look's Home: Anime isn't a row there");
+    ok(!(await page.$$eval("main a[href], main h2, main h3", (es) => es.some((e) => !e.closest("[data-row='anime-plan']") && (/anime(:|%3A)all/.test(e.getAttribute("href") || "") || e.textContent.trim() === "Anime")))),
+      "the new look's Home: the Anime library isn't a row there (only today's Anime: plan to watch, 0.2.282)");
     // Your list from a title's menu (0.2.224): Add to Your list (Want to watch), move it along, take it off
     {
       const listNow = () => page.evaluate(() => fetch("/api/tv/addon/library").then((r) => r.json()).then((d) => d.items.find((i) => i.key === "movie:tt0000001")?.status || null));
@@ -5979,6 +5988,44 @@ try {
     ok(!(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "stop" || l[0] === "end"))), "the new look's remote: Leave it playing closes it, the screen plays on");
     ok(!errs.length, "the new look's remote: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await rc.close(); await tc.close();
+  }
+  // Home in the new look as YouTube-forward as today's (0.2.282, the owner's i7): today's rows, YouTube's first, in the
+  // profile's Edit Home order (settings tv_home), the Spotlight as the hero; a video plays from its card
+  {
+    const hp = await ctx.newPage();
+    const errs = []; hp.on("pageerror", (e) => errs.push(String(e)));
+    const setHome = (rows) => hp.evaluate((r) => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_home: r }) }), rows);
+    const ids = () => hp.$$eval("[data-ui=home-rows] [data-row]", (r) => r.map((x) => x.dataset.row));
+    await hp.goto(BASE + "/next/#/");
+    await setHome([]);
+    await hp.reload();
+    await hp.waitForFunction(() => document.querySelector('[data-ui=home-rows] [data-row="yt-subs"] [data-ui=media-row-title]')
+      && document.querySelector('[data-ui=home-rows] [data-row^="view:"]'), null, { timeout: 30000 });
+    const usual = await ids();
+    ok(/New from your subscriptions/.test(await hp.locator('[data-row="yt-subs"] [data-ui=media-row-title]').innerText())
+      && usual.indexOf("yt-subs") < usual.findIndex((x) => x.startsWith("view:")),
+      "the new look's Home: YouTube's rows, New from your subscriptions before the addon's rows, as today's (" + usual.join(",") + ")");
+    ok(usual.indexOf("yt-subs") < usual.indexOf("library") || !usual.includes("library"), "the new look's Home: today's order, YouTube before Your list");
+    // (the Spotlight is the hero, hidden with it: not seen here, as the test addon's titles have no backdrops to show)
+    // Edit Home's choices (saved on today's page): subscriptions and the Spotlight hidden, Your list up front
+    await setHome([{ id: "library" }, { id: "subs", on: false }, { id: "spotlight", on: false }]);
+    await hp.reload();
+    await hp.waitForFunction(() => document.querySelector('[data-ui=home-rows] [data-row^="view:"]'), null, { timeout: 30000 });
+    await hp.waitForTimeout(1500);
+    const mine = await ids();
+    ok(!mine.includes("yt-subs"), "the new look's Home: rows hidden in Edit Home stay away (" + mine.join(",") + ")");
+    ok(!mine.includes("library") || mine.indexOf("library") < mine.findIndex((x) => x.startsWith("view:")), "the new look's Home: in the profile's order");
+    await setHome([]);
+    await hp.reload();
+    // a video plays from its card, as on today's Home
+    const card = hp.locator('[data-row="yt-subs"] [data-ui=wide-card-image]').first();
+    await card.waitFor({ timeout: 30000 });
+    await card.click();
+    const played = await hp.waitForFunction(() => location.hash.startsWith("#/play/") || location.hash.startsWith("#/item/video"), null, { timeout: 15000 }).then(() => hp.evaluate(() => location.hash), () => hp.evaluate(() => location.hash));
+    ok(/^#\/play\//.test(played), "the new look's Home: a video plays from its card (" + played + ")");
+    await hp.goto(BASE + "/next/#/");
+    ok(!errs.length, "the new look's Home: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await hp.close();
   }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

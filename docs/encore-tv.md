@@ -134,8 +134,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   **YouTube** (0.2.222, `lib/encore/youtube.ts`): one library in Discover (`view:yt:all`), your lists as its
   filters: From your subscriptions (`/api/tv/feed`), Watch later (`/api/tv/later?mine=1`), Liked videos and History;
   All is every list, each video once. A video is a Movie with id `video:<id>` (so it gets Play), with no heart or
-  watched mark (`encoreUnmarked` in `map.ts`, as a recording); Play opens today's watch page (`/#/watch/<id>`). Not
-  on Home (N4), not in the movie search (the owner: never mix YouTube into movies and shows). Your own playlists
+  watched mark (`encoreUnmarked` in `map.ts`, as a recording); Play opens today's watch page (`/#/watch/<id>`). Its
+  library isn't a row on Home (YouTube's own rows are, first, since 0.2.282: below), not in the movie search (the owner: never mix YouTube into movies and shows). Your own playlists
   (0.2.226) are more filters after the lists (`youtubeLists`, `playlistNamed`, from `/api/tv/playlists`; an empty one,
   or one named like a list, left out); Save to playlist on a video's page since 0.2.265 (`youtube-save.tsx`: a window
   listing your playlists, `POST /api/tv/playlists/<id>` `{add}`, or a new one made with it, `POST /api/tv/playlists`,
@@ -157,7 +157,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   season and Trending (`/api/tv/anime/home`). An anime opens as the addon's Kitsu show (`series:kitsu:<id>`, a film
   `movie:kitsu:<id>`), as anime in the rows do (N5), so Play plays it the same way. The Kitsu id comes on each card
   from the server (`kitsu` in `anime.with_entry`, from `animemap.kitsu_known`: the id list only, never a Kitsu
-  lookup per card); a card without one is left out. Not on Home (N4). An anime's page (0.2.245, N32,
+  lookup per card); a card without one is left out. Its library isn't a row on
+  Home (today's Anime: plan to watch is, since 0.2.282). An anime's page (0.2.245, N32,
   `app/item/_components/anime.tsx`, shown when its item has an AniList id: `anilist` → `ProviderIds.AniList` in
   `map.ts`) has your anime list's entry for it: status, episodes watched (−/+), your score, sub or dub, from
   `/api/tv/anime/<id>` and kept with `POST /api/tv/anime/list` (so on AniList too when connected). Filler since
@@ -222,6 +223,20 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   (after New for you; not on a kids profile) opens a window with your open screens (`GET /api/tv/screens`, the same
   list as today's cast button: a TV, or a phone or computer with Use this device as a screen on) and what each
   plays; picking one opens its remote (0.2.280, below). No "Play this on…" yet. With none open it says how to add one.
+  **Home as YouTube-forward as today's** (0.2.282, the owner's i7, reversing my N4 default that left YouTube off
+  Home; `lib/encore/home.ts`, `features/home/encore-rows.tsx`, `app/home/page.tsx`): in Encore's build Home has today's
+  rows (`HomeRows` in web-tv/app.js), in the profile's Edit Home order and choices (settings `tv_home`, the same
+  merge as today's `HomeRows.list`; a row whose feature is off for the profile left out): the Spotlight is the hero
+  (hidden with it), Continue watching with YouTube's (`/api/tv/continue`, newest first, 16), Live now and Coming up
+  live (`/api/tv/live-now`), New from your subscriptions (`/api/tv/feed`, 48), For you (`/api/tv/recommended`, 30),
+  Watch later (`/api/tv/later`, 30), New for you (the newest six alerts, opening where today's page opens them),
+  New episodes and Pick back up? (cards like Continue watching's, playing from the row), Coming this week (their
+  Upcoming), Your list (want to watch and watching, watching first) and Anime: plan to watch; then the new look's own
+  Live TV row and the addon's rows. A video plays from its card, as on today's Home. See all opens Discover's
+  YouTube list or Your list. An addon with no catalogs leaves no message on Home (it was "still being built… Back to Encore
+  TV"): Home looks as it will (the owner, ~20:45: "make the homepage the way it would look. Move 'back to encore'
+  under 'you'"); Back to Encore TV (`leaveNewLook`) is in the phone's You menu (`menuItems` in `layout.tsx`), and in
+  the app in Settings → Account as before.
   **A screen's remote in the new look** (0.2.280, the owner's N47: "I like Encore's, just change the appearance";
   `features/screens/remote.tsx`): today's remote (`renderRemote`, screens.js `wireRemote`) in the new look's style, a
   drawer (`RemoteHost` in the layout, `openRemote(screen)` from Cast to a screen): what the screen plays and where

@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.2.282",
+  "date": "2026-12-12",
+  "title": "Home in the new look, YouTube first, as today's",
+  "notes": [
+   "The new look's Home now has today's rows, in your Edit Home order: Continue watching (YouTube with movies and shows), Live now and Coming up live, New from your subscriptions, For you, Watch later, New for you, New episodes, Coming this week, Pick back up?, Your list, Anime: plan to watch",
+   "YouTube's rows come first, as on today's page; your addon's rows come after them, never mixed in",
+   "What you hid or moved in Edit Home on today's page is kept; hiding the Spotlight hides the big banner at the top",
+   "A video plays straight from its card, as on today's Home",
+   "No \"still being built\" message on Home any more: it looks as it will (your note)",
+   "Back to Encore TV is under You on the phone (your note); in the app it's also in Settings → Account",
+   "Next: Edit Home in the new look itself, then a YouTube tab and Search YouTube"
+  ]
+ },
+ {
   "version": "0.2.281",
   "date": "2026-12-12",
   "title": "The new look plays video in the Encore TV app again",
@@ -349,16 +363,6 @@
   "notes": [
    "In the new look's Versions list, with your Real-Debrid key, a version that isn't ready there has a button to get it ready, as in today's Versions…: then it says how far Real-Debrid has got, and Encore tells you when it's done.",
    "Two messages in the new look's player showed as a code instead of words: the offer to send an intro to TheIntroDB, and \"English audio is ready\". They read properly now."
-  ]
- },
- {
-  "version": "0.2.242",
-  "date": "2026-12-12",
-  "title": "The new look's player tries another version, and gets English ready",
-  "notes": [
-   "In the new look's player, when English audio is being got from another version (an anime set to Dub, or a show you got English for before), it switches to it as soon as it's ready, as today's player does.",
-   "When a version won't play in the new look's player, it tries the next one that your browser can play, up to 3, and each failure shows in Server stats' What went wrong.",
-   "A kids profile opening the new look goes to today's page for now, with its own Home, bedtime and Leave."
   ]
  }
 ]
