@@ -6193,6 +6193,31 @@ try {
     await poster.waitFor({ timeout: 20000 });
     const cardW = (await poster.boundingBox()).width;
     ok(cardW <= 150, "the new look on a TV: smaller cards, about seven posters across (" + cardW + " px of 1280)");
+    // (0.2.290, the owner's pick at 00:15: today's 10-ft layout, closely) today's rail: narrow, each icon over its name,
+    // nothing cut short; today's ring, 3 px in the accent
+    const railLook = await tp.evaluate(() => {
+      const nav = document.querySelector("[data-ui=tv-rail]");
+      const home = nav.querySelector("[data-ui=nav-item][data-name]");
+      const [icon, name] = home.children;
+      const names = [...nav.querySelectorAll("[data-ui=nav-item] > span:last-child")];
+      return { w: Math.round(nav.getBoundingClientRect().width), under: name.getBoundingClientRect().top >= icon.getBoundingClientRect().bottom - 1,
+        cut: names.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent), last: nav.querySelector("[data-ui=nav-item]:last-of-type")?.dataset.name,
+        names: names.map((n) => n.textContent) };
+    });
+    ok(railLook.w <= 96 && railLook.under && !railLook.cut.length && railLook.names.includes("New") && railLook.names.at(-1) === "You",
+      "the new look on a TV: today's rail, narrow, each icon over its name, You at the bottom, nothing cut short (" + JSON.stringify(railLook) + ")");
+    await tp.keyboard.press("ArrowRight");
+    await tp.waitForTimeout(400);
+    const ring = await waitFor(tp, () => {
+      const el = document.activeElement?.closest("[data-focus=own]") ? document.activeElement.querySelector("[data-focus-frame]") || document.activeElement : document.activeElement;
+      if (!el || el === document.body) return null;
+      const cs = getComputedStyle(el);
+      const accent = getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim();
+      return cs.outlineStyle !== "none" ? { w: cs.outlineWidth, c: cs.outlineColor, accent } : null;
+    }, null, { timeout: 5000 }).catch(() => null);
+    const nums = (x) => (String(x).match(/\d+(\.\d+)?/g) || []).slice(0, 3).join();
+    ok(ring && ring.w === "3px" && nums(ring.c) === nums(ring.accent),
+      "the new look on a TV: today's ring, 3 px in the accent (" + JSON.stringify(ring) + ")");
     ok(!errs.length, "the new look on a TV: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await tvn.close();
   }
