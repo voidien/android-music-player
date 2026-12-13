@@ -6566,6 +6566,23 @@ index 968b58d3a..2110d312b 100644
          </ContextMenuItem>
        )}
      </ContextMenuContent>
+diff --git a/packages/web/src/components/media/media-row.tsx b/packages/web/src/components/media/media-row.tsx
+index c4bc653b6..fed3b59bf 100644
+--- a/packages/web/src/components/media/media-row.tsx
++++ b/packages/web/src/components/media/media-row.tsx
+@@ -29,10 +29,10 @@ import { easeLayers, GLIDE_LAYERS } from '@/lib/input/glide';
+  */
+ const ITEM_WIDTH = {
+   poster:
+-    'basis-[9rem] sm:basis-[10.5rem] lg:basis-[11.5rem] 2xl:basis-[12.5rem] max-w-[calc((var(--row-card-h,100vh)-var(--poster-text))*2/3+1rem)]',
++    'basis-[9rem] sm:basis-[10.5rem] lg:basis-[11.5rem] 2xl:basis-[12.5rem] [[data-tv]_&]:basis-[8.75rem] max-w-[calc((var(--row-card-h,100vh)-var(--poster-text))*2/3+1rem)]',
+   square:
+     'basis-[10rem] sm:basis-[11.5rem] lg:basis-[12.5rem] max-w-[calc(var(--row-card-h,100vh)-var(--poster-text)+1rem)]',
+-  wide: 'basis-[16rem] sm:basis-[18rem] lg:basis-[20rem] 2xl:basis-[22rem] max-w-[calc((var(--row-card-h,100vh)-3.25rem)*16/9+1rem)]',
++  wide: 'basis-[16rem] sm:basis-[18rem] lg:basis-[20rem] 2xl:basis-[22rem] [[data-tv]_&]:basis-[15rem] max-w-[calc((var(--row-card-h,100vh)-3.25rem)*16/9+1rem)]',
+ };
+ 
+ const SKELETON_SHAPE = {
 diff --git a/packages/web/src/components/media/no-catalogs.tsx b/packages/web/src/components/media/no-catalogs.tsx
 index 2137335e6..bb14088c4 100644
 --- a/packages/web/src/components/media/no-catalogs.tsx
@@ -6609,7 +6626,7 @@ index 2137335e6..bb14088c4 100644
      <LuffyError title={t`No catalogs yet`} className="mt-0">
        <p className="text-sm text-[--muted]">
 diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
-index 30432e475..4bc8e376a 100644
+index 30432e475..beed3e81b 100644
 --- a/packages/web/src/components/shell/layout.tsx
 +++ b/packages/web/src/components/shell/layout.tsx
 @@ -1,5 +1,5 @@
@@ -6731,7 +6748,18 @@ index 30432e475..4bc8e376a 100644
    const downloads: SidebarItem | null = downloadsHost()
      ? {
          id: 'downloads',
-@@ -219,6 +276,24 @@ export function WebLayout() {
+@@ -186,7 +243,9 @@ export function WebLayout() {
+   const shape = nav === 'rail' || nav === 'tv-rail' ? railShape : undefined;
+   const side = nav === 'sidebar' || shape === 'docked';
+   const named =
+-    nav === 'tv-rail' ? railNames === 'always' : railNames !== 'never';
++    nav === 'tv-rail'
++      ? railNames === 'always' || (__ENCORE__ && railNames === 'auto')
++      : railNames !== 'never';
+   React.useEffect(() => {
+     document.documentElement.dataset.nav = nav;
+   }, [nav]);
+@@ -219,6 +278,24 @@ export function WebLayout() {
      iconType: BiListUl,
      onClick: () => openPlaylists(),
    };
@@ -6756,7 +6784,7 @@ index 30432e475..4bc8e376a 100644
    const items: SidebarItem[] = [
      {
        id: 'home',
-@@ -227,12 +302,14 @@ export function WebLayout() {
+@@ -227,12 +304,14 @@ export function WebLayout() {
        isCurrent: pathname === '/',
        onClick: () => navigate(to.home),
      },
@@ -6772,7 +6800,7 @@ index 30432e475..4bc8e376a 100644
        onClick: () => navigate(to.discover()),
      },
      {
-@@ -244,16 +321,23 @@ export function WebLayout() {
+@@ -244,16 +323,23 @@ export function WebLayout() {
      },
      {
        id: 'favourites',
@@ -6800,7 +6828,7 @@ index 30432e475..4bc8e376a 100644
      ...(downloads ? [downloads] : []),
    ];
  
-@@ -271,6 +355,15 @@ export function WebLayout() {
+@@ -271,6 +357,15 @@ export function WebLayout() {
      iconType: BiTransferAlt,
      onClick: switchUser,
    };
@@ -6816,7 +6844,7 @@ index 30432e475..4bc8e376a 100644
    const you: SidebarItem = several
      ? switchItem
      : {
-@@ -402,6 +495,11 @@ export function WebLayout() {
+@@ -402,6 +497,11 @@ export function WebLayout() {
                  <VersionPickerProvider>
                    <RemoteTarget />
                    <ReminderHost />
@@ -6828,7 +6856,7 @@ index 30432e475..4bc8e376a 100644
                    <RandomPick />
                    <PlaylistsHost />
                    {currentHost().watchNext && <WatchNextSync />}
-@@ -420,13 +518,21 @@ export function WebLayout() {
+@@ -420,13 +520,21 @@ export function WebLayout() {
                places={[
                  ...(live ? [live] : []),
                  ...(downloads ? [downloads] : []),
@@ -12558,10 +12586,10 @@ index 000000000..69a33c87b
 +}
 diff --git a/packages/web/src/lib/encore/map.ts b/packages/web/src/lib/encore/map.ts
 new file mode 100644
-index 000000000..e6ec41e56
+index 000000000..3a3855743
 --- /dev/null
 +++ b/packages/web/src/lib/encore/map.ts
-@@ -0,0 +1,396 @@
+@@ -0,0 +1,412 @@
 +/*
 + * Encore TV: Encore's answers in the shape the app's screens read. The screens
 + * keep their item shape (a Jellyfin item, used here only as the app's own
@@ -12676,7 +12704,23 @@ index 000000000..e6ec41e56
 +export function imageUrl(tagged: string, width?: unknown): string {
 +  if (tagged.startsWith('/')) return tagged;
 +  const w = Number(width) || 544;
-+  return `/api/img?u=${encodeURIComponent(tagged)}&s=${Math.round(w)}`;
++  return `/api/img?u=${encodeURIComponent(sharper(tagged, w))}&s=${Math.round(w)}`;
++}
++
++const TMDB_SIZE = /^(https:\/\/image\.tmdb\.org\/t\/p\/)w(\d+)(\/.+)$/;
++
++/** A TMDB picture smaller than it's drawn, asked at w780 (a size both its posters and its backdrops have), never
++ * smaller than the addon gave. (0.2.288, the owner: thumbnails not crisp.) */
++function sharper(url: string, width: number): string {
++  // (Cinemeta's posters, images.metahub.space/poster/small/…: medium past a small card)
++  if (
++    width > 240 &&
++    /^https:\/\/images\.metahub\.space\/poster\/small\//.test(url)
++  )
++    return url.replace('/poster/small/', '/poster/medium/');
++  const m = TMDB_SIZE.exec(url);
++  if (!m || Number(m[2]) >= Math.min(width, 780)) return url;
++  return `${m[1]}w780${m[3]}`;
 +}
 +
 +const iso = (s: number | undefined) =>
@@ -16907,26 +16951,48 @@ index 7019d2c61..51cb90e7d 100644
  /** The local day something airs; a date without a time keeps its own day. */
 diff --git a/packages/web/src/lib/hosts/encore-app.ts b/packages/web/src/lib/hosts/encore-app.ts
 new file mode 100644
-index 000000000..c49410d94
+index 000000000..e022babb6
 --- /dev/null
 +++ b/packages/web/src/lib/hosts/encore-app.ts
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,42 @@
 +import type { Host } from '.';
 +import { appPlayerOn, encoreAppEngine } from '@/lib/encore/app-engine';
++import { keepScreenOn } from './wake-lock';
 +
 +/**
 + * Encore TV: the Encore TV app (Android) with its bridge to their player turned on for this device
 + * (lib/encore/app-engine.ts; built, not released). Their player hands what plays to the app's own player.
 + */
 +let host: Host | null = null;
++let tvOnly: Host | null = null;
++let tv: boolean | null = null;
++
++/** A TV, as today's page tells (web-tv/app.js `tvMode`): the Encore TV app on a TV, or a screen with no pointer and
++ * nothing to hover with (a TV's own browser). (0.2.288, the owner's note: the new look on the TV wasn't its 10-ft
++ * layout: the app's player switch off left it a computer's layout.) */
++export function encoreTv(): boolean {
++  if (tv == null) {
++    try {
++      tv =
++        !!(
++          window as { EncoreTVAndroid?: { isTV?: () => boolean } }
++        ).EncoreTVAndroid?.isTV?.() ||
++        matchMedia('(hover: none) and (pointer: none)').matches;
++    } catch {
++      tv = false;
++    }
++  }
++  return tv;
++}
 +
 +export function encoreAppHost(): Host | null {
-+  if (!appPlayerOn()) return null;
++  if (!appPlayerOn())
++    return encoreTv()
++      ? (tvOnly ??= { name: 'encore-tv', tv: true, keepAwake: keepScreenOn })
++      : null;
 +  host ??= {
 +    name: 'encore-app',
-+    tv: !!(
-+      window as { EncoreTVAndroid?: { isTV?: () => boolean } }
-+    ).EncoreTVAndroid?.isTV?.(),
++    tv: encoreTv(),
 +    player: encoreAppEngine,
 +  };
 +  return host;

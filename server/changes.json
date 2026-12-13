@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.288",
+  "date": "2026-12-12",
+  "title": "The new look on a TV, its 10-ft layout: the menu with names, smaller cards, sharper posters",
+  "notes": [
+   "The new look now knows it's on a TV the way today's page does (the Encore TV app on a TV, or a TV's own browser), not only while \"Play in the app's player\" is on. With that switch off it had been laying the TV out as a computer",
+   "On a TV its menu stays down the side with names, as today's",
+   "Smaller cards on a TV: about seven posters across",
+   "Movie and show posters are fetched at the size the card is drawn, so they're sharp on a big screen"
+  ]
+ },
+ {
   "version": "0.2.287",
   "date": "2026-12-12",
   "title": "In the app on a phone, the video's page under the video, not a second player; Back to the mini player",
@@ -365,14 +376,6 @@
   "title": "The Calendar in the new look",
   "notes": [
    "The new look has a Calendar: every episode of the shows you follow, on the day it comes out, a month at a time."
-  ]
- },
- {
-  "version": "0.2.248",
-  "date": "2026-12-12",
-  "title": "Server stats in the new look",
-  "notes": [
-   "For admins, Server stats are in the new look: Health, What went wrong, Put right by itself (with Undo), Bandwidth, Speed (with Export) and the server's errors, updating as you look."
   ]
  }
 ]

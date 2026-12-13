@@ -6163,6 +6163,34 @@ try {
       "the new look: Play takes the best version by itself, no versions list (" + await hp.evaluate(() => location.hash) + ")");
     await hp.close();
   }
+  {   // (0.2.288, the owner at 22:45: "on the tv layout there is no menu ... the cards are too big", "not really the 10 ft
+    // layout we had before") on a TV the new look is its TV layout, its menu with names, smaller cards, even with the
+    // app's player switch off
+    // (isMobile: the page's viewport tag counts, as in the app's WebView, so its 1280-wide TV layout applies)
+    const tvn = await browser.newContext({ viewport: { width: 1920, height: 1080 }, isMobile: true, storageState: await ctx.storageState() });
+    await tvn.addInitScript(FAKE);
+    await tvn.addInitScript(() => {
+      window.EncoreTVAndroid.isTV = () => true;
+      try { localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer"); } catch { /* none */ }
+    });
+    const tp = await tvn.newPage();
+    const errs = []; tp.on("pageerror", (e) => errs.push(String(e)));
+    await tp.goto(BASE + "/next/#/");
+    await tp.waitForFunction(() => document.documentElement.hasAttribute("data-tv") && !!document.documentElement.dataset.nav, null, { timeout: 20000 });
+    const how = await tp.evaluate(() => [document.documentElement.dataset.host, document.documentElement.dataset.nav, innerWidth].join());
+    ok(how === "encore-tv,tv-rail,1280", "the new look on a TV (the app's player off): the TV layout, 1280 wide, the TV's menu (" + how + ")");
+    const rail = tp.locator("[data-ui=tv-rail]").first();
+    await rail.waitFor({ timeout: 20000 });
+    const home = rail.getByText("Home", { exact: true }).first();
+    ok(await home.isVisible() && await home.evaluate((el) => { for (let e = el; e; e = e.parentElement) if (+getComputedStyle(e).opacity < 0.5) return false; return true; }),
+      "the new look on a TV: its menu down the side with names, as today's");
+    const poster = tp.locator('[data-ui=media-row-item][class*="basis-[9rem]"]').first();
+    await poster.waitFor({ timeout: 20000 });
+    const cardW = (await poster.boundingBox()).width;
+    ok(cardW <= 150, "the new look on a TV: smaller cards, about seven posters across (" + cardW + " px of 1280)");
+    ok(!errs.length, "the new look on a TV: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    await tvn.close();
+  }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {
   console.error(e);
