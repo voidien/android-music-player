@@ -73,7 +73,7 @@ const env = { ...process.env, DATA_DIR: mkdtempSync(path.join(tmpdir(), "encore-
   MOCK_MEDIA: `http://127.0.0.1:${MEDIA}`, SPONSORBLOCK_URL: `http://127.0.0.1:${MEDIA}`, MOCK_VIDEO_DIR: clips, MOCK_HLS_DIR: path.join(clips, "live"), TV_LIVE_CHECK: "0", FAKE_TV_RECORD_TICKS: "2", STREAM_HOSTS: "127.0.0.1",
   IMG_HOSTS: "ytimg.com,127.0.0.1", MIN_FREE_GB: "0", YTDLP_AUTO_UPDATE: "0", PUBLIC: "0", ENCORE_FEATURES: "tv_speed,tv_addons,tv_anime",
   TV_ADDON_HOSTS: `127.0.0.1:${MEDIA}`, TV_ADDON_IMG_HOSTS: "127.0.0.1", TV_ADDON_META_URL: "", TV_PROBE_ITEMS: "^movie:tt0000047$", TV_OPENSUBTITLES_URL: "",
-  TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US",   // a fake TMDB and Trakt, on the media host
+  TMDB_API_KEY: "testkey", TMDB_URL: `http://127.0.0.1:${MEDIA}/tmdb/3`, TMDB_REGION: "US", AIOSTREAMS_RELEASES_URL: `http://127.0.0.1:${MEDIA}/github/releases`,   // a fake TMDB and Trakt, on the media host
   TRAKT_CLIENT_ID: "tid", TRAKT_CLIENT_SECRET: "tsecret", TRAKT_URL: `http://127.0.0.1:${MEDIA}/trakt`,
   ANILIST_URL: `http://127.0.0.1:${MEDIA}/anilist/graphql`, ANILIST_OAUTH_URL: `http://127.0.0.1:${MEDIA}/anilist/oauth`, ANILIST_RATE: "1000", ANILIST_BURST: "1000", FILLER_URL: `http://127.0.0.1:${MEDIA}/afl`,   // a fake AniList
   ANILIST_CLIENT_ID: "alid", ANILIST_CLIENT_SECRET: "alsecret", ANILIST_REDIRECT_URL: `http://127.0.0.1:${TV}/al/done`,
@@ -3785,6 +3785,12 @@ try {
   const catSays = (await page.textContent("#ss-cats")).replace(/\s+/g, " ");
   ok(/No addon rows asked|Asked \d+× on \d+ day/.test(catSays) && !/https?:/.test(catSays),
     "Server stats: Addon rows, each row's last 7 days, no addresses (" + catSays.slice(0, 200) + ")");
+  // (0.2.297, the owner's a2/a9) AIOStreams: their server's releases since our forks' (mock_media.py's pretend GitHub)
+  await page.click("#aio-check");
+  await page.waitForSelector('#ss-aio [data-aio-tag="v99.1.0"]', { timeout: 20000 });
+  const aioSays = (await page.textContent("#ss-aio")).replace(/\s+/g, " ");
+  ok(/v99\.1\.0/.test(aioSays) && /Security/.test(aioSays) && /debrid: close a security hole/.test(aioSays) && !/nightly|smart-tv|https?:/.test(aioSays),
+    "Server stats: AIOStreams, their releases since our forks', a security fix marked, no nightlies or their apps' (" + aioSays.slice(0, 200) + ")");
   await page.waitForSelector("#ss-fixes .fix-row");
   const fixSays = (await page.textContent("#ss-fixes")).replace(/\s+/g, " ");
   ok(/The Middle · Season 3/.test(fixSays) && /Numbered one lower from E2: its file E1 plays for E2/.test(fixSays) && /the season's versions/.test(fixSays),

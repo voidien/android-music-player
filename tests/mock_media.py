@@ -1028,6 +1028,15 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, page.encode(), "text/html")
         if u.path == "/anime-map.json":
             return self.send(200, anime_map(), "application/json")
+        if u.path == "/github/releases":   # a fake GitHub releases list for AIOStreams (aioreleases.py): a nightly, an app's, two of the server's
+            import json
+            day = lambda n: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - n * 86400))
+            note = lambda kind, line: f"## [x](https://github.com/Viren070/AIOStreams/compare/a...b)\n\n### {kind}\n\n* **debrid:** {line} ([d21c964](https://github.com/Viren070/AIOStreams/commit/d21c964b44))\n"
+            rels = [{"tag_name": "2099.01.01.0000-nightly", "prerelease": True, "published_at": day(0), "body": note("Bug Fixes", "a nightly")},
+                    {"tag_name": "smart-tv-v9.0.0", "prerelease": False, "published_at": day(1), "body": note("Features", "their TV app")},
+                    {"tag_name": "v99.1.0", "prerelease": False, "published_at": day(2), "body": note("Bug Fixes", "close a security hole")},
+                    {"tag_name": "v1.0.0", "prerelease": False, "published_at": day(900), "body": note("Features", "long ago")}]
+            return self.send(200, json.dumps(rels).encode(), "application/json")
         if u.path == "/kitsu/mappings":
             return self.send(*kitsu_mappings(u.query))
         if u.path == "/theintrodb/v4/media":   # a fake TheIntroDB: Test Show S1E2 has an intro (and credits); others none

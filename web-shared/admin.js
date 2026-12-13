@@ -412,6 +412,27 @@ window.AdminKit = (cfg) => {
         ${fine.length ? `<details class="cat-fine"><summary class="small">${fine.length} row${fine.length === 1 ? "" : "s"} fine</summary>${fine.map(row).join("")}</details>` : ""}`}</div>`;
   }
 
+  // AIOStreams' releases since our forks' (server/aioreleases.py; the owner's a2 and a9, 2026-12-12: no automatic merges,
+  // a weekly list of what changed): each one's new, fixed and breaking, security fixes marked; nothing is taken by itself
+  function aioReleases(box, d) {
+    if (!box?.isConnected) return;
+    const day = (t) => new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
+    const WHAT = { "new look": "the new look", cut: "Encore streams (the cut)" };
+    const KIND = { features: "New", fixes: "Fix", breaking: "Breaking", security: "Security" };
+    const bases = d.bases.map((b) => `${esc(WHAT[b.what] || b.what)} on <b>${esc(b.tag)}</b>`).join(" · ");
+    const rel = (r) => `<div class="aio-rel small" data-aio-tag="${esc(r.tag)}"><b>${esc(r.tag)}</b> <span class="muted">${esc(day(r.at))}</span>
+      ${r.security ? '<span class="cat-state cat-failing">Security</span>' : ""}${r.breaking ? '<span class="cat-state cat-empty">Breaking</span>' : ""}
+      <div class="muted">${[r.features && `${r.features} new`, r.fixes && `${r.fixes} fix${r.fixes === 1 ? "" : "es"}`, r.breaking && `${r.breaking} breaking`].filter(Boolean).join(" · ") || "No notes"}
+        · newer than ${r.past.map((w) => esc(WHAT[w] || w)).join(" and ")}</div>
+      ${r.lines.length ? `<ul class="aio-lines">${r.lines.map((l) => `<li><span class="muted">${KIND[l.kind] || ""}</span> ${esc(l.text)}</li>`).join("")}</ul>` : ""}</div>`;
+    box.innerHTML = `<div class="panel"><p class="small">${bases || "Our forks' starting releases aren't known here."}</p>
+      ${!d.on ? '<p class="muted small">Not read on this server (AIOSTREAMS_RELEASES_URL is empty).</p>'
+        : !d.checked ? '<p class="muted small">Not read yet: it reads them within a minute of starting, then every 12 hours.</p>'
+        : d.releases.length ? d.releases.map(rel).join("") + (d.more ? `<p class="muted small">And ${d.more} older.</p>` : "")
+        : `<p class="muted small">Nothing newer: ${esc(d.latest || "their newest")} is their newest.</p>`}
+      <p class="muted small">${d.checked ? `Read ${esc(new Date(d.checked * 1000).toLocaleString())}` : ""}${d.error ? ` · ${esc(d.error)}` : ""}</p></div>`;
+  }
+
   // Put right by itself (server/epshift.py; the owner's pick, 2026-12-11: "You can see and undo what it changed"): the
   // releases numbered another way than a show's list that Encore plays each episode's right file of, why, and Undo
   function fixes(box, d) {
@@ -453,6 +474,10 @@ window.AdminKit = (cfg) => {
       <p class="muted small">Each addon row Home and Discover asked for in the last 7 days: the ones that failed, came back empty or were slow first.
         A row that's often empty is usually a list the addon can't fill (a service you don't have, a key it lacks).</p>
       <div id="ss-cats"><p class="muted small">Loading…</p></div>
+      <div class="shelf-head"><h2>AIOStreams</h2><button class="btn small" id="aio-check">Check now</button></div>
+      <p class="muted small">Their releases since the ones Encore's new look and Encore streams start from. Nothing is taken by itself: say which to take.
+        From Sunday to Tuesday, admins get "AIOStreams: new releases last week" in Alerts when they put any out.</p>
+      <div id="ss-aio"><p class="muted small">Loading…</p></div>
       <h2>Put right by itself</h2>
       <p class="muted small">Releases that number a season another way than the show's list (most often a two-part episode in one file, so every file after it is one lower).
         Encore plays each episode's right file from them, for everyone. Undo plays a release as it's numbered again, and Encore won't work that one out again.</p>
@@ -489,6 +514,21 @@ window.AdminKit = (cfg) => {
     tick();
     api("/api/admin/problems").then((d) => wrong($("#ss-wrong"), d)).catch((e) => { $("#ss-wrong").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
     api("/api/admin/catalog-health").then((d) => catHealth($("#ss-cats"), d)).catch((e) => { $("#ss-cats").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
+    const aio = () => api("/api/admin/upstream").then((d) => aioReleases($("#ss-aio"), d)).catch((e) => { $("#ss-aio").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
+    aio();
+    // Check now: reads them in the background; looks every 2 s, up to 20 s, until the read is done (GitHub can be slow)
+    $("#aio-check").onclick = async () => {
+      try {
+        const mark = (d) => `${d.checked}|${d.error}`, was = mark(await api("/api/admin/upstream"));
+        await api("/api/admin/upstream/check", { method: "POST", body: {} });
+        toast("Reading AIOStreams' releases…");
+        for (let i = 0; i < 10; i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const d = await api("/api/admin/upstream");
+          if (mark(d) !== was || i === 9) { aioReleases($("#ss-aio"), d); break; }
+        }
+      } catch (er) { toast(er.message); }
+    };
     api("/api/admin/tv/autofixes").then((d) => fixes($("#ss-fixes"), d)).catch((e) => { $("#ss-fixes").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
     bandwidth($("#bw-panel"));
     speed($("#speed-panel"));

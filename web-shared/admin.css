@@ -72,3 +72,8 @@
 #addon-several .several-who .muted { margin-left: 4px; }
 #addon-several .several-how { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 8px; }
 #addon-several .row-form { margin: 0; }
+/* Server stats → AIOStreams (aioReleases): their releases since our forks' */
+.aio-rel { padding: 8px 0; border-top: 1px solid var(--line); }
+.aio-rel:first-of-type { border-top: 0; }
+.aio-lines { margin: 4px 0 0; padding-left: 18px; }
+.aio-lines li { margin: 2px 0; }

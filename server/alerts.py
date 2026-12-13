@@ -330,6 +330,8 @@ class AlertsRoutes:
             items += stats.week_alert(self.user)   # (Sundays: "Your week", once the profile turned it on)
             import problems
             items += problems.week_alert(self.user)   # (an admin's, Sunday to Tuesday: what went wrong last week, if anything did)
+            import aioreleases
+            items += aioreleases.week_alert(self.user)   # (an admin's, Sunday to Tuesday: AIOStreams' releases last week, if any)
         first = app.store.alerts_mark(self.uid, [a["key"] for a in items], now)
         items = sorted(({**a, "at": first.get(a["key"], now)} for a in items), key=lambda a: (-a["at"], a["key"]))
         seen = app.user_settings(self.user).get("alerts_seen") or 0
