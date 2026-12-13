@@ -2994,6 +2994,18 @@ try {
     await page.goto(BASE + "/next/#/discover/view:anime:all");
     await page.waitForFunction(() => /Watching/.test(document.body?.innerText || "") && /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     ok(true, "the new look: Anime's filters are your list's statuses, This season and Trending");
+    // (0.2.326, found with the side-by-side pictures) Anime, All: your list's anime airing this week, as today's tab
+    {
+      const airing = page.locator("[data-ui=anime-airing]");
+      await airing.waitFor({ timeout: 15000 });
+      const rows = (await airing.locator("[data-ui=anime-airing-row]").allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
+      ok(rows.some((r) => /Trending Anime · Ep 3/.test(r)), "the new look's Anime: Airing this week, its time, name and episode, as today's tab (" + rows.join(" | ") + ")");
+      await page.goto(BASE + "/next/#/discover/view:anime:all?genre=Trending");
+      await page.waitForFunction(() => /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+      await page.waitForTimeout(500);
+      ok(!(await page.locator("[data-ui=anime-airing]").count()), "the new look's Anime: Airing this week only under All");
+      await page.goto(BASE + "/next/#/discover/view:anime:all");
+    }
     // (0.2.324) an anime you're watching says the episode you're on under its card, as today's Anime tab (Ep 3 / 4)
     {
       const subs = await page.waitForFunction(() => {

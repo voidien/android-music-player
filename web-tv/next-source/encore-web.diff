@@ -3548,19 +3548,22 @@ index 000000000..cce4c1860
 +  );
 +}
 diff --git a/packages/web/src/app/discover/page.tsx b/packages/web/src/app/discover/page.tsx
-index 92171a117..4b8727f87 100644
+index 92171a117..8b6a9cc12 100644
 --- a/packages/web/src/app/discover/page.tsx
 +++ b/packages/web/src/app/discover/page.tsx
-@@ -16,6 +16,8 @@ import {
+@@ -16,6 +16,11 @@ import {
    type ItemFilter,
  } from '@/lib/jellyfin/queries';
  import { useInView } from '@/hooks/use-in-view';
 +import { useQuery } from '@tanstack/react-query';
 +import { myPlaylists } from '@/lib/encore/youtube';
++import { airsLabel, animeAiring } from '@/lib/encore/anime';
++import { Anchor } from '@/components/anchor';
++import { cn } from '@aiostreams/ui/core/styling';
  import { libraryLabel } from '@/lib/format';
  import { navigate, to } from '@/lib/paths';
  import { lastCatalog, rememberCatalog } from '@/lib/settings';
-@@ -108,6 +110,22 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
+@@ -108,6 +113,22 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
  /** Stands for "no filter" in the picker, which has no empty option. */
  const ALL = '\u0000all';
  
@@ -3583,7 +3586,7 @@ index 92171a117..4b8727f87 100644
  function kindOf(view: BaseItemDto | undefined): Kind | undefined {
    return KINDS.find((k) => k.collectionType === view?.CollectionType)?.kind;
  }
-@@ -181,6 +199,29 @@ function GenreFilter({
+@@ -181,6 +202,77 @@ function GenreFilter({
    );
  }
  
@@ -3610,10 +3613,58 @@ index 92171a117..4b8727f87 100644
 +  );
 +}
 +
++/** (Encore TV: Anime, All: your list's anime airing this week, soonest first, as today's Anime tab; nothing when
++ * none airs) */
++function AnimeAiring() {
++  const airing = useQuery({
++    queryKey: ['encore-anime-airing'],
++    queryFn: animeAiring,
++    staleTime: 600_000,
++  });
++  const rows = airing.data ?? [];
++  if (!rows.length) return null;
++  return (
++    <section data-ui="anime-airing" className="space-y-2">
++      <h2 className="text-lg font-semibold">
++        <Trans>Airing this week</Trans>
++      </h2>
++      <div className="flex flex-col gap-1">
++        {rows.map((r) => {
++          const line = (
++            <>
++              <b className="shrink-0 tabular-nums">{airsLabel(r.at)}</b>
++              <span className="truncate text-[--muted]">
++                {r.name}
++                {r.episode != null && ` · ${t`Ep ${r.episode}`}`}
++              </span>
++            </>
++          );
++          const cls =
++            'flex items-baseline gap-3 rounded-lg bg-gray-900/60 px-3 py-2 text-sm';
++          return r.href ? (
++            <Anchor
++              key={r.key}
++              data-ui="anime-airing-row"
++              href={r.href}
++              className={cn(cls, 'hover:bg-gray-800')}
++            >
++              {line}
++            </Anchor>
++          ) : (
++            <div key={r.key} data-ui="anime-airing-row" className={cls}>
++              {line}
++            </div>
++          );
++        })}
++      </div>
++    </section>
++  );
++}
++
  /** Every catalog, whatever its type. */
  function CatalogPicker({
    views,
-@@ -225,14 +266,21 @@ export function DiscoverPage({
+@@ -225,14 +317,21 @@ export function DiscoverPage({
    const { client } = useSession();
    const views = useViews();
    const genres = useGenres(viewId);
@@ -3638,7 +3689,7 @@ index 92171a117..4b8727f87 100644
    const [sort, setSort] = useSortParam(LIBRARY_SORTS, 'name');
    const [sortParam] = useSearchParam('sort');
    const kept = { filter: filterParam, sort: sortParam };
-@@ -251,11 +299,17 @@ export function DiscoverPage({
+@@ -251,11 +350,17 @@ export function DiscoverPage({
    );
    const offered = KINDS.filter(
      (k) =>
@@ -3659,7 +3710,7 @@ index 92171a117..4b8727f87 100644
    const required = useFeature('genreRequired') && needsGenre(view);
    const opening = defaultGenre(genres.data?.Items, required);
    const pickable = React.useMemo(
-@@ -287,8 +341,9 @@ export function DiscoverPage({
+@@ -287,8 +392,9 @@ export function DiscoverPage({
    const label = view ? libraryLabel(view) : undefined;
  
    React.useEffect(() => {
@@ -3671,7 +3722,7 @@ index 92171a117..4b8727f87 100644
  
    // A genre carried from another catalog is dropped when this one lacks it.
    React.useEffect(() => {
-@@ -325,7 +380,26 @@ export function DiscoverPage({
+@@ -325,7 +431,26 @@ export function DiscoverPage({
     * there is one, else this catalog filtered when it holds both, else the one
     * of that type last browsed.
     */
@@ -3699,7 +3750,7 @@ index 92171a117..4b8727f87 100644
      if (next === current) return;
      const sibling = all.find(
        (v) => v.Name === view?.Name && kindOf(v) === next && v.Id !== viewId
-@@ -391,14 +465,29 @@ export function DiscoverPage({
+@@ -391,14 +516,29 @@ export function DiscoverPage({
            }
            actions={
              <>
@@ -3736,7 +3787,7 @@ index 92171a117..4b8727f87 100644
                {stock && (
                  <SortPicker
                    keys={LIBRARY_SORTS}
-@@ -411,21 +500,24 @@ export function DiscoverPage({
+@@ -411,23 +551,28 @@ export function DiscoverPage({
          />
  
          <div data-ui="discover-filters" className="flex flex-col gap-3">
@@ -3770,8 +3821,12 @@ index 92171a117..4b8727f87 100644
 +          )}
          </div>
  
++        {anime && !genreItem && <AnimeAiring />}
++
          {pages.isError ? (
-@@ -458,8 +550,11 @@ export function DiscoverPage({
+           <LuffyError title={t`Could not load this catalog`} />
+         ) : (
+@@ -458,8 +603,11 @@ export function DiscoverPage({
  /** Opens the catalog last browsed on this device, or the first one. */
  export function DiscoverIndex({ lastViewId }: { lastViewId: string | null }) {
    const views = useViews();
@@ -7398,16 +7453,24 @@ index 000000000..5368fbdf5
 +  );
 +}
 diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
-index 037dfb691..275e7de73 100644
+index 037dfb691..5fd7a6622 100644
 --- a/packages/web/src/app/live-tv/page.tsx
 +++ b/packages/web/src/app/live-tv/page.tsx
-@@ -1,4 +1,5 @@
+@@ -1,10 +1,13 @@
  import { t } from '@lingui/core/macro';
 +import { encoreKid } from '@/lib/encore/map';
  import { Trans } from '@lingui/react/macro';
  import React from 'react';
  import { cn } from '@aiostreams/ui/core/styling';
-@@ -68,6 +69,7 @@ import {
+ import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
+ import { Skeleton } from '@aiostreams/ui/skeleton';
+ import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
++import { Button } from '@aiostreams/ui/button';
++import { useSession } from '@/lib/jellyfin/session';
+ import { useLiveTvView } from '@/lib/jellyfin/queries';
+ import {
+   ALL,
+@@ -68,6 +71,7 @@ import {
    ProgrammeDetails,
  } from './_components/channel-details';
  import { Guide, GuidePlaceholder, programmeAt } from './_components/guide';
@@ -7415,7 +7478,7 @@ index 037dfb691..275e7de73 100644
  
  const WIDE = '(min-width: 1024px)';
  const OWN_GROUPS = new Set([FAVOURITES, RECENT, ALL]);
-@@ -171,10 +173,17 @@ export function LiveTvPage({
+@@ -171,10 +175,17 @@ export function LiveTvPage({
    const picker = useVersionPicker();
  
    // The grid wants a wide screen, and is a TV's only once measured on one.
@@ -7437,7 +7500,7 @@ index 037dfb691..275e7de73 100644
    // Without a guide every row would be empty. A guide catalog marks the view, and
    // programmes from channels' own metas show on the lineup's first page.
    const lineupStart = useChannelPages(ALL, { enabled: !!view.data });
-@@ -384,6 +393,11 @@ export function LiveTvPage({
+@@ -384,6 +395,11 @@ export function LiveTvPage({
      else picker.play(programme);
    };
    const remind = (programme: BaseItemDto) => {
@@ -7449,7 +7512,22 @@ index 037dfb691..275e7de73 100644
      const time = (programme.StartDate && airTime(programme.StartDate)) ?? '';
      if (reminders.toggle(programme))
        toast.success(t`You'll be reminded at ${time}`);
-@@ -428,7 +442,7 @@ export function LiveTvPage({
+@@ -407,13 +423,7 @@ export function LiveTvPage({
+   if (!view.isLoading && !view.data)
+     return (
+       <PageMessage>
+-        <LuffyError title={t`No live TV here`} className="mt-0">
+-          <p className="text-sm text-[--muted]">
+-            <Trans>
+-              Channels show here once your setup has an addon with live TV.
+-            </Trans>
+-          </p>
+-        </LuffyError>
++        <NoLiveTv />
+       </PageMessage>
+     );
+ 
+@@ -428,7 +438,7 @@ export function LiveTvPage({
    const ownGroups = groups.filter((g) => OWN_GROUPS.has(g.id));
    const addonGroups = groups.filter((g) => !OWN_GROUPS.has(g.id));
    // Many groups go in a searchable picker, after the app's own.
@@ -7458,7 +7536,7 @@ index 037dfb691..275e7de73 100644
    const chooseGroup = (next: string) => {
      rememberGroup(next);
      navigate(to.live({ group: next, view: requestedView }), {
-@@ -492,23 +506,32 @@ export function LiveTvPage({
+@@ -492,23 +502,32 @@ export function LiveTvPage({
          }
        />
        <div data-ui="live-controls" className="flex flex-col gap-3">
@@ -7503,7 +7581,7 @@ index 037dfb691..275e7de73 100644
              onChange={(next) => {
                rememberView(next);
                navigate(to.live({ group: requested, view: next }), {
-@@ -521,6 +544,19 @@ export function LiveTvPage({
+@@ -521,6 +540,19 @@ export function LiveTvPage({
      </header>
    );
  
@@ -7523,6 +7601,47 @@ index 037dfb691..275e7de73 100644
    if (guide) {
      const programme = programmeAt(shownProgrammes, at);
      return (
+@@ -663,3 +695,40 @@ export function LiveTvPage({
+     </div>
+   );
+ }
++
++/**
++ * No Live TV for this profile: where it comes from, as today's page says it (an IPTV list an admin adds, then
++ * Movies & shows on for the profile), with Profiles & server a click away for an admin.
++ */
++function NoLiveTv() {
++  const { user } = useSession();
++  const admin = __ENCORE__ && !encoreKid() && !!user.Policy?.IsAdministrator;
++  return (
++    <LuffyError title={t`No live TV here`} className="mt-0">
++      <p className="max-w-lg text-sm text-[--muted]">
++        {admin ? (
++          <Trans>
++            Live TV comes from an IPTV list you add on Profiles & server, in the
++            addons for everyone (Live TV), with Movies & shows on for the
++            profile.
++          </Trans>
++        ) : (
++          <Trans>
++            Live TV comes from an IPTV list your admin adds, with Movies & shows
++            on for your profile.
++          </Trans>
++        )}
++      </p>
++      {admin && (
++        <Button
++          intent="gray-outline"
++          size="sm"
++          className="mt-4"
++          onClick={() => navigate(to.profiles)}
++        >
++          <Trans>Profiles & server</Trans>
++        </Button>
++      )}
++    </LuffyError>
++  );
++}
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
 index cc66a9875..88bd12e85 100644
 --- a/packages/web/src/app/player/page.tsx
@@ -15073,10 +15192,10 @@ index 000000000..b606665b3
 +  a.link?.startsWith('#/') ? `/${a.link}` : '/#/alerts';
 diff --git a/packages/web/src/lib/encore/anime.ts b/packages/web/src/lib/encore/anime.ts
 new file mode 100644
-index 000000000..545bfa982
+index 000000000..42e43f87a
 --- /dev/null
 +++ b/packages/web/src/lib/encore/anime.ts
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,252 @@
 +/*
 + * Encore TV's Anime tab in the new look (step 4, a first piece): one library in Discover (`view:anime:all`), your
 + * anime list by its statuses (server/anime.py's list; AniList's when connected), then this season's and trending
@@ -15087,6 +15206,7 @@ index 000000000..545bfa982
 +import { JellyfinError, type Query } from '@/lib/jellyfin/client';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { encore } from './api';
++import { href, to } from '@/lib/paths';
 +import { genreId, genreName, titleItem, type EncoreTitle } from './map';
 +
 +export const ANIME_VIEW = { type: 'anime', id: 'all' };
@@ -15104,6 +15224,8 @@ index 000000000..545bfa982
 +  episodes?: number | null;
 +  /** (a later season's or part's name, as today's card says it) */
 +  part?: string | null;
++  /** The next episode's air time (seconds) and number, from AniList. */
++  next?: { at?: number | null; episode?: number | null } | null;
 +  entry?: {
 +    status?: string | null;
 +    status_name?: string | null;
@@ -15156,16 +15278,25 @@ index 000000000..545bfa982
 +/** The tab's Home answer (this season's and trending anime), kept 10 minutes. */
 +let homeAsked: {
 +  at: number;
-+  value: Promise<{ season: AnimeCard[]; trending: AnimeCard[] }>;
++  value: Promise<{
++    season: AnimeCard[];
++    trending: AnimeCard[];
++    airing: AnimeCard[];
++  }>;
 +} | null = null;
 +
 +function animeHome() {
 +  if (homeAsked && Date.now() - homeAsked.at < 600_000) return homeAsked.value;
-+  const value = encore<{ season?: AnimeCard[]; trending?: AnimeCard[] }>(
-+    'GET',
-+    '/api/tv/anime/home'
-+  )
-+    .then((d) => ({ season: d.season ?? [], trending: d.trending ?? [] }))
++  const value = encore<{
++    season?: AnimeCard[];
++    trending?: AnimeCard[];
++    airing?: AnimeCard[];
++  }>('GET', '/api/tv/anime/home')
++    .then((d) => ({
++      season: d.season ?? [],
++      trending: d.trending ?? [],
++      airing: d.airing ?? [],
++    }))
 +    .catch((error: unknown) => {
 +      homeAsked = null;
 +      throw error;
@@ -15274,6 +15405,48 @@ index 000000000..545bfa982
 +    .filter(
 +      (i): i is BaseItemDto => !!i && !seen.has(i.Id!) && !!seen.add(i.Id!)
 +    );
++}
++
++/** One of your list's anime airing this week, as today's Anime tab lists it. */
++export interface Airing {
++  key: number;
++  name: string;
++  /** Seconds. */
++  at: number;
++  episode: number | null;
++  /** Its show in the new look, when the server knows its Kitsu id. */
++  href: string | null;
++}
++
++/** Your list's anime (watching or planned) with an episode airing from an hour ago to a week ahead, soonest
++ * first (server/anime.py's home, `airing`); [] when the Anime tab is off for this profile. */
++export async function animeAiring(): Promise<Airing[]> {
++  const list = await animeList().catch(() => null);
++  if (!list) return [];
++  const home = await animeHome();
++  return home.airing
++    .filter((c) => c.next?.at)
++    .map((c) => {
++      const item = animeItem(c);
++      return {
++        key: c.id,
++        name: c.name || c.show_name || '',
++        at: c.next!.at!,
++        episode: c.next?.episode ?? null,
++        href: item?.Id ? href(to.item(item.Id)) : null,
++      };
++    });
++}
++
++/** When an episode airs, as today's Anime tab says it: "today 21:15", "Fri 21:15", else "in 9 days". */
++export function airsLabel(at: number, now = new Date()): string {
++  const d = new Date(at * 1000);
++  const days = Math.round((d.getTime() - now.getTime()) / 86_400_000);
++  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
++  if (d.toDateString() === now.toDateString()) return t`today ${hm}`;
++  if (days < 7)
++    return `${d.toLocaleDateString([], { weekday: 'short' })} ${hm}`;
++  return t`in ${days} days`;
 +}
 diff --git a/packages/web/src/lib/encore/api.ts b/packages/web/src/lib/encore/api.ts
 new file mode 100644
