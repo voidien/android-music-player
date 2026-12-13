@@ -18,7 +18,9 @@
   stretch, b3 fix and resend, N40 the bridge stays on its branch, N41–N45 as built, N43 highlight later; **i5 yes**
   (Cast in the new look: 0.2.276, fork `encore-cast`, worktree `../encore-wt-276`, carrying `encore-polish2`'s
   prettier) and **i6 yes** (Your stats' 30-day chart and top titles atop Activity: 0.2.277, `encore-yourstats`,
-  `../encore-wt-277`). Both candidates built, tested locally and queued on the chain after 0.2.275. Questions: N46, N47 (Cast opens today's remote).
+  `../encore-wt-277`). Both candidates built, tested locally and queued on the chain after 0.2.275. **N48 (the owner
+  in chat, ~18:50: yes):** 0.2.278 the new look per device in the app (fork `encore-newlook-app`, `../encore-wt-278`),
+  the app's bridge in but off except there; queued after 0.2.277. Questions: N46, N47 (Cast opens today's remote).
 
 ## 2026-12-12 afternoon: /solo stretch (14:35 – 18:35 CST): YouTube's extras and the gaps, in the new look
 
@@ -412,6 +414,7 @@
 - **0.2.275:** fixes from two reviews of the day's fork code (fork encore-polish 6fd0b6e0b): `video.ts` waits for shaka's async `destroy()` (`shakaGone`) before the next source, as its teardown clears the video's source; `reportPlayback` POSTs `/api/tv/history` when a YouTube video starts; no position saved for a live one (`liveVideos`); `youtubeUpNext` skips `short`; `recording-actions.tsx` goes back before refreshing; `record-button.tsx` matches a series by `key` (record.py `tidy_title`). tv_web_test: a YouTube video in History as it starts. The reviews' kid findings went into 0.2.273/0.2.274. `reportPlayback` asks its item once per item played (`reported`), not at each report.
 - **0.2.276:** Cast to a screen in the new look (the owner's pick i5). Fork encore-cast: `features/screens/screens.tsx` (`ScreensHost`, `openScreens`: `/api/tv/screens`, each row `/#/remote/<id>` on today's page) and its item in the layout's navigation, not for a kid. tv_web_test: the list with what each plays, the remote links, none open.
 - **0.2.277:** Your stats' 30-day chart and most watched atop the new look's Activity (the owner's pick i6). Fork encore-yourstats: `features/stats/your-stats.tsx` (`YourStats`: `DaysChart`, `TopList`), /Encore/Stats now from `/api/tv/stats?range=month` with its days, titles and channels (5 each). tv_web_test: 30 bars with today's up, Activity Film most watched, linked.
+- **0.2.278:** the new look per device in the Encore TV app (the owner's N48). Today's Account (web-shared/account.js) sets `encore.newLook` + `encore.next.appPlayer`; `NewLook` in web-tv/app.js opens /next/ as the app starts at Home (after Who's watching?, not when locked); `#/who`. Fork encore-newlook-app: the app bridge (`app-engine.ts`), `lib/encore/new-look.ts`, Settings → The new look on this device, Switch profile → `/#/who`, 423 → today's page. tv_web_test: in a pretend app, on, opens at it, Play to the app's player, off.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

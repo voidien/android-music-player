@@ -98,8 +98,8 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   one before first, Another episode… for the rest of the season, from `/api/tv/addon/meta/series/<show>`), so Encore
   puts the release's numbering right for the season and plays its right file from the start (epshift.py); Not sure
   marks it and plays the next version that plays here; an anime's own numbering is only marked. Undo on the toast.
-  Still to come: the app's
-  bridge (the Encore TV app keeps its ExoPlayer through today's page) come next. In a browser a YouTube video plays
+  The app's bridge (their player driving the Encore TV app's ExoPlayer) is in since 0.2.278, off except on a device
+  with the new look turned on (below, "The new look in the app"). In a browser a YouTube video plays
   in theirs since 0.2.259 (`youtubeInfo`: `/api/tv/play/<id>` with today's saved caps for this browser, `tv.caps.v1`, else its own probe as today's `Caps`; DASH through
   today's shaka-player, `/vendor/`, loaded by `openDash` in their `video.ts`; its place kept under its YouTube id; SponsorBlock since 0.2.260: `sponsorSegmentsOf` in `playback.ts` hands `/api/tv/segments/<id>` to their segment skipper with the profile's `sponsorblock` choices, each segment carrying `EncoreAction` (skip or ask), `EncoreLabel` and `EncoreColor` over their per-type setting; no highlight yet; chapters since 0.2.261: `videoById` fills the item's `Chapters` from `/api/tv/watch/<id>`; Up next since 0.2.262: `youtubeUpNext` (`/api/tv/related/<id>`: the first video not seen, not live; none after a Short) through `/Encore/UpNext/<id>` in their `useAdjacentEpisodes`; comments since 0.2.263, on the video's page, not over the player (N41): `youtube-comments.tsx` asks `/api/tv/comments/<id>` when Show comments is pressed, top or newest, 40 at a time with More, read-only);
   recordings and Live TV channels play in theirs since 0.2.257 (`recordingInfo`, `channelInfo`: one endless
@@ -223,6 +223,22 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   list as today's cast button: a TV, or a phone or computer with Use this device as a screen on) and what each
   plays; a screen opens its remote on today's page (`/#/remote/<id>`): the new look has no remote of its own yet, and
   no "Play this on…" (N47). With none open it says how to add one.
+  **The new look in the app** (0.2.278, the owner's N48: "a test mode first", then a toggle): per device, off until
+  turned on. In the Encore TV app, today's Account → App & updates has Encore TV's new look → Try it (a browser keeps
+  its plain Try it link): it sets `localStorage` `encore.newLook` and `encore.next.appPlayer` on that device and opens
+  `/next/`; from then on the app opens there (today's page, as it starts at Home: `NewLook` in web-tv/app.js, after
+  Who's watching? when that's asked, never for a session the PIN lock has locked) and Account's row says Turn off.
+  Today's player, a link, a remote and the admin's pages still open on today's page (the new look sends them there,
+  Back returns). The bridge (`lib/encore/app-engine.ts`, `hosts/encore-app.ts`) is on with it: their player hands
+  what plays to the app's own player over the calls today's page makes (`EncoreTVAndroid.play`/`pause`/`resume`/
+  `seek`/`stop`, `window.__encoreTVNative` back), so no new app version. The new look's Settings → Account has The
+  new look on this device (`lib/encore/new-look.ts`): Play in the app's player (off: today's player plays it, as
+  before) and Back to today's Encore TV (both keys off, today's Home). Its Switch profile opens today's `#/who`
+  (Who's watching? over Home; closed without switching, on to the new look again). A locked session's 423 sends the
+  new look to today's page for its number pad. Each start sent there counts as a try (`encore.newLook.tries`) until
+  its layout is up and clears it; after two that never got that far (a WebView too old for it, say), today's page turns
+  it off for the device and says so, rather than the app opening at a page that doesn't work, with no way back.
+  tv_web_test runs it all in a pretend app; a box test is the owner's.
   **The year's recap** (0.2.233, N26): while it's out (`recap` in `/api/me`, 1 Dec – 31 Jan), Activity has
   "Your <year>" (`encore-recap`), opening today's `#/recap`; a kids profile too. No banner on the new look's Home.
   **A kids profile** (0.2.227, N21): the new look offers only what Encore's kids gate (`kids.ALLOW`) lets through.

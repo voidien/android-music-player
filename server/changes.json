@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.278",
+  "date": "2026-12-12",
+  "title": "Try the new look in the Encore TV app, one device at a time",
+  "notes": [
+   "In the Encore TV app, Account → App & updates → Encore TV's new look → Try it turns it on for that device only; every other device stays on today's page",
+   "On that device the app then opens at the new look (after Who's watching?, when that's asked), and what you play goes to the app's own player, with its controls, Audio and Subtitles",
+   "The new look's Settings → Account → The new look on this device: Play in the app's player (off: today's player plays it), and Switch back to today's Encore TV",
+   "Today's Account says Turn off while it's on; a link, a remote and the admin's pages still open on today's page",
+   "The new look's Switch profile opens Who's watching?",
+   "If the new look doesn't open on a device twice in a row (an old box's browser, say), the app goes back to today's page by itself and says so"
+  ]
+ },
+ {
   "version": "0.2.277",
   "date": "2026-12-12",
   "title": "Your stats' last 30 days and most watched in the new look's Activity",
@@ -338,16 +351,6 @@
   "notes": [
    "The new look's player has Skip intro, Skip recap and Skip credits, with the same times as today's player: AniSkip for anime, TheIntroDB or IntroDB for shows, or the intro Encore learned from your skips. Anything you set to Off in Account stays off.",
    "When the credits' start is known, the next episode is offered there."
-  ]
- },
- {
-  "version": "0.2.238",
-  "date": "2026-12-12",
-  "title": "The new look's own player, in a browser",
-  "notes": [
-   "In a browser, the new look (/next/) now plays movies and episodes in its own player instead of opening today's: its Versions list shows your addon's versions, and the picture still comes through your Encore server with Encore's subtitles.",
-   "Where you stop is kept as before (Continue watching, Resume, Stats, Trakt), and Server stats shows what's playing.",
-   "Not yet in the new player: Skip intro, Up next, borrowed English audio and the Audio menu from the server. Live TV, recordings, YouTube and the Encore TV app still use today's player."
   ]
  }
 ]

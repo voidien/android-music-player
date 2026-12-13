@@ -5800,6 +5800,63 @@ try {
     await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => fetch(`/api/admin/users/${d.users.find((u) => u.username === "pal").id}`, { method: "DELETE" })));
   }
 
+  {   // --- (0.2.278, the owner's N48) the new look on this device, in the app: a switch on today's Account, the app opens
+    // at it, their player hands what plays to the app's own, and its Settings bring you back
+    const nlc = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+    await nlc.addInitScript(FAKE);
+    const nl = await nlc.newPage();
+    const nlErrs = [];
+    nl.on("pageerror", (e) => nlErrs.push(e.message));
+    const keys = () => nl.evaluate(() => [localStorage.getItem("encore.newLook"), localStorage.getItem("encore.next.appPlayer")].join());
+    await nl.goto(BASE + "/#/account");
+    const nlBtn = nl.locator(".upd-panel #upd-next-app");
+    await nlBtn.waitFor({ timeout: 15000 });
+    ok((await nlBtn.innerText()).trim() === "Try it" && !(await nl.$(".upd-panel #upd-next")) && await keys() === ",",
+      "the new look in the app: Account → App & updates offers it for this device (off until then)");
+    await Promise.all([nl.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 }), nlBtn.click()]);
+    ok(await keys() === "1,1", "the new look in the app: Try it turns it on for this device, with the app's player, and opens it");
+    await nl.goto(BASE + "/");   // (as the app opens: its server's address)
+    await nl.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 });
+    ok(await waitFor(nl, () => localStorage.getItem("encore.newLook.tries") === null),
+      "the new look in the app: on this device the app opens at it, in place of today's Home (its pages up: no try counted)");
+    await nl.goto(BASE + "/#/library");
+    await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
+    await nl.waitForTimeout(1500);
+    ok(await nl.evaluate(() => location.pathname + location.hash) === "/#/library", "the new look in the app: today's other pages (a link, the player, a remote) still open there");
+    // their player hands a movie to the app's player (the bridge, lib/encore/app-engine.ts): no <video> of its own
+    await nl.evaluate(() => { window.__fake.log.length = 0; });
+    await nl.goto(BASE + "/next/#/item/movie:tt0000047");
+    const nlPlay = nl.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    await nlPlay.waitFor({ timeout: 15000 });
+    await nlPlay.click();
+    const handed = await nl.waitForFunction(() => window.__fake.log.find((l) => l[0] === "play")?.[1], null, { timeout: 30000 }).then((h) => h.jsonValue(), () => null);
+    ok(!!handed && /tt0000047/.test(handed.id) && /^https?:\/\/[^/]+\/api\/tv\/addon\/media\/movie\/tt0000047\//.test(handed.url)
+      && await nl.evaluate(() => location.pathname) === "/next/",
+      "the new look in the app: Play hands the movie to the app's own player, staying in the new look" + (handed ? "" : " (" + await nl.evaluate(() => location.href) + ")"));
+    await nl.evaluate(() => { window.__fake.P.hold = true; });
+    await nl.goto(BASE + "/next/#/settings?tab=account");
+    const nlCard = nl.locator("[data-ui=settings-card][data-name=encore-new-look]");
+    await nlCard.waitFor({ timeout: 15000 });
+    await nlCard.getByRole("switch").click();
+    ok(await keys() === "1,", "the new look in the app: Settings → Account, Play in the app's player turns off (today's player plays)");
+    await nlCard.getByRole("switch").click();
+    ok(await keys() === "1,1", "the new look in the app: and on again");
+    await Promise.all([nl.waitForURL((u) => u.pathname === "/", { timeout: 15000 }), nlCard.locator("[data-name=leave-new-look]").click()]);
+    await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
+    await nl.waitForTimeout(1500);
+    ok(await keys() === "," && await nl.evaluate(() => location.pathname) === "/", "the new look in the app: Switch back turns it off on this device, and today's Home stays");
+    await nl.goto(BASE + "/#/account");
+    await nlBtn.waitFor({ timeout: 15000 });
+    ok((await nlBtn.innerText()).trim() === "Try it", "the new look in the app: Account offers it again");
+    // two starts that never reached its pages (a WebView too old for it, say): back on today's page by itself, and it says so
+    await nl.evaluate(() => { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); localStorage.setItem("encore.newLook.tries", "2"); });
+    await nl.goto(BASE + "/");
+    await nl.waitForFunction(() => /didn't open on this device/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 15000 });
+    ok(await nl.evaluate(() => location.pathname) === "/" && await keys() === "," && await nl.evaluate(() => localStorage.getItem("encore.newLook.tries")) === null,
+      "the new look in the app: after two starts that didn't open it, the app is back on today's page, and says so");
+    ok(!nlErrs.length, "the new look in the app: no page errors (" + nlErrs.slice(0, 3).join(" | ") + ")");
+    await nlc.close();
+  }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {
   console.error(e);

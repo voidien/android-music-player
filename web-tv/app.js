@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.277";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.278";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -1272,6 +1272,7 @@ const Gate = (() => {
     state.musicUrl = st.music_url || null;
     if (st.version && st.version !== APP_VERSION) navigator.serviceWorker?.getRegistration("/").then((r) => r?.update()).catch(() => {});
     if (await Who.boot(st)) return;   // (a TV locked to a kids profile: back into it, and the page again)
+    if (st.user && !Who.asking() && await NewLook.open()) return;   // (0.2.278: the app opens at the new look on this device)
     if (st.user) { window.SiteLock?.arm(api); start(st.user); }
     else form(st.setup_needed ? "setup" : "login", st.setup_code);
     Who.after();   // (Who's watching?, on a TV box with more than one profile, as the app starts)
@@ -3753,6 +3754,7 @@ function route() {
   view.classList.remove("busy");
   const done = (p) => Promise.resolve(p).finally(() => { if (!stale(tok)) { view.classList.remove("busy"); Player.place(); if (SpatialNav.on) SpatialNav.settle(); } });
   if (path === "/") return done(renderHome(tok));
+  if (path === "/who") { Who.open(); return done(renderHome(tok)); }   // (the new look's Switch profile, 0.2.278)
   if (path === "/watch") return openWatch();
   if (path === "/movies") return done(renderMovies(tok, "movie"));
   if (path === "/shows") return done(renderMovies(tok, "series"));
@@ -8792,6 +8794,36 @@ const Kids = (() => {
   });
 }
 
+// ------------------------------------------------------------ the new look on this device (0.2.278, the owner's N48)
+// In the Encore TV app, Account → App & updates turns it on for this device (web-shared/account.js, both keys), and the
+// app then opens at the new look (/next/) in place of today's Home, after Who's watching? when that's asked. Today's
+// player, a link, a remote, the admin's pages and the rest still open here (the new look sends them here, and Back
+// returns there); a locked session stays for its PIN pad (TV boxes don't lock). Its Settings → Account turn it off.
+const NewLook = (() => {
+  const KEY = "encore.newLook", PLAYER = "encore.next.appPlayer", TRIES = "encore.newLook.tries";   // (the new look's lib/encore/new-look.ts)
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* none here */ } return null; };
+  const on = () => !!window.EncoreTVAndroid && store(KEY) === "1";
+  // (at today's Home as the app opens; or, from Who's watching?, at #/who: the new look's Switch profile)
+  const home = (who) => (who ? /^#?\/?(who)?$/ : /^#?\/?$/).test(location.hash);
+  async function open(who = false) {   // -> true when it's on its way there
+    if (!on() || !home(who)) return false;
+    const lock = await api("/api/lock/state", { timeout: 4000 }).catch(() => null);
+    if (lock?.locked || !home(who)) return false;
+    // (a start that never reached its pages counts: after two, this device is back on today's page, its WebView
+    // perhaps too old for it, rather than the app opening at a page that doesn't work, with no way back)
+    const tries = Number(store(TRIES) || 0);
+    if (tries >= 2) {
+      for (const k of [KEY, PLAYER, TRIES]) store(k, null);
+      setTimeout(() => toast("The new look didn't open on this device, so the app is back on today's page. Account → App & updates → Try it to try again", 9000), 1500);
+      return false;
+    }
+    store(TRIES, String(tries + 1));
+    location.replace("/next/");
+    return true;
+  }
+  return { on, open };
+})();
+
 // ------------------------------------------------------------ Who's watching? (server/devices.py)
 // The profiles signed in on this device and their kids profiles; on a TV box, as the app starts, when there's more than
 // one (the owner: "Don't show a profile screen unless there are more than 1 profile"). A TV locked to a kids profile
@@ -8822,6 +8854,9 @@ const Who = (() => {
     return false;
   }
   function after() { if (openAtStart) { openAtStart = false; open(); } }
+  const asking = () => openAtStart;
+  // (closed without switching, at the start: on to the new look when this device has it on)
+  function settle() { close(); if (state.me) NewLook.open(true); }
   function close() { $("#who")?.remove(); BackWant.set("who", false); }
   // the app's Back on it (it asked for Back while open): from a PIN, back to the profiles; else Not now, when someone's
   // signed in (the UI audit: it asked, then did nothing with it)
@@ -8829,7 +8864,7 @@ const Who = (() => {
     const root = $("#who");
     if (!root) return false;
     if (!root.querySelector(".who-pin")?.hidden) root.querySelector('[data-who="back"]')?.click();
-    else if (state.me) close();
+    else if (state.me) settle();
     return true;
   }
   async function open() {
@@ -8856,14 +8891,14 @@ const Who = (() => {
     root.addEventListener("click", async (e) => {
       const b = e.target.closest("[data-who]"); if (!b) return;
       const w = b.dataset.who;
-      if (w === "close") return close();
+      if (w === "close") return settle();
       if (w === "back") { root.querySelector(".who-pin").hidden = true; root.querySelector(".who-list").hidden = false; root.querySelector(".who-tile")?.focus(); return; }
       if (w === "add") {
         try { await api("/api/auth/logout", { method: "POST", body: { switch: true } }); } catch (er) { toast(er.message); return; }
         close(); location.reload(); return;
       }
       const p = r.profiles.find((x) => String(x.id) === w); if (!p) return;
-      if (p.current) return close();
+      if (p.current) return settle();
       if (!p.pin) { const err = await go(p); if (err) toast(err); return; }
       root.querySelector(".who-list").hidden = true;
       const box = root.querySelector(".who-pin"); box.hidden = false;
@@ -8872,7 +8907,7 @@ const Who = (() => {
       $("#who-pad [data-k]")?.focus({ preventScroll: true });
     });
     root.addEventListener("keydown", (e) => {
-      if ((e.key === "Escape" || e.key === "GoBack" || e.key === "BrowserBack") && state.me) { e.preventDefault(); e.stopPropagation(); close(); }
+      if ((e.key === "Escape" || e.key === "GoBack" || e.key === "BrowserBack") && state.me) { e.preventDefault(); e.stopPropagation(); settle(); }
     });
     (root.querySelector(".who-tile.current") || root.querySelector(".who-tile"))?.focus({ preventScroll: true });
   }
@@ -8890,7 +8925,7 @@ const Who = (() => {
   });
   setInterval(() => { if (outOfLock() && idle() > 30 * 60e3 && !playing()) startUp(); }, 60e3);
   return {
-    boot, after, open, close, back, deviceName, again: startUp,
+    boot, after, asking, open, close, back, deviceName, again: startUp,
     known: () => (dev?.profiles || 0) > 0,
     locked: () => dev?.locked || null,
     say: (t) => ss("tv.say", t),   // (a toast after the reload)
