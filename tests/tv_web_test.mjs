@@ -3072,7 +3072,7 @@ try {
         body: JSON.stringify(b ? { id: 1001, status: b.status, progress: b.progress, score: b.score || 0, audio: b.audio } : { id: 1001, remove: true }) }), before);
       const series = await page.evaluate(() => fetch("/api/tv/addon/meta/series/tt0000002").then((r) => r.json()));
       await page.goto(BASE + "/next/#/item/series:tt0000002");
-      await page.locator("[data-ui=item-page] h1, [data-ui=item-page] img[alt]").first().waitFor({ timeout: 20000 });
+      await page.locator('[data-ui=item-page] h1, [data-ui=item-page] img[alt]:not([alt=""])').first().waitFor({ timeout: 20000 });   // (not the backdrop, alt="": hidden until it loads, 0.2.323)
       ok(!series.anilist === !(await page.locator("[data-name=encore-anime]").count()), "…and only an anime's page has it");
     }
     await page.goto(BASE + "/next/#/");
