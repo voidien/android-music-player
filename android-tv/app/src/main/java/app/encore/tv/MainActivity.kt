@@ -1189,6 +1189,13 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
             userAgentString = "$userAgentString EncoreTVAndroid/${BuildConfig.VERSION_NAME}"
+            // (0.2.301) On a TV a page's viewport tag counts, as in a browser: the new look lays a TV out 1280 wide
+            // (lib/tv.ts) and fits it to the screen; without this the web view kept the box's own width (960 on most)
+            // and the new look lost its menu. Today's page asks for the device's width, so it's the same as before.
+            if (isTV) {
+                useWideViewPort = true
+                loadWithOverviewMode = true
+            }
         }
         w.addJavascriptInterface(Bridge(this), "EncoreTVAndroid")
         w.webChromeClient = WebChromeClient()

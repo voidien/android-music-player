@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.301",
+  "date": "2026-12-13",
+  "title": "In the TV app on a TV, the new look at the size it was made for (an app update)",
+  "notes": [
+   "The new look in the Encore TV app on a TV: laid out as on a computer's TV view, 1280 wide fitted to your screen (needs the app's update)"
+  ]
+ },
+ {
   "version": "0.2.300",
   "date": "2026-12-13",
   "title": "The new look's menu in the TV app on a TV",
@@ -390,14 +398,6 @@
   "title": "Up next after a YouTube video in the new look's player",
   "notes": [
    "In a browser, when a YouTube video ends in the new look's player, YouTube's next suggestion plays, as today's player does (not one you've seen, not a live one, and nothing after a Short)"
-  ]
- },
- {
-  "version": "0.2.261",
-  "date": "2026-12-12",
-  "title": "A YouTube video's chapters in the new look's player",
-  "notes": [
-   "In a browser, a YouTube video in the new look's player lists its chapters (the Chapters button) and names them along the seek bar, as today's watch page does"
   ]
  }
 ]
