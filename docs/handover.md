@@ -79,10 +79,18 @@
   `_SameHostsRedirects` never follows one (`error_video_of`, `ERROR_VIDEOS`), raises `ErrorVideo` (451 taken down,
   else 424); `proxy_stream` logs `relay: … the addon sent its error video (<reason>)`, notes it in What went wrong,
   answers the device 451/424 (not 502, which the page reads as the server away), so the page's failover tries
-  another version. test_tv `test_addon_error_video_is_never_followed`. **Not built yet (next):** remembering a
-  taken-down hash server-wide (a store table, `public.removed` sorted with cut_short, skipped by the play route's
-  `ready`, `Titles.best`/failover and the fork's `bestVersion`), so it isn't picked again; the 15:31 Fringe one plays
-  again first until then (the failover moves on in a second).
+  another version. test_tv `test_addon_error_video_is_never_followed`. Part 2, remembered: a 451 (taken down) from
+  `api_tv_addon_media` keeps its hash for everyone, 90 days (`tv.removed_mark`, store `tv_removed_releases`,
+  `removed_releases`/`removed_release_put`); `tv.removed_marks` in `addon_streams_for` marks it `public.removed`, after
+  the rest (before another title's); skipped by the play route's `ready`, `Titles.best`/failover and the fork's
+  `bestVersion`; Versions… says "⚠ Real-Debrid removed this one (a copyright claim)". tests/test_removed.py.
+- **0.2.326, Reload (the owner, 15:37: "Can we reload the add-ons, or give a reload button? I don't want to have to find
+  the URL each time to refresh it"):** Account → Movies & shows → Reload (`#addon-reload`, `POST /api/tv/addon/reload`)
+  and the new look's Profiles & server → a profile → Reload addon(s) (`reload-addon` in the fork's
+  `app/admin/addons.tsx`, `POST /api/admin/users/<id>/addon/reload`): `store.reload_own_addons` reads every own link's
+  manifest again from the link kept (one that fails keeps what it had) and stamps `updated`, which is now in each own
+  part's key (`addonset.own_parts`), so every cache keyed by it (rows, versions, details, subtitles) asks again. Added
+  addons (admin's, for everyone) aren't reloaded by it yet. Checks: test_removed, tv_addons_test, tv_web_test.
 - **15:32 the owner's format (the owner: "update the format to be a little better"):** Tamtaro's custom format
   (superscripts, small caps, zero-width spacing; no ⏱️/🌱/🗣️ for Encore to read) replaced by a clean one in Prism's
   style that Encore parses: name `1080p ⚡ Ready (RD)` / `⏳ Not ready (RD)`, lines title · quality/HDR/encode/⏱️ ·

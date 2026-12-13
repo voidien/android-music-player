@@ -879,6 +879,10 @@ try {
   await page.waitForFunction(() => document.querySelectorAll("#addon-links .addon-link").length === 1
     && document.querySelector("#addon-links .addon-link b").textContent === "AIOStreams web" && !document.querySelector("#addon-order"));
   ok(true, "Account: one of them removed; the other stays");
+  // Reload (the owner, 2026-12-13: "I don't want to have to find the URL each time to refresh it")
+  await page.click("#addon-reload");
+  await page.waitForFunction(() => /Reloaded AIOStreams web/.test(document.querySelector("#toast")?.textContent || "") && document.querySelector("#addon-reload:not([disabled])"));
+  ok(!(await page.innerHTML("#addon-panel")).includes("/addon/web/"), "Account: Reload reads your addon again from the link kept (no pasting it)");
   await page.goto(BASE + "/#/movies");
   await page.waitForSelector("#m-rows .tcard");
   ok((await page.$$eval(".watch-tabs .chip", (c) => c.map((x) => x.textContent))).join() === "Movies,Shows,Anime"

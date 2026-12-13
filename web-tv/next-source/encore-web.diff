@@ -254,10 +254,10 @@ index 041c46d7a..910bcfc08 100644
 +}
 diff --git a/packages/web/src/app/admin/addons.tsx b/packages/web/src/app/admin/addons.tsx
 new file mode 100644
-index 000000000..f38f213a8
+index 000000000..d3b67bab4
 --- /dev/null
 +++ b/packages/web/src/app/admin/addons.tsx
-@@ -0,0 +1,394 @@
+@@ -0,0 +1,429 @@
 +import React from 'react';
 +import { t } from '@lingui/core/macro';
 +import { Trans } from '@lingui/react/macro';
@@ -333,6 +333,30 @@ index 000000000..f38f213a8
 +      await queryClient.invalidateQueries({ queryKey: USERS });
 +    },
 +  });
++  // Reload (the owner, 2026-12-13: "I don't want to have to find the URL each time to refresh it"): the server reads each
++  // of the profile's links again from the one it kept, and asks again for everything it kept from them
++  const [reloading, setReloading] = React.useState(false);
++  const reload = async () => {
++    setReloading(true);
++    try {
++      const r = await encore<{
++        reloaded?: { name: string; error?: string }[];
++      }>('POST', `/api/admin/users/${u.id}/addon/reload`);
++      const bad = (r.reloaded ?? []).filter((x) => x.error);
++      if (bad.length)
++        toast.error(
++          t`Couldn't reload ${bad.map((x) => `${x.name}: ${x.error}`).join('; ')}`
++        );
++      else
++        toast.success(
++          t`Reloaded ${(r.reloaded ?? []).map((x) => x.name).join(', ')}`
++        );
++    } catch (e) {
++      toast.error((e as Error).message);
++    }
++    setReloading(false);
++    await queryClient.invalidateQueries({ queryKey: USERS });
++  };
 +  const remove = (what: typeof removing) => {
 +    setRemoving(what);
 +    confirmRemove.open();
@@ -350,6 +374,17 @@ index 000000000..f38f213a8
 +      >
 +        {a.configured ? t`Add or change addon…` : t`Set up addon…`}
 +      </Button>
++      {a.configured && (
++        <Button
++          data-name="reload-addon"
++          size="sm"
++          intent="gray-outline"
++          loading={reloading}
++          onClick={reload}
++        >
++          {links.length > 1 ? t`Reload addons` : t`Reload addon`}
++        </Button>
++      )}
 +      {links.length > 1 &&
 +        links.map((x) => (
 +          <Button
@@ -17808,10 +17843,10 @@ index 000000000..36c4a1a56
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..77224c697
+index 000000000..045a11610
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,1031 @@
+@@ -0,0 +1,1042 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -17868,16 +17903,22 @@ index 000000000..77224c697
 +  fits?: boolean;
 +  /** Clearly shorter than its episode once read (Encore's probe.short_marks): warned about, never picked by itself. */
 +  cut_short?: { min: number; of: number; by?: string } | null;
++  /** Its torrent taken down by Real-Debrid (a copyright claim; Encore's tv.removed_marks): it would play the addon's
++   * short notice, so it's never picked by itself. */
++  removed?: string | null;
 +}
 +
 +/**
 + * The version a title plays in when you don't pick one, as today's page's `Titles.best` with no earlier pick: a pinned
 + * Ready one, else the first Ready one this device keeps up with, else the first Ready one, else the first; never one of
-+ * another title's or one cut short (0.2.286, the owner: shows and movies play their best version by themselves; 0.2.324).
++ * another title's, one cut short or one Real-Debrid removed (0.2.286, the owner: shows and movies play their best version by themselves; 0.2.324).
 + */
 +export function bestVersion<T extends EncoreVersion>(vs: T[]): T | undefined {
 +  const ready = (v: T) =>
-+    !v.other && !v.cut_short && (v.cached !== false || !!v.rd?.ready);
++    !v.other &&
++    !v.cut_short &&
++    !v.removed &&
++    (v.cached !== false || !!v.rd?.ready);
 +  return (
 +    vs.find((v) => v.pinned && ready(v)) ??
 +    vs.find((v) => ready(v) && v.fits !== false) ??
@@ -18024,6 +18065,11 @@ index 000000000..77224c697
 +      name: v.name || v.filename || '',
 +      description: [
 +        ...(v.lines ?? []),
++        ...(v.removed
++          ? [
++              '⚠ Real-Debrid removed this one (a copyright claim): it plays a short notice instead',
++            ]
++          : []),
 +        ...(v.cut_short
 +          ? [
 +              `⚠ ${v.cut_short.min} min, the episode is ${v.cut_short.of} min: maybe cut short`,

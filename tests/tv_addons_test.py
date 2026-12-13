@@ -165,6 +165,14 @@ def main():
         check("own links: Versions has the same file once (the first link's), the second's own ones marked where they're from",
               files.count("Test.Movie.2021.1080p.WEB.x264.AAC-NTb.mp4") == 1 and not vs[0].get("from")
               and not any(v.get("name") == "Other FHD" for v in vs) or print([(v.get("name"), v.get("from")) for v in vs]))
+        # Reload (the owner, 2026-12-13: "I don't want to have to find the URL each time to refresh it"): every own link read
+        # again from the link kept, and what was kept from it asked again (a new key)
+        before = b.j("/api/tv/addon/streams/movie/tt0000001")["versions"]
+        rl = b.j("/api/tv/addon/reload", method="POST")
+        check("Reload: both own links read again, none failed, no link in the answer",
+              [x["name"] for x in rl["reloaded"]] == ["AIOStreams cfgB", "AIOStreams other"] and not any(x.get("error") for x in rl["reloaded"])
+              and len(rl["links"]) == 2 and "manifest.json" not in json.dumps(rl) or print(rl.get("reloaded")))
+        check("Reload: versions still there after", len(b.j("/api/tv/addon/streams/movie/tt0000001")["versions"]) == len(before))
         ls = b.j(f"/api/tv/addon/links/{second}", method="POST", body={"move": -1})
         check("own links: moved up, the second is first (its rows' ids become the plain ones)",
               [x["name"] for x in ls["links"]] == ["AIOStreams other", "AIOStreams cfgB"] and ls["name"] == "AIOStreams other"
