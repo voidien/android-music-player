@@ -2387,6 +2387,10 @@ try {
     await page.reload();   // (only the hash changed: the page keeps where you stopped 15 s)
     const ytPlay = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
     await ytPlay.waitFor({ timeout: 15000 });
+    // (another video last in History first: the server keeps the same one reported twice within a minute once)
+    await page.evaluate(() => fetch("/api/tv/history", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video: { id: "ffffffffff1", title: "Flaky Video", channel: { name: "Fake Channel" } } }) }));
+    const ytFrom = Date.now() / 1000 - 2;   // (0.2.275: History's entry comes after this)
     ok(!(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')) && /Fake Channel/.test(await text()),
       "the new look: a YouTube video's page, its channel, Play, and no heart or watched mark");
     // (0.2.259) it plays in the new look's own player (today's watch page before): Encore's DASH through shaka-player
@@ -2412,6 +2416,9 @@ try {
     ok(ytPlays, "the new look: a YouTube video plays in its own player (Encore's DASH through shaka-player)" + (ytPlays ? "" : " " + JSON.stringify({
       v: await page.evaluate(() => { const v = document.querySelector("video"); return v && { src: v.currentSrc, rs: v.readyState, t: v.currentTime, err: v.error && v.error.code, shaka: !!window.shaka, n: document.querySelectorAll("video").length, w: v.clientWidth, paused: v.paused }; }),
       logs: ytLogs.slice(-20) })));
+    // (0.2.275) and it's in History as it starts, as today's player does (Up next and the watched marks read it)
+    ok(await waitFor(page, (from) => fetch("/api/tv/history").then((r) => r.json()).then((d) => (d.items || []).some((v) => v.id === "vvvvvvvvvv1" && v.played >= from)), ytFrom),
+      "the new look's player: a YouTube video goes into History as it starts");
     const sb = await page.waitForFunction(() => window.__sb?.skipped && window.__sb?.offered, null, { timeout: 15000 }).then(() => true, () => false);
     ok(sb, "the new look: SponsorBlock in its player, as the profile chose (Skip intro offered, the sponsor skipped by itself)" + (sb ? "" : " " +
       JSON.stringify({ sb: await page.evaluate(() => window.__sb), t: await page.evaluate(() => document.querySelector("video")?.currentTime) })));

@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.275",
+  "date": "2026-12-12",
+  "title": "Fixes in the new look's player and recordings",
+  "notes": [
+   "After a YouTube video, the next thing (Up next, another version, a movie) no longer risks sitting there loading: it waits for the YouTube player to close first",
+   "A YouTube video played in the new look goes into your History, so Up next doesn't go back to one you just watched",
+   "A live YouTube stream keeps no place to resume at, and Up next never picks a Short",
+   "Deleting a recording from its page goes straight back, without a moment's \"couldn't load\"",
+   "Record the series shows as on for an airing whose name differs only in spacing or capitals, as Encore already records it"
+  ]
+ },
+ {
   "version": "0.2.274",
   "date": "2026-12-12",
   "title": "A grown-up's side of kids profiles in the new look",
@@ -332,14 +344,6 @@
   "title": "Downloads from the new look",
   "notes": [
    "An admin's Encore TV server card in the new look's Settings → Account has Downloads too (what's on the server and its download queue), opening today's page."
-  ]
- },
- {
-  "version": "0.2.235",
-  "date": "2026-12-12",
-  "title": "The phone remote from the new look",
-  "notes": [
-   "The new look's More of Encore TV (Settings → Account) lists the screens open on your profile (your TVs, your kids profiles' and paired ones), each with Remote: today's phone remote for it."
   ]
  }
 ]

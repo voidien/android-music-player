@@ -4204,10 +4204,10 @@ index 9beeb5306..d805b5a18 100644
    const [more, setMore] = React.useState(false);
 diff --git a/packages/web/src/app/item/_components/recording-actions.tsx b/packages/web/src/app/item/_components/recording-actions.tsx
 new file mode 100644
-index 000000000..45e0a31cd
+index 000000000..429ac6474
 --- /dev/null
 +++ b/packages/web/src/app/item/_components/recording-actions.tsx
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,114 @@
 +import React from 'react';
 +import { t } from '@lingui/core/macro';
 +import { toast } from 'sonner';
@@ -4266,8 +4266,9 @@ index 000000000..45e0a31cd
 +          remove: true,
 +        });
 +        toast.success(t`Recording deleted`);
-+        await refresh();
++        // (back first: asked again, its own page would find it gone)
 +        window.history.back();
++        await refresh();
 +      } catch (e) {
 +        toast.error((e as Error).message);
 +      } finally {
@@ -5107,10 +5108,10 @@ index 000000000..1d4ea7ca9
 +}
 diff --git a/packages/web/src/app/live-tv/_components/record-button.tsx b/packages/web/src/app/live-tv/_components/record-button.tsx
 new file mode 100644
-index 000000000..31ee96def
+index 000000000..5368fbdf5
 --- /dev/null
 +++ b/packages/web/src/app/live-tv/_components/record-button.tsx
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,156 @@
 +import React from 'react';
 +import { t } from '@lingui/core/macro';
 +import { toast } from 'sonner';
@@ -5143,7 +5144,12 @@ index 000000000..31ee96def
 +  id: number;
 +  channel: string;
 +  title: string;
++  /** Its name as Encore matches airings by (record.py `tidy_title`: spaces and case don't count). */
++  key?: string;
 +}
++
++const tidy = (s: string | null | undefined) =>
++  (s ?? '').split(/\s+/).filter(Boolean).join(' ').toLowerCase();
 +
 +const KEY = ['encore-recordings-all'];
 +
@@ -5170,7 +5176,8 @@ index 000000000..31ee96def
 +    ? all.data?.series?.find((x) =>
 +        mine?.series
 +          ? x.id === mine.series
-+          : x.channel === p.channel && x.title === programme.Name
++          : x.channel === p.channel &&
++            (x.key ?? tidy(x.title)) === tidy(programme.Name)
 +      )
 +    : undefined;
 +  const send = async (on: boolean, whole = false) => {
@@ -9657,10 +9664,10 @@ index 000000000..4a1210e26
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..c31b32109
+index 000000000..a8b4ec470
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,898 @@
+@@ -0,0 +1,918 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -10042,6 +10049,9 @@ index 000000000..c31b32109
 +  })().catch(() => ''));
 +}
 +
++/** YouTube videos Encore said are live (their plans): no place kept for them. */
++const liveVideos = new Set<string>();
++
 +/**
 + * A YouTube video: one version, as today's player plays it (`/api/tv/play/<id>`: DASH through Encore's relay, played
 + * by shaka-player in lib/playback/video.ts; a file of it; a live stream's HLS, endless).
@@ -10058,6 +10068,9 @@ index 000000000..c31b32109
 +    undefined,
 +    signal
 +  );
++  // (a live one keeps no place to resume at, as today's player: reportPlayback)
++  if (plan.live) liveVideos.add(vid);
++  else liveVideos.delete(vid);
 +  return {
 +    MediaSources: [
 +      {
@@ -10253,6 +10266,9 @@ index 000000000..c31b32109
 +  paused?: boolean;
 +} | null = null;
 +
++/** The item last reported, asked once while it plays. */
++let reported: { id: string; item: Promise<BaseItemDto | null> } | null = null;
++
 +/**
 + * `/Sessions/Playing`, `…/Progress`, `…/Stopped`: the heartbeat on a change and
 + * every 30 s, where you are on a pause, a stop and once a minute (as today's
@@ -10275,9 +10291,15 @@ index 000000000..c31b32109
 +    return;
 +  if (phase === 'start') tried.delete(r.ItemId);
 +  noteLength(r.ItemId, r.RunTimeTicks);
-+  const item = await itemOf(r.ItemId).catch(() => null);
++  // (asked once per item played, not at each report: a YouTube video's asks Encore's watch answer)
++  if (phase === 'start' || reported?.id !== r.ItemId)
++    reported = { id: r.ItemId, item: itemOf(r.ItemId).catch(() => null) };
++  const item = await reported.item;
 +  const video = item && videoOf(item, r.MediaSourceId);
 +  if (!video) return;
++  // (a YouTube video in History as it starts, as today's player: Up next and its watched marks read it)
++  if (phase === 'start' && youtubeOf(r.ItemId))
++    void encore('POST', '/api/tv/history', { video }).catch(() => undefined);
 +  const pos = Math.max(
 +    0,
 +    Math.floor((r.PositionTicks ?? 0) / TICKS_PER_SECOND)
@@ -10315,7 +10337,12 @@ index 000000000..c31b32109
 +    phase === 'stop' ||
 +    r.EventName === 'Pause' ||
 +    (phase === 'progress' && now - state.savedAt >= SAVE_EVERY_MS);
-+  if (save && pos > 0 && !video.id.startsWith('lt:')) {
++  if (
++    save &&
++    pos > 0 &&
++    !video.id.startsWith('lt:') &&
++    !liveVideos.has(video.id)
++  ) {
 +    state.savedAt = now;
 +    sends.push(
 +      encore('POST', '/api/tv/positions', { video, pos, dur: dur || 0 })
@@ -12741,10 +12768,10 @@ index 000000000..ccc4a8e33
 +}
 diff --git a/packages/web/src/lib/encore/youtube.ts b/packages/web/src/lib/encore/youtube.ts
 new file mode 100644
-index 000000000..97745dbb5
+index 000000000..7f97e1291
 --- /dev/null
 +++ b/packages/web/src/lib/encore/youtube.ts
-@@ -0,0 +1,620 @@
+@@ -0,0 +1,621 @@
 +/*
 + * Encore TV's YouTube in the new look (step 4): one library in Discover (`view:yt:all`), with your lists as its
 + * genres: new videos from your subscriptions, liked videos, Watch later and History (server/tv.py's feed, likes,
@@ -13006,6 +13033,7 @@ index 000000000..97745dbb5
 +      v.id !== m[1] &&
 +      /^[A-Za-z0-9_-]{11}$/.test(v.id) &&
 +      !v.live &&
++      !v.short &&
 +      !v.watched
 +  );
 +  return next ? videoItem(next) : null;
@@ -13600,7 +13628,7 @@ index 1cc1a4c26..29e4b5641 100644
            'info',
            `player: the next engine plays this version: ${event.reason}`
 diff --git a/packages/web/src/lib/playback/video.ts b/packages/web/src/lib/playback/video.ts
-index f9a8bf51f..b7fe961d0 100644
+index f9a8bf51f..829cc7d94 100644
 --- a/packages/web/src/lib/playback/video.ts
 +++ b/packages/web/src/lib/playback/video.ts
 @@ -1,4 +1,6 @@
@@ -13610,7 +13638,7 @@ index f9a8bf51f..b7fe961d0 100644
  import type React from 'react';
  import { currentHost } from '@/lib/hosts';
  import type { VideoFit } from '@/lib/settings';
-@@ -73,6 +75,90 @@ async function openHls(
+@@ -73,6 +75,91 @@ async function openHls(
    return hls;
  }
  
@@ -13657,7 +13685,7 @@ index f9a8bf51f..b7fe961d0 100644
 +  file: EngineFile,
 +  current: () => boolean,
 +  failed: (error: string) => void
-+): Promise<{ destroy(): void } | null> {
++): Promise<{ destroy(): Promise<unknown> } | null> {
 +  const stopped = () =>
 +    failed(
 +      t({
@@ -13695,24 +13723,39 @@ index f9a8bf51f..b7fe961d0 100644
 +    .catch(() => {
 +      if (current()) stopped();
 +    });
-+  return { destroy: () => void player.destroy().catch(() => undefined) };
++  // (its teardown is async and clears the video's source at its end: the next file waits for it, `shakaGone`)
++  return { destroy: () => player.destroy().catch(() => undefined) };
 +}
 +
  /** Null before the video says. */
  function bufferedAhead(el: HTMLVideoElement): number | null {
    const { buffered, currentTime } = el;
-@@ -170,6 +256,10 @@ export function videoEngine(
+@@ -170,9 +257,22 @@ export function videoEngine(
      let ownText: { el: HTMLVideoElement; track: TextTrack } | null = null;
      let stopOwnText = () => {};
      let detach = () => {};
+-    let hls: { destroy(): void } | null = null;
 +    // Encore TV: the version's sound tracks from the server (lib/encore/sound.ts)
 +    const sound = __ENCORE__ ? serverSound(() => listTracks()) : null;
 +    // Encore TV: a skip by hand early in an episode, learned for the show (lib/encore/handskip.ts)
 +    const hands = __ENCORE__ ? handSkips() : null;
-     let hls: { destroy(): void } | null = null;
++    let hls: { destroy(): unknown } | null = null;
++    // Encore TV: shaka's teardown, while it runs (it clears the video's source at its end)
++    let shakaGone: Promise<unknown> | null = null;
++    const awaitGone = (gone: Promise<unknown>) => {
++      const tracked: Promise<unknown> = gone.finally(() => {
++        if (shakaGone === tracked) shakaGone = null;
++      });
++      shakaGone = tracked;
++    };
      const dropHls = () => {
-       hls?.destroy();
-@@ -254,8 +344,18 @@ export function videoEngine(
+-      hls?.destroy();
++      const gone = hls?.destroy();
++      if (gone instanceof Promise) awaitGone(gone);
+       hls = null;
+     };
+     // A text track's cues load late, so each one remembers the shift it has.
+@@ -254,8 +354,18 @@ export function videoEngine(
      const listTracks = () => {
        const audio = video.current && audioTracksOf(video.current);
        const audioTracks = audio ? listed(audio) : [];
@@ -13732,7 +13775,7 @@ index f9a8bf51f..b7fe961d0 100644
            id: String(i),
            type: 'audio' as const,
            label: ownTrackLabel(t.label, t.language, i + 1),
-@@ -271,6 +371,11 @@ export function videoEngine(
+@@ -271,6 +381,11 @@ export function videoEngine(
          })),
        ];
        emit({ type: 'tracks', tracks });
@@ -13744,7 +13787,7 @@ index f9a8bf51f..b7fe961d0 100644
        const on = audioTracks.findIndex((t) => t.enabled);
        set({ audio: on < 0 ? null : String(on) });
      };
-@@ -373,14 +478,22 @@ export function videoEngine(
+@@ -373,14 +488,22 @@ export function videoEngine(
              endMs: ranges.end(i) * 1000,
            }));
          };
@@ -13769,7 +13812,7 @@ index f9a8bf51f..b7fe961d0 100644
            playing: () => {
              embedded?.setPlaying(true);
              set({ started: true, paused: false, waiting: false });
-@@ -398,7 +511,10 @@ export function videoEngine(
+@@ -398,7 +521,10 @@ export function videoEngine(
              });
            },
            progress: () => emit({ type: 'position', buffered: buffered() }),
@@ -13781,29 +13824,56 @@ index f9a8bf51f..b7fe961d0 100644
            ratechange: () => set({ rate: el.playbackRate }),
            ended: () => emit({ type: 'ended' }),
            error: () => {
-@@ -439,7 +555,17 @@ export function videoEngine(
+@@ -439,22 +565,46 @@ export function videoEngine(
          onFullscreen();
          el.autoplay = !next.paused;
          if (next.paused) set({ paused: true });
 -        if (linkType(next.url) === HLS && !el.canPlayType(HLS))
-+        if (__ENCORE__ && isDash(next.url))
-+          void openDash(
-+            el,
-+            next,
-+            () => file === next,
-+            (error) => emit({ type: 'failed', error, unsupported: false })
-+          ).then((opened) => {
-+            if (file === next) hls = opened;
-+            else opened?.destroy();
-+          });
-+        else if (linkType(next.url) === HLS && !el.canPlayType(HLS))
-           void openHls(
-             el,
-             next,
-@@ -452,9 +578,13 @@ export function videoEngine(
-             else opened?.destroy();
-           });
-         else el.src = next.url;
+-          void openHls(
+-            el,
+-            next,
+-            () => file === next,
+-            // One that never loaded, as from a site without CORS, is the link's fault.
+-            (error) =>
+-              emit({ type: 'failed', error, unsupported: !el.readyState })
+-          ).then((opened) => {
+-            if (file === next) hls = opened;
+-            else opened?.destroy();
+-          });
+-        else el.src = next.url;
++        const start = () => {
++          if (file !== next) return;
++          if (__ENCORE__ && isDash(next.url))
++            // (while shaka is still opening, the next file waits too: one that opens too late is torn down first)
++            awaitGone(
++              openDash(
++                el,
++                next,
++                () => file === next,
++                (error) => emit({ type: 'failed', error, unsupported: false })
++              ).then((opened) => {
++                if (file === next) hls = opened;
++                else return opened?.destroy();
++              })
++            );
++          else if (linkType(next.url) === HLS && !el.canPlayType(HLS))
++            void openHls(
++              el,
++              next,
++              () => file === next,
++              // One that never loaded, as from a site without CORS, is the link's fault.
++              (error) =>
++                emit({ type: 'failed', error, unsupported: !el.readyState })
++            ).then((opened) => {
++              if (file === next) hls = opened;
++              else opened?.destroy();
++            });
++          else el.src = next.url;
++        };
++        // (after a YouTube video, once its shaka player is gone: else its teardown would clear this source)
++        const waiting = shakaGone;
++        if (waiting) void waiting.then(start);
++        else start();
 +        if (sound) void sound.attach(el, next.url);
 +        hands?.attach(el, next.url);
        },
@@ -13814,7 +13884,7 @@ index f9a8bf51f..b7fe961d0 100644
          detach();
          detach = () => {};
          dropHls();
-@@ -478,6 +608,11 @@ export function videoEngine(
+@@ -478,6 +628,11 @@ export function videoEngine(
        setVolume(volume, muted) {
          const el = video.current;
          if (!el) return;
@@ -13826,7 +13896,7 @@ index f9a8bf51f..b7fe961d0 100644
          el.volume = Math.min(1, volume);
          el.muted = muted;
        },
-@@ -485,6 +620,10 @@ export function videoEngine(
+@@ -485,6 +640,10 @@ export function videoEngine(
          if (video.current) video.current.playbackRate = rate;
        },
        setAudio(id) {

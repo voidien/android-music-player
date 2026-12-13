@@ -11,6 +11,9 @@
   a sweep of the new look's pages on a kids profile in tv_web_test).
 - **After those:** the b1 page's other options are unpicked, so tests and polish only (the morning's briefing: no
   new unpicked features). Questions: N46 on (Who's watching? stays on today's page).
+- **0.2.275** (`encore-polish`) also mends the player's wait for shaka's teardown: it never cleared, and a DASH
+  player that finished opening after the next file began was torn down without the next file waiting. Polish found
+  after it goes on fork branch `encore-polish2` (for a 0.2.276, sent only if there's more than formatting).
 
 ## 2026-12-12 afternoon: /solo stretch (14:35 – 18:35 CST): YouTube's extras and the gaps, in the new look
 
@@ -401,6 +404,7 @@
 - **0.2.272:** a channel's videos Popular or Oldest first in the new look. Fork encore-ytsort 17021f1e2: `CHANNEL_TABS` gains `popular` and `oldest` (`ytchannel:<id>:popular`, `:oldest`; `tabQuery` asks `?tab=videos&sort=`), buttons in `youtube-channel.tsx`. tv_web_test: Oldest first starts at Upload 129, with no newest video on its first page.
 - **0.2.273:** a kids profile in the new look (b1 default; N21 whole). Fork encore-kids 59cc24d05: `features/kids/kids.tsx` (`PinPad`, `BedtimeHost` on the `encore-bedtime` event `api.ts` sends for a 403 "It's bedtime", `LeaveKids`, `AskToWatch` from search's `{"type":"locked"}`), `KidsHome` in `app/home/page.tsx`, `setKidInfo` in map.ts, `session.ts` no longer sends a kid to today's page; the bedtime check stops once it's over; only its own asks' answers are told; Movies, Shows and Ask to watch share one search (`searchAnswer`, `lockedFound` in router.ts); no comments on a kids profile. tv_web_test: its Home, the bedtime cover, Ask to watch with the PIN, Leave (wrong PIN, then right).
 - **0.2.274:** a grown-up's side of kids profiles in the new look. Fork encore-kids2 b49cf35af: `features/kids/grown-up.tsx` (`KidsProfiles` in Settings → Account, `KidAsksHost` in the layout, `AllowForKids` on a movie's or show's page), `setKidsOf`/`encoreKidsOf`/`subscribeKidsOf` in map.ts from `kids` in /api/me. tv_web_test: the asks bar (No), Kids profiles with the asks and What Kiddo watched, Allow for kids, a title taken off, and every new-look page on a kids profile without a refused-call error.
+- **0.2.275:** fixes from two reviews of the day's fork code (fork encore-polish 6fd0b6e0b): `video.ts` waits for shaka's async `destroy()` (`shakaGone`) before the next source, as its teardown clears the video's source; `reportPlayback` POSTs `/api/tv/history` when a YouTube video starts; no position saved for a live one (`liveVideos`); `youtubeUpNext` skips `short`; `recording-actions.tsx` goes back before refreshing; `record-button.tsx` matches a series by `key` (record.py `tidy_title`). tv_web_test: a YouTube video in History as it starts. The reviews' kid findings went into 0.2.273/0.2.274. `reportPlayback` asks its item once per item played (`reported`), not at each report.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
