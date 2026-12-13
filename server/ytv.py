@@ -447,7 +447,10 @@ def _friendly(e):
         return ProviderError("This video is private.")
     if "Video unavailable" in msg or "not available" in msg or "does not exist" in msg:
         return ProviderError("This video isn't available.")
-    return ProviderError("Couldn't get this from YouTube. If this keeps happening, update yt-dlp (Account → Server).")
+    out = ProviderError("Couldn't get this from YouTube. If this keeps happening, update yt-dlp (Account → Server).")
+    # what yt-dlp really said, links masked (they carry keys): tv.py logs it, as the words above say nothing
+    out.raw = re.sub(r"https?://\S+", "<link>", msg)[:300]
+    return out
 
 
 def _extract(url, opts):

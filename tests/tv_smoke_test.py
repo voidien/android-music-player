@@ -243,6 +243,14 @@ def main():
         check("bad stream id", me.req("/api/tv/media/vvvvvvvvvv1/a%2Fb")[0] in (400, 404))
         st.media("/expire/vvvvvvvvvv1", "POST")
         check("expired YouTube link looked up again", me.req("/api/tv/media/vvvvvvvvvv1/134")[0] == 200)
+        # (0.2.305, the owner's TV: a video failed on the first press, then played) every link of a lookup refused at
+        # once: the play plan looks it up again, rather than handing over a plan that fails
+        st.media("/refuse-old/vvvvvvvvvv1", "POST")
+        _time.sleep(1.1)
+        p = me.j("/api/tv/play/vvvvvvvvvv1?caps=" + quote("h264:240p24"))
+        ms, _, mb = me.req(p["url"])
+        refused = int(st.media("/refuse-old/vvvvvvvvvv1/off", "POST"))
+        check("every link refused at once: looked up again, and its manifest comes", p["type"] == "dash" and ms == 200 and b"<MPD" in mb and refused > 0)
         # --- preview pictures: sheet addresses stay on the server, sheets come through the image cache
         w = me.j("/api/tv/watch/vvvvvvvvvv1")
         check("preview picture levels in the details, no addresses", w["storyboards"][0]["level"] == "sb1" and "urls" not in w["storyboards"][0])

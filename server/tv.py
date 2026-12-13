@@ -96,8 +96,9 @@ def tv_url(host):
 
 
 def setup(app_module):
-    global app, tvp, TV_LIB_DIR, EXPORT_DIR
+    global app, tvp, TV_LIB_DIR, EXPORT_DIR, LinksRefused
     app = app_module
+    LinksRefused = type("LinksRefused", (app.UpstreamError,), {"__doc__": LinksRefused.__doc__})
     alerts.setup(app_module)
     addonset.setup(app_module)
     introdb.setup(app_module)
@@ -217,6 +218,9 @@ def tv_call(fn, *a, **kw):
     return _tv_call(fn, *a, **kw)
 
 
+_RAW_LOGGED = {}   # (call, what yt-dlp said) -> when it was last logged
+
+
 def _tv_call(fn, *a, **kw):
     try:
         return fn(*a, **kw)
@@ -227,6 +231,15 @@ def _tv_call(fn, *a, **kw):
     except (LookupError, ValueError, app.UpstreamError):   # (an addon's or TMDB's error, already in words: as it is)
         raise
     except tvp.ProviderError as e:
+        raw = getattr(e, "raw", None)
+        if raw:   # (the plain "Couldn't get this from YouTube": what yt-dlp said, once an hour for each kind of call)
+            name = getattr(fn, "__name__", "call")
+            k = (name, raw[:60])
+            if time.time() - _RAW_LOGGED.get(k, 0) > 3600:
+                _RAW_LOGGED[k] = time.time()
+                if len(_RAW_LOGGED) > 200:
+                    _RAW_LOGGED.clear()
+                app.log(f"youtube call tv {name}: yt-dlp said:", raw)
         raise app.UpstreamError(str(e))
     except Exception as e:
         app.log(f"youtube call tv {getattr(fn, '__name__', fn)} failed:", repr(e)[:300])
@@ -691,6 +704,9 @@ def add_ranges(f):
                 f["size"] = int(m.group(1))
             ranges = dash.stream_ranges(r.read(HEAD_BYTES))
     except Exception as e:
+        if isinstance(e, urllib.error.HTTPError) and e.code in (403, 410):
+            f["refused"] = True   # (play_plan: every one refused, a fresh lookup; the log says once which client)
+            return False
         app.log(f"couldn't read the start of stream {f['itag']}:", repr(e)[:200])
         return False
     if ranges:
@@ -748,6 +764,17 @@ def choose(s, caps, opus):
     return fam, limit, rungs, (s["opus"] if use_opus else s["audio"])[:1], use_opus
 
 
+class LinksRefused(Exception):
+    """Every stream link of a lookup refused (403) as soon as it was read: play_for looks the video up again. setup()
+    makes it one of app's UpstreamErrors, so a caller that knows only those (the manifest) answers as for any."""
+
+
+def client_of(f):
+    """Which of YouTube's player kinds gave a link (its c= part: WEB, TVHTML5, ANDROID_VR...), for the log."""
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(f.get("url") or "").query)
+    return (q.get("c") or ["?"])[0][:30]
+
+
 def play_plan(s, vid, caps=None, opus=False):
     """How a device should play this video: a DASH manifest (all qualities of one codec) or,
     if YouTube's streams can't be described that way, the single muxed stream."""
@@ -762,6 +789,10 @@ def play_plan(s, vid, caps=None, opus=False):
         fam, limit, rungs, audio, use_opus = picked
         reps = rungs + audio
         concurrent.futures.wait([FANOUT.submit(add_ranges, f) for f in reps], timeout=20)
+        if reps and all(f.get("refused") for f in reps):
+            # YouTube refused every link it had just given (403), as it sometimes does for one of its player kinds:
+            # the muxed copy would be refused too, and the first press fail (the owner's TV, 2026-12-13)
+            raise LinksRefused(f"YouTube refused this video's links ({client_of(reps[0])}, {len(reps)} streams)")
         video = [f for f in rungs if f.get("index")]
         audio = [f for f in audio if f.get("index")]
         if video and not audio and use_opus:   # the Opus copy wouldn't open: AAC then
@@ -3961,6 +3992,16 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         fresh_plan = bool(picked) and caps_key(picked[0], picked[1], picked[4]) not in (s.get("plans") or {})
         try:
             plan = play_plan(s, vid, *caps)
+        except LinksRefused as e:
+            # links refused as soon as they were read: a fresh lookup, however new this one is (the second press worked)
+            app.log(f"tv start {vid}: {e}; looking it up again")
+            s = streams(self.uid, vid, fresh=True)
+            try:
+                plan = play_plan(s, vid, *caps)
+            except LinksRefused as e2:
+                app.log(f"tv start {vid}: {e2}, again")
+                raise app.UpstreamError("YouTube refused this video's streams twice. Try again in a minute; if it "
+                                        "keeps happening, an admin can try Check now (Profiles & server).") from None
         except app.UpstreamError:
             if time.time() - s.get("resolved", 0) < 20:
                 raise

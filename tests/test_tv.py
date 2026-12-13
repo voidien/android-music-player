@@ -641,3 +641,33 @@ def test_an_episode_left_partway_that_you_have_moved_past():
     assert not tv.moved_past({**s1, "season": 3, "episode": 9}, w) and not tv.moved_past({**s1, "season": 3, "episode": 8}, w), "later, or that one"
     assert tv.moved_past({**s1, "updated": 3000}, {"last_episode": {"season": 3, "episode": 8}}), "finished before this was noted when: by order alone"
     assert not tv.moved_past(s1, None) and not tv.moved_past(s1, {"last_episode": None}) and not tv.moved_past({**s1, "kind": "movie"}, w)
+
+
+def test_links_refused_at_once_means_a_fresh_lookup(monkeypatch):
+    """(0.2.305, the owner's TV: a YouTube video failed on the first press) every link of a lookup refused (403) as
+    soon as it's read: not a plan whose muxed copy fails too, but LinksRefused, which play_for answers with a fresh
+    lookup; a link refused among good ones changes nothing."""
+    s = ytv.pick_formats(fixture("watch_4k")["formats"])
+    s.update({"duration": 60, "captions": [], "details": {"title": "T"}})
+    for k in ("video", "vp9", "av1", "audio", "muxed"):
+        for f in s.get(k) or []:
+            f["url"] = f"https://rr1.googlevideo.com/videoplayback?itag={f['itag']}&c=WEB_SAFARI"
+
+    def refuse(f):
+        f["index"], f["refused"] = None, True
+        return False
+    monkeypatch.setattr(tv, "add_ranges", refuse)
+    try:
+        tv.play_plan(dict(s), "vvvvvvvvvv1", *tv.parse_caps("h264:1080p60"))
+        raise AssertionError("a plan from refused links")
+    except tv.LinksRefused as e:
+        assert "WEB_SAFARI" in str(e), str(e)
+    assert tv.client_of({"url": "https://x/videoplayback?c=TVHTML5&itag=18"}) == "TVHTML5" and tv.client_of({}) == "?"
+
+
+def test_youtube_error_words_keep_what_yt_dlp_said():
+    e = ytv._friendly(Exception("ERROR: [youtube:tab] something new https://www.youtube.com/channel/x?key=SECRET broke"))
+    assert "update yt-dlp" in str(e)
+    assert e.raw.startswith("ERROR: [youtube:tab] something new <link> broke"), e.raw
+    assert "SECRET" not in e.raw, "links (and their keys) masked"
+    assert not hasattr(ytv._friendly(Exception("Private video")), "raw"), "a known one: its words say it"

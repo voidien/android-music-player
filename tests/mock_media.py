@@ -12,6 +12,8 @@ SIZE = 300_000
 EXPIRED = set()
 QUIET = set()   # /quiet/<id>: its next stream request sends a part, then goes silent (like googlevideo sometimes does)
 EXPIRE_AFTER = {}  # id -> requests to allow before answering 403 once (a link expiring mid-song)
+REFUSED = {}   # id -> how many requests REFUSE_OLD refused
+REFUSE_OLD = {}   # /refuse-old/<id>: its links handed out until now are all refused (403), a fresh lookup's work (0.2.305)
 RANGES = []  # every Range header seen, so tests can check chunking
 # the Subtitle Test film's lines (subsync.py): its sound is loud exactly then (tv_addons_test's subs-target.mkv), and
 # OpenSubtitles offers them in sync, 2 s late, and timed for 25 frames a second (each line at its time / 1.04271)
@@ -950,6 +952,13 @@ class H(BaseHTTPRequestHandler):
         if m:
             EXPIRE_AFTER[m.group(1)] = int(m.group(2))
             return self.send(200, b"ok")
+        m = re.match(r"^/refuse-old/([^/]+)(/off)?$", path)
+        if m:   # (fake_tv's links say expire=<handed out + 6 h>: up to this second's are refused); /off: how many were
+            if m.group(2):
+                REFUSE_OLD.pop(m.group(1), None)
+                return self.send(200, str(REFUSED.pop(m.group(1), 0)).encode())
+            REFUSE_OLD[m.group(1)] = int(time.time()) + 6 * 3600
+            return self.send(200, b"ok")
         m = re.match(r"^/expire/([^/]+)$", path)
         if m:
             EXPIRED.add(m.group(1))
@@ -1125,6 +1134,11 @@ class H(BaseHTTPRequestHandler):
             if EXPIRE_AFTER[vid] < 0:
                 del EXPIRE_AFTER[vid]
                 return self.send(403, b"expired")
+        if vid in REFUSE_OLD:
+            exp = (urllib.parse.parse_qs(u.query).get("expire") or ["0"])[0]
+            if exp.isdigit() and int(exp) <= REFUSE_OLD[vid]:
+                REFUSED[vid] = REFUSED.get(vid, 0) + 1
+                return self.send(403, b"refused")
         if vid in EXPIRED:  # answers 403 once, like a stale stream URL
             EXPIRED.discard(vid)
             return self.send(403, b"expired")

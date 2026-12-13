@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.305",
+  "date": "2026-12-13",
+  "title": "A YouTube video that YouTube refuses at first is looked up again by itself",
+  "notes": [
+   "YouTube videos that YouTube refuses at first play on the first press (the server looks them up again by itself)"
+  ]
+ },
+ {
   "version": "0.2.304",
   "date": "2026-12-13",
   "title": "In the TV app, the new look's player shows the title of what's playing",
@@ -391,14 +399,6 @@
   "title": "Addons for everyone in the new look's Profiles & server",
   "notes": [
    "In the new look's Profiles & server, an admin can add a Stremio addon for everyone by its link, switch it on or off for everyone, move it up or down, rename it and remove it (after asking); Live TV's lists and Xtream are still set up on today's Profiles & server"
-  ]
- },
- {
-  "version": "0.2.265",
-  "date": "2026-12-12",
-  "title": "Save to playlist on a YouTube video's page in the new look",
-  "notes": [
-   "In the new look, a YouTube video's page has Save to playlist: put it in one of your playlists, or make a new playlist with it"
   ]
  }
 ]
