@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.286",
+  "date": "2026-12-12",
+  "title": "Discover's movies and shows back, the best version by itself, Edit Home for your addon's rows",
+  "notes": [
+   "Discover lists every catalog of your addon and TMDB's movies and shows again (a moment when your addon's rows came back empty left only lists, Anime and YouTube)",
+   "Movies and shows play their best version by themselves, as today's page does (one that's ready, that your connection keeps up with, never another title's); Pick a version, beside Play, or holding Play, lists them",
+   "A YouTube video plays straight, no versions page",
+   "Edit Home in the new look arranges your addon's rows too, below Home's own: Up, Down, Shown or Hidden, for this profile everywhere (today's page follows the same order on its Movies and Shows tabs)",
+   "Today's search box on a phone: a bigger box, further from the YouTube / Movies & shows / Anime chips, and a tap anywhere on it (its icon too) types in it",
+   "Live TV: a channel that put an ad in with its clock a few seconds back (Rugrats on Pluto) repeated its last seconds; the tuner evens those jumps out now"
+  ]
+ },
+ {
   "version": "0.2.285",
   "date": "2026-12-12",
   "title": "Home's slips in the new look, mended",
@@ -359,15 +372,6 @@
   "title": "New for you in the new look",
   "notes": [
    "The new look has a bell in its navigation, with a dot while something's new: New episodes of shows you follow, anime you're watching, new videos from channels with a bell, and your reminders. Its page lists them, newest first, and each opens where it always has."
-  ]
- },
- {
-  "version": "0.2.246",
-  "date": "2026-12-12",
-  "title": "YouTube channels and playlists in the new look",
-  "notes": [
-   "In the new look, a YouTube channel has its own page: its videos, newest first, with Subscribe and its Bell. A video's page links its channel, and Search YouTube finds channels and playlists too.",
-   "A YouTube playlist has its own page in the new look, its videos in order."
   ]
  }
 ]

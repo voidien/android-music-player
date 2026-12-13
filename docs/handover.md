@@ -25,6 +25,16 @@
   showed the whole anime list (asked by `genre`, read by `GenreIds`), Edit Home's Done waited for every row to reload
   (`HOME_KEY` is every row's key's prefix: `exact: true`), a row moved to an end lost the focus. Left: Home's keys
   don't carry the profile (a switch reloads the page, so unseen); `/api/me` failing hides Home's rows silently.
+- **0.2.286** (fork `encore-discover-fix`, `../encore-wt-286`), from the owner's 21:50–22:05 notes: Discover lost
+  every movie/show catalog and TMDB's when `/api/tv/addon/home`'s rows came back empty (now `catalogs` lists them all);
+  Play takes the best version (`autoPlayFirst` on in Encore, `bestFirst`), Pick a version beside Play; YouTube plays
+  straight; Edit Home's "Your addon's rows" (`tv_rows`); today's search box on a phone; the tuner's
+  `-dts_delta_threshold 1` (Rugrats on Pluto repeated its last seconds at an ad).
+- **Owner's notes still to build (22:00):** (1) in the app on a phone the app draws the video and its controls at the
+  top and the new look's player page draws its whole player again below (two play buttons, two bars, no description,
+  comments or remote): there, leave the controls to the app and show the video's page below, as today's; (2) the mini
+  player (Back and the tabs, the app); (3) times off in a laptop browser whose clock is right: likely a privacy
+  browser reporting UTC; asked whether to show times in the profile's zone.
 - **~20:45 the owner (phone app):** Home in the new look as it will look (no "still being built" box) and Back to
   Encore TV under You: folded into 0.2.282.
 - **~20:31 the owner in chat: "The new look doesn't [play]back video on android".** Cause: the bridge (0.2.278,
@@ -463,6 +473,7 @@
 - **0.2.283:** Edit Home in the new look (the owner's i7, part 2). Fork encore-edit-home 243f63135: `features/home/edit-home.tsx` (a Modal from the button at Home's bottom: Up, Down, Shown/Hidden, Done saves `tv_home` as today's page does, Back to the usual rows saves []). tv_web_test "Edit Home in the new look".
 - **0.2.284:** a YouTube tab and Search's pills in the new look (the owner's i7, part 3). Fork encore-youtube-tab: `layout.tsx` (a `youtube` nav item after Home, `BAR_PAGES` in `nav/common.tsx`, opening `view:yt:all` on From your subscriptions; not on kids), `app/search/page.tsx` (`search-in-titles` / `search-in-youtube` pills). tv_web_test "A YouTube tab in the new look".
 - **0.2.285:** Home's slips in the new look (fork encore-home-polish a85f7269a): Anime: plan to watch asks `genreId` (the anime list reads `GenreIds`), Edit Home's save invalidates `HOME_KEY` exactly, the focus falls back to the moved row's other button at an end. tv_web_test: "moved to the top, the focus stays on its row", "Anime: plan to watch holds only what's Plan to watch".
+- **0.2.286:** the owner's 21:50–22:05 notes (fork encore-discover-fix, on encore-addon-rows): `/api/tv/addon/home` now also sends `catalogs` (every non-search-only catalog, `per_addon(…, 60, 30, library_last)`), the router's `/UserViews` lists those and TMDB's whenever the profile has an addon (`homeAnswer`); `autoPlayFirst` defaults on in Encore, `bestFirst`/`bestVersion` in `lib/encore/playback.ts` (today's `Titles.best` with no earlier pick) put the best version first, `useStraightPlay` plays `video:` ids straight, a Pick a version button (`data-name=versions`) beside Play; Edit Home's second list "Your addon's rows" saves `tv_rows` ([{id: "<type>:<catalog id>", on}], cleaned in `api_me_settings`, `TV_ROW_ID`), Home and today's Movies/Shows tabs (`arrangeRows`) follow it; today's search box: `.ts-icon` passes taps, a tap on the form focuses it, `(pointer: coarse)` bigger and further from the chips; Live TV tuner `-dts_delta_threshold 1` (Pluto's ad splices). Still open from the notes: the app's phone player page draws the new look's controls under the app's (next), the mini player, time zone on a privacy browser (asked).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

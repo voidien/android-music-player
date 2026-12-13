@@ -2585,7 +2585,11 @@ class AddonRoutes:
         cats = per_addon(a, lambda c: not c["search_only"] and not c["genre_required"], ADDON_HOME_ROWS, ADDON_EXTRA_ROWS, library_last)
         seen = set()   # (an anime: once in all the rows, by its English name, opening the Anime tab's page; new rows: these are cached)
         rows = [{**r, "items": anime.unify(self.user, r.get("items") or [], seen=seen)} for r in self.addon_rows(a, cats)]
-        self.send_json({"name": a["manifest"].get("name"), "rows": rows, "continue": self.continue_titles(a),
+        # every catalog to browse, whether or not it answered just now (the new look's Discover lists these: a slow
+        # moment left it with none, the owner's 0.2.286 note)
+        browse = [{**{k: c[k] for k in ("type", "id", "name", "genres")}, **({"from": c["from"]} if c["id"] != c["cid"] else {})}
+                  for c in per_addon(a, lambda c: not c["search_only"], 60, 30, library_last)]
+        self.send_json({"name": a["manifest"].get("name"), "rows": rows, "catalogs": browse, "continue": self.continue_titles(a),
                         "discover": tmdb.available(), "trakt": trakt.available()})
 
     def api_tv_addon_search(self, qs):

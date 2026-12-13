@@ -749,6 +749,9 @@ class Tuner:
         if extra:
             cmd += ["-headers", extra]
         cmd += ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-rw_timeout", "15000000",
+                # (an ad spliced in with its clock a few seconds back: ffmpeg evens out only jumps over 10 s by itself, so
+                # one of 5-6 s showed those seconds again, the owner's note on 0.2.286; any over 1 s is evened out now)
+                "-dts_delta_threshold", "1",
                 *INPUT_ARGS, "-i", self.c["url"], "-map", "0:v:0?", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
                 # (fragmented MP4: browsers play it as it is, as the app does; MPEG-TS would need a converter in the page)
                 "-f", "hls", "-hls_time", "4", "-hls_list_size", "8", "-hls_flags", "delete_segments+omit_endlist+independent_segments",

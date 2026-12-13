@@ -214,7 +214,13 @@ body.desk aside#w-season .ep-text .small:last-child { display: -webkit-box; -web
 
 .search-box { position: relative; display: flex; align-items: center; margin-bottom: 4px; }
 .search-box input { width: 100%; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px 11px 40px; }
-.search-box .ts-icon { position: absolute; left: 12px; }
+.search-box .ts-icon { position: absolute; left: 12px; pointer-events: none; }   /* (a tap on the icon is a tap on the box) */
+/* A phone: a bigger box, further from the chips above it, so a tap meant for it never lands on YouTube / Movies & shows /
+   Anime (the owner, 0.2.286: it had to be "super precise") */
+@media (pointer: coarse) {
+  .search-src { margin-bottom: 18px; }
+  #page-search input { min-height: 52px; font-size: 1.05rem; }
+}
 .search-box .mic { position: absolute; right: 4px; }
 .search-box:has(.mic) input { padding-right: 48px; }
 .search-box .sugg { position: static; margin-top: 6px; box-shadow: none; }
