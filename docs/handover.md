@@ -9,7 +9,7 @@
 - **Released, one at a time** (each line below in the release list): 0.2.260 SponsorBlock, 0.2.261 chapters,
   0.2.262 Up next, 0.2.263 comments, 0.2.264 a recording's Keep and Delete, 0.2.265 Save to playlist, 0.2.266
   addons for everyone, 0.2.267 filler marks, 0.2.268 story arcs, 0.2.269 Record in the Guide, 0.2.270 Record the
-  series, 0.2.271 a channel's playlists, Shorts and Live (as far as GitHub's Checks let them through by 18:25).
+  series, 0.2.271 a channel's playlists, Shorts and Live, 0.2.272 its Popular and Oldest first (as far as GitHub's Checks let them through by 18:25).
 - **How they went out:** each candidate in its own worktree (`../encore-wt-26x`), stacked on the one before, then
   `git rebase --onto <release> <its old base>` and GitHub's Checks, by a small chain script in the session's
   scratchpad (stops at the first failure). The fork's branches are stacked the same way, one per release
@@ -386,6 +386,7 @@
 - **0.2.269:** Record in the new look's Guide. Fork encore-record 113e3a0c2: `app/live-tv/_components/record-button.tsx` in `ProgrammeDetails` (channel-details.tsx), beside Remind me for a later programme and beside Watch for the one on now (`POST /api/tv/livetv/record` `{channel, start}` from the programme id; again with `remove`, confirmed once it's recording; state from `/api/tv/livetv/recordings`). Record a series stays on today's Guide. tv_web_test: Record on now in the Guide, then off.
 - **0.2.270:** Record the series in the new look's Guide. Fork encore-series a6eb244a2: `record-button.tsx` gains Record the series (`POST /api/tv/livetv/record` with `series: true`) and Series recorded (this airing's `series`, else one on the channel by the programme's name; `POST /api/tv/livetv/series/<id>` `{remove:true}` after asking). tv_web_test: Record the series in the Guide, then stopped; what it recorded taken off by the test.
 - **0.2.271:** a channel's playlists, Shorts and Live in the new look. Fork encore-yttabs 0b36063fb: `lib/encore/youtube.ts` `channelTab` (`ytchannel:<id>[:shorts|:streams]`, `channelOf(cid, tab)`), `playlistsOf` (the channel's `?tab=playlists` as `ytlist:` items, answered for `IncludeItemTypes=BoxSet` so their SubCollections row shows them, titled Playlists in collection.tsx); `youtube-channel.tsx` Shorts and Live buttons, "Search it on today's page". tv_web_test: the Playlists row has Fake Playlist; Shorts opens its own page linking the channel.
+- **0.2.272:** a channel's videos Popular or Oldest first in the new look. Fork encore-ytsort 17021f1e2: `CHANNEL_TABS` gains `popular` and `oldest` (`ytchannel:<id>:popular`, `:oldest`; `tabQuery` asks `?tab=videos&sort=`), buttons in `youtube-channel.tsx`. tv_web_test: Oldest first starts at Upload 129, with no newest video on its first page.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

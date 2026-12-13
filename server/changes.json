@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.272",
+  "date": "2026-12-12",
+  "title": "A YouTube channel's videos Popular or Oldest first in the new look",
+  "notes": [
+   "In the new look, a YouTube channel's page has Popular and Oldest first buttons beside Shorts and Live, each opening its videos in that order"
+  ]
+ },
+ {
   "version": "0.2.271",
   "date": "2026-12-12",
   "title": "A YouTube channel's playlists, Shorts and Live in the new look",
@@ -325,14 +333,6 @@
   "title": "Your year's recap from the new look",
   "notes": [
    "While the yearly recap is out (1 December to 31 January), the new look's Activity has a \"Your 2026\" button that opens it on today's page."
-  ]
- },
- {
-  "version": "0.2.232",
-  "date": "2026-12-12",
-  "title": "More of Encore TV from the new look's Account",
-  "notes": [
-   "In the new look, Settings → Account has a More of Encore TV card: New for you (your alerts) and Pair with another profile's TV, each opening today's page. A kids profile doesn't see it."
   ]
  }
 ]
