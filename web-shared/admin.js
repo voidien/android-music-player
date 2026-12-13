@@ -396,6 +396,22 @@ window.AdminKit = (cfg) => {
     box.querySelectorAll("[data-wrong]").forEach((b) => { b.onclick = () => wrong(box, d, b.dataset.wrong); });
   }
 
+  // Addon rows (server/cathealth.py; the owner's c1, 2026-12-12: "catalog health beside scraper health"): each addon
+  // row's last 7 days, the ones that fail, come back empty or are slow first; the rest folded away
+  function catHealth(box, d) {
+    if (!box?.isConnected) return;
+    const STATE = { failing: "Failing", empty: "Empty", slow: "Slow" };
+    const row = (r) => `<div class="cat-row small" data-cat-state="${esc(r.state)}"><b>${esc(r.name)}</b> <span class="muted">${esc(r.type)} · ${esc(r.addon)}</span>
+      ${STATE[r.state] ? `<span class="cat-state cat-${esc(r.state)}">${STATE[r.state]}</span>` : ""}
+      <div class="muted">Asked ${r.asked}× on ${r.days} day${r.days === 1 ? "" : "s"}${r.failed ? ` · failed ${r.failed}` : ""}${r.empty ? ` · empty ${r.empty}` : ""}
+        · ${r.items} titles · ${r.secs} s on average, slowest ${r.slowest} s</div>
+      ${r.error && r.state === "failing" ? `<div class="muted">${esc(r.error)}</div>` : ""}</div>`;
+    const bad = d.rows.filter((r) => r.state !== "ok"), fine = d.rows.filter((r) => r.state === "ok");
+    box.innerHTML = `<div class="panel">${!d.rows.length ? '<p class="muted small">No addon rows asked in the last 7 days.</p>'
+      : `${bad.length ? bad.map(row).join("") : '<p class="muted small">Every row answered, quickly and with titles.</p>'}
+        ${fine.length ? `<details class="cat-fine"><summary class="small">${fine.length} row${fine.length === 1 ? "" : "s"} fine</summary>${fine.map(row).join("")}</details>` : ""}`}</div>`;
+  }
+
   // Put right by itself (server/epshift.py; the owner's pick, 2026-12-11: "You can see and undo what it changed"): the
   // releases numbered another way than a show's list that Encore plays each episode's right file of, why, and Undo
   function fixes(box, d) {
@@ -433,6 +449,10 @@ window.AdminKit = (cfg) => {
       <p class="muted small">Counted each day and kept 60 days: the server's errors, the pages', other services that failed, playback that didn't start or stopped,
         Live TV lists and guides not read, and recordings that failed. From Sunday to Tuesday, admins get "What went wrong last week" in Alerts when anything did.</p>
       <div id="ss-wrong"><p class="muted small">Loading…</p></div>
+      <h2>Addon rows</h2>
+      <p class="muted small">Each addon row Home and Discover asked for in the last 7 days: the ones that failed, came back empty or were slow first.
+        A row that's often empty is usually a list the addon can't fill (a service you don't have, a key it lacks).</p>
+      <div id="ss-cats"><p class="muted small">Loading…</p></div>
       <h2>Put right by itself</h2>
       <p class="muted small">Releases that number a season another way than the show's list (most often a two-part episode in one file, so every file after it is one lower).
         Encore plays each episode's right file from them, for everyone. Undo plays a release as it's numbered again, and Encore won't work that one out again.</p>
@@ -468,6 +488,7 @@ window.AdminKit = (cfg) => {
     };
     tick();
     api("/api/admin/problems").then((d) => wrong($("#ss-wrong"), d)).catch((e) => { $("#ss-wrong").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
+    api("/api/admin/catalog-health").then((d) => catHealth($("#ss-cats"), d)).catch((e) => { $("#ss-cats").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
     api("/api/admin/tv/autofixes").then((d) => fixes($("#ss-fixes"), d)).catch((e) => { $("#ss-fixes").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
     bandwidth($("#bw-panel"));
     speed($("#speed-panel"));

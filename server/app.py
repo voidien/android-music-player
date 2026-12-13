@@ -52,13 +52,14 @@ import webaudio  # noqa: E402
 import livetv  # noqa: E402
 import record  # noqa: E402
 import problems  # noqa: E402
+import cathealth  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.292"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.293"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1257,7 +1258,7 @@ def source_archive():
     return buf.getvalue()
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, cathealth.CatalogHealthRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -2827,6 +2828,7 @@ webaudio.setup(sys.modules[__name__])
 livetv.setup(sys.modules[__name__])
 record.setup(sys.modules[__name__])
 problems.setup(sys.modules[__name__])
+cathealth.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
@@ -2921,7 +2923,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES + cathealth.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

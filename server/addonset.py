@@ -147,14 +147,31 @@ def label(p):
 def call(p, fn, *args, **kw):
     """addons.<fn>(its address, *args) for a Stremio addon, impl.<fn>(*args) for one of Encore's own; timed under its
     name (Server stats → Speed), and its health kept (Profiles & server → Addons)."""
+    row = fn == "catalog" and not kw.get("search") and len(args) >= 2   # (a row: its health kept, cathealth.py)
+    t = time.monotonic()
     with timings.timed(label(p), fn + (" (search)" if kw.get("search") else "")):
         try:
             out = getattr(p["impl"], fn)(*args, **kw) if p["impl"] else getattr(addons, fn)(p["base"], *args, **kw)
         except addons.AddonError as e:
             _health(p, str(e))
+            if row:
+                _row_health(p, args, time.monotonic() - t, error=str(e))
             raise
         _health(p, None)
+        if row:
+            _row_health(p, args, time.monotonic() - t, items=len(out) if isinstance(out, list) else 0)
         return out
+
+
+def _row_health(p, args, secs, items=None, error=None):
+    type_, cid = args[0], args[1]
+    name = next((c.get("name") for c in (p.get("manifest") or {}).get("catalogs") or []
+                 if isinstance(c, dict) and c.get("id") == cid and c.get("type") == type_), None)
+    try:
+        import cathealth
+        cathealth.note(label(p), type_, cid, name or cid, secs, items=items, error=error)
+    except Exception:   # (health is never why a row fails)
+        pass
 
 
 def _health(p, error):

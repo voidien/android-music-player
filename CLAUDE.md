@@ -28,6 +28,7 @@ A stretch (`/solo 3h`, "go autonomous for 3 hours") opens with a briefing: inter
 - Bandwidth (every relayed stream, speed tests, per day; Server stats → Bandwidth): `server/bandwidth.py` · getting off Funnel: `docs/bandwidth.md`
 - Speed (how long things take: server, addon/TMDB/Trakt/AniList/YouTube, each device; Server stats → Speed): `server/timings.py`
 - What went wrong this week (problems counted per day, kept 60 days; Server stats → What went wrong; admins' Sunday alert): `server/problems.py`
+- Encore TV addon rows' health (each addon catalog's answers per day, kept 7 days: asked, failed, empty, titles, time; Server stats → Addon rows; the owner's c1): `server/cathealth.py` (counted in `addonset.call`), store `catalog_days`, `GET /api/admin/catalog-health` · page `catHealth` (admin.js), the new look's `CatHealth` (`app/admin/stats.tsx`)
 - Encore TV alerts (new episodes, anime, bell channels, Remind me; phone notifications) and Home's Coming this week: `server/alerts.py` · app `android-tv/.../Alerts.kt` · page `Alerts`, `comingCard`, `Remind` in `web-tv/app.js`
 - PIN lock for browsers and phone apps (both sites): `server/pinlock.py` (enforced per session) · `web-shared/pinlock.js`
 - Encore TV Real-Debrid (a profile's own key: Get it ready, the next episode ahead, its checks and alert): `server/debrid.py` · page `debridPanel`, `readyItem`

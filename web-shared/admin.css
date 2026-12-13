@@ -55,6 +55,11 @@
 .wrong-kind { margin: 4px 0; }
 .wrong-kind summary { cursor: pointer; }
 .wrong-item { margin: 6px 0 0 14px; line-height: 1.4; }
+/* Server stats → Addon rows (admin.js catHealth) */
+.cat-row { margin: 6px 0; line-height: 1.4; overflow-wrap: anywhere; }
+.cat-state { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: .75rem; font-weight: 700; background: var(--line); }
+.cat-failing { background: var(--danger, #e5534b); color: #fff; }
+.cat-fine summary { cursor: pointer; margin-top: 6px; }
 /* Server stats → Put right by itself (admin.js fixes) */
 .fix-row { display: flex; gap: 12px; align-items: center; }
 .fix-row .fix-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }

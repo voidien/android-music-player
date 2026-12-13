@@ -250,6 +250,11 @@ def main():
                                                                    ("movie", "e86.realdebrid-downloads")]
               and home["catalogs"][1]["genres"] == ["Drama"])
         check("home: posters kept (an image host the admin allowed)", home["rows"][0]["items"][0]["poster"].endswith("/img/p1.jpg"))
+        ch = a.j("/api/admin/catalog-health")   # (cathealth.py, the owner's c1: each addon row's last 7 days)
+        top = next((r for r in ch["rows"] if r["cid"] == "top" and r["type"] == "movie"), None)
+        check("Server stats → Addon rows: each row Home asked, its name, titles and time, no addresses or profiles",
+              top is not None and top["name"] == "Popular movies" and top["asked"] >= 1 and top["items"] > 0 and top["state"] in ("ok", "slow")
+              and "http" not in json.dumps(ch) and "Sam" not in json.dumps(ch) and b.req("/api/admin/catalog-health")[0] == 403)
         found = a.j("/api/tv/addon/search?q=show")["rows"]
         check("search: across the catalogs that search", any(i["name"] == "Test Show" for r in found for i in r["items"]))
         check("search: empty asks nothing", a.j("/api/tv/addon/search?q=")["rows"] == [])

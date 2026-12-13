@@ -2840,9 +2840,9 @@ try {
       && document.querySelectorAll("[data-ui=stats-part][data-name=bandwidth] [data-ui=stat]").length === 4
       && !document.querySelector("[data-ui=server-stats] [data-ui=stats-part] .animate-pulse"), null, { timeout: 20000 });
     const statParts = await page.$$eval("[data-ui=stats-part]", (p) => p.map((x) => x.dataset.name).join());
-    ok(statParts === "health,wrong,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
+    ok(statParts === "health,wrong,catalogs,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
       && /Last 7 days/.test(await page.locator("[data-ui=stats-part][data-name=bandwidth]").innerText()),
-      "the new look's Server stats: Health, What went wrong, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
+      "the new look's Server stats: Health, What went wrong, Addon rows, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
     ok(await page.locator("[data-ui=stats-part][data-name=speed] [data-ui=speed-row]").count() > 0,
       "the new look's Server stats: Speed, how long things took");
     await noError("Server stats");
@@ -3777,6 +3777,11 @@ try {
     "Server stats: What went wrong in the last 7 days, by kind (Trakt's 401s among other services) (" + wrongSays.slice(0, 200) + ")");
   await page.click('#ss-wrong [data-wrong="week"]');
   ok(await page.$('#ss-wrong [data-wrong="week"].active') && /Nothing went wrong last week|: \d+/.test(await page.textContent("#ss-wrong")), "and last week, Sunday to Saturday");
+  // Addon rows (cathealth.py, the owner's c1): each addon row's last 7 days, failing, empty or slow first
+  await page.waitForSelector("#ss-cats .panel");
+  const catSays = (await page.textContent("#ss-cats")).replace(/\s+/g, " ");
+  ok(/No addon rows asked|Asked \d+× on \d+ day/.test(catSays) && !/https?:/.test(catSays),
+    "Server stats: Addon rows, each row's last 7 days, no addresses (" + catSays.slice(0, 200) + ")");
   await page.waitForSelector("#ss-fixes .fix-row");
   const fixSays = (await page.textContent("#ss-fixes")).replace(/\s+/g, " ");
   ok(/The Middle · Season 3/.test(fixSays) && /Numbered one lower from E2: its file E1 plays for E2/.test(fixSays) && /the season's versions/.test(fixSays),

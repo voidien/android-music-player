@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.293",
+  "date": "2026-12-13",
+  "title": "Server stats → Addon rows, how each addon row has answered this week",
+  "notes": [
+   "Server stats has a new part, Addon rows: every row Home and Discover asked your addons for in the last 7 days, with how often it was asked, failed or came back empty, how many titles it gave and how long it took",
+   "The rows that fail, come back empty or are slow are listed first, marked; the rest are folded away under \"N rows fine\"",
+   "On today's page and in the new look alike. Nothing about who asked or any addon's address is kept, only the addon's name and the row's",
+   "Next to it, once the AIOStreams cut is running on your server: each scraper's health from the cut (built on its branch, not switched on)"
+  ]
+ },
+ {
   "version": "0.2.292",
   "date": "2026-12-13",
   "title": "The new look on a TV, today's zoom on the focused card",
@@ -378,14 +389,6 @@
   "title": "Two more of the release checks made steadier (nothing changes for you)",
   "notes": [
    "Nothing changes for you: more of the checks run before each release made steadier."
-  ]
- },
- {
-  "version": "0.2.253",
-  "date": "2026-12-12",
-  "title": "Two of the release checks made steadier (nothing changes for you)",
-  "notes": [
-   "Nothing changes for you: two of the checks run before each release made steadier."
   ]
  }
 ]

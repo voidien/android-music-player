@@ -442,6 +442,14 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS tv_favourites (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
      "title_key TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, added REAL NOT NULL, PRIMARY KEY (user_id, title_key))",
      "DROP TABLE IF EXISTS tv_favourites"),
+    # catalog health (cathealth.py; the owner's c1, 2026-12-12): each addon row's answers per day, kept 7 days: asked,
+    # answered empty, failed, titles given, seconds taken, the slowest, its last error (no addresses)
+    ("CREATE TABLE IF NOT EXISTS catalog_days (day TEXT NOT NULL, addon TEXT NOT NULL, type TEXT NOT NULL, cid TEXT NOT NULL, "
+     "name TEXT NOT NULL DEFAULT '', asked INTEGER NOT NULL DEFAULT 0, empty INTEGER NOT NULL DEFAULT 0, "
+     "failed INTEGER NOT NULL DEFAULT 0, items INTEGER NOT NULL DEFAULT 0, secs REAL NOT NULL DEFAULT 0, "
+     "slowest REAL NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', at REAL NOT NULL DEFAULT 0, "
+     "PRIMARY KEY (day, addon, type, cid))",
+     "DROP TABLE IF EXISTS catalog_days"),
 ]
 
 
@@ -2211,6 +2219,32 @@ def problems_between(first, last):
         "(SELECT p2.last FROM problem_days p2 WHERE p2.kind = p.kind AND p2.what = p.what AND p2.day >= ? AND p2.day <= ? "
         " AND p2.last != '' ORDER BY p2.last_at DESC LIMIT 1) AS last "
         "FROM problem_days p WHERE day >= ? AND day <= ? GROUP BY kind, what", (first, last, first, last))]
+
+
+def catalog_days_add(rows, keep_from):
+    """cathealth.flush: [(day, addon, type, cid, name, asked, empty, failed, items, secs, slowest, error, at)] added to
+    each day's counts; days before keep_from go."""
+    c = conn()
+    with c:
+        c.executemany("INSERT INTO catalog_days (day, addon, type, cid, name, asked, empty, failed, items, secs, slowest, error, at) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day, addon, type, cid) DO UPDATE SET name = excluded.name, "
+                      "asked = asked + excluded.asked, empty = empty + excluded.empty, failed = failed + excluded.failed, "
+                      "items = items + excluded.items, secs = secs + excluded.secs, slowest = MAX(slowest, excluded.slowest), "
+                      "error = CASE WHEN excluded.error != '' THEN excluded.error ELSE error END, at = MAX(at, excluded.at)", rows)
+        c.execute("DELETE FROM catalog_days WHERE day < ?", (keep_from,))
+
+
+def catalog_days_between(first, last):
+    """Each addon row's sums over the days first..last (both counted): [{addon, type, cid, name, asked, empty, failed,
+    items, secs, slowest, days, error, error_at}] (error: the latest one, error_at: when that day's last answer was)."""
+    return [dict(r) for r in conn().execute(
+        "SELECT addon, type, cid, MAX(name) AS name, SUM(asked) AS asked, SUM(empty) AS empty, SUM(failed) AS failed, "
+        "SUM(items) AS items, SUM(secs) AS secs, MAX(slowest) AS slowest, COUNT(*) AS days, "
+        "(SELECT c2.error FROM catalog_days c2 WHERE c2.addon = c.addon AND c2.type = c.type AND c2.cid = c.cid "
+        " AND c2.day >= ? AND c2.day <= ? AND c2.error != '' ORDER BY c2.day DESC LIMIT 1) AS error, "
+        "(SELECT c2.at FROM catalog_days c2 WHERE c2.addon = c.addon AND c2.type = c.type AND c2.cid = c.cid "
+        " AND c2.day >= ? AND c2.day <= ? AND c2.error != '' ORDER BY c2.day DESC LIMIT 1) AS error_at "
+        "FROM catalog_days c WHERE day >= ? AND day <= ? GROUP BY addon, type, cid", (first, last, first, last, first, last))]
 
 
 def bw_days(since_day):
