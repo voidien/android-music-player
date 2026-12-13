@@ -6216,6 +6216,22 @@ try {
     await nl.locator("[data-ui=mini-player] [data-name=close]").click({ timeout: 15000 });
     ok(await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "stop") && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1] === null),
       "the new look in the app: closing the corner player stops the video and empties the corner");
+    // (0.2.320, the owner at 12:17 with a phone's picture) a YouTube video under the app's video: its channel, views and
+    // date, its description, and Related videos (a tap plays one), as today's watch page
+    await nl.evaluate(() => { window.__fake.log.length = 0; });
+    await nl.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=yt");
+    await nl.locator("[data-ui=app-watch]").waitFor({ timeout: 15000 });
+    ok(await waitFor(nl, () => { const l = document.querySelector("[data-ui=app-watch-line]")?.textContent || "";
+      return /Fake Channel/.test(l) && /views/.test(l) && /About First Video/.test(document.querySelector("[data-ui=app-watch]")?.innerText || ""); }, null, { timeout: 20000 }).catch(() => false),
+      "the new look in the app (a phone): a YouTube video's channel, views and date under its name, and its description (" + await nl.locator("[data-ui=app-watch-line]").innerText().catch(() => "") + ")");
+    const nlRel = nl.locator("[data-ui=app-watch] [data-ui=youtube-related-video][data-id=vvvvvvvvvv2] a");
+    await nlRel.waitFor({ timeout: 15000 }).catch(() => {});
+    ok(/#\/play\/video:vvvvvvvvvv2/.test(await nlRel.getAttribute("href").catch(() => "") || ""),
+      "the new look in the app (a phone): Related videos under it, a tap playing one");
+    await nl.locator("[data-ui=app-watch] [data-name=app-watch-back]").click();
+    await waitFor(nl, cornered);
+    await nl.locator("[data-ui=mini-player] [data-name=close]").click({ timeout: 15000 });
+    await waitFor(nl, () => window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1] === null);
     await nl.evaluate(() => { window.__fake.P.hold = true; });
     await nl.goto(BASE + "/next/#/settings?tab=account");
     const nlCard = nl.locator("[data-ui=settings-card][data-name=encore-new-look]");

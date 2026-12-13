@@ -6339,15 +6339,16 @@ index 000000000..c802d8d0d
 +}
 diff --git a/packages/web/src/app/item/_components/youtube-related.tsx b/packages/web/src/app/item/_components/youtube-related.tsx
 new file mode 100644
-index 000000000..ecb6c2c97
+index 000000000..a6ecb96e3
 --- /dev/null
 +++ b/packages/web/src/app/item/_components/youtube-related.tsx
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,136 @@
 +import { t } from '@lingui/core/macro';
 +import { useQuery } from '@tanstack/react-query';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { imageUrl } from '@/lib/encore/map';
-+import { relatedVideos, watchAnswer } from '@/lib/encore/youtube';
++import { relatedVideos, viewsText, watchAnswer } from '@/lib/encore/youtube';
++import { relativeTime } from '@/lib/format';
 +import { href, to } from '@/lib/paths';
 +
 +/**
@@ -6369,8 +6370,37 @@ index 000000000..ecb6c2c97
 +    enabled: !!vid,
 +    staleTime: 600_000,
 +  });
++  if (!vid) return item.Overview ?? undefined;
++  // (the lists' Overview is the channel and views, not a description: shown while the answer is awaited only if it
++  // fails; the channel and views are the watch page's line, `useVideoLine`)
++  if (about.isPending) return undefined;
++  if (about.isError) return item.Overview ?? undefined;
 +  const said = about.data?.description?.trim();
-+  return said ? said.slice(0, 5000) : (item.Overview ?? undefined);
++  return said ? said.slice(0, 5000) : undefined;
++}
++
++/** Under a YouTube video's name, as today's watch page: its channel, views and when it came out. */
++export function useVideoLine(item: BaseItemDto): string {
++  const vid = vidOf(item);
++  const about = useQuery({
++    queryKey: ['encore-yt-about', vid],
++    queryFn: () => watchAnswer(vid!),
++    enabled: !!vid,
++    staleTime: 600_000,
++  });
++  const d = about.data;
++  const published = d?.published
++    ? d.published * 1000
++    : item.PremiereDate
++      ? Date.parse(item.PremiereDate)
++      : 0;
++  return [
++    d?.channel?.name ?? item.Studios?.[0]?.Name,
++    d?.views ? viewsText(d.views) : null,
++    published ? relativeTime(published) : null,
++  ]
++    .filter(Boolean)
++    .join(' · ');
 +}
 +
 +const length = (s?: number | null) => {
@@ -12104,10 +12134,10 @@ index 000000000..96952a773
 +}
 diff --git a/packages/web/src/features/player/app-watch-page.tsx b/packages/web/src/features/player/app-watch-page.tsx
 new file mode 100644
-index 000000000..9b096c03b
+index 000000000..ee9b6cb5c
 --- /dev/null
 +++ b/packages/web/src/features/player/app-watch-page.tsx
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,138 @@
 +/*
 + * Encore TV: what plays in the Encore TV app on a phone or a tablet (0.2.287, the owner's note on 0.2.284: "two play
 + * buttons and two bars, no comments or description"). The app draws the video and its own controls above the page (or
@@ -12136,6 +12166,7 @@ index 000000000..9b096c03b
 +import {
 +  YoutubeRelated,
 +  useVideoDescription,
++  useVideoLine,
 +} from '@/app/item/_components/youtube-related';
 +import { YoutubeText } from '@/app/item/_components/youtube-text';
 +
@@ -12162,15 +12193,19 @@ index 000000000..9b096c03b
 +  const item = full.data ?? playing;
 +  const video = !!item.Id?.startsWith('video:');
 +  const overview = useVideoDescription(item);
++  const videoLine = useVideoLine(item);
 +  const season = item.ParentIndexNumber;
 +  const episode = item.IndexNumber;
-+  const line = [
-+    item.SeriesName,
-+    season != null && episode != null ? t`S${season} E${episode}` : null,
-+    item.ProductionYear,
-+  ]
-+    .filter(Boolean)
-+    .join(' · ');
++  // (a YouTube video: its channel, views and when it came out, as today's watch page)
++  const line = video
++    ? videoLine
++    : [
++        item.SeriesName,
++        season != null && episode != null ? t`S${season} E${episode}` : null,
++        item.ProductionYear,
++      ]
++        .filter(Boolean)
++        .join(' · ');
 +  return (
 +    <div
 +      data-page="player"
@@ -12191,7 +12226,11 @@ index 000000000..9b096c03b
 +          <h1 data-ui="app-watch-title" className="text-lg font-semibold">
 +            {item.Name}
 +          </h1>
-+          {line && <p className="text-sm text-[--muted]">{line}</p>}
++          {line && (
++            <p data-ui="app-watch-line" className="text-sm text-[--muted]">
++              {line}
++            </p>
++          )}
 +        </div>
 +      </div>
 +      <div className="mt-3 space-y-4">
@@ -20448,10 +20487,10 @@ index 000000000..ccc4a8e33
 +}
 diff --git a/packages/web/src/lib/encore/youtube.ts b/packages/web/src/lib/encore/youtube.ts
 new file mode 100644
-index 000000000..e0ae6ec18
+index 000000000..0d463df4f
 --- /dev/null
 +++ b/packages/web/src/lib/encore/youtube.ts
-@@ -0,0 +1,842 @@
+@@ -0,0 +1,843 @@
 +/*
 + * Encore TV's YouTube in the new look (step 4): one library in Discover (`view:yt:all`), with your lists as its
 + * genres: new videos from your subscriptions, liked videos, Watch later and History (server/tv.py's feed, likes,
@@ -20508,6 +20547,7 @@ index 000000000..e0ae6ec18
 +  return value;
 +}
 +
++export const viewsText = (n: number) => count(n);
 +const count = (n: number) =>
 +  n >= 1e6
 +    ? t`${(n / 1e6).toFixed(1)}M views`

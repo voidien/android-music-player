@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.320",
+  "date": "2026-12-13",
+  "title": "A YouTube video's channel, views and date under its name on the phone",
+  "notes": [
+   "The new look in the app on a phone: a YouTube video's channel, views and date under its name"
+  ]
+ },
+ {
   "version": "0.2.319",
   "date": "2026-12-13",
   "title": "Playlist editing, YouTube captions and quality, Download, a video's description and Related videos, and side-by-side pictures in Checks",
@@ -395,16 +403,6 @@
    "Activity shows your last 30 days as a chart, a bar a day (each says its day and time to a screen reader)",
    "Under it, what you watched most these 30 days: movies and shows, and YouTube channels, each with its time and a link to its page",
    "Your stats on today's page is still a button away, with the rest (the year, genres, everyone's)"
-  ]
- },
- {
-  "version": "0.2.276",
-  "date": "2026-12-12",
-  "title": "Cast to a screen from anywhere in the new look",
-  "notes": [
-   "The new look's navigation has Cast to a screen: your open screens (a TV running Encore TV, a phone or computer used as a screen, a kids profile's TV, one paired by its code), each saying what it's playing",
-   "Picking one opens its remote on today's page (play, pause, seek, the arrows, typing); Back comes back",
-   "Not on a kids profile"
   ]
  }
 ]
