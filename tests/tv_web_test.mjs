@@ -2769,6 +2769,41 @@ try {
       await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.textContent || "";
         return /Fake Channel/.test(r) && /Fake Playlist/.test(r); }, null, { timeout: 20000 });
       ok(true, "the new look: YouTube's search has its channels and playlists too");
+      // (0.2.322) a YouTube video's card as today's: channel · views · age under its title, its length (or LIVE, or when
+      // a stream starts) in its corner; found with the side-by-side pictures
+      await page.waitForFunction(() => [...document.querySelectorAll("[data-row='search:youtube'] [data-ui=poster-card]")].some((c) =>
+        /First Video/.test(c.textContent) && /Fake Channel · 1.2K views · .*ago/.test(c.querySelector("[data-ui=poster-card-subtitle]")?.textContent || "")
+        && /^\d+:\d\d$/.test(c.querySelector("[data-ui=video-corner][data-kind=length]")?.textContent || "")), null, { timeout: 20000 });
+      ok(true, "the new look: a YouTube video's card says its channel, views and age, and its length in the corner");
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/");
+      const corner = (row, kind) => page.waitForFunction(([row, kind]) =>
+        !!document.querySelector(`[data-row='${row}'] [data-ui=video-corner][data-kind=${kind}]`), [row, kind], { timeout: 20000 }).then(() => true, () => false);
+      ok(await corner("yt-live", "live") && await corner("yt-upcoming", "starts"),
+        "the new look: Home's Live now cards say LIVE, and Coming up live's say when they start, as today's");
+      // (0.2.322) search's channels and playlists say their subscribers, and channel and videos, under the card
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/search?in=youtube&q=Test");
+      ok(await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.innerText || "";
+        return /1,000 subscribers/.test(r) && /Fake Channel • 2 videos/.test(r); }, null, { timeout: 20000 }).then(() => true, () => false),
+        "the new look: YouTube's search says a channel's subscribers and a playlist's videos under their cards, as today's");
+      // (0.2.322) a video's page: channel · views · age under its name (not as a tagline), as today's watch page
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      ok(await page.waitForFunction(() => /Fake Channel · 1.2K views · .*ago/.test(document.querySelector("[data-ui=item-video-line]")?.textContent || "")
+        && !document.querySelector("[data-ui=item-tagline]"), null, { timeout: 20000 }).then(() => true, () => false),
+        "the new look: a YouTube video's page says its channel, views and age under its name");
+      // (0.2.322) Recent searches: one list for today's page and the new look
+      await page.goto(BASE + "/#/");
+      await page.waitForFunction(() => typeof store !== "undefined" && typeof ukey === "function" && !!state.me, null, { timeout: 20000 });
+      const recentHad = await page.evaluate(() => { const was = store.get(ukey("recentSearches"), []);
+        store.set(ukey("recentSearches"), ["dogs on skateboards", ...was]); return was; });
+      await page.goto(BASE + "/next/#/");
+      ok(await page.waitForFunction(() => [...document.querySelectorAll("[data-name=home-recent-search]")].some((b) => b.textContent.trim() === "dogs on skateboards"),
+        null, { timeout: 20000 }).then(() => true, () => false), "the new look: Home's Recent searches are today's page's too");
+      await page.goto(BASE + "/#/");
+      await page.waitForFunction(() => typeof store !== "undefined" && !!state.me, null, { timeout: 20000 });
+      await page.evaluate((was) => store.set(ukey("recentSearches"), was), recentHad);
       // (0.2.312) YouTube's search: All, Videos, Channels and Playlists, and More results, as today's search page
       const rowText = (r) => document.querySelector(`[data-row='${r}']`)?.textContent || "";
       await page.goto("about:blank");
@@ -2777,7 +2812,9 @@ try {
         await page.locator(`[data-ui=youtube-filters] [data-name=yt-filter-${f}]`).click({ timeout: 20000 });
         return page.waitForFunction(([f, r]) => {
           const t = (n) => document.querySelector(`[data-row='${n}']`)?.textContent || "";
-          const has = { ch: /Fake Channel/.test(t("search:youtube-lists")), pl: /Fake Playlist/.test(t("search:youtube-lists")), v: /First Video/.test(t("search:youtube")) };
+          const lists = document.querySelector("[data-row='search:youtube-lists']");   // (a playlist's card names its channel too, 0.2.322)
+          const hrefs = [...(lists?.querySelectorAll("a[href]") || [])].map((a) => decodeURIComponent(a.getAttribute("href")));
+          const has = { ch: hrefs.some((h) => h.includes("ytchannel:")), pl: hrefs.some((h) => h.includes("ytlist:")), v: /First Video/.test(t("search:youtube")) };
           return (f === "all" ? !/[?&]f=/.test(location.hash) : location.hash.includes("f=" + f)) && JSON.stringify(has) === JSON.stringify(r);
         }, [f, { channels: { ch: true, pl: false, v: false }, playlists: { ch: false, pl: true, v: false }, videos: { ch: false, pl: false, v: true }, all: { ch: true, pl: true, v: true } }[f]],
         { timeout: 15000 }).then(() => true, () => false);

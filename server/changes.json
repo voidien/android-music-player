@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.322",
+  "date": "2026-12-13",
+  "title": "The new look's YouTube cards say channel, views and age, with LIVE or the length in the corner, as today's",
+  "notes": [
+   "The new look: YouTube cards say channel, views and age, with LIVE, the start time or the length",
+   "The new look: a video's page says its channel, views and age under its name",
+   "The new look: search's channels and playlists say their subscribers and videos",
+   "The new look: Recent searches are the same as today's page's"
+  ]
+ },
+ {
   "version": "0.2.321",
   "date": "2026-12-13",
   "title": "Live now stops counting channels that never stream as failures, and the new look is built on GitHub",
@@ -388,19 +399,6 @@
    "With the new look on in the app, the app opens the new look with Who's watching? when it asks as it starts, instead of showing today's first",
    "A TV locked to a kids profile goes back into it from the new look too (15 minutes out of sight, or 30 unused with nothing playing)",
    "Also: a test that a kids profile's Calendar opens (the fix in 0.2.274)"
-  ]
- },
- {
-  "version": "0.2.278",
-  "date": "2026-12-12",
-  "title": "Try the new look in the Encore TV app, one device at a time",
-  "notes": [
-   "In the Encore TV app, Account → App & updates → Encore TV's new look → Try it turns it on for that device only; every other device stays on today's page",
-   "On that device the app then opens at the new look (after Who's watching?, when that's asked), and what you play goes to the app's own player, with its controls, Audio and Subtitles",
-   "The new look's Settings → Account → The new look on this device: Play in the app's player (off: today's player plays it), and Switch back to today's Encore TV",
-   "Today's Account says Turn off while it's on; a link, a remote and the admin's pages still open on today's page",
-   "The new look's Switch profile opens Who's watching?",
-   "If the new look doesn't open on a device twice in a row (an old box's browser, say), the app goes back to today's page by itself and says so"
   ]
  }
 ]
