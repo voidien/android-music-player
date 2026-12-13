@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.296",
+  "date": "2026-12-13",
+  "title": "On a TV, the new look at today's size, your Size setting included",
+  "notes": [
+   "Today's TV page is drawn for a small screen and scaled up to fill the TV, then by the Size you picked on its Account. The new look skipped that, so on every TV its words, buttons and cards came out at about three quarters of today's",
+   "It now scales the same way and follows the same Size, so on your TV its text, cards and title page should be today's size. Change Size on today's page (Account → Size) and both follow",
+   "Cards are today's size exactly: about seven across at 70%, as you asked at 22:45",
+   "Its menu has twelve items to today's seven, so only the menu shrinks, as far as it must to fit the screen's height. Say if you'd rather have fewer menu items at today's size"
+  ]
+ },
+ {
   "version": "0.2.295",
   "date": "2026-12-13",
   "title": "In the app on a phone, the corner player: Back keeps the video playing small over the page",
@@ -387,15 +398,6 @@
   "notes": [
    "a recording (Library → Recordings), even one still recording; where you stopped is kept as before",
    "a Live TV channel, or a programme on now, live from the channel's shared tuner"
-  ]
- },
- {
-  "version": "0.2.256",
-  "date": "2026-12-12",
-  "title": "The Calendar has anime you're Watching and your Remind me's too",
-  "notes": [
-   "the next episode of each anime you're Watching, at AniList's airing time; it opens as the anime's show, as anime do elsewhere in the new look",
-   "your Remind me's: an episode of a show you don't follow, and an anime's, on their day"
   ]
  }
 ]
