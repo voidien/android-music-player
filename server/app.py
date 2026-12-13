@@ -351,14 +351,50 @@ def allowed_host(url, hosts):
     return any(host == h or host.endswith("." + h) for h in hosts)
 
 
+# AIOStreams answers a version it can't serve with a short video of its own in the file's place (its static-errors.ts):
+# a redirect to its /static/<reason>.mp4: "Removed by your debrid" when Real-Debrid took the file down (a copyright
+# claim), "downloading" for one not ready yet, a limit, an error. The owner's Fringe, 2026-12-13: that 2-minute clip
+# played as the episode. Never followed: the relay fails the version, so the device tries another.
+ERROR_VIDEOS = {
+    "unavailable_for_legal_reasons": "Real-Debrid removed it (a copyright claim)",
+    "downloading": "Real-Debrid is still getting it: Get it ready, or try again in a few minutes",
+    "download_failed": "Real-Debrid couldn't get it",
+    "store_limit_exceeded": "your Real-Debrid has too many torrents",
+    "payment_required": "your Real-Debrid wants paying",
+    "content_proxy_limit_reached": "too many streams at once",
+    "no_matching_file": "its torrent has no file for this",
+    "500": "your addon had an error", "429": "your addon was asked too often", "403": "your addon refused it",
+    "401": "your addon's sign-in failed",
+}
+ERROR_VIDEO_RE = re.compile(r"/static/([a-z0-9_]{3,40})\.mp4$")
+ERROR_VIDEO_GONE = "unavailable_for_legal_reasons"   # (for good: the hash is remembered, tv.removed_mark)
+
+
+def error_video_of(url):
+    """The reason in an addon's error-video address (ERROR_VIDEOS), or None."""
+    m = ERROR_VIDEO_RE.search(urllib.parse.urlsplit(url or "").path)
+    return m.group(1) if m and m.group(1) in ERROR_VIDEOS else None
+
+
+class ErrorVideo(urllib.error.HTTPError):
+    """A redirect to an addon's error video, not followed. 451 for a file taken down, else 424."""
+
+    def __init__(self, url, reason):
+        super().__init__(url, 451 if reason == ERROR_VIDEO_GONE else 424, f"the addon's error video ({reason})", {}, None)
+        self.why = reason
+
+
 class _SameHostsRedirects(urllib.request.HTTPRedirectHandler):
-    """Follows a redirect only to a host on the same list as the first address."""
+    """Follows a redirect only to a host on the same list as the first address; never to an addon's error video."""
 
     def __init__(self, hosts):
         super().__init__()
         self.hosts = hosts
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        why = error_video_of(newurl)
+        if why:
+            raise ErrorVideo(req.full_url, why)
         if not allowed_host(newurl, self.hosts):
             log("refused a redirect to", urllib.parse.urlsplit(newurl).hostname)
             return None   # urllib then raises HTTPError(code)
@@ -2165,6 +2201,15 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
                 # stream URL expired or was revoked: resolve again once
                 log(f"relay: {kind} {str(what)[:80]}: its source ({source_site(e)}) answered HTTP {e.code}; asking for a fresh link")
                 self.relay(refresh(), refresh)
+        except ErrorVideo as e:
+            # (its reason for the log and Server stats; the device a 451/424, so the page tries another version, never 502:
+            # that reads as the server being away)
+            log(f"relay: {kind} {str(what)[:80]}: the addon sent its error video ({e.why}), not the file"
+                + (" partway through" if getattr(self, "_sent", False) else ""))
+            problems.note("service", "an addon's error video", f"{e.why}: {kind} {str(what)[:80]}")
+            err = HTTPError(e.code, f"This version won't play: {ERROR_VIDEOS[e.why]}")
+            err.error_video = e.why
+            raise err
         except urllib.error.HTTPError as e:
             # (the device only sees a 502, ERROR_CODE_IO_BAD_HTTP_STATUS: what the source said, for the log; the owner's
             # Red Dwarf, 2026-12-13. Its site only, never the link: links hold keys)

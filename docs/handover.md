@@ -15,7 +15,7 @@
 - **s1:** yt-dlp's "does not have a streams tab" was only in the error's `.raw`, so a bell channel that never streamed
   counted as a failure every hour; `live_now` now skips such a channel for 24 h (`NO_STREAMS`).
 - **Released:** 0.2.321 (s1, n5, n4, release.sh), 0.2.322 (YouTube cards), 0.2.323 (more gaps), 0.2.324 (anime line,
-  short-copy check, relay log, Red Dwarf's release key), 0.2.325 (versions seen before), 0.2.326 (Anime's Airing this week, Live TV's empty page); lines below.
+  short-copy check, relay log, Red Dwarf's release key), 0.2.325 (versions seen before), 0.2.326 (Anime's Airing this week, Live TV's empty page, AIOStreams' error videos never played); lines below.
 - **0.2.322 failed Checks once:** a playlist's card now names its channel, so "YouTube's search, Playlists only" saw
   "Fake Channel" in the lists row. The filter check reads the cards' links now (`ytchannel:`/`ytlist:`).
 - **The owner's Red Dwarf (14:34, the TEST profile):** S1E1's 1080p copy wouldn't start and the player fell back to
@@ -74,6 +74,21 @@
   admin (`NoLiveTv` in `app/live-tv/page.tsx`). 0.2.323's pictures: the rest of the YouTube gaps are closed (video
   page's subscribers and likes, round channels, no broken pictures); a missing thumbnail still shows the card's title
   where today's shows Encore's mark (left: real videos have thumbnails).
+- **0.2.326, AIOStreams' error videos (the owner, 15:31, Fringe S1E1: "Removed by your debrid" played as the episode,
+  2 min):** AIOStreams redirects a version it can't serve to its `/static/<reason>.mp4` (static-errors.ts). `app.py`:
+  `_SameHostsRedirects` never follows one (`error_video_of`, `ERROR_VIDEOS`), raises `ErrorVideo` (451 taken down,
+  else 424); `proxy_stream` logs `relay: … the addon sent its error video (<reason>)`, notes it in What went wrong,
+  answers the device 451/424 (not 502, which the page reads as the server away), so the page's failover tries
+  another version. test_tv `test_addon_error_video_is_never_followed`. **Not built yet (next):** remembering a
+  taken-down hash server-wide (a store table, `public.removed` sorted with cut_short, skipped by the play route's
+  `ready`, `Titles.best`/failover and the fork's `bestVersion`), so it isn't picked again; the 15:31 Fringe one plays
+  again first until then (the failover moves on in a second).
+- **15:32 the owner's format (the owner: "update the format to be a little better"):** Tamtaro's custom format
+  (superscripts, small caps, zero-width spacing; no ⏱️/🌱/🗣️ for Encore to read) replaced by a clean one in Prism's
+  style that Encore parses: name `1080p ⚡ Ready (RD)` / `⏳ Not ready (RD)`, lines title · quality/HDR/encode/⏱️ ·
+  🎧/🔊/🗣️ flags/📝 flags · 📦/📊/🌱/📅 · 🏷️/📡/🔍 addon. Saved as formatter `custom` and as saved formats "Encore
+  (2026-12-13)" and "Tamtaro (before Encore's, 2026-12-13)" (switch back in the configure page). Backup before:
+  `data/encore-cfg-backup-2026-12-13T21-31-56-742Z.json` on the box. Script `aios/cfg.mjs` mode `format`.
 - **Gaps seen in the pictures and left as they are (by design, earlier decisions):** Discover opens on Your list
   (today's Watch opens on For you), a title's Follow and Remind me sit in its ≡ menu, and the Crew row is below the
   picture's frame.
