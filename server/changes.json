@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.277",
+  "date": "2026-12-12",
+  "title": "Your stats' last 30 days and most watched in the new look's Activity",
+  "notes": [
+   "Activity shows your last 30 days as a chart, a bar a day (each says its day and time to a screen reader)",
+   "Under it, what you watched most these 30 days: movies and shows, and YouTube channels, each with its time and a link to its page",
+   "Your stats on today's page is still a button away, with the rest (the year, genres, everyone's)"
+  ]
+ },
+ {
   "version": "0.2.276",
   "date": "2026-12-12",
   "title": "Cast to a screen from anywhere in the new look",
@@ -338,14 +348,6 @@
    "In a browser, the new look (/next/) now plays movies and episodes in its own player instead of opening today's: its Versions list shows your addon's versions, and the picture still comes through your Encore server with Encore's subtitles.",
    "Where you stop is kept as before (Continue watching, Resume, Stats, Trakt), and Server stats shows what's playing.",
    "Not yet in the new player: Skip intro, Up next, borrowed English audio and the Audio menu from the server. Live TV, recordings, YouTube and the Encore TV app still use today's player."
-  ]
- },
- {
-  "version": "0.2.237",
-  "date": "2026-12-12",
-  "title": "Your other settings from the new look",
-  "notes": [
-   "The new look's Settings → Account has Your other settings first in More of Encore TV: sound, skipping, the next episode's wait, subtitles' look, the PIN lock and your addons, on today's Account."
   ]
  }
 ]

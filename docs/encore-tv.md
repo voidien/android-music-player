@@ -175,7 +175,10 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   first; not recordings, which are counted by their channel's name). Encore counts time, not plays:
   each entry is a title's time that day (a show is one entry a day), its menu has Open only, Export downloads Your
   stats' history file (CSV), Your stats' totals sit on top (Today, This week, This month, the streak: `/Encore/Stats`), and Your stats opens today's
-  page (the 30-day chart, top titles). The router
+  page. Since 0.2.277 (i6, the owner's pick, `features/stats/your-stats.tsx`) the last 30 days sit under the totals as
+  a chart (a bar a day, today last, its time on hover) with what you watched most in them beside it: 5 titles and 5
+  YouTube channels, text only (no posters, so nothing to proxy), each linked to its page (`stats.summary` with
+  `range=month`: its `days`, `titles`, `channels`). The router
   answers `/AIOStreams/History` and `/AIOStreams/Activity` (no one else's, no sessions); `features.history` is on.
   **An admin's pages** (0.2.230, N24): the new look's Settings → Account has, for an admin (not a kids profile), an
   "Encore TV server" card (`encore-admin`, `app/settings/account.tsx`) with Profiles & server and Server stats, which

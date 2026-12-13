@@ -2804,6 +2804,13 @@ try {
       "the new look: Activity lists today's movie with its time watched, linked to its page");
     const totalsText = await page.locator("[data-ui=encore-totals]").innerText();
     ok(/Today/.test(totalsText) && /This week/.test(totalsText) && /Streak/.test(totalsText), "the new look: Your stats' totals atop Activity");
+    // (0.2.277, the owner's pick i6) the last 30 days as a chart (today last) and what you watched most, atop Activity
+    await page.locator("[data-ui=encore-days-chart]").waitFor({ timeout: 10000 });
+    const chartDays = await page.$$eval("[data-ui=encore-day]", (d) => d.map((x) => Number(x.dataset.seconds)));
+    const topTitles = await page.locator("[data-ui=encore-top][data-name=titles]").innerText().catch(() => "");
+    ok(chartDays.length === 30 && chartDays[29] > 0 && /Activity Film/.test(topTitles)
+      && (await page.locator("[data-ui=encore-top][data-name=titles] a[href*='movie:tt0000001']").count()) > 0,
+      "the new look: Activity has your last 30 days as a chart and what you watched most, linked (" + chartDays.slice(-3).join() + " | " + topTitles.replace(/\s+/g, " ").slice(0, 120) + ")");
     // (0.2.233) the year's recap from Activity while it's out (RECAP_ALWAYS here): today's page
     const recapBtn = page.locator("[data-name=encore-recap]");
     ok((await recapBtn.innerText()).trim() === `Your ${new Date().getFullYear()}`, "the new look: Activity has Your <year>, the year's recap");
