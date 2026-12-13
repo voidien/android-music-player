@@ -1,3 +1,3 @@
-commit a85f7269a2
-branch encore-home-polish
+commit 7ea6db97ad
+branch encore-discover-fix
 source AIOStreams' web app (AGPL-3.0) with Encore's changes; the source: Account → Source code

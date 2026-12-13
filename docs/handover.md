@@ -25,6 +25,16 @@
   showed the whole anime list (asked by `genre`, read by `GenreIds`), Edit Home's Done waited for every row to reload
   (`HOME_KEY` is every row's key's prefix: `exact: true`), a row moved to an end lost the focus. Left: Home's keys
   don't carry the profile (a switch reloads the page, so unseen); `/api/me` failing hides Home's rows silently.
+- **0.2.286** (fork `encore-discover-fix`, `../encore-wt-286`), from the owner's 21:50–22:05 notes: Discover lost
+  every movie/show catalog and TMDB's when `/api/tv/addon/home`'s rows came back empty (now `catalogs` lists them all);
+  Play takes the best version (`autoPlayFirst` on in Encore, `bestFirst`), Pick a version beside Play; YouTube plays
+  straight; Edit Home's "Your addon's rows" (`tv_rows`); today's search box on a phone; the tuner's
+  `-dts_delta_threshold 1` (Rugrats on Pluto repeated its last seconds at an ad).
+- **Owner's notes still to build (22:00):** (1) in the app on a phone the app draws the video and its controls at the
+  top and the new look's player page draws its whole player again below (two play buttons, two bars, no description,
+  comments or remote): there, leave the controls to the app and show the video's page below, as today's; (2) the mini
+  player (Back and the tabs, the app); (3) times off in a laptop browser whose clock is right: likely a privacy
+  browser reporting UTC; asked whether to show times in the profile's zone.
 - **~20:45 the owner (phone app):** Home in the new look as it will look (no "still being built" box) and Back to
   Encore TV under You: folded into 0.2.282.
 - **~20:31 the owner in chat: "The new look doesn't [play]back video on android".** Cause: the bridge (0.2.278,

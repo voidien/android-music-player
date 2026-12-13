@@ -184,6 +184,7 @@ def features_for(user):
 
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
+TV_ROW_ID = re.compile(r"^[a-z]{1,12}:[^\s]{1,200}$")   # an addon row: "<type>:<catalog id>" (addonset's prefixes kept)
 # Encore TV's Home rows (web-tv/app.js HOME_ROWS has their names and order)
 TV_HOME_ROWS = ("spotlight", "continue", "live", "subs", "foryou", "later", "alerts", "newEpisodes", "coming", "pickup", "library", "animePlan")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
@@ -1923,6 +1924,17 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
                     seen.add(rid)
                     clean.append({"id": rid, "on": r.get("on") is not False})
             patch["tv_home"] = clean
+        if "tv_rows" in body:   # Encore TV: the addon's rows, in what order and which shown ([{id: "<type>:<catalog id>", on}])
+            rows = body["tv_rows"]
+            if not isinstance(rows, list):
+                raise ValueError("tv_rows: a list of rows")
+            seen, clean = set(), []
+            for r in rows[:120]:
+                rid = r.get("id") if isinstance(r, dict) else None
+                if isinstance(rid, str) and TV_ROW_ID.match(rid) and rid not in seen:
+                    seen.add(rid)
+                    clean.append({"id": rid, "on": r.get("on") is not False})
+            patch["tv_rows"] = clean
         if "tv_bells" in body:   # Encore TV alerts: YouTube channels whose new videos ping (alerts.py)
             patch["tv_bells"] = tv.alerts.clean_bells(body["tv_bells"])
             CACHE.drop(("tvalerts", self.uid))   # (the next look has them)

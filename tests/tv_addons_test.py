@@ -245,6 +245,10 @@ def main():
               names == ["Popular movies", "Popular shows", "Trending", "Trending", "RealDebrid Downloads"])
         check("home: this profile's own addon", home["rows"][0]["items"][0]["name"] == "Test Movie (cfgA)"
               and b.j("/api/tv/addon/home")["rows"][0]["items"][0]["name"] == "Test Movie (cfgB)")
+        check("home: every catalog to browse listed, the same order, search-only ones out (Discover, 0.2.286)",
+              [(c["type"], c["id"]) for c in home["catalogs"]] == [("movie", "top"), ("series", "shows"), ("movie", "trend"), ("series", "trend"),
+                                                                   ("movie", "e86.realdebrid-downloads")]
+              and home["catalogs"][1]["genres"] == ["Drama"])
         check("home: posters kept (an image host the admin allowed)", home["rows"][0]["items"][0]["poster"].endswith("/img/p1.jpg"))
         found = a.j("/api/tv/addon/search?q=show")["rows"]
         check("search: across the catalogs that search", any(i["name"] == "Test Show" for r in found for i in r["items"]))

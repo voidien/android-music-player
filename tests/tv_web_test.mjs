@@ -3069,7 +3069,8 @@ try {
     await page.unroute(/\/api\/tv\/addon\/media\/series\/tt0000002:2:1\//);
     // several versions: their Versions list, with Encore's
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
-    const playMany = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    // (0.2.286: Play takes the best version by itself; Pick a version, beside it, lists them)
+    const playMany = page.locator("[data-ui=item-action][data-name=versions]").first();
     await playMany.waitFor({ timeout: 15000 });
     await playMany.click();
     await page.locator("[data-ui=version-name]").first().waitFor({ timeout: 15000 });
@@ -3094,7 +3095,7 @@ try {
       for (const t of (await (await fetch("/api/tv/debrid/torrents")).json()).torrents) await fetch(`/api/tv/debrid/torrents/${t.id}`, { method: "DELETE" });
     });
     await page.goto(BASE + "/next/#/item/movie:tt0000045");
-    const playNr = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    const playNr = page.locator("[data-ui=item-action][data-name=versions]").first();
     await playNr.waitFor({ timeout: 15000 });
     await playNr.click();
     const readyBtn = page.locator("[data-ui=version-action][data-name=ready]").first();
@@ -3116,7 +3117,7 @@ try {
     await page.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
     await page.waitForFunction(() => { const e = document.querySelector("video"); return !!e && e.currentTime > 0.3; }, null, { timeout: 30000 });
     await page.mouse.move(400, 300);
-    await page.locator("[data-name=versions]").first().click();
+    await page.locator("[data-name=versions]:not([data-ui=item-action])").first().click();
     await page.locator("[data-ui=version]", { hasText: "FHD" }).getByRole("button", { name: "More" }).click();
     await page.locator("[role=menuitem][data-name=wrong-episode]").click();
     const wrongDlg = page.locator("[role=dialog][data-name=wrong-episode]");
@@ -6038,7 +6039,7 @@ try {
     await hp.evaluate(() => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_home: [] }) }));
     await hp.reload();
     await hp.locator("[data-name=home-edit]:not([data-ui=dialog])").first().click({ timeout: 30000 });
-    const ed = hp.locator("[data-ui=home-ed]");
+    const ed = hp.locator("[data-ui=home-ed][data-part=home]");
     await ed.waitFor({ timeout: 10000 });
     const edRows = () => ed.locator("[data-ui=home-ed-row]").evaluateAll((r) => r.map((x) => x.dataset.row));
     ok((await edRows()).slice(0, 6).join() === "spotlight,continue,live,subs,foryou,later", "Edit Home in the new look: today's rows in the usual order (" + (await edRows()).join(",") + ")");
@@ -6106,6 +6107,48 @@ try {
     ok(!/Long Anime/.test(await row.textContent()), "the new look's Home: Anime: plan to watch holds only what's Plan to watch (" + st.join() + ")");
     await post({ id: 1003, remove: true }); await post({ id: 1100, remove: true });
     await ap.close();
+  }
+  // Edit Home's second list, your addon's rows (0.2.286, the owner's c1): Up, Down, Shown / Hidden, saved as tv_rows;
+  // Home follows it, and Back to the usual rows clears it
+  {
+    const hp = await ctx.newPage();
+    const errs = []; hp.on("pageerror", (e) => errs.push(String(e)));
+    await hp.goto(BASE + "/next/#/");
+    await hp.evaluate(() => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_home: [], tv_rows: [] }) }));
+    await hp.reload();
+    await hp.waitForFunction(() => !!document.querySelector('[data-row="view:view:movie:top"]'), null, { timeout: 30000 });
+    await hp.locator("[data-name=home-edit]:not([data-ui=dialog])").first().click({ timeout: 30000 });
+    const ad = hp.locator("[data-ui=home-ed][data-part=addon]");
+    await ad.waitFor({ timeout: 10000 });
+    const adRows = () => ad.locator("[data-ui=home-ed-row]").evaluateAll((r) => r.map((x) => x.dataset.row));
+    const first = await adRows();
+    ok(first.includes("movie:top") && first.includes("series:shows") && !first.includes("movie:find"), "Edit Home in the new look: your addon's rows listed, search-only ones out (" + first.join(",") + ")");
+    const top = first.indexOf("movie:top");
+    await ad.locator(`[data-ed="on"][data-i="${top}"]`).click();   // (Popular movies: hidden)
+    const last = first.length - 1;
+    await ad.locator(`[data-ed="up"][data-i="${last}"]`).click();   // (the last one up)
+    await hp.locator("[data-name=home-edit-done]").click();
+    await ad.waitFor({ state: "detached", timeout: 10000 });
+    const saved = (await (await hp.request.get(BASE + "/api/me")).json()).settings.tv_rows || [];
+    ok(saved.length === first.length && saved.find((r) => r.id === "movie:top")?.on === false && saved[last - 1]?.id === first[last],
+      "Edit Home in the new look: your addon's rows saved to the profile (" + JSON.stringify(saved) + ")");
+    await hp.waitForFunction(() => !document.querySelector('[data-ui=home-rows] [data-row="view:view:movie:top"]'), null, { timeout: 15000 });
+    ok(true, "Edit Home in the new look: a hidden addon row leaves Home at once");
+    await hp.locator("[data-name=home-edit]:not([data-ui=dialog])").first().click();
+    await ad.waitFor({ timeout: 10000 });
+    await hp.locator("[data-name=home-edit-usual]").click();
+    await ad.waitFor({ state: "detached", timeout: 10000 });
+    ok(!((await (await hp.request.get(BASE + "/api/me")).json()).settings.tv_rows || []).length, "Edit Home in the new look: Back to the usual rows clears your addon's rows too");
+    ok(!errs.length, "Edit Home in the new look (addon rows): no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    // (0.2.286) Play takes the best version by itself, no list; Pick a version beside it lists them
+    await hp.goto(BASE + "/next/#/item/movie:tt0000001");
+    const play = hp.getByRole("button", { name: /^(Play|Resume)/ }).first();
+    await play.waitFor({ timeout: 15000 });
+    await play.click();
+    await hp.waitForFunction(() => location.hash.startsWith("#/play/") || !!document.querySelector("[data-ui=version-name]"), null, { timeout: 20000 });
+    ok(!(await hp.locator("[data-ui=version-name]").count()) && (await hp.evaluate(() => location.hash)).startsWith("#/play/"),
+      "the new look: Play takes the best version by itself, no versions list (" + await hp.evaluate(() => location.hash) + ")");
+    await hp.close();
   }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

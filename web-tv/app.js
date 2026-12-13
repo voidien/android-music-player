@@ -5789,7 +5789,7 @@ async function renderMovies(tok, kind = "movie") {
     const cont = h.continue.filter(mine), picks = (fy?.items || []).filter(mine);
     Titles.prefetch(cont.slice(0, 3).map((x) => Titles.parse(x.id)));   // (Continue watching: the first ones ready to play)
     const libRow = (lib?.items || []).filter((x) => x.kind === kind && x.status !== "watched").sort((x, y) => ((y.status === "watching") - (x.status === "watching")) || y.updated - x.updated);   // (watching first)
-    const rows = h.rows.filter((r) => shows ? ["series", "anime"].includes(r.catalog.type) : !["series", "anime"].includes(r.catalog.type));
+    const rows = arrangeRows(h.rows.filter((r) => shows ? ["series", "anime"].includes(r.catalog.type) : !["series", "anime"].includes(r.catalog.type)));
     $("#m-search").insertAdjacentHTML("afterend", `<div class="actions">${h.discover ? `<a class="btn" href="#/movies/discover?type=${kind}">${svg("search")} Discover ${word}</a>` : ""}
       ${picks.length ? `<a class="btn" href="#/movies/foryou">${svg("spark")} For you</a>` : ""}
       ${shows ? `<a class="btn" href="#/movies/follows">${svg("bell")} Shows you follow</a>` : ""}</div>
@@ -7300,6 +7300,16 @@ function playNextRow(items) {
 const TOP_TABS = /^\/(foryou|watch|movies|shows|anime|live|search|library|alerts|account)$/;
 // Home's YouTube rows: the remote lands on the first of these that has something (the owner's pick)
 const YT_ROWS = new Set(["live", "subs", "foryou", "later"]);
+// The addon's rows in the order the profile set in the new look's Edit Home (tv_rows: [{id: "<type>:<catalog id>", on}]),
+// hidden ones left out; a row it hasn't placed keeps the addon's order, after the placed ones (0.2.286, the owner's c1)
+function arrangeRows(rows) {
+  const saved = state.me?.settings?.tv_rows || [];
+  if (!saved.length) return rows;
+  const at = new Map(saved.map((x, n) => [x.id, x]));
+  const key = (r) => `${r.catalog.type}:${r.catalog.id}`;
+  const pos = (r) => { const n = saved.findIndex((x) => x.id === key(r)); return n < 0 ? saved.length : n; };
+  return rows.filter((r) => at.get(key(r))?.on !== false).map((r, n) => [r, n]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map(([r]) => r);
+}
 const HomeRows = (() => {
   const ROWS = [
     { id: "spotlight", name: "Spotlight", what: "A big banner: what to continue, and new episodes (not with the TV's focus pane)", need: "tv_addons" },
@@ -7456,6 +7466,8 @@ async function renderSearch(tok, q, f, s) {
     <div id="results">${!s ? '<div class="empty">What would you like to search? Pick YouTube, Movies &amp; shows or Anime above.</div>'
       : q ? loading() : `<div class="empty">${esc(SearchSrc.EMPTY[s])}</div>`}</div>`;
   Search.attach($("#page-q"), $("#page-sugg"), $("#page-search"), s || "");
+  // (a tap anywhere on the box, its icon or its edge, is a tap in it: the owner, 0.2.286)
+  $("#page-search").addEventListener("click", (e) => { if (!e.target.closest("button, input")) $("#page-q").focus(); });
   // (up from the box: the section it searches, not whichever chip is nearest: the QA report landed on Anime)
   $("#page-q").addEventListener("keydown", (e) => {
     if (e.key !== "ArrowUp" || !tvMode) return;

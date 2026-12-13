@@ -147,6 +147,12 @@ def main():
         s = me.j("/api/me/settings", method="POST", body={"sponsorblock": {"sponsor": "button", "intro": "nonsense", "markers": False}})["settings"]["sponsorblock"]
         check("sponsorblock: settings saved and cleaned", s["sponsor"] == "button" and s["intro"] == "button" and s["markers"] is False)
         me.j("/api/me/settings", method="POST", body={"sponsorblock": {}})
+        # --- Edit Home's addon rows (tv_rows, 0.2.286): known shape only, no repeats, shown unless off
+        tr = me.j("/api/me/settings", method="POST", body={"tv_rows": [{"id": "movie:top", "on": False}, {"id": "series:aio.new"},
+                                                                       {"id": "movie:top"}, {"id": "bad id"}, {"id": 5}, "x"]})["settings"]["tv_rows"]
+        check("Edit Home: the addon's rows saved and cleaned", tr == [{"id": "movie:top", "on": False}, {"id": "series:aio.new", "on": True}])
+        check("Edit Home: the addon's rows refused when not a list", me.req("/api/me/settings", method="POST", body={"tv_rows": "x"})[0] == 400)
+        me.j("/api/me/settings", method="POST", body={"tv_rows": []})
         check("comments: newest", me.j("/api/tv/comments/vvvvvvvvvv1?sort=new")["sort"] == "new")
         check("comments: none", me.j("/api/tv/comments/mmmmmmmmmm1")["items"] == [])
         bad = me.j("/api/tv/comments/vvvvvvvvvv2")
