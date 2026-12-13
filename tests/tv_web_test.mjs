@@ -2590,6 +2590,28 @@ try {
       await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.textContent || "";
         return /Fake Channel/.test(r) && /Fake Playlist/.test(r); }, null, { timeout: 20000 });
       ok(true, "the new look: YouTube's search has its channels and playlists too");
+      // (0.2.311) a playlist's Play all, as today's playlist page: its first video plays, Up next follows the playlist
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
+      await page.locator("[data-ui=youtube-playlist-actions] [data-name=play-all]:not([disabled])").click({ timeout: 20000 });
+      await page.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv1(\?|$)/.test(location.hash), null, { timeout: 15000 });
+      const queue = await page.evaluate(() => JSON.parse(sessionStorage.getItem("encore.ytQueue") || "[]").map((v) => v.id).join());
+      ok(queue === "vvvvvvvvvv1,vvvvvvvvvv2", "the new look: a YouTube playlist's Play all plays its first video, the playlist next in line (" + queue + ")");
+      // (0.2.311) a video card's menu: Go to channel, Not interested (kept on the server, with Undo), Don't recommend
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
+      const hiddenVid = (want) => fetch("/api/tv/hidden").then((r) => r.json()).then((d) => d.video.some((v) => v.id === "vvvvvvvvvv2") === want);
+      const vcard = page.locator("[data-ui=section][data-name=collection] a[href*='video:vvvvvvvvvv2']").first();
+      await vcard.waitFor({ timeout: 20000 });
+      await vcard.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+      const vnames = await waitFor(page, () => { const n = [...document.querySelectorAll("[data-ui=item-menu] [data-name]")].map((e) => e.dataset.name);
+        return n.includes("not-interested") && n; });
+      ok(vnames.includes("go-to-channel") && vnames.includes("dont-recommend"), "the new look: a YouTube video's menu has Go to channel, Not interested, Don't recommend (" + vnames.join() + ")");
+      await page.click("[data-ui=item-menu] [data-name=not-interested]");
+      ok(await waitFor(page, hiddenVid, true), "the new look: Not interested keeps it out of what's suggested, on the server");
+      await page.locator("[data-sonner-toast] button", { hasText: "Undo" }).click({ timeout: 10000 });
+      ok(await waitFor(page, hiddenVid, false), "the new look: and Undo takes that back");
+      await noError("a YouTube playlist's Play all and a video's menu");
     }
     // New for you in the new look (0.2.247): a bell with a dot while something's new; its page lists them and clears the dot
     {

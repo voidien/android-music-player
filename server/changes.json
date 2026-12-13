@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.311",
+  "date": "2026-12-13",
+  "title": "A YouTube playlist's Play all in the new look, and a video card's Not interested",
+  "notes": [
+   "The new look: a YouTube playlist's Play all, its videos in order",
+   "The new look: a YouTube video's menu has Go to channel, Not interested and Don't recommend, with Undo"
+  ]
+ },
+ {
   "version": "0.2.310",
   "date": "2026-12-13",
   "title": "A YouTube video's page in the new look gets Subscribe, Share, and clickable times and links",
@@ -395,14 +404,6 @@
   "title": "A YouTube channel's videos Popular or Oldest first in the new look",
   "notes": [
    "In the new look, a YouTube channel's page has Popular and Oldest first buttons beside Shorts and Live, each opening its videos in that order"
-  ]
- },
- {
-  "version": "0.2.271",
-  "date": "2026-12-12",
-  "title": "A YouTube channel's playlists, Shorts and Live in the new look",
-  "notes": [
-   "In the new look, a YouTube channel's page has its playlists as a row, and Shorts and Live buttons that open those videos as pages of their own; its search and sort are still on today's channel page"
   ]
  }
 ]
