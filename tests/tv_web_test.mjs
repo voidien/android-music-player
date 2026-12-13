@@ -5,7 +5,7 @@
 //                                      Encore TV's site 8294, media 9296)
 // Test clips are AV1 + Opus: Playwright's Chromium had no H.264 until 1.65 (real Chrome has H.264 and AAC).
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2435,6 +2435,49 @@ try {
     const sb = await page.waitForFunction(() => window.__sb?.skipped && window.__sb?.offered, null, { timeout: 15000 }).then(() => true, () => false);
     ok(sb, "the new look: SponsorBlock in its player, as the profile chose (Skip intro offered, the sponsor skipped by itself)" + (sb ? "" : " " +
       JSON.stringify({ sb: await page.evaluate(() => window.__sb), t: await page.evaluate(() => document.querySelector("video")?.currentTime) })));
+    // (0.2.318, the owner's g1) a YouTube video's captions and Quality in their player, as today's player: YouTube's
+    // captions listed, off until picked, each through Encore; Auto, then each of its picture sizes, kept on this device
+    await page.evaluate(() => document.querySelector("video")?.pause());
+    {
+      const wake = async () => { await page.mouse.move(400, 300); await page.mouse.move(430, 330); };
+      const rows = () => page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").evaluateAll((r) => r.map((x) => x.textContent.trim() + (x.dataset.selected ? "*" : "")));
+      const openMenu = async (name) => {   // (a menu just picked from is still closing: once more then)
+        for (let i = 0; i < 4; i++) {
+          await wake();
+          await page.locator(`button[data-name=${name}]`).click();
+          if (await page.waitForFunction((n) => document.querySelector(`button[data-name=${n}]`)?.getAttribute("aria-expanded") === "true", name, { timeout: 2000 }).then(() => true, () => false)) return;
+        }
+      };
+      await wake();
+      const cc = await page.waitForSelector("button[data-name=subtitles]", { timeout: 10000 }).then((b) => b, () => null);
+      if (cc) await cc.click();
+      const ccRows = cc ? await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").first().waitFor({ timeout: 5000 }).then(rows, () => []) : [];
+      ok(ccRows.includes("Off*") && ccRows.includes("English") && ccRows.some((r) => /^Spanish.*auto-generated/.test(r)),
+        "the new look's player: a YouTube video's captions listed, off until picked (" + ccRows.join(", ") + ")");
+      if (cc) {
+        const vtt = page.waitForResponse((r) => /\/api\/tv\/captions\/vvvvvvvvvv1\/0\.vtt/.test(r.url()), { timeout: 10000 }).then((r) => r.status(), () => 0);
+        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: /^English$/ }).click();
+        ok(await vtt === 200, "the new look's player: English captions picked come through Encore");
+        await openMenu("subtitles");
+        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: /^Off$/ }).click();   // (off again for what follows)
+      }
+      await wake();
+      const q = await page.waitForSelector("button[data-name=yt-quality]", { timeout: 10000 }).then((b) => b, () => null);
+      if (q) await q.click();
+      const qRows = q ? await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").first().waitFor({ timeout: 5000 }).then(rows, () => []) : [];
+      const small = qRows.map((r) => /^(\d+)p$/.exec(r)?.[1]).filter(Boolean).map(Number).sort((a, b) => a - b)[0];
+      ok(qRows[0] === "Auto*" && qRows.length > 2 && !!small, "the new look's player: a YouTube video's Quality, Auto then its sizes (" + qRows.join(", ") + ")");
+      if (small) {
+        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: new RegExp(`^${small}p$`) }).click();
+        await openMenu("yt-quality");
+        const again = await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").first().waitFor({ timeout: 5000 }).then(rows, () => []);
+        ok(again.includes(`${small}p*`) && await page.evaluate(() => localStorage.getItem("encore.ytHeight")) === String(small),
+          "the new look's player: a size picked is the one playing, and kept for the next video (" + again.join(", ") + ")");
+        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: /^Auto$/ }).click();
+        ok(await page.evaluate(() => localStorage.getItem("encore.ytHeight")) === null, "the new look's player: Auto again");
+      }
+      await noError("a YouTube video's captions and Quality");
+    }
     // (0.2.261) YouTube's chapters in their player: the fake video has two (Start at 0, Middle at 3 s); paused while looking
     await page.evaluate(() => document.querySelector("video")?.pause());
     await page.mouse.move(400, 300); await page.mouse.move(420, 320);
@@ -2483,6 +2526,52 @@ try {
       ok(!!pl, "the new look: Save to playlist on a YouTube video's page, into a new playlist");
       if (pl) await page.evaluate((id) => fetch(`/api/tv/playlists/${id}`, { method: "DELETE" }), pl);
     }
+    // (0.2.319) Download on a YouTube video's page (the owner's g1), as today's watch page: to this device for everyone, kept on the server for admins
+    {
+      await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      await page.reload();
+      await page.locator("[data-ui=youtube-video-actions] [data-name=youtube-download]").click({ timeout: 15000 });
+      const dlg = page.locator("[role=dialog]");
+      await dlg.locator("[data-name=download-device][data-quality='360']").waitFor({ timeout: 10000 });
+      ok(/Save to this device, in/.test(await dlg.innerText()) && /Keep on the server \(admins\), in/.test(await dlg.innerText()),
+        "the new look: Download offers saving to this device, and (to an admin) keeping it on the server");
+      const dl = await Promise.all([
+        page.waitForEvent("download", { timeout: 45000 }),
+        dlg.locator("[data-name=download-device][data-quality='360']").click(),
+      ]).then(([d]) => d, () => null);
+      ok(!!dl && /First Video \(360p\)\.mp4$/.test(dl.suggestedFilename()), `the new look: Download to this device arrives as a file: ${dl?.suggestedFilename()}`);
+      ok(await page.evaluate(() => fetch("/api/tv/server-library/ids").then((r) => r.json()).then((j) => j.ids.vvvvvvvvvv1 === undefined)), "…and it was not put in the server's library");
+      await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv2");
+      await page.reload();
+      await page.locator("[data-ui=youtube-video-actions] [data-name=youtube-download]").click({ timeout: 15000 });
+      await dlg.locator("[data-name=download-server][data-quality='360']").click({ timeout: 10000 });
+      const kept = await waitFor(page, () => fetch("/api/tv/server-library/ids").then((r) => r.json()).then((j) => j.ids.vvvvvvvvvv2 || null), null, { timeout: 30000 }).catch(() => null);
+      ok(!!kept, "the new look: an admin's Download keeps it on the server");
+      await page.locator("[data-ui=youtube-video-actions] [data-name=youtube-download]").click({ timeout: 15000 });
+      const rm = dlg.locator("[data-name=download-remove]");
+      await rm.waitFor({ timeout: 10000 }).catch(() => {});
+      ok(await dlg.locator("[data-name=download-server-copy]").count() > 0 && await rm.count() > 0, "…then Download offers the server's copy, and (to an admin) Remove");
+      await rm.click().catch(() => {});
+      ok(await waitFor(page, () => fetch("/api/tv/server-library/ids").then((r) => r.json()).then((j) => j.ids.vvvvvvvvvv2 === undefined || null), null, { timeout: 15000 }).catch(() => false), "…and Remove takes it off the server");
+      await noError("YouTube Download");
+    }
+    // (0.2.319, the owner at 12:17) a YouTube video's description even when its lookup is slow, and its Related videos
+    {
+      const rp = await ctx.newPage();
+      const rerrs = []; rp.on("pageerror", (e) => rerrs.push(String(e)));
+      // (the lookup takes 6 s: the page goes on after 4 s with what the lists said, and the description comes after)
+      await rp.route("**/api/tv/watch/vvvvvvvvvv1", async (r) => { await new Promise((ok) => setTimeout(ok, 6000)); await r.continue(); });
+      await rp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      ok(await rp.waitForFunction(() => [...document.querySelectorAll("main")].some((m) => /About First Video/.test(m.innerText)), null, { timeout: 25000 }).then(() => true, () => false),
+        "the new look: a YouTube video's description shows even when its lookup takes longer than the page waits");
+      const rel = rp.locator("[data-ui=youtube-related] [data-ui=youtube-related-video][data-id=vvvvvvvvvv2] a");
+      await rel.waitFor({ timeout: 15000 }).catch(() => {});
+      ok(await rel.count() === 1 && /#\/item\/video:vvvvvvvvvv2$/.test(await rel.getAttribute("href") || "")
+        && !(await rp.locator("[data-ui=youtube-related-video][data-id=vvvvvvvvvv1]").count()),
+        "the new look: a YouTube video's page lists its Related videos (YouTube's suggestions, not itself), each opening its page");
+      ok(!rerrs.length, "the new look's description and Related: no page errors (" + rerrs.slice(0, 2).join(" | ") + ")");
+      await rp.close();
+    }
     // Your playlists as the YouTube library's filters (0.2.226), after its lists
     {
       const pid = await page.evaluate(() => fetch("/api/tv/playlists", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -2493,6 +2582,45 @@ try {
       ok(await page.waitForFunction(() => /Roadie mix/.test(document.body?.innerText || "") && /First Video/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 15000 }).then(() => true, () => false),
         "the new look: your playlists as the YouTube library's filters");
       await noError("YouTube in Discover, your playlist");
+      // (0.2.317, the owner's g2) your playlist's page: Edit playlist from it there; move, take out, Rename, Delete
+      {
+        const pl = () => page.evaluate((pid) => fetch(`/api/tv/playlists/${pid}`).then((r) => r.ok ? r.json() : null), pid);
+        const order = async () => ((await pl())?.items || []).map((v) => v.id).join();
+        await page.evaluate((pid) => fetch(`/api/tv/playlists/${pid}`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ add: ["vvvvvvvvvv2", "vvvvvvvvvv3"].map((id, i) => ({ type: "video", id, title: `Video ${i + 2}`, channel: { name: "Fake Channel", id: "UCfakechannel00000000001" }, duration: 60 })) }) }), pid);
+        const edit = page.locator("[data-ui=youtube-playlists][data-name=edit-playlist]");
+        await edit.waitFor({ timeout: 15000 });
+        await edit.click();
+        await page.waitForFunction((pid) => location.hash === `#/playlists/${pid}`, pid, { timeout: 15000 });
+        const rows = page.locator(`[data-ui=playlist-page][data-id='${pid}'] [data-ui=playlist-video]`);
+        await page.waitForFunction(() => document.querySelectorAll("[data-ui=playlist-page] [data-ui=playlist-video]").length === 3, null, { timeout: 15000 });
+        ok(/Roadie mix/.test(await page.locator("[data-ui=playlist-page]").innerText()), "the new look: Edit playlist on your playlist in YouTube's library opens its page, with its videos");
+        await rows.nth(0).locator("[data-name=playlist-down]").click();
+        let o = ""; for (let i = 0; i < 30 && (o = await order()) !== "vvvvvvvvvv2,vvvvvvvvvv1,vvvvvvvvvv3"; i++) await page.waitForTimeout(300);
+        ok(o === "vvvvvvvvvv2,vvvvvvvvvv1,vvvvvvvvvv3", "the new look's playlist: Move down moves a video down one, on the server (" + o + ")");
+        await page.waitForFunction(() => document.querySelector("[data-ui=playlist-page] [data-ui=playlist-video]")?.dataset.id === "vvvvvvvvvv2", null, { timeout: 10000 });
+        await rows.nth(2).locator("[data-name=playlist-top]").click();
+        for (let i = 0; i < 30 && (o = await order()) !== "vvvvvvvvvv3,vvvvvvvvvv2,vvvvvvvvvv1"; i++) await page.waitForTimeout(300);
+        ok(o === "vvvvvvvvvv3,vvvvvvvvvv2,vvvvvvvvvv1", "the new look's playlist: Move to the top (" + o + ")");
+        await page.waitForFunction(() => document.querySelector("[data-ui=playlist-page] [data-ui=playlist-video]")?.dataset.id === "vvvvvvvvvv3", null, { timeout: 10000 });
+        await page.locator("[data-ui=playlist-page] [data-ui=playlist-video][data-id=vvvvvvvvvv2] [data-name=playlist-remove]").click();
+        for (let i = 0; i < 30 && (o = await order()) !== "vvvvvvvvvv3,vvvvvvvvvv1"; i++) await page.waitForTimeout(300);
+        await page.waitForFunction(() => document.querySelectorAll("[data-ui=playlist-page] [data-ui=playlist-video]").length === 2, null, { timeout: 10000 });
+        ok(o === "vvvvvvvvvv3,vvvvvvvvvv1", "the new look's playlist: Remove takes a video out, on the server and the page (" + o + ")");
+        await page.locator("[data-ui=playlist-page] [data-name=playlist-rename]").click();
+        await page.locator("[data-ui=playlist-page] input[name=playlist-name]").fill("Roadie mix two");
+        await page.locator("[data-ui=playlist-page] [data-name=playlist-rename-save]").click();
+        await page.waitForFunction(() => /Roadie mix two/.test(document.querySelector("[data-ui=playlist-page]")?.innerText || ""), null, { timeout: 10000 });
+        ok((await pl())?.name === "Roadie mix two", "the new look's playlist: Rename, on the server and the page");
+        await noError("your playlist's page");
+        await page.locator("[data-ui=playlist-page] [data-name=playlist-delete]").click();
+        ok(!!(await pl()), "the new look's playlist: Delete asks once more before it deletes");
+        await page.locator("[data-ui=playlist-page] [data-name=playlist-delete][data-armed]").click();
+        await page.waitForFunction(() => location.hash === "#/playlists", null, { timeout: 10000 });
+        ok(!(await pl()), "the new look's playlist: Delete it for good deletes it, and Your playlists opens");
+        await page.waitForFunction(() => !!document.querySelector("[data-ui=playlists-page]"), null, { timeout: 10000 });
+        ok(!(await page.locator("[data-ui=playlists-page] [data-ui=playlist-link]", { hasText: "Roadie mix" }).count()), "…without it");
+      }
       await page.evaluate((pid) => fetch(`/api/tv/playlists/${pid}`, { method: "DELETE" }), pid);
     }
     // YouTube's own search in the new look (0.2.245): Search YouTube in its library, videos alone, never movies or shows (N31)
@@ -6769,6 +6897,61 @@ try {
     ok(!(await news.count()), "the new look: What's new isn't shown again");
     ok(!errs.length, "the new look's What's new: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await up.close();
+  }
+  // (0.2.319, the owner's i1) side-by-side pictures of today's page and the new look, for each release's Checks:
+  // with SIDE_BY_SIDE=<folder> (tools/ci-full.sh sets it on GitHub), one picture a page, today's on the left. Pictures
+  // only: nothing here can fail the run.
+  if (process.env.SIDE_BY_SIDE) {
+    const dir = process.env.SIDE_BY_SIDE;
+    const PAIRS = [
+      ["home", "/#/", "/next/#/"],
+      ["search-youtube", "/#/search?q=Test", "/next/#/search?in=youtube&q=Test"],
+      ["video", "/#/watch/vvvvvvvvvv1", "/next/#/item/video:vvvvvvvvvv1"],
+      ["youtube-library", "/#/library", "/next/#/discover/view:yt:all"],
+      ["subscriptions", "/#/subscriptions", "/next/#/subscriptions"],
+      ["movies", "/#/movies", "/next/#/discover"],
+      ["movie", "/#/title/movie/tt0000001", "/next/#/item/movie:tt0000001"],
+      ["show", "/#/title/series/tt0000002", "/next/#/item/series:tt0000002"],
+      ["anime", "/#/anime", "/next/#/discover/view:anime:all"],
+      ["live-tv", "/#/live", "/next/#/live"],
+      ["history", "/#/history", "/next/#/history"],
+    ];
+    let sctx;
+    try {
+      mkdirSync(dir, { recursive: true });
+      sctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+      const sp = await sctx.newPage();
+      const snap = async (url) => {
+        await sp.goto(BASE + url);
+        await sp.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+        await sp.waitForTimeout(1500);
+        return (await sp.screenshot()).toString("base64");
+      };
+      const made = [];
+      for (const [i, [name, today, next]] of PAIRS.entries()) {
+        try {
+          const a = await snap(today), b = await snap(next);
+          const file = `${String(i + 1).padStart(2, "0")}-${name}.png`;
+          const cp = await sctx.newPage();
+          await cp.setViewportSize({ width: 2600, height: 900 });
+          await cp.setContent(`<body style="margin:0;background:#222;color:#eee;font:20px sans-serif">
+            <div style="display:flex;gap:40px;padding:12px 0 0 0"><div style="width:1280px">Today's page · ${today}</div><div style="width:1280px">The new look · ${next}</div></div>
+            <div style="display:flex;gap:40px;padding-top:8px"><img style="width:1280px" src="data:image/png;base64,${a}"><img style="width:1280px" src="data:image/png;base64,${b}"></div></body>`);
+          await cp.screenshot({ path: path.join(dir, file), fullPage: true });
+          await cp.close();
+          made.push(file);
+        } catch (e) {
+          console.log(`side by side: ${name} left out (${String(e).split("\n")[0]})`);
+        }
+      }
+      writeFileSync(path.join(dir, "index.html"), `<!DOCTYPE html><meta charset="utf-8"><title>Today's page and the new look</title>
+<body style="background:#111;color:#eee;font:16px sans-serif">${made.map((f) => `<h2>${f}</h2><img style="max-width:100%" src="${f}">`).join("\n")}</body>`);
+      console.log(`side by side: ${made.length} of ${PAIRS.length} pictures in ${dir}`);
+    } catch (e) {
+      console.log(`side by side: none (${String(e).split("\n")[0]})`);
+    } finally {
+      await sctx?.close().catch(() => {});
+    }
   }
   console.log("\nALL TV WEB TESTS PASSED");
 } catch (e) {

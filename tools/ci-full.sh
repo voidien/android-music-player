@@ -23,6 +23,8 @@ grep -v "^setup-checks: ready" "$LOG/setup.log" || true
 [ -d "$HOME/.local/share/encore-venv/bin" ] && export PATH=$HOME/.local/share/encore-venv/bin:$PATH
 [ -d "$HOME/.local/share/encore-node/node_modules" ] && export NODE_PATH=${NODE_PATH:-$HOME/.local/share/encore-node/node_modules}
 export FONTCONFIG_FILE=${FONTCONFIG_FILE:-$ROOT/tools/ci-fonts.conf}   # CI's look: DejaVu first (focus-ring checks)
+# on GitHub, side-by-side pictures of today's page and the new look (the owner's i1): tv_web_test saves them there at its end
+[ "$TAG" = gh ] && export SIDE_BY_SIDE=${SIDE_BY_SIDE:-$LOG/side-by-side}
 NEED=${ENCORE_CI_NEED_GB:-6}
 LOW=${ENCORE_CI_LOW_GB:-5}
 cd "$ROOT" || exit 1

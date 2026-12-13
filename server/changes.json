@@ -1,5 +1,20 @@
 [
  {
+  "version": "0.2.319",
+  "date": "2026-12-13",
+  "title": "Playlist editing, YouTube captions and quality, Download, a video's description and Related videos, and side-by-side pictures in Checks",
+  "notes": [
+   "The new look: your playlist's page (Play all, Rename, Delete, Move up/down/to the top, Remove)",
+   "The new look: Your playlists, and Edit playlist from YouTube's library",
+   "The new look's player: a YouTube video's captions, off until picked",
+   "The new look's player: a YouTube video's Quality (Auto or a size), kept on the device",
+   "The new look: Download on a YouTube video, to this device or (admins) kept on the server",
+   "Checks: side-by-side pictures of today's page and the new look, for each release",
+   "The new look: a YouTube video's description shows even when its lookup is slow",
+   "The new look: Related videos under a YouTube video"
+  ]
+ },
+ {
   "version": "0.2.316",
   "date": "2026-12-13",
   "title": "A YouTube channel's search and Related channels, Subscriptions, and Discover's Anime in the new look",
@@ -390,18 +405,6 @@
    "The new look's navigation has Cast to a screen: your open screens (a TV running Encore TV, a phone or computer used as a screen, a kids profile's TV, one paired by its code), each saying what it's playing",
    "Picking one opens its remote on today's page (play, pause, seek, the arrows, typing); Back comes back",
    "Not on a kids profile"
-  ]
- },
- {
-  "version": "0.2.275",
-  "date": "2026-12-12",
-  "title": "Fixes in the new look's player and recordings",
-  "notes": [
-   "After a YouTube video, the next thing (Up next, another version, a movie) no longer risks sitting there loading: it waits for the YouTube player to close first",
-   "A YouTube video played in the new look goes into your History, so Up next doesn't go back to one you just watched",
-   "A live YouTube stream keeps no place to resume at, and Up next never picks a Short",
-   "Deleting a recording from its page goes straight back, without a moment's \"couldn't load\"",
-   "Record the series shows as on for an airing whose name differs only in spacing or capitals, as Encore already records it"
   ]
  }
 ]

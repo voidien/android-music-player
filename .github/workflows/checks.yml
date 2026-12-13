@@ -47,3 +47,17 @@ jobs:
           path: /tmp/encore-ci/gh
           if-no-files-found: ignore
           retention-days: 14
+      # (the owner's i1, 0.2.319) today's page and the new look side by side, a picture a page (open index.html)
+      - name: Today's page and the new look, side by side
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: side-by-side
+          path: /tmp/encore-ci/gh/side-by-side
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Where the pictures are
+        if: always()
+        run: |
+          n=$(ls /tmp/encore-ci/gh/side-by-side/*.png 2>/dev/null | wc -l)
+          echo "Today's page and the new look side by side: $n pictures in this run's **side-by-side** artifact (open index.html)." >> "$GITHUB_STEP_SUMMARY"
