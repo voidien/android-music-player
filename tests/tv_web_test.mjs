@@ -6075,6 +6075,22 @@ try {
     await first.click();
     ok(await waitFor(yp, (id) => window.__fake.log.filter((l) => l[0] === "play").at(-1)?.[1].id === id && !document.querySelector("[data-ui=tv-panel]"), pick),
       "the new look's panel: a video picked in Up next plays (" + pick + ")");
+    // (0.2.313, the owner's g1) your own queue in the panel's Queue: it plays from there, and leaves the queue as it starts
+    {
+      const qv = pick === "video:vvvvvvvvvv2" ? "vvvvvvvvvv1" : "vvvvvvvvvv2";
+      await mark({ op: "clear" }, "/api/tv/queue");
+      await mark({ op: "add", video: { type: "video", id: qv, title: "Queued" } }, "/api/tv/queue");
+      await send({ type: "command", name: "overlay", on: true });
+      await send({ type: "command", name: "action", what: "queue" });
+      const row = yp.locator(`[data-ui=tv-panel-own-queue] [data-ui=tv-panel-video][data-id='video:${qv}']`);
+      await row.waitFor({ timeout: 10000 });
+      ok(true, "the new look's panel: Queue shows your own queue");
+      await row.click();
+      ok(await waitFor(yp, (id) => window.__fake.log.filter((l) => l[0] === "play").at(-1)?.[1].id === id, "video:" + qv),
+        "the new look's panel: a video in your queue plays from there");
+      ok(await waitFor(yp, (id) => fetch("/api/tv/queue").then((r) => r.json()).then((d) => !d.items.some((v) => v.id === id)), qv),
+        "the new look's panel: and it leaves your queue as it starts, as on today's page");
+    }
     // a video's page (a computer): Like and Watch later, as today's watch page
     const vp = await ctx.newPage();
     await vp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
@@ -6128,6 +6144,40 @@ try {
       ok(!serrs.length, "a video's page in the new look: no page errors (" + serrs.slice(0, 3).join(" | ") + ")");
       await sp.close();
     }
+    // (0.2.313, the owner's g1) your own queue: Play next and Add to queue in a video's menu, the queue on a video's page
+    // with Remove and Clear (the server's, as today's Queue)
+    {
+      const qp = await ctx.newPage();
+      const qerrs = []; qp.on("pageerror", (e) => qerrs.push(String(e)));
+      const qpost = (b) => qp.evaluate((b) => fetch("/api/tv/queue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), b);
+      const qids = (want) => fetch("/api/tv/queue").then((r) => r.json()).then((d) => d.items.map((v) => v.id).join() === want);
+      await qp.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
+      await qpost({ op: "clear" });
+      const menu = async (vid, name) => {
+        await qp.keyboard.press("Escape");
+        const card = qp.locator(`[data-ui=section][data-name=collection] a[href*='video:${vid}']`).first();
+        await card.waitFor({ timeout: 20000 });
+        await card.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+        await qp.click(`[data-ui=item-menu] [data-name=${name}]`, { timeout: 10000 });
+      };
+      await menu("vvvvvvvvvv1", "add-to-queue");
+      ok(await waitFor(qp, qids, "vvvvvvvvvv1"), "the new look: a YouTube video's menu, Add to queue");
+      await menu("vvvvvvvvvv2", "play-next");
+      ok(await waitFor(qp, qids, "vvvvvvvvvv2,vvvvvvvvvv1"), "the new look: and Play next puts it first");
+      await qp.goto("about:blank");
+      await qp.goto(BASE + "/next/#/item/video:mmmmmmmmmm1");
+      const rows = await waitFor(qp, () => { const r = [...document.querySelectorAll("[data-ui=youtube-queue] [data-ui=youtube-queue-video]")].map((e) => e.dataset.id);
+        return r.length === 2 && r.join(); });
+      ok(rows === "vvvvvvvvvv2,vvvvvvvvvv1", "the new look: a video's page shows your queue, in order (" + rows + ")");
+      await qp.click("[data-ui=youtube-queue-video][data-id=vvvvvvvvvv1] [data-name=queue-remove]");
+      ok(await waitFor(qp, qids, "vvvvvvvvvv2"), "the new look: Remove takes one out of your queue");
+      await qp.click("[data-ui=youtube-queue] [data-name=queue-clear]");
+      ok(await waitFor(qp, qids, "") && await waitFor(qp, () => !document.querySelector("[data-ui=youtube-queue]")), "the new look: Clear empties it, and the page shows none");
+      ok(!qerrs.length, "the new look's queue: no page errors (" + qerrs.slice(0, 3).join(" | ") + ")");
+      await qp.close();
+    }
+    // (the queue's video can end meanwhile, and its Back leave this page on about:blank: asks need Encore's page)
+    if (!yp.url().startsWith(BASE)) await yp.goto(BASE + "/next/#/");
     await mark({ video: { type: "video", id: "vvvvvvvvvv1", title: "First Video" }, liked: false }, "/api/tv/likes");
     await mark({ video: { type: "video", id: "vvvvvvvvvv1", title: "First Video" }, on: false }, "/api/tv/later");
     ok(!errs.length, "the TV app's YouTube buttons in the new look: no page errors (" + errs.slice(0, 3).join(" | ") + ")");

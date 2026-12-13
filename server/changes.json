@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.313",
+  "date": "2026-12-13",
+  "title": "Your own YouTube queue in the new look, as today's Queue",
+  "notes": [
+   "The new look: your own YouTube queue (Play next, Add to queue), on a video's page and the TV's panel"
+  ]
+ },
+ {
   "version": "0.2.312",
   "date": "2026-12-13",
   "title": "YouTube's search in the new look gets All, Videos, Channels and Playlists, and More results",
@@ -392,18 +400,6 @@
    "A kid's ask (more time, a title) shows in a bar at the bottom of every page, with Yes, Always and No",
    "A movie's or a show's page has Allow for kids",
    "A kids profile's Calendar opens (its own shows and reminders) instead of saying it couldn't load"
-  ]
- },
- {
-  "version": "0.2.273",
-  "date": "2026-12-12",
-  "title": "A kids profile in the new look",
-  "notes": [
-   "Its own Home: \"Hi, <name>\", Continue watching, Your channels, then movies and shows for its age level",
-   "Bedtime: nothing new starts; ask for 15, 30 or 60 more minutes, or the grown-up types their PIN on the screen for 30",
-   "Search: a title it may not see shows only its name, under Ask to watch (on the grown-up's phone, or their PIN here: allowed for today)",
-   "Account: Leave the kids profile opens its own PIN pad (a remote's number keys work too)",
-   "The grown-up's side (Kids profiles on Account, answering asks) and Who's watching? stay on today's page for now"
   ]
  }
 ]
