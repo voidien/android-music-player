@@ -3583,22 +3583,27 @@ index 000000000..cce4c1860
 +  );
 +}
 diff --git a/packages/web/src/app/discover/page.tsx b/packages/web/src/app/discover/page.tsx
-index 92171a117..8b6a9cc12 100644
+index 92171a117..9eb5a621b 100644
 --- a/packages/web/src/app/discover/page.tsx
 +++ b/packages/web/src/app/discover/page.tsx
-@@ -16,6 +16,11 @@ import {
+@@ -16,6 +16,16 @@ import {
    type ItemFilter,
  } from '@/lib/jellyfin/queries';
  import { useInView } from '@/hooks/use-in-view';
-+import { useQuery } from '@tanstack/react-query';
-+import { myPlaylists } from '@/lib/encore/youtube';
++import { useQuery, useQueryClient } from '@tanstack/react-query';
++import { toast } from 'sonner';
++import {
++  ConfirmationDialog,
++  useConfirmationDialog,
++} from '@aiostreams/ui/shared/confirmation-dialog';
++import { clearHistory, isHistoryList, myPlaylists } from '@/lib/encore/youtube';
 +import { airsLabel, animeAiring } from '@/lib/encore/anime';
 +import { Anchor } from '@/components/anchor';
 +import { cn } from '@aiostreams/ui/core/styling';
  import { libraryLabel } from '@/lib/format';
  import { navigate, to } from '@/lib/paths';
  import { lastCatalog, rememberCatalog } from '@/lib/settings';
-@@ -108,6 +113,22 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
+@@ -108,6 +118,22 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
  /** Stands for "no filter" in the picker, which has no empty option. */
  const ALL = '\u0000all';
  
@@ -3621,7 +3626,7 @@ index 92171a117..8b6a9cc12 100644
  function kindOf(view: BaseItemDto | undefined): Kind | undefined {
    return KINDS.find((k) => k.collectionType === view?.CollectionType)?.kind;
  }
-@@ -181,6 +202,77 @@ function GenreFilter({
+@@ -181,6 +207,110 @@ function GenreFilter({
    );
  }
  
@@ -3645,6 +3650,39 @@ index 92171a117..8b6a9cc12 100644
 +    >
 +      {mine ? t`Edit playlist` : t`Your playlists`}
 +    </Button>
++  );
++}
++
++/** (Encore TV: YouTube's library, History picked: Clear history, as today's History page) */
++function YoutubeClearHistory() {
++  const queryClient = useQueryClient();
++  const confirm = useConfirmationDialog({
++    title: t`Clear your Encore TV history?`,
++    description: t`Where you stopped in everything goes too (Continue watching).`,
++    actionText: t`Clear history`,
++    actionIntent: 'alert',
++    onConfirm: async () => {
++      try {
++        await clearHistory();
++        toast.success(t`History cleared`);
++      } catch (e) {
++        toast.error((e as Error).message);
++      }
++      await queryClient.invalidateQueries();
++    },
++  });
++  return (
++    <>
++      <Button
++        data-ui="youtube-clear-history"
++        size="sm"
++        intent="gray-subtle"
++        onClick={confirm.open}
++      >
++        {t`Clear history`}
++      </Button>
++      <ConfirmationDialog {...confirm} />
++    </>
 +  );
 +}
 +
@@ -3699,7 +3737,7 @@ index 92171a117..8b6a9cc12 100644
  /** Every catalog, whatever its type. */
  function CatalogPicker({
    views,
-@@ -225,14 +317,21 @@ export function DiscoverPage({
+@@ -225,14 +355,21 @@ export function DiscoverPage({
    const { client } = useSession();
    const views = useViews();
    const genres = useGenres(viewId);
@@ -3724,7 +3762,7 @@ index 92171a117..8b6a9cc12 100644
    const [sort, setSort] = useSortParam(LIBRARY_SORTS, 'name');
    const [sortParam] = useSearchParam('sort');
    const kept = { filter: filterParam, sort: sortParam };
-@@ -251,11 +350,17 @@ export function DiscoverPage({
+@@ -251,11 +388,17 @@ export function DiscoverPage({
    );
    const offered = KINDS.filter(
      (k) =>
@@ -3745,7 +3783,7 @@ index 92171a117..8b6a9cc12 100644
    const required = useFeature('genreRequired') && needsGenre(view);
    const opening = defaultGenre(genres.data?.Items, required);
    const pickable = React.useMemo(
-@@ -287,8 +392,9 @@ export function DiscoverPage({
+@@ -287,8 +430,9 @@ export function DiscoverPage({
    const label = view ? libraryLabel(view) : undefined;
  
    React.useEffect(() => {
@@ -3757,7 +3795,7 @@ index 92171a117..8b6a9cc12 100644
  
    // A genre carried from another catalog is dropped when this one lacks it.
    React.useEffect(() => {
-@@ -325,7 +431,26 @@ export function DiscoverPage({
+@@ -325,7 +469,26 @@ export function DiscoverPage({
     * there is one, else this catalog filtered when it holds both, else the one
     * of that type last browsed.
     */
@@ -3785,7 +3823,7 @@ index 92171a117..8b6a9cc12 100644
      if (next === current) return;
      const sibling = all.find(
        (v) => v.Name === view?.Name && kindOf(v) === next && v.Id !== viewId
-@@ -391,14 +516,29 @@ export function DiscoverPage({
+@@ -391,14 +554,32 @@ export function DiscoverPage({
            }
            actions={
              <>
@@ -3816,13 +3854,16 @@ index 92171a117..8b6a9cc12 100644
 +                  {t`Search YouTube`}
 +                </Button>
 +              )}
++              {__ENCORE__ &&
++                viewId === 'view:yt:all' &&
++                isHistoryList(genre) && <YoutubeClearHistory />}
 +              {__ENCORE__ && viewId === 'view:yt:all' && (
 +                <YoutubePlaylistButton genre={genre} />
 +              )}
                {stock && (
                  <SortPicker
                    keys={LIBRARY_SORTS}
-@@ -411,23 +551,28 @@ export function DiscoverPage({
+@@ -411,23 +592,28 @@ export function DiscoverPage({
          />
  
          <div data-ui="discover-filters" className="flex flex-col gap-3">
@@ -3861,7 +3902,7 @@ index 92171a117..8b6a9cc12 100644
          {pages.isError ? (
            <LuffyError title={t`Could not load this catalog`} />
          ) : (
-@@ -458,8 +603,11 @@ export function DiscoverPage({
+@@ -458,8 +644,11 @@ export function DiscoverPage({
  /** Opens the catalog last browsed on this device, or the first one. */
  export function DiscoverIndex({ lastViewId }: { lastViewId: string | null }) {
    const views = useViews();
@@ -21119,10 +21160,10 @@ index 000000000..ccc4a8e33
 +}
 diff --git a/packages/web/src/lib/encore/youtube.ts b/packages/web/src/lib/encore/youtube.ts
 new file mode 100644
-index 000000000..fa2a2b3b2
+index 000000000..3617e5448
 --- /dev/null
 +++ b/packages/web/src/lib/encore/youtube.ts
-@@ -0,0 +1,884 @@
+@@ -0,0 +1,897 @@
 +/*
 + * Encore TV's YouTube in the new look (step 4): one library in Discover (`view:yt:all`), with your lists as its
 + * genres: new videos from your subscriptions, liked videos, Watch later and History (server/tv.py's feed, likes,
@@ -21310,6 +21351,19 @@ index 000000000..fa2a2b3b2
 +  else
 +    for (const path of [...kept.keys()])
 +      if (path.startsWith('/api/tv/playlists/')) kept.delete(path);
++}
++
++/** Whether a library genre is the History list (Clear history is beside it, as today's History page). */
++export function isHistoryList(name?: string | null): boolean {
++  return (
++    !!name && name === LISTS.find(([path]) => path === '/api/tv/history')?.[1]()
++  );
++}
++
++/** Clear history, as today's History page: Encore TV's history and where you stopped (Continue watching). */
++export async function clearHistory(): Promise<void> {
++  await encore('DELETE', '/api/tv/history');
++  kept.clear();
 +}
 +
 +/** A playlist by its name as a genre (a list's own name comes first: a playlist called History stays out). */

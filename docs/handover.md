@@ -91,6 +91,13 @@
   manifest again from the link kept (one that fails keeps what it had) and stamps `updated`, which is now in each own
   part's key (`addonset.own_parts`), so every cache keyed by it (rows, versions, details, subtitles) asks again. Added
   addons (admin's, for everyone) aren't reloaded by it yet. Checks: test_removed, tv_addons_test, tv_web_test.
+- **0.2.326, YouTube's Clear history in the new look** (found in 324's side-by-side pictures): YouTube's library with
+  History picked has Clear history beside Your playlists, asked first (`YoutubeClearHistory` in the fork's
+  `app/discover/page.tsx`, `clearHistory`/`isHistoryList` in `lib/encore/youtube.ts`; `DELETE /api/tv/history`, which
+  also forgets where you stopped, as today's). Looked at and left: a channel's Playlists row above its Videos (Videos is
+  an endless grid, so a row under it couldn't be reached); the gap before a channel's or playlist's name is its picture,
+  which the Checks' fake server can't load. Also: the anime page check in tv_web_test waits for the title, not the
+  backdrop (`img[alt=""]`, hidden until it loads since 0.2.323), which failed the 0.2.323 commit's own run twice.
 - **15:32 the owner's format (the owner: "update the format to be a little better"):** Tamtaro's custom format
   (superscripts, small caps, zero-width spacing; no ⏱️/🌱/🗣️ for Encore to read) replaced by a clean one in Prism's
   style that Encore parses: name `1080p ⚡ Ready (RD)` / `⏳ Not ready (RD)`, lines title · quality/HDR/encode/⏱️ ·

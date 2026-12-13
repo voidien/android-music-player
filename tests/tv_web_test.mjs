@@ -2404,6 +2404,15 @@ try {
     await page.reload();   // (only the hash changed: the page keeps a list 2 minutes)
     await page.waitForFunction(() => /YouTube/.test(document.querySelector("h1")?.textContent || "") && /First Video/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 15000 });
     await noError("YouTube in Discover, Liked videos");
+    // Clear history beside History, as today's History page (found with the side-by-side pictures); not on the other lists
+    // (not clicked here: later checks read History)
+    const clearOnLiked = await page.$("[data-ui=youtube-clear-history]");
+    await page.goto(BASE + "/next/#/discover/view:yt:all?genre=History");
+    await page.locator("[data-ui=youtube-clear-history]").waitFor({ timeout: 15000 });
+    await page.locator("[data-ui=youtube-clear-history]").click();
+    await page.locator("[role=dialog],[role=alertdialog]").getByText("Clear your Encore TV history?").waitFor({ timeout: 10000 });
+    await page.keyboard.press("Escape");
+    ok(!clearOnLiked, "the new look's YouTube: History has Clear history (asked first), as today's History page; Liked videos hasn't");
     // (its place from earlier here forgotten: their player resumes there, and the test clip is 6 s of a "5 min" video)
     await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }));
     await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
