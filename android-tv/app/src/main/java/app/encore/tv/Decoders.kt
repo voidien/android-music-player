@@ -136,6 +136,28 @@ object Decoders {
         return out.joinToString(",").also { cached = it }
     }
 
+    /** This device's Dolby Vision decoders and the profiles each lists, up to which level, for Stats (the owner,
+     *  2026-12-13: their onn showed Dolby Vision for a profile 7 file but HDR10 for a profile 8 one): e.g.
+     *  "c2.amlogic.dolby.decoder: 5 (to 9), 8 (to 9)", "none", or a decoder listing nothing. Android's constants are
+     *  DolbyVisionProfile = 1 << profile and DolbyVisionLevel = 1 << (level - 1). */
+    fun dolbyVision(): String = runCatching {
+        val found = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }.mapNotNull { info ->
+            info.supportedTypes.firstOrNull { it.equals(MimeTypes.VIDEO_DOLBY_VISION, true) }?.let { info to it }
+        }
+        if (found.isEmpty()) "none"
+        else found.joinToString("; ") { (info, type) ->
+            val top = sortedMapOf<Int, Int>()
+            for (pl in info.getCapabilitiesForType(type).profileLevels) {
+                if (pl.profile <= 0) continue
+                val profile = Integer.numberOfTrailingZeros(pl.profile)
+                val level = if (pl.level > 0) Integer.numberOfTrailingZeros(pl.level) + 1 else 0
+                top[profile] = max(top[profile] ?: 0, level)
+            }
+            info.name + ": " + (top.entries.joinToString(", ") { (p, l) -> if (l > 0) "$p (to level $l)" else "$p" }
+                .ifEmpty { "no profiles listed" })
+        }
+    }.getOrDefault("(not known)")
+
     /**
      * ExoPlayer's decoder choice, video in hardware only: software video decoders are left out
      * whenever a hardware one exists for that format (the server only sends codecs listed in caps,

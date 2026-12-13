@@ -22111,10 +22111,10 @@ index 000000000..3617e5448
 +  };
 +}
 diff --git a/packages/web/src/lib/format.ts b/packages/web/src/lib/format.ts
-index 7019d2c61..1e1c82d05 100644
+index 7019d2c61..f700f24cb 100644
 --- a/packages/web/src/lib/format.ts
 +++ b/packages/web/src/lib/format.ts
-@@ -84,8 +84,43 @@ export function episodeCode(
+@@ -84,8 +84,44 @@ export function episodeCode(
    });
  }
  
@@ -22147,8 +22147,9 @@ index 7019d2c61..1e1c82d05 100644
 + * age, as today's cards. */
  export function itemSubtitle(item: BaseItemDto): string {
 +  if (/^(video|ytchannel|ytlist):/.test(item.Id ?? '') && item.Taglines) {
++    // (a live stream's too, as today's cards: how long ago it started; not one yet to start)
 +    const age =
-+      !item.Tags?.length && item.PremiereDate
++      !item.Tags?.includes('yt-upcoming') && item.PremiereDate
 +        ? videoAge(Date.parse(item.PremiereDate))
 +        : '';
 +    return [item.Taglines[0], age].filter(Boolean).join(' · ');
@@ -22159,7 +22160,7 @@ index 7019d2c61..1e1c82d05 100644
    if (item.Type === 'Program') {
      const at = item.StartDate ? airTime(item.StartDate) : null;
      return [item.ChannelName, at].filter(Boolean).join(' · ');
-@@ -207,7 +242,7 @@ export function shortDate(iso: string): string {
+@@ -207,7 +243,7 @@ export function shortDate(iso: string): string {
   * zeroes; a time from a JavaScript server has three, so its midnight is real.
   */
  function dateOnly(iso: string): boolean {

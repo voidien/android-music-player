@@ -2794,6 +2794,11 @@ try {
         /First Video/.test(c.textContent) && /Fake Channel · 1.2K views · .*ago/.test(c.querySelector("[data-ui=poster-card-subtitle]")?.textContent || "")
         && /^\d+:\d\d$/.test(c.querySelector("[data-ui=video-corner][data-kind=length]")?.textContent || "")), null, { timeout: 20000 });
       ok(true, "the new look: a YouTube video's card says its channel, views and age, and its length in the corner");
+      // (0.2.327) a live stream's card says how long ago it started too, as today's (found with the side-by-side pictures)
+      await page.waitForFunction(() => [...document.querySelectorAll("[data-row='search:youtube'] [data-ui=poster-card]")].some((c) =>
+        /Live Now/.test(c.textContent) && /Fake Channel · 1.2K views · .*ago/.test(c.querySelector("[data-ui=poster-card-subtitle]")?.textContent || "")),
+        null, { timeout: 20000 });
+      ok(true, "the new look: a live stream's card says its age too, as today's");
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/");
       const corner = (row, kind) => page.waitForFunction(([row, kind]) =>

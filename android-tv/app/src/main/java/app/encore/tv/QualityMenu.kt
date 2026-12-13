@@ -100,6 +100,8 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         lines += "This screen takes HDR10: " + if (runCatching { Decoders.screenHdr10(activity) }.getOrDefault(false)) "yes" else "no"
         lines += "Screen right now: " + screenNow()
         lines += "This device can play: " + Decoders.caps(activity).ifEmpty { "(not known)" }
+        lines += "Video decoder: " + (PlaybackService.videoDecoder ?: "not yet")
+        lines += "Dolby Vision decoders: " + Decoders.dolbyVision()
         MaterialAlertDialogBuilder(activity)
             .setTitle("Stats")
             .setMessage(lines.joinToString("\n"))

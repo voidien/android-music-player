@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.encore.player.StallWatch
@@ -86,6 +87,13 @@ class PlaybackService : MediaSessionService() {
             override fun onEvents(player: Player, events: Player.Events) {
                 main.removeCallbacks(sponsorTick)
                 main.post(sponsorTick)
+            }
+        })
+        // which decoder plays the picture, for Stats (a Dolby Vision one, or the plain HEVC under it)
+        exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
+                                                   initializedTimestampMs: Long, initializationDurationMs: Long) {
+                videoDecoder = decoderName
             }
         })
         // a video stuck loading, or the network changed: loading again from the same spot (shared with the music app)
@@ -218,5 +226,9 @@ class PlaybackService : MediaSessionService() {
         /** The running service (MainActivity's Bridge tells it about casting). Main thread only. */
         var instance: PlaybackService? = null
             private set
+
+        /** The video decoder the player opened last (Stats). */
+        @Volatile
+        var videoDecoder: String? = null
     }
 }

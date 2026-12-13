@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.327",
+  "date": "2026-12-13",
+  "title": "The TV app's Stats says which decoder plays the picture and which Dolby Vision kinds the device takes, and live stream cards say how long they've been on",
+  "notes": [
+   "The app's Stats: the video decoder in use, and the Dolby Vision profiles this device takes",
+   "The new look: a live stream's card says how long ago it started, as today's"
+  ]
+ },
+ {
   "version": "0.2.326",
   "date": "2026-12-13",
   "title": "4K Dolby Vision plays a picture on devices without Dolby Vision, a Reload button for your addons, a version Real-Debrid removed is skipped instead of playing its error clip, and the new look's Anime says what's airing",
@@ -379,17 +388,6 @@
    "YouTube is a tab of its own, right after Home (on the phone's bar too); it opens on the new videos from your subscriptions",
    "Search has two pills, Movies and shows | YouTube: one press switches, your search stays, and the two are never mixed",
    "Not on a kids profile: its channels are on its Home"
-  ]
- },
- {
-  "version": "0.2.283",
-  "date": "2026-12-12",
-  "title": "Edit Home in the new look",
-  "notes": [
-   "An Edit Home button at the bottom of the new look's Home, as on today's page",
-   "Each row with Up, Down and Shown / Hidden; the focus follows the row you move",
-   "Done saves it for this profile on every device, the same choice today's page keeps (change it in either, both follow)",
-   "Back to the usual rows puts Home back as it came"
   ]
  }
 ]
