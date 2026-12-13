@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.292",
+  "date": "2026-12-13",
+  "title": "The new look on a TV, today's zoom on the focused card",
+  "notes": [
+   "The card you're on grows a little (as today's, 1.06), with the red ring round it, so it's easy to spot from across the room",
+   "The rows leave room for it, so the grown card and its ring aren't cut off at the edge, and its name moves down out of its way",
+   "Only the rows for now; the grids (Discover's, Library's) don't zoom yet",
+   "Not yet seen on the box: checked at the TV's 1280 × 720"
+  ]
+ },
+ {
   "version": "0.2.291",
   "date": "2026-12-13",
   "title": "The new look on a TV, a title's page as today's",
@@ -375,14 +386,6 @@
   "title": "Two of the release checks made steadier (nothing changes for you)",
   "notes": [
    "Nothing changes for you: two of the checks run before each release made steadier."
-  ]
- },
- {
-  "version": "0.2.252",
-  "date": "2026-12-12",
-  "title": "A profile's addons and One addon for several profiles, in the new look",
-  "notes": [
-   "For admins, Profiles & server in the new look can now set up a profile's addon, add another beside it or put one in its place, and remove them, and set One addon for several profiles at once. The link is never shown again."
   ]
  }
 ]

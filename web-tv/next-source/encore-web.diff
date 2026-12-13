@@ -6679,7 +6679,7 @@ index 968b58d3a..2110d312b 100644
        )}
      </ContextMenuContent>
 diff --git a/packages/web/src/components/media/media-row.tsx b/packages/web/src/components/media/media-row.tsx
-index c4bc653b6..fed3b59bf 100644
+index c4bc653b6..78bd7c0ba 100644
 --- a/packages/web/src/components/media/media-row.tsx
 +++ b/packages/web/src/components/media/media-row.tsx
 @@ -29,10 +29,10 @@ import { easeLayers, GLIDE_LAYERS } from '@/lib/input/glide';
@@ -6695,6 +6695,36 @@ index c4bc653b6..fed3b59bf 100644
  };
  
  const SKELETON_SHAPE = {
+@@ -359,6 +359,9 @@ function NativeRow({
+         CarouselAnatomy.content(),
+         // Room for a focused card's ring, which the scroller clips; the row pads its start.
+         'relative -mb-1.5 -me-4 -ms-1.5 pb-1.5 lg:-me-10',
++        // (Encore TV: on a TV, room for today's zoom of the focused card as well: a wide card
++        // grows 3% each side, plus its 6 px ring, so 1rem, not 0.75)
++        '[[data-tv]_&]:-mb-3 [[data-tv]_&]:-ms-4 [[data-tv]_&]:pb-3',
+         // TV rows move only with focus, so they just clip: a scroller is a
+         // layer of its own, rebuilt with every frame's layers.
+         !currentHost().tv &&
+@@ -382,7 +385,7 @@ function NativeRow({
+           className={cn(
+             CarouselAnatomy.innerContent({ gap: 'md' }),
+             // A scroller leaves the last card's margin out of its end.
+-            "relative mt-3 ps-1.5 after:shrink-0 after:basis-4 after:content-['']"
++            "relative mt-3 ps-1.5 after:shrink-0 after:basis-4 after:content-[''] [[data-tv]_&]:mt-4 [[data-tv]_&]:ps-4"
+           )}
+         >
+           <RowScroller.Provider value={ref}>{children}</RowScroller.Provider>
+@@ -524,8 +527,8 @@ export function MediaRow({
+           {head}
+           {/* Embla counts the last card's margin as the row's end gap. */}
+           <CarouselContent
+-            contentClass="-mb-1.5 -me-4 -ms-1.5 pb-1.5 lg:-me-10"
+-            className="mt-3 ps-1.5 [&>*:last-child]:me-4"
++            contentClass="-mb-1.5 -me-4 -ms-1.5 pb-1.5 lg:-me-10 [[data-tv]_&]:-mb-3 [[data-tv]_&]:-ms-4 [[data-tv]_&]:pb-3"
++            className="mt-3 ps-1.5 [&>*:last-child]:me-4 [[data-tv]_&]:mt-4 [[data-tv]_&]:ps-4"
+           >
+             {cards}
+           </CarouselContent>
 diff --git a/packages/web/src/components/media/no-catalogs.tsx b/packages/web/src/components/media/no-catalogs.tsx
 index 2137335e6..bb14088c4 100644
 --- a/packages/web/src/components/media/no-catalogs.tsx
@@ -23125,7 +23155,7 @@ index af1de80da..06b2bec5d 100644
      favouritesRoute,
      liveRoute,
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
-index 44d50a362..a15ee5ea9 100644
+index 44d50a362..9a36aae58 100644
 --- a/packages/web/src/styles.css
 +++ b/packages/web/src/styles.css
 @@ -353,6 +353,15 @@ html.dark {
@@ -23144,11 +23174,26 @@ index 44d50a362..a15ee5ea9 100644
  /* TV web views can focus the page's roots; :not(#root) outranks the ring above. */
  #root:focus-visible,
  body:focus-visible:not(#root) {
-@@ -375,6 +384,13 @@ html[data-pointer-focus] :focus-visible [data-focus-frame] {
+@@ -375,6 +384,28 @@ html[data-pointer-focus] :focus-visible [data-focus-frame] {
  /* Seen from across a room. */
  [data-tv] [data-focus='own']:focus-visible [data-focus-frame] {
    outline-width: 3px;
 +  outline-offset: 3px;
++}
++/* (Encore TV) Today's focused card on a TV: its picture a little bigger, only the zoom
++   animated (a moving shadow is redrawn every frame, slow on a TV box), and the name
++   under it moved down out of its way. */
++[data-tv] [data-ui='media-row-item'] [data-focus-frame] {
++  transition: transform 0.12s ease;
++}
++[data-tv]
++  [data-ui='media-row-item']:not([data-open])
++  [data-focus='own']:focus-visible
++  [data-focus-frame] {
++  transform: scale(1.06);
++}
++[data-tv] [data-ui='media-row-item'] [data-focus-frame] + * {
++  margin-top: 0.875rem;
 +}
 +/* (Encore TV) A title's buttons on a TV, each icon over its name, as today's page names them. */
 +[data-tv] [data-ui='item-tv-action'] {
