@@ -2686,6 +2686,8 @@ try {
       ok(/Videos/.test(await vids.innerText()) && !(await page.$("[data-name=collection] [data-ui=pill-tabs]"))
         && !(await page.$('button[aria-label="Add favourite"], button[aria-label="Mark watched"]')),
         "the new look: a YouTube channel's page lists its videos, with no heart, watched mark or kind tabs");
+      ok(await page.waitForFunction(() => /@fake · 1\.0K subscribers/.test(document.querySelector("main")?.innerText || ""), null, { timeout: 10000 }).then(() => true, () => false),
+        "the new look: a channel's page says its subscribers as today's (1.0K, not 1K)");
       let far = false;
       for (let i = 0; i < 12 && !far; i++) {
         await page.evaluate(() => [...document.querySelectorAll("[data-ui=section][data-name=collection] a")].pop()?.scrollIntoView());

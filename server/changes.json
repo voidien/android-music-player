@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.329",
+  "date": "2026-12-13",
+  "title": "The new look's channel page writes its subscribers as today's page does",
+  "notes": [
+   "The new look: a channel's subscribers written as today's (1.0K, not 1K)"
+  ]
+ },
+ {
   "version": "0.2.328",
   "date": "2026-12-13",
   "title": "The new look's Related videos say their channel, views and how long ago they came out",
@@ -376,16 +384,6 @@
    "Edit Home in the new look arranges your addon's rows too, below Home's own: Up, Down, Shown or Hidden, for this profile everywhere (today's page follows the same order on its Movies and Shows tabs)",
    "Today's search box on a phone: a bigger box, further from the YouTube / Movies & shows / Anime chips, and a tap anywhere on it (its icon too) types in it",
    "Live TV: a channel that put an ad in with its clock a few seconds back (Rugrats on Pluto) repeated its last seconds; the tuner evens those jumps out now"
-  ]
- },
- {
-  "version": "0.2.285",
-  "date": "2026-12-12",
-  "title": "Home's slips in the new look, mended",
-  "notes": [
-   "Anime: plan to watch showed your whole anime list; now only what's Plan to watch",
-   "Edit Home's Done no longer waits for every row on Home to load again before it closes",
-   "In Edit Home, moving a row to the top or the bottom keeps the focus on that row (it was lost, stranding a TV remote)"
   ]
  }
 ]

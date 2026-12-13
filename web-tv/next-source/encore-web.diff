@@ -21218,10 +21218,10 @@ index 000000000..ccc4a8e33
 +}
 diff --git a/packages/web/src/lib/encore/youtube.ts b/packages/web/src/lib/encore/youtube.ts
 new file mode 100644
-index 000000000..3617e5448
+index 000000000..dd9907dfa
 --- /dev/null
 +++ b/packages/web/src/lib/encore/youtube.ts
-@@ -0,0 +1,897 @@
+@@ -0,0 +1,891 @@
 +/*
 + * Encore TV's YouTube in the new look (step 4): one library in Discover (`view:yt:all`), with your lists as its
 + * genres: new videos from your subscriptions, liked videos, Watch later and History (server/tv.py's feed, likes,
@@ -21953,13 +21953,6 @@ index 000000000..3617e5448
 +    (v) => (v.type ?? 'video') === 'video' && VIDEO_ID.test(v.id)
 +  );
 +
-+const subscribers = (n: number) =>
-+  n >= 1e6
-+    ? t`${(n / 1e6).toFixed(1)}M subscribers`
-+    : n >= 1e3
-+      ? t`${Math.round(n / 1e3)}K subscribers`
-+      : t`${n} subscribers`;
-+
 +const ytLists = new Map<
 +  string,
 +  { at: number; value: Promise<EncoreYoutubeList> }
@@ -21992,7 +21985,8 @@ index 000000000..3617e5448
 +    const { head } = await channelOf(ct.cid, ct.tab, ct.q);
 +    const said = [
 +      head.handle,
-+      head.subscribers ? subscribers(head.subscribers) : null,
++      // (as today's channel page: 1.0K, 12K, 1.5M)
++      head.subscribers ? subscribersText(head.subscribers) : null,
 +    ].filter(Boolean);
 +    const tabName =
 +      ct.tab === 'shorts'
@@ -23107,7 +23101,7 @@ index b4714e693..52ed8b83a 100644
  
  const asField = (target: EventTarget | null): Field | null =>
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 565b0956d..d67ebec2d 100644
+index 565b0956d..ecfebd175 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -7,15 +7,171 @@ msgstr ""
@@ -23260,8 +23254,8 @@ index 565b0956d..d67ebec2d 100644
 +
 +#. placeholder {0}: Math.round(n / 1e3)
 +#: src/lib/encore/youtube.ts
-+msgid "{0}K subscribers"
-+msgstr "{0}K subscribers"
++#~ msgid "{0}K subscribers"
++#~ msgstr "{0}K subscribers"
 +
 +#. placeholder {0}: Math.round(n / 1e3)
 +#. placeholder {0}: short(n / 1e3)
@@ -23271,8 +23265,8 @@ index 565b0956d..d67ebec2d 100644
 +
 +#. placeholder {0}: (n / 1e6).toFixed(1)
 +#: src/lib/encore/youtube.ts
-+msgid "{0}M subscribers"
-+msgstr "{0}M subscribers"
++#~ msgid "{0}M subscribers"
++#~ msgstr "{0}M subscribers"
 +
 +#. placeholder {0}: short(n / 1e6)
 +#: src/lib/encore/youtube.ts
@@ -23375,8 +23369,8 @@ index 565b0956d..d67ebec2d 100644
 +msgstr "{n} lower"
 +
 +#: src/lib/encore/youtube.ts
-+msgid "{n} subscribers"
-+msgstr "{n} subscribers"
++#~ msgid "{n} subscribers"
++#~ msgstr "{n} subscribers"
 +
 +#: src/lib/encore/youtube.ts
 +msgid "{n} views"
