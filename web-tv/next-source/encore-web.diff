@@ -6509,10 +6509,10 @@ index 000000000..cf9aa4780
 +}
 diff --git a/packages/web/src/app/item/_components/youtube-related.tsx b/packages/web/src/app/item/_components/youtube-related.tsx
 new file mode 100644
-index 000000000..2e2585022
+index 000000000..985db72d5
 --- /dev/null
 +++ b/packages/web/src/app/item/_components/youtube-related.tsx
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,155 @@
 +import { t } from '@lingui/core/macro';
 +import { useQuery } from '@tanstack/react-query';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
@@ -6648,8 +6648,17 @@ index 000000000..2e2585022
 +                <span className="line-clamp-2 text-sm font-medium">
 +                  {v.title ?? v.id}
 +                </span>
++                {/* (its channel, views and age, as today's Up next cards; found with the side-by-side pictures) */}
 +                <span className="line-clamp-1 text-xs text-[--muted]">
-+                  {v.channel?.name ?? ''}
++                  {[
++                    v.channel?.name,
++                    v.views ? viewsText(v.views) : null,
++                    v.published && !v.upcoming
++                      ? videoAge(v.published * 1000)
++                      : null,
++                  ]
++                    .filter(Boolean)
++                    .join(' · ')}
 +                </span>
 +              </span>
 +            </a>

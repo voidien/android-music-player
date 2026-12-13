@@ -2588,6 +2588,9 @@ try {
       ok(await rel.count() === 1 && /#\/item\/video:vvvvvvvvvv2$/.test(await rel.getAttribute("href") || "")
         && !(await rp.locator("[data-ui=youtube-related-video][data-id=vvvvvvvvvv1]").count()),
         "the new look: a YouTube video's page lists its Related videos (YouTube's suggestions, not itself), each opening its page");
+      const relLine = await rp.locator("[data-ui=youtube-related-video][data-id=vvvvvvvvvv2]").innerText().catch(() => "");
+      ok(/Fake Channel · 1\.2K views · .*ago/.test(relLine),
+        "the new look: each Related video says its channel, views and age, as today's Up next (" + relLine.replace(/\s+/g, " ") + ")");
       ok(!rerrs.length, "the new look's description and Related: no page errors (" + rerrs.slice(0, 2).join(" | ") + ")");
       await rp.close();
     }

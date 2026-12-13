@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.328",
+  "date": "2026-12-13",
+  "title": "The new look's Related videos say their channel, views and how long ago they came out",
+  "notes": [
+   "The new look: each Related video says its channel, views and age, as today's Up next"
+  ]
+ },
+ {
   "version": "0.2.327",
   "date": "2026-12-13",
   "title": "The TV app's Stats says which decoder plays the picture and which Dolby Vision kinds the device takes, and live stream cards say how long they've been on",
@@ -378,16 +386,6 @@
    "Anime: plan to watch showed your whole anime list; now only what's Plan to watch",
    "Edit Home's Done no longer waits for every row on Home to load again before it closes",
    "In Edit Home, moving a row to the top or the bottom keeps the focus on that row (it was lost, stranding a TV remote)"
-  ]
- },
- {
-  "version": "0.2.284",
-  "date": "2026-12-12",
-  "title": "A YouTube tab and Search's YouTube pill in the new look",
-  "notes": [
-   "YouTube is a tab of its own, right after Home (on the phone's bar too); it opens on the new videos from your subscriptions",
-   "Search has two pills, Movies and shows | YouTube: one press switches, your search stays, and the two are never mixed",
-   "Not on a kids profile: its channels are on its Home"
   ]
  }
 ]
