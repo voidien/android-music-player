@@ -98,6 +98,17 @@
   an endless grid, so a row under it couldn't be reached); the gap before a channel's or playlist's name is its picture,
   which the Checks' fake server can't load. Also: the anime page check in tv_web_test waits for the title, not the
   backdrop (`img[alt=""]`, hidden until it loads since 0.2.323), which failed the 0.2.323 commit's own run twice.
+- **0.2.326 + the TV app, Dolby Vision on a device without its decoder (the owner, 16:00: "A lot of releases,
+  especially 4k ones play back with black video and only sound on android app, in new and old look"; their Pixel has
+  no Dolby Vision decoder):** Media3 1.8 marks a DV track video/dolby-vision and falls back to a plain decoder only for
+  profiles 4, 8, 9, 10 (`MediaCodecUtil.getAlternativeCodecMimeType`); profile 7 (UHD Blu-ray remuxes, HDR10 underneath)
+  and 5 (WEB-DL "DV") got no decoder, so the video renderer said unsupported and only the sound played.
+  `android-tv/.../DvFallback.kt` (only when the device has no DV decoder): an ExtractorsFactory wrapping
+  DefaultExtractorsFactory whose TrackOutputs relabel those formats as their base layer's codec (HEVC/AVC/AV1, codecs
+  null, colours kept): profile 7 plays as HDR10; profile 5 shows a picture with wrong colours. `PlayerParts.sources`
+  takes the factory (the music app unchanged). Unit test DvFallbackTest. The page (`Titles.best`) and the fork's
+  `bestVersion` put a DV-only version after the rest in the app on such a device (`dvOnlyHere`). Needs the TV app's
+  next build (`tools/publish_apk.sh tv`; the owner OK'd it at 16:03). Not tried on the Pixel before release.
 - **0.2.326, anime cards' corner in the new look** (324's pictures): the next episode and when while it airs, else ★
   AniList's score, as today's Anime tab (`animeCorner`, tag `encore-corner:` in the fork's `lib/encore/anime.ts`, shown by
   `VideoCorner` as `data-kind=anime`). tv_web_test checks it under Anime, All.

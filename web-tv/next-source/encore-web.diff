@@ -17914,10 +17914,10 @@ index 000000000..36c4a1a56
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..045a11610
+index 000000000..8680df6de
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,1042 @@
+@@ -0,0 +1,1061 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -17984,7 +17984,25 @@ index 000000000..045a11610
 + * Ready one, else the first Ready one this device keeps up with, else the first Ready one, else the first; never one of
 + * another title's, one cut short or one Real-Debrid removed (0.2.286, the owner: shows and movies play their best version by themselves; 0.2.324).
 + */
++/** In the Encore TV app, on a device with no Dolby Vision decoder (the owner's Pixel, 2026-12-13): a Dolby Vision only
++ * version (no HDR10 layer) shows its picture there with wrong colours (the app's DvFallback), so it comes after the
++ * rest, as today's page's dvOnlyHere. */
++function dvOnlyHere(v: EncoreVersion): boolean {
++  if (!v.dv || v.hdr) return false;
++  const app = (globalThis as { EncoreTVAndroid?: { decoders?: () => string } })
++    .EncoreTVAndroid;
++  if (!app) return false;
++  let caps = '';
++  try {
++    caps = app.decoders?.() ?? '';
++  } catch {
++    // (an older app)
++  }
++  return !!caps && !/(^|,)dv(:|,|$)/.test(caps);
++}
++
 +export function bestVersion<T extends EncoreVersion>(vs: T[]): T | undefined {
++  const right = (v: T) => ready(v) && !dvOnlyHere(v);
 +  const ready = (v: T) =>
 +    !v.other &&
 +    !v.cut_short &&
@@ -17992,7 +18010,8 @@ index 000000000..045a11610
 +    (v.cached !== false || !!v.rd?.ready);
 +  return (
 +    vs.find((v) => v.pinned && ready(v)) ??
-+    vs.find((v) => ready(v) && v.fits !== false) ??
++    vs.find((v) => right(v) && v.fits !== false) ??
++    vs.find(right) ??
 +    vs.find(ready) ??
 +    vs[0]
 +  );

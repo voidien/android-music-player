@@ -3912,7 +3912,10 @@ const Titles = (() => {
     // (the addon's first, a Ready one before one that isn't, one this device keeps up with before one it doesn't: v.fits, the
     // server's measure of how fast video reaches it; the owner's pick, 2026-11-06)
     const ready = (v) => !v.other && !v.cut_short && !v.removed && (v.cached !== false || v.rd?.ready);   // (short: clearly shorter than its episode, probe.short_marks)
-    if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => ready(v) && v.fits !== false) || vs.find(ready) || vs[0];
+    // (and in the app, one with colours this device shows right before Dolby Vision only, without a Dolby Vision decoder
+    // here: the owner's Pixel, 2026-12-13; the app plays its picture, DvFallback.kt, but its colours are wrong)
+    const right = (v) => ready(v) && !dvOnlyHere(v);
+    if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => right(v) && v.fits !== false) || vs.find(right) || vs.find(ready) || vs[0];
     const exact = vs.find((v) => v.v === like.v && !v.other);   // (not one marked since: another episode's, Wrong episode?)
     if (exact) return exact;
     let top = null, score = -Infinity;

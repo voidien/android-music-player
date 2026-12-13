@@ -74,7 +74,8 @@ class PlaybackService : MediaSessionService() {
             // .mpd items play as DASH (all qualities); the rest as one plain file
             // (and a version with English sound borrowed from another one: both merged, BorrowedAudio.kt)
             // (and what's just played kept a while, for a jump back: KeepBehind.kt)
-            KeepBehind.Factory(BorrowingSourceFactory(PlayerParts.sources(this, Http.dataSourceFactory()))),
+            // (Dolby Vision 5 and 7 on a device without its decoder: their base layer, never a black picture: DvFallback)
+            KeepBehind.Factory(BorrowingSourceFactory(PlayerParts.sources(this, Http.dataSourceFactory(), DvFallback.extractors(this)))),
             // a minute ahead is plenty for video, and keeps memory in check on TV boxes; up to 20 s behind, so ⏪ plays
             // from memory (KeepBehind: what's ahead comes first; always to a keyframe, so a jump back can start there)
             PlayerParts.ahead(30_000, 60_000, KeepBehind.BACK_MS),
