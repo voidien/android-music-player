@@ -2590,6 +2590,33 @@ try {
       await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.textContent || "";
         return /Fake Channel/.test(r) && /Fake Playlist/.test(r); }, null, { timeout: 20000 });
       ok(true, "the new look: YouTube's search has its channels and playlists too");
+      // (0.2.312) YouTube's search: All, Videos, Channels and Playlists, and More results, as today's search page
+      const rowText = (r) => document.querySelector(`[data-row='${r}']`)?.textContent || "";
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/search?in=youtube&q=Test");
+      const filt = async (f) => {
+        await page.locator(`[data-ui=youtube-filters] [data-name=yt-filter-${f}]`).click({ timeout: 20000 });
+        return page.waitForFunction(([f, r]) => {
+          const t = (n) => document.querySelector(`[data-row='${n}']`)?.textContent || "";
+          const has = { ch: /Fake Channel/.test(t("search:youtube-lists")), pl: /Fake Playlist/.test(t("search:youtube-lists")), v: /First Video/.test(t("search:youtube")) };
+          return (f === "all" ? !/[?&]f=/.test(location.hash) : location.hash.includes("f=" + f)) && JSON.stringify(has) === JSON.stringify(r);
+        }, [f, { channels: { ch: true, pl: false, v: false }, playlists: { ch: false, pl: true, v: false }, videos: { ch: false, pl: false, v: true }, all: { ch: true, pl: true, v: true } }[f]],
+        { timeout: 15000 }).then(() => true, () => false);
+      };
+      ok(await filt("channels"), "the new look: YouTube's search, Channels only (" + await page.evaluate(rowText, "search:youtube-lists") + ")");
+      ok(await filt("playlists"), "the new look: YouTube's search, Playlists only");
+      ok(await filt("videos"), "the new look: YouTube's search, Videos only");
+      ok(await filt("all"), "the new look: YouTube's search, All again");
+      await page.goto("about:blank");   // (a new hash alone keeps the words in the box)
+      await page.goto(BASE + "/next/#/search?in=youtube&q=many");
+      const ytVids = () => page.evaluate(() => new Set([...document.querySelectorAll("[data-row='search:youtube'] a[href*='video:']")].map((a) => a.getAttribute("href"))).size);
+      await page.locator("[data-ui=youtube-more] [data-name=yt-more]").waitFor({ timeout: 20000 });
+      const first = await ytVids();
+      await page.click("[data-ui=youtube-more] [data-name=yt-more]");
+      await page.waitForFunction(() => !document.querySelector("[data-name=yt-more]")
+        && new Set([...document.querySelectorAll("[data-row='search:youtube'] a[href*='video:']")].map((a) => a.getAttribute("href"))).size === 40, null, { timeout: 15000 }).catch(() => {});
+      const after = await ytVids();
+      ok(first === 20 && after === 40, `the new look: YouTube's search, More results adds YouTube's second page (${first} then ${after})`);
       // (0.2.311) a playlist's Play all, as today's playlist page: its first video plays, Up next follows the playlist
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");

@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.312",
+  "date": "2026-12-13",
+  "title": "YouTube's search in the new look gets All, Videos, Channels and Playlists, and More results",
+  "notes": [
+   "The new look: YouTube's search has All, Videos, Channels and Playlists, and More results"
+  ]
+ },
+ {
   "version": "0.2.311",
   "date": "2026-12-13",
   "title": "A YouTube playlist's Play all in the new look, and a video card's Not interested",
@@ -396,14 +404,6 @@
    "Search: a title it may not see shows only its name, under Ask to watch (on the grown-up's phone, or their PIN here: allowed for today)",
    "Account: Leave the kids profile opens its own PIN pad (a remote's number keys work too)",
    "The grown-up's side (Kids profiles on Account, answering asks) and Who's watching? stay on today's page for now"
-  ]
- },
- {
-  "version": "0.2.272",
-  "date": "2026-12-12",
-  "title": "A YouTube channel's videos Popular or Oldest first in the new look",
-  "notes": [
-   "In the new look, a YouTube channel's page has Popular and Oldest first buttons beside Shorts and Live, each opening its videos in that order"
   ]
  }
 ]

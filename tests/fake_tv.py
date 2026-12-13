@@ -60,6 +60,8 @@ def search(q, filter=None, cookiefile=None, end=40):
         raise ProviderError("YouTube wants to confirm you're not a bot.")
     if q == "nothing":
         return []
+    if q == "many":   # a search with YouTube's second page (More results): as many as asked for
+        return [v for v in MANY[:end] if filter in (None, "videos")]
     out = [CHANNEL] + [v for v in VIDEOS[:4] if not (_restricted(cookiefile) and v["id"] in RESTRICTED_OUT)] + [PLAYLIST]
     want = {"videos": "video", "channels": "channel", "playlists": "playlist"}.get(filter)
     return [c for c in out if not want or c["type"] == want]
