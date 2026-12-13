@@ -22,7 +22,13 @@ for i in $(seq 1 30); do
 done
 [ -n "$id" ] || { echo "CYCLE FAILED: no Checks run for $SHA on GitHub after 10 minutes (is Forgejo's mirror pushing?)"; exit 1; }
 echo "run $id: https://github.com/$REPO/actions/runs/$id"
-gh run watch "$id" -R "$REPO" --interval 60 > /dev/null 2>&1 || true
+# gh run watch can return early (a dropped connection, 2026-12-13 on 0.2.295), so keep at it until GitHub says the
+# run is completed; 90 minutes at most.
+end=$(( $(date +%s) + 5400 ))
+until [ "$(gh run view "$id" -R "$REPO" --json status -q .status 2> /dev/null || true)" = completed ]; do
+  [ "$(date +%s)" -lt "$end" ] || { echo "CYCLE FAILED: run $id still not completed after 90 minutes"; exit 1; }
+  gh run watch "$id" -R "$REPO" --interval 60 > /dev/null 2>&1 || sleep 30
+done
 c=$(gh run view "$id" -R "$REPO" --json conclusion -q .conclusion)
 if [ "$c" = success ]; then
   echo "CYCLE GREEN"

@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.295",
+  "date": "2026-12-13",
+  "title": "In the app on a phone, the corner player: Back keeps the video playing small over the page",
+  "notes": [
+   "In the Encore TV app on a phone, Back from a video (or moving to another tab) no longer stops it: the app's video goes on playing small in the corner, over the new look's mini player, as today's page's corner player does",
+   "Tap the corner video to open the player again; close the mini player to stop it",
+   "Why it failed on your phone last night: the app still had the Back that today's page last gave it (\"go Home\"), so Back from the video went to Home and stopped the video. Since 0.2.294 the new look tells the app its own Back. And a second cause, found when GitHub's checks failed on this release: leaving the player read every way out as \"replace\", so even a plain Back stopped the video. Fixed too, so the phone's Back also leaves it in the corner",
+   "In a browser, the browser's own Back from the player now does what Settings → Player → Back in the player says too (the mini player, your pick at 21:50); before, it always stopped",
+   "Still not tried on a real phone. Settings → Player → Back in the player sets it back to Stop",
+   "Also, behind the scenes: the release check now keeps waiting until GitHub's run has finished (at 02:27 it gave up on 0.2.295 while the run was still going)"
+  ]
+ },
+ {
   "version": "0.2.294",
   "date": "2026-12-13",
   "title": "Live TV in the new look picked up again after a stall; the app's Back no longer jumps to Home",
@@ -383,14 +396,6 @@
   "notes": [
    "the next episode of each anime you're Watching, at AniList's airing time; it opens as the anime's show, as anime do elsewhere in the new look",
    "your Remind me's: an episode of a show you don't follow, and an anime's, on their day"
-  ]
- },
- {
-  "version": "0.2.255",
-  "date": "2026-12-12",
-  "title": "One more of the release checks made steadier (nothing changes for you)",
-  "notes": [
-   "Nothing changes for you: another of the checks run before each release made steadier."
   ]
  }
 ]
