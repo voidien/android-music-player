@@ -6218,6 +6218,21 @@ try {
     const nums = (x) => (String(x).match(/\d+(\.\d+)?/g) || []).slice(0, 3).join();
     ok(ring && ring.w === "3px" && nums(ring.c) === nums(ring.accent),
       "the new look on a TV: today's ring, 3 px in the accent (" + JSON.stringify(ring) + ")");
+    // (0.2.292) today's zoom on the focused card (1.06), its row leaving room for it and its ring, its name moved down
+    const zoom = await tp.evaluate(async () => {
+      const card = document.querySelector("[data-ui=media-row-item] [data-focus=own]");
+      card.focus();
+      await new Promise((r) => setTimeout(r, 400));
+      const frame = card.querySelector("[data-focus-frame]");
+      const clip = card.closest(".UI-Carousel__content, [data-nav-self-scroll]");
+      const m = new DOMMatrix(getComputedStyle(frame).transform);
+      const f = frame.getBoundingClientRect(), c = clip.getBoundingClientRect(), ring = 6;
+      const name = frame.nextElementSibling?.getBoundingClientRect();
+      return { scale: Math.round(m.a * 100) / 100, visible: card.matches(":focus-visible"), room: f.left - ring >= c.left - 0.5 && f.top - ring >= c.top - 0.5,
+        clear: !name || name.top >= f.bottom + ring - 0.5 };
+    });
+    ok(zoom.visible && zoom.scale === 1.06 && zoom.room && zoom.clear,
+      "the new look on a TV: today's zoom on the focused card, room for it in its row, its name clear (" + JSON.stringify(zoom) + ")");
     // (0.2.291, the owner's pick at 00:15: today's 10-ft layout, closely) a title's page as today's: at the top, a smaller
     // title, each button's name under its icon
     await tp.goto(BASE + "/next/#/item/movie:tt0000001");
