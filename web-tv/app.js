@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.329";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.330";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3951,15 +3951,21 @@ const Titles = (() => {
     return { item: e.id, show: { title: `${t.name} · S${e.season} E${e.episode}${e.name ? ` · ${e.name}` : ""}`, name: t.name, show: t.id, season: e.season,
       episode: e.episode, episode_name: e.name, poster: t.poster, thumb: e.thumb || t.background || t.poster, back } };
   }
+  // VC-1 and MPEG-2, old Blu-rays' pictures (their REMUXes): phones and browsers have no decoder for them, some TV boxes
+  // do (the owner's Pixel, 2026-12-13: a Fringe REMUX played with no picture). The app's list says them since 1.0.198.
+  const OLD_PICTURE = { vc1: "VC-1", mpeg2: "MPEG-2" };
+  const appSaysOld = () => { try { return +(String(window.EncoreTVAndroid.appVersion?.() || "").split(".")[2] || 0) >= 198; } catch { return false; } };
   // can this browser play it? (the Android app plays MKV, HEVC, HDR and surround sound itself)
   function webOk(v) {
     if (window.EncoreTVAndroid) {   // the app: what this device's decoders take (Decoders.kt); older apps don't say
       let caps = ""; try { caps = window.EncoreTVAndroid.decoders?.() || ""; } catch { /* older app */ }
       if (!/\b(hevc|ac3)\b/.test(caps)) return true;
       const has = (x) => new RegExp(`(^|,)${x}(hdr)?(:|,|$)`).test(caps);
+      if (OLD_PICTURE[v.codec] && appSaysOld() && !has(v.codec)) return false;
       return !(v.codec === "hevc" && !has("hevc")) && !((v.audio === "dts" || v.audio === "dts-hd") && !has("dts")) && !(v.audio === "truehd" && !has("truehd"));
     }
     const t = (type) => { try { return !!document.createElement("video").canPlayType(type); } catch { return false; } };
+    if (OLD_PICTURE[v.codec]) return false;   // (no browser decodes them)
     if (["mkv", "avi", "ts", "m2ts"].includes(v.container) && !t("video/x-matroska")) return false;
     if (v.codec === "hevc" && !t('video/mp4; codecs="hvc1.1.6.L120.90"')) return false;
     return true;   // (its sound a browser can't decode, DTS, TrueHD or Dolby Digital: the server sends it as AAC: WebSound)
@@ -3967,12 +3973,13 @@ const Titles = (() => {
   // why a version may not play right here, in words (null: it should)
   function whyNot(v) {
     if (webOk(v)) return dvOnlyHere(v) ? "This version is Dolby Vision only and this device has no Dolby Vision decoder: its colours will be wrong (pick another version)." : null;
+    if (!window.EncoreTVAndroid && OLD_PICTURE[v.codec]) return `This version's picture is ${OLD_PICTURE[v.codec]} (an old Blu-ray's): browsers and phones can't decode it, some TV boxes can. Pick another version.`;
     if (!window.EncoreTVAndroid) return "This version may not play in a browser: the Encore TV app plays it (or pick another version).";
     let caps = ""; try { caps = window.EncoreTVAndroid.decoders?.() || ""; } catch { /* older app */ }
     const has = (x) => new RegExp(`(^|,)${x}(hdr)?(:|,|$)`).test(caps);
     const sound = v.audio === "truehd" && !has("truehd") ? "TrueHD" : (v.audio === "dts" || v.audio === "dts-hd") && !has("dts") ? "DTS" : "";
-    const picture = v.codec === "hevc" && !has("hevc");
-    return [picture ? "This device may not decode this version's HEVC picture (pick another version)." : "",
+    const picture = v.codec === "hevc" && !has("hevc") ? "HEVC" : OLD_PICTURE[v.codec] && !has(v.codec) ? OLD_PICTURE[v.codec] : "";
+    return [picture ? `This device may not decode this version's ${picture} picture (pick another version).` : "",
       sound ? `This device doesn't decode ${sound} sound: if there's none, pick another audio track (the gear → Audio & subtitles) or another version.` : ""]
       .filter(Boolean).join(" ") || null;
   }
@@ -3981,7 +3988,7 @@ const Titles = (() => {
   // reads from it only when the addon says nothing
   function tags(v) {
     return [v.height ? (v.height >= 2160 ? "4K" : `${v.height}p`) : "", v.dv ? "Dolby Vision" : v.hdr ? "HDR" : "",
-      v.codec ? v.codec.toUpperCase() : "", v.audio ? v.audio.toUpperCase() : "", size(v.size)].filter(Boolean).join(" · ");
+      v.codec ? OLD_PICTURE[v.codec] || v.codec.toUpperCase() : "", v.audio ? v.audio.toUpperCase() : "", size(v.size)].filter(Boolean).join(" · ");
   }
   function label(v) {
     return v.name.split("\n").map((x) => x.trim()).filter(Boolean).join(" ") || tags(v) || "Version";
@@ -4003,7 +4010,7 @@ const Titles = (() => {
       : v.removed ? "⚠ Real-Debrid removed this one (a copyright claim): it plays a short notice instead"   // (tv.removed_marks: never picked by itself)
       : v.cut_short ? `⚠ ${v.cut_short.min} min, the episode is ${v.cut_short.of} min: maybe cut short`   // (probe.short_marks: never picked by itself)
       : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
-      : window.EncoreTVAndroid ? "⚠ may not play on this device" : "⚠ plays in the Encore TV app";
+      : window.EncoreTVAndroid ? "⚠ may not play on this device" : OLD_PICTURE[v.codec] ? `⚠ ${OLD_PICTURE[v.codec]} picture: not in a browser` : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), inside(v.probe), v.from ? `From ${v.from}` : "", rd, shiftNote, warn].filter(Boolean).join("\n");   // (from: an added addon's)   // (the RD mark next to a warning, not instead of it)
   }
   // what's really in it, once read (probe.py): "✓ Japanese 2.0, English 5.1 · Subtitles: English"

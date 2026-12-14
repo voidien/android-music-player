@@ -1568,6 +1568,14 @@ try {
   const vers = await page.$$eval("#menu .menu-item", (b) => b.map((x) => x.innerText));
   ok(vers.length === 3 && /4K/.test(vers[1]) && /plays in the Encore TV app/.test(vers[1]) && !/plays in the Encore TV app/.test(vers[0]),
     "versions: best first; the 4K MKV is marked for the app");
+  ok(await page.evaluate(() => {   // VC-1 and MPEG-2 (old Blu-rays' REMUXes): never in a browser; in the app, by its decoders (1.0.198 on)
+    const vc1 = { codec: "vc1", container: "mkv", audio: "ac3" }, avc = { codec: "h264", container: "mp4", audio: "aac" };
+    const browser = !Titles.webOk(vc1) && !Titles.webOk({ codec: "mpeg2" }) && Titles.webOk(avc) && /VC-1/.test(Titles.whyNot(vc1) || "") && /VC-1/.test(Titles.tags(vc1));
+    const app = (decoders, version) => { window.EncoreTVAndroid = { decoders: () => decoders, appVersion: () => version };
+      try { return Titles.webOk(vc1); } finally { delete window.EncoreTVAndroid; } };
+    return browser && !app("hevc:1080p60,h264:1080p60,ac3", "1.0.198") && app("hevc:1080p60,h264:1080p60,ac3,vc1", "1.0.198")
+      && app("hevc:1080p60,h264:1080p60,ac3", "1.0.197");   // (an older app doesn't say: as before)
+  }), "a VC-1 version: never picked in a browser, nor in an app whose device has no VC-1 decoder");
   ok(/^\u{1F680}FHD\n\u{1F3AC} Test Movie \(2021\)\n\u{1F3A5} WEB-DL \u{1F39E}\uFE0F AVC\n\u{1F4E6} 1\.2 GB\n\u26A1Ready \(RD\) \u{1F50D}Torrentio$/u.test(vers[0].trim()),
     "versions as the addon formats them (AIOStreams' name and lines)");
   await shot(page, "addon-versions");
@@ -2793,6 +2801,11 @@ try {
       await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.textContent || "";
         return /Fake Channel/.test(r) && /Fake Playlist/.test(r); }, null, { timeout: 20000 });
       ok(true, "the new look: YouTube's search has its channels and playlists too");
+      // (0.2.330) a round channel card with no picture: its name centred, not cut by the circle ("ke Channel")
+      const roundName = await page.waitForFunction(() => [...document.querySelectorAll("[data-row='search:youtube-lists'] [data-ui=artwork-fallback]")]
+        .find((x) => /Fake Channel/.test(x.textContent) && x.closest(".rounded-full"))?.className || false, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => null);
+      ok(roundName === null || (/items-center/.test(roundName) && /text-center/.test(roundName)),
+        "the new look: a round channel card without its picture shows its name centred (" + (roundName === null ? "its picture loaded" : roundName) + ")");
       // (0.2.322) a YouTube video's card as today's: channel · views · age under its title, its length (or LIVE, or when
       // a stream starts) in its corner; found with the side-by-side pictures
       await page.waitForFunction(() => [...document.querySelectorAll("[data-row='search:youtube'] [data-ui=poster-card]")].some((c) =>

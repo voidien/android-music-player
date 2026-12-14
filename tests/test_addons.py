@@ -41,6 +41,9 @@ def test_what_a_version_says():
     d = addons.describe("Movie 1080p WEB-DL DDP5.1 H.264 4.2GB")
     assert (d["height"], d["codec"], d["audio"], d["dv"], d["hdr"]) == (1080, "h264", "eac3", False, False)
     assert addons.describe("")["height"] is None
+    # old Blu-rays' pictures (the owner's Pixel, 2026-12-13: a VC-1 REMUX with no picture)
+    assert [addons.describe(t)["codec"] for t in ("Fringe.S01E01.Pilot.1080p.DD.5.1.VC-1.REMUX-FraMeSToR.mkv", "Film 1080p REMUX MPEG-2 DTS-HD",
+                                                  "Film.VC1.mkv", "Film 1080p AVC REMUX")] == ["vc1", "mpeg2", "vc1", "h264"]
 
 
 def test_what_the_owners_format_says():

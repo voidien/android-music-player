@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.330",
+  "date": "2026-12-13",
+  "title": "VC-1 versions (old Blu-ray REMUXes) aren't picked where they'd play with no picture, and round channel cards show their whole name",
+  "notes": [
+   "VC-1 and MPEG-2 versions aren't picked where the picture has no decoder (browsers now; the app from 1.0.198), and Versions… says why",
+   "The app (1.0.198): says whether the device decodes VC-1 and MPEG-2; Stats says when a picture has no decoder here",
+   "The new look: the same rule for its picks; a round channel card without its picture shows its name centred"
+  ]
+ },
+ {
   "version": "0.2.329",
   "date": "2026-12-13",
   "title": "The new look's channel page writes its subscribers as today's page does",
@@ -371,19 +381,6 @@
   "notes": [
    "In the Encore TV app on a phone (or a tablet), the app draws the video and its own controls above the page, as with today's page; the new look drew its whole player again under it (two play buttons, two bars). Now the page under the video is the video's page: its name and description, Save to playlist and comments for a YouTube video, Pick a version for a movie or an episode. Turned sideways, the video fills the screen as before",
    "In a browser, Back from the player keeps it playing in the mini player on the page (your 21:50 ask); Settings → Player → Back in the player sets it back to Stop. In the app, Back still stops for now: the app's own corner player is the next piece"
-  ]
- },
- {
-  "version": "0.2.286",
-  "date": "2026-12-12",
-  "title": "Discover's movies and shows back, the best version by itself, Edit Home for your addon's rows",
-  "notes": [
-   "Discover lists every catalog of your addon and TMDB's movies and shows again (a moment when your addon's rows came back empty left only lists, Anime and YouTube)",
-   "Movies and shows play their best version by themselves, as today's page does (one that's ready, that your connection keeps up with, never another title's); Pick a version, beside Play, or holding Play, lists them",
-   "A YouTube video plays straight, no versions page",
-   "Edit Home in the new look arranges your addon's rows too, below Home's own: Up, Down, Shown or Hidden, for this profile everywhere (today's page follows the same order on its Movies and Shows tabs)",
-   "Today's search box on a phone: a bigger box, further from the YouTube / Movies & shows / Anime chips, and a tap anywhere on it (its icon too) types in it",
-   "Live TV: a channel that put an ad in with its clock a few seconds back (Rugrats on Pluto) repeated its last seconds; the tuner evens those jumps out now"
   ]
  }
 ]

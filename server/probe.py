@@ -128,7 +128,7 @@ def overlay(kind, item, p, info=None):
         q["sub_langs"] = written
     vid = info.get("video") or {}
     if vid.get("codec"):
-        q["codec"] = {"h265": "hevc", "avc": "h264"}.get(vid["codec"], vid["codec"])
+        q["codec"] = {"h265": "hevc", "avc": "h264", "mpeg2video": "mpeg2"}.get(vid["codec"], vid["codec"])
     # (not its height: a 4K film is often 3840 x 1600, "1600p", where its name's 4K is what it is)
     q["hdr"] = bool(vid.get("hdr")) or (bool(vid.get("dv")) and not vid.get("dv_only"))
     q["dv"] = vid.get("dv") is not None

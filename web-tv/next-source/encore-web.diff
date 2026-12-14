@@ -9429,7 +9429,7 @@ index 3f53049f0..b839d486c 100644
    );
  }
 diff --git a/packages/web/src/components/media/cards.tsx b/packages/web/src/components/media/cards.tsx
-index 8f09f0099..e2bea60a9 100644
+index 8f09f0099..2619c975c 100644
 --- a/packages/web/src/components/media/cards.tsx
 +++ b/packages/web/src/components/media/cards.tsx
 @@ -380,6 +380,10 @@ export interface PosterCardProps {
@@ -9451,7 +9451,7 @@ index 8f09f0099..e2bea60a9 100644
        data-type={itemType}
        data-watched={watched || undefined}
        data-favourite={favourite || undefined}
-@@ -436,7 +441,8 @@ export function PosterCard(props: PosterCardProps) {
+@@ -436,13 +441,18 @@ export function PosterCard(props: PosterCardProps) {
          data-focus-frame
          className={cn(
            'relative w-full overflow-hidden rounded-lg bg-gray-900 ring-1 ring-white/5',
@@ -9461,7 +9461,18 @@ index 8f09f0099..e2bea60a9 100644
          )}
        >
          <Artwork
-@@ -458,10 +464,18 @@ export function PosterCard(props: PosterCardProps) {
+           src={image}
+           alt={title}
+-          className="group-hover/poster:scale-[1.04] group-focus-visible/poster:scale-[1.04]"
++          // (a round card's name without a picture, centred: at the bottom the circle cut it, "ke Channel")
++          className={cn(
++            'group-hover/poster:scale-[1.04] group-focus-visible/poster:scale-[1.04]',
++            props.round && 'items-center justify-center text-center'
++          )}
+         />
+         {animated && active && <AnimatedPoster src={animated} />}
+         <div
+@@ -458,10 +468,18 @@ export function PosterCard(props: PosterCardProps) {
              {unwatched}
            </span>
          )}
@@ -9481,7 +9492,7 @@ index 8f09f0099..e2bea60a9 100644
            {showTitle && (
              <p
                data-ui="poster-card-title"
-@@ -504,6 +518,8 @@ export interface WideCardProps {
+@@ -504,6 +522,8 @@ export interface WideCardProps {
    badge?: React.ReactNode;
    /** Drawn when there is no image, in place of the title. */
    standIn?: React.ReactNode;
@@ -9490,7 +9501,7 @@ index 8f09f0099..e2bea60a9 100644
    className?: string;
  }
  
-@@ -559,6 +575,11 @@ export function WideCard(props: WideCardProps) {
+@@ -559,6 +579,11 @@ export function WideCard(props: WideCardProps) {
              {badge}
            </div>
          )}
@@ -17923,10 +17934,10 @@ index 000000000..36c4a1a56
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..8680df6de
+index 000000000..79d1fc47a
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,1061 @@
+@@ -0,0 +1,1083 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -18010,8 +18021,28 @@ index 000000000..8680df6de
 +  return !!caps && !/(^|,)dv(:|,|$)/.test(caps);
 +}
 +
++/** A picture with no decoder here: VC-1 and MPEG-2, old Blu-rays' (their REMUXes). Phones and browsers have none,
++ * some TV boxes do; the app's list says them from 1.0.198 on (Decoders.kt), as today's page's `webOk` (the owner's
++ * Pixel, 2026-12-13: a Fringe REMUX played with no picture). */
++export function noPictureHere(codec?: string | null): boolean {
++  if (codec !== 'vc1' && codec !== 'mpeg2') return false;
++  const app = (
++    globalThis as {
++      EncoreTVAndroid?: { decoders?: () => string; appVersion?: () => string };
++    }
++  ).EncoreTVAndroid;
++  if (!app) return true;
++  try {
++    const build = Number(String(app.appVersion?.() ?? '').split('.')[2] ?? 0);
++    if (!(build >= 198)) return false; // (an older app doesn't say)
++    return !new RegExp(`(^|,)${codec}(:|,|$)`).test(app.decoders?.() ?? '');
++  } catch {
++    return false;
++  }
++}
++
 +export function bestVersion<T extends EncoreVersion>(vs: T[]): T | undefined {
-+  const right = (v: T) => ready(v) && !dvOnlyHere(v);
++  const right = (v: T) => ready(v) && !dvOnlyHere(v) && !noPictureHere(v.codec);
 +  const ready = (v: T) =>
 +    !v.other &&
 +    !v.cut_short &&
@@ -18021,6 +18052,7 @@ index 000000000..8680df6de
 +    vs.find((v) => v.pinned && ready(v)) ??
 +    vs.find((v) => right(v) && v.fits !== false) ??
 +    vs.find(right) ??
++    vs.find((v) => ready(v) && !noPictureHere(v.codec)) ??
 +    vs.find(ready) ??
 +    vs[0]
 +  );
@@ -18076,6 +18108,7 @@ index 000000000..8680df6de
 +/** A version this browser can play, as today's page judges it (`Titles.webOk`): the sound comes from the server anyway. */
 +export function playsHere(s: SourceInfo): boolean {
 +  if (others.has(s.Id ?? '')) return false;
++  if (noPictureHere(s.aiostreams?.encode)) return false;
 +  const can = (type: string) => {
 +    try {
 +      return !!document.createElement('video').canPlayType(type);

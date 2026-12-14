@@ -31,7 +31,10 @@ object Decoders {
     private val FAMILIES = listOf("av1" to MimeTypes.VIDEO_AV1, "vp9" to MimeTypes.VIDEO_VP9, "h264" to MimeTypes.VIDEO_H264,
         "hevc" to MimeTypes.VIDEO_H265)
     private val EXTRAS = listOf("dv" to MimeTypes.VIDEO_DOLBY_VISION, "ac3" to MimeTypes.AUDIO_AC3, "eac3" to MimeTypes.AUDIO_E_AC3,
-        "dts" to MimeTypes.AUDIO_DTS, "truehd" to MimeTypes.AUDIO_TRUEHD)
+        "dts" to MimeTypes.AUDIO_DTS, "truehd" to MimeTypes.AUDIO_TRUEHD,
+        // old Blu-rays' pictures (their REMUXes): phones have no decoder, some TV boxes do; the page reads these from
+        // 1.0.198 on (webOk in web-tv/app.js), so a version the device can't show isn't picked by itself
+        "vc1" to MimeTypes.VIDEO_VC1, "mpeg2" to MimeTypes.VIDEO_MPEG2)
     private val SIZES = listOf(2160 to 3840, 1440 to 2560, 1080 to 1920, 720 to 1280, 480 to 854)
 
     @Volatile

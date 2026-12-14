@@ -95,6 +95,10 @@ class PlaybackService : MediaSessionService() {
                                                    initializedTimestampMs: Long, initializationDurationMs: Long) {
                 videoDecoder = decoderName
             }
+            // (and none once it's gone: Stats said the last file's HEVC decoder for a VC-1 one with no picture)
+            override fun onVideoDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: androidx.media3.exoplayer.DecoderCounters) {
+                videoDecoder = null
+            }
         })
         // a video stuck loading, or the network changed: loading again from the same spot (shared with the music app)
         stall = StallWatch(this, exo, main, "EncoreTV") { id, why -> NativeEvents.stall(id, why) }.also { it.start() }

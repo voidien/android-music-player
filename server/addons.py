@@ -266,7 +266,9 @@ def describe(text):
     h = next((n for pat, n in ((r"\b(2160p|4k|uhd)\b", 2160), (r"\b(1440p|qhd)\b", 1440), (r"\b(1080p|fhd|full ?hd)\b", 1080),
                                 (r"\b720p\b|(?<![-\w])hd(?![-\w])", 720), (r"\b(576p|480p|sd)\b", 480)) if re.search(pat, low)), None)
     codec = next((c for pat, c in ((r"\b(hevc|x265|h\.?265)\b", "hevc"), (r"\bav1\b", "av1"), (r"\b(avc|x264|h\.?264)\b", "h264"),
-                                   (r"\bvp9\b", "vp9")) if re.search(pat, low)), None)
+                                   (r"\bvp9\b", "vp9"),
+                                   # (old Blu-rays' pictures, in their REMUXes: phones and browsers have no decoder for them)
+                                   (r"\bvc-?1\b", "vc1"), (r"\bmpeg-?2\b", "mpeg2")) if re.search(pat, low)), None)
     audio = next((a for pat, a in ((r"\batmos\b", "atmos"), (r"\btrue-?hd\b", "truehd"), (r"\bdts[- ]?(hd|x|ma)\b", "dts-hd"),
                                    (r"\bdts\b", "dts"), (r"\b(dd\+|ddp|e-?ac-?3)", "eac3"), (r"\b(dd|ac-?3|dolby digital)\b", "ac3"),
                                    (r"\bflac\b", "flac"), (r"\b(l?pcm)\b", "pcm"), (r"\baac\b", "aac"), (r"\bopus\b", "opus")) if re.search(pat, low)), None)

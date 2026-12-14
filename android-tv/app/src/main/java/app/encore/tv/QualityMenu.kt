@@ -78,6 +78,15 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
 
     /** What's really playing: the picture's size, the stream, its colours (HDR10 or SDR), the screen. (Also the
      *  standard controls' More: the gear's own dialog hid it for a movie or an episode, behind Audio & subtitles.) */
+    /** The decoder playing the picture; or, when its picture has none on this device (a VC-1 REMUX on a phone), what
+     *  kind of picture it is. */
+    private fun videoDecoderLine(p: Player): String {
+        val g = p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO } ?: return PlaybackService.videoDecoder ?: "not yet"
+        if (g.isSelected) return PlaybackService.videoDecoder ?: "not yet"
+        val f = g.getTrackFormat(0)
+        return "none on this device for its picture (" + (f.sampleMimeType ?: f.codecs ?: "not known") + ")"
+    }
+
     fun stats() {
         val p = player() ?: return
         val f = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
@@ -100,7 +109,7 @@ class QualityMenu(private val activity: MainActivity, view: PlayerView, private 
         lines += "This screen takes HDR10: " + if (runCatching { Decoders.screenHdr10(activity) }.getOrDefault(false)) "yes" else "no"
         lines += "Screen right now: " + screenNow()
         lines += "This device can play: " + Decoders.caps(activity).ifEmpty { "(not known)" }
-        lines += "Video decoder: " + (PlaybackService.videoDecoder ?: "not yet")
+        lines += "Video decoder: " + videoDecoderLine(p)
         lines += "Dolby Vision decoders: " + Decoders.dolbyVision()
         MaterialAlertDialogBuilder(activity)
             .setTitle("Stats")
