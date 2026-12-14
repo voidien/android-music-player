@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.330";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.331";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -6594,7 +6594,8 @@ async function aboutPlay(tok, k, p, show) {
   if (stale(tok) || !$("#w-about")) return;
   const ep = p.kind === "series" ? t.episodes.find((x) => x.id === p.item) : null;
   const day = (d) => { const x = d && new Date(d); return x && !isNaN(x) ? x.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""; };
-  const facts = ep ? [ep.released ? `Aired ${day(ep.released)}` : "", t.runtime].filter(Boolean)
+  // (an episode's: not the show's runtime, which the addon may have wrong, "2 min" for Fringe; the time bar says its length)
+  const facts = ep ? [ep.released ? `Aired ${day(ep.released)}` : ""].filter(Boolean)
     : [t.year, t.runtime, t.genres.join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean);
   const about = ep ? ep.overview : t.description;
   const showLine = ep ? [t.year, t.genres.join(", "), t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · ") : "";

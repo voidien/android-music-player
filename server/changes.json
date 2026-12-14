@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.331",
+  "date": "2026-12-13",
+  "title": "An episode's line under the player no longer says the show's runtime",
+  "notes": [
+   "Under the player: an episode's line says when it aired, not the show's runtime"
+  ]
+ },
+ {
   "version": "0.2.330",
   "date": "2026-12-13",
   "title": "VC-1 versions (old Blu-ray REMUXes) aren't picked where they'd play with no picture, and round channel cards show their whole name",
@@ -372,15 +380,6 @@
    "On a TV its menu stays down the side with names, as today's",
    "Smaller cards on a TV: about seven posters across",
    "Movie and show posters are fetched at the size the card is drawn, so they're sharp on a big screen"
-  ]
- },
- {
-  "version": "0.2.287",
-  "date": "2026-12-12",
-  "title": "In the app on a phone, the video's page under the video, not a second player; Back to the mini player",
-  "notes": [
-   "In the Encore TV app on a phone (or a tablet), the app draws the video and its own controls above the page, as with today's page; the new look drew its whole player again under it (two play buttons, two bars). Now the page under the video is the video's page: its name and description, Save to playlist and comments for a YouTube video, Pick a version for a movie or an episode. Turned sideways, the video fills the screen as before",
-   "In a browser, Back from the player keeps it playing in the mini player on the page (your 21:50 ask); Settings → Player → Back in the player sets it back to Stop. In the app, Back still stops for now: the app's own corner player is the next piece"
   ]
  }
 ]

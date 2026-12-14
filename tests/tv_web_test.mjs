@@ -1119,8 +1119,8 @@ try {
     {
       const info = await page.evaluate(() => ({ about: document.querySelector("#w-about").innerText, ver: document.querySelector("#w-ver summary")?.innerText || "",
         open: document.querySelector("#w-ver details")?.open, season: [...document.querySelectorAll("#w-season [data-ep]")].map((b) => b.dataset.ep) }));
-      ok(/Aired /.test(info.about) && /Test Show/.test(info.about) && /^Version: .*FHD/.test(info.ver) && info.open === false && info.season.join() === "tt0000002:1:3",
-        "the playing page: when the episode aired, the show, the version folded into one line, and the rest of the season " + JSON.stringify(info));
+      ok(/Aired /.test(info.about) && !/Aired [^\n]*100 min/.test(info.about) && /Test Show/.test(info.about) && /^Version: .*FHD/.test(info.ver) && info.open === false && info.season.join() === "tt0000002:1:3",
+        "the playing page: when the episode aired (not the show's runtime: Fringe's addon said 2 min), the show, the version folded into one line, and the rest of the season " + JSON.stringify(info));
       // Stats in a browser's player (the owner, 2026-11-05: none on a movie or an episode): in More (⋮), kept up to date
       // (once the episode is the one playing: the video's time moves before the page has it)
       await page.waitForFunction(() => Player.current?.type === "addon" && document.querySelector("#video").currentTime > 0.3, null, { timeout: 30000 });
