@@ -3263,7 +3263,7 @@ try {
       await kindRow.waitFor({ timeout: 15000 });
       const kinds = (await kindRow.locator("[data-ui=pill-tab]").allInnerTexts()).map((x) => x.trim());
       const picked = (await kindRow.locator("[data-ui=pill-tab][data-selected]").allInnerTexts()).map((x) => x.trim());
-      ok(kinds.includes("Movies") && kinds.includes("Shows") && kinds.at(-1) === "Anime" && picked.join() === "Anime",
+      ok(kinds.includes("Movies") && kinds.includes("Shows") && kinds.filter((k) => k !== "Live").at(-1) === "Anime" && picked.join() === "Anime",
         "the new look's Discover: Movies, Shows and Anime are its kinds, Anime picked on Anime (" + kinds.join(",") + "; " + picked.join() + ")");
       ok(!(await page.locator("[data-ui=catalog-picker]").count()), "the new look's Discover on Anime: no list of catalogs");
       await kindRow.locator("[data-ui=pill-tab]", { hasText: /^Shows$/ }).click();
@@ -4138,6 +4138,26 @@ try {
     await page.goto(BASE + "/next/#/live?view=list&group=" + encodeURIComponent("genre:Kids"));
     await page.waitForFunction(() => /Kids Fun/.test(document.body?.innerText || "") && !/Late Movies/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     ok(true, "the new look: a group's channels only");
+    // (0.2.344, the owner: "Show a live tv tab in the discover menu on android in the new look": Live is Discover's
+    // last tab, as today's Watch → Live, and opens Live TV; at a phone's width, where the bar has no room for Live TV)
+    {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 412, height: 900 });
+      await page.goto(BASE + "/next/#/discover");
+      const kindRow = page.locator("[data-ui=pill-tabs][data-name=kind]");
+      await kindRow.waitFor({ timeout: 20000 });
+      await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=pill-tabs][data-name=kind] [data-ui=pill-tab]")].some((b) => b.textContent.trim() === "Live"), null, { timeout: 15000 }).catch(() => {});
+      const kinds = (await kindRow.locator("[data-ui=pill-tab]").allInnerTexts()).map((x) => x.trim());
+      ok(kinds.at(-1) === "Live" && kinds.includes("Movies") && kinds.includes("Shows"),
+        "the new look's Discover on a phone: Live is its last tab when there's Live TV (" + kinds.join(",") + ")");
+      const liveTab = kindRow.locator("[data-ui=pill-tab]", { hasText: /^Live$/ });
+      ok(await liveTab.isVisible() && (await liveTab.boundingBox()).x + (await liveTab.boundingBox()).width <= 412,
+        "the new look's Discover on a phone: its Live tab is on the screen");
+      await liveTab.click();
+      await page.waitForFunction(() => /^#\/live/.test(location.hash) && /Test News/.test(document.body?.innerText || ""), null, { timeout: 20000 });
+      ok(true, "the new look's Discover: Live opens Live TV's channels (" + (await page.evaluate(() => location.hash)) + ")");
+      if (size) await page.setViewportSize(size);
+    }
     const shown = () => page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.favourites.length));
     const favs = await shown();
     await page.click('button[aria-label="Add favourite"]', { timeout: 10000 });
