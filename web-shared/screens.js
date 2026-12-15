@@ -73,7 +73,8 @@ window.ScreenKit = (cfg) => {
     }
     window.addEventListener("online", () => { if (!es && again) { clearTimeout(again); again = null; wait = 2000; listen(); } });
     function stop() { clearTimeout(again); again = null; wait = 2000; lost = false; if (es) { es.close(); es = null; } }
-    return { start, stop, id, name, enabled, get listening() { return !!es; },
+    // run(c): a command that reached this device another way (Encore TV: one the new look handed today's page, #/from-phone)
+    return { start, stop, id, name, enabled, run: handle, get listening() { return !!es; },
       setEnabled(on) { store.set(K.on, !!on); start(); }, setName(n) { store.set(K.name, n.slice(0, 60)); start(); } };
   })();
 
