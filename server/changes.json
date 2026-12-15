@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.340",
+  "date": "2026-12-15",
+  "title": "The new look has For you for movies and shows",
+  "notes": [
+   "For you for movies and shows in the new look, with Refresh and why each was picked"
+  ]
+ },
+ {
   "version": "0.2.339",
   "date": "2026-12-15",
   "title": "The new look's Anime can sort your list by Last changed, Score or Title",
@@ -359,17 +367,6 @@
    "The server checks GitHub's list of releases twice a day (test builds and the apps' own releases are left out) and keeps the last good list if GitHub doesn't answer. \"Check now\" asks at once",
    "Admins get an alert on Sunday (it stays until Tuesday) when there were new releases the week before: \"AIOStreams: 2 new releases last week\", with the newest version, how many new things and fixes, and whether any breaks something or closes a security hole",
    "Nothing is updated by itself: the note only tells you, so you can decide what to bring over"
-  ]
- },
- {
-  "version": "0.2.296",
-  "date": "2026-12-13",
-  "title": "On a TV, the new look at today's size, your Size setting included",
-  "notes": [
-   "Today's TV page is drawn for a small screen and scaled up to fill the TV, then by the Size you picked on its Account. The new look skipped that, so on every TV its words, buttons and cards came out at about three quarters of today's",
-   "It now scales the same way and follows the same Size, so on your TV its text, cards and title page should be today's size. Change Size on today's page (Account → Size) and both follow",
-   "Cards are today's size exactly: about seven across at 70%, as you asked at 22:45",
-   "Its menu has twelve items to today's seven, so only the menu shrinks, as far as it must to fit the screen's height. Say if you'd rather have fewer menu items at today's size"
   ]
  }
 ]

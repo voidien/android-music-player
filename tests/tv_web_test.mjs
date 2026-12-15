@@ -3195,6 +3195,41 @@ try {
       for (const id of [1003, 1006]) await post(had[id] ? { id, status: had[id].status, score: had[id].score || 0 } : { id, remove: true });
       await page.goto(BASE + "/next/#/discover/view:anime:all");
     }
+    // (0.2.340) For you for movies and shows, as today's Watch → For you: Your list's filter, what it's from, Refresh,
+    // why each was picked under its card
+    {
+      const j = (u, o) => page.evaluate(([u, o]) => fetch(u, o).then((r) => r.json()), [u, o || {}]);
+      let fy = await j("/api/tv/addon/foryou?fresh=1"), seeded = false;
+      if (!fy.items.length) {   // (nothing watched yet: a movie watched to the end, taken away after)
+        await j("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ video: { id: "a:movie:tt0000001", name: "Test Movie", duration: 6000 }, pos: 5900, dur: 6000 }) });
+        seeded = true;
+      }
+      await page.goto(BASE + "/next/#/discover/view:list:mine?genre=" + encodeURIComponent("For you"));
+      await page.reload();
+      await page.locator("[data-ui=titles-foryou-refresh]:visible").click({ timeout: 15000 });
+      fy = await j("/api/tv/addon/foryou");
+      // (any pick with a reason: picks from Trakt can have none, and a card without one has no note; the full run
+      // has many picks, not all on the first screen)
+      const why = Object.fromEntries(fy.items.filter((x) => (x.kind === "movie" || x.kind === "series") && x.why)
+        .map((x) => [`${x.kind}:${x.id}`, x]));
+      const from = await waitFor(page, () => [...document.querySelectorAll("[data-ui=titles-foryou-from]")].map((e) => e.textContent.trim()).find((x) => /^From \d+ titles? you watched/.test(x)));
+      const cards = (keys) => [...document.querySelectorAll("main [data-ui=poster-card]")].map((c) =>
+        [decodeURIComponent(c.closest("a")?.getAttribute("href") || c.querySelector("a")?.getAttribute("href") || ""), c.querySelector("[data-ui=poster-card-note]")?.textContent.trim() || ""])
+        .map(([h, note]) => [keys.find((k) => h.endsWith(k)), note, h]);
+      const shown = await waitFor(page, (keys) => [...document.querySelectorAll("main [data-ui=poster-card]")].map((c) =>
+        [decodeURIComponent(c.closest("a")?.getAttribute("href") || c.querySelector("a")?.getAttribute("href") || ""), c.querySelector("[data-ui=poster-card-note]")?.textContent.trim() || ""])
+        .map(([h, note]) => [keys.find((k) => h.endsWith(k)), note]).find(([k, note]) => k && note), Object.keys(why), { timeout: 20000 })
+        .catch(async (e) => { console.log("For you's picks:", JSON.stringify(fy.items.slice(0, 6).map((x) => [x.kind, x.id, x.why || ""])),
+          "cards:", JSON.stringify((await page.evaluate(`(${cards})(${JSON.stringify(Object.keys(why))})`).catch(() => [])).slice(0, 6))); throw e; });
+      ok(shown[1] === why[shown[0]].why, `the new look's For you (movies and shows): ${from}, ${why[shown[0]].name} saying why (${shown[1]})`);
+      await noError("For you for movies and shows");
+      if (seeded) {
+        await page.evaluate(() => fetch("/api/tv/positions/" + encodeURIComponent("a:movie:tt0000001"), { method: "DELETE" }));
+        await j("/api/tv/addon/foryou?fresh=1");
+      }
+      await page.goto(BASE + "/next/#/discover/view:anime:all");
+    }
     // (0.2.324) an anime you're watching says the episode you're on under its card, as today's Anime tab (Ep 3 / 4)
     {
       const subs = await page.waitForFunction(() => {

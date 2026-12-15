@@ -94,6 +94,14 @@
   changed, Score, Title) as Discover's Anime `anime-sort` Select (`?asort=`, only on your list's views, not This season
   or Trending; `ANIME_SORTS`, `animeListShown`, `animePage`'s sort in `lib/encore/anime.ts`, as the server sorts:
   your score best first, or the show's name). tv_web_test after Seasons: Title and Score orders, none on Trending.
+- **The chain restarted at 13:59 (the owner: "Restart 33"),** with 339 on the end (`list334-339.txt`). gh334.log's
+  gh-ci had died with it, so a helper writes run 49632112927's verdict into it when GitHub finishes.
+- **0.2.340 (step 4: For you for movies and shows; fork `encore-tv-ui-343`):** today's Watch → For you
+  (`/api/tv/addon/foryou`) as a filter of Your list's library after Shows you follow (`FORYOU_GENRE`, `titlePicks`,
+  `refreshTitlesForYou` in `lib/encore/router.ts`), with what it's from and Refresh (`TitlesForYouButtons` in
+  `app/discover/page.tsx`), each pick's reason under its card (`why` as the second tagline; `itemNote` now for titles
+  too). Not a Home row: Home's rows are shared with today's page and the server (`TV_HOME_ROWS`). tv_web_test after
+  Anime's Sort (a movie watched to the end first if nothing was, taken away after).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -831,6 +839,7 @@
 - **0.2.337:** step 4: Hidden from For you (`/hidden`, `app/hidden/page.tsx`) and Live recording for admins (`/admin/live`, `app/admin/live-recording.tsx`), both from Settings → Account; fork `encore-tv-ui-340`. tv_web_test: the hidden video's row and Show again; a recorded channel's row and Stop recording.
 - **0.2.338:** step 4: the Anime tab's Seasons (`/anime/seasons`, `app/anime/seasons.tsx`, `animeSeason`), from Discover's Anime; YouTube's For you list with Refresh and Hidden (`FOR_YOU`, `refreshForYou` in `lib/encore/youtube.ts`); Configure / Your addons open Settings → Movies & shows (`openConfigure`, `configureUrl` `/next/#/settings?tab=movies-shows`, none for kids); fork `encore-tv-ui-341`. tv_web_test: this season's show and film, Film only, the season before; For you's Refresh, its reason under a pick, Hidden.
 - **0.2.339:** step 4: Anime, your list's Sort (Last changed, Score, Title; `?asort=`, `ANIME_SORTS`, `animePage` in `lib/encore/anime.ts`), as today's Your list; fork `encore-tv-ui-342`. tv_web_test: by Title, by Score, none on Trending.
+- **0.2.340:** step 4: For you for movies and shows (today's Watch → For you) as Your list's For you filter, with Refresh and each pick's reason (`titlePicks`, `refreshTitlesForYou` in `lib/encore/router.ts`); fork `encore-tv-ui-343`. tv_web_test: what it's from, a pick saying why.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
