@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.337",
+  "date": "2026-12-15",
+  "title": "The new look has Hidden from For you and Live recording",
+  "notes": [
+   "Hidden from For you, with Show again",
+   "Live recording for admins: channels, recording now, recordings, Check now"
+  ]
+ },
+ {
   "version": "0.2.336",
   "date": "2026-12-15",
   "title": "The new look has the year's recap, its alerts open there, and Server stats has Tailscale's numbers",
@@ -366,17 +375,6 @@
    "Live TV in the new look now plays through the same kind of player today's page uses (hls.js), even where the device could play it itself: a channel that stops for a moment is picked up again where it was (up to 6 tries), instead of showing an error",
    "A seek made with the media keys or the phone's notification now counts: if a piece fails right after, it picks up where you seeked to",
    "In the app, the new look now tells the app which page it's on: on its Home, Back is Home's; everywhere else Back goes back a page. Until now the app kept what today's page last told it (\"a tab\"), which sent Back straight to Home. This is the likely cause of the corner player losing the video; not yet tried on a phone"
-  ]
- },
- {
-  "version": "0.2.293",
-  "date": "2026-12-13",
-  "title": "Server stats → Addon rows, how each addon row has answered this week",
-  "notes": [
-   "Server stats has a new part, Addon rows: every row Home and Discover asked your addons for in the last 7 days, with how often it was asked, failed or came back empty, how many titles it gave and how long it took",
-   "The rows that fail, come back empty or are slow are listed first, marked; the rest are folded away under \"N rows fine\"",
-   "On today's page and in the new look alike. Nothing about who asked or any addon's address is kept, only the addon's name and the row's",
-   "Next to it, once the AIOStreams cut is running on your server: each scraper's health from the cut (built on its branch, not switched on)"
   ]
  }
 ]

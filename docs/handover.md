@@ -59,6 +59,13 @@
   Tailscale: direct or relayed (`TailscaleWays`), and Profiles & server lost its Today's Profiles & server button
   (everything is in the new look). Left on today's page: Sound / the next episode's wait / subtitles' look (kept by
   choice), the app's own player.
+- **0.2.337 (step 4: Hidden from For you, Live recording; fork `encore-tv-ui-340`):** `app/hidden/page.tsx`
+  (`/hidden`: the channels and videos this profile hid, each with Show again: `POST /api/tv/hidden {…, on:false}`),
+  from Settings → Account → More of Encore TV (`hidden-open`, after New for you, so New for you stays the second
+  Open). `app/admin/live-recording.tsx` (`/admin/live`, admins: the channels with quality, keep, On and Stop recording,
+  recording now, the recordings with Delete, Check now; today's `renderAdminLive`), from Account's admin card; a
+  channel page's Record toast points there. tv_web_test: Live recording's row and Stop recording, after a channel's
+  Record live streams; Hidden from For you's row and Show again, after a video's Not interested.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -793,6 +800,7 @@
 - **0.2.334:** b1 Profiles & server (fork `encore-tv-ui-336`): `app/admin/everyone-addons.tsx` adds Encore's own kinds from `kinds[].form` (`shownFor` by/for, "free" = any "free:…"), `LiveLines`/`Coverage` (Live TV's status, guide coverage), Read again (`/api/admin/livetv/<id>/check`), Kids' groups… (`{settings: {kids_groups}}`), Undo (`guidepick`); profiles.tsx no longer points to today's page. The owner's i1 and i2 (fork `encore-tv-ui-337`): `todaysPage()` in `lib/encore/new-look.ts` (sessionStorage `encore.today`; today's `NewLook.open` stays for that tab) as `todays-page` in every menu (`footer` in layout.tsx, TopTabs' `more` → `TopAccountMenu`); `newLookHere` no longer app-only (`inEncoreApp` for the app player switch); today's `NewLook.on` reads the key in a browser too, and web-shared/account.js's browser row has Open it first here / Turn off (`#upd-next-app`, only `encore.newLook`). tv_web_test: after the Addons for everyone check (Live TV's form, a pasted list added, its channels, Read again) and after the Back to Encore TV check (now Today's page; i1 on, sent, stays, off).
 - **0.2.335:** b1 the anime page's Seasons and more (`AnimeSeasons`, the answer's tabs carry `kitsu`), Pair and a TV's Remote in Settings → Account (`PairDialog`, `openRemote`), the server's Downloads (`/server-downloads`, `app/downloads/server.tsx`), Your Real-Debrid (`/debrid`, `app/debrid/page.tsx`); fork `encore-tv-ui-338`. tv_web_test: after One more episode watched (anime seasons), the YouTube Download block (Downloads), the pairing block (Pair, Remote), Your Real-Debrid (Account, then after Get it ready: asked, on the account, Remove).
 - **0.2.336:** step 4: the recap (`/recap`, `app/recap/page.tsx`, `RecapBanner` on Home), alerts opening in the new look (`alertHref`; anime alerts carry `kitsu`), Server stats' Tailscale panel (`TailscaleWays`), Profiles & server without its link to today's; fork `encore-tv-ui-339`. tv_web_test: New for you (a video, an anime, Your week open here), Activity's Your <year> (the cards to the end, Your stats, no banner after); test_alerts (kitsu).
+- **0.2.337:** step 4: Hidden from For you (`/hidden`, `app/hidden/page.tsx`) and Live recording for admins (`/admin/live`, `app/admin/live-recording.tsx`), both from Settings → Account; fork `encore-tv-ui-340`. tv_web_test: the hidden video's row and Show again; a recorded channel's row and Stop recording.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

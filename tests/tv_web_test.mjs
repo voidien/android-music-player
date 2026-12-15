@@ -2837,8 +2837,15 @@ try {
       await page.locator("[data-ui=youtube-channel] [data-name=channel-record]").click({ timeout: 20000 });
       ok(await waitFor(page, (CH) => fetch("/api/tv/admin/live").then((r) => r.json()).then((d) => d.channels.some((c) => c.id === CH)), CH),
         "the new look: an admin's Record live streams on a channel's page, as today's");
-      await page.evaluate((CH) => fetch("/api/tv/admin/live", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel: { id: CH, title: "Fake Channel" }, remove: true }) }), CH);
+      // (0.2.337) Settings → Account → Live recording: the channel's row, and its Stop recording takes it off
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/admin/live");
+      const liveRow = page.locator(`[data-ui=live-channels] [data-name=live-${CH}]`);
+      ok(await liveRow.waitFor({ timeout: 20000 }).then(() => true, () => false), "the new look: Live recording lists the channel being recorded");
+      await liveRow.locator("[data-name=live-remove]").click();
+      ok(await waitFor(page, (CH) => fetch("/api/tv/admin/live").then((r) => r.json()).then((d) => !d.channels.some((c) => c.id === CH)), CH),
+        "the new look: Live recording's Stop recording takes the channel off, on the server");
+      await noError("Live recording");
       // (a fresh page: a new hash alone keeps that video playing small, its page and channel link still there)
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
@@ -2960,6 +2967,16 @@ try {
       ok(await waitFor(page, hiddenVid, true), "the new look: Not interested keeps it out of what's suggested, on the server");
       await page.locator("[data-sonner-toast] button", { hasText: "Undo" }).click({ timeout: 10000 });
       ok(await waitFor(page, hiddenVid, false), "the new look: and Undo takes that back");
+      // (0.2.337) Hidden from For you (Settings → Account): what's hidden, each with Show again
+      await page.evaluate(() => fetch("/api/tv/hidden", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video: { id: "vvvvvvvvvv2", title: "Second Video" } }) }));
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/hidden");
+      const hidRow = page.locator("[data-ui=hidden-list][data-name=video] [data-name=hidden-vvvvvvvvvv2]");
+      ok(await hidRow.waitFor({ timeout: 20000 }).then(() => true, () => false), "the new look: Hidden from For you lists the hidden video");
+      await hidRow.locator("[data-name=show-again]").click();
+      ok(await waitFor(page, hiddenVid, false) && await hidRow.waitFor({ state: "detached", timeout: 10000 }).then(() => true, () => false),
+        "the new look: its Show again lets it be suggested again");
       await noError("a YouTube playlist's Play all and a video's menu");
     }
     // New for you in the new look (0.2.247): a bell with a dot while something's new; its page lists them and clears the dot
