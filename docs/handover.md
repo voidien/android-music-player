@@ -59,6 +59,13 @@
   Tailscale: direct or relayed (`TailscaleWays`), and Profiles & server lost its Today's Profiles & server button
   (everything is in the new look). Left on today's page: Sound / the next episode's wait / subtitles' look (kept by
   choice), the app's own player.
+- **0.2.337 (step 4: Hidden from For you, Live recording; fork `encore-tv-ui-340`):** `app/hidden/page.tsx`
+  (`/hidden`: the channels and videos this profile hid, each with Show again: `POST /api/tv/hidden {…, on:false}`),
+  from Settings → Account → More of Encore TV (`hidden-open`, after New for you, so New for you stays the second
+  Open). `app/admin/live-recording.tsx` (`/admin/live`, admins: the channels with quality, keep, On and Stop recording,
+  recording now, the recordings with Delete, Check now; today's `renderAdminLive`), from Account's admin card; a
+  channel page's Record toast points there. tv_web_test: Live recording's row and Stop recording, after a channel's
+  Record live streams; Hidden from For you's row and Show again, after a video's Not interested.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
