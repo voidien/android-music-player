@@ -3914,8 +3914,9 @@ const Titles = (() => {
     const ready = (v) => !v.other && !v.cut_short && !v.removed && (v.cached !== false || v.rd?.ready);   // (short: clearly shorter than its episode, probe.short_marks)
     // (and in the app, one with colours this device shows right before Dolby Vision only, without a Dolby Vision decoder
     // here: the owner's Pixel, 2026-12-13; the app plays its picture, DvFallback.kt, but its colours are wrong)
-    const right = (v) => ready(v) && !dvOnlyHere(v);
-    if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => right(v) && v.fits !== false) || vs.find(right) || vs.find(ready) || vs[0];
+    const right = (v) => ready(v) && !dvOnlyHere(v) && webOk(v);   // (and one this device decodes: not VC-1 on a phone, 0.2.332)
+    if (!like) return vs.find((v) => v.pinned && ready(v)) || vs.find((v) => right(v) && v.fits !== false) || vs.find(right)
+      || vs.find((v) => ready(v) && webOk(v)) || vs.find(ready) || vs[0];
     const exact = vs.find((v) => v.v === like.v && !v.other);   // (not one marked since: another episode's, Wrong episode?)
     if (exact) return exact;
     let top = null, score = -Infinity;
@@ -3930,12 +3931,24 @@ const Titles = (() => {
   // episode's (null: your addon's first)
   async function similar(kind, item) {
     const mine = lastVersion(kind, item);
-    if (mine || kind !== "series") return mine;
+    if (mine) return mine;
+    if (kind !== "series") return firstHere(kind, item);
     const like = store.get(likeKey(item), null);
-    if (!like) return null;
+    if (!like) return firstHere(kind, item);
     if (like.item === item) return like.v;
     const vs = (await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 })).versions;
     return best(vs, like)?.v || null;
+  }
+  // with nothing picked the server plays the addon's first Ready version, knowing nothing of this device: when that one
+  // wouldn't play right here (a VC-1 picture on a phone or in a browser, Dolby Vision only without a decoder for it; the
+  // owner's Pixel and ThinkPad, 13 Dec), this device's best instead; else null, the server's pick as before (0.2.332)
+  async function firstHere(kind, item) {
+    let vs = [];
+    try { vs = (await api(`/api/tv/addon/streams/${kind}/${enc(item)}`, { timeout: 90000 })).versions || []; } catch { return null; }
+    const ready = (v) => !v.other && !v.cut_short && !v.removed && (v.cached !== false || v.rd?.ready);
+    const first = vs.find(ready);
+    if (!first || vs.some((v) => v.pinned && ready(v)) || (webOk(first) && !dvOnlyHere(first))) return null;
+    return best(vs, null)?.v || null;
   }
   // the episode after this one (Next, and the end of one), with what the player shows for it; null after the last one out
   async function after(it, before = false) {   // (before: the episode before it, for the remote's Previous)
@@ -4009,7 +4022,7 @@ const Titles = (() => {
       : v.season_said ? `⚠ says season ${v.season_said}: maybe another season` : "⚠ maybe another title")   // (addons.other_titles: another year, or a show's episodes; other_seasons: another season)
       : v.removed ? "⚠ Real-Debrid removed this one (a copyright claim): it plays a short notice instead"   // (tv.removed_marks: never picked by itself)
       : v.cut_short ? `⚠ ${v.cut_short.min} min, the episode is ${v.cut_short.of} min: maybe cut short`   // (probe.short_marks: never picked by itself)
-      : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours on this TV" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
+      : webOk(v) ? (dvOnlyHere(v) ? "⚠ Dolby Vision only: wrong colours here" : v.fits === false ? `⚠ may stall on this connection (${Math.round(v.kbps / 1000)} Mbps)` : "")
       : window.EncoreTVAndroid ? "⚠ may not play on this device" : OLD_PICTURE[v.codec] ? `⚠ ${OLD_PICTURE[v.codec]} picture: not in a browser` : "⚠ plays in the Encore TV app";
     return [...lines.map((x) => x.trim()), inside(v.probe), v.from ? `From ${v.from}` : "", rd, shiftNote, warn].filter(Boolean).join("\n");   // (from: an added addon's)   // (the RD mark next to a warning, not instead of it)
   }
@@ -4021,9 +4034,13 @@ const Titles = (() => {
     const subs = [...new Set(p.subs.map((x) => x.lang && langName(x.lang)).filter(Boolean))].join(", ");
     return [sound ? `✓ ${sound}` : "", subs ? `Subtitles: ${subs}` : ""].filter(Boolean).join(" · ");
   }
-  // Dolby Vision without an HDR10 layer (most WEB-DL "DV" files): only boxes with a Dolby Vision decoder show its colours right
+  // Dolby Vision without an HDR10 layer (most WEB-DL "DV" files): only boxes with a Dolby Vision decoder show its colours right;
+  // and only browsers that say they decode it (Safari on Apple devices; not Chrome on the owner's ThinkPad: their d3, 13 Dec)
   function dvOnlyHere(v) {
-    if (!v.dv || v.hdr || !window.EncoreTVAndroid) return false;
+    if (!v.dv || v.hdr) return false;
+    if (!window.EncoreTVAndroid) {
+      try { return !document.createElement("video").canPlayType('video/mp4; codecs="dvh1.05.06"'); } catch { return true; }
+    }
     let caps = ""; try { caps = window.EncoreTVAndroid.decoders?.() || ""; } catch { /* older app */ }
     return !!caps && !/(^|,)dv(:|,|$)/.test(caps);
   }
