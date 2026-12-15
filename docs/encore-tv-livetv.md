@@ -118,7 +118,10 @@ side in `web-shared/admin.js` (`liveStatus`).
   that reads it from the service once and writes fragmented-MP4 HLS (4 s pieces, the last 8 kept) under
   `DATA_DIR/livetv/tune/`; everyone watching that channel fetches the pieces from Encore. The picture is copied as it
   is, the sound made AAC stereo 160k so browsers play it too (fMP4, not MPEG-TS: the page has no TS converter). A tuner
-  nobody has asked for in a minute stops (`LIVETV_IDLE_STOP`). An Xtream service's limit is kept: one more channel than
+  nobody has asked for in a minute stops (`LIVETV_IDLE_STOP`). One someone is watching or recording that brings nothing new for 12 s, or
+  whose ffmpeg stopped, is started again at the source's newest point, its pieces numbered on after a break in the
+  playlist (`Tuner.restart`, `Tuner.playlist`, 0.2.345: the owner's Rugrats repeating its last seconds and 90's Kids
+  recordings stopping after a minute); only restarts after one that made nothing count towards giving up (6 in 10 min). An Xtream service's limit is kept: one more channel than
   it allows is refused, saying what's on. Restarting the server waits while someone watches ("someone is watching Live
   TV").
 - **Never left running**: ffmpeg is started from one lasting thread (`SPAWNER`) with Linux's `PR_SET_PDEATHSIG`, so it
