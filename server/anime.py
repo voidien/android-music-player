@@ -770,7 +770,9 @@ class AnimeRoutes:
         except (app.UpstreamError, LookupError) as er:   # (AniList busy: this season alone)
             app.log("anime show grouping skipped:", str(er)[:120])
             g = {"name": show_name(card["name"]), "seasons": [{**card, "label": "Season 1"}], "extras": []}
-        tab = lambda c: {k: c.get(k) for k in ("id", "label", "name", "format", "year", "episodes", "poster")} | {"entry": public_entry(mine.get(c["id"]))}  # noqa: E731
+        # (each with the Kitsu id the addon plays it by, when the map knows it: the new look opens it there, 0.2.335)
+        tab = lambda c: {k: c.get(k) for k in ("id", "label", "name", "format", "year", "episodes", "poster")} | {  # noqa: E731
+            "entry": public_entry(mine.get(c["id"])), "kitsu": animemap.kitsu_known(c["id"]) if isinstance(c.get("id"), int) else None}
         kitsu = animemap.kitsu_of(aid)
         playable = app.has_feature(self.user, "tv_addons") and bool(app.store.get_addon(self.uid)) and bool(kitsu)
         kind = "movie" if card["movie"] else "series"

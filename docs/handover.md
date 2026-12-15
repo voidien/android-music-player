@@ -36,6 +36,18 @@
   (sessionStorage `encore.today`, which today's `NewLook.open` respects), the switch left on. i1: the new look on this
   device works in a browser too: today's Account → App & updates → Open it first here (`encore.newLook` only, no app
   player), today's bare Home sends you to `/next/`; Turn off there or Switch back in the new look's Settings → Account.
+- **0.2.333 failed once on GitHub (13:02):** Your stats' check counted 60 day bars: Activity's chart is still in the
+  page behind it. The check now counts only `[data-ui=encore-stats-page]`'s (test only; found with a local run of the
+  setup, the addon and that block, the new look built from the fork's branch in a scratch copy).
+- **0.2.335 (b1: the Anime page's seasons, Pair, Remote, Downloads, Your Real-Debrid; fork `encore-tv-ui-338`):**
+  `AnimeSeasons` (`app/item/_components/anime.tsx`): an anime's seasons, films and extras, each opening in the new look
+  as its Kitsu show or film (the anime answer's tabs carry `kitsu`, `animemap.kitsu_known`), today's page only for one
+  with no Kitsu id. Settings → Account: Pair (`PairDialog`, `POST /api/tv/pair`) and a paired TV's Remote
+  (`openRemote`). The server's Downloads (`app/downloads/server.tsx`, `/server-downloads`, admins: in progress with
+  Cancel, ready to save, kept on the server with Save, Remove, Remove all). Your Real-Debrid (`app/debrid/page.tsx`,
+  `/debrid`: who, what was asked for lately and how far it's got, the account's torrents with Remove), from Account
+  and Movies & shows. Left on today's page now: the recap, Profiles & server's other parts, Server stats' links,
+  alerts and players (see `docs/ui-overhaul-research.md` §8).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
