@@ -66,6 +66,23 @@
   recording now, the recordings with Delete, Check now; today's `renderAdminLive`), from Account's admin card; a
   channel page's Record toast points there. tv_web_test: Live recording's row and Stop recording, after a channel's
   Record live streams; Hidden from For you's row and Show again, after a video's Not interested.
+- **0.2.338 (step 4: the Anime tab's Seasons; fork `encore-tv-ui-341`):** `app/anime/seasons.tsx` (`/anime/seasons`,
+  `animeSeason` in `lib/encore/anime.ts`: today's `renderAnimeSeason` from `/api/tv/anime/season`, Previous / Next
+  season, Format, Genre, Sort, More; its choices change the address in place, as Favourites' filters do, since a pushed
+  page stays mounted behind in the page stack), opened by Discover's Anime `Seasons` button (`anime-seasons-open`).
+  Only anime with a Kitsu id the server knows show (as everywhere in the new look); the rest are counted under the
+  grid. YouTube's For you (today's `#/foryou`): a list of its own in Discover's YouTube (`FOR_YOU` in
+  `lib/encore/youtube.ts`, second, never mixed into All since a first ask is slow), with Refresh (`refreshForYou`:
+  `?fresh=1`) and Hidden (`YoutubeForYouButtons` in `app/discover/page.tsx`), its reason under each card (`why` as
+  the video's second tagline, `itemNote` in `lib/format.ts`, `note` on `PosterCard`); Home's For you row has See all.
+  tv_web_test: after Anime's Airing this week: this season's show and film, Film only, the season before; after
+  History's Clear history: For you's Refresh and Hidden. Configure / Your addons (no details for a title, no catalogs)
+  open Settings → Movies & shows in place (`openConfigure` in `lib/paths.ts`; `configureUrl` is
+  `/next/#/settings?tab=movies-shows`, null for a kids profile), and Encore's Account has no stock Configuration row.
+- **335's checks fixed before its run (13:50):** two old checks still expected today's page where 335 moved to the new
+  look's own: an admin's Downloads (`[data-name=server-downloads]` → `/next/#/server-downloads`) and a screen's Remote
+  (the new look's `[data-ui=screen-remote]`); amended into 335 (33afafe) while 334 ran. Worth a grep for
+  `u.pathname === "/"` whenever a page moves to the new look.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -801,6 +818,7 @@
 - **0.2.335:** b1 the anime page's Seasons and more (`AnimeSeasons`, the answer's tabs carry `kitsu`), Pair and a TV's Remote in Settings → Account (`PairDialog`, `openRemote`), the server's Downloads (`/server-downloads`, `app/downloads/server.tsx`), Your Real-Debrid (`/debrid`, `app/debrid/page.tsx`); fork `encore-tv-ui-338`. tv_web_test: after One more episode watched (anime seasons), the YouTube Download block (Downloads), the pairing block (Pair, Remote), Your Real-Debrid (Account, then after Get it ready: asked, on the account, Remove).
 - **0.2.336:** step 4: the recap (`/recap`, `app/recap/page.tsx`, `RecapBanner` on Home), alerts opening in the new look (`alertHref`; anime alerts carry `kitsu`), Server stats' Tailscale panel (`TailscaleWays`), Profiles & server without its link to today's; fork `encore-tv-ui-339`. tv_web_test: New for you (a video, an anime, Your week open here), Activity's Your <year> (the cards to the end, Your stats, no banner after); test_alerts (kitsu).
 - **0.2.337:** step 4: Hidden from For you (`/hidden`, `app/hidden/page.tsx`) and Live recording for admins (`/admin/live`, `app/admin/live-recording.tsx`), both from Settings → Account; fork `encore-tv-ui-340`. tv_web_test: the hidden video's row and Show again; a recorded channel's row and Stop recording.
+- **0.2.338:** step 4: the Anime tab's Seasons (`/anime/seasons`, `app/anime/seasons.tsx`, `animeSeason`), from Discover's Anime; YouTube's For you list with Refresh and Hidden (`FOR_YOU`, `refreshForYou` in `lib/encore/youtube.ts`); Configure / Your addons open Settings → Movies & shows (`openConfigure`, `configureUrl` `/next/#/settings?tab=movies-shows`, none for kids); fork `encore-tv-ui-341`. tv_web_test: this season's show and film, Film only, the season before; For you's Refresh, its reason under a pick, Hidden.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

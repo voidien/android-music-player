@@ -2455,6 +2455,21 @@ try {
     await page.locator("[role=dialog],[role=alertdialog]").getByText("Clear your Encore TV history?").waitFor({ timeout: 10000 });
     await page.keyboard.press("Escape");
     ok(!clearOnLiked, "the new look's YouTube: History has Clear history (asked first), as today's History page; Liked videos hasn't");
+    // (0.2.338) For you, as today's #/foryou: a list of YouTube's own, with Refresh (worked out again) and Hidden
+    await page.goto(BASE + "/next/#/discover/view:yt:all?genre=" + encodeURIComponent("For you"));
+    await page.reload();
+    const fyRefresh = page.locator("[data-ui=youtube-foryou-refresh]");
+    await fyRefresh.waitFor({ timeout: 20000 });
+    const fresh = page.waitForResponse((r) => r.url().includes("/api/tv/recommended?fresh=1"), { timeout: 60000 });
+    await fyRefresh.click();
+    ok((await fresh).status() === 200, "the new look's YouTube: For you, its Refresh works it out again");
+    const why = await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=poster-card-note]")].map((p) => p.textContent.trim())
+      .find((x) => /^(Because you watched .+|From what you watch)$/.test(x)), null, { timeout: 20000 }).then((h) => h.jsonValue(), () => null);
+    ok(!!why, `the new look's YouTube: For you says why under each pick, as today's (${why})`);
+    await noError("YouTube's For you");
+    await page.locator("[data-ui=youtube-hidden]").click();
+    await page.waitForFunction(() => location.hash.startsWith("#/hidden") && !!document.querySelector("[data-ui=hidden-page]"), null, { timeout: 15000 });
+    ok(true, "the new look's YouTube: For you's Hidden opens Hidden from For you");
     // (its place from earlier here forgotten: their player resumes there, and the test clip is 6 s of a "5 min" video)
     await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }));
     await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
@@ -3123,6 +3138,29 @@ try {
       ok(said.some((x) => /^★ \d/.test(x) || /^Ep \d+ /.test(x)), "the new look's Anime: a card's corner says ★ its score or its next episode, as today's (" + said.join(" | ") + ")");
       await page.goto(BASE + "/next/#/discover/view:anime:all");
     }
+    // (0.2.338) Anime's Seasons, as today's tab: the season's anime, a format, the season before
+    {
+      await page.locator("[data-ui=anime-seasons-open]").click({ timeout: 15000 });
+      await page.waitForFunction(() => location.hash.startsWith("#/anime/seasons"), null, { timeout: 10000 });
+      const seasonCards = () => page.$$eval("[data-ui=anime-seasons] a[href]", (as) => [...new Set(as.map((a) => decodeURIComponent(a.getAttribute("href")))
+        .filter((h) => /kitsu:/.test(h)).map((h) => h.replace(/.*\/item\//, "")))]);
+      await page.waitForFunction(() => document.querySelectorAll("[data-ui=anime-seasons] a[href*='kitsu']").length > 1, null, { timeout: 20000 });
+      const all = await seasonCards();
+      ok(all.some((h) => /^series:kitsu:1$/.test(h)) && all.some((h) => /^movie:kitsu:3$/.test(h)), "the new look's Anime: Seasons, this season's anime as their shows and films (" + all.join() + ")");
+      await page.locator("[aria-label=anime-format]").click();
+      await page.getByRole("option", { name: "Film", exact: true }).click();
+      await page.waitForFunction(() => location.hash.includes("format=MOVIE"), null, { timeout: 10000 });
+      const films = await waitFor(page, () => { const h = [...new Set([...document.querySelectorAll("[data-ui=anime-seasons] a[href*='kitsu']")].map((a) => decodeURIComponent(a.getAttribute("href"))))];
+        return h.length && h.every((x) => /movie:kitsu:/.test(x)) && h; });
+      ok(films.length === 1, "the new look's Anime: Seasons by format (Film: " + films.join() + ")");
+      const was = (await page.textContent("[data-ui=season-name]")).trim();
+      await page.click("[data-name=season-prev]");
+      const now = await waitFor(page, (was) => { const n = document.querySelector("[data-ui=season-name]")?.textContent.trim();
+        return n && n !== was && location.hash.includes("season=") && location.hash.includes("format=MOVIE") && n; }, was);
+      ok(true, `the new look's Anime: Seasons, the season before (${was} → ${now}), the format kept`);
+      await noError("Anime's Seasons");
+      await page.goto(BASE + "/next/#/discover/view:anime:all");
+    }
     // (0.2.324) an anime you're watching says the episode you're on under its card, as today's Anime tab (Ep 3 / 4)
     {
       const subs = await page.waitForFunction(() => {
@@ -3549,6 +3587,8 @@ try {
     await page.goto(BASE + "/next/#/settings?tab=account");
     const moreCard = page.locator("[data-ui=settings-card][data-name=encore-more]");
     await moreCard.waitFor({ timeout: 15000 });
+    // (0.2.338) no stock Configuration row (AIOStreams' configure page): Encore's addons are Settings → Movies & shows
+    ok(!(await page.getByText("Addons, catalogs and profiles are set up on the configuration page.").count()), "the new look's Account: no Configuration row (addons are in Movies & shows)");
     ok(/New for you/.test(await moreCard.innerText()) && /Pair with another profile's TV/.test(await moreCard.innerText()),
       "the new look's Account: More of Encore TV, with New for you and Pair with another profile's TV");
     // (0.2.237) Your other settings first: today's Account

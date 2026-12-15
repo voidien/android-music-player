@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.338",
+  "date": "2026-12-15",
+  "title": "The new look's Anime has Seasons, and YouTube has For you with Refresh",
+  "notes": [
+   "Anime → Seasons in the new look: by season, format, genre and sort",
+   "YouTube's For you in Discover, with Refresh, why each was picked, and Hidden; See all on Home's For you row",
+   "Your addons buttons open Settings → Movies & shows in the new look"
+  ]
+ },
+ {
   "version": "0.2.337",
   "date": "2026-12-15",
   "title": "The new look has Hidden from For you and Live recording",
@@ -365,16 +375,6 @@
    "In a browser, the browser's own Back from the player now does what Settings → Player → Back in the player says too (the mini player, your pick at 21:50); before, it always stopped",
    "Still not tried on a real phone. Settings → Player → Back in the player sets it back to Stop",
    "Also, behind the scenes: the release check now keeps waiting until GitHub's run has finished (at 02:27 it gave up on 0.2.295 while the run was still going)"
-  ]
- },
- {
-  "version": "0.2.294",
-  "date": "2026-12-13",
-  "title": "Live TV in the new look picked up again after a stall; the app's Back no longer jumps to Home",
-  "notes": [
-   "Live TV in the new look now plays through the same kind of player today's page uses (hls.js), even where the device could play it itself: a channel that stops for a moment is picked up again where it was (up to 6 tries), instead of showing an error",
-   "A seek made with the media keys or the phone's notification now counts: if a piece fails right after, it picks up where you seeked to",
-   "In the app, the new look now tells the app which page it's on: on its Home, Back is Home's; everywhere else Back goes back a page. Until now the app kept what today's page last told it (\"a tab\"), which sent Back straight to Home. This is the likely cause of the corner player losing the video; not yet tried on a phone"
   ]
  }
 ]
