@@ -166,6 +166,19 @@
   (`ytchannel:`; an @handle by the `id` in `/api/tv/channel/@handle`'s answer, else a search), a search (YouTube);
   anything else: a toast and Home. Today's `NewLook.open` also forwards a cold start at `#/open?u=…` to
   `/next/#/open?u=…` (it used to open it on today's page). tv_web_test after the new look's playlist page.
+- **0.2.347 (a gap: the new look wasn't a screen):** a TV showing the new look wasn't in a phone's Cast to a screen
+  (only today's page listened, `web-shared/screens.js` `Screen`; in the app it plays through today's page, so the TV
+  showed up only once something played). Fork `encore-tv-ui-349`: `lib/encore/screen.ts` (`startScreen`, from
+  `WebLayout` per profile) listens on `/api/tv/screens/events` under today's id and name for this device (`tv.screenId`
+  via `deviceId()` in `lib/encore/playback.ts`, now exported; `tv.screenName`; on where today's is: `tv.screen`, else a
+  TV). Play: in the app, handed to today's page as it came (sessionStorage `encore.fromPhone` + `/#/from-phone`:
+  `fromPhone` in web-tv/app.js runs it through `Screen.run`, new in screens.js), so it plays as today's screen does
+  (version, time, Playing from your phone; Stop's way back lands on #/from-phone, which goes back to `/next/`); in a
+  browser `phonePlayPath` → the new look's player. Key: the app's `remoteKey`, else a synthetic keydown (Back: Escape,
+  else history.back). Stop: `stopPlayback` on the player's page. Its state report says nothing plays (true in the app;
+  in a browser what the new look plays isn't reported yet). Not yet: Type with your phone into the new look's boxes,
+  tracks, volume, sleep while the new look itself plays in a browser. tv_web_test after 0.2.346's link checks
+  (a browser, then the app's FAKE bridge).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
