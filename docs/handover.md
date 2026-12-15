@@ -83,6 +83,17 @@
   look's own: an admin's Downloads (`[data-name=server-downloads]` → `/next/#/server-downloads`) and a screen's Remote
   (the new look's `[data-ui=screen-remote]`); amended into 335 (33afafe) while 334 ran. Worth a grep for
   `u.pathname === "/"` whenever a page moves to the new look.
+- **334's checks fixed before its second run (13:50):** at a phone's width Today's page is in the sidebar and in the
+  account menu both, so `[data-name=todays-page]` matched two (run 49630225235, strict mode); the two checks now use
+  `[role=menuitem][data-name=todays-page]` (amended into 334, 58b6baa). Watch for that whenever a data-name is in a
+  menu too.
+- **The release chain was stopped at 13:50** (Claude Code ended it: the PC low on memory). From then each release is
+  done by hand: wait on the candidate's GitHub run, then `tools/release.sh gh`, sync main and the fork's `encore`, remove
+  the worktree, rebase the next with `--onto <release> <its base>` (the `list` lines: version, base, fork branch).
+- **0.2.339 (step 4: Anime, your list's Sort; fork `encore-tv-ui-342`):** today's Anime → Your list's Sort (Last
+  changed, Score, Title) as Discover's Anime `anime-sort` Select (`?asort=`, only on your list's views, not This season
+  or Trending; `ANIME_SORTS`, `animeListShown`, `animePage`'s sort in `lib/encore/anime.ts`, as the server sorts:
+  your score best first, or the show's name). tv_web_test after Seasons: Title and Score orders, none on Trending.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -819,6 +830,7 @@
 - **0.2.336:** step 4: the recap (`/recap`, `app/recap/page.tsx`, `RecapBanner` on Home), alerts opening in the new look (`alertHref`; anime alerts carry `kitsu`), Server stats' Tailscale panel (`TailscaleWays`), Profiles & server without its link to today's; fork `encore-tv-ui-339`. tv_web_test: New for you (a video, an anime, Your week open here), Activity's Your <year> (the cards to the end, Your stats, no banner after); test_alerts (kitsu).
 - **0.2.337:** step 4: Hidden from For you (`/hidden`, `app/hidden/page.tsx`) and Live recording for admins (`/admin/live`, `app/admin/live-recording.tsx`), both from Settings → Account; fork `encore-tv-ui-340`. tv_web_test: the hidden video's row and Show again; a recorded channel's row and Stop recording.
 - **0.2.338:** step 4: the Anime tab's Seasons (`/anime/seasons`, `app/anime/seasons.tsx`, `animeSeason`), from Discover's Anime; YouTube's For you list with Refresh and Hidden (`FOR_YOU`, `refreshForYou` in `lib/encore/youtube.ts`); Configure / Your addons open Settings → Movies & shows (`openConfigure`, `configureUrl` `/next/#/settings?tab=movies-shows`, none for kids); fork `encore-tv-ui-341`. tv_web_test: this season's show and film, Film only, the season before; For you's Refresh, its reason under a pick, Hidden.
+- **0.2.339:** step 4: Anime, your list's Sort (Last changed, Score, Title; `?asort=`, `ANIME_SORTS`, `animePage` in `lib/encore/anime.ts`), as today's Your list; fork `encore-tv-ui-342`. tv_web_test: by Title, by Score, none on Trending.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

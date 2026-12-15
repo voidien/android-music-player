@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.339",
+  "date": "2026-12-15",
+  "title": "The new look's Anime can sort your list by Last changed, Score or Title",
+  "notes": [
+   "Anime in the new look: your list sorted by Last changed, Score or Title"
+  ]
+ },
+ {
   "version": "0.2.338",
   "date": "2026-12-15",
   "title": "The new look's Anime has Seasons, and YouTube has For you with Refresh",
@@ -362,19 +370,6 @@
    "It now scales the same way and follows the same Size, so on your TV its text, cards and title page should be today's size. Change Size on today's page (Account → Size) and both follow",
    "Cards are today's size exactly: about seven across at 70%, as you asked at 22:45",
    "Its menu has twelve items to today's seven, so only the menu shrinks, as far as it must to fit the screen's height. Say if you'd rather have fewer menu items at today's size"
-  ]
- },
- {
-  "version": "0.2.295",
-  "date": "2026-12-13",
-  "title": "In the app on a phone, the corner player: Back keeps the video playing small over the page",
-  "notes": [
-   "In the Encore TV app on a phone, Back from a video (or moving to another tab) no longer stops it: the app's video goes on playing small in the corner, over the new look's mini player, as today's page's corner player does",
-   "Tap the corner video to open the player again; close the mini player to stop it",
-   "Why it failed on your phone last night: the app still had the Back that today's page last gave it (\"go Home\"), so Back from the video went to Home and stopped the video. Since 0.2.294 the new look tells the app its own Back. And a second cause, found when GitHub's checks failed on this release: leaving the player read every way out as \"replace\", so even a plain Back stopped the video. Fixed too, so the phone's Back also leaves it in the corner",
-   "In a browser, the browser's own Back from the player now does what Settings → Player → Back in the player says too (the mini player, your pick at 21:50); before, it always stopped",
-   "Still not tried on a real phone. Settings → Player → Back in the player sets it back to Stop",
-   "Also, behind the scenes: the release check now keeps waiting until GitHub's run has finished (at 02:27 it gave up on 0.2.295 while the run was still going)"
   ]
  }
 ]

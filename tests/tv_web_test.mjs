@@ -3161,6 +3161,40 @@ try {
       await noError("Anime's Seasons");
       await page.goto(BASE + "/next/#/discover/view:anime:all");
     }
+    // (0.2.339) Anime, your list's Sort, as today's Your list: Last changed, Score, Title (the server's order)
+    {
+      const post = (b) => page.evaluate((b) => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(b) }).then((r) => r.status), b);
+      const had = {};
+      for (const id of [1003, 1006]) had[id] = await page.evaluate((id) => fetch("/api/tv/anime/" + id).then((r) => r.json()).then((d) => d.anime.entry), id);
+      await post({ id: 1003, status: "COMPLETED", score: 5 });
+      await post({ id: 1006, status: "COMPLETED", score: 9 });
+      const order = () => page.$$eval("main a[href]", (as) => [...new Set(as.map((a) => decodeURIComponent(a.getAttribute("href")))
+        .map((h) => (h.match(/kitsu:(3|6)$/) || [])[1]).filter(Boolean))].join());
+      const pick = async (name, hash) => {
+        await page.locator("[aria-label=anime-sort]:visible").click();
+        await page.getByRole("option", { name, exact: true }).click();
+        await page.waitForFunction((h) => location.hash.includes(h), hash, { timeout: 10000 });
+      };
+      await page.goto(BASE + "/next/#/discover/view:anime:all");
+      await page.reload();
+      await page.locator("[aria-label=anime-sort]:visible").waitFor({ timeout: 15000 });
+      await pick("Title", "asort=title");
+      const byTitle = await waitFor(page, () => { const o = [...new Set([...document.querySelectorAll("main a[href]")].map((a) => decodeURIComponent(a.getAttribute("href")))
+        .map((h) => (h.match(/kitsu:(3|6)$/) || [])[1]).filter(Boolean))].join(); return o === "3,6" && o; });
+      ok(byTitle === "3,6", "the new look's Anime: your list by Title (Anime Film before Test Show (anime))");
+      await pick("Score", "asort=score");
+      const byScore = await waitFor(page, () => { const o = [...new Set([...document.querySelectorAll("main a[href]")].map((a) => decodeURIComponent(a.getAttribute("href")))
+        .map((h) => (h.match(/kitsu:(3|6)$/) || [])[1]).filter(Boolean))].join(); return o === "6,3" && o; });
+      ok(byScore === "6,3", "the new look's Anime: your list by Score, best first (" + (await order()) + ")");
+      await page.goto(BASE + "/next/#/discover/view:anime:all?genre=Trending");
+      await page.waitForFunction(() => /Trending/.test(document.body?.innerText || ""), null, { timeout: 15000 });
+      await page.waitForTimeout(500);
+      ok(!(await page.locator("[aria-label=anime-sort]:visible").count()), "the new look's Anime: no Sort for Trending (only your list)");
+      await noError("Anime's Sort");
+      for (const id of [1003, 1006]) await post(had[id] ? { id, status: had[id].status, score: had[id].score || 0 } : { id, remove: true });
+      await page.goto(BASE + "/next/#/discover/view:anime:all");
+    }
     // (0.2.324) an anime you're watching says the episode you're on under its card, as today's Anime tab (Ep 3 / 4)
     {
       const subs = await page.waitForFunction(() => {
