@@ -737,6 +737,7 @@ class Tuner:
         self.started = time.time()
         self.proc = None
         self.error = None
+        self.stopping = False
 
     def start(self):
         if not iptv.address_ok(self.c["url"]):
@@ -744,7 +745,7 @@ class Tuner:
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir, exist_ok=True)
         h = self.c.get("headers") or {}
-        cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-user_agent", h.get("User-Agent") or iptv.UA]
+        cmd = [FFMPEG, "-hide_banner", "-loglevel", "level+verbose", "-nostdin", "-user_agent", h.get("User-Agent") or iptv.UA]
         extra = "".join(f"{k}: {v}\r\n" for k, v in h.items() if k != "User-Agent")
         if extra:
             cmd += ["-headers", extra]
@@ -762,11 +763,46 @@ class Tuner:
         threading.Thread(target=self._errors, daemon=True).start()
 
     def _errors(self):
+        """Reads what ffmpeg says: its errors (why it didn't start), and what happened at an ad break, one log line
+        for each (what the owner's "it repeats the last seconds at an ad" needs; never an address)."""
+        proc, notes, last = self.proc, [], 0.0
         try:
-            for line in self.proc.stderr:
-                self.error = line.decode("utf-8", "replace").strip()[:200] or self.error
+            for raw in proc.stderr:
+                note = ff_note(raw.decode("utf-8", "replace"))
+                now = time.time()
+                if notes and now - last > BREAK_QUIET:
+                    self._told(notes)
+                    notes = []
+                if not note:
+                    continue
+                if note[0] == "error":
+                    self.error = note[1] or self.error
+                    continue
+                notes.append(note)
+                last = now
         except (OSError, ValueError):
             pass
+        if notes:
+            self._told(notes)
+        code = proc.wait()
+        if not self.stopping:
+            STOPPED[(self.aid, self.key)] = time.time()
+            app.log(f"Live TV {self.name}: its tuner stopped by itself after {_took(time.time() - self.started)} "
+                    f"(ffmpeg {code}{f': {self.error}' if self.error else ''})")
+
+    def _told(self, notes):
+        """One log line for what happened around an ad break: the source's new part, its clock evened out, pieces it
+        skipped, a playlist or a piece it couldn't read."""
+        said = []
+        for what, label in (("break", "a new part in the source"), ("seq", "its pieces numbered anew"),
+                            ("skip", "pieces skipped"), ("reload", "its list not read again"), ("segment", "a piece not read")):
+            got = [n for n in notes if n[0] == what]
+            if got:
+                said.append(f"{label}{f' ({sum(int(n[1] or 0) for n in got)})' if what == 'skip' else ''}{f' ×{len(got)}' if len(got) > 1 and what != 'skip' else ''}")
+        jumps = [n[1] for n in notes if n[0] == "jump"]
+        if jumps:
+            said.append("its clock evened out (" + ", ".join(f"{j / 1e6:+.1f} s" for j in jumps[:6]) + ")")
+        app.log(f"Live TV {self.name} ({_took(time.time() - self.started)} in): " + "; ".join(said))
 
     def alive(self):
         return self.proc is not None and self.proc.poll() is None
@@ -779,6 +815,7 @@ class Tuner:
             return False
 
     def stop(self):
+        self.stopping = True
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
             try:
@@ -786,6 +823,42 @@ class Tuner:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+# what the tuner's ffmpeg says (-loglevel level+verbose: "[level] text") that's worth knowing: the source's new part
+# (an ad break: its playlist's EXT-X-DISCONTINUITY), its clock jumping (evened out: -dts_delta_threshold), its pieces
+# numbered anew or skipped, a playlist or piece it couldn't read; and errors
+_FF_LINE_RE = re.compile(r"\[(panic|fatal|error|warning|info|verbose)\]\s*(.*)$")
+_FF_NOTES = ((re.compile(r"timestamp discontinuity.*?:\s*(-?\d+), new offset"), "jump"),
+             (re.compile(r"Skip \('#EXT-X-DISCONTINUITY'\)"), "break"),
+             (re.compile(r"Media sequence change \((-?\d+) -> (-?\d+)\)"), "seq"),
+             (re.compile(r"skipping (\d+) segments ahead"), "skip"),
+             (re.compile(r"Failed to reload playlist"), "reload"),
+             (re.compile(r"Failed to open segment"), "segment"))
+_FF_ADDRESS_RE = re.compile(r"[a-z][a-z0-9+.-]*://\S+|'[^']*'", re.I)
+BREAK_QUIET = 20       # seconds with nothing new: what happened around an ad break is logged as one line
+STOPPED = {}           # (addon id, channel key) -> when its tuner last stopped by itself (the next tune-in says so)
+
+
+def ff_note(line):
+    """("jump", µs) / ("break", None) / ("seq", old) / ("skip", n) / ("reload", None) / ("segment", None) /
+    ("error", text without addresses) for a line of the tuner's ffmpeg worth knowing; else None."""
+    m = _FF_LINE_RE.search(line.strip())
+    if not m:
+        return None
+    level, text = m.groups()
+    for rx, what in _FF_NOTES:
+        g = rx.search(text)
+        if g:
+            return what, int(g.group(1)) if g.groups() else None
+    if level in ("panic", "fatal", "error"):
+        return "error", _FF_ADDRESS_RE.sub("…", text).strip()[:200]
+    return None
+
+
+def _took(sec):
+    sec = int(sec)
+    return f"{sec // 60} min {sec % 60} s" if sec >= 60 else f"{sec} s"
 
 
 def _die_with_us():
@@ -826,6 +899,9 @@ def tune(row, s, c):
             t = Tuner(row, c)
             t.start()
             TUNERS[k] = t
+            gone = STOPPED.pop(k, None)
+            app.log(f"Live TV {c['name']}: tuned in" + (f", {_took(time.time() - gone)} after its tuner stopped by itself"
+                                                       if gone and time.time() - gone < 600 else ""))
     t.used = time.time()
     end = time.time() + TUNE_WAIT
     while not t.ready() and time.time() < end and t.alive():
