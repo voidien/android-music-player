@@ -7156,6 +7156,22 @@ try {
     await remote.locator('[data-key="back"]').click();
     await tv.waitForFunction(() => window.__rk.join(",") === "up,back", null, { timeout: 10000 });
     ok(true, "the new look's remote: the arrows and Back go to the screen as its own remote's");
+    // (0.2.350) Type with your phone in the app, as today's TypeNote: this remote open but the app not in front, and the
+    // screen opens a text box: the app's notification says which; its reply types there, with Enter; it goes once the box closes
+    await rp.evaluate(() => { window.__tn = []; window.EncoreTVAndroid = { typeRequest: (j) => window.__tn.push(j === "null" ? null : JSON.parse(j)), typeNotifyOn: () => true };
+      Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+    await tv.evaluate(() => { const i = document.createElement("input"); i.type = "search"; i.id = "tn-box"; i.setAttribute("aria-label", "Search"); document.body.append(i); i.dataset.typing = "1"; });
+    const tn = await rp.waitForFunction(() => window.__tn.at(-1)?.label === "Search" && window.__tn.at(-1), null, { timeout: 10000 })
+      .then((h) => h.jsonValue(), () => rp.evaluate(() => window.__tn));
+    ok(tn?.screen === "Remote test TV" && tn.kind === "search" && !!tn.field && tn.locked === false,
+      "the new look's remote in the app, not in front: the typing notification says which screen and which box " + JSON.stringify(tn));
+    await rp.evaluate((f) => window.__encoreTVNative(JSON.stringify({ type: "typereply", text: "dogs", field: f })), tn?.field || "");
+    ok(await tv.waitForFunction(() => document.querySelector("#tn-box")?.value === "dogs", null, { timeout: 10000 }).then(() => true, () => false),
+      "the new look's remote in the app: the notification's reply types it into the screen's box");
+    await tv.evaluate(() => document.querySelector("#tn-box").remove());
+    ok(await rp.waitForFunction(() => window.__tn.at(-1) === null, null, { timeout: 10000 }).then(() => true, () => false),
+      "the new look's remote in the app: the notification goes once the screen's box closes");
+    await rp.evaluate(() => { delete document.hidden; delete window.EncoreTVAndroid; document.dispatchEvent(new Event("visibilitychange")); });
     await remote.locator("[data-name=remote-leave]").click();
     await remote.waitFor({ state: "detached", timeout: 10000 });
     ok(!(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "stop" || l[0] === "end"))), "the new look's remote: Leave it playing closes it, the screen plays on");
