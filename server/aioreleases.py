@@ -26,7 +26,7 @@ import problems
 app = None
 
 URL = os.environ.get("AIOSTREAMS_RELEASES_URL", "https://api.github.com/repos/Viren070/AIOStreams/releases?per_page=100")
-CUT_BASE = os.environ.get("AIOSTREAMS_CUT_BASE", "v2.39.1")   # the cut's upstream release (encore/CUT.md on `streams`)
+CUT_BASE = os.environ.get("AIOSTREAMS_CUT_BASE", "v2.39.2")   # the cut's upstream release (encore/CUT.md on `streams`)
 EVERY = 12 * 3600
 SECTIONS = {"features": "features", "bug fixes": "fixes", "performance improvements": "fixes", "reverts": "fixes",
             "⚠ breaking changes": "breaking", "breaking changes": "breaking"}

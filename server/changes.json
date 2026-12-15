@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.342",
+  "date": "2026-12-15",
+  "title": "The new look has AIOStreams' newest web app fixes, and Server stats knows your AIOStreams is on v2.39.2",
+  "notes": [
+   "The new look: AIOStreams' web app v2.39.2 (search, TV, gamepad and subtitle fixes)",
+   "Server stats → AIOStreams: your AIOStreams and the new look both on v2.39.2"
+  ]
+ },
+ {
   "version": "0.2.341",
   "date": "2026-12-15",
   "title": "Live TV writes down what happens at an ad break, to find why some channels repeat their last seconds",
@@ -356,15 +365,6 @@
   "title": "The new look's SponsorBlock release check made steadier (nothing changes for you)",
   "notes": [
    "Nothing changes for you: one of the release checks is steadier"
-  ]
- },
- {
-  "version": "0.2.298",
-  "date": "2026-12-13",
-  "title": "The new look's Server stats shows AIOStreams' new releases too",
-  "notes": [
-   "The new look's Server stats (Account → Server stats) now has the same \"AIOStreams\" part as today's page, after Addon rows: what our two copies start from, each AIOStreams release since then with what it adds, fixes and breaks, a security fix marked, and a link to its notes on GitHub",
-   "\"Check now\" asks GitHub at once, as on today's page"
   ]
  }
 ]
