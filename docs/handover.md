@@ -133,6 +133,11 @@
   extracted again): upstream's search waiting a second, player tooltips and WebGPU off on TVs (our TV counts:
   `currentHost().tv`), standard gamepads only, the video unloaded when the player closes, HDR subtitle brightness and
   a subtitle font of your own. `aioreleases.CUT_BASE` v2.39.2.
+- **0.2.343 (a gap found in 339's side-by-side pictures):** a movie's collection in the new look (fork
+  `encore-tv-ui-346`: `lib/encore/collection.ts` reads `api_tv_addon_collection`, `MovieCollection` in
+  `app/item/_components/movie-collection.tsx` above More like this): release order, or Story order where the titles
+  give one (kept per collection on the device, `encore.collectionOrder.<id>`, as today's), This one / ✓ Seen / Watch
+  next / the year under each card. tv_web_test before the 0.2.324 anime check.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
