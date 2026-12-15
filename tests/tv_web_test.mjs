@@ -2913,6 +2913,24 @@ try {
           `the new look ${where}: a screen your phones see, by this device's name`);
         const cmd = (body) => page.evaluate(([sid, body]) => fetch(`/api/tv/screens/${sid}/command`, { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body) }).then((r) => r.status), [sid, body]);
+        if (!inApp) {
+          // (0.2.348) Type with your phone: a box open here is open on the phone's remote; what's typed fills it, Enter
+          // searches; with none open, Search opens for it
+          await np.goto(BASE + "/next/#/search?in=youtube");
+          await np.locator("input[data-ui=search-input], [data-ui=search-input] input").first().focus({ timeout: 20000 });
+          ok(await waitFor(page, (sid) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === sid && x.text?.field && x.text.kind === "search")), sid, { timeout: 15000 }),
+            "the new look as a screen: a text box open on it is open on the phone's remote (Type with your phone)");
+          const field = await np.evaluate(() => document.activeElement?.dataset?.tt);
+          await cmd({ cmd: "type", text: "Tes", field });
+          await cmd({ cmd: "type", text: "Test", field, enter: true });
+          ok(await np.waitForFunction(() => /q=Test/.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
+            `the new look as a screen: typed on the phone, into its box, and Enter searches (${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          await np.goto(BASE + "/next/#/history");
+          await np.waitForTimeout(1500);
+          await cmd({ cmd: "type", text: "Fake" });
+          ok(await np.waitForFunction(() => location.hash.startsWith("#/search") && [...document.querySelectorAll("input[data-ui=search-input], [data-ui=search-input] input")].some((i) => i.value === "Fake"), null, { timeout: 15000 }).then(() => true, () => false),
+            "the new look as a screen: typed on the phone with no box open, Search opens with it");
+        }
         const sent = await cmd({ cmd: "play", video: { id: "vvvvvvvvvv1", title: "First Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 5 });
         if (!inApp) {
           const playing = await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv1\?.*start=5000/.test(decodeURIComponent(location.hash)), null, { timeout: 20000 }).then(() => true, () => false);

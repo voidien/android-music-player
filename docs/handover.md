@@ -179,6 +179,12 @@
   in a browser what the new look plays isn't reported yet). Not yet: Type with your phone into the new look's boxes,
   tracks, volume, sleep while the new look itself plays in a browser. tv_web_test after 0.2.346's link checks
   (a browser, then the app's FAKE bridge).
+- **0.2.348 (the new look as a screen, part 2: Type with your phone):** fork `encore-tv-ui-350`, `lib/encore/screen.ts`:
+  a text box with the focus (`TEXT`, `isBox`; a `data-tt` id each) is told to the server (`/api/tv/screens/<id>/text`,
+  150 ms later, again after a reconnect), so the phone's remote opens its box; a `type` command fills the box it names
+  (else the open one, else Search opened for it: `searchBox`) through its own value setter (`setText`: React hears
+  it), and `enter` as its Enter key (the Search box's own onKeyDown searches). On a TV a box counts as open while it
+  has the focus (the new look has no TextLock). tv_web_test in the browser half of 0.2.347's checks.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

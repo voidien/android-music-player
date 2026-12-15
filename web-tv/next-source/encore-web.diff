@@ -25639,10 +25639,10 @@ index 000000000..6a31746f1
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/screen.ts b/packages/web/src/lib/encore/screen.ts
 new file mode 100644
-index 000000000..61efc9374
+index 000000000..87b45b646
 --- /dev/null
 +++ b/packages/web/src/lib/encore/screen.ts
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,384 @@
 +/*
 + * Encore TV: this device as a screen your phones can play on and drive, as today's page is one (web-shared/screens.js
 + * `Screen`, Encore TV's config in web-tv/app.js). A TV running the new look wasn't one: Cast to a screen on a phone
@@ -25658,6 +25658,9 @@ index 000000000..61efc9374
 + *    look's player plays it.
 + *  - The remote's arrows, OK and Back move about the new look (the app's own key presses where it has them).
 + *  - Stop closes the new look's player (in a browser).
++ *  - Type with your phone (0.2.348, today's `TypeIn`): a text box with the focus here is told to the server
++ *    (`/api/tv/screens/<id>/text`: which box, its name and kind), so the phone's remote opens one to type in; what's
++ *    typed there fills it (React hears it), Enter as its Enter. With none open, Search opens for it.
 + * It says what it plays (`/api/tv/screens/<id>/state`) every 5 s for 10 minutes after a phone's last command, as
 + * today's does; nothing plays in the new look in the app, so there it says nothing is.
 + */
@@ -25817,6 +25820,33 @@ index 000000000..61efc9374
 +  toast(t`Playing from your phone`);
 +}
 +
++/** A box a phone can type into (today's `TypeIn.TEXT`). */
++const TEXT =
++  'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden]):not([type=file]), textarea';
++const KINDS = ['search', 'password', 'email', 'url', 'number', 'tel'];
++type Box = HTMLInputElement | HTMLTextAreaElement;
++const isBox = (el: unknown): el is Box =>
++  (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
++  el.matches(TEXT) &&
++  !el.disabled;
++const boxLabel = (el: Box) =>
++  (el.getAttribute('aria-label') || el.placeholder || 'Text').slice(0, 80);
++const boxKind = (el: Box) =>
++  el instanceof HTMLInputElement && KINDS.includes(el.type) ? el.type : 'text';
++/** Sets a box's text so React hears it (its own setter, then an input event: its suggestions follow). */
++function setText(el: Box, text: string): void {
++  const proto =
++    el instanceof HTMLTextAreaElement
++      ? HTMLTextAreaElement.prototype
++      : HTMLInputElement.prototype;
++  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, text);
++  el.dispatchEvent(new Event('input', { bubbles: true }));
++}
++const searchBox = () =>
++  document.querySelector<Box>(
++    'input[data-ui=search-input], [data-ui=search-input] input'
++  );
++
 +/**
 + * Listens while signed in (the layout, once per profile); gives back its stop. A stream the server ends (a restart
 + * after an update, too many open) is opened again 2 s later, then twice as long each time up to a minute.
@@ -25830,6 +25860,12 @@ index 000000000..61efc9374
 +  let driven = 0;
 +  let timer: ReturnType<typeof setInterval> | undefined;
 +  let stopped = false;
++  // Type with your phone (today's `TypeIn`): the box open here, what the server was last told, the last letters sent
++  let cur: Box | null = null;
++  let sent: string | null = null;
++  let telling: ReturnType<typeof setTimeout> | undefined;
++  let want: PhoneCommand | null = null;
++  let seq = 0;
 +
 +  const report = () => {
 +    if (Date.now() - driven > 600000) {
@@ -25850,11 +25886,86 @@ index 000000000..61efc9374
 +    setTimeout(report, 400);
 +    if (!timer) timer = setInterval(report, 5000);
 +  };
++  // (a moment later: moving between boxes, or a page drawn again, isn't a close and an open)
++  const tell = () => {
++    clearTimeout(telling);
++    telling = setTimeout(() => {
++      if (!es) return;
++      const el = cur?.isConnected ? cur : null;
++      const body = el
++        ? {
++            open: true,
++            field: el.dataset.tt,
++            label: boxLabel(el),
++            kind: boxKind(el),
++            value: el.type === 'password' ? '' : el.value,
++          }
++        : { open: false };
++      const key = el ? `${el.dataset.tt}|${boxLabel(el)}|${boxKind(el)}` : '';
++      if (key === sent) return;
++      sent = key;
++      void encore(
++        'POST',
++        `/api/tv/screens/${encodeURIComponent(id)}/text`,
++        body
++      ).catch(() => {
++        sent = null;
++      });
++    }, 150);
++  };
++  const focusIn = (e: FocusEvent) => {
++    if (!isBox(e.target)) return;
++    if (!e.target.dataset.tt) e.target.dataset.tt = `t${++seq}`;
++    cur = e.target;
++    tell();
++  };
++  const focusOut = (e: FocusEvent) => {
++    if (cur !== e.target) return;
++    cur = null;
++    tell();
++  };
++  /** Where a phone's typing goes: the box it names, or the one open; else Search, opened for it. */
++  const box = async (field: unknown): Promise<Box | null> => {
++    const named =
++      typeof field === 'string' && field
++        ? document.querySelector(`[data-tt="${CSS.escape(field)}"]`)
++        : null;
++    if (isBox(named) && named.isConnected) return named;
++    if (cur?.isConnected) return cur;
++    if (!location.hash.startsWith('#/search')) navigate(to.search());
++    for (let i = 0; i < 60; i++) {
++      const q = searchBox();
++      if (q) return q;
++      await new Promise((r) => setTimeout(r, 50));
++    }
++    return null;
++  };
++  const type = async (c: PhoneCommand) => {
++    want = c; // (letters come quickly: the last one wins)
++    const el = await box(c.field);
++    if (!el || want !== c) return;
++    const text = typeof c.text === 'string' ? c.text.slice(0, 300) : '';
++    if (el.value !== text) setText(el, text);
++    if (document.activeElement !== el) el.focus({ preventScroll: true });
++    if (c.enter === true) {
++      if (el.form) el.form.requestSubmit();
++      else
++        el.dispatchEvent(
++          new KeyboardEvent('keydown', {
++            key: 'Enter',
++            code: 'Enter',
++            bubbles: true,
++            cancelable: true,
++          })
++        );
++    }
++  };
 +  const handle = (c: PhoneCommand) => {
 +    if (c?.type !== 'command') return;
 +    drive();
 +    if (c.cmd === 'play') play(c);
 +    else if (c.cmd === 'key' && typeof c.key === 'string') pressKey(c.key);
++    else if (c.cmd === 'type') void type(c);
 +    else if (c.cmd === 'stop') {
 +      driven = 0;
 +      // (its page showing: off it, as the player's own Stop; else the mini player goes)
@@ -25868,6 +25979,8 @@ index 000000000..61efc9374
 +    ));
 +    e.onopen = () => {
 +      wait = 2000;
++      sent = null; // (a new line: it says again which box is open)
++      tell();
 +    };
 +    e.onmessage = (m) => {
 +      try {
@@ -25897,11 +26010,18 @@ index 000000000..61efc9374
 +    }
 +  };
 +  window.addEventListener('online', online);
++  document.addEventListener('focusin', focusIn);
++  document.addEventListener('focusout', focusOut);
++  if (isBox(document.activeElement))
++    focusIn({ target: document.activeElement } as unknown as FocusEvent);
 +  listen();
 +  return () => {
 +    stopped = true;
 +    window.removeEventListener('online', online);
++    document.removeEventListener('focusin', focusIn);
++    document.removeEventListener('focusout', focusOut);
 +    clearTimeout(again);
++    clearTimeout(telling);
 +    clearInterval(timer);
 +    es?.close();
 +    es = null;

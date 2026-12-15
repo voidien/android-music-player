@@ -222,7 +222,7 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   **Cast to a screen** (0.2.276, i5, the owner's pick, `features/screens/screens.tsx`): a Cast item in the navigation
   (after New for you; not on a kids profile) opens a window with your open screens (`GET /api/tv/screens`, the same
   list as today's cast button: a TV, or a phone or computer with Use this device as a screen on) and what each
-  plays; picking one opens its remote (0.2.280, below). No "Play this on…" yet. With none open it says how to add one. Since 0.2.347 the new look is a screen itself (`lib/encore/screen.ts`, under today's id and name for the device): a phone's Play goes, in the app, through today's page (`#/from-phone`), in a browser to the new look's player; the remote's arrows, OK and Back move about it.
+  plays; picking one opens its remote (0.2.280, below). No "Play this on…" yet. With none open it says how to add one. Since 0.2.347 the new look is a screen itself (`lib/encore/screen.ts`, under today's id and name for the device): a phone's Play goes, in the app, through today's page (`#/from-phone`), in a browser to the new look's player; the remote's arrows, OK and Back move about it. Since 0.2.348 Type with your phone too: a box with the focus there opens one on the phone's remote, and what's typed fills it (Enter as its Enter; with none open, Search opens).
   **Home as YouTube-forward as today's** (0.2.282, the owner's i7, reversing my N4 default that left YouTube off
   Home; `lib/encore/home.ts`, `features/home/encore-rows.tsx`, `app/home/page.tsx`): in Encore's build Home has today's
   rows (`HomeRows` in web-tv/app.js), in the profile's Edit Home order and choices (settings `tv_home`, the same
