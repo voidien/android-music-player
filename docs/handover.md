@@ -6,6 +6,8 @@
   "Stretch 6"):** b1 rebuild today's pages in the new look in this order: Your other settings, Your stats, Profiles &
   server, the Anime page (seasons, arcs, filler), a channel's search, then Pair, Remote, Downloads, Your Real-Debrid;
   side-by-side gaps along the way. b2 no switch; b3 TV app builds are build and test only; b4 no Zilean/SSH.
+  **Answered 12:47:** b1 and b2 as above; b3 a TV app build may be published if a fix needs it; b4 SSH to iota is OK
+  this stretch, for Zilean only (the public Zilean stays until ours answers the same); i1 yes, i2 yes (both 0.2.334).
 - **0.2.332:** the owner's d3 (Dolby Vision only last in a browser that can't decode it) and the first play's pick
   (`Titles.firstHere`).
 - **0.2.333 (b1, part 1 of Your other settings):** the fork's `app/settings/encore.tsx`: `EncoreSkipping` (Skipping in
@@ -27,6 +29,13 @@
   year/all over shows and movies, channels (`TopList`), videos, genres; the Sunday alert `tv_week_alert`; Download your
   history) and `EveryoneStatsPage` (`/stats/everyone`, admins: `/api/tv/stats/household`). Activity's Your stats opens
   it (no longer today's `#/stats`). `features/stats/your-stats.tsx` exports `DaysChart`, `TopList`, `timeOf`.
+- **0.2.334 (b1, Profiles & server; the owner's i1 and i2):** the fork's `app/admin/everyone-addons.tsx` adds Encore's
+  own kinds (Live TV's lists, Xtream) from the server's `kinds[].form`, with Live TV's status and guide coverage, Read
+  again, Kids' groups… and Undo for a guide picked by hand; nothing on Profiles & server points to today's page now.
+  i2: Today's page (`todaysPage`, `lib/encore/new-look.ts`) in every menu: back to today's page for that tab
+  (sessionStorage `encore.today`, which today's `NewLook.open` respects), the switch left on. i1: the new look on this
+  device works in a browser too: today's Account → App & updates → Open it first here (`encore.newLook` only, no app
+  player), today's bare Home sends you to `/next/`; Turn off there or Switch back in the new look's Settings → Account.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -758,6 +767,7 @@
 - **0.2.331:** under the player, an episode's facts line (`aboutPlay` in web-tv/app.js) leaves out the show's runtime (the addon's: "2 min" for Fringe, the owner's Pixel 20:47); tv_web_test's "the playing page" check.
 - **0.2.332:** the owner's d3: `dvOnlyHere` in a browser asks `canPlayType('video/mp4; codecs="dvh1.05.06"')` (today's page and the fork's `lib/encore/playback.ts`); a first play with nothing picked: `Titles.firstHere` picks this device's `best(vs, null)` (whose `right` now needs `webOk`) only when the addon's first ready version wouldn't play right here, else the server's pick; tv_web_test's "nothing picked: a browser plays a version it shows right first…".
 - **0.2.333:** b1 parts 1 and 2. Part 1 (fork `encore-tv-ui-333`): `app/settings/encore.tsx` (`EncoreSkipping`: `show_skip`, `anime_audio`, `anime_skip`; `EncoreSponsorBlock`: `sponsorblock`; `EncorePinLock`: `/api/lock/state|pin|pin/remove|idle`), placed in `playback.tsx` (the new look's own segment selects left out in Encore's build) and `account.tsx` (not kids); `segmentsOf` sets `EncoreAction` from show/anime choices; `SPONSOR_DEFAULTS` exported. tv_web_test after "the new look's Your other settings: today's Account": the cards save the profile's settings, PIN set and removed. Part 2 (fork `encore-tv-ui-334`): `app/settings/encore-addons.tsx` (`EncoreAddonsSection`: `AddonLinks`, `MoreAddons`, `MyServices`, `Trakt`, `Debrid`), the `movies-shows` section in `page.tsx` (Encore, not kids); `IntroDbKey` in encore.tsx's Skipping in shows; account.tsx's Your other settings help says what's left. tv_web_test after "Encore's settings in the new look": your addons by name, the add box, Reload, a service on and off, a Real-Debrid key added and removed. Your stats (fork `encore-tv-ui-335`): `app/stats/page.tsx` `YourStatsPage` (`/stats`) and `EveryoneStatsPage` (`/stats/everyone`), Activity's button navigates there; tv_web_test after "Activity has your last 30 days…": the tiles, chart, counted since, this year's titles, This week, Everyone's.
+- **0.2.334:** b1 Profiles & server (fork `encore-tv-ui-336`): `app/admin/everyone-addons.tsx` adds Encore's own kinds from `kinds[].form` (`shownFor` by/for, "free" = any "free:…"), `LiveLines`/`Coverage` (Live TV's status, guide coverage), Read again (`/api/admin/livetv/<id>/check`), Kids' groups… (`{settings: {kids_groups}}`), Undo (`guidepick`); profiles.tsx no longer points to today's page. The owner's i1 and i2 (fork `encore-tv-ui-337`): `todaysPage()` in `lib/encore/new-look.ts` (sessionStorage `encore.today`; today's `NewLook.open` stays for that tab) as `todays-page` in every menu (`footer` in layout.tsx, TopTabs' `more` → `TopAccountMenu`); `newLookHere` no longer app-only (`inEncoreApp` for the app player switch); today's `NewLook.on` reads the key in a browser too, and web-shared/account.js's browser row has Open it first here / Turn off (`#upd-next-app`, only `encore.newLook`). tv_web_test: after the Addons for everyone check (Live TV's form, a pasted list added, its channels, Read again) and after the Back to Encore TV check (now Today's page; i1 on, sent, stays, off).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

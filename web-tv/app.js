@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.333";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.334";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -8846,11 +8846,14 @@ const Kids = (() => {
 const NewLook = (() => {
   const KEY = "encore.newLook", PLAYER = "encore.next.appPlayer", TRIES = "encore.newLook.tries";   // (the new look's lib/encore/new-look.ts)
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* none here */ } return null; };
-  const on = () => !!window.EncoreTVAndroid && store(KEY) === "1";
+  // (0.2.334, the owner's i1: a browser too, from the same Account row; the new look's menu's Today's page stays here
+  // for that tab, the switch left on: its lib/encore/new-look.ts `todaysPage`)
+  const on = () => store(KEY) === "1";
+  const stayHere = () => { try { return sessionStorage.getItem("encore.today") === "1"; } catch { return false; } };
   // (at today's Home as the app opens; or, from Who's watching?, at #/who: the new look's Switch profile)
   const home = (who) => (who ? /^#?\/?(who)?$/ : /^#?\/?$/).test(location.hash);
   async function open(who = false, ask = false) {   // -> true when it's on its way there (ask: with Who's watching? open)
-    if (!on() || !home(who)) return false;
+    if (!on() || stayHere() || !home(who)) return false;
     const lock = await api("/api/lock/state", { timeout: 4000 }).catch(() => null);
     if (lock?.locked || !home(who)) return false;
     // (a start that never reached its pages counts: after two, this device is back on today's page, its WebView
@@ -8858,7 +8861,8 @@ const NewLook = (() => {
     const tries = Number(store(TRIES) || 0);
     if (tries >= 2) {
       for (const k of [KEY, PLAYER, TRIES]) store(k, null);
-      setTimeout(() => toast("The new look didn't open on this device, so the app is back on today's page. Account → App & updates → Try it to try again", 9000), 1500);
+      setTimeout(() => toast(window.EncoreTVAndroid ? "The new look didn't open on this device, so the app is back on today's page. Account → App & updates → Try it to try again"
+        : "The new look didn't open in this browser, so it's back on today's page. Account → App & updates → Open it first here to try again", 9000), 1500);
       return false;
     }
     store(TRIES, String(tries + 1));

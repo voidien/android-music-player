@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.334",
+  "date": "2026-12-15",
+  "title": "The new look's Profiles & server adds Live TV and Encore's other addons, Today's page is in its menu, and a browser can open the new look first",
+  "notes": [
+   "The new look's Profiles & server: Live TV and Encore's other addons added from their own forms, with their channels, guide coverage, Read again, Kids' groups and Undo",
+   "Today's page in every one of the new look's menus",
+   "Open the new look first in a browser (today's Account → App & updates)"
+  ]
+ },
+ {
   "version": "0.2.333",
   "date": "2026-12-15",
   "title": "The new look has Your stats, and its Settings has your skipping, anime, SponsorBlock, PIN lock and Movies & shows settings",
@@ -367,16 +377,6 @@
    "A film's or show's page on a TV starts at the top, as today's, with the poster beside it, not halfway down the screen",
    "Its title is smaller, about today's size",
    "Each button has its name under its icon (From the start, Versions, Trailer, Watched, Favourite), so nothing is a bare icon from across the room",
-   "Not yet seen on the box: the screenshots here were taken at the TV's 1280 × 720"
-  ]
- },
- {
-  "version": "0.2.290",
-  "date": "2026-12-13",
-  "title": "The new look on a TV, today's menu and ring",
-  "notes": [
-   "The menu down the side is today's again: narrow, each icon over its name (New and Cast for the long ones), You at the bottom; the page starts a little way from it, as today's",
-   "The ring round what has focus is today's: 3 px in Encore's red, a little out from it, on cards and buttons alike",
    "Not yet seen on the box: the screenshots here were taken at the TV's 1280 × 720"
   ]
  }
