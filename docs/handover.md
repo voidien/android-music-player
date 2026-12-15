@@ -6,6 +6,8 @@
   "Stretch 6"):** b1 rebuild today's pages in the new look in this order: Your other settings, Your stats, Profiles &
   server, the Anime page (seasons, arcs, filler), a channel's search, then Pair, Remote, Downloads, Your Real-Debrid;
   side-by-side gaps along the way. b2 no switch; b3 TV app builds are build and test only; b4 no Zilean/SSH.
+  **Answered 12:47:** b1 and b2 as above; b3 a TV app build may be published if a fix needs it; b4 SSH to iota is OK
+  this stretch, for Zilean only (the public Zilean stays until ours answers the same); i1 yes, i2 yes (both 0.2.334).
 - **0.2.332:** the owner's d3 (Dolby Vision only last in a browser that can't decode it) and the first play's pick
   (`Titles.firstHere`).
 - **0.2.333 (b1, part 1 of Your other settings):** the fork's `app/settings/encore.tsx`: `EncoreSkipping` (Skipping in
@@ -27,6 +29,13 @@
   year/all over shows and movies, channels (`TopList`), videos, genres; the Sunday alert `tv_week_alert`; Download your
   history) and `EveryoneStatsPage` (`/stats/everyone`, admins: `/api/tv/stats/household`). Activity's Your stats opens
   it (no longer today's `#/stats`). `features/stats/your-stats.tsx` exports `DaysChart`, `TopList`, `timeOf`.
+- **0.2.334 (b1, Profiles & server; the owner's i1 and i2):** the fork's `app/admin/everyone-addons.tsx` adds Encore's
+  own kinds (Live TV's lists, Xtream) from the server's `kinds[].form`, with Live TV's status and guide coverage, Read
+  again, Kids' groups… and Undo for a guide picked by hand; nothing on Profiles & server points to today's page now.
+  i2: Today's page (`todaysPage`, `lib/encore/new-look.ts`) in every menu: back to today's page for that tab
+  (sessionStorage `encore.today`, which today's `NewLook.open` respects), the switch left on. i1: the new look on this
+  device works in a browser too: today's Account → App & updates → Open it first here (`encore.newLook` only, no app
+  player), today's bare Home sends you to `/next/`; Turn off there or Switch back in the new look's Settings → Account.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

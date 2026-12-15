@@ -697,10 +697,37 @@ try {
   const deskSize = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("[data-ui=mobile-nav-item][aria-label=Account]").click({ timeout: 10000 });
-  await Promise.all([page.waitForURL(BASE + "/", { timeout: 15000 }), page.locator("[data-name=leave-new-look]").click({ timeout: 10000 })]);
+  await Promise.all([page.waitForURL(BASE + "/", { timeout: 15000 }), page.locator("[data-name=todays-page]").click({ timeout: 10000 })]);
   await page.setViewportSize(deskSize);
   page.off("pageerror", onNextErr);
-  ok(!nextErrs.length, "the new look: Back to Encore TV under You, and nothing went wrong on it" + (nextErrs.length ? `: ${nextErrs[0]}` : ""));
+  ok(!nextErrs.length, "the new look: Today's page under You (the owner's i2, 0.2.334), and nothing went wrong on it" + (nextErrs.length ? `: ${nextErrs[0]}` : ""));
+  // (0.2.334, the owner's i1 and i2) the new look first in a browser: Account → App & updates → Open it first here; today's
+  // Home then opens it; Today's page in its menu stays on today's page in that tab; Turn off
+  {
+    await page.goto(BASE + "/#/account");
+    await page.waitForSelector(".upd-panel #upd-next-app", { timeout: 15000 });
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 }), page.click(".upd-panel #upd-next-app")]);
+    const keys = () => page.evaluate(() => [localStorage.getItem("encore.newLook"), localStorage.getItem("encore.next.appPlayer"), sessionStorage.getItem("encore.today")].join());
+    const turnedOn = await keys();
+    await page.goto(BASE + "/");
+    await page.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 }).catch(() => {});
+    const sent = await page.evaluate(() => location.pathname);
+    await page.waitForSelector("[data-ui=home-rows]", { timeout: 20000 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("[data-ui=mobile-nav-item][aria-label=Account]").click({ timeout: 10000 });
+    await Promise.all([page.waitForURL((u) => u.pathname === "/", { timeout: 15000 }), page.locator("[data-name=todays-page]").click({ timeout: 10000 })]);
+    await page.setViewportSize(deskSize);
+    await page.waitForSelector("#home-more h2", { timeout: 20000 }).catch(() => {});
+    const stayed = await page.evaluate(() => location.pathname);
+    ok(turnedOn === "1,," && sent === "/next/" && stayed === "/",
+      "the new look first in a browser (i1): Open it first here, today's Home sends you there, its menu's Today's page stays here " + JSON.stringify({ turnedOn, sent, stayed }));
+    await page.goto(BASE + "/#/account");
+    await page.waitForSelector(".upd-panel #upd-next-app[data-on='1']", { timeout: 15000 });
+    await page.click(".upd-panel #upd-next-app");
+    await page.waitForSelector(".upd-panel #upd-next-app[data-on='0']", { timeout: 10000 });
+    ok((await keys()).startsWith(","), "…and Turn off: today's page opens first again");
+    await page.evaluate(() => sessionStorage.removeItem("encore.today"));
+  }
   await page.goto(BASE + "/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
@@ -3331,6 +3358,41 @@ try {
       const gone = added && await waitFor(page, (id) => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => !d.addons.some((a) => a.id === id)), added).catch(() => false);
       ok(!!(added && onAll && gone), "the new look's Profiles & server: Addons for everyone (add by link, on for everyone, remove after asking)" + (added && onAll && gone ? "" : " " + JSON.stringify({ added, onAll, gone })));
       await noError("Addons for everyone");
+    }
+    // (0.2.334) Encore's own addons in the new look's Profiles & server: Live TV's form shows the fields for what it
+    // reads; a pasted M3U list added from it; its channels said under it; Read again; removed
+    {
+      const ev = page.locator("[data-ui=admin-part][data-name=everyone-addons]");
+      const before = await page.evaluate(() => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => d.addons.map((a) => a.id)));
+      const pick = async (name, option) => {
+        await ev.locator(`button[aria-label="${name}"]`).click();
+        await page.getByRole("option", { name: option, exact: true }).click();
+      };
+      await pick("everyone-addon-kind", "Live TV (IPTV)");
+      const fields = () => ev.locator("form").evaluate((f) => [...f.querySelectorAll("[name^=everyone-addon-],button[aria-label^=everyone-addon-]")]
+        .map((e) => (e.getAttribute("name") || e.getAttribute("aria-label")).replace("everyone-addon-", "")).filter((n, i, a) => a.indexOf(n) === i).join(","));
+      const forM3u = await fields();
+      await pick("everyone-addon-source", "An M3U playlist (pasted)");
+      const forPaste = await fields();
+      const m3u = await (await fetch(`http://127.0.0.1:${MEDIA}/iptv/list.m3u`)).text();
+      await ev.locator("textarea[name=everyone-addon-text]").fill(m3u);
+      await ev.locator("input[name=everyone-addon-name]").fill("Look 334");
+      await ev.getByRole("button", { name: "Add it", exact: true }).click();
+      const added = await waitFor(page, (was) => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => d.addons.find((a) => !was.includes(a.id) && a.kind === "iptv" && a.name === "Look 334")?.id || null), before).catch(() => null);
+      const row = ev.locator(`[data-name=addon-${added}]`);
+      let said = "";
+      if (added) {
+        await row.locator("[data-name=reread]").click();
+        said = await page.waitForFunction((id) => {
+          const t = document.querySelector(`[data-name=addon-${id}] [data-ui=live-status]`)?.textContent || "";
+          return /[1-9]\d* channels?/.test(t) && t;
+        }, added, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => "");
+        await page.evaluate((id) => fetch(`/api/admin/tv/addons/${id}`, { method: "DELETE" }), added);
+      }
+      ok(/\bsource\b/.test(forM3u) && /url/.test(forM3u) && !/text|username/.test(forM3u) && /text/.test(forPaste) && !/url|username/.test(forPaste) && !!added && /kids profiles see/.test(said),
+        "the new look's Profiles & server: Live TV added from its own form (the fields for what it reads, a pasted list), its channels said, Read again "
+        + JSON.stringify({ forM3u, forPaste, added: !!added, said }));
+      await noError("Encore's own addons");
     }
     // Profiles & server's second piece (0.2.251): each profile's Encore TV switches, Server settings (save, Test)
     {

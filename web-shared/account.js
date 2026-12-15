@@ -115,7 +115,10 @@ window.AccountKit = (cfg) => {
     function newLookOn() { try { return localStorage.getItem(NEW_LOOK) === "1"; } catch { return false; } }
     function newLookSet(on) {
       try {
-        for (const k of [NEW_LOOK, APP_PLAYER]) if (on) localStorage.setItem(k, "1"); else localStorage.removeItem(k);
+        // (a browser, 0.2.334: no app player to hand to, so only the switch)
+        for (const k of B() ? [NEW_LOOK, APP_PLAYER] : [NEW_LOOK]) if (on) localStorage.setItem(k, "1"); else localStorage.removeItem(k);
+        if (!on) localStorage.removeItem(APP_PLAYER);
+        else sessionStorage.removeItem("encore.today");   // (the new look's menu's Today's page kept this tab here: no longer)
         localStorage.removeItem("encore.newLook.tries");   // (web-tv/app.js NewLook counts the starts that didn't open it)
       } catch { /* none here */ }
     }
@@ -142,7 +145,8 @@ window.AccountKit = (cfg) => {
       const newLook = newLookOn();
       const nextRow = cfg.app !== "tv" ? ""
         : native ? `<div class="sb-row"><span><b>Encore TV's new look</b><br><span class="muted small">${newLook ? "On for this device: the app opens at it" : "Being built: try it on this device (the app opens at it; its Settings → Account bring you back)"}</span></span><button class="btn" id="upd-next-app" data-on="${newLook ? 1 : 0}">${newLook ? "Turn off" : "Try it"}</button></div>`
-        : `<div class="sb-row"><span><b>Encore TV's new look</b><br><span class="muted small">Being built: a peek at what's coming</span></span><a class="btn" href="/next/" id="upd-next">Try it</a></div>`;
+        : `<div class="sb-row"><span><b>Encore TV's new look</b><br><span class="muted small">${newLook ? "Opens first in this browser (its menu's Today's page comes back here)" : "Being built: a peek at what's coming, or open it first in this browser"}</span></span>
+            <span class="link-acts"><a class="btn" href="/next/" id="upd-next">Try it</a><button class="btn" id="upd-next-app" data-on="${newLook ? 1 : 0}">${newLook ? "Turn off" : "Open it first here"}</button></span></div>`;
       const sourceRow = `<div class="sb-row"><span><b>Source code</b><br><span class="muted small">${native ? `Encore's code, under the GNU AGPL-3.0: in a browser, ${esc(location.host)}/api/source` : "Encore's code, under the GNU AGPL-3.0: yours to read and change"}</span></span>${native ? "" : '<a class="btn" href="/api/source" download>Download</a>'}</div>`;
       return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}${nextRow}${sourceRow}</div>`;
     }
@@ -177,7 +181,7 @@ window.AccountKit = (cfg) => {
         [...info.server.coming].sort((a, b) => cmp(b.version, a.version)).slice(0, 6)));
       $("#upd-change")?.addEventListener("click", () => B().changeServer());
       $("#upd-next-app")?.addEventListener("click", () => {
-        if (newLookOn()) { newLookSet(false); toast("The app opens at today's page again"); redraw(); }
+        if (newLookOn()) { newLookSet(false); toast(B() ? "The app opens at today's page again" : "Today's page opens first again here"); redraw(); }
         else { newLookSet(true); location.assign("/next/"); }
       });
       $("#upd-server")?.addEventListener("click", async (e) => {
