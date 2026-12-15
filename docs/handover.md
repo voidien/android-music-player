@@ -66,6 +66,23 @@
   recording now, the recordings with Delete, Check now; today's `renderAdminLive`), from Account's admin card; a
   channel page's Record toast points there. tv_web_test: Live recording's row and Stop recording, after a channel's
   Record live streams; Hidden from For you's row and Show again, after a video's Not interested.
+- **0.2.338 (step 4: the Anime tab's Seasons; fork `encore-tv-ui-341`):** `app/anime/seasons.tsx` (`/anime/seasons`,
+  `animeSeason` in `lib/encore/anime.ts`: today's `renderAnimeSeason` from `/api/tv/anime/season`, Previous / Next
+  season, Format, Genre, Sort, More; its choices change the address in place, as Favourites' filters do, since a pushed
+  page stays mounted behind in the page stack), opened by Discover's Anime `Seasons` button (`anime-seasons-open`).
+  Only anime with a Kitsu id the server knows show (as everywhere in the new look); the rest are counted under the
+  grid. YouTube's For you (today's `#/foryou`): a list of its own in Discover's YouTube (`FOR_YOU` in
+  `lib/encore/youtube.ts`, second, never mixed into All since a first ask is slow), with Refresh (`refreshForYou`:
+  `?fresh=1`) and Hidden (`YoutubeForYouButtons` in `app/discover/page.tsx`), its reason under each card (`why` as
+  the video's second tagline, `itemNote` in `lib/format.ts`, `note` on `PosterCard`); Home's For you row has See all.
+  tv_web_test: after Anime's Airing this week: this season's show and film, Film only, the season before; after
+  History's Clear history: For you's Refresh and Hidden. Configure / Your addons (no details for a title, no catalogs)
+  open Settings → Movies & shows in place (`openConfigure` in `lib/paths.ts`; `configureUrl` is
+  `/next/#/settings?tab=movies-shows`, null for a kids profile), and Encore's Account has no stock Configuration row.
+- **335's checks fixed before its run (13:50):** two old checks still expected today's page where 335 moved to the new
+  look's own: an admin's Downloads (`[data-name=server-downloads]` → `/next/#/server-downloads`) and a screen's Remote
+  (the new look's `[data-ui=screen-remote]`); amended into 335 (33afafe) while 334 ran. Worth a grep for
+  `u.pathname === "/"` whenever a page moves to the new look.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
