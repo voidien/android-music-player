@@ -2867,6 +2867,33 @@ try {
       await page.waitForFunction(() => [...document.querySelectorAll("h1[data-ui=item-title]")].some((h) => /Fake Playlist/.test(h.textContent))
         && /Second Video/.test(document.querySelector("[data-ui=section][data-name=collection]")?.textContent || ""), null, { timeout: 20000 });
       ok(/Fake Channel/.test(await page.locator("[data-ui=channel-link]").innerText()), "the new look: a YouTube playlist's page, its videos and its channel");
+      // (0.2.346) a YouTube link another app hands the app (#/open?u=…, MainActivity's linkIn): the new look opens it, as
+      // today's openLink: a channel by its @handle (its id from the server), a playlist, a video from its time, a search;
+      // anything else says so and goes Home. Today's page, opened at one with the new look on, hands it over.
+      const opens = async (link, want, name) => {
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/open?u=" + encodeURIComponent(link));
+        const got = await page.waitForFunction((want) => new RegExp(want).test(decodeURIComponent(location.hash)), want, { timeout: 20000 })
+          .then(() => true, () => false);
+        ok(got, `the new look: a YouTube link handed over opens ${name} (${link} → ${decodeURIComponent(await page.evaluate(() => location.hash))})`);
+      };
+      await opens("https://www.youtube.com/@fake", `^#/item/ytchannel:${CH}$`, "its channel, by its handle");
+      await opens("https://m.youtube.com/playlist?list=PLfakeplaylist01", "^#/item/ytlist:PLfakeplaylist01$", "its playlist");
+      await opens("https://youtu.be/vvvvvvvvvv1?t=30", "^#/play/video:vvvvvvvvvv1\\?.*start=30000", "its video, from its time");
+      await opens("https://www.youtube.com/results?search_query=Test", "^#/search\\?.*q=Test.*in=youtube", "a YouTube search");
+      await opens("https://example.com/watch?v=vvvvvvvvvv1", "^#/$", "Home, for a link it can't open");
+      ok(/isn't a link Encore TV can open/.test(await page.locator("[data-sonner-toaster]").innerText().catch(() => "")),
+        "…and says it isn't a link Encore TV can open");
+      await page.goto("about:blank");
+      await page.goto(BASE + "/#/");
+      await page.evaluate(() => localStorage.setItem("encore.newLook", "1"));
+      await page.goto("about:blank");
+      await page.goto(BASE + "/#/open?u=" + encodeURIComponent("https://www.youtube.com/channel/" + CH));
+      const handed = await page.waitForURL((u) => u.pathname === "/next/" && decodeURIComponent(u.hash) === "#/item/ytchannel:" + CH, { timeout: 20000 })
+        .then(() => true, () => false);
+      ok(handed, "today's page, opened at a YouTube link with the new look on, hands it to the new look (" + page.url() + ")");
+      await page.evaluate(() => { for (const k of ["encore.newLook", "encore.next.appPlayer", "encore.newLook.tries"]) localStorage.removeItem(k); });
+      await noError("a YouTube link handed over");
       await page.goto(BASE + "/next/#/search?in=youtube&q=Test");
       await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.textContent || "";
         return /Fake Channel/.test(r) && /Fake Playlist/.test(r); }, null, { timeout: 20000 });

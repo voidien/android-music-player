@@ -158,6 +158,14 @@
   the tuner's `gen`, `record._files`). Why it stalls is still open: 0.2.341's ad-break lines, in the owner's next
   export, should say (the owner: no SSH to iota for the log, they export it). Tests: tests/test_livetv_restart.py
   (a real ffmpeg frozen with SIGSTOP, then killed), livetv_test.py, test_live_record.py.
+- **0.2.346 (a gap: a YouTube link shared to the app, with the new look on):** the app opens a link another app hands
+  it (a browser, Discord, Share: MainActivity `linkIn`) at `#/open?u=<link>`; the new look had no such route, so it
+  showed There is nothing here (a running app sets the hash in place). Fork `encore-tv-ui-348`: `lib/encore/ytlink.ts`
+  (`parseYtLink`, today's `web-shared/links.js` rules) and `app/open/page.tsx` (`OpenLinkPage`, route `/open` in
+  `router.tsx`): a video plays from its time (`to.play('video:<id>', '', t)`), a playlist (`ytlist:`), a channel
+  (`ytchannel:`; an @handle by the `id` in `/api/tv/channel/@handle`'s answer, else a search), a search (YouTube);
+  anything else: a toast and Home. Today's `NewLook.open` also forwards a cold start at `#/open?u=…` to
+  `/next/#/open?u=…` (it used to open it on today's page). tv_web_test after the new look's playlist page.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

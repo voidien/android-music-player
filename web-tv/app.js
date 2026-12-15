@@ -8851,7 +8851,9 @@ const NewLook = (() => {
   const on = () => store(KEY) === "1";
   const stayHere = () => { try { return sessionStorage.getItem("encore.today") === "1"; } catch { return false; } };
   // (at today's Home as the app opens; or, from Who's watching?, at #/who: the new look's Switch profile)
-  const home = (who) => (who ? /^#?\/?(who)?$/ : /^#?\/?$/).test(location.hash);
+  // (or at a YouTube link another app handed the app, #/open?u=…: the new look opens it, its app/open/page.tsx)
+  const link = () => (/^#\/open\?u=/.test(location.hash) ? location.hash : "");
+  const home = (who) => (who ? /^#?\/?(who)?$/ : /^#?\/?$/).test(location.hash) || !!link();
   async function open(who = false, ask = false) {   // -> true when it's on its way there (ask: with Who's watching? open)
     if (!on() || stayHere() || !home(who)) return false;
     const lock = await api("/api/lock/state", { timeout: 4000 }).catch(() => null);
@@ -8866,7 +8868,7 @@ const NewLook = (() => {
       return false;
     }
     store(TRIES, String(tries + 1));
-    location.replace(ask ? "/next/?who=1" : "/next/");
+    location.replace((ask ? "/next/?who=1" : "/next/") + link());
     return true;
   }
   return { on, open };
