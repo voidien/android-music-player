@@ -24,6 +24,7 @@ import urllib.parse
 
 import addons
 import anime
+import animemap
 
 app = None   # the server module (app.py), set by setup() (tv.setup calls it)
 
@@ -65,7 +66,8 @@ def anime_alert(card, episode):
     name = card.get("show_name") or card.get("name") or "Anime"
     part = f" ({card['part']})" if card.get("part") else ""
     return {"key": f"anime:{card['id']}:{episode}", "kind": "anime", "title": name + part, "sub": f"Episode {episode} is out",
-            "thumb": card.get("poster"), "link": f"#/anime/{card['id']}", "item": {"type": "anime", "id": card["id"], "episode": episode}}
+            "thumb": card.get("poster"), "link": f"#/anime/{card['id']}", "kitsu": animemap.kitsu_known(card["id"]),
+            "item": {"type": "anime", "id": card["id"], "episode": episode}}
 
 
 def video_alert(v):
@@ -115,6 +117,7 @@ def coming_episode(e, reminder=False):
     link = f"#/anime/{e['anilist']}" if e.get("anilist") else f"#/title/series/{urllib.parse.quote(e['show'], safe='')}?s={e['season']}"
     return {"key": "ep:" + e["id"], "kind": "episode", "title": e.get("name") or "", "sub": sub, "thumb": e.get("thumb") or e.get("poster"),
             "at": at, "day": (e.get("released") or "")[:10], "timed": timed, "link": link, "group": e.get("anilist") or e.get("show"),
+            "kitsu": animemap.kitsu_known(e["anilist"]) if e.get("anilist") else None,
             "reminder": reminder, "item": e}
 
 
@@ -123,7 +126,7 @@ def coming_anime(card, episode, at, reminder=False):
     part = f" ({card['part']})" if card.get("part") else ""
     return {"key": f"anime:{card['id']}:{episode}", "kind": "anime", "title": name + part, "sub": f"Episode {episode}",
             "thumb": card.get("banner") or card.get("poster"), "at": at, "day": None, "timed": True, "link": f"#/anime/{card['id']}",
-            "group": card["id"], "reminder": reminder, "item": {"type": "anime", "id": card["id"], "episode": episode}}
+            "kitsu": animemap.kitsu_known(card["id"]), "group": card["id"], "reminder": reminder, "item": {"type": "anime", "id": card["id"], "episode": episode}}
 
 
 def airing_soon(uid, now, end):

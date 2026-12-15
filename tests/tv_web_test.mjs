@@ -2966,7 +2966,10 @@ try {
     {
       const fakeAlerts = { now: 2000, seen: 1000, unread: 1, items: [
         { key: "ep:a:series:tt0000002:2:3", kind: "episode", title: "Test Show", sub: "S2 E3 · Episode 3", thumb: null, link: "#/play/a%3Aseries%3Att0000002%3A2%3A3", at: 1500 },
-        { key: "yt:vvvvvvvvvv2", kind: "video", title: "Fake Channel", sub: "Second Video", thumb: null, link: "#/watch/vvvvvvvvvv2", at: 900 }] };
+        { key: "yt:vvvvvvvvvv2", kind: "video", title: "Fake Channel", sub: "Second Video", thumb: null, link: "#/watch/vvvvvvvvvv2", at: 900 },
+        { key: "anime:1001:3", kind: "anime", title: "Fake Anime", sub: "Episode 3 is out", thumb: null, link: "#/anime/1001", kitsu: 1, at: 800 },
+        { key: "week:1:2026-12-13", kind: "week", title: "Your week", sub: "2 h", thumb: null, link: "#/stats", at: 700 },
+        { key: "lt:1:abcdefabcdef:1700000000", kind: "reminder", title: "Fake News at 6", sub: "Starting now", thumb: null, link: "#/play/lt%3A1%3Aabcdefabcdef", at: 600 }] };
       let seenAt = null;
       await page.route("**/api/tv/alerts", (r) => r.fulfill({ json: fakeAlerts }));
       await page.route("**/api/tv/alerts/seen", (r) => { seenAt = r.request().postDataJSON().at; r.fulfill({ json: { ok: true, seen: seenAt } }); });
@@ -2975,14 +2978,21 @@ try {
       await page.locator("[data-ui=alerts-dot]").first().waitFor({ timeout: 20000 });
       ok(true, "the new look: the bell has a dot while something's new");
       await page.locator("[data-name=alerts]:visible").first().click();
-      await page.waitForFunction(() => location.hash === "#/alerts" && document.querySelectorAll("[data-ui=alert]").length === 2, null, { timeout: 15000 });
+      await page.waitForFunction(() => location.hash === "#/alerts" && document.querySelectorAll("[data-ui=alert]").length === 5, null, { timeout: 15000 });
       const rows = await page.$$eval("[data-ui=alert]", (r) => r.map((x) => [x.getAttribute("href"), !!x.dataset.fresh, x.textContent.replace(/\s+/g, " ").trim()]));
-      ok(rows[0][0] === "/#/play/a%3Aseries%3Att0000002%3A2%3A3" && rows[0][1] && /New ?New episode/.test(rows[0][2]) && /Test Show/.test(rows[0][2])
-        && rows[1][0] === "/#/watch/vvvvvvvvvv2" && !rows[1][1],
-        "the new look: New for you, newest first, the new ones marked, each opening on today's page (" + JSON.stringify(rows) + ")");
+      ok(rows[0][0].startsWith("#/item/series:tt0000002?") && rows[0][0].endsWith("&pick=episode:tt0000002:2:3") && rows[0][1] && /New ?New episode/.test(rows[0][2]) && /Test Show/.test(rows[0][2])
+        && rows[1][0] === "#/item/video:vvvvvvvvvv2" && !rows[1][1] && rows[2][0] === "#/item/series:kitsu:1" && rows[3][0] === "#/stats"
+        && rows[4][0] === "#/item/channel:lt:1:abcdefabcdef",
+        "the new look: New for you, newest first, the new ones marked; each opens here (0.2.336): an episode on its versions, a video, an anime, Your week, a Live TV channel (" + JSON.stringify(rows) + ")");
       await page.locator("[data-ui=alerts-dot]").first().waitFor({ state: "detached", timeout: 10000 });
       ok(seenAt === 2000, "the new look's New for you: looking clears the dot (seen up to the server's now)");
       await noError("New for you");
+      // (0.2.336) the new episode's alert: its show, on that episode's versions (Test Show S2 E3 in the fake addon)
+      await page.locator("[data-ui=alert]").first().click();
+      await page.locator("[data-ui=version-name]").first().waitFor({ timeout: 20000 });
+      ok(/#\/item\/series:tt0000002\?/.test(page.url()) && (await page.locator("[data-ui=version-name]").count()) > 0,
+        "the new look: a new episode's alert opens its versions, one press from playing");
+      await page.keyboard.press("Escape");
       await page.unroute("**/api/tv/alerts/seen"); await page.unroute("**/api/tv/alerts");
     }
     // Cast to a screen in the new look (0.2.276, the owner's pick i5): your open screens and what each plays, in the
@@ -3294,11 +3304,32 @@ try {
     await noError("Your stats in the new look");
     await page.goto(BASE + "/next/#/history");
     await page.locator("[data-name=encore-recap]").waitFor({ timeout: 15000 });
-    // (0.2.233) the year's recap from Activity while it's out (RECAP_ALWAYS here): today's page
+    // (0.2.233) the year's recap from Activity while it's out (RECAP_ALWAYS here)
     const recapBtn = page.locator("[data-name=encore-recap]");
     ok((await recapBtn.innerText()).trim() === `Your ${new Date().getFullYear()}`, "the new look: Activity has Your <year>, the year's recap");
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/recap", { timeout: 15000 }), recapBtn.click()]);
-    ok(true, "the new look's Your <year>: today's recap");
+    // (0.2.336) the recap in the new look: its cards, Next to the last, then Your stats
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/recap", { timeout: 15000 }), recapBtn.click()]);
+    const recapBox = page.locator("[data-ui=recap]");
+    await recapBox.waitFor({ timeout: 20000 });
+    const yearNow = String(new Date().getFullYear());
+    ok(await recapBox.getAttribute("data-card") === "hello" && (await page.locator("[data-ui=recap-big]").innerText()).trim() === `Your ${yearNow}`
+      && /viewer, here's your year/.test(await recapBox.innerText()), "the new look's Your <year>: the recap's first card");
+    const seenCards = [];
+    for (let i = 0; i < 15 && (await recapBox.getAttribute("data-card")) !== "end"; i++) {
+      seenCards.push(await recapBox.getAttribute("data-card"));
+      await page.locator("[data-name=recap-next]").click();
+    }
+    ok(await recapBox.getAttribute("data-card") === "end" && seenCards.length >= 3 && seenCards.includes("movie") && seenCards.includes("music")
+      && (await page.locator("[data-name=recap-music]").count()) === 1
+      && (await page.locator("[data-ui=recap-big]").innerText()).trim() === `That was ${yearNow}`,
+      "the new look's recap: Next through its cards (" + seenCards.join() + ") to That was <year>");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/stats", { timeout: 15000 }),
+      page.locator("[data-name=recap-stats]").click()]);
+    await noError("the recap");
+    await page.goto(BASE + "/next/#/");
+    await page.locator("[data-ui=home-top]").waitFor({ timeout: 15000 });
+    await sleep(500);
+    ok(!(await page.locator("[data-ui=recap-banner]").count()), "the new look's Home: no recap banner once it's been watched");
     // an admin's pages from the new look's Account (0.2.230): today's Profiles & server and Server stats
     await page.goto(BASE + "/next/#/settings?tab=account");
     const adminCard = page.locator("[data-ui=settings-card][data-name=encore-admin]");
