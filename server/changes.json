@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.333",
+  "date": "2026-12-15",
+  "title": "The new look has Your stats, and its Settings has your skipping, anime, SponsorBlock, PIN lock and Movies & shows settings",
+  "notes": [
+   "The new look's Settings: Skipping in shows, Anime and SponsorBlock (Playback), the PIN lock (Account), and Movies & shows",
+   "The new look skips by itself what you set to Skip automatically",
+   "Your stats in the new look, and Everyone's for an admin"
+  ]
+ },
+ {
   "version": "0.2.332",
   "date": "2026-12-15",
   "title": "Dolby Vision only versions go last in browsers too, and a first play picks a version this device shows right",
@@ -368,16 +378,6 @@
    "The menu down the side is today's again: narrow, each icon over its name (New and Cast for the long ones), You at the bottom; the page starts a little way from it, as today's",
    "The ring round what has focus is today's: 3 px in Encore's red, a little out from it, on cards and buttons alike",
    "Not yet seen on the box: the screenshots here were taken at the TV's 1280 × 720"
-  ]
- },
- {
-  "version": "0.2.289",
-  "date": "2026-12-13",
-  "title": "\"Server updated\" in the new look",
-  "notes": [
-   "After the server updates, the new look shows What's new on your server once (one device shows it; not over the player)",
-   "If the server updates while a new-look page is open, a note says so, with Reload to put the new page on",
-   "For an admin: the update waiting shows under Update Encore, and after Update now the page follows the restart and loads the new version"
   ]
  }
 ]

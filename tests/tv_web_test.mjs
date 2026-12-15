@@ -3216,6 +3216,29 @@ try {
     ok(chartDays.length === 30 && chartDays[29] > 0 && /Activity Film/.test(topTitles)
       && (await page.locator("[data-ui=encore-top][data-name=titles] a[href*='movie:tt0000001']").count()) > 0,
       "the new look: Activity has your last 30 days as a chart and what you watched most, linked (" + chartDays.slice(-3).join() + " | " + topTitles.replace(/\s+/g, " ").slice(0, 120) + ")");
+    // (0.2.333, b1) Your stats in the new look (its own chart: Activity's is still in the page, behind it): Activity's Your stats opens its own page (this year's, by default)
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/stats", { timeout: 15000 }),
+      page.getByRole("button", { name: "Your stats", exact: true }).click()]);
+    const tiles = page.locator("[data-ui=encore-stat-tiles]");
+    await tiles.waitFor({ timeout: 15000 });
+    const tileText = await tiles.innerText();
+    const statTitles = page.locator("[data-ui=encore-stat-pictures][data-name=titles]");
+    await statTitles.waitFor({ timeout: 15000 });
+    ok(/This year/.test(tileText) && /Streak/.test(tileText) && /best \d+/.test(tileText) && (await page.locator("[data-ui=encore-stats-page] [data-ui=encore-day]").count()) === 30
+      && /Activity Film/.test(await statTitles.innerText()) && (await statTitles.locator("a[href*='movie:tt0000001']").count()) > 0
+      && /Counted since/.test(await page.locator("[data-ui=encore-stat-since]").innerText()),
+      "the new look's Your stats: the totals with this year and the best streak, the last 30 days, counted since, and this year's shows and movies, linked");
+    await page.locator("[data-ui=pill-tabs][data-name=stats-range] [data-ui=pill-tab]", { hasText: /^This week$/ }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=pill-tabs][data-name=stats-range] [data-selected]")].some((b) => b.textContent.trim() === "This week"), null, { timeout: 15000 });
+    await statTitles.getByText("Activity Film").waitFor({ timeout: 15000 });
+    ok(!!(await page.locator("[data-name=encore-week-alert]").count()), "the new look's Your stats: This week's, and the Sunday alert");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/stats/everyone", { timeout: 15000 }),
+      page.getByRole("button", { name: "Everyone's", exact: true }).click()]);
+    await page.locator("[data-ui=encore-person]").first().waitFor({ timeout: 15000 });
+    ok(true, "the new look's Everyone's stats, for an admin: each profile's time");
+    await noError("Your stats in the new look");
+    await page.goto(BASE + "/next/#/history");
+    await page.locator("[data-name=encore-recap]").waitFor({ timeout: 15000 });
     // (0.2.233) the year's recap from Activity while it's out (RECAP_ALWAYS here): today's page
     const recapBtn = page.locator("[data-name=encore-recap]");
     ok((await recapBtn.innerText()).trim() === `Your ${new Date().getFullYear()}`, "the new look: Activity has Your <year>, the year's recap");
@@ -3396,6 +3419,82 @@ try {
       moreCard.getByRole("button", { name: "Open" }).first().click()]);
     await page.waitForSelector("#acc-sound", { timeout: 15000 });
     ok(true, "the new look's Your other settings: today's Account");
+    // (0.2.333, b1) Encore's own settings in the new look: what's skipped (shows, anime, SponsorBlock), the profile's on the
+    // server as today's Account has them; and the PIN lock in Account
+    {
+      const meSet = () => page.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => d.settings || {}));
+      const pick = async (card, n, name) => {
+        await card.getByRole("combobox").nth(n).click();
+        await page.getByRole("option", { name, exact: true }).click();
+      };
+      await page.goto(BASE + "/next/#/settings?tab=playback");
+      const showSkip = page.locator("[data-ui=settings-card][data-name=encore-show-skip]");
+      await showSkip.waitFor({ timeout: 15000 });
+      ok(!(await page.locator("[data-ui=settings-card][data-name=skipping]").count()), "the new look's Playback: no Skipping card of its own beside Encore's (a browser)");
+      await pick(showSkip, 0, "Skip automatically");
+      await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.show_skip?.intro === "auto"));
+      ok((await meSet()).show_skip?.outro === "button", "the new look's Playback: Skipping in shows saves the profile's show_skip (Intros: Skip automatically)");
+      const sbCard = page.locator("[data-ui=settings-card][data-name=encore-sponsorblock]");
+      await sbCard.waitFor({ timeout: 15000 });
+      await pick(sbCard, 0, "Do nothing");
+      await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.sponsorblock?.sponsor === "off"));
+      ok((await meSet()).sponsorblock?.selfpromo === "auto", "the new look's Playback: SponsorBlock saves the profile's kinds (Sponsor: Do nothing)");
+      await page.evaluate(() => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ show_skip: { intro: "button", recap: "button", outro: "button" }, sponsorblock: { sponsor: "auto" } }) }));
+      await page.goto(BASE + "/next/#/settings?tab=account");
+      const pinCard = page.locator("[data-ui=settings-card][data-name=encore-pin-lock]");
+      await pinCard.waitFor({ timeout: 15000 });
+      await pinCard.getByLabel("A PIN: 4 to 8 digits").fill("8642");
+      await pinCard.getByRole("button", { name: "Set PIN" }).click();
+      await waitFor(page, () => fetch("/api/lock/state").then((r) => r.json()).then((d) => d.pin === true));
+      ok(true, "the new look's Account: PIN lock sets the profile's PIN");
+      await pinCard.getByRole("button", { name: "Remove" }).waitFor({ timeout: 15000 });
+      if (await pinCard.getByLabel("Current PIN").count()) await pinCard.getByLabel("Current PIN").fill("8642");
+      await pinCard.getByRole("button", { name: "Remove" }).click();
+      await waitFor(page, () => fetch("/api/lock/state").then((r) => r.json()).then((d) => d.pin === false));
+      ok(true, "the new look's Account: PIN lock removes it");
+      await noError("Encore's settings in the new look");
+    }
+    // (0.2.334, b1) Settings → Movies & shows: today's Account → Movies & shows in the new look (your addons, Reload,
+    // services, Real-Debrid's key)
+    {
+      const st = await page.evaluate(() => fetch("/api/tv/addon").then((r) => r.json()));
+      await page.goto(BASE + "/next/#/settings?tab=movies-shows");
+      const addons = page.locator("[data-ui=settings-card][data-name=encore-addons]");
+      await addons.waitFor({ timeout: 15000 });
+      const text = await addons.innerText();
+      ok((st.links || []).every((x) => text.includes(x.name)) && (!st.links?.length || /catalog/.test(text)),
+        "the new look's Movies & shows: your addons, by name, with their catalogs (" + (st.links || []).map((x) => x.name).join(", ") + ")");
+      ok(st.locked ? !(await addons.locator("[data-ui=encore-addon-add]").count()) : (await addons.locator("[data-ui=encore-addon-add]").count()) === 1,
+        "the new look's Movies & shows: a box for another addon's link (not when an admin manages them)");
+      if (st.links?.length) {
+        await addons.getByRole("button", { name: "Reload", exact: true }).click();
+        await page.locator("[data-sonner-toast]", { hasText: /^Reloaded|Couldn't reload/ }).first().waitFor({ timeout: 30000 });
+        ok(true, "the new look's Movies & shows: Reload reads your addons again");
+      }
+      const svc = page.locator("[data-ui=encore-services] button").first();
+      if (await svc.count()) {
+        const before = JSON.stringify((await page.evaluate(() => fetch("/api/me").then((r) => r.json()))).settings?.tv_services || []);
+        await svc.click();
+        await waitFor(page, (b) => fetch("/api/me").then((r) => r.json()).then((d) => JSON.stringify(d.settings?.tv_services || []) !== b), before);
+        await svc.click();
+        await waitFor(page, (b) => fetch("/api/me").then((r) => r.json()).then((d) => JSON.stringify(d.settings?.tv_services || []) === b), before);
+        ok(true, "the new look's Movies & shows: a streaming service on and off again (tv_services)");
+      }
+      if (st.configured) {
+        const rd = page.locator("[data-ui=settings-card][data-name=encore-debrid]");
+        await rd.waitFor({ timeout: 15000 });
+        await rd.getByLabel("Your Real-Debrid API key").fill("rdgoodkey0123456789abcdef");
+        await rd.getByRole("button", { name: "Add", exact: true }).click();
+        await rd.getByText(/^Connected as/).waitFor({ timeout: 15000 });
+        ok(true, "the new look's Movies & shows: a Real-Debrid key connects (a fake Real-Debrid)");
+        await rd.getByRole("button", { name: "Remove", exact: true }).click();
+        await page.locator("[role=dialog],[role=alertdialog]").getByRole("button", { name: "Remove", exact: true }).click();
+        await rd.getByLabel("Your Real-Debrid API key").waitFor({ timeout: 15000 });
+        ok(await page.evaluate(() => fetch("/api/tv/debrid").then((r) => r.json()).then((d) => !d.connected)), "the new look's Movies & shows: Remove takes the key away");
+      }
+      await noError("Movies & shows in the new look");
+    }
     await page.goto(BASE + "/next/#/settings?tab=account");
     await moreCard.waitFor({ timeout: 15000 });
     await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/alerts", { timeout: 15000 }),

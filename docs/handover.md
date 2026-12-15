@@ -1,5 +1,33 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-15 from 12:30 CST: an 8-hour /solo stretch (6): the UI redo, today's pages in the new look
+
+- **The briefing (memory `briefing-2026-12-15-solo6`, page BWbXJN…, unanswered: defaults in `.claude/solo-questions.md`
+  "Stretch 6"):** b1 rebuild today's pages in the new look in this order: Your other settings, Your stats, Profiles &
+  server, the Anime page (seasons, arcs, filler), a channel's search, then Pair, Remote, Downloads, Your Real-Debrid;
+  side-by-side gaps along the way. b2 no switch; b3 TV app builds are build and test only; b4 no Zilean/SSH.
+- **0.2.332:** the owner's d3 (Dolby Vision only last in a browser that can't decode it) and the first play's pick
+  (`Titles.firstHere`).
+- **0.2.333 (b1, part 1 of Your other settings):** the fork's `app/settings/encore.tsx`: `EncoreSkipping` (Skipping in
+  shows `show_skip`; Anime `anime_audio`, `anime_skip`), `EncoreSponsorBlock` (`sponsorblock`) in Settings → Playback,
+  `EncorePinLock` in Account (not kids); all `POST /api/me/settings` / `/api/lock/*`, only for the signed-in profile
+  (no settings layer). The new look's own Skipping selects are left out in Encore's build (the chapters switch stays in
+  the desktop shell). The player (`segmentsOf` in `lib/encore/playback.ts`) now sets `EncoreAction` from the
+  profile's choice, so Skip automatically works in the new look for shows and anime. Left on today's Account then:
+  Sound (`tv_sound`: the new look has its own dialogue boost/night mode), Next episode after (`tv_next_wait`: the new
+  look has its own countdown), subtitles' look, your addons (`addonPanel`), Real-Debrid, Trakt, services, TheIntroDB key.
+  A locked session in the new look still goes to today's page for the number pad (`lib/encore/api.ts`, 423).
+- **0.2.333 (b1, part 2, same release):** the fork's `app/settings/encore-addons.tsx`, Settings → Movies & shows (`movies-shows`, Encore
+  only, not kids, no settings layer): `AddonLinks` (`/api/tv/addon` add/Reload/`links/<id>` move and remove),
+  `MoreAddons` (`addon/extra/<id>`), `MyServices` (`tv_services`), `Trakt` (device code, polled), `Debrid` (key add and
+  remove; Your Real-Debrid… still today's `#/debrid`). TheIntroDB's key (`IntroDbKey`) in Skipping in shows. Left on
+  today's Account: Sound, Next episode after, subtitles' look (and the device-only things there).
+- **0.2.333 (b1, Your stats, same release):** the fork's `app/stats/page.tsx`: `YourStatsPage` (`/stats`, `to.stats`:
+  tiles with this year and the best streak, `DaysChart`, counted since and the estimate before, `PillTabs` week/month/
+  year/all over shows and movies, channels (`TopList`), videos, genres; the Sunday alert `tv_week_alert`; Download your
+  history) and `EveryoneStatsPage` (`/stats/everyone`, admins: `/api/tv/stats/household`). Activity's Your stats opens
+  it (no longer today's `#/stats`). `features/stats/your-stats.tsx` exports `DaysChart`, `TopList`, `timeOf`.
+
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
@@ -729,6 +757,7 @@
 - **0.2.330:** VC-1 and MPEG-2 (old Blu-ray REMUXes; the owner's Pixel played a Fringe VC-1 REMUX with no picture, 20:47): `addons.describe` reads them ("vc1", "mpeg2"; probe.py maps ffprobe's "mpeg2video"); the page's `webOk`/`whyNot`/`tags` (`OLD_PICTURE`, `appSaysOld`: never in a browser; in the app only when its `appVersion` is 1.0.198+ and `decoders()` lacks it); the new look's `noPictureHere` in `bestVersion` and `playsHere` (playback.ts). The app: `Decoders.EXTRAS` adds vc1/mpeg2; `PlaybackService` clears `videoDecoder` on `onVideoDisabled`; Stats' "Video decoder" says "none on this device for its picture (video/wvc1)". The app build (1.0.198) waits on the owner's OK. Also the round card's centred fallback name (cards.tsx). Not done: the episode line's "2 min" (the addon's show runtime, not the episode's).
 - **0.2.331:** under the player, an episode's facts line (`aboutPlay` in web-tv/app.js) leaves out the show's runtime (the addon's: "2 min" for Fringe, the owner's Pixel 20:47); tv_web_test's "the playing page" check.
 - **0.2.332:** the owner's d3: `dvOnlyHere` in a browser asks `canPlayType('video/mp4; codecs="dvh1.05.06"')` (today's page and the fork's `lib/encore/playback.ts`); a first play with nothing picked: `Titles.firstHere` picks this device's `best(vs, null)` (whose `right` now needs `webOk`) only when the addon's first ready version wouldn't play right here, else the server's pick; tv_web_test's "nothing picked: a browser plays a version it shows right first…".
+- **0.2.333:** b1 parts 1 and 2. Part 1 (fork `encore-tv-ui-333`): `app/settings/encore.tsx` (`EncoreSkipping`: `show_skip`, `anime_audio`, `anime_skip`; `EncoreSponsorBlock`: `sponsorblock`; `EncorePinLock`: `/api/lock/state|pin|pin/remove|idle`), placed in `playback.tsx` (the new look's own segment selects left out in Encore's build) and `account.tsx` (not kids); `segmentsOf` sets `EncoreAction` from show/anime choices; `SPONSOR_DEFAULTS` exported. tv_web_test after "the new look's Your other settings: today's Account": the cards save the profile's settings, PIN set and removed. Part 2 (fork `encore-tv-ui-334`): `app/settings/encore-addons.tsx` (`EncoreAddonsSection`: `AddonLinks`, `MoreAddons`, `MyServices`, `Trakt`, `Debrid`), the `movies-shows` section in `page.tsx` (Encore, not kids); `IntroDbKey` in encore.tsx's Skipping in shows; account.tsx's Your other settings help says what's left. tv_web_test after "Encore's settings in the new look": your addons by name, the add box, Reload, a service on and off, a Real-Debrid key added and removed. Your stats (fork `encore-tv-ui-335`): `app/stats/page.tsx` `YourStatsPage` (`/stats`) and `EveryoneStatsPage` (`/stats/everyone`), Activity's button navigates there; tv_web_test after "Activity has your last 30 days…": the tiles, chart, counted since, this year's titles, This week, Everyone's.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
