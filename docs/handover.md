@@ -94,6 +94,14 @@
   changed, Score, Title) as Discover's Anime `anime-sort` Select (`?asort=`, only on your list's views, not This season
   or Trending; `ANIME_SORTS`, `animeListShown`, `animePage`'s sort in `lib/encore/anime.ts`, as the server sorts:
   your score best first, or the show's name). tv_web_test after Seasons: Title and Score orders, none on Trending.
+- **The chain restarted at 13:59 (the owner: "Restart 33"),** with 339 on the end (`list334-339.txt`). gh334.log's
+  gh-ci had died with it, so a helper writes run 49632112927's verdict into it when GitHub finishes.
+- **0.2.340 (step 4: For you for movies and shows; fork `encore-tv-ui-343`):** today's Watch → For you
+  (`/api/tv/addon/foryou`) as a filter of Your list's library after Shows you follow (`FORYOU_GENRE`, `titlePicks`,
+  `refreshTitlesForYou` in `lib/encore/router.ts`), with what it's from and Refresh (`TitlesForYouButtons` in
+  `app/discover/page.tsx`), each pick's reason under its card (`why` as the second tagline; `itemNote` now for titles
+  too). Not a Home row: Home's rows are shared with today's page and the server (`TV_HOME_ROWS`). tv_web_test after
+  Anime's Sort (a movie watched to the end first if nothing was, taken away after).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
