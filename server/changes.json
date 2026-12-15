@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.341",
+  "date": "2026-12-15",
+  "title": "Live TV writes down what happens at an ad break, to find why some channels repeat their last seconds",
+  "notes": [
+   "Live TV: what each ad break did, in the server's log, to find the repeating seconds",
+   "The new look on a TV: Today's page's name fits at a smaller Size"
+  ]
+ },
+ {
   "version": "0.2.340",
   "date": "2026-12-15",
   "title": "The new look has For you for movies and shows",
@@ -356,17 +365,6 @@
   "notes": [
    "The new look's Server stats (Account → Server stats) now has the same \"AIOStreams\" part as today's page, after Addon rows: what our two copies start from, each AIOStreams release since then with what it adds, fixes and breaks, a security fix marked, and a link to its notes on GitHub",
    "\"Check now\" asks GitHub at once, as on today's page"
-  ]
- },
- {
-  "version": "0.2.297",
-  "date": "2026-12-13",
-  "title": "Server stats → AIOStreams, their new releases since our copies, and a weekly note to admins",
-  "notes": [
-   "Server stats (today's page, #/admin/stats) has a new \"AIOStreams\" part: the releases AIOStreams has put out since the versions our two copies are based on (the server cut on v2.39.1, the new look on v2.39.0), each with what it adds, fixes and breaks, a few lines of its notes and a link to it on GitHub. A security fix is marked",
-   "The server checks GitHub's list of releases twice a day (test builds and the apps' own releases are left out) and keeps the last good list if GitHub doesn't answer. \"Check now\" asks at once",
-   "Admins get an alert on Sunday (it stays until Tuesday) when there were new releases the week before: \"AIOStreams: 2 new releases last week\", with the newest version, how many new things and fixes, and whether any breaks something or closes a security hole",
-   "Nothing is updated by itself: the note only tells you, so you can decide what to bring over"
   ]
  }
 ]

@@ -102,6 +102,19 @@
   `app/discover/page.tsx`), each pick's reason under its card (`why` as the second tagline; `itemNote` now for titles
   too). Not a Home row: Home's rows are shared with today's page and the server (`TV_HOME_ROWS`). tv_web_test after
   Anime's Sort (a movie watched to the end first if nothing was, taken away after).
+- **334 failed on GitHub again (14:16, run 49632112927):** at the TV's 70% Size, the rail's "Today's page" (new in
+  334) was cut under its icon. 334's fork build can't change without rebuilding every later candidate, so 334's check
+  leaves that one name out (test only, amended 72c6120) and 0.2.341 gives it a short name. Chain restarted ~14:20.
+- **0.2.341 (the owner's 14:05 note: Pluto's Rugrats still repeats its last ~10 s at an ad, on the TV, the app and a
+  browser):** the tuner's clock fix of 0.2.286 holds (a local stream with a 4 s jump back comes out even), so what's
+  left is the source repeating itself (an ad stitched in with an overlap) or the tuner stopping and starting again (a
+  new tuner starts ~3 pieces back). Nothing said which: the tuner ran ffmpeg at `-loglevel error` and logged nothing.
+  Now it runs at `level+verbose` and `livetv.ff_note` picks out the source's new part (EXT-X-DISCONTINUITY), its clock
+  evened out, pieces numbered anew or skipped, a list or piece not read, errors (addresses taken out); `Tuner._told`
+  logs them as one line per break ("Live TV Rugrats (12 min 34 s in): a new part in the source ×2; …"), and a tuner
+  that stops by itself or is tuned in again says so. The owner exports the log (Profiles & server → Export) after a
+  repeat, or OKs reading iota's. tests/test_livetv_notes.py. The TV rail's Today's page is "Today's" under its icon
+  (fork `encore-tv-ui-344`); tv_web_test checks it fits at 70%.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -840,6 +853,7 @@
 - **0.2.338:** step 4: the Anime tab's Seasons (`/anime/seasons`, `app/anime/seasons.tsx`, `animeSeason`), from Discover's Anime; YouTube's For you list with Refresh and Hidden (`FOR_YOU`, `refreshForYou` in `lib/encore/youtube.ts`); Configure / Your addons open Settings → Movies & shows (`openConfigure`, `configureUrl` `/next/#/settings?tab=movies-shows`, none for kids); fork `encore-tv-ui-341`. tv_web_test: this season's show and film, Film only, the season before; For you's Refresh, its reason under a pick, Hidden.
 - **0.2.339:** step 4: Anime, your list's Sort (Last changed, Score, Title; `?asort=`, `ANIME_SORTS`, `animePage` in `lib/encore/anime.ts`), as today's Your list; fork `encore-tv-ui-342`. tv_web_test: by Title, by Score, none on Trending.
 - **0.2.340:** step 4: For you for movies and shows (today's Watch → For you) as Your list's For you filter, with Refresh and each pick's reason (`titlePicks`, `refreshTitlesForYou` in `lib/encore/router.ts`); fork `encore-tv-ui-343`. tv_web_test: what it's from, a pick saying why.
+- **0.2.341:** Live TV's tuner logs each ad break (`livetv.ff_note`, `Tuner._told`: the source's new part, clock evened out, pieces skipped, a list not read) and a tuner that stops or starts again, to find Rugrats' repeating seconds; the TV rail's Today's page is "Today's" (fork `encore-tv-ui-344`). tests/test_livetv_notes.py; tv_web_test: it fits at 70%.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

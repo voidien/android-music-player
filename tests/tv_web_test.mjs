@@ -7335,6 +7335,10 @@ try {
     const sz7 = await tvSize();
     ok(Math.abs(sz7.root - 16 * sz7.z * 0.7) < 0.1 && Math.abs(sz7.frame - 105 * sz7.z) <= 3 && sz7.fits && !sz7.cut,
       "the new look on a TV: today's Size (70%) as well: smaller cards, about seven posters across (" + JSON.stringify(sz7) + ")");
+    // (0.2.341) Today's page's name, cut at 70% in 0.2.334: "Today's" under its icon, as New and Cast are short
+    const today7 = await tp.evaluate(() => { const i = document.querySelector("[data-ui=tv-rail] [data-ui=nav-item][data-name=todays-page]");
+      return i && [i.lastElementChild.textContent, i.lastElementChild.scrollWidth <= i.lastElementChild.clientWidth + 1, i.getAttribute("aria-label")]; });
+    ok(today7 && today7[0] === "Today's" && today7[1] && today7[2] === "Today's page", "the new look on a TV at 70%: Today's page's short name fits (" + JSON.stringify(today7) + ")");
     await tp.evaluate(() => localStorage.removeItem("tv.uiSize"));
     await tp.reload();
     await poster.waitFor({ timeout: 20000 });
