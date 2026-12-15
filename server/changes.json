@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.335",
+  "date": "2026-12-15",
+  "title": "The new look has an anime's seasons, Pair with a TV and its Remote, the server's Downloads and Your Real-Debrid",
+  "notes": [
+   "The new look's anime page: Seasons and more, each opening in the new look",
+   "Pair with a TV by its code, and a TV's Remote, in the new look's Settings → Account",
+   "The server's Downloads in the new look, for admins",
+   "Your Real-Debrid in the new look"
+  ]
+ },
+ {
   "version": "0.2.334",
   "date": "2026-12-15",
   "title": "The new look's Profiles & server adds Live TV and Encore's other addons, Today's page is in its menu, and a browser can open the new look first",
@@ -367,17 +378,6 @@
    "The rows leave room for it, so the grown card and its ring aren't cut off at the edge, and its name moves down out of its way",
    "Only the rows for now; the grids (Discover's, Library's) don't zoom yet",
    "Not yet seen on the box: checked at the TV's 1280 × 720"
-  ]
- },
- {
-  "version": "0.2.291",
-  "date": "2026-12-13",
-  "title": "The new look on a TV, a title's page as today's",
-  "notes": [
-   "A film's or show's page on a TV starts at the top, as today's, with the poster beside it, not halfway down the screen",
-   "Its title is smaller, about today's size",
-   "Each button has its name under its icon (From the start, Versions, Trailer, Watched, Favourite), so nothing is a bare icon from across the room",
-   "Not yet seen on the box: the screenshots here were taken at the TV's 1280 × 720"
   ]
  }
 ]

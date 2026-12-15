@@ -2608,6 +2608,20 @@ try {
       await dlg.locator("[data-name=download-server][data-quality='360']").click({ timeout: 10000 });
       const kept = await waitFor(page, () => fetch("/api/tv/server-library/ids").then((r) => r.json()).then((j) => j.ids.vvvvvvvvvv2 || null), null, { timeout: 30000 }).catch(() => null);
       ok(!!kept, "the new look: an admin's Download keeps it on the server");
+      // (0.2.335, b1) the server's Downloads in the new look, from Settings → Account: what's kept, linked, with Save and Remove
+      await page.goto(BASE + "/next/#/settings?tab=account");
+      await page.reload();
+      await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/server-downloads", { timeout: 15000 }),
+        page.locator("[data-name=server-downloads]").click({ timeout: 15000 })]);
+      const keptRow = page.locator("[data-ui=server-downloads] [data-name=kept-vvvvvvvvvv2]").first();
+      await keptRow.waitFor({ timeout: 15000 });
+      const keptLine = await page.locator("[data-ui=downloads-kept]").innerText();
+      ok(/360p/.test(await keptRow.innerText()) && (await keptRow.locator("a[href*='video:vvvvvvvvvv2']").count()) > 0
+        && (await keptRow.locator("[data-name=remove]").count()) > 0 && /\d+ videos?, .*free/.test(keptLine) && !/Nothing is kept/.test(keptLine),
+        "the new look: the server's Downloads, from Settings → Account: the video kept, linked, with Save and Remove (" + keptLine.split("\n").slice(0, 2).join(" | ").slice(0, 160) + ")");
+      await noError("the server's Downloads");
+      await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv2");
+      await page.reload();
       await page.locator("[data-ui=youtube-video-actions] [data-name=youtube-download]").click({ timeout: 15000 });
       const rm = dlg.locator("[data-name=download-remove]");
       await rm.waitFor({ timeout: 10000 }).catch(() => {});
@@ -3140,6 +3154,20 @@ try {
       await waitFor(page, (n) => fetch("/api/tv/anime/1001").then((r) => r.json()).then((d) => d.entry?.progress === n), (before?.progress ?? 0) + 1);
       await page.waitForFunction((n) => (document.querySelector("[data-ui=anime-progress]")?.textContent || "").startsWith(String(n)), (before?.progress ?? 0) + 1, { timeout: 10000 });
       ok(true, "the new look's anime entry: One more episode watched, on Encore's list and on the page");
+      // (0.2.335, b1: the Anime page) its seasons, films and extras, each opening here as its Kitsu show or film
+      {
+        const seasons = page.locator("[data-ui=section][data-name=encore-anime-seasons]");
+        await seasons.locator("[data-name=anime-1002]").waitFor({ timeout: 20000 }).catch(() => {});
+        const links = await seasons.locator("a").evaluateAll((as) => as.map((a) => [a.closest("[data-name]").dataset.name, decodeURIComponent(a.getAttribute("href") || ""), a.getAttribute("aria-current") || ""]));
+        const at = (n) => links.find((l) => l[0] === n) || [];
+        ok(at("anime-1001")[2] === "page" && /series:kitsu:2$/.test(at("anime-1002")[1] || "") && /movie:kitsu:3$/.test(at("anime-1003")[1] || "")
+          && /Season 2/.test(await seasons.innerText()) && !(await page.getByRole("button", { name: "Seasons and more" }).count()),
+          "the new look's anime page: Seasons and more, this one marked, Season 2 and the film opening here (not today's page) " + JSON.stringify(links));
+        await seasons.locator("[data-name=anime-1002] a").click();
+        const went = await page.waitForURL((u) => decodeURIComponent(u.hash).includes("series:kitsu:2"), { timeout: 15000 }).then(() => true, () => false);
+        ok(went && page.url().includes("/next/"), "…and Season 2 opens in the new look");
+        await page.goto(BASE + "/next/#/item/series:kitsu:1");
+      }
       await page.evaluate((b) => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(b ? { id: 1001, status: b.status, progress: b.progress, score: b.score || 0, audio: b.audio } : { id: 1001, remove: true }) }), before);
       const series = await page.evaluate(() => fetch("/api/tv/addon/meta/series/tt0000002").then((r) => r.json()));
@@ -3461,14 +3489,14 @@ try {
       await noError("Profiles & server's addons");
       for (const n of ["look252", "look252b"]) { const u = await tvOf(n); await page.evaluate((id) => fetch(`/api/admin/users/${id}`, { method: "DELETE" }), u.id); }
     }
-    // (0.2.236) an admin's Downloads from the same card: today's page
+    // (0.2.236) an admin's Downloads from the same card (0.2.335: the new look's own, /server-downloads)
     await page.goto(BASE + "/next/#/settings?tab=account");
     await adminCard.waitFor({ timeout: 15000 });
     ok(/Downloads/.test(await adminCard.innerText()), "the new look's Account: an admin's Downloads");
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/downloads", { timeout: 15000 }),
-      adminCard.getByRole("button", { name: "Open" }).nth(2).click()]);
-    await page.waitForSelector("#d-lib", { timeout: 15000 });
-    ok(true, "the new look's Downloads: today's page");
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/server-downloads", { timeout: 15000 }),
+      adminCard.locator("[data-name=server-downloads]").click()]);
+    await page.waitForSelector("[data-ui=server-downloads]", { timeout: 15000 });
+    ok(true, "the new look's Downloads: its own page");
     // (0.2.232) More of Encore TV in the new look's Account: today's New for you and pairing
     await page.goto(BASE + "/next/#/settings?tab=account");
     const moreCard = page.locator("[data-ui=settings-card][data-name=encore-more]");
@@ -3572,11 +3600,15 @@ try {
     ok(await rdPost("POST", { key: "rdgoodkey0123456789abcdef" }) === 200, "the new look's Account: a Real-Debrid key, for Your Real-Debrid");
     await page.reload();
     await moreCard.getByText("Your Real-Debrid").waitFor({ timeout: 15000 });
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/debrid", { timeout: 15000 }),
-      moreCard.getByRole("button", { name: "Open" }).last().click()]);
-    ok(true, "the new look's Account: Your Real-Debrid, with a key: today's page");
+    // (0.2.335, b1) its own page in the new look: who's connected, what was asked for lately, what's on the account
+    await Promise.all([page.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/debrid", { timeout: 15000 }),
+      moreCard.locator("[data-name=your-debrid]").click()]);
+    await page.locator("[data-ui=your-debrid] [data-ui=debrid-torrents] ul, [data-ui=your-debrid] [data-ui=debrid-torrents] p:has-text('Nothing on your account')").first().waitFor({ timeout: 20000 });
+    ok(/Connected as /.test(await page.locator("[data-ui=debrid-who]").innerText()) && (await page.locator("[data-ui=debrid-asked]").count()) === 1,
+      "the new look's Account: Your Real-Debrid, with a key: its own page (who, asked for lately, on the account)");
+    await noError("Your Real-Debrid");
     await rdPost("DELETE");
-    // (0.2.235) a screen open on this profile: More of Encore TV has it, with Remote (today's phone remote)
+    // (0.2.235) a screen open on this profile: More of Encore TV has it, with Remote (0.2.335: the new look's own remote)
     const scrPage = await page.context().newPage();
     await scrPage.goto(BASE + "/api/tv/screens");
     await scrPage.evaluate(() => { window.__es = new EventSource("/api/tv/screens/events?id=nextremotetv01&name=Den%20TV"); });
@@ -3584,9 +3616,11 @@ try {
     await page.goto(BASE + "/next/#/settings?tab=account");
     await page.reload();
     await moreCard.getByText("Den TV").waitFor({ timeout: 15000 });
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/remote/nextremotetv01", { timeout: 15000 }),
-      moreCard.getByRole("button", { name: "Remote" }).first().click()]);
-    ok(true, "the new look's Account: a screen open on this profile, with Remote: today's phone remote");
+    await moreCard.getByRole("button", { name: "Remote" }).first().click();
+    ok(await page.waitForFunction(() => /Den TV/.test(document.querySelector("[data-ui=screen-remote]")?.closest("[role=dialog]")?.textContent
+      || document.querySelector("[data-ui=screen-remote]")?.textContent || ""), null, { timeout: 15000 }).then(() => true, () => false) && page.url().includes("/next/"),
+      "the new look's Account: a screen open on this profile, with Remote: the new look's own remote");
+    await page.keyboard.press("Escape");
     await scrPage.close();
     await page.evaluate(() => localStorage.removeItem("tv.cast"));   // (no cast to pick up again on the next load)
     // (0.2.238, step 3) in a browser a movie plays in the new look's own player, through Encore's relay (its one version)
@@ -3709,6 +3743,21 @@ try {
     await page.waitForFunction(() => /^Getting it ready on Real-Debrid: \d+%/.test(document.querySelector("[data-ui=version-action][data-name=ready]")?.getAttribute("aria-label") || ""), null, { timeout: 15000 });
     ok(true, "the new look's Versions: then how far Real-Debrid has got");
     await page.keyboard.press("Escape");
+    // (0.2.335, b1) Your Real-Debrid in the new look: the one just asked for, how far it's got, and on the account (Remove)
+    await page.goto(BASE + "/next/#/debrid");
+    await page.reload();
+    const asked = page.locator("[data-ui=debrid-asked] li").first();
+    await asked.waitFor({ timeout: 20000 });
+    const rdRow = page.locator("[data-ui=debrid-torrents] li").first();
+    await rdRow.waitFor({ timeout: 20000 });
+    ok(/\d+%|Ready on Real-Debrid|Waiting for room/.test(await asked.innerText()) && /added by Encore/.test(await rdRow.innerText()),
+      "the new look's Your Real-Debrid: what was asked for and how far it's got, and on the account, added by Encore (" + (await asked.innerText()).replace(/\s+/g, " ").slice(0, 100) + ")");
+    const rdCount = await page.locator("[data-ui=debrid-torrents] li").count();
+    await rdRow.locator("[data-name=remove]").click();
+    await page.locator("[role=dialog],[role=alertdialog]").getByRole("button", { name: "Remove", exact: true }).click();
+    await page.waitForFunction((n) => document.querySelectorAll("[data-ui=debrid-torrents] li").length === n - 1, rdCount, { timeout: 15000 });
+    ok(await page.evaluate((n) => fetch("/api/tv/debrid/torrents").then((r) => r.json()).then((d) => d.torrents.length === n - 1), rdCount),
+      "the new look's Your Real-Debrid: Remove (once you say so) takes it off the account");
     await rdAsk("/api/tv/debrid", null, "DELETE");
     // (0.2.244) Wrong episode? in their Versions list, from the player (S1 E2's FHD file is E3 in the fake addon's release):
     // which episode it was, the next and the one before first; Encore puts the release's numbering right and plays its
@@ -6421,6 +6470,21 @@ try {
     ok(true, "pairing: the QR's link pairs that phone, and it's the TV's remote");
     await t.waitForFunction(() => /Paired now: pal/.test(document.querySelector("#menu #pair-now")?.textContent || ""), null, { timeout: 10000 });
     ok(true, "pairing: the TV's sheet says who paired");
+    {   // (0.2.335, b1) the new look's Settings → Account: Pair with a TV (a wrong code says so), and a paired TV's Remote
+      // opens the new look's own remote
+      await f.goto(BASE + "/next/#/settings?tab=account");
+      await f.locator("[data-name=pair-open]").click({ timeout: 20000 });
+      const dlg = f.locator("[role=dialog]:has(input[name=pair-code])");
+      await dlg.locator("input[name=pair-code]").fill(code === "000000" ? "111111" : "000000");
+      await dlg.getByRole("button", { name: "Pair", exact: true }).click();
+      const wrong = await f.waitForFunction(() => /isn't right/.test(document.querySelector("[role=dialog]:has(input[name=pair-code])")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false);
+      await f.keyboard.press("Escape");
+      const row = f.locator("[data-name=account-screen-remote]").first();
+      await row.click({ timeout: 15000 });
+      const says = await f.waitForFunction(() => /Study TV/.test(document.querySelector("[data-ui=screen-remote]")?.closest("[role=dialog]")?.textContent || document.querySelector("[data-ui=screen-remote]")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false);
+      ok(wrong && says && f.url().includes("/next/"), "the new look's Account: Pair with a TV (a wrong code says so), and a paired TV's Remote is the new look's own " + JSON.stringify({ wrong, says }));
+      await f.keyboard.press("Escape");
+    }
     await t.click("#menu .menu-item >> text=Done");
     await t.waitForSelector('.tvc-card[data-ctl="pair-off"]', { timeout: 10000 });
     await t.focus('.tvc-card[data-ctl="pair-off"]'); await t.keyboard.press("Enter");

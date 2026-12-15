@@ -106,6 +106,8 @@ def main():
         check("its show: the seasons in order, the film it relates to as an extra, and more like it",
               [(c["id"], c["label"]) for c in p["show"]["seasons"]] == [(1001, "Season 1"), (1002, "Season 2")] and p["show"]["name"] == "Test Anime"
               and [(c["id"], c["label"]) for c in p["show"]["extras"]] == [(1003, "Film · Side story")] and [c["id"] for c in an["recommendations"]] == [1004])
+        check("each of its tabs says the Kitsu id the new look opens it by (0.2.335)",
+              [c["kitsu"] for c in p["show"]["seasons"] + p["show"]["extras"]] == [1, 2, 3])
         p3 = a.j("/api/tv/anime/1003")
         check("the film's page is in the same show", [c["id"] for c in p3["show"]["seasons"]] == [1001, 1002] and [c["id"] for c in p3["show"]["extras"]] == [1003])
         check("plays from your addon by its Kitsu id, episodes from the addon", p["kitsu"] == 1 and p["playable"] and p["episodes_from_addon"]
