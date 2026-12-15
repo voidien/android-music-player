@@ -83,6 +83,17 @@
   look's own: an admin's Downloads (`[data-name=server-downloads]` → `/next/#/server-downloads`) and a screen's Remote
   (the new look's `[data-ui=screen-remote]`); amended into 335 (33afafe) while 334 ran. Worth a grep for
   `u.pathname === "/"` whenever a page moves to the new look.
+- **334's checks fixed before its second run (13:50):** at a phone's width Today's page is in the sidebar and in the
+  account menu both, so `[data-name=todays-page]` matched two (run 49630225235, strict mode); the two checks now use
+  `[role=menuitem][data-name=todays-page]` (amended into 334, 58b6baa). Watch for that whenever a data-name is in a
+  menu too.
+- **The release chain was stopped at 13:50** (Claude Code ended it: the PC low on memory). From then each release is
+  done by hand: wait on the candidate's GitHub run, then `tools/release.sh gh`, sync main and the fork's `encore`, remove
+  the worktree, rebase the next with `--onto <release> <its base>` (the `list` lines: version, base, fork branch).
+- **0.2.339 (step 4: Anime, your list's Sort; fork `encore-tv-ui-342`):** today's Anime → Your list's Sort (Last
+  changed, Score, Title) as Discover's Anime `anime-sort` Select (`?asort=`, only on your list's views, not This season
+  or Trending; `ANIME_SORTS`, `animeListShown`, `animePage`'s sort in `lib/encore/anime.ts`, as the server sorts:
+  your score best first, or the show's name). tv_web_test after Seasons: Title and Score orders, none on Trending.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
