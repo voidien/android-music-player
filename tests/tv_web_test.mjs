@@ -1576,6 +1576,13 @@ try {
     return browser && !app("hevc:1080p60,h264:1080p60,ac3", "1.0.198") && app("hevc:1080p60,h264:1080p60,ac3,vc1", "1.0.198")
       && app("hevc:1080p60,h264:1080p60,ac3", "1.0.197");   // (an older app doesn't say: as before)
   }), "a VC-1 version: never picked in a browser, nor in an app whose device has no VC-1 decoder");
+  ok(await page.evaluate(() => {   // (0.2.332) nothing picked yet: this device's best, not the addon's first (VC-1; Dolby Vision only in a
+    // browser that doesn't decode it, the owner's d3); a Dolby Vision version with HDR10 under it is fine
+    const vc1 = { v: "a", codec: "vc1", container: "mkv" }, avc = { v: "b", codec: "h264", container: "mp4" };
+    const dv = { v: "c", codec: "h264", container: "mp4", dv: true }, dvHdr = { ...dv, v: "d", hdr: true };
+    return Titles.best([vc1, avc], null)?.v === "b" && Titles.best([dv, avc], null)?.v === "b" && Titles.best([dvHdr, avc], null)?.v === "d"
+      && /Dolby Vision only/.test(Titles.whyNot(dv) || "") && Titles.whyNot(dvHdr) === null;
+  }), "nothing picked: a browser plays a version it shows right first, not VC-1 or Dolby Vision only");
   ok(/^\u{1F680}FHD\n\u{1F3AC} Test Movie \(2021\)\n\u{1F3A5} WEB-DL \u{1F39E}\uFE0F AVC\n\u{1F4E6} 1\.2 GB\n\u26A1Ready \(RD\) \u{1F50D}Torrentio$/u.test(vers[0].trim()),
     "versions as the addon formats them (AIOStreams' name and lines)");
   await shot(page, "addon-versions");

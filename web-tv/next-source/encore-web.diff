@@ -17934,10 +17934,10 @@ index 000000000..36c4a1a56
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..79d1fc47a
+index 000000000..29cfb3427
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,1083 @@
+@@ -0,0 +1,1093 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -18011,7 +18011,17 @@ index 000000000..79d1fc47a
 +  if (!v.dv || v.hdr) return false;
 +  const app = (globalThis as { EncoreTVAndroid?: { decoders?: () => string } })
 +    .EncoreTVAndroid;
-+  if (!app) return false;
++  // a browser: only one that says it decodes Dolby Vision (Safari on Apple devices) shows it right (the owner's d3,
++  // 13 Dec: their ThinkPad never does), as today's page
++  if (!app) {
++    try {
++      return !document
++        .createElement('video')
++        .canPlayType('video/mp4; codecs="dvh1.05.06"');
++    } catch {
++      return true;
++    }
++  }
 +  let caps = '';
 +  try {
 +    caps = app.decoders?.() ?? '';

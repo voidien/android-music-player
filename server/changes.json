@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.332",
+  "date": "2026-12-15",
+  "title": "Dolby Vision only versions go last in browsers too, and a first play picks a version this device shows right",
+  "notes": [
+   "Dolby Vision only versions come last in a browser that can't show their colours (Chrome; not Safari)",
+   "A first play picks a version this device shows right (no VC-1 picture on a phone or in a browser)"
+  ]
+ },
+ {
   "version": "0.2.331",
   "date": "2026-12-13",
   "title": "An episode's line under the player no longer says the show's runtime",
@@ -369,17 +378,6 @@
    "After the server updates, the new look shows What's new on your server once (one device shows it; not over the player)",
    "If the server updates while a new-look page is open, a note says so, with Reload to put the new page on",
    "For an admin: the update waiting shows under Update Encore, and after Update now the page follows the restart and loads the new version"
-  ]
- },
- {
-  "version": "0.2.288",
-  "date": "2026-12-12",
-  "title": "The new look on a TV, its 10-ft layout: the menu with names, smaller cards, sharper posters",
-  "notes": [
-   "The new look now knows it's on a TV the way today's page does (the Encore TV app on a TV, or a TV's own browser), not only while \"Play in the app's player\" is on. With that switch off it had been laying the TV out as a computer",
-   "On a TV its menu stays down the side with names, as today's",
-   "Smaller cards on a TV: about seven posters across",
-   "Movie and show posters are fetched at the size the card is drawn, so they're sharp on a big screen"
   ]
  }
 ]
