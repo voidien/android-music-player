@@ -138,6 +138,11 @@
   `app/item/_components/movie-collection.tsx` above More like this): release order, or Story order where the titles
   give one (kept per collection on the device, `encore.collectionOrder.<id>`, as today's), This one / ✓ Seen / Watch
   next / the year under each card. tv_web_test before the 0.2.324 anime check.
+- **0.2.344 (the owner, 17:05, present: "Show a live tv tab in the discover menu on android in the new look"):**
+  Live is Discover's last kind tab (Movies · Shows · Anime · Live, as today's Watch → Live), shown whenever the server
+  lists Live TV (`useLiveTvView`, not the nav setting), and opens `/live` (fork `encore-tv-ui-347`, `LIVE` in
+  `app/discover/page.tsx`). A phone's bar has no room for Live TV, so this is how a phone reaches it from Discover.
+  tv_web_test in the new look's Live TV block, at 412 px wide; the 0.2.316 check's "Anime last" now ignores Live.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
