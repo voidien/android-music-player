@@ -185,6 +185,12 @@
   (else the open one, else Search opened for it: `searchBox`) through its own value setter (`setText`: React hears
   it), and `enter` as its Enter key (the Search box's own onKeyDown searches). On a TV a box counts as open while it
   has the focus (the new look has no TextLock). tv_web_test in the browser half of 0.2.347's checks.
+- **0.2.349 (a bug in the owner's 17:20 export: AniList "Save" ×99 in 20 min):** `anime.pull` let the side changed
+  last win, and a save that changes nothing doesn't move AniList's `updatedAt`, so Encore's newer time won at every read
+  and ~50 entries went up again each pull. `animelist.same` (status, progress, score, rewatches, the started/completed
+  days as AniList keeps them) → the entry stays as it is, clean, with AniList's card for its title. Tests:
+  tests/test_anime.py `test_same_on_both_sides`, `test_pull_sends_nothing_that_anilist_has` (fails without the fix),
+  tv_anime_test.py. No fork change (BUILD stays `encore-tv-ui-350`).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

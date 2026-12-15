@@ -265,3 +265,42 @@ def test_one_entry_is_the_whole_show():
         assert animemap.whole_show(4) is None and animemap.whole_show(99) is None
     finally:
         animemap._STATE.update(by_anilist={}, by_kitsu={}, by_imdb={}, loaded=0)
+
+
+def test_same_on_both_sides():
+    e = {"status": "CURRENT", "progress": 5, "score": 80, "rewatches": 0, "started": NOW, "completed": None, "updated": NOW}
+    at_noon = time.mktime(time.localtime(NOW)[:3] + (12, 0, 0, 0, 0, -1))   # (AniList's day, as anilist._date reads it)
+    assert animelist.same(e, {**e, "started": at_noon, "updated": NOW - 86400})
+    assert not animelist.same(e, {**e, "progress": 6}) and not animelist.same(e, {**e, "status": "PAUSED"})
+    assert not animelist.same(e, {**e, "started": NOW - 3 * 86400}) and not animelist.same(None, e)
+
+
+def test_pull_sends_nothing_that_anilist_has(monkeypatch):
+    """The owner's export (0.2.349): AniList "Save" ×99 in 20 min. An entry Encore sent has a newer time than AniList's
+    (a save that changes nothing doesn't move AniList's updatedAt), so it won at every read and went up again."""
+    import tempfile
+    import types
+    import anime
+    import store
+    store.init(os.path.join(tempfile.mkdtemp(), "encore.db"))
+    uid = store.create_user("ani", "pw-12345678") if hasattr(store, "create_user") else 1
+    monkeypatch.setattr(anime, "app", types.SimpleNamespace(store=store, log=lambda *a: None))
+    monkeypatch.setattr(anime, "anilist_token", lambda u: ("tok", {"anilist_user": 77, "pulled": NOW - 60, "imported": NOW - 600}))
+    monkeypatch.setattr(anime.alcache, "put", lambda *a, **k: None)
+    monkeypatch.setattr(anime, "title_of", lambda card: {"name": card.get("name", "")})
+    monkeypatch.setattr(anime, "send_dirty", lambda u: None)
+    mine = {"status": "CURRENT", "progress": 5, "score": 0, "rewatches": 0, "started": NOW, "completed": None}
+    store.set_anime_entry(uid, 1001, {**mine, "updated": NOW}, {}, dirty=False, remote_id=601)   # (sent: clean)
+    store.set_anime_entry(uid, 1002, {**mine, "updated": NOW}, {}, dirty=True, remote_id=602)    # (waiting to go)
+    store.set_anime_entry(uid, 1003, {**mine, "progress": 7, "updated": NOW}, {}, dirty=False, remote_id=603)
+    old = NOW - 5 * 86400
+    remote = [{**mine, "anilist_id": a, "remote_id": 600 + a - 1000, "updated": old, "card": {"id": a, "name": f"A{a}"}} for a in (1001, 1002, 1003)]
+    monkeypatch.setattr(anime.anilist, "list_entries", lambda tok, user: [dict(r) for r in remote])
+    anime.pull(uid)
+    got = {e["anilist_id"]: e for e in store.anime_list(uid)}
+    assert not got[1001]["dirty"], "the same on AniList: not sent again"
+    assert not got[1002]["dirty"], "waiting to go, but AniList already has it: nothing to send"
+    assert got[1003]["dirty"] and got[1003]["progress"] == 7, "changed here since: Encore's newer one still goes up"
+    assert got[1001]["title"].get("name") == "A1001"
+    anime.pull(uid)
+    assert not store.anime_dirty(uid) or [e["anilist_id"] for e in store.anime_dirty(uid)] == [1003]
