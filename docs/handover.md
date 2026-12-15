@@ -48,6 +48,17 @@
   `/debrid`: who, what was asked for lately and how far it's got, the account's torrents with Remove), from Account
   and Movies & shows. Left on today's page now: the recap, Profiles & server's other parts, Server stats' links,
   alerts and players (see `docs/ui-overhaul-research.md` §8).
+- **0.2.336 (step 4: Recap, alerts, the admin pages' last links; fork `encore-tv-ui-339`):** the year's recap
+  (`app/recap/page.tsx`, `/recap`: today's cards from `/api/tv/recap`, the top song under it, the last card marks it
+  seen; `RecapBanner` on Home and the kids' Home until then: `encoreRecapSeen`/`markRecapSeen` in `lib/encore/map.ts`,
+  from `/api/me`'s `recap.seen`); Activity's and Your stats' Your <year> open it. Alerts (`alertHref`,
+  `lib/encore/alerts.ts`) open their page in the new look: a video, a show or film (`#/title/…`), an anime as its
+  Kitsu show (the server's anime alerts and Coming this week carry `kitsu`, `animemap.kitsu_known`), Your stats,
+  Server stats, Settings, a new episode (its show on that episode's versions: `versionsPath`), a Live TV reminder (its
+  channel's page); anything else still opens today's page at its link. Server stats → Bandwidth has
+  Tailscale: direct or relayed (`TailscaleWays`), and Profiles & server lost its Today's Profiles & server button
+  (everything is in the new look). Left on today's page: Sound / the next episode's wait / subtitles' look (kept by
+  choice), the app's own player.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

@@ -69,6 +69,9 @@ def test_anime_episode_out_when_past_your_progress(monkeypatch):
     assert [(c["id"], n) for c, n in got] == [(1, 5)]
     a = alerts.anime_alert(*got[0])
     assert a["key"] == "anime:1:5" and a["sub"] == "Episode 5 is out" and a["link"] == "#/anime/1"
+    import animemap   # (its Kitsu id when Encore knows it: the new look opens it as that show, 0.2.336)
+    monkeypatch.setitem(animemap._EXTRA, 1, 41)
+    assert alerts.anime_alert(*got[0])["kitsu"] == 41 and alerts.coming_anime(cards[1], 6, now)["kitsu"] == 41
     nxt["at"] = now + 6.5 * 86400   # (5 came out 12 hours ago... ahead of the next by a week)
     assert [n for _, n in alerts.aired_anime(7, now)] == [5]
     nxt["at"] = now - 3600   # (6 aired an hour ago: the next is unknown yet; 5 is over a week old)
