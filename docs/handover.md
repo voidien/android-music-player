@@ -205,7 +205,7 @@
   once when it starts, pauses or jumps (`playing`/`pause`/`seeked`, captured on the document); the remote's `pause`,
   `resume`, `seek` (at/by) and `volume` (level/by) work that video. In the app nothing changes (today's page plays).
   Not done: Next/Previous, tracks, sleep from the phone; what a browser plays by itself (`now` in the screens list).
-  Found, not fixed: a phone's Play of the same video right after it ended there closes the player at once. tv_web_test
+  Found: a phone's Play of the video already playing there did nothing (fixed in 0.2.357). tv_web_test
   in 0.2.347's browser half (Old Muxed Video: no SponsorBlock marks to skip; the screens list's `state`, not `now`).
 - **0.2.352 (the new look as a screen, part 4: Next and Previous, in a browser; the owner at 18:17: "fix that parked"):**
   fork `encore-tv-ui-353`: `lib/playback/now-playing.ts` `pressPlaying` (the showing player's `act`, kept while it
@@ -250,6 +250,11 @@
   now only) has no countdown in the new look: it shows the usual 30 and stays 0 until another pick there. Sound and
   the captions' look: not shared (the owner's open question, part 2). Test: the s2 block (today's 60 s seen there; its
   10 s is today's too).
+- **0.2.357 (a phone's Play of what already plays, in a browser):** fork `encore-tv-ui-359`, `lib/encore/screen.ts`
+  `play`: when the player already plays that item (`titleOf(playbackNow())`, `playingVideo`), it jumps its video to the
+  phone's time and plays (the mini player grows back), as today's page does; before, its page's address was the same,
+  so nothing happened and it played on to its end (Up next then took over). The earlier note "closes the player at
+  once" was this: the video it was near the end of ended. Test: the browser half of 0.2.347's screen block.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

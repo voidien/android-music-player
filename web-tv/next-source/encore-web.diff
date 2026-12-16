@@ -26041,10 +26041,10 @@ index 000000000..97f477ba9
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/screen.ts b/packages/web/src/lib/encore/screen.ts
 new file mode 100644
-index 000000000..bc7044c85
+index 000000000..d0967be1c
 --- /dev/null
 +++ b/packages/web/src/lib/encore/screen.ts
-@@ -0,0 +1,455 @@
+@@ -0,0 +1,473 @@
 +/*
 + * Encore TV: this device as a screen your phones can play on and drive, as today's page is one (web-shared/screens.js
 + * `Screen`, Encore TV's config in web-tv/app.js). A TV running the new look wasn't one: Cast to a screen on a phone
@@ -26075,8 +26075,10 @@ index 000000000..bc7044c85
 +import { currentHost } from '@/lib/hosts';
 +import {
 +  closePlayback,
++  expandPlayback,
 +  playbackNow,
 +  stopPlayback,
++  titleOf,
 +} from '@/lib/playback/session';
 +import { navigate, to } from '@/lib/paths';
 +import { pressPlaying } from '@/lib/playback/now-playing';
@@ -26234,7 +26236,23 @@ index 000000000..bc7044c85
 +  }
 +  const path = phonePlayPath(v, c.at ?? 0);
 +  if (!path) return;
-+  navigate(path);
++  // What already plays here starts again from the phone's time, as on today's page (its page's address is the same,
++  // so opening it would change nothing, and it would play on to its end)
++  const now = titleOf(playbackNow());
++  const el = playingVideo();
++  const at = typeof c.at === 'number' && Number.isFinite(c.at) ? c.at : 0;
++  if (
++    el &&
++    now &&
++    now.itemId === phoneItem(v) &&
++    !now.itemId.startsWith('channel:')
++  ) {
++    if (now.mini) expandPlayback();
++    el.currentTime = Number.isFinite(el.duration)
++      ? Math.min(Math.max(0, at), el.duration)
++      : Math.max(0, at);
++    void el.play().catch(() => {});
++  } else navigate(path);
 +  toast(t`Playing from your phone`);
 +}
 +
