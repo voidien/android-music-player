@@ -3491,6 +3491,25 @@ try {
       await kctx.close();
       await noError("a phone's keys in the new look in the app");
     }
+    {   // (0.2.369, the owner: back to a movie, "it chose a different version. Shouldn't encore know which version was
+      // played last?") the new look keeps the version played and Play goes to it again, from the start too
+      const vctx = await browser.newContext({ storageState: await ctx.storageState() });
+      const vp = await vctx.newPage();
+      const vs = (await (await vp.request.get(BASE + "/api/tv/addon/streams/movie/tt0000045")).json()).versions || [];
+      const second = vs[1]?.v;
+      await vp.goto(BASE + `/next/#/play/movie:tt0000045?source=${encodeURIComponent(second || "")}`);
+      const played = await vp.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.currentTime > 0.5; }, null, { timeout: 30000 }).then(() => true, () => false);
+      const kept = await vp.waitForFunction(() => /tt0000045/.test(localStorage.getItem("aiostreams-web-last-versions") || ""), null, { timeout: 10000 }).then(() => true, () => false);
+      ok(vs.length >= 2 && played && kept, `the new look: the version played is kept (${vs.length} versions, played ${played}, kept ${kept})`);
+      await vp.goto(BASE + "/next/#/item/movie:tt0000045");
+      const again = vp.getByRole("button", { name: /^(Play|Resume)/ }).first();
+      await again.waitFor({ timeout: 15000 });
+      await Promise.all([vp.waitForURL((u) => u.hash.startsWith("#/play/movie") && u.hash.includes("tt0000045"), { timeout: 15000 }).catch(() => {}), again.click()]);
+      const src = await vp.evaluate(() => new URLSearchParams(location.hash.split("?")[1] || "").get("source"));
+      ok(!!second && src === second, `the new look: back to the movie, Play goes to the version played last, not the list's first (${src === second ? "the same" : src === vs[0]?.v ? "the first" : src})`);
+      await vctx.close();
+      await noError("the version played last");
+    }
     // (0.2.340) For you for movies and shows, as today's Watch → For you: Your list's filter, what it's from, Refresh,
     // why each was picked under its card
     {

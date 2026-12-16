@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.369",
+  "date": "2026-12-16",
+  "title": "The new look plays a movie or episode in the version you played last",
+  "notes": [
+   "The new look goes back to the version you played last, so you don't hunt for it again"
+  ]
+ },
+ {
   "version": "0.2.368",
   "date": "2026-12-16",
   "title": "The onn's own remote moves the new look again",
@@ -366,14 +374,6 @@
    "The new look's Discover: Movies | Shows | Anime chips; Anime isn't a catalog in the list",
    "An anime your addon can't describe (a season just out) opens with the public Kitsu addon's details",
    "The new look no longer says \"Reconnecting…\" when an addon, not the server, fails"
-  ]
- },
- {
-  "version": "0.2.313",
-  "date": "2026-12-13",
-  "title": "Your own YouTube queue in the new look, as today's Queue",
-  "notes": [
-   "The new look: your own YouTube queue (Play next, Add to queue), on a video's page and the TV's panel"
   ]
  }
 ]

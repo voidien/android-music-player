@@ -10242,7 +10242,7 @@ index 000000000..c302143dc
 +  return null;
 +}
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
-index 27204632f..4aa57b200 100644
+index 27204632f..2d7fa37b4 100644
 --- a/packages/web/src/app/player/page.tsx
 +++ b/packages/web/src/app/player/page.tsx
 @@ -15,8 +15,13 @@ import {
@@ -10323,7 +10323,20 @@ index 27204632f..4aa57b200 100644
      if (!next) return false;
      appLog('info', `failover: version ${source.Id} failed`);
      playOn({ itemId: item.Id!, sourceId: next.Id!, startMs, playlist });
-@@ -636,8 +659,9 @@ function Failure({
+@@ -543,7 +566,11 @@ function useReporting(
+   const liveStreamId = stream?.liveStreamId;
+   const transcoded = !!stream;
+   // A server that sends the object without the feature numbers versions by position.
+-  const lasting = useFeature('versions') || !source.aiostreams;
++  // (Encore TV, 0.2.369: a version's id is its file's, kept from one listing to the next, so the version you played is
++  // remembered. Without it the new look never kept one: the owner, 2026-12-16, back to a movie it picked another
++  // version, not the one whose audio played)
++  const versionsKept = useFeature('versions');
++  const lasting = __ENCORE__ || versionsKept || !source.aiostreams;
+ 
+   React.useEffect(() => {
+     if (started && lasting) lastVersions.set(item.Id!, lastVersionOf(source));
+@@ -636,8 +663,9 @@ function Failure({
    useAction('back', leave);
    useAction('live.channelUp', () => step?.(1) ?? false, !!step);
    useAction('live.channelDown', () => step?.(-1) ?? false, !!step);
@@ -10334,7 +10347,7 @@ index 27204632f..4aa57b200 100644
        ? directUrl(client, item.Id!, source)
        : null;
    return (
-@@ -1066,7 +1090,18 @@ function Player({
+@@ -1066,7 +1094,18 @@ function Player({
            }
      );
    const queue = useQueue(item, next.playlist);
@@ -10354,7 +10367,7 @@ index 27204632f..4aa57b200 100644
    // Here rather than in a view, so it skips in picture-in-picture too.
    const skipping = useSegmentSkip({
      items: segments,
-@@ -1085,6 +1120,12 @@ function Player({
+@@ -1085,6 +1124,12 @@ function Player({
    const pip = useAppPip();
    const covered = !pip && (!player.state.started || !!launched);
    React.useLayoutEffect(() => onCovered(covered), [covered, onCovered]);
@@ -10367,7 +10380,7 @@ index 27204632f..4aa57b200 100644
    return (
      <PlayerSurface
        video={hostPlayer ? undefined : video}
-@@ -1138,7 +1179,8 @@ function Player({
+@@ -1138,7 +1183,8 @@ function Player({
                        ? { id: next.playlist, onPlay: next.playEntry }
                        : undefined
                    }
@@ -19658,7 +19671,7 @@ index 0bfaaa185..6c89e921d 100644
    );
  }
 diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
-index 6c161cca9..b051be827 100644
+index 6c161cca9..7727d85cf 100644
 --- a/packages/web/src/features/versions/version-picker.tsx
 +++ b/packages/web/src/features/versions/version-picker.tsx
 @@ -1,5 +1,6 @@
@@ -19676,7 +19689,23 @@ index 6c161cca9..b051be827 100644
  import { currentHost } from '@/lib/hosts';
  import { useRestoreFocus } from '@/lib/input';
  import { airsLater, itemSubtitle, itemTitle, ticksToMs } from '@/lib/format';
-@@ -95,7 +97,11 @@ export function useStraightPlay(): (
+@@ -84,9 +86,13 @@ const onlyVersion = (info: PlaybackInfoResponse | undefined) => {
+ const isLive = (item: BaseItemDto) =>
+   item.Type === 'TvChannel' || item.Type === 'Program';
+ 
+-/** A channel or programme plays straight, in the version it last played. */
++/** A channel or programme plays straight, in the version it last played.
++ * (Encore TV, 0.2.369: a movie or an episode too, from the start as well as resuming, as today's page: the version
++ * that played, its sound found, rather than the list's first again) */
+ const rememberedVersion = (item: BaseItemDto, startMs: number) =>
+-  startMs > 0 || isLive(item) ? lastVersions.get(item.Id!) : undefined;
++  __ENCORE__ || startMs > 0 || isLive(item)
++    ? lastVersions.get(item.Id!)
++    : undefined;
+ 
+ export function useStraightPlay(): (
+   item: BaseItemDto,
+@@ -95,7 +101,11 @@ export function useStraightPlay(): (
    const [autoPlay] = useSetting(settings.playback.autoPlayFirst);
    return React.useCallback(
      (item, startMs) =>
@@ -19689,7 +19718,7 @@ index 6c161cca9..b051be827 100644
      [autoPlay]
    );
  }
-@@ -222,8 +228,11 @@ export function VersionPickerProvider({
+@@ -222,8 +232,11 @@ export function VersionPickerProvider({
              playlist,
              onExternal: () => setExternal(item),
            });
@@ -19703,7 +19732,7 @@ index 6c161cca9..b051be827 100644
        } finally {
          setTimeout(() => toast.dismiss(notice));
        }
-@@ -275,19 +284,23 @@ export function VersionPickerProvider({
+@@ -275,19 +288,23 @@ export function VersionPickerProvider({
      return {
        askIfUnaired,
        open: (item, opts) =>
