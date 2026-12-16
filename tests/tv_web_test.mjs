@@ -3688,8 +3688,214 @@ try {
       await donors.nth(0).click();
       await bp.locator("[data-name=borrow-donors]").waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
       ok(asked[1]?.donor === "d1080" && asked[1]?.v === lendee, `the new look's Versions list: picking one asks for English from that one (${JSON.stringify(asked[1])})`);
+      await bctx.unrouteAll({ behavior: "ignoreErrors" });
       await bctx.close();
       await noError("Add English audio in the Versions list");
+    }
+    {   // (0.2.379, the owner's b1-b4 on the gaps page) the remote in the new look on a TV: the app's Back closes an open
+      // menu first (the page asks for it), goes Home from a top tab and leaves from Home (setBack); a text box waits for
+      // OK before the keyboard; the Search/Assistant key's words search YouTube; Home starts on the first YouTube card
+      const kctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      // (videos from your subscriptions, for Home's first YouTube row)
+      await kctx.route(/\/api\/tv\/feed(\?|$)/, (r) => r.fulfill({ json: { items: [1, 2, 3].map((n) => ({
+        id: "vid0000000" + n, title: "Sub video " + n, channel: { name: "A channel", id: "UCaaaaaaaaaaaaaaaaaaaaaa" }, duration: 300 + n, views: 1000, published: Math.floor(Date.now() / 1000) - 3600 * n })) } }));
+      await kctx.addInitScript(FAKE);
+      await kctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        window.EncoreTVAndroid.voiceSearch = () => window.__fake.log.push(["voice"]);
+        localStorage.setItem("encore.newLook", "1");
+      });
+      const kp = await kctx.newPage();
+      const send = (m) => kp.evaluate((j) => window.__encoreTVNative(j), JSON.stringify(m));
+      await kp.goto(BASE + "/next/#/");
+      // Home: the first press lands on the first YouTube row's first card
+      await kp.waitForSelector('[data-nav-start] [data-row^="yt-"] [data-ui=wide-card-image]', { timeout: 30000 }).catch(() => {});
+      await kp.waitForTimeout(800);
+      const had = await kp.evaluate(() => { const a = document.activeElement; return a === document.body ? "body" : a?.dataset?.ui || a?.tagName; });
+      await kp.keyboard.press("ArrowDown");
+      await kp.waitForTimeout(400);
+      await kp.evaluate((h) => { window.__had = h; }, had);
+      const start = await kp.evaluate(() => {
+        const a = document.activeElement, row = a?.closest("[data-row]");
+        const rows = [...document.querySelectorAll('[data-nav-start] [data-row^="yt-"]')].filter((r) => r.querySelector("[data-ui=wide-card-image]"));
+        return { row: row?.dataset.row, first: !!row && rows[0] === row && !!a.closest("[data-nav-start]"), tag: a?.tagName, on: a?.dataset?.ui || a?.dataset?.name || a?.getAttribute("aria-label") || a?.textContent?.slice(0, 40), marks: document.querySelectorAll("[data-nav-start]").length, yt: [...document.querySelectorAll("[data-row]")].map((r) => r.dataset.row + ":" + r.querySelectorAll("[data-ui=wide-card-image]").length).join(","), hash: location.hash, had: window.__had };
+      });
+      ok(start.first && /^yt-/.test(start.row || ""), `the new look on a TV: Home's first press lands on the first YouTube row's first card (${JSON.stringify(start)})`);
+      ok(await waitFor(kp, () => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1] === "home", null, { timeout: 5000 }).catch(() => false),
+        "the new look on a TV: on Home the app's Back asks, then leaves");
+      await kp.evaluate(() => { location.hash = "#/discover"; });
+      ok(await waitFor(kp, () => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1] === "tab", null, { timeout: 5000 }).catch(() => false),
+        `the new look on a TV: from a top tab the app's Back goes Home (${JSON.stringify(await kp.evaluate(() => [location.hash, window.__fake.log.filter((l) => l[0] === "setBack")]))})`);
+      // an open menu takes Back first
+      await kp.evaluate(() => { location.hash = "#/item/series:tt0000002"; });
+      ok(await waitFor(kp, () => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1] === "", null, { timeout: 5000 }).catch(() => false),
+        "the new look on a TV: elsewhere the app's Back is the page's own (back a page)");
+      const ep = kp.getByRole("button", { name: /^1\. Episode 1/ }).first();
+      await ep.waitFor({ timeout: 20000 }).catch(() => {});
+      await ep.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }).catch(() => {});
+      const menu = await kp.waitForSelector("[data-ui=item-menu]", { timeout: 10000 }).then(() => true, () => false);
+      const asked = await waitFor(kp, () => window.__fake.log.filter((l) => l[0] === "backWanted").at(-1)?.[1] === true, null, { timeout: 5000 }).catch(() => false);
+      await send({ type: "command", name: "back" });
+      const shut = await kp.waitForSelector("[data-ui=item-menu]", { state: "detached", timeout: 5000 }).then(() => true, () => false);
+      const freed = await waitFor(kp, () => window.__fake.log.filter((l) => l[0] === "backWanted").at(-1)?.[1] === false, null, { timeout: 5000 }).catch(() => false);
+      ok(menu && asked && shut && freed && /item(\/|%2F)series/.test(kp.url()),
+        `the new look on a TV: an open menu asks the app for Back, and Back closes it, not the page (${menu}, ${asked}, ${shut}, ${freed}, ${kp.url()})`);
+      await send({ type: "command", name: "back" });
+      ok(await kp.waitForFunction(() => /discover/.test(location.hash), null, { timeout: 5000 }).then(() => true, () => false),
+        `the new look on a TV: with nothing open the app's Back goes back a page (${kp.url()})`);
+      // a text box: read-only until OK, then the keyboard
+      await kp.evaluate(() => { location.hash = "#/search"; });
+      const box = await waitFor(kp, () => { const b = document.querySelector("input[data-ui=search-input],[data-ui=search-input] input"); return b && { ro: b.readOnly, lock: b.dataset.tvlock }; }, null, { timeout: 15000 }).catch(() => null);
+      const before = await kp.evaluate(() => window.__fake.log.filter((l) => l[0] === "showKeyboard").length);
+      await kp.focus("input[data-ui=search-input],[data-ui=search-input] input");
+      await kp.keyboard.press("Enter");
+      const after = await kp.evaluate(() => { const b = document.querySelector("input[data-ui=search-input],[data-ui=search-input] input"); return { ro: b.readOnly, kb: window.__fake.log.filter((l) => l[0] === "showKeyboard").length }; });
+      ok(box?.ro === true && box?.lock === "1" && !after.ro && after.kb === before + 1,
+        `the new look on a TV: a text box waits for OK before the keyboard comes up (${JSON.stringify([box, before, after])})`);
+      // the Search/Assistant key: the app's words search YouTube
+      await kp.evaluate(() => { location.hash = "#/"; });
+      await kp.waitForTimeout(300);
+      await send({ type: "command", name: "search", text: "lofi beats" });
+      ok(await kp.waitForFunction(() => /#\/search\?/.test(location.hash) && /q=lofi(\+|%20)beats/.test(location.hash) && /in=youtube/.test(location.hash), null, { timeout: 5000 }).then(() => true, () => false),
+        `the new look on a TV: the remote's Search or Assistant key searches YouTube for the words (${kp.url()})`);
+      ok(await kp.waitForSelector("[data-ui=search-voice]", { timeout: 5000 }).then(() => true, () => false),
+        "the new look on a TV: the Search page has the mic (the app's speech prompt)");
+      await kctx.close();
+      await noError("the remote in the new look on a TV");
+    }
+    {   // (0.2.378, the owner's a8 on the gaps page) through the TV app's own player: More → Wrong episode? and CC →
+      // Caption style… over the video (the app's Back takes them away, not the video), the app's stalls and playback
+      // health for Server stats, an episode stopped in its credits counted as watched, and the Versions list's warnings
+      // and what's really in a version
+      const wctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await wctx.addInitScript(FAKE);
+      await wctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        window.EncoreTVAndroid.setCaptionStyle = (j) => window.__fake.log.push(["cc", JSON.parse(j)]);
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+        localStorage.removeItem("tv.cc");
+      });
+      const reports = [], beats = [], saved = [];
+      await wctx.route(/\/api\/tv\/(report|playing|positions)$/, (r) => {
+        const what = new URL(r.request().url()).pathname.split("/").pop(), body = r.request().postDataJSON();
+        (what === "report" ? reports : what === "playing" ? beats : saved).push(body);
+        return r.continue();
+      });
+      const wp = await wctx.newPage();
+      const send = (m) => wp.evaluate((j) => window.__encoreTVNative(j), JSON.stringify(m));
+      await wp.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+      const id = await waitFor(wp, () => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]).find((p) => /tt0000002/.test(p.id))?.id, null, { timeout: 30000 }).catch(() => null);
+      await wp.evaluate(() => { window.__fake.P.hold = true; });
+      const told = await waitFor(wp, () => window.__fake.metas.some((m) => /tt0000002:1:2/.test(m.id) && m.wrongep), null, { timeout: 10000 }).catch(() => false);
+      ok(!!id && told, `the new look through the TV app's player: an episode's More has Wrong episode? (${JSON.stringify(await wp.evaluate(() => window.__fake.metas.slice(-2)))})`);
+      await send({ type: "command", name: "overlay", on: true });
+      await send({ type: "command", name: "action", what: "wrongep" });
+      const wrong = await wp.waitForSelector("[data-name=wrong-episode]", { timeout: 10000 }).then(() => true, () => false);
+      await new Promise((r) => setTimeout(r, 900));
+      const kept = !(await wp.evaluate(() => window.__fake.log.some((l) => l[0] === "closeOverlay")));
+      await send({ type: "command", name: "back" });
+      const gone = await wp.waitForSelector("[data-name=wrong-episode]", { state: "detached", timeout: 5000 }).then(() => true, () => false);
+      const closed = await wp.evaluate(() => window.__fake.log.at(-1)?.[0] === "closeOverlay" && !window.__fake.log.some((l) => l[0] === "back"));
+      ok(wrong && kept && gone && closed && /tt0000002(:|%3A)1(:|%3A)2/.test(wp.url()),
+        `the new look through the TV app's player: More → Wrong episode? shows over the video, and the app's Back takes it away, not the video (${wrong}, ${kept}, ${gone}, ${closed})`);
+      await send({ type: "command", name: "overlay", on: true });
+      await send({ type: "command", name: "action", what: "ccstyle" });
+      const cc = await wp.waitForSelector("[data-name=caption-style]", { timeout: 10000 }).then(() => true, () => false);
+      await wp.click("[data-name=cc-reset]");
+      const look = await waitFor(wp, () => window.__fake.log.filter((l) => l[0] === "cc").at(-1)?.[1], null, { timeout: 5000 }).catch(() => null);
+      await wp.click("[data-name=cc-done]");
+      ok(cc && look?.size === 1 && look?.color === "#FFFFFF" && (await wp.evaluate(() => localStorage.getItem("tv.cc"))) === "{}",
+        `the new look through the TV app's player: CC → Caption style… sets how the app's player draws subtitles, kept on this device (${JSON.stringify(look)})`);
+      // the app's stall, and the heartbeat's playback health
+      await send({ type: "stall", id, why: "stuck loading" });
+      const t0 = Date.now();
+      while (Date.now() - t0 < 10000 && !reports.some((x) => /Stalled \(stuck loading\)/.test(x.message))) await new Promise((r) => setTimeout(r, 200));
+      const stall = reports.find((x) => /Stalled/.test(x?.message));
+      ok(stall?.engine === "app" && stall?.recovered === true && /tt0000002/.test(stall?.video?.id || ""),
+        `the new look through the TV app's player: the app's stalls go to Server stats' What went wrong (${JSON.stringify(stall)})`);
+      // (stopped 15 s from the end of a 5-minute episode: in its last 30 s, with no credits known)
+      await send({ type: "state", id, pos: 285, dur: 300, playing: false });
+      const t1 = Date.now();
+      while (Date.now() - t1 < 10000 && !saved.some((x) => x?.dur === 300)) await new Promise((r) => setTimeout(r, 200));
+      const last = saved.filter((x) => x?.dur === 300).at(-1);
+      ok(last?.pos === 300, `the new look: an episode stopped at its credits (its last 30 s) is saved as watched (${JSON.stringify(last && { pos: last.pos, dur: last.dur })})`);
+      const health = beats.filter((x) => x?.health).at(-1)?.health;
+      ok(health && typeof health.play === "number" && typeof health.wait === "number" && typeof health.stalls === "number",
+        `the new look: the heartbeat carries playback health for Server stats (${JSON.stringify(health)})`);
+      await wctx.close();
+      // the Versions list: what's really in a version, an added addon's, and a warning
+      const vctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+      await vctx.route(/\/api\/tv\/addon\/streams\/series\/tt0000002(:|%3A)1(:|%3A)3/, async (r) => {
+        const res = await r.fetch(), j = await res.json(), vs = j.versions || [];
+        if (vs[0]) Object.assign(vs[0], { probe: { audio: [{ lang: "jpn", channels: 2 }, { lang: "eng", channels: 6 }], subs: [{ lang: "eng" }] }, from: "Another addon" });
+        if (vs[1]) Object.assign(vs[1], { fits: false, kbps: 25000 });
+        await r.fulfill({ response: res, json: j });
+      });
+      const vp = await vctx.newPage();
+      await vp.goto(BASE + "/next/#/item/series:tt0000002?pick=episode:tt0000002:1:3");
+      const text = await waitFor(vp, () => { const t = document.body.innerText; return /From Another addon/.test(t) && t; }, null, { timeout: 30000 }).catch(() => "");
+      ok(/✓ Japanese 2\.0, English 5\.1 · Subtitles: English/.test(text) && /From Another addon/.test(text) && /may stall on this connection \(25 Mbps\)/.test(text),
+        `the new look's Versions list: what's really in a version, an added addon's name, and its warnings (${(text.match(/✓[^\n]*|From [^\n]*|⚠[^\n]*/g) || []).join(" | ")})`);
+      await vctx.unrouteAll({ behavior: "ignoreErrors" });
+      await vctx.close();
+      await noError("the TV app's More and CC, stalls and health, the credits, and the Versions list's lines");
+    }
+    {   // (0.2.377, the owner's a7 on the gaps page) the next episode opens in the version most like this one's (the same
+      // binge group, release group, picture and sound: today's Titles.similar), and while one plays the next one's
+      // version is read ahead (probe.py) and asked of the debrid service (debrid.ahead), as today's page does
+      const lctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await lctx.addInitScript(FAKE);
+      await lctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+        localStorage.removeItem("aiostreams-web-last-versions");
+        for (const k of Object.keys(localStorage)) if (/:like:tt0000002$/.test(k)) localStorage.removeItem(k);
+      });
+      // (episode 2's versions all one release; episode 3's alike in all but that, and only its last one of the same release)
+      let wantV = null, firstV = null;
+      await lctx.route(/\/api\/tv\/addon\/streams\/series\/tt0000002(:|%3A)1(:|%3A)(2|3)(\?|$)/, async (r) => {
+        // (one still on its way as the context closes: nothing to answer)
+        const res = await r.fetch().catch(() => null);
+        if (!res) return;
+        const j = await res.json(), vs = j.versions || [];
+        const three = /1(:|%3A)3(\?|$)/.test(r.request().url());
+        const base = { ...vs[0] };
+        vs.forEach((v, i) => {
+          const same = !three || i === vs.length - 1;
+          if (three) Object.assign(v, { codec: base.codec, height: base.height, hdr: base.hdr, dv: base.dv, audio: base.audio, lang: base.lang,
+            container: base.container, size: base.size, cached: true, other: false, cut_short: null, removed: null, fits: true });
+          v.binge = same ? "fake-binge" : `other-${i}`;
+          v.filename = `Fake.Show.S01E0${three ? 3 : 2}.1080p.WEB-DL-${same ? "GRPX" : `GRP${i}`}.mkv`;
+        });
+        if (three) { wantV = vs.at(-1)?.v; firstV = vs[0]?.v; }
+        await r.fulfill({ response: res, json: j }).catch(() => {});
+      });
+      const ahead = [];
+      await lctx.route(/\/api\/tv\/(addon\/probe|debrid\/ahead)$/, (r) => {
+        ahead.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]);
+        return r.fulfill({ json: { state: "started" } });
+      });
+      const lp = await lctx.newPage();
+      await lp.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+      const first = await waitFor(lp, () => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]).find((p) => /tt0000002/.test(p.id))?.id, null, { timeout: 30000 }).catch(() => null);
+      // (a minute in: what's ahead asked for)
+      await lp.evaluate(() => { window.__fake.P.dur = 300; window.__fake.P.pos = 65; });
+      const t0 = Date.now();
+      while (Date.now() - t0 < 20000 && ahead.length < 2) await new Promise((r) => setTimeout(r, 300));
+      const probe = ahead.find((a) => a[0] === "/api/tv/addon/probe")?.[1], rd = ahead.find((a) => a[0] === "/api/tv/debrid/ahead")?.[1];
+      ok(!!first && !!wantV && wantV !== firstV && probe?.item === "tt0000002:1:3" && probe?.kind === "series" && probe?.v === wantV,
+        `the new look: while an episode plays, the next one's version is read ahead, the one most like this one's (${JSON.stringify(ahead)}; want ${wantV})`);
+      ok(rd?.item === "tt0000002:1:3" && rd?.current === "tt0000002:1:2" && rd?.show === "tt0000002" && /S1 E3/.test(rd?.title || ""),
+        `the new look: a minute into an episode, the debrid service is asked for the next one (${JSON.stringify(rd)})`);
+      // (near its end, the app's Up next: Play now)
+      await lp.evaluate(() => { window.__fake.P.pos = 280; });
+      await waitFor(lp, () => window.__fake.log.some((l) => l[0] === "upNext" && l[1]), null, { timeout: 15000 }).catch(() => null);
+      await lp.evaluate((id) => { window.__fake.P.hold = true; window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "now" })); }, first);
+      const opened = await waitFor(lp, () => /tt0000002(:|%3A)1(:|%3A)3/.test(location.hash) && new URLSearchParams(location.hash.split("?")[1] || "").get("source"), null, { timeout: 20000 }).catch(() => null);
+      ok(opened === wantV, `the new look: the next episode opens in the version most like this one's, not the first (${opened}; want ${wantV}, first ${firstV})`);
+      await lctx.unrouteAll({ behavior: "ignoreErrors" });
+      await lctx.close();
+      await noError("the next episode in the version most like this one, and what's ahead");
     }
     {   // (0.2.376, the owner's a6 on the gaps page) through the TV app's own player: a version not ready on the debrid
       // service plays its short "not ready yet" clip, which is caught (stopped, the next version tried); and with the
@@ -3741,6 +3947,7 @@ try {
       const back = await waitFor(cp, (n) => window.__fake.log.filter((l) => l[0] === "play").length > n, n, { timeout: 20000 }).then(() => true, () => false);
       const same = await cp.evaluate(() => new URLSearchParams(location.hash.split("?")[1] || "").get("source"));
       ok(back && same === source, `the new look through the TV app's player: the server back, it carries on in the same version (${back}, ${same === source ? "the same" : same})`);
+      await cctx.unrouteAll({ behavior: "ignoreErrors" });
       await cctx.close();
       await noError("the not-ready clip and the server away");
     }

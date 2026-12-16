@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.379",
+  "date": "2026-12-16",
+  "title": "Three steps in one release (0.2.377 to 0.2.379), the TV app's player finished and the remote in the new look",
+  "notes": [
+   "The new look's next episode opens in the version most like the one you're watching, and the next one is got ready while you watch",
+   "In the TV app's own player, the new look's More → Wrong episode? and CC → Caption style… work, and an episode stopped in its credits counts as watched",
+   "The new look's Versions list shows each version's real sound and subtitles, which addon it's from, and its warnings",
+   "On a TV, the new look's Back closes what's open first and goes Home from a top tab, and text boxes wait for OK before the keyboard",
+   "On a TV, the remote's Search or Assistant key searches YouTube by voice in the new look, and Home starts on the first YouTube card"
+  ]
+ },
+ {
   "version": "0.2.376",
   "date": "2026-12-16",
   "title": "Five steps in one release (0.2.372 to 0.2.376), the TV app's own player in the new look",
@@ -358,14 +370,6 @@
    "The new look: a video's page says its channel, views and age under its name",
    "The new look: search's channels and playlists say their subscribers and videos",
    "The new look: Recent searches are the same as today's page's"
-  ]
- },
- {
-  "version": "0.2.321",
-  "date": "2026-12-13",
-  "title": "Live now stops counting channels that never stream as failures, and the new look is built on GitHub",
-  "notes": [
-   "Live now: channels that never stream no longer count as YouTube failures"
   ]
  }
 ]

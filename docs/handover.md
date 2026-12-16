@@ -430,6 +430,36 @@
   `useNextVersion` first asks `/healthz`: the server away, `reconnect` keeps asking (5 s doubling to 30 s, up to 30
   minutes, "Lost the connection to your server. Trying again…") and then the page's `onReload` carries on in the
   same version from the same spot. Check: tv_web_test "(0.2.376) … not ready yet" (and the server away, by route).
+- **0.2.377 (the owner's a7 on the gaps page, the next episode's version and what's ahead):** the new look carried a
+  version on only by AIOStreams' binge group, which Encore's versions never had, so the next episode opened in the
+  first one ready. Fork `encore-tv-ui-377`: `noteLike` (playback.ts) keeps the version an episode plays in, as listed,
+  under today's own key (`tv.u<id>:like:<show>`, both pages share it); `mostAlike` is today's `best(vs, like)` with
+  `alike` (binge group, release group, picture, sound, dub or sub, source, codec, size); `carryOn` in next-episode.tsx
+  takes the version you played that episode in before (`lastVersions`), else the one picked ahead, else the most alike.
+  `useLookAhead` (features/player/ahead.ts) while an episode plays: 30 s in, playing with borrowed English, the next
+  one's English (`borrow` with `ahead`, that version then the one it opens in); 40 s, `/api/tv/addon/probe`; 60 s,
+  `/api/tv/debrid/ahead` (today's link `#/play/a:series:<item>`). Check: tv_web_test "(0.2.377) … most like this one".
+- **0.2.378 (the owner's a8 on the gaps page, the four picked):** fork `encore-tv-ui-378`. The app's More → Wrong
+  episode? and CC → Caption style… for a movie or an episode: `AppAddonActions` (features/player/app-addon-actions.tsx)
+  answers them (`wrongep` in `appMetaJson` once it does; not a kids profile), the app's overlay is held 600 ms after
+  it opens and kept while the page's part is up (`appOverlayKeep`), the app's Back takes that part away, not the video;
+  Caption style… keeps today's `tv.cc` (both pages) and calls `setCaptionStyle`. Stalls: the app's `stall` message →
+  `reportStall` → `/api/tv/report` (What went wrong); health: lib/encore/health.ts (today's `healthTick`), fed by the
+  player page every 10 s and on each change, in the heartbeat's `health`. The Versions list: `inside` (what probe.py
+  read), "From <addon>", the season-numbering note and `versionWarning` (today's order of warnings) in each version's
+  description. Credits: `watchedFrom` (today's `UpNext.watchedAt`: the credits' start past the middle, else the last
+  30 s) saves an episode stopped there as finished. Check: tv_web_test "(0.2.378) … More → Wrong episode?".
+- **0.2.379 (the owner's b1-b4 on the gaps page, the remote):** fork `encore-tv-ui-379`. lib/encore/tv-app.ts
+  (`startTvApp`, only in the Encore TV app on a TV): Back: the layout tells the app each page's kind (`appBackFor`:
+  Home "home", the rail's tabs and Discover's lists "tab", other pages ""); `backWanted` while a menu, window or
+  Who's watching? is up (`backIsFree`, checked every 400 ms), and the app's `back` command closes it (`runAction`
+  'back'), else `history.back()`. Text boxes: today's textlock (read-only with `data-tvlock` until OK or a tap, then
+  `showKeyboard`; read-only again once you move off). Voice: the app's `search` command (its Search / Assistant key)
+  opens Search YouTube for the words; the Search page's mic asks the app's prompt (`listen` in lib/hosts/encore-app.ts,
+  `listenByApp`). The engine (app-engine.ts) passes on the commands it doesn't take. Home: the YouTube rows are wrapped
+  in `data-nav-start="card"`, and `startOf` (lib/input/focus.ts) takes the first mark with something to focus,
+  skipping a row's heading (`data-nav-head`), so the first press lands on the first YouTube card. b3's mic key on the
+  onn is checked on the box only with the owner. Check: tv_web_test "(0.2.379) … the remote in the new look on a TV".
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1201,6 +1231,9 @@
 - **0.2.376:** (built as 0.2.374) in the TV app with "Play in the app's player" on, the new look's sleep timer works from the player's Sleep timer list: the sound fades, it pauses and the screen goes black.
 - **0.2.376:** (built as 0.2.375) the new look's Versions list can add English audio to a version that has none, from the version Encore picks or one you choose (each listed with its sound, size and whether it's ready).
 - **0.2.376:** (built as 0.2.376) the new look picks the next version by what the TV app can really play, catches the debrid service's short "not ready yet" clip and plays another version, and when your server is away it waits for it (up to 30 minutes) and carries on where you were.
+- **0.2.379:** (built as 0.2.377) the new look's next episode opens in the version most like the one you're watching (the same release, picture and sound), as today's page does, and while an episode plays the next one is got ready on the server: read ahead, asked of your debrid service, and its English got when you're watching with English from another version.
+- **0.2.379:** (built as 0.2.378) in the TV app's own player the new look answers More → Wrong episode? and CC → Caption style… for movies and episodes, its stalls and playback health reach Server stats, an episode you stop in its credits counts as watched, and the Versions list shows what's really in a version (its sound and subtitles), which addon it's from and today's warnings.
+- **0.2.379:** (built as 0.2.379) on a TV the new look answers the remote as today's page does: Back closes an open menu or window first and goes Home from a top tab, moving over a text box no longer brings up the keyboard (OK does), the remote's Search or Assistant key searches YouTube by voice, and Home starts on the first YouTube card.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
