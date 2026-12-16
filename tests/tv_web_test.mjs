@@ -3625,9 +3625,9 @@ try {
       && document.querySelectorAll("[data-ui=stats-part][data-name=bandwidth] [data-ui=stat]").length === 4
       && !document.querySelector("[data-ui=server-stats] [data-ui=stats-part] .animate-pulse"), null, { timeout: 20000 });
     const statParts = await page.$$eval("[data-ui=stats-part]", (p) => p.map((x) => x.dataset.name).join());
-    ok(statParts === "health,wrong,catalogs,aiostreams,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
+    ok(statParts === "health,wrong,catalogs,aiostreams,zilean,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
       && /Last 7 days/.test(await page.locator("[data-ui=stats-part][data-name=bandwidth]").innerText()),
-      "the new look's Server stats: Health, What went wrong, Addon rows, AIOStreams, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
+      "the new look's Server stats: Health, What went wrong, Addon rows, AIOStreams, Zilean, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
     // (0.2.298, the owner's a2/a9) its AIOStreams part: Check now reads mock_media.py's pretend GitHub
     const aioPart = page.locator("[data-ui=stats-part][data-name=aiostreams]");
     await aioPart.locator("[data-name=aio-check]").click();
@@ -3636,6 +3636,19 @@ try {
     ok(/Security/.test(aioNew) && /debrid: close a security hole/.test(aioNew) && /on v2\.\d+\.\d+/.test(aioNew) && !/nightly|smart-tv/.test(aioNew)
       && !(await aioPart.locator('[data-aio-tag="v1.0.0"]').count()),
       "the new look's Server stats: AIOStreams, their releases since our copies, a security fix marked, no nightlies, their apps' or older ones (" + aioNew.slice(0, 200) + ")");
+    // (0.2.354, the owner's i3) its Zilean part: yours beside the public one (mock_media.py's two fake Zileans, set on
+    // today's Server stats test below... or here first: whichever runs first sets them)
+    {
+      const setZ = (body) => page.evaluate((b) => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), body);
+      ok(await setZ({ zilean_url: `http://127.0.0.1:${MEDIA}/zilean/ours`, zilean_public_url: `http://127.0.0.1:${MEDIA}/zilean/public` }) === 200, "Server settings: Zilean's addresses saved");
+      await page.reload();
+      const zPart = page.locator("[data-ui=stats-part][data-name=zilean]");
+      await zPart.locator("[data-name=zilean-check]").click({ timeout: 20000 });
+      await zPart.locator('[data-zl="Frieren"]').waitFor({ timeout: 30000 });
+      const zSays = (await zPart.innerText()).replace(/\s+/g, " ");
+      ok(/matches the public one on 3 of 4 searches: not yet/.test(zSays) && /Frieren 0 21 21 fewer/.test(zSays) && /Breaking Bad 100 100 ✓/.test(zSays),
+        "the new look's Server stats: Zilean, yours beside the public one, search by search, not yet (" + zSays.slice(0, 220) + ")");
+    }
     ok(await page.locator("[data-ui=stats-part][data-name=speed] [data-ui=speed-row]").count() > 0,
       "the new look's Server stats: Speed, how long things took");
     await noError("Server stats");
@@ -4775,6 +4788,14 @@ try {
   const aioSays = (await page.textContent("#ss-aio")).replace(/\s+/g, " ");
   ok(/v99\.1\.0/.test(aioSays) && /Security/.test(aioSays) && /debrid: close a security hole/.test(aioSays) && !/nightly|smart-tv|https?:/.test(aioSays),
     "Server stats: AIOStreams, their releases since our forks', a security fix marked, no nightlies or their apps' (" + aioSays.slice(0, 200) + ")");
+  // (0.2.354, the owner's i3) Zilean: yours beside the public one (mock_media.py's two fake Zileans: yours has no Frieren yet)
+  await page.evaluate((m) => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ zilean_url: `http://127.0.0.1:${m}/zilean/ours`, zilean_public_url: `http://127.0.0.1:${m}/zilean/public` }) }), MEDIA);
+  await page.click("#zl-check");
+  await page.waitForSelector('#ss-zilean [data-zl="Frieren"]', { timeout: 30000 });
+  const zlSays = (await page.textContent("#ss-zilean")).replace(/\s+/g, " ");
+  ok(/matches the public one on 3 of 4 searches: not yet/.test(zlSays) && /Frieren\s*0\s*21\s*21 fewer/.test(zlSays) && /Breaking Bad\s*100\s*100\s*✓/.test(zlSays),
+    "Server stats: Zilean, yours beside the public one, search by search, not yet (" + zlSays.slice(0, 220) + ")");
   await page.waitForSelector("#ss-fixes .fix-row");
   const fixSays = (await page.textContent("#ss-fixes")).replace(/\s+/g, " ");
   ok(/The Middle · Season 3/.test(fixSays) && /Numbered one lower from E2: its file E1 plays for E2/.test(fixSays) && /the season's versions/.test(fixSays),

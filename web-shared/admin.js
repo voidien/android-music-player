@@ -235,6 +235,9 @@ window.AdminKit = (cfg) => {
         text("anilist_client_id", "Client ID") + secret("anilist_client_secret", "Client secret") +
         text("anilist_redirect_url", "Redirect URL", "Encore TV's address as your phone reaches it, then /al/done: the same in the AniList app's Redirect URL box. Filled in with this site's address; Save to keep it.",
           "", c.anilist_redirect_suggestion), "anilist")}
+      ${group("zilean", "Zilean (optional)", "Your own Zilean (DMM's hashlists, the search AIOStreams asks for cached torrents), measured against the public one on Server stats until it answers the same.",
+        text("zilean_url", "Your Zilean", "Its address as this server reaches it, e.g. http://iota:8181. Empty: not measured.", "http://iota:8181") +
+        text("zilean_public_url", "The public one", "What it's measured against; empty: none.", "https://zileanfortheweebs.midnightignite.me"))}
       ${group("proxy", "Your own reverse proxy (optional)", "Caddy (or another proxy) on your own server in front of Encore, e.g. a VPS reaching it over Tailscale: docs/bandwidth.md. Without this, everyone coming through it looks like one visitor (sign-in lockouts, Bandwidth).",
         text("trusted_proxies", "Its address", "As Encore sees it: the VPS's Tailscale address (100.x.y.z), comma-separated if more than one.", "100.101.102.103"))}`;
   }
@@ -433,6 +436,23 @@ window.AdminKit = (cfg) => {
       <p class="muted small">${d.checked ? `Read ${esc(new Date(d.checked * 1000).toLocaleString())}` : ""}${d.error ? ` · ${esc(d.error)}` : ""}</p></div>`;
   }
 
+  // Zilean, yours beside the public one (server/zilean.py; the owner's i3, 2026-12-15): each search's counts, and whether
+  // yours has caught up (their s1: AIOStreams switches to it then)
+  function zileanPanel(box, d) {
+    if (!box?.isConnected) return;
+    const n = (x) => x == null ? "–" : String(x);
+    const row = (r) => `<tr data-zl="${esc(r.q)}"><td>${esc(r.q)}</td><td><b>${n(r.ours)}</b>${r.ours_error ? ` <span class="muted small" title="${esc(r.ours_error)}">failed</span>` : ""}</td>
+      <td>${n(r.public)}${r.public_error ? ` <span class="muted small" title="${esc(r.public_error)}">failed</span>` : ""}</td>
+      <td>${r.ours != null && r.public != null ? (r.ours >= r.public ? "✓" : `${r.public - r.ours} fewer`) : ""}</td></tr>`;
+    box.innerHTML = `<div class="panel">${!d.on ? '<p class="muted small">Not set up: add your Zilean\'s address on Profiles &amp; server → Server settings → Zilean.</p>'
+      : !d.checked ? `<p class="muted small">${d.busy ? "Asking both now…" : "Not asked yet: it asks within a few minutes of starting, then every 6 hours (or Check now)."}</p>`
+      : `<p class="small zl-verdict">${d.ready ? `<b>Yours answers as the public one</b>: ready for your AIOStreams to use it.`
+          : `Yours matches the public one on <b>${d.matched} of ${d.of}</b> searches: not yet.`}</p>
+        <table class="zl-table small"><thead><tr><th>Search</th><th>Yours (${esc(d.ours)})</th><th>Public (${esc(d.public || "none")})</th><th></th></tr></thead>
+        <tbody>${d.searches.map(row).join("")}</tbody></table>
+        <p class="muted small">Asked ${esc(new Date(d.checked * 1000).toLocaleString())}${d.busy ? " · asking again now…" : ""}</p>`}</div>`;
+  }
+
   // Put right by itself (server/epshift.py; the owner's pick, 2026-12-11: "You can see and undo what it changed"): the
   // releases numbered another way than a show's list that Encore plays each episode's right file of, why, and Undo
   function fixes(box, d) {
@@ -478,6 +498,10 @@ window.AdminKit = (cfg) => {
       <p class="muted small">Their releases since the ones Encore's new look and Encore streams start from. Nothing is taken by itself: say which to take.
         From Sunday to Tuesday, admins get "AIOStreams: new releases last week" in Alerts when they put any out.</p>
       <div id="ss-aio"><p class="muted small">Loading…</p></div>
+      <div class="shelf-head"><h2>Zilean</h2><button class="btn small" id="zl-check">Check now</button></div>
+      <p class="muted small">Your own Zilean beside the public one: the same searches, how many each finds (every 6 hours). When yours finds as many for each,
+        it's ready to be the one your AIOStreams asks.</p>
+      <div id="ss-zilean"><p class="muted small">Loading…</p></div>
       <h2>Put right by itself</h2>
       <p class="muted small">Releases that number a season another way than the show's list (most often a two-part episode in one file, so every file after it is one lower).
         Encore plays each episode's right file from them, for everyone. Undo plays a release as it's numbered again, and Encore won't work that one out again.</p>
@@ -526,6 +550,22 @@ window.AdminKit = (cfg) => {
           await new Promise((r) => setTimeout(r, 2000));
           const d = await api("/api/admin/upstream");
           if (mark(d) !== was || i === 9) { aioReleases($("#ss-aio"), d); break; }
+        }
+      } catch (er) { toast(er.message); }
+    };
+    const zl = () => api("/api/admin/zilean").then((d) => { zileanPanel($("#ss-zilean"), d); return d; }).catch((e) => { $("#ss-zilean").innerHTML = `<p class="muted small">${esc(e.message)}</p>`; });
+    zl();
+    // Check now: asks both in the background (up to a few minutes when one is slow); looks every 3 s until it's done
+    $("#zl-check").onclick = async () => {
+      try {
+        const was = (await api("/api/admin/zilean")).checked;
+        await api("/api/admin/zilean/check", { method: "POST", body: {} });
+        toast("Asking both Zileans…");
+        for (let i = 0; i < 100; i++) {
+          await new Promise((r) => setTimeout(r, 3000));
+          if (!$("#ss-zilean")?.isConnected) break;
+          const d = await zl();
+          if (d && d.checked !== was && !d.busy) break;
         }
       } catch (er) { toast(er.message); }
     };
