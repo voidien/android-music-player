@@ -2982,6 +2982,19 @@ try {
             ok(want === -1 ? picked?.tracks?.textOff === true : picked?.tracks?.text?.[0]?.on === true,
               `the new look ${where}: subtitles picked on the phone are on there (${want === -1 ? "off" : listed.tracks.text[0].label}: ${JSON.stringify(picked?.tracks)?.slice(0, 200)})`);
           }
+          // (0.2.361) the sleep timer there, from the phone (and the player's own Sleep timer menu): 15 minutes is told
+          // back; at the end of this one, it pauses on a black screen when the movie ends, and a button brings it back
+          await cmd({ cmd: "sleep", value: "15" });
+          const sl = await seen((n) => n.sleep?.mode === "time", 8000);
+          ok(sl?.sleep?.left > 880 && sl.sleep.left <= 900, `the new look ${where}: the phone's Sleep timer, 15 minutes, told back (${JSON.stringify(sl?.sleep)})`);
+          ok(await np.locator("[data-name=sleep]").count() > 0, `the new look ${where}: the player has a Sleep timer menu`);
+          await cmd({ cmd: "sleep", value: "end" });
+          const dark = await np.waitForSelector("[data-ui=sleep-dark]", { timeout: 30000 }).then(() => true, () => false);
+          const vNow = await vid();
+          ok(dark && (!vNow || vNow.p), `the new look ${where}: Sleep at the end of this one: it ends paused on a black screen (${JSON.stringify(vNow)}, ${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          await np.keyboard.press("Enter");
+          ok(await np.waitForFunction(() => !document.querySelector("[data-ui=sleep-dark]"), null, { timeout: 5000 }).then(() => true, () => false),
+            `the new look ${where}: …and a button brings the screen back`);
           await cmd({ cmd: "stop" });
           await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
         } else {
