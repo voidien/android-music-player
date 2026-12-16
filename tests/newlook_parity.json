@@ -46,16 +46,7 @@
  },
  "to_build": {
   "routes": {
-   "^/api/admin/storage$": "Server stats' storage panel",
-   "^/api/tv/admin/stats$": "Server stats' Now (who's online and watching) and Playback health",
-   "^/api/cast/link$": "casting a YouTube video to a Chromecast from the phone app",
-   "^/api/errors$": "the page's own errors told to the server (Server stats \u2192 What went wrong)",
-   "^/api/tv/timings$": "this device's times told to the server (Server stats \u2192 Speed)",
-   "^/api/tv/debrid/details$": "a version's Real-Debrid details, behind hold OK",
-   "^/api/tv/replies/([^/]+)$": "a YouTube comment's replies",
-   "^/api/tv/suggest$": "search suggestions as you type",
-   "^/api/tv/trakt/rate$": "rate it on Trakt when it ends",
-   "^/api/tv/warm/([^/]+)$": "a YouTube video's next part got ready ahead"
+   "^/api/cast/link$": "casting a YouTube video to a Chromecast from the phone app"
   },
   "app": {
    "castAvailable": "Chromecast from the phone app",
@@ -73,11 +64,8 @@
    "setKidAsks": "a grown-up's phone told to watch for its kids' asks",
    "screenIsOff": "the TV's screen off: no autoplay of the next one",
    "setNext": "the app's player starts the next one itself when this one ends",
-   "setVideoInfo": "chapters and preview pictures on the app player's time bar",
    "setQuality": "a quality pick in the app's player",
    "qualityButton": "the app player's own quality button",
-   "fadeOut": "the sleep timer's fade in the app's player",
-   "loading": "the app's own loading screen while a version starts",
    "openTracks": "the phone remote's Audio and Subtitles in the app's player",
    "pickTrack": "the phone remote's track pick in the app's player",
    "setAudioOnly": "sound only (a film's sound with the screen off)",

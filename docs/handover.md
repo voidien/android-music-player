@@ -512,6 +512,41 @@
   app calls: Chromecast, the app player's setNext/setVideoInfo/quality/loading/fadeOut/tracks/sound, search
   suggestions, comment replies, Rate on Trakt, RD details, the page's errors and timings, Server stats' Now and
   storage); and on a marked one the new look has now. Run alone for the list: `python tests/test_newlook_parity.py`.
+- **0.2.387 (parity, the owner's 2026-12-16 "bring the new look up to parity"):** fork `encore-tv-ui-387`.
+  lib/encore/reports.ts, today's `PageErrors` and `Speed`: script errors → `POST /api/errors` (5 a visit), each
+  `encore()` request's time and Play to the picture (`playClock`/`playStarted` in app/player/page.tsx, named by the
+  id: "play: a video", " (app)" in the app's player) → `POST /api/tv/timings` each minute and on pagehide/hidden.
+  Off `to_build` in tests/newlook_parity.json. Check: tv_web_test "(0.2.387, parity) … errors and timings".
+- **0.2.388 (parity):** fork `encore-tv-ui-388`. app/search/page.tsx: a YouTube search's suggestions while you type
+  come from `GET /api/tv/suggest?q=` (200 ms after typing; Jellyfin's own suggestions off for YouTube), up to 8 as
+  `[data-ui=search-suggestion]`. app/item/_components/youtube-comments.tsx: each comment's Replies button opens
+  `Replies` under it (`GET /api/tv/replies/<id>?parent=&sort=&page=`, the page of comments it is on).
+  Off `to_build`. Check: tv_web_test "(0.2.388, parity) … YouTube's suggestions … a comment's replies".
+- **0.2.389 (parity):** fork `encore-tv-ui-389`. How was it? as today's `Rate` and `Anime.moved`: lib/encore/how-was-it.ts
+  reads the server's answer to a position saved (`{rate}`: Trakt connected, a movie or a show's last episode; `{anime}`:
+  the AniList list moved, a note, or `ask_score` once completed); features/how-was-it/how-was-it.tsx (`HowWasItHost` in
+  the shell, shown once nothing plays, gone after 30 min): 10 to 1 → `POST /api/tv/trakt/rate` or `/api/tv/anime/list`.
+  Off `to_build`. Check: tv_web_test "(0.2.389, parity) How was it?" (a pause saves the position; the answers routed).
+- **0.2.390 (parity):** fork `encore-tv-ui-390`. Today's hold OK on a version on the Real-Debrid account (`rdFile`): in
+  the new look, the version's menu (⋮, or its icons on a wide screen) has What's in the file (`rd-file`, only for
+  `rd.ready` with a key): features/versions/rd-file.tsx asks `/api/tv/debrid/details` (lib/encore/rd-file.ts `rdLine`),
+  then Play or Play the lighter copy (`playLighter`: `&light=1` on the play plan for 2 minutes, playback.ts).
+  Off `to_build`. Check: tv_web_test "(0.2.390, parity) a version on the Real-Debrid account".
+- **0.2.391 (parity):** fork `encore-tv-ui-391`. Server stats' live part (today's `renderAdminStats`): app/admin/stats.tsx
+  `Now`, first on the page, every 10 s from `/api/tv/admin/stats`: the four tiles, Who's on (each player), Playback health,
+  Problems since the server started, Video starts, Server. app/admin/profiles.tsx: each profile's "Downloaded to the
+  server" from `/api/admin/storage` (flag admin_storage; off, the line isn't there). Today's "Your Real-Debrid" tile
+  there is the new look's Your Real-Debrid page. Off `to_build`. Check: tv_web_test "(0.2.391, parity) Server stats' live part".
+- **0.2.392 (parity):** fork `encore-tv-ui-392`. Today's `Sponsor.warm`: features/player/segments.ts `useSegmentSkip`
+  (given `itemId` by app/player/page.tsx) asks `POST /api/tv/warm/<id> {t: its end}` once a segment, within 25 s before
+  a YouTube video's planned skip, so the server has the pieces it lands on. Off `to_build`. Check: tv_web_test
+  "(0.2.392, parity)" (the fake videos are 6 s long: the segment is 3–4.5 s).
+- **0.2.393 (parity):** fork `encore-tv-ui-393`. The TV app's own player in the new look (lib/encore/app-engine.ts):
+  its loading screen before `play` (`AppPlans.cover`: title and picture; "null" on close), `setVideoInfo` after it
+  (`AppPlans.info` in app-plan.ts: a YouTube video's chapters and storyboards from the watch answer, its HDR from the
+  play plan, lib/encore/yt-plan.ts; empty for anything else, so the last one's don't stay), and `close` while it plays
+  fades it out (`fadeOut(900)`, then `stop` unless the next one's `play` came first: the new look closes the old one
+  before the next is looked up). Unit test app-engine.test.ts; tv_web_test "(0.2.393, parity)".
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
