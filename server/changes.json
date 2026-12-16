@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.376",
+  "date": "2026-12-16",
+  "title": "Five steps in one release (0.2.372 to 0.2.376), the TV app's own player in the new look",
+  "notes": [
+   "In the TV app's own player, the new look's movies and shows start in your picked audio, subtitles, Sound and picture size, and keep what you pick there",
+   "In the TV app's own player, the new look's Up next, \"Still watching?\" and Skip intro show over the video, and ⏭ / ⏮ (CH+ / CH−) work",
+   "In the TV app's own player, the new look's sleep timer works from the player's Sleep timer list",
+   "The new look's Versions list can add English audio to a version that has none, from a version you choose",
+   "The new look plays another version when one isn't ready on your debrid service, and waits for your server when it's away"
+  ]
+ },
+ {
   "version": "0.2.371",
   "date": "2026-12-16",
   "title": "The new look marks the YouTube videos you've watched",
@@ -354,14 +366,6 @@
   "title": "Live now stops counting channels that never stream as failures, and the new look is built on GitHub",
   "notes": [
    "Live now: channels that never stream no longer count as YouTube failures"
-  ]
- },
- {
-  "version": "0.2.320",
-  "date": "2026-12-13",
-  "title": "A YouTube video's channel, views and date under its name on the phone",
-  "notes": [
-   "The new look in the app on a phone: a YouTube video's channel, views and date under its name"
   ]
  }
 ]

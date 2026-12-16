@@ -3558,6 +3558,192 @@ try {
       await wctx.close();
       await noError("YouTube's watched marks");
     }
+    {   // (0.2.372, the owner's a3, a4 and a5 on the gaps page) the new look through the TV app's own player tells it what
+      // today's page tells it: the profile's audio, picture size and Sound for the show, and this device's subtitle
+      // timing; what's picked on the app's player comes back and is kept, and its "English from another version" asks
+      const tracks = (b) => page.evaluate((b) => fetch("/api/tv/tracks", b ? { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(b) } : {}).then((r) => r.json()), b);
+      const was = (await tracks()).items?.tt0000002 || null;
+      await tracks({ items: { tt0000002: { audio: "ja", picture: "bars", sound: { mode: "night" } } } });
+      const actx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await actx.addInitScript(FAKE);
+      await actx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+        localStorage.removeItem("aiostreams-web-last-versions");
+      });
+      const ap = await actx.newPage();
+      const asked = [];
+      ap.on("request", (r) => { if (/\/api\/tv\/addon\/borrow$/.test(r.url()) && r.method() === "POST") asked.push(r.postDataJSON()); });
+      await ap.goto(BASE + "/next/#/play/episode:tt0000002:1:3");
+      const play = await waitFor(ap, () => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]).find((p) => /tt0000002/.test(p.id)), null, { timeout: 30000 }).catch(() => null);
+      ok(play?.tracks?.remember?.audio === "ja" && play?.picture === "bars" && play?.sound?.mode === "night",
+        `the new look through the TV app's player: it's told the show's audio, picture size and Sound picked before (${JSON.stringify({ t: play?.tracks, p: play?.picture, s: play?.sound })})`);
+      const send = (m) => ap.evaluate((m) => window.__encoreTVNative(JSON.stringify(m)), { id: play?.id, ...m });
+      await send({ type: "tracks", audio: "fr" });
+      await send({ type: "picture", mode: "fill" });
+      await send({ type: "subshift", ms: 1500 });
+      const kept = await waitFor(page, async () => { const t = (await (await fetch("/api/tv/tracks")).json()).items?.tt0000002;
+        return t?.audio === "fr" && t?.picture === "fill" ? t : false; }, null, { timeout: 10000 }).catch(() => null);
+      const shift = await ap.evaluate(() => Object.entries(localStorage).filter(([k]) => /^tv\.u\d+:tv\.subshift$/.test(k)).map(([, v]) => Object.values(JSON.parse(v))).flat());
+      ok(!!kept && shift.includes(1500),
+        `the new look through the TV app's player: what's picked there is kept, the show's audio and picture size on the server, the subtitle timing on the device (${JSON.stringify(kept)}, ${JSON.stringify(shift)})`);
+      const borrowing = ap.waitForRequest((r) => /\/api\/tv\/addon\/borrow$/.test(r.url()) && r.method() === "POST", { timeout: 10000 }).catch(() => null);
+      await send({ type: "borrow" });
+      await borrowing;
+      ok(asked.some((b) => /tt0000002/.test(b?.item || "") && b.kind === "series" && !!b.v),
+        `the new look through the TV app's player: its "English from another version" asks the server for it (${JSON.stringify(asked)})`);
+      await actx.close();
+      await tracks({ items: { tt0000002: was || { audio: "en", picture: "fit", sound: { mode: "off" } } } });   // (none can be taken away: the neutral ones)
+      await noError("the TV app's player told the picks");
+    }
+    {   // (0.2.373, the owner's a1 and a2 on the gaps page) the new look through the TV app's own player: the app draws Up
+      // next over its video (the page's card is under it), Play now there plays the next episode, and the app's ⏮
+      // (a TV remote's CH−) goes to the one before
+      const uctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await uctx.addInitScript(FAKE);
+      await uctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      const up = await uctx.newPage();
+      const plays = () => up.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].id));
+      await up.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+      const first = await waitFor(up, () => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]).find((p) => /tt0000002/.test(p.id))?.id, null, { timeout: 30000 }).catch(() => null);
+      // (to near its end: a 5-minute episode, 20 s left)
+      await up.evaluate(() => { window.__fake.P.dur = 300; window.__fake.P.pos = 280; });
+      const card = await waitFor(up, () => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).map((l) => l[1]).at(-1), null, { timeout: 15000 }).catch(() => null);
+      ok(!!first && card?.id === first && /Next episode/.test(card.label) && !(await up.$("[data-ui=next-episode-card]")),
+        `the new look through the TV app's player: the app draws Up next over its video, not the page (${JSON.stringify(card)})`);
+      // (the fake's clock held from here: its 6-second episodes would play on by themselves)
+      await up.evaluate((id) => { window.__fake.P.hold = true; window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "now" })); }, first);
+      const moved = await up.waitForFunction(() => /tt0000002(:|%3A)1(:|%3A)3/.test(location.hash), null, { timeout: 20000 }).then(() => true, () => false);
+      ok(moved, `the new look through the TV app's player: its Up next's Play now plays the next episode (${up.url()}; ${JSON.stringify(await plays())})`);
+      await waitFor(up, () => window.__fake.log.filter((l) => l[0] === "play").some((l) => /tt0000002:1:3/.test(l[1].id)), null, { timeout: 20000 }).catch(() => null);
+      await up.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "previous" })));
+      const back = await up.waitForFunction(() => /tt0000002(:|%3A)1(:|%3A)2/.test(location.hash), null, { timeout: 20000 }).then(() => true, () => false);
+      ok(back, `the new look through the TV app's player: its ⏮ (CH−) goes to the episode before (${up.url()})`);
+      await uctx.close();
+      await noError("the TV app's Up next and ⏮");
+    }
+    {   // (0.2.374, the owner's a4 on the gaps page) the sleep timer through the TV app's own player: the app's Sleep timer
+      // list sets it, the page tells the app what's set, and near the end the app fades, pauses and goes black itself
+      const sctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await sctx.addInitScript(FAKE);
+      await sctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      const sp = await sctx.newPage();
+      await sp.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+      const id = await waitFor(sp, () => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]).find((p) => /tt0000002/.test(p.id))?.id, null, { timeout: 30000 }).catch(() => null);
+      await sp.evaluate(() => { window.__fake.P.hold = true; window.__encoreTVNative(JSON.stringify({ type: "sleep", value: "end" })); });
+      const told = await waitFor(sp, () => window.__fake.log.filter((l) => l[0] === "setSleep").at(-1)?.[1]?.mode === "end" && window.__fake.notes.some((n) => /Sleep timer/.test(n[0])), null, { timeout: 10000 }).catch(() => false);
+      ok(!!id && told, `the new look through the TV app's player: its Sleep timer list sets the timer, the app's told, and says so over the video (${JSON.stringify(await sp.evaluate(() => [window.__fake.log.filter((l) => /sleep/i.test(l[0])), window.__fake.notes]))})`);
+      // (near the end: 20 s left of a 5-minute episode)
+      await sp.evaluate(() => { const P = window.__fake.P; P.dur = 300; P.pos = 280; P.hold = false; });
+      const fade = await waitFor(sp, () => window.__fake.log.find((l) => l[0] === "sleepNow")?.[1], null, { timeout: 10000 }).catch(() => null);
+      ok(fade > 10000 && fade <= 21000, `the new look through the TV app's player: at the end of this one, the app fades over what's left, then pauses (${fade} ms)`);
+      await sp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sleep", done: true })));
+      ok(await waitFor(sp, () => window.__fake.log.filter((l) => l[0] === "setSleep").at(-1)?.[1] === null, null, { timeout: 10000 }).catch(() => false),
+        "the new look through the TV app's player: once the app's faded out, the timer's off (the app told)");
+      await sctx.close();
+      await noError("the sleep timer through the TV app's player");
+    }
+    {   // (0.2.375, the owner's a5 on the gaps page, "build both") the new look's Versions list: a version with no English
+      // sound has Add English audio (from the one Encore picks) and Pick which version's English… (each as its text
+      // says); the server's own part is the borrowed-tracks checks above (what it answers is fixed here)
+      const bctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+      let lendee = null;
+      await bctx.route(/\/api\/tv\/addon\/streams\/series\/tt0000002(:|%3A)1(:|%3A)3/, async (r) => {
+        const res = await r.fetch(), j = await res.json();
+        lendee = j.versions?.[0]?.v;
+        if (j.versions?.[0]) j.versions[0].borrow = { state: "can", from: "the 1080p version" };
+        await r.fulfill({ response: res, json: j });
+      });
+      await bctx.route(/\/api\/tv\/addon\/borrow\/donors\?/, (r) => r.fulfill({ json: { donors: [
+        { v: "d1080", height: 1080, source: "BluRay remux", audio: "flac", channels: 6, size: 21e9, cached: true, from: "the 1080p version" },
+        { v: "d720", height: 720, source: "WEB-DL", audio: "aac", channels: 2, size: 1.2e9, cached: false, from: "the 720p version" }], using: null } }));
+      const asked = [];
+      await bctx.route(/\/api\/tv\/addon\/borrow$/, (r) => {
+        if (r.request().method() !== "POST") return r.continue();
+        asked.push(r.request().postDataJSON());
+        return r.fulfill({ json: { borrow: { state: "queued", progress: 0, from: "the 1080p version" } } });
+      });
+      const bp = await bctx.newPage();
+      await bp.goto(BASE + "/next/#/item/series:tt0000002?pick=episode:tt0000002:1:3");
+      const add = bp.locator('[data-ui=version-action][data-name=borrow]').first();
+      await add.waitFor({ timeout: 20000 }).catch(() => {});
+      const label = await add.getAttribute("aria-label").catch(() => null);
+      await add.click().catch(() => {});
+      await bp.waitForTimeout(1500);
+      ok(label === "Add English audio from the 1080p version" && asked[0]?.item === "tt0000002:1:3" && asked[0]?.kind === "series" && asked[0]?.v === lendee && !asked[0]?.donor,
+        `the new look's Versions list: Add English audio from the version Encore picks (${label}; ${JSON.stringify(asked)})`);
+      await bp.locator('[data-ui=version-action][data-name=borrow-pick]').first().click({ timeout: 10000 });
+      const donors = bp.locator("[data-name=borrow-donors] [data-name=donor]");
+      await donors.first().waitFor({ timeout: 10000 });
+      const rows = await donors.allInnerTexts();
+      ok(rows.length === 2 && /1080p · BluRay remux/.test(rows[0]) && /FLAC · 5\.1/.test(rows[0]) && /⚡ Ready/.test(rows[0]) && /not ready on Real-Debrid/.test(rows[1]),
+        `the new look's Versions list: Pick which version's English… lists each with its sound, size and whether it's ready (${JSON.stringify(rows)})`);
+      await donors.nth(0).click();
+      await bp.locator("[data-name=borrow-donors]").waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+      ok(asked[1]?.donor === "d1080" && asked[1]?.v === lendee, `the new look's Versions list: picking one asks for English from that one (${JSON.stringify(asked[1])})`);
+      await bctx.close();
+      await noError("Add English audio in the Versions list");
+    }
+    {   // (0.2.376, the owner's a6 on the gaps page) through the TV app's own player: a version not ready on the debrid
+      // service plays its short "not ready yet" clip, which is caught (stopped, the next version tried); and with the
+      // server away, a failing version isn't failed over: it waits for the server, then carries on in the same one
+      const cctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await cctx.addInitScript(FAKE);
+      await cctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+        localStorage.removeItem("aiostreams-web-last-versions");
+        window.__fake.P.hold = true;   // (the fake's 6-second episodes would play on by themselves)
+      });
+      // (every version not ready on the debrid service: each plays the fake's 6-second "clip")
+      let notReady = true;   // (switched off, not unrouted: unrouting while a request is under way fails it)
+      await cctx.route(/\/api\/tv\/addon\/streams\/series\/tt0000002(:|%3A)1(:|%3A)2/, async (r) => {
+        if (!notReady) return r.fallback();
+        const res = await r.fetch(), j = await res.json();
+        for (const v of j.versions || []) { v.cached = false; delete v.rd; }
+        await r.fulfill({ response: res, json: j });
+      });
+      let cp = await cctx.newPage();
+      const plays = () => cp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].url));
+      await cp.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+      const tried = await waitFor(cp, () => { const p = window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].url); return new Set(p).size >= 2 && p; }, null, { timeout: 30000 }).catch(() => null);
+      const said = await waitFor(cp, () => window.__fake.notes.some((n) => /isn't on your debrid service yet/.test(n[0])), null, { timeout: 10000 }).catch(() => false);
+      ok(!!tried && said && (await cp.evaluate(() => window.__fake.log.some((l) => l[0] === "pause"))),
+        `the new look through the TV app's player: a version's "not ready yet" clip is stopped and the next version plays (${tried?.length} played; ${JSON.stringify(await cp.evaluate(() => window.__fake.notes))})`);
+      // the server away (a new page, the versions as they are): two failures of the version playing (the first opens it
+      // again), and it waits
+      notReady = false;
+      await cp.close();
+      cp = await cctx.newPage();
+      await cp.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+      await waitFor(cp, () => window.__fake.log.some((l) => l[0] === "play") && new URLSearchParams(location.hash.split("?")[1] || "").get("source"), null, { timeout: 30000 }).catch(() => null);
+      const source = await cp.evaluate(() => new URLSearchParams(location.hash.split("?")[1] || "").get("source"));
+      let away = true;
+      await cctx.route(/\/healthz$/, (r) => away ? r.fulfill({ status: 503, body: "away" }) : r.continue());
+      const fail = () => cp.evaluate(() => { const id = window.__fake.P.id; window.__encoreTVNative(JSON.stringify({ type: "error", id, message: "Source error" })); });
+      const before = (await plays()).length;
+      await fail();
+      await waitFor(cp, (n) => window.__fake.log.filter((l) => l[0] === "play").length > n, before, { timeout: 10000 }).catch(() => null);
+      await cp.evaluate(() => { window.__fake.P.hold = true; });
+      await fail();
+      const waiting = await waitFor(cp, () => window.__fake.notes.some((n) => /Lost the connection to your server/.test(n[0])), null, { timeout: 15000 }).catch(() => false);
+      const stayed = await cp.evaluate(() => new URLSearchParams(location.hash.split("?")[1] || "").get("source"));
+      ok(waiting && stayed === source, `the new look through the TV app's player: the server away, it says so and waits in the same version (${stayed === source ? "the same" : stayed})`);
+      const n = (await plays()).length;
+      away = false;
+      const back = await waitFor(cp, (n) => window.__fake.log.filter((l) => l[0] === "play").length > n, n, { timeout: 20000 }).then(() => true, () => false);
+      const same = await cp.evaluate(() => new URLSearchParams(location.hash.split("?")[1] || "").get("source"));
+      ok(back && same === source, `the new look through the TV app's player: the server back, it carries on in the same version (${back}, ${same === source ? "the same" : same})`);
+      await cctx.close();
+      await noError("the not-ready clip and the server away");
+    }
     // (0.2.340) For you for movies and shows, as today's Watch → For you: Your list's filter, what it's from, Refresh,
     // why each was picked under its card
     {

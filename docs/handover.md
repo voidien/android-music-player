@@ -385,6 +385,51 @@
   (Continue watching). Server: `ytv.watch_history` (yt-dlp `:ythistory`, 200, flat) and `api_tv_seen` `?youtube=1`
   answers `youtube` ids when the profile has a YouTube sign-in (not kids; `swr` 30 min / 6 h). Checks: tv_smoke_test
   "seen: YouTube's watch history…", tv_web_test "(0.2.371) … mark how far you got" (its answers fixed by route).
+- **0.2.372 (the owner's a3, a4 and a5 on the gaps page, "build all" of the app's player, in order after y1):** the
+  new look through the app's own player (`encore.next.appPlayer`) sent English and Encore's subtitle guess every time,
+  no Sound, picture size, subtitle timing or borrowed English, and dropped what the app said back. Fork
+  `encore-tv-ui-372`: `lib/encore/app-plan.ts` (`noteAppPlan`, called from `playbackInfo` with the play plan when the
+  app's player is on) keeps per version address what today's `NativeEngine.playJson` sends: the plan's `tracks`
+  (audio, subs) with the profile's picks (`sound.ts` `profilePicks`) as `remember`, Sound (the pick or `tv_sound`),
+  `picture`, `subShift` (today's own `tv.u<id>:tv.subshift`, so both share it), `borrowed`, `lend`. `app-engine.ts`
+  stays type-only: `setAppPlans` (extras merged into `appPlayJson`, keyed by the source's `Path`) and the replies
+  `tracks`/`picture`/`sound`/`subshift`/`borrow` go to `heard` with `replay` (play it again from where it is) and `note`.
+  The app's "English from another version" POSTs `/api/tv/addon/borrow`, polls every 20 s for 2 h (as `Borrow.watch`)
+  and switches when ready. Not yet: the sleep timer (a4), Versions…'s Add English and donor (a5), a1, a2, a6-a8.
+  Checks: app-engine.test.ts (extras, replies, replay), tv_web_test "(0.2.372) … told the picks".
+- **0.2.373 (the owner's a1 and a2 on the gaps page):** through the app's own player the new look dropped the app's
+  `next`/`previous` commands (its ⏭/⏮, a TV's CH+/CH−), and its Up next card, "Still watching?" and Skip button were
+  drawn on the page, under the app's video. Fork `encore-tv-ui-373`: `app-engine.ts` `setAppSteps` (next, previous, the
+  `upnext` and `stillwatching` answers), `appUpNext`, `appAskStillWatching`, `appSegments` (each with the playing id),
+  `appIdleMs`; `next-episode.tsx` hands its card to the app (the app counts down; the page's own count is off there),
+  "now" plays next, "auto" is `playOn` (Still watching may ask), "cancel" hides; its Still watching is the app's; the
+  app's idle time counts as a press for "Still watching?" (presses on the app never reach the page); `offering`
+  (card or question up) replaces `!!next.element` for the Skip logic. `segments.ts` sends the segments to the app:
+  "skip" as `auto` (the page no longer seeks them itself there), "ask" and credits that end the episode as `button`.
+  Checks: app-engine.test.ts (steps, cards), tv_web_test "(0.2.373) … Up next over its video" (the fake's clock held).
+- **0.2.374 (the owner's a4 on the gaps page, the sleep timer):** through the app's own player the new look's sleep
+  timer (`lib/encore/sleep.ts`) looked for a `<video>` to fade and never heard the app's Sleep timer list. Fork
+  `encore-tv-ui-374`: `app-engine.ts` keeps the app's playhead (`appPlayhead`), routes `{type: "sleep", value | done}`
+  to `setAppSleepHeard`, and has `appSleep` (`setSleep`), `appSleepNow`, `appSleepCancel`, `appNote`. `sleep.ts`: the
+  app's list sets it, every change tells the app, "at the end of this one" reads the app's playhead, the last 30 s
+  are the app's `sleepNow` (a press on the app meanwhile, by `idleMs`, turns it off and cancels), done turns it off;
+  its notes show over the app's video. Checks: app-engine.test.ts, tv_web_test "(0.2.374) … Sleep timer list".
+- **0.2.375 (the owner's a5 on the gaps page, "build both": its Versions… half):** the new look's Versions list had
+  no way to ask for English audio from another version. Fork `encore-tv-ui-375`: `lib/encore/borrow.ts`
+  (`borrowActions` from the version's `borrow` in the streams list, as today's `borrowItems`: Add English audio from
+  …, Pick which version's English…, ready/remove, failed/try again, progress; `askBorrow`, `soundLine`) in the
+  version's actions (`version-list.tsx`), and `features/versions/borrow-donors.tsx` (`BorrowDonors`, today's
+  `donorMenu`: `/api/tv/addon/borrow/donors`, each with its sound, size, ⚡ Ready, the one in use ✓; a pick POSTs
+  `donor`). Check: tv_web_test "(0.2.375) … Add English audio" (the server's answers fixed by route).
+- **0.2.376 (the owner's a6 on the gaps page, failover):** the new look's failover judged versions by the web view's
+  `canPlayType` (no MKV, no HEVC on the onn) even in the app, never caught the debrid service's short "not ready yet"
+  clip, and failed over to other versions when the server itself was away. Fork `encore-tv-ui-376`: `playsHere(s,
+  itemId)` in the app (either player is ExoPlayer) goes by the app's decoders and `soundMissingHere`; reports say
+  engine "app"; `isNotReadyClip` (today's `isClip`: under 3 min, not ready, or under a fifth of its text's length)
+  in the player page stops it and plays the next version (or says to try later), its note over the app's video;
+  `useNextVersion` first asks `/healthz`: the server away, `reconnect` keeps asking (5 s doubling to 30 s, up to 30
+  minutes, "Lost the connection to your server. Trying again…") and then the page's `onReload` carries on in the
+  same version from the same spot. Check: tv_web_test "(0.2.376) … not ready yet" (and the server away, by route).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1151,6 +1196,11 @@
 - **0.2.369:** the new look keeps the version you played (it never did) and goes back to it, resuming or from the start.
 - **0.2.370:** on the TV box, the new look no longer picks a version by itself whose sound the box can't decode (DTS or TrueHD); such versions come last in the list, marked.
 - **0.2.371:** YouTube's cards in the new look show the bar for how far you got, or a ✓ once you've watched a video, in Encore or on YouTube itself (with your YouTube sign-in).
+- **0.2.376:** (built as 0.2.372) in the TV app with "Play in the app's player" on, the new look's movies and shows start in the audio, subtitles, Sound and picture size you picked for them, and what you pick on the app's player (and its subtitle timing) is kept; its "English from another version" works.
+- **0.2.376:** (built as 0.2.373) in the TV app with "Play in the app's player" on, the new look's Up next, "Still watching?" and Skip intro show over the video again, and the player's ⏭ and ⏮ (CH+ and CH− on a TV remote) go to the next and previous episode.
+- **0.2.376:** (built as 0.2.374) in the TV app with "Play in the app's player" on, the new look's sleep timer works from the player's Sleep timer list: the sound fades, it pauses and the screen goes black.
+- **0.2.376:** (built as 0.2.375) the new look's Versions list can add English audio to a version that has none, from the version Encore picks or one you choose (each listed with its sound, size and whether it's ready).
+- **0.2.376:** (built as 0.2.376) the new look picks the next version by what the TV app can really play, catches the debrid service's short "not ready yet" clip and plays another version, and when your server is away it waits for it (up to 30 minutes) and carries on where you were.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
