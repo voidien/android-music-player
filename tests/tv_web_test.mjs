@@ -3036,6 +3036,16 @@ try {
           ok(own?.video?.title === "Old Muxed Video", `the new look ${where}: a phone's remote sees what plays there though it didn't put it on (${JSON.stringify(own)?.slice(0, 160)})`);
           await cmd({ cmd: "stop" });
           await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
+          // (0.2.363) the new look casts too: a title's Play on lists the profile's screens, and the one picked plays it
+          // (as today's Cast to a screen, then the title); its remote opens
+          await page.goto(BASE + "/next/#/item/movie:tt0000001");
+          await page.locator("[data-ui=item-action][data-name=play-on]").first().click({ timeout: 20000 });
+          await page.locator("[data-ui=dialog][data-name=screens] [data-ui=screen]", { hasText: "New look screen" }).first().click({ timeout: 15000 });
+          ok(await np.waitForFunction(() => /^#\/play\/movie:tt0000001\b/.test(decodeURIComponent(location.hash)), null, { timeout: 20000 }).then(() => true, () => false),
+            `the new look ${where}: a title's Play on, from the new look on another device, plays it here (${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          await page.keyboard.press("Escape");
+          await cmd({ cmd: "stop" });
+          await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
         } else {
           const handed = await np.waitForFunction(() => location.pathname === "/" && location.hash === "#/watch/vvvvvvvvvv1"
             && window.__fake?.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1" && l[1].startMs === 5000), null, { timeout: 20000 }).then(() => true, () => false);

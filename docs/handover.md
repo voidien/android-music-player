@@ -299,6 +299,15 @@
   Still different from today's screen: a phone's Play carries a `queue` (today's plays on through it); the new look
   plays the one video, then its own queue and Up next. Mapping it onto the profile's own queue (`/api/tv/queue`, shared
   by every device) would replace that queue, so it waits for a decision (logged in .claude/solo-questions.md).
+- **0.2.363 (a gap: the new look couldn't cast):** fork `encore-tv-ui-365`. Its Play on another device
+  (`play-on` in app/item/_components/actions.tsx and components/media/item-menu.tsx) listed AIOStreams' device sessions
+  (`useRemoteDevices`), which Encore answers with none, so it never showed; Cast to a screen only opened a screen's
+  remote. In Encore (`__ENCORE__`) Play on is always offered and opens the screens list (`chooseScreenFor` in
+  features/screens/screens.tsx, titled Play on a screen); the one picked gets `hold` if it plays something (today's
+  "Pause it and pick another", so 0.2.362's Stop goes back to it), then `play` with today's item (`videoOf`, now
+  exported from lib/encore/playback.ts) from where you are in it, and its remote opens. Not done: today's armed casting
+  (every title opened afterwards plays there) and the version picked on this device (the screen picks its own best).
+  Test: the browser half of the screen block (a movie's Play on from the main page plays it on "New look screen").
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
