@@ -576,6 +576,20 @@
   components/shell/layout.tsx at sign-in, beside startDeviceSettings) tells the app on a phone `setKidAsks(true)` when
   the profile has kids profiles and isn't one (app-plan.ts `profile(true)`: afresh), else false; a TV's app is left
   alone. Check: tv_web_test "(0.2.398, parity)" (its `/api/me` answers given kids, then a kid's).
+- **0.2.399 (parity, the last of `to_build`):** fork `encore-tv-ui-399`. A Chromecast from the new look on a phone in
+  the app (today's `CastBackend` and `ChromeRun`): lib/encore/chromecast.ts runs the list (each YouTube video as
+  Encore's signed `/api/cast/link`, three queued ahead with `castQueueAdd`, moving on, SponsorBlock skips with Undo
+  from playback.ts `sponsorSkips`, the history); features/screens/screens.tsx offers "Chromecast…" (YouTube only, your
+  queue after it; films, shows and Live TV say they play on TVs running Encore TV); remote.tsx drives it as screen
+  "chromecast" (its state and commands this phone's own, its subtitles; no arrows, typing or sleep timer). And the
+  app's casting notification for any screen (`useCastNote`: `castState` while the remote's open, "null" after; its
+  buttons' "encore-cast" events drive it); unlike today's it goes when the remote closes. `to_build` is empty now.
+  Check: tv_web_test "(0.2.399, parity)".
+- **0.2.400 (the owner, 2026-12-16: "move the server block … to the top"):** fork `encore-tv-ui-400`. The new
+  look's Profiles & server (app/admin/profiles.tsx) starts with Server (versions, Update Encore, Update now), then
+  the profiles, Add a profile and the server settings. Found while the box's mic was checked: the owner's server sat
+  on 0.2.368 for hours (auto-update holds server code while anything plays). Check: tv_web_test "the new look's
+  Profiles & server: the server first".
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1369,6 +1383,8 @@
 - **0.2.398:** (built as 0.2.396) the phone's remote with the new look on the TV app's own player: it shows what plays there, and its Pause, jumps, Next, Previous, Audio and Subtitles work it, as on today's page.
 - **0.2.398:** (built as 0.2.397) in the new look on the TV app's own player: a YouTube video plays with the Sound you last picked for YouTube (else your profile's), and one picked on the app's player is kept for the next, as on today's page.
 - **0.2.398:** the new look in the Encore TV app on a phone: your kids' asks come to it as notifications with Yes and No, as on today's page.
+- **0.2.400:** (built as 0.2.399) the new look on a phone in the Encore TV app casts YouTube videos to a Chromecast (Play on → Chromecast…, with its remote), and the app's notification and lock screen show and control what you're casting, as on today's page.
+- **0.2.400:** the new look's Profiles & server starts with the server (Encore's version and Update Encore), above the profiles.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

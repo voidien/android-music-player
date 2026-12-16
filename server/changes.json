@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.400",
+  "date": "2026-12-16",
+  "title": "Two steps in one release (0.2.399 and 0.2.400), a Chromecast from the new look and the server first on Profiles & server",
+  "notes": [
+   "The new look on a phone in the Encore TV app casts YouTube videos to a Chromecast, and the app's notification and lock screen control what you're casting",
+   "The new look's Profiles & server starts with the server: Encore's version and Update Encore come first"
+  ]
+ },
+ {
   "version": "0.2.398",
   "date": "2026-12-16",
   "title": "Twelve steps in one release (0.2.387 to 0.2.398), the new look toward parity with today's page",
@@ -371,16 +380,6 @@
   "title": "Versions seen before stay on the list, ready to get onto Real-Debrid",
   "notes": [
    "Versions you've seen before stay under Versions, to get ready on Real-Debrid"
-  ]
- },
- {
-  "version": "0.2.324",
-  "date": "2026-12-13",
-  "title": "A version clearly shorter than its episode is never picked by itself, and anime on your list says the episode you're on",
-  "notes": [
-   "A version clearly shorter than its episode is marked and never picked by itself",
-   "The server's log says what a version's source answered when it won't load",
-   "The new look: anime on your list says the episode you're on, as today's Anime tab"
   ]
  }
 ]
