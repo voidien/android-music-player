@@ -158,6 +158,14 @@
   the tuner's `gen`, `record._files`). Why it stalls is still open: 0.2.341's ad-break lines, in the owner's next
   export, should say (the owner: no SSH to iota for the log, they export it). Tests: tests/test_livetv_restart.py
   (a real ffmpeg frozen with SIGSTOP, then killed), livetv_test.py, test_live_record.py.
+- **0.2.346 (a gap: a YouTube link shared to the app, with the new look on):** the app opens a link another app hands
+  it (a browser, Discord, Share: MainActivity `linkIn`) at `#/open?u=<link>`; the new look had no such route, so it
+  showed There is nothing here (a running app sets the hash in place). Fork `encore-tv-ui-348`: `lib/encore/ytlink.ts`
+  (`parseYtLink`, today's `web-shared/links.js` rules) and `app/open/page.tsx` (`OpenLinkPage`, route `/open` in
+  `router.tsx`): a video plays from its time (`to.play('video:<id>', '', t)`), a playlist (`ytlist:`), a channel
+  (`ytchannel:`; an @handle by the `id` in `/api/tv/channel/@handle`'s answer, else a search), a search (YouTube);
+  anything else: a toast and Home. Today's `NewLook.open` also forwards a cold start at `#/open?u=…` to
+  `/next/#/open?u=…` (it used to open it on today's page). tv_web_test after the new look's playlist page.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -901,6 +909,7 @@
 - **0.2.343:** the new look has a movie's collection under its page (fork `encore-tv-ui-346`: `MovieCollection`, `lib/encore/collection.ts`; release or story order kept per collection, This one / Seen / Watch next). tv_web_test.
 - **0.2.344:** the new look's Discover has a Live tab (fork `encore-tv-ui-347`: `LIVE` in app/discover/page.tsx, shown when the server lists Live TV, opens /live), as today's Watch → Live; the owner asked for it on their phone. tv_web_test in the Live TV block at a phone's width.
 - **0.2.345:** Live TV: a watched or recorded channel whose tuner makes nothing new for 12 s (or whose ffmpeg died) is started again at the source's newest point, its pieces numbered on with a break in the playlist (`Tuner.restart`, `Tuner.playlist`); recordings follow it as a new part. From the owner's export and Angry Beavers recordings. tests/test_livetv_restart.py.
+- **0.2.346:** the new look's `#/open?u=<link>` (fork `encore-tv-ui-348`: `lib/encore/ytlink.ts` as `web-shared/links.js`, `app/open/page.tsx`), so a YouTube link shared to the app opens there; today's `NewLook.open` hands a cold start at `#/open` to `/next/#/open…`. tv_web_test after the new look's playlist page.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

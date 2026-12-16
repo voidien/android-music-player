@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.346",
+  "date": "2026-12-15",
+  "title": "The new look opens a YouTube link shared to the app, as today's page does",
+  "notes": [
+   "The new look opens a YouTube link shared to the app: its video, playlist, channel or search"
+  ]
+ },
+ {
   "version": "0.2.345",
   "date": "2026-12-15",
   "title": "Live TV starts a channel again when it stops coming through, so it goes on instead of repeating, and recordings go on too",
@@ -357,15 +365,6 @@
   "title": "The new look's YouTube and Discover kept apart",
   "notes": [
    "The new look: the YouTube tab has no Movies or Shows pills, and Discover is the movies and shows catalogs, never YouTube"
-  ]
- },
- {
-  "version": "0.2.302",
-  "date": "2026-12-13",
-  "title": "The new look's Update now works, and no Cast button on a TV",
-  "notes": [
-   "The new look: Update now and Check now (Profiles & server) work again, and so do Speed's Clear and a grown-up stepping into a kids profile",
-   "On a TV, the new look's menu has no Cast button (it's for phones and computers)"
   ]
  }
 ]
