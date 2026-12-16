@@ -1291,10 +1291,18 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
   - SponsorBlock's sponsor segments are always skipped automatically.
 - **Questions:** ask clarifying questions before building something new; the owner likes being interviewed. Then build without re-asking what they already decided.
 - **Releases are pre-approved:** "Release all when they are green going forward". When CI (checks.yml) is green on your branch, fast-forward `ccr-24ed2358-dv4y3a` (main: servers install from it) and `android-app` (the APK) to it.
+- **Waiting candidates go out together** (the owner, 2026-12-16: "whenever releases stack up … automatically squish the stack together like we did"): two or more waiting → one release; see "Batching waiting candidates" below. One alone still goes out alone.
 - **Commit messages** are written for the owner (what changed for them, not code talk). End each with the attribution lines your session's instructions give.
 
 ## Mechanics that bite
 
+- **Batching waiting candidates** (as 0.2.365 was, 2026-12-15 23:30: 354–365 in one, one GitHub run of ~20 min instead of twelve):
+  1. Stop anything releasing them one by one (your own chain only), between runs, never mid-release.
+  2. `git worktree add --detach ../encore-wt-batch <last release>`; replay each step in order (`git cherry-pick <its base>..<its head>`; a step already rebased onto the release is the start). The last step's `web-tv/next-source/BUILD` must name the fork branch going out.
+  3. `git reset --soft <last release>` and commit once. Message: a title "Encore TV 0.2.<highest>: …", a line for the owner, then every step's "- " lines (What's new shows them all).
+  4. Handover line file: one line per step, "- **0.2.<highest>:** (built as 0.2.N) …", the highest step's own line last.
+  5. `sh tools/gh-ci.sh` from inside the batch worktree; on CYCLE GREEN, `tools/release.sh gh <last> <highest> <msg> <lines>`. Then the fork's `encore` branch to the last step's fork branch, fast-forward the main checkout, remove the worktrees.
+  6. On a failure, keep the steps' own worktrees, find the step (run its block alone), fix it in that step, replay and run again.
 - **Version bump:** APP_VERSION in 5 places: `server/app.py`, `web/sw.js`, `web/app.js`, `web-tv/sw.js`, `web-tv/app.js`.
 - **The installer goes last.** Run `python3 tools/build_installer.py` after every other change, tests included (it bundles `tests/`). CI's "the installer holds this code" fails otherwise (0.2.104 did).
 - **Kotlin** (`android-tv/`) compiles only in CI (the android-tv job), unless you have the Android SDK.
