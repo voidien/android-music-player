@@ -233,6 +233,16 @@
   Zilean has no HTTP answer for it (iota's database only). The owner sets their address after the release (theirs
   answers at http://iota:8181 from this PC). Tests: tests/test_zilean.py; tv_web_test both Server stats blocks
   (mock_media.py's `/zilean/ours|public/torznab/api`: yours has no Frieren).
+- **0.2.355 (the new look's settings follow the profile; the owner's s2, 18:11, part 1):** the new look's "synced"
+  settings (fork `lib/settings/store.ts`: Next episode's prompt/countdown/still watching, the subtitles' look, interface
+  ones, ...; its page already said "Saved to your account") were kept only on the device in Encore: its
+  `/DisplayPreferences/aiostreams-web` had no answer (501). Fork `encore-tv-ui-357` `lib/encore/router.ts` answers it
+  from the profile's settings `tv_web_prefs` (a map of names to texts, ≤300, ≤64 KB; `/api/me/settings` in app.py),
+  so they're the same on every device. Its "device" settings (dialogue boost, night mode, seek step, ...) stay on the
+  device, as AIOStreams meant. NOT done (part 2, the owner's pending question below): one value shared by both looks
+  (today's Sound off/even/dialogue/night vs the new look's dialogue boost + night mode; today's Wait 0/10/30/60 vs its
+  countdown 5/10/15/30; today's captions look is per device, `tv.cc`). tv_web_test in the new look's block before
+  0.2.340's For you (another device, signed in, with nothing kept, gets the profile's; its Countdown change is saved).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

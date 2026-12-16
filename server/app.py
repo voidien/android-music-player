@@ -1996,6 +1996,16 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
             if isinstance(w, bool) or w not in (0, 10, 30, 60):
                 raise ValueError("tv_next_wait: 0, 10, 30 or 60")
             patch["tv_next_wait"] = w
+        if "tv_web_prefs" in body:   # Encore TV's new look: its settings that follow you (the fork's lib/settings/store.ts
+            # "synced": Next episode's countdown, the subtitles' look, ...), kept on the profile for every device (the owner's s2)
+            prefs = body["tv_web_prefs"]
+            if not isinstance(prefs, dict):
+                raise ValueError("tv_web_prefs: a map of names to texts")
+            clean = {k: v for k, v in prefs.items() if isinstance(k, str) and isinstance(v, str)
+                     and re.match(r"^[A-Za-z0-9_.:-]{1,80}$", k) and len(v) <= 4000}
+            if len(clean) > 300 or len(json.dumps(clean)) > 64000:
+                raise ValueError("tv_web_prefs: too many or too long")
+            patch["tv_web_prefs"] = clean
         if "anime_skip" in body:   # Encore TV's anime: Skip intro / recap / credits (aniskip.py)
             patch["anime_skip"] = aniskip.clean_settings(body["anime_skip"])
         if "show_skip" in body:   # ...and regular shows' (introdb.py)
