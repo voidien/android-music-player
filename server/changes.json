@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.353",
+  "date": "2026-12-15",
+  "title": "For you for movies and shows is a row on Home, in both looks",
+  "notes": [
+   "Home: For you for movies and shows, as a row after Your list"
+  ]
+ },
+ {
   "version": "0.2.352",
   "date": "2026-12-15",
   "title": "Your phone's Next and Previous work the new look playing in a browser",
@@ -354,14 +362,6 @@
   "notes": [
    "A YouTube video's page in the new look: Subscribe and Share, as today's watch page",
    "A video's description in the new look: its times play from there, its links open"
-  ]
- },
- {
-  "version": "0.2.309",
-  "date": "2026-12-13",
-  "title": "The release checks now try the browser's own Back from the new look's player",
-  "notes": [
-   "Behind the scenes: the release checks try the browser's Back from the new look's player"
   ]
  }
 ]

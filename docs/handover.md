@@ -215,6 +215,13 @@
   player, so Previous does nothing there (today's page goes back). In the app nothing changes (today's page plays).
   tv_web_test in 0.2.347's browser half: after the jump, Next plays Second Video (First Video is watched by then, so Up
   next skips it: why the first try "failed", ending on Search once the 6 s Second Video ended and the player closed).
+- **0.2.353 (For you for movies and shows as a Home row, both looks; the owner's s3, 18:11):** a new Home row id
+  `titlesForYou` ("For you: movies and shows", needs `tv_addons`), right after Your list (`library`): server
+  `TV_HOME_ROWS` (app.py), today's `HomeRows` (`/api/tv/addon/foryou`, 20 posters, See all → `#/movies/foryou`), fork
+  `encore-tv-ui-355` `lib/encore/home.ts` HOME_ROWS + `features/home/encore-rows.tsx` `TitlesForYouRow` (`titlePicks`,
+  why under each card, See all → Your list's For you) + `app/home/page.tsx`. YouTube's For you (`foryou`) stays its own
+  row. A profile with a saved Edit Home gets it in its usual place, shown (as any new row). tv_web_test in 0.2.340's
+  For you block, both looks.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -965,6 +972,7 @@
 - **0.2.350:** the new look's remote in the app: the typing notification (`useTypeNote` in the fork's `features/screens/remote.tsx`, as today's `TypeNote`) while the app isn't in front; its reply types into the screen's box with Enter.
 - **0.2.351:** the new look as a screen in a browser reports what a phone put on (video, where, playing, volume) and its remote's Pause, Play, jumps and volume work the player's video (fork `lib/encore/screen.ts`).
 - **0.2.352:** a phone's Next and Previous on the new look in a browser are its player's own: a playlist's, an episode's, a YouTube video's Up next (fork `lib/encore/screen.ts`, `pressPlaying`).
+- **0.2.353:** For you for movies and shows is a Home row in both looks, right after Your list (the owner's s3; Edit Home moves or hides it).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
