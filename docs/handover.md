@@ -590,6 +590,23 @@
   the profiles, Add a profile and the server settings. Found while the box's mic was checked: the owner's server sat
   on 0.2.368 for hours (auto-update holds server code while anything plays). Check: tv_web_test "the new look's
   Profiles & server: the server first".
+- **0.2.401 (b3, the onn's mic key; the owner, 2026-12-16: "Encore answers it"):** the TV app, not the page. Read on the
+  box with the owner: the mic key sends KEY_SEARCH, which Android never gives the app in front; it starts
+  `android.speech.action.WEB_SEARCH` for Google's Assistant, and theirs (`com.google.android.katniss`) is turned off,
+  so nothing answered (result -91) and nothing happened, anywhere on the box. The page's own mic (RECOGNIZE_SPEECH,
+  answered by `com.google.android.tts`) worked. Now MainActivity takes WEB_SEARCH (manifest filter; `voiceIn`, once
+  per intent, not from Recents): its query if it has one, else `voiceSearch()`; the words go to the page by
+  `searchFor`, which waits (every 0.5 s, up to 20 s) for `__encoreTVNative` and a loaded page, since the key can open
+  the app cold. With the Assistant back on, Android would ask which app takes the key. Needs TV app build 199
+  (`tools/publish_apk.sh tv` after the release); checked on the box with the owner.
+- **0.2.402 (the owner's Rugrats on Live TV, 2026-12-16: the episode's end, then the ad, then the credits each
+  "repeated", about 15 s):** the TV app. The box's log (read with their OK): media3 `PlaylistStuckException` at each
+  break (14:22:58, 14:23:39), a re-prepare within a second, and an audio timestamp jump back at the ad. The tuner's
+  playlist stood still while its source stalled at the splice; media3 gives up after 3.5 target durations (4 s pieces:
+  14 s), the server restarts the tuner only after STALL 12 s + up to 5 s for `_reaper` + ffmpeg's first piece, so the
+  player always failed first and started again ~15 s back. `LivePatience.kt` (PlaybackService's source chain): plain
+  HLS items get `DefaultHlsPlaylistTracker` with coefficient 8 (32 s), so the tuner's restart (old pieces, a
+  discontinuity, numbered on) lands while the player still waits and it goes on forward. Needs TV app build 199.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1385,6 +1402,8 @@
 - **0.2.398:** the new look in the Encore TV app on a phone: your kids' asks come to it as notifications with Yes and No, as on today's page.
 - **0.2.400:** (built as 0.2.399) the new look on a phone in the Encore TV app casts YouTube videos to a Chromecast (Play on → Chromecast…, with its remote), and the app's notification and lock screen show and control what you're casting, as on today's page.
 - **0.2.400:** the new look's Profiles & server starts with the server (Encore's version and Update Encore), above the profiles.
+- **0.2.402:** (built as 0.2.401) the TV app answers the remote's mic key: on a box whose Google Assistant is off, pressing it anywhere opens Encore TV, listens, and searches YouTube for your words.
+- **0.2.402:** the TV app waits for Live TV to carry on after an ad break, instead of starting again and playing the last 15 seconds a second time.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

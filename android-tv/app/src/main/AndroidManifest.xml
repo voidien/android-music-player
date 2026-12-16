@@ -86,6 +86,12 @@
                 <data android:scheme="https" android:host="${appLinkHost1}" />
                 <data android:scheme="https" android:host="${appLinkHost2}" />
             </intent-filter>
+            <!-- The box's voice search: the remote's mic key, while Google's Assistant is off (the owner's onn: Android sends
+                 it here, not to the app in front), opens Encore's own prompt and searches YouTube for the words -->
+            <intent-filter>
+                <action android:name="android.speech.action.WEB_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- Share > Encore TV (from YouTube, a browser, Discord...): a shared link opens in the app -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

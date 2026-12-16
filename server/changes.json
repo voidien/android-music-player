@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.402",
+  "date": "2026-12-16",
+  "title": "Two steps in one release (0.2.401 and 0.2.402), the remote's mic key and Live TV's ad breaks",
+  "notes": [
+   "The remote's mic key searches YouTube in Encore TV by voice, from anywhere on the box, when Google's Assistant is off",
+   "Live TV no longer plays the last 15 seconds again after an ad break"
+  ]
+ },
+ {
   "version": "0.2.400",
   "date": "2026-12-16",
   "title": "Two steps in one release (0.2.399 and 0.2.400), a Chromecast from the new look and the server first on Profiles & server",
@@ -372,14 +381,6 @@
    "The new look: Anime says what's airing this week from your list, and its cards show ★ the score or the next episode",
    "The new look: an empty Live TV says how to set it up",
    "The new look: YouTube's History has Clear history, as today's"
-  ]
- },
- {
-  "version": "0.2.325",
-  "date": "2026-12-13",
-  "title": "Versions seen before stay on the list, ready to get onto Real-Debrid",
-  "notes": [
-   "Versions you've seen before stay under Versions, to get ready on Real-Debrid"
   ]
  }
 ]

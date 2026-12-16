@@ -233,8 +233,21 @@ class MainActivity : Activity() {
         return true
     }
 
+    /** The box's voice search (WEB_SEARCH): the remote's mic key when Google's Assistant is off, from anywhere on the
+     *  box. Once per intent. Words already heard come as its query; else Encore's own prompt listens. */
+    private fun voiceIn(i: Intent?): Boolean {
+        if (i == null || i.action != android.speech.RecognizerIntent.ACTION_WEB_SEARCH) return false
+        if (i.getBooleanExtra("encore.voice.done", false)) return false
+        if ((i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false   // (reopened from Recents: not again)
+        i.putExtra("encore.voice.done", true)
+        val heard = i.getStringExtra(android.app.SearchManager.QUERY)?.trim()
+        if (!heard.isNullOrEmpty()) searchFor(heard) else window.decorView.post { voiceSearch() }
+        return true
+    }
+
     private fun startUrl(server: String): String {
         if (typeOpen(intent)) TypeNotify.pending = JSONObject().put("type", "typeopen")   // (the page takes it once it's back)
+        voiceIn(intent)
         val link = linkIn(intent) ?: return "$server/"
         if (ownSite(link, server)) return link   // an Encore link (what Share makes): the page opens at it as it is
         return server.trimEnd('/') + "/#/open?u=" + Uri.encode(link)
@@ -251,6 +264,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (typeOpen(intent)) { toPage(JSONObject().put("type", "typeopen")); return }   // (the typing notification: the remote)
+        if (voiceIn(intent)) return   // (the remote's mic key)
         val link = linkIn(intent) ?: return
         val server = Prefs.server(this)
         if (server != null && ownSite(link, server)) { web?.loadUrl(link); return }
@@ -1018,7 +1032,26 @@ class MainActivity : Activity() {
         if (appLock.onResult(requestCode, resultCode)) return
         if (requestCode != VOICE || resultCode != RESULT_OK) return
         val text = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-        if (!text.isNullOrEmpty()) toPage(JSONObject().put("type", "command").put("name", "search").put("text", text.take(200)))
+        if (!text.isNullOrEmpty()) searchFor(text)
+    }
+
+    /** Search the page for the words, once it's ready to take them: the mic key can open the app from elsewhere on the
+     *  box, and the words may come back before the page has loaded (asked every half second, up to 20 s). */
+    private fun searchFor(text: String) {
+        val msg = JSONObject().put("type", "command").put("name", "search").put("text", text.take(200))
+        var tries = 0
+        fun send() {
+            val w = web
+            if (w == null) { if (++tries < 40) window.decorView.postDelayed({ send() }, 500); return }
+            w.evaluateJavascript("typeof window.__encoreTVNative === 'function' && document.readyState === 'complete'") { ready ->
+                when {
+                    ready == "true" && tries == 0 -> toPage(msg)
+                    ready == "true" -> w.postDelayed({ toPage(msg) }, 800)   // (just loaded: the page's own start first)
+                    ++tries < 40 -> w.postDelayed({ send() }, 500)
+                }
+            }
+        }
+        send()
     }
 
     private companion object {
