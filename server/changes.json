@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.371",
+  "date": "2026-12-16",
+  "title": "The new look marks the YouTube videos you've watched",
+  "notes": [
+   "YouTube's cards in the new look show how far you got, or a ✓ once you've watched a video, here or on YouTube itself"
+  ]
+ },
+ {
   "version": "0.2.370",
   "date": "2026-12-16",
   "title": "The new look on your TV box picks a version whose sound the box can play",
@@ -354,21 +362,6 @@
   "title": "A YouTube video's channel, views and date under its name on the phone",
   "notes": [
    "The new look in the app on a phone: a YouTube video's channel, views and date under its name"
-  ]
- },
- {
-  "version": "0.2.319",
-  "date": "2026-12-13",
-  "title": "Playlist editing, YouTube captions and quality, Download, a video's description and Related videos, and side-by-side pictures in Checks",
-  "notes": [
-   "The new look: your playlist's page (Play all, Rename, Delete, Move up/down/to the top, Remove)",
-   "The new look: Your playlists, and Edit playlist from YouTube's library",
-   "The new look's player: a YouTube video's captions, off until picked",
-   "The new look's player: a YouTube video's Quality (Auto or a size), kept on the device",
-   "The new look: Download on a YouTube video, to this device or (admins) kept on the server",
-   "Checks: side-by-side pictures of today's page and the new look, for each release",
-   "The new look: a YouTube video's description shows even when its lookup is slow",
-   "The new look: Related videos under a YouTube video"
   ]
  }
 ]

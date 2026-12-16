@@ -3537,6 +3537,27 @@ try {
         `the new look in the TV app: a version whose sound the device can't decode isn't picked by itself (no TrueHD decoder: ${name(without)}; with one: ${name(withIt)})`);
       await noError("a version whose sound the device can't decode");
     }
+    {   // (0.2.371, the owner's y1: "I'd like some indication I've already seen a video, either based off YouTube itself or
+      // encore") YouTube's cards: the bar for how far you got, a ✓ once watched in Encore, and one watched on YouTube itself
+      // (what the server says is fixed here; the server's own part is tv_smoke_test's "seen: YouTube's watch history")
+      const wctx = await browser.newContext({ storageState: await ctx.storageState() });
+      await wctx.route(/\/api\/tv\/positions$/, (r) => r.request().method() === "GET"
+        ? r.fulfill({ json: { positions: { vvvvvvvvvv2: { pos: 30, dur: 120 } } } }) : r.continue());
+      await wctx.route(/\/api\/tv\/seen\?youtube=1$/, (r) => r.fulfill({ json: { ids: ["vvvvvvvvvv1"], youtube: ["mmmmmmmmmm1"] } }));
+      const wp = await wctx.newPage();
+      await wp.goto(BASE + "/next/#/search?in=youtube&q=Test");
+      const marks = await waitFor(wp, () => {
+        const card = (name) => [...document.querySelectorAll("[data-row='search:youtube'] [data-ui=poster-card]")].find((c) => c.textContent.includes(name));
+        const of = (c) => !c ? "?" : c.querySelector("[data-ui=progress-bar]") ? "partway"
+          : c.querySelector("[data-ui=watched-badge]") ? `watched:${c.querySelector("[data-ui=watched-badge]").dataset.from || ""}` : "none";
+        const got = ["Second Video", "First Video", "Old Muxed Video", "Live Now"].map((n) => of(card(n)));
+        return got.includes("?") || got[0] === "none" ? false : got;
+      }, null, { timeout: 20000 }).catch(() => null);
+      ok(marks?.join() === "partway,watched:encore,watched:youtube,none",
+        `the new look: YouTube's cards mark how far you got, and videos watched in Encore or on YouTube (${marks?.join() ?? "no cards"})`);
+      await wctx.close();
+      await noError("YouTube's watched marks");
+    }
     // (0.2.340) For you for movies and shows, as today's Watch → For you: Your list's filter, what it's from, Refresh,
     // why each was picked under its card
     {

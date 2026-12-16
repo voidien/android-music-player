@@ -4371,8 +4371,16 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         self.send_json({"items": app.store.history(self.uid, app="tv", once=True)})   # (each video once: the QA report's duplicates)
 
     def api_tv_seen(self, qs):
-        """What the profile has seen (for Up next to leave out, in any list: a row you started from, the suggestions)."""
-        self.send_json({"ids": sorted(seen_ids(self.uid))})
+        """What the profile has seen (for Up next to leave out, in any list: a row you started from, the suggestions).
+        ?youtube=1, signed in to YouTube: also the videos in its YouTube watch history, as "youtube" (the new look's
+        watched marks, the owner's y1, 2026-12-16; fresh for 30 minutes, then the last one at once while a newer one is read)."""
+        out = {"ids": sorted(seen_ids(self.uid))}
+        if self.q1(qs, "youtube") == "1" and app.youtube_auth(self.uid) and not getattr(self, "kid", None):
+            try:
+                out["youtube"] = [v["id"] for v in swr(("tvythistory", self.uid), 1800, 6 * 3600, tvp.watch_history, self.tv_cookie())]
+            except (app.UpstreamError, LookupError, ValueError) as e:
+                out["youtube_error"] = str(e)[:200]
+        self.send_json(out)
 
     def api_tv_history_add(self, qs):
         app.store.add_history(self.uid, clean_video(self.read_body().get("video")), app="tv")

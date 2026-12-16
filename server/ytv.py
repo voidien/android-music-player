@@ -860,6 +860,14 @@ def watch_later(cookiefile):
     return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
 
 
+def watch_history(cookiefile):
+    """The signed-in profile's YouTube watch history, newest first (read-only: the new look marks these videos watched)."""
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    info = _extract(":ythistory", _opts(cookiefile, flat=True, end=200))
+    return [c for c in norm_entries(info.get("entries")) if c["type"] == "video"]
+
+
 def recommended(cookiefile):
     """A signed-in YouTube account's own recommendations (its YouTube home feed)."""
     if not cookiefile:

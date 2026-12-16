@@ -232,6 +232,13 @@ def recommended(cookiefile):
             V("ssssssssss1", "A short", 30, short=True), V("vvvvvvvvvv1", "First Video")]
 
 
+def watch_history(cookiefile):
+    _auth_check(cookiefile)
+    if not cookiefile:
+        raise ProviderError("Sign in to YouTube first (Account page in the music app).")
+    return [{**V("wwwwwwwwww1", "Saved on YouTube", 300), "channel": {"name": "Other", "id": OTHER}}, V("vvvvvvvvvv1", "First Video")]
+
+
 def ytdlp_version():
     return "fake"
 

@@ -631,9 +631,14 @@ def main():
         me.j("/api/tv/later", method="POST", body={"video": v2, "on": True})
         wl = me.j("/api/tv/later")
         check("watch later (signed out: Encore's only)", [x["id"] for x in wl["items"]] == ["vvvvvvvvvv2"] and wl["youtube"] == [] and not wl["signed_in"])
+        check("seen: no YouTube history signed out", "youtube" not in me.j("/api/tv/seen?youtube=1"))
         me.j("/api/me/youtube", method="POST", body={"headers": "cookie: SAPISID=abc; other=1"})
         wl = me.j("/api/tv/later")
         check("watch later: YouTube's too when signed in", [x["id"] for x in wl["youtube"]] == ["wwwwwwwwww1"] and wl["youtube"][0]["youtube"])
+        # (0.2.371, the owner's y1) what's in YouTube's own watch history, for the new look's watched marks; only when asked
+        seen = me.j("/api/tv/seen?youtube=1")
+        check("seen: YouTube's watch history too when signed in and asked", seen.get("youtube") == ["wwwwwwwwww1", "vvvvvvvvvv1"]
+              and "youtube" not in me.j("/api/tv/seen"))
         me.j("/api/me/youtube", method="DELETE")
         me.j("/api/tv/later", method="POST", body={"video": v2, "on": False})
         check("removed from watch later", me.j("/api/tv/later")["items"] == [])

@@ -374,6 +374,17 @@
   version isn't picked by itself, comes after the others (`bestFirst`) and says "⚠ This device can't decode its …
   sound". A browser is unchanged (its sound comes from the server). The version you picked last (0.2.369) still wins.
   Check "(0.2.370) … isn't picked by itself" (Test Show S1E3, its TrueHD 4K first).
+- **0.2.371 (the owner's y1 on the gaps page M5VLKpVo8NjGzjpwBbGybD, 2026-12-16: "I'd like some indication I've already
+  seen a video, either based off YouTube itself or encore"; ticked both, and YouTube's marks first):** every YouTube
+  card in the new look said unwatched (`videoItem` sets `UserData` to nothing). Fork `encore-tv-ui-371`:
+  `lib/encore/seen-videos.ts` (`useVideoMark`: `/api/tv/positions` and `/api/tv/seen?youtube=1`, one query, 10 s) and
+  `VideoWatched` (`components/media/video-corner.tsx`), drawn in the cards' new `overlay` slot (`cards.tsx`, both
+  cards) wherever a card has `VideoCorner` (items-row, mixed-grid, encore-rows, search, collection) and in the related
+  list (instead of its server-`watched` red line): the progress bar while partway (a place kept and not seen), else
+  `WatchedMark` with `data-from` encore or youtube ("Watched on YouTube"); nothing where the card has its own
+  (Continue watching). Server: `ytv.watch_history` (yt-dlp `:ythistory`, 200, flat) and `api_tv_seen` `?youtube=1`
+  answers `youtube` ids when the profile has a YouTube sign-in (not kids; `swr` 30 min / 6 h). Checks: tv_smoke_test
+  "seen: YouTube's watch history…", tv_web_test "(0.2.371) … mark how far you got" (its answers fixed by route).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1139,6 +1150,7 @@
 - **0.2.368:** the onn's own remote moves the new look again: inside the TV app it no longer asks the web view for game controllers, which took the remote's presses (Android calls it a joystick) away from the page.
 - **0.2.369:** the new look keeps the version you played (it never did) and goes back to it, resuming or from the start.
 - **0.2.370:** on the TV box, the new look no longer picks a version by itself whose sound the box can't decode (DTS or TrueHD); such versions come last in the list, marked.
+- **0.2.371:** YouTube's cards in the new look show the bar for how far you got, or a ✓ once you've watched a video, in Encore or on YouTube itself (with your YouTube sign-in).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

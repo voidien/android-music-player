@@ -1,3 +1,3 @@
-commit e1ecf5cf71
-branch encore-tv-ui-370
+commit 52e5b40f21
+branch encore-tv-ui-371
 base v2.39.2
