@@ -2946,6 +2946,12 @@ try {
             while (Date.now() < end) { n = await nowOf(); if (n && test(n)) return n; await np.waitForTimeout(200); } return n; };
           const vid = () => np.evaluate(() => [...document.querySelectorAll("video")].filter((v) => v.currentSrc || v.src).map((v) => ({ t: v.currentTime, p: v.paused }))[0] || null);
           await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});   // (the first one played to its end)
+          // (0.2.352) Second Video in your own queue, which a video's Up next takes first, for the phone's Next below: on a
+          // whole run every suggestion of Old Muxed Video is watched by then (First and Second Video; Up next skips watched
+          // ones), so Next had nowhere to go. After the new look's 15 s copy of the queue, so its Up next reads it afresh
+          await np.evaluate(() => fetch("/api/tv/queue", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ op: "add", video: { type: "video", id: "vvvvvvvvvv2", title: "Second Video" } }) }));
+          await np.waitForTimeout(15500);
           await cmd({ cmd: "play", video: { id: "mmmmmmmmmm1", title: "Old Muxed Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 0 });
           await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime > 0.2), null, { timeout: 20000 }).catch(() => {});
           const told = await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.playing, 3000);
@@ -2959,6 +2965,10 @@ try {
           const moved = await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.pos >= 2.9 && n.pos < 3.5);
           const v3 = await vid();
           ok(moved && moved.pos >= 2.9 && moved.pos < 3.5 && v3 && Math.abs(v3.t - 3) < 0.3, `the new look ${where}: the phone's jump moves its player (${JSON.stringify(moved)?.slice(-60)}, ${JSON.stringify(v3)})`);
+          // (0.2.352) the remote's Next is the player's own: this video's Up next (Second Video: First Video is watched)
+          await cmd({ cmd: "next" });
+          ok(await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv2\b/.test(decodeURIComponent(location.hash)), null, { timeout: 15000 }).then(() => true, () => false),
+            `the new look ${where}: the phone's Next plays the player's next (${decodeURIComponent(await np.evaluate(() => location.hash))})`);
           await cmd({ cmd: "stop" });
           ok(await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
             `the new look ${where}: a phone's Stop leaves the player (${await np.evaluate(() => location.hash)})`);

@@ -25750,10 +25750,10 @@ index 000000000..6a31746f1
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/screen.ts b/packages/web/src/lib/encore/screen.ts
 new file mode 100644
-index 000000000..1b4b79d7b
+index 000000000..bc7044c85
 --- /dev/null
 +++ b/packages/web/src/lib/encore/screen.ts
-@@ -0,0 +1,450 @@
+@@ -0,0 +1,455 @@
 +/*
 + * Encore TV: this device as a screen your phones can play on and drive, as today's page is one (web-shared/screens.js
 + * `Screen`, Encore TV's config in web-tv/app.js). A TV running the new look wasn't one: Cast to a screen on a phone
@@ -25772,7 +25772,8 @@ index 000000000..1b4b79d7b
 + *  - Type with your phone (0.2.348, today's `TypeIn`): a text box with the focus here is told to the server
 + *    (`/api/tv/screens/<id>/text`: which box, its name and kind), so the phone's remote opens one to type in; what's
 + *    typed there fills it (React hears it), Enter as its Enter. With none open, Search opens for it.
-+ *  - Pause, Play, a jump and the volume (0.2.351) work the new look's player's video in a browser.
++ *  - Pause, Play, a jump and the volume (0.2.351) work the new look's player's video in a browser; Next and Previous
++ *    (0.2.352) are its own (`pressPlaying`: its playlist's, a video's Up next).
 + * It says what it plays (`/api/tv/screens/<id>/state`) every 5 s for 10 minutes after a phone's last command, as
 + * today's does: in a browser what a phone put on, while the player plays it (where it is, how long, playing or not,
 + * the volume; at once when its video starts, pauses or jumps); else, and in the app (where nothing plays in the new
@@ -25787,6 +25788,7 @@ index 000000000..1b4b79d7b
 +  stopPlayback,
 +} from '@/lib/playback/session';
 +import { navigate, to } from '@/lib/paths';
++import { pressPlaying } from '@/lib/playback/now-playing';
 +import { encore } from './api';
 +import { inEncoreApp } from './play';
 +import { deviceId } from './playback';
@@ -26137,6 +26139,9 @@ index 000000000..1b4b79d7b
 +      play(c);
 +    } else if (['pause', 'resume', 'seek', 'volume'].includes(c.cmd))
 +      control(c);
++    // the remote's Next and Previous: the player's own (its playlist, a video's Up next), in a browser
++    else if ((c.cmd === 'next' || c.cmd === 'previous') && playingVideo())
++      pressPlaying({ action: c.cmd });
 +    else if (c.cmd === 'key' && typeof c.key === 'string') pressKey(c.key);
 +    else if (c.cmd === 'type') void type(c);
 +    else if (c.cmd === 'stop') {
@@ -28184,10 +28189,41 @@ index 29010aa14..27f6c1dfe 100644
    /** One of its own tracks, or a server subtitle. */
    setSubtitle(id: string | null): void;
 diff --git a/packages/web/src/lib/playback/now-playing.ts b/packages/web/src/lib/playback/now-playing.ts
-index 65f40e88b..974fee753 100644
+index 65f40e88b..7c8ddcb50 100644
 --- a/packages/web/src/lib/playback/now-playing.ts
 +++ b/packages/web/src/lib/playback/now-playing.ts
-@@ -269,11 +269,16 @@ export function useNowPlaying(
+@@ -31,6 +31,16 @@ export function endNowPlaying(): void {
+   appBridge()?.send({ type: 'now-playing', item: null });
+ }
+ 
++/** Encore TV: the player's presses for what isn't a media key, as a phone's remote (lib/encore/screen.ts). */
++let playingAct: ((key: MediaKey) => void) | null = null;
++
++/** Presses a media key on the player showing; false when none is. */
++export function pressPlaying(key: MediaKey): boolean {
++  if (!playingAct) return false;
++  playingAct(key);
++  return true;
++}
++
+ interface Actions {
+   onStop(): void;
+   onNext?: () => void;
+@@ -105,6 +115,13 @@ export function useNowPlaying(
+     [act]
+   );
+ 
++  React.useEffect(() => {
++    playingAct = act;
++    return () => {
++      if (playingAct === act) playingAct = null;
++    };
++  }, [act]);
++
+   React.useEffect(() => {
+     const shell = appBridge();
+     if (!shell || !started) return;
+@@ -269,11 +286,16 @@ export function useNowPlaying(
        if (expected != null && Math.abs(expected - positionMs) < DRIFT_MS)
          return;
        told.current = { at: Date.now(), positionMs };
