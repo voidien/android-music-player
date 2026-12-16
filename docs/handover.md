@@ -364,6 +364,16 @@
   page relies on); `features/versions/version-picker.tsx` `rememberedVersion` is used from the start too, not only
   resuming. The sound pick was already the profile's per movie on the server (`/api/tv/tracks`), so not changed.
   Per device, as today's page. Check "(0.2.369) … Play goes to the version played last" (Uncached Film's second).
+- **0.2.370 (the owner, 2026-12-16: "Build the next version", the follow-up offered after 0.2.369: versions whose
+  sound the onn plays first):** the new look's automatic pick (`lib/encore/playback.ts` `bestVersion`) never looked at
+  a version's sound; today's page's `webOk` passes over DTS or TrueHD with no decoder in the app's list
+  (`Decoders.kt`). Fork `encore-tv-ui-370`: `soundMissingHere` does that in the app (only when the list names HEVC or
+  Dolby Digital, as `webOk`); once Encore has read a version (`probe.py`, the list's `probe`) its own tracks decide, an
+  English one that plays, or any with none in English, being enough. The server names TrueHD Atmos "atmos" (as DD+
+  Atmos, which plays), so an Atmos version's name is read for TrueHD: today's page's `webOk` misses that one. Such a
+  version isn't picked by itself, comes after the others (`bestFirst`) and says "⚠ This device can't decode its …
+  sound". A browser is unchanged (its sound comes from the server). The version you picked last (0.2.369) still wins.
+  Check "(0.2.370) … isn't picked by itself" (Test Show S1E3, its TrueHD 4K first).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1128,6 +1138,7 @@
 - **0.2.367:** your phone's remote's arrows and OK move the new look on the TV app again: browsing, the page presses them itself (the app's made-up key press reached only its player); Back is still the app's.
 - **0.2.368:** the onn's own remote moves the new look again: inside the TV app it no longer asks the web view for game controllers, which took the remote's presses (Android calls it a joystick) away from the page.
 - **0.2.369:** the new look keeps the version you played (it never did) and goes back to it, resuming or from the start.
+- **0.2.370:** on the TV box, the new look no longer picks a version by itself whose sound the box can't decode (DTS or TrueHD); such versions come last in the list, marked.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

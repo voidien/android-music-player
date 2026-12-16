@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.370",
+  "date": "2026-12-16",
+  "title": "The new look on your TV box picks a version whose sound the box can play",
+  "notes": [
+   "On your TV box, the new look picks a version whose sound the box can play, and lists the ones it can't last"
+  ]
+ },
+ {
   "version": "0.2.369",
   "date": "2026-12-16",
   "title": "The new look plays a movie or episode in the version you played last",
@@ -361,19 +369,6 @@
    "Checks: side-by-side pictures of today's page and the new look, for each release",
    "The new look: a YouTube video's description shows even when its lookup is slow",
    "The new look: Related videos under a YouTube video"
-  ]
- },
- {
-  "version": "0.2.316",
-  "date": "2026-12-13",
-  "title": "A YouTube channel's search and Related channels, Subscriptions, and Discover's Anime in the new look",
-  "notes": [
-   "The new look: a YouTube channel's search and its Related channels",
-   "The new look: Record live streams on a channel's page, for admins",
-   "The new look: a Subscriptions page (your channels, who's live, Import and Export)",
-   "The new look's Discover: Movies | Shows | Anime chips; Anime isn't a catalog in the list",
-   "An anime your addon can't describe (a season just out) opens with the public Kitsu addon's details",
-   "The new look no longer says \"Reconnecting…\" when an addon, not the server, fails"
   ]
  }
 ]

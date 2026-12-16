@@ -23521,10 +23521,10 @@ index 000000000..36c4a1a56
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..65790f2f9
+index 000000000..f4b7eec06
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,1105 @@
+@@ -0,0 +1,1171 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -23566,6 +23566,12 @@ index 000000000..65790f2f9
 +  other?: boolean;
 +  channels?: string | null;
 +  audio_langs?: string[] | null;
++  /** Its sound as its name says (`dts`, `dts-hd`, `truehd`, `eac3`, …), or its first track's once Encore has read it. */
++  audio?: string | null;
++  /** What's really in it, once Encore has read it (probe.py): its sound tracks, among the rest. */
++  probe?: {
++    audio?: { lang?: string | null; codec?: string | null }[];
++  } | null;
 +  seeders?: number | null;
 +  /** The addon names its torrent, so Real-Debrid can be asked for it. */
 +  hashed?: boolean;
@@ -23638,8 +23644,55 @@ index 000000000..65790f2f9
 +  }
 +}
 +
++/** In the Encore TV app: what this device decodes (Decoders.kt), or '' when that can't be judged: a browser, an older
++ * app, or a list with neither HEVC nor Dolby Digital in it (as today's page's `webOk`). */
++function appDecoders(): string {
++  const app = (globalThis as { EncoreTVAndroid?: { decoders?: () => string } })
++    .EncoreTVAndroid;
++  if (!app) return '';
++  let caps = '';
++  try {
++    caps = app.decoders?.() ?? '';
++  } catch {
++    // (an older app)
++  }
++  return /\b(hevc|ac3)\b/.test(caps) ? caps : '';
++}
++
++/**
++ * The sound of a version this device can't play, in words ('DTS', 'TrueHD'), or null when it can (the owner, 2026-12-16,
++ * on their onn: back to a movie, the version picked had no working audio). In the app: DTS or TrueHD with no decoder
++ * for it here, as today's page's `webOk`; once Encore has read the version (probe.py) its own tracks decide, so another
++ * track that plays is enough: one in English, or any when none is. A browser gets any sound from the server (sound.ts).
++ */
++export function soundMissingHere(v: EncoreVersion): string | null {
++  const caps = appDecoders();
++  if (!caps) return null;
++  const has = (x: string) => new RegExp(`(^|,)${x}(:|,|$)`).test(caps);
++  const missing = (codec?: string | null) => {
++    const c = (codec ?? '').toLowerCase();
++    if (c.startsWith('dts')) return has('dts') ? null : 'DTS';
++    return c === 'truehd' && !has('truehd') ? 'TrueHD' : null;
++  };
++  const tracks = v.probe?.audio ?? [];
++  if (!tracks.length) {
++    // (Encore names Atmos as itself: over TrueHD, or over Dolby Digital Plus, which plays: its name says which)
++    const said = [v.name, v.filename, ...(v.lines ?? [])].join(' ');
++    return missing(
++      v.audio === 'atmos' && /\btrue-?hd\b/i.test(said) ? 'truehd' : v.audio
++    );
++  }
++  const en = tracks.filter((a) => a.lang === 'en');
++  const some = en.length ? en : tracks;
++  return some.some((a) => !missing(a.codec)) ? null : missing(some[0].codec);
++}
++
 +export function bestVersion<T extends EncoreVersion>(vs: T[]): T | undefined {
-+  const right = (v: T) => ready(v) && !dvOnlyHere(v) && !noPictureHere(v.codec);
++  const right = (v: T) =>
++    ready(v) &&
++    !dvOnlyHere(v) &&
++    !noPictureHere(v.codec) &&
++    !soundMissingHere(v);
 +  const ready = (v: T) =>
 +    !v.other &&
 +    !v.cut_short &&
@@ -23655,10 +23708,17 @@ index 000000000..65790f2f9
 +  );
 +}
 +
-+/** The best version first (the automatic pick plays the first), the rest in Encore's order. */
++/** The best version first (the automatic pick plays the first), the rest in Encore's order, but ones whose sound this
++ * device can't play after the others (soundMissingHere). */
 +export function bestFirst<T extends EncoreVersion>(vs: T[]): T[] {
 +  const top = bestVersion(vs);
-+  return top ? [top, ...vs.filter((v) => v !== top)] : vs;
++  const rest = vs.filter((v) => v !== top);
++  const silent = new Set(rest.filter((v) => soundMissingHere(v)));
++  const ordered = [
++    ...rest.filter((v) => !silent.has(v)),
++    ...rest.filter((v) => silent.has(v)),
++  ];
++  return top ? [top, ...ordered] : ordered;
 +}
 +
 +/** A Get it ready job on Real-Debrid, as `debrid.public` shows it. */
@@ -23774,6 +23834,7 @@ index 000000000..65790f2f9
 +
 +function source(v: EncoreVersion, runTimeTicks?: number): SourceInfo {
 +  const tags = [v.dv && 'DV', v.hdr && 'HDR'].filter(Boolean) as string[];
++  const silent = soundMissingHere(v);
 +  return {
 +    Protocol: 'Http',
 +    Id: v.v,
@@ -23802,6 +23863,11 @@ index 000000000..65790f2f9
 +        ...(v.cut_short
 +          ? [
 +              `⚠ ${v.cut_short.min} min, the episode is ${v.cut_short.of} min: maybe cut short`,
++            ]
++          : []),
++        ...(silent
++          ? [
++              `⚠ This device can't decode its ${silent} sound: it may play silent`,
 +            ]
 +          : []),
 +      ].join('\n'),

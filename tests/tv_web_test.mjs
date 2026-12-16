@@ -3510,6 +3510,33 @@ try {
       await vctx.close();
       await noError("the version played last");
     }
+    {   // (0.2.370, the owner: back to a movie on their onn, the version picked had no working audio) in the TV app, a
+      // version whose sound the device can't decode (TrueHD here, no decoder in the app's list) isn't picked by itself;
+      // with a TrueHD decoder it is (this episode's first version is the TrueHD one)
+      const vs = (await (await page.request.get(BASE + "/api/tv/addon/streams/series/tt0000002:1:3")).json()).versions || [];
+      const picked = async (decoders) => {
+        const sctx = await browser.newContext({ storageState: await ctx.storageState() });
+        await sctx.addInitScript(FAKE);
+        await sctx.addInitScript((d) => {
+          window.EncoreTVAndroid.decoders = () => d;
+          localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer");
+          localStorage.removeItem("aiostreams-web-last-versions");
+        }, decoders);
+        const sp = await sctx.newPage();
+        const asked = sp.waitForRequest((r) => /\/api\/tv\/addon\/play\/series\/tt0000002(:|%3A)1(:|%3A)3\?v=/.test(r.url()), { timeout: 30000 })
+          .then((r) => new URL(r.url()).searchParams.get("v"), () => null);
+        await sp.goto(BASE + "/next/#/play/episode:tt0000002:1:3");
+        const v = await asked;
+        await sctx.close();
+        return v;
+      };
+      const without = await picked("hevc:2160p60,h264:1080p60,ac3,eac3");
+      const withIt = await picked("hevc:2160p60,h264:1080p60,ac3,eac3,truehd");
+      const name = (v) => (v === vs[0]?.v ? "the TrueHD one" : v ? "another" : "none");
+      ok(/TrueHD/i.test(vs[0]?.filename || vs[0]?.name || "") && without && without !== vs[0].v && withIt === vs[0].v,
+        `the new look in the TV app: a version whose sound the device can't decode isn't picked by itself (no TrueHD decoder: ${name(without)}; with one: ${name(withIt)})`);
+      await noError("a version whose sound the device can't decode");
+    }
     // (0.2.340) For you for movies and shows, as today's Watch → For you: Your list's filter, what it's from, Refresh,
     // why each was picked under its card
     {
