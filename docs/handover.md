@@ -308,6 +308,12 @@
   exported from lib/encore/playback.ts) from where you are in it, and its remote opens. Not done: today's armed casting
   (every title opened afterwards plays there) and the version picked on this device (the screen picks its own best).
   Test: the browser half of the screen block (a movie's Play on from the main page plays it on "New look screen").
+- **0.2.364 (the owner's t1, answered 2026-12-15: tests clean up after themselves):** `tools/ci-full.sh` runs every
+  check with `TMPDIR` set to one folder of its own (`${TMPDIR:-/tmp}/encore-ci-run-XXXXXX`), removed by its EXIT trap
+  when the run is green, else kept and said on stderr (the last line stays the verdict); its logs stay in
+  /tmp/encore-ci as before. `tests/tv_web_test.mjs` run alone removes its three folders (clips, files, data) in its
+  `finally` when it passed (`process.exitCode` unset). Checked: a passing cut run leaves none, a failing one keeps 3; the
+  trap both ways. The owner's t2: they look at the older /tmp leftovers themselves (leave them).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

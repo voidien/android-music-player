@@ -5,7 +5,7 @@
 //                                      Encore TV's site 8294, media 9296)
 // Test clips are AV1 + Opus: Playwright's Chromium had no H.264 until 1.65 (real Chrome has H.264 and AAC).
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7880,4 +7880,11 @@ try {
 } finally {
   await browser?.close();
   for (const p of procs) p.kill();
+  // (the owner's t1, 2026-12-15: a run that passed takes its folders away; a failed one keeps them, to look at)
+  if (!process.exitCode) {
+    await new Promise((r) => setTimeout(r, 1000));   // (the servers stopping)
+    for (const d of [clips, files, env.DATA_DIR]) {
+      try { rmSync(d, { recursive: true, force: true }); } catch { /* still in use: left */ }
+    }
+  }
 }
