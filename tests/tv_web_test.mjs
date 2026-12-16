@@ -3692,6 +3692,275 @@ try {
       await bctx.close();
       await noError("Add English audio in the Versions list");
     }
+    {   // (0.2.385, the owner's d4 on the gaps page) in the new look, as today's page: Pick back up?'s Not now (off that
+      // row till it's played again; not Remove), and Pair a phone from the TV (Show a code, who paired, Unpair everyone)
+      const pctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const now = Math.floor(Date.now() / 1000), hid = [];
+      await pctx.route(/\/api\/tv\/addon\/pickup(\?|$)/, (r) => r.fulfill({ json: { items: [
+        { type: "addon", id: "a:movie:tt0000045", kind: "movie", item: "tt0000045", name: "Old Movie", pos: 600, dur: 6000, updated: now - 30 * 86400, pickup: true },
+        { type: "addon", id: "a:series:tt0000002:1:3", kind: "series", item: "tt0000002:1:3", show: "tt0000002", name: "Old Show", season: 1, episode: 3, pos: 100, dur: 1500, updated: now - 40 * 86400, pickup: true }] } }).catch(() => {}));
+      await pctx.route(/\/api\/tv\/addon\/pickup\/hide$/, (r) => { hid.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }).catch(() => {}); });
+      await pctx.addInitScript(FAKE);
+      await pctx.addInitScript(() => { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("tv.screenId", JSON.stringify("nlpairtv0001"));
+        Object.assign(window.EncoreTVAndroid, { isTV: () => true, deviceName: () => "Den TV" }); });
+      const pp = await pctx.newPage();
+      await pp.goto(BASE + "/next/#/");
+      const card = pp.locator('[data-row=pickup] [data-ui=wide-card-image]').first();
+      await card.waitFor({ timeout: 30000 });
+      await card.click({ button: "right" });
+      const menu = await pp.$$eval("[data-ui=item-menu] [role=menuitem]", (m) => m.map((x) => x.dataset.name || x.textContent.trim()));
+      await pp.click("[data-ui=item-menu] [data-name=not-now]");
+      ok(await waitFor(pp, () => document.querySelectorAll("[data-row=pickup] [data-ui=wide-card-image]").length === 1, null, { timeout: 10000 }).then(() => true, () => false)
+        && hid.length === 1 && hid[0].id === "a:movie:tt0000045" && !menu.includes("remove-resume"),
+        `the new look: Pick back up?'s Not now takes it off the row (not Remove) (${JSON.stringify({ hid, menu })})`);
+      // Pair a phone: this TV's code, a phone on another profile pairs by it, and Unpair everyone
+      await pp.goto(BASE + "/next/#/settings?tab=account");
+      await waitFor(page, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === "nlpairtv0001")));
+      await pp.click("[data-name=pair-show]", { timeout: 20000 });
+      await waitFor(pp, () => /^\d{3} \d{3}$/.test(document.querySelector("[data-ui=pair-code-big]")?.textContent || ""), null, { timeout: 10000 });
+      const code = (await pp.textContent("[data-ui=pair-code-big]")).replace(/\D/g, "");
+      const qr = await pp.waitForSelector("[data-ui=pair-qr] svg", { timeout: 10000 }).then(() => true, () => false);
+      ok(qr && /Nobody's paired yet/.test(await pp.textContent("[data-ui=pair-now]")), "the new look on a TV: Account → Pair a phone shows a code and its QR");
+      await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pal2", password: "password99" }) }));
+      const fc = await browser.newContext();
+      const f = await fc.newPage();
+      await f.goto(BASE + "/");
+      const paired = await f.evaluate(async (c) => { await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pal2", password: "password99" }) });
+        return fetch("/api/tv/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: c }) }).then((r) => r.status); }, code);
+      ok(paired === 200 && await waitFor(pp, () => /Paired now: pal2/.test(document.querySelector("[data-ui=pair-now]")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false),
+        `the new look on a TV: the code pairs another profile's phone, and it says who (${paired})`);
+      await pp.click("[data-name=pair-done]");
+      await pp.click("[data-name=pair-off]", { timeout: 10000 });
+      ok(await waitFor(f, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => !d.screens.some((x) => x.id === "nlpairtv0001")), null, { timeout: 10000 }).then(() => true, () => false),
+        "the new look on a TV: Unpair everyone: that phone doesn't list it any more");
+      await fc.close();
+      await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => fetch(`/api/admin/users/${d.users.find((u) => u.username === "pal2").id}`, { method: "DELETE" })));
+      await pctx.unrouteAll({ behavior: "ignoreErrors" });
+      await pctx.close();
+      await noError("Not now and Pair a phone in the new look");
+    }
+    {   // (0.2.384, the owner's d3 on the gaps page) Discover's own filters on all of TMDB in the new look, as today's
+      // Discover: sort, years, rating, age rating, language, length, status, first aired on, services (My services),
+      // genres with or without, Hide what I've watched; kept in the address
+      const dctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const asks = [];
+      const OPTS = { types: [], genres: [{ id: 18, name: "Drama" }, { id: 27, name: "Horror" }, { id: 35, name: "Comedy" }], match: ["all", "any"],
+        services: [{ id: 8, name: "Netflix", logo: null }, { id: 337, name: "Disney Plus", logo: null }], region: "GB", my_services: [8],
+        sorts: [{ id: "popular", name: "Popular" }, { id: "rated", name: "Top rated" }, { id: "newest", name: "Newest" }], ratings: [0, 5, 6, 7, 8],
+        certs: ["U", "PG", "12A", "15", "18"], languages: [{ id: "ko", name: "Korean" }, { id: "ja", name: "Japanese" }],
+        runtimes: [{ id: "short", name: "Under 90 min" }, { id: "mid", name: "90 to 150 min" }, { id: "long", name: "Over 150 min" }], statuses: [], networks: [] };
+      await dctx.route(/\/api\/tv\/addon\/discover\/options/, (r) => r.fulfill({ json: OPTS }).catch(() => {}));
+      await dctx.route(/\/api\/tv\/addon\/discover\?/, (r) => { const q = new URL(r.request().url()).searchParams; asks.push(q);
+        const n = asks.length;
+        return r.fulfill({ json: { page: +(q.get("page") || 1), more: false, hidden: q.get("unseen") ? 2 : 0,
+          items: [1, 2, 3].map((i) => ({ type: "title", kind: q.get("type") === "series" || q.get("type") === "anime" ? "series" : "movie",
+            id: `tt99${String(n).padStart(3, "0")}0${i}`, name: `Found ${n}.${i}`, year: 2001, poster: null })) } }).catch(() => {}); });
+      await dctx.addInitScript(() => localStorage.setItem("encore.newLook", "1"));
+      const dp = await dctx.newPage();
+      const last = () => Object.fromEntries(asks.at(-1) || []);
+      const until = async (fn, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await new Promise((r) => setTimeout(r, 200)); } return false; };
+      await dp.goto(BASE + "/next/#/discover/view:movie:tmdb");
+      await dp.waitForSelector("[data-ui=tmdb-discover] [data-name=tmdb-genre]", { timeout: 30000 });
+      ok(await until(() => asks.length > 0) && last().type === "movie" && !last().genres,
+        `the new look: all of TMDB's movies, nothing set (${JSON.stringify(last())})`);
+      await dp.click('[data-name=tmdb-genre][data-value="18"]');
+      await dp.click('[data-name=tmdb-genre][data-value="27"]');
+      await dp.click('[data-name=tmdb-genre][data-value="27"]');
+      ok(await until(() => last().genres === "18" && last().without === "27"),
+        `the new look's Discover: a genre with it, and one without it (${JSON.stringify(last())})`);
+      await dp.click("[data-ui=tmdb-filter][data-name=years] button");
+      await dp.click('[role=option]:has-text("1990s")');
+      await dp.click("[data-ui=tmdb-filter][data-name=rating] button");
+      await dp.click('[role=option]:has-text("7+")');
+      await dp.click("[data-ui=tmdb-filter][data-name=lang] button");
+      await dp.click('[role=option]:has-text("Korean")');
+      await dp.click("[data-name=tmdb-mine]");
+      await dp.click("[data-name=tmdb-unseen]");
+      ok(await until(() => last().from === "1990" && last().to === "1999" && last().rating === "7" && last().lang === "ko" && last().services === "8" && last().unseen === "1"),
+        `the new look's Discover: years, rating, language, My services, Hide what I've watched (${JSON.stringify(last())})`);
+      ok(await dp.waitForSelector("[data-ui=tmdb-hidden]", { timeout: 10000 }).then((e) => e.textContent()).then((x) => /2 you've watched/.test(x), () => false),
+        "the new look's Discover: says how many you've watched were left out");
+      const hash = await dp.evaluate(() => location.hash);
+      ok(/tgenres=18/.test(hash) && /twithout=27/.test(hash) && /tfrom=1990/.test(hash) && /tunseen=1/.test(hash), `the new look's Discover: the filters are in the address (${hash})`);
+      await dp.reload();
+      await dp.waitForSelector("[data-ui=tmdb-discover] [data-name=tmdb-genre]", { timeout: 30000 });
+      ok(await until(() => last().genres === "18" && last().lang === "ko") && await dp.$('[data-name=tmdb-genre][data-value="27"][data-state=not]'),
+        `the new look's Discover: the filters come back with the page (${JSON.stringify(last())})`);
+      await dp.click('[data-name=tmdb-kind][data-value=animemovie]');
+      ok(await until(() => last().type === "animemovie" && !last().genres && !last().lang && last().rating === "7"),
+        `the new look's Discover: Anime films (genres and language start again) (${JSON.stringify(last())})`);
+      await dp.click("[data-name=tmdb-clear]");
+      ok(await until(() => last().type === "animemovie" && Object.keys(last()).length <= 2), `the new look's Discover: Clear (${JSON.stringify(last())})`);
+      await dctx.unrouteAll({ behavior: "ignoreErrors" });
+      await dctx.close();
+      await noError("Discover's own filters in the new look");
+    }
+    {   // (0.2.383, the owner's d1 on the gaps page) nothing found to play in the new look: where else it streams, as
+      // today's page (yours first, the others smaller, YouTube opens Encore's own, nothing known: Find where to watch it)
+      const wctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const asked = [];
+      await wctx.route(/\/api\/tv\/addon\/streams\//, (r) => r.fulfill({ json: { versions: [] } }).catch(() => {}));
+      await wctx.route(/\/api\/tv\/addon\/where\//, (r) => { asked.push(new URL(r.request().url()).pathname + new URL(r.request().url()).search);
+        return r.fulfill({ json: { region: "GB", link: null, anywhere: "https://www.justwatch.com/uk/search?q=Another",
+          sites: [{ id: "nfx", name: "Netflix", url: "https://www.netflix.com/search?q=Another", mine: true },
+            { id: "yt", name: "YouTube", url: "https://www.youtube.com/results?search_query=Another" },
+            { id: "pv", name: "Prime Video", url: "https://www.primevideo.com/search?phrase=Another" }] } }).catch(() => {}); });
+      await wctx.route(/^https:\/\/www\.(netflix|justwatch|primevideo)\.com\//, (r) => r.fulfill({ body: "<p>outside</p>", contentType: "text/html" }));
+      await wctx.addInitScript(() => localStorage.setItem("encore.newLook", "1"));
+      const wp = await wctx.newPage();
+      await wp.goto(BASE + "/next/#/item/movie:tt0000045");
+      await wp.click('[data-ui=item-action][data-name=versions]', { timeout: 30000 });
+      await wp.waitForSelector("[data-ui=where-else] [data-name=where-site]", { timeout: 30000 }).catch(() => {});
+      const got = await wp.$$eval("[data-ui=where-else] [data-name=where-site], [data-ui=where-else] [data-name=where-anywhere]", (b) => b.map((x) => x.textContent.trim()));
+      ok(got[0] === "Watch on Netflix" && got.includes("YouTube") && got.includes("Prime Video") && got.some((x) => /JustWatch/.test(x)),
+        `the new look: nothing found, where else it streams, yours first (${JSON.stringify(got)} ${JSON.stringify(asked)})`);
+      ok(asked.some((u) => /^\/api\/tv\/addon\/where\/movie\/tt0000045\?name=/.test(u)), `the new look: asked for the movie by its id and name (${JSON.stringify(asked)})`);
+      const [pop] = await Promise.all([wctx.waitForEvent("page", { timeout: 10000 }).catch(() => null),
+        wp.click('[data-ui=where-else] [data-name=where-site]:has-text("Netflix")')]);
+      ok(pop && /netflix\.com\/search/.test(pop.url()), `the new look: Watch on Netflix opens its search outside Encore (${pop?.url()})`);
+      await pop?.close();
+      await wp.click('[data-ui=where-else] [data-name=where-site]:has-text("YouTube")');
+      ok(await waitFor(wp, () => /search/.test(location.hash) && /Another/.test(decodeURIComponent(location.hash)), null, { timeout: 10000, polling: 200 }).then(() => true, () => false),
+        `the new look: YouTube opens Encore's own search (${await wp.evaluate(() => location.hash)})`);
+      await wctx.unrouteAll({ behavior: "ignoreErrors" });
+      await wctx.close();
+      await noError("where else it streams in the new look");
+    }
+    {   // (0.2.382, the owner's c3 on the gaps page) a Live TV programme you're reminded of, at its start, in the new look:
+      // "X is starting on Y" with Watch now (today's LiveRemind), and Watch now plays the channel
+      const lctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await lctx.route(/\/api\/tv\/reminders(\?|$)/, (r) => {
+        if (r.request().method() !== "GET") return r.continue();
+        const now = Math.floor(Date.now() / 1000);
+        return r.fulfill({ json: { now, items: [
+          { key: "prog:lt:1:abcdefabcdef:" + (now - 30), at: now - 30, channel: "lt:1:abcdefabcdef", title: "Fake News at 6", name: "Channel One" },
+          { key: "prog:lt:1:abcdefabcdef:" + (now + 7200), at: now + 7200, channel: "lt:1:abcdefabcdef", title: "Later show", name: "Channel One" }] } });
+      });
+      const lp = await lctx.newPage();
+      await lp.goto(BASE + "/next/#/");
+      const note = lp.locator("[data-sonner-toast]", { hasText: "Fake News at 6 is starting on Channel One" });
+      const shown = await note.first().waitFor({ timeout: 20000 }).then(() => true, () => false);
+      const later = await lp.locator("[data-sonner-toast]", { hasText: "Later show" }).count();
+      ok(shown && later === 0, `the new look: a Live TV programme you're reminded of says so at its start ("X is starting on Y"), not before (${shown}, ${later})`);
+      await note.first().getByRole("button", { name: "Watch now" }).click({ timeout: 5000 }).catch(() => {});
+      ok(await lp.waitForFunction(() => /^#\/play\/channel(:|%3A)lt(:|%3A)1(:|%3A)abcdefabcdef/.test(location.hash), null, { timeout: 10000 }).then(() => true, () => false),
+        `the new look: its Watch now plays the channel (${lp.url()})`);
+      await lctx.unrouteAll({ behavior: "ignoreErrors" });
+      await lctx.close();
+      await noError("a Live TV reminder at its start");
+    }
+    {   // (0.2.381, the owner's c2 on the gaps page) things got ready early in the new look, as today's page: the first
+      // Continue watching cards' versions, a movie's (or a show's next episode's) on its page, and a YouTube video you
+      // rest on with the remote
+      const rctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const now = Math.floor(Date.now() / 1000), early = [], looked = [];
+      await rctx.route(/\/api\/tv\/addon\/continue(\?|$)/, (r) => r.fulfill({ json: { items: [
+        { type: "addon", id: "a:series:tt0000002:1:2", kind: "series", item: "tt0000002:1:2", show: "tt0000002", name: "Test Show", season: 1, episode: 2, pos: 100, dur: 1500, updated: now },
+        { type: "addon", id: "a:movie:tt0000001", kind: "movie", item: "tt0000001", name: "Test Movie", pos: 60, dur: 6000, updated: now - 50 },
+        { type: "addon", id: "a:movie:tt0000045", kind: "movie", item: "tt0000045", name: "Another", pos: 60, dur: 6000, updated: now - 90 }] } }));
+      await rctx.route(/\/api\/tv\/feed(\?|$)/, (r) => r.fulfill({ json: { items: [1, 2, 3].map((n) => ({
+        id: "vid0000000" + n, title: "Sub video " + n, channel: { name: "A channel", id: "UCaaaaaaaaaaaaaaaaaaaaaa" }, duration: 300 + n, views: 1000, published: now - 3600 * n })) } }));
+      await rctx.route(/\/api\/tv\/addon\/prefetch$/, (r) => { early.push(r.request().postDataJSON()); return r.fulfill({ json: { started: 0 } }); });
+      await rctx.route(/\/api\/tv\/prefetch\/[^/?]+/, (r) => { looked.push(new URL(r.request().url()).pathname.split("/").pop()); return r.fulfill({ json: { ok: true } }); });
+      await rctx.addInitScript(FAKE);
+      await rctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; localStorage.setItem("encore.newLook", "1"); });
+      const rp = await rctx.newPage();
+      const until = async (fn, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await new Promise((r) => setTimeout(r, 200)); } return false; };
+      await rp.goto(BASE + "/next/#/");
+      await until(() => early.some((b) => b.items?.length));
+      const first = early.find((b) => b.items?.length)?.items || [];
+      ok(first.length === 2 && first[0].kind === "series" && first[0].item === "tt0000002:1:2" && first[1].kind === "movie" && first[1].item === "tt0000001",
+        `the new look: Continue watching's first two are got ready to play (${JSON.stringify(early)})`);
+      // a YouTube video you rest on: Home's first press lands on it, and a moment later it's looked up ahead
+      await rp.waitForSelector('[data-nav-start] [data-row^="yt-"] [data-ui=wide-card-image]', { timeout: 30000 }).catch(() => {});
+      await rp.waitForTimeout(600);
+      await rp.keyboard.press("ArrowDown");
+      // (the card the press rests on: the first YouTube row's, which in the whole run can be another row than the feed's)
+      const restOn = await rp.evaluate(() => { const a = document.activeElement;
+        const card = /^video:([\w-]{11})$/.exec(a?.closest("[data-item]")?.dataset.item || "")?.[1];
+        return card || /\/(?:item|play)\/video:([\w-]{11})/.exec(decodeURIComponent(a?.closest("a[href]")?.getAttribute("href") || ""))?.[1] || ""; });
+      ok(!!restOn && await until(() => looked.includes(restOn), 6000), `the new look on a TV: a YouTube video you rest on is looked up ahead (${restOn} ${JSON.stringify(looked)})`);
+      // a movie's page: its versions
+      await rp.goto(BASE + "/next/#/item/movie:tt0000045");
+      ok(await until(() => early.some((b) => b.items?.some((x) => x.kind === "movie" && x.item === "tt0000045"))),
+        `the new look: a movie's page gets its versions ready (${JSON.stringify(early.slice(-2))})`);
+      // a show's page (a page of its own: what this page asked for in the last 10 minutes isn't asked again)
+      const had = early.length;
+      const sp2 = await rctx.newPage();
+      await sp2.goto(BASE + "/next/#/item/series:tt0000002");
+      ok(await until(() => early.slice(had).some((b) => b.items?.some((x) => x.kind === "series" && /^tt0000002:\d+:\d+$/.test(x.item))), 20000),
+        `the new look: a show's page gets its next episode's versions ready (${JSON.stringify(early.slice(-2))})`);
+      await rctx.unrouteAll({ behavior: "ignoreErrors" });
+      await rctx.close();
+      await noError("things got ready early in the new look");
+    }
+    {   // (0.2.380, the owner's c1 on the gaps page) behind the scenes in the new look, as today's page: the TV home
+      // screen's Play Next row from Continue watching (its cards open the new look's player when the app's own plays
+      // there: "#/next/…", which today's page passes on), and this device's settings kept on the server and back after
+      // a reinstall (the new look's own as "tv.nl.<name>", its switch, the profile's picks and the app's own)
+      const KEY = "e".repeat(32);
+      const seeded = await page.evaluate((b) => fetch("/api/tv/device-settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), {
+        device: KEY, name: "Next box", page: { "tv.nl.controls-time-left": true, "tv.encore.next.appPlayer": 1, "u:autoplay": false },
+        app: { audio_delay_ms: 60, frame_rate: "movies" } });
+      const xctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const now = Math.floor(Date.now() / 1000);
+      await xctx.route(/\/api\/tv\/continue(\?|$)/, (r) => r.fulfill({ json: { items: [{ id: "vid00000001", title: "A video", channel: { name: "A channel" },
+        thumb: "https://i.ytimg.com/vi/vid00000001/hqdefault.jpg", pos: 30, duration: 300, updated: now - 100 }] } }));
+      await xctx.route(/\/api\/tv\/addon\/continue(\?|$)/, (r) => r.fulfill({ json: { items: [{ type: "addon", id: "a:series:tt0000002:1:2", kind: "series",
+        item: "tt0000002:1:2", show: "tt0000002", name: "Test Show", episode_name: "Episode 2", season: 1, episode: 2,
+        thumb: "https://image.tmdb.org/t/p/w780/x.jpg", pos: 100, dur: 1500, updated: now }] } }));
+      await xctx.addInitScript(FAKE);
+      await xctx.addInitScript((key) => {
+        window.__devApp = JSON.parse(sessionStorage.getItem("__devApp") || '{"audio_delay_ms":0,"frame_rate":"all"}');
+        window.__devSet = JSON.parse(sessionStorage.getItem("__devSet") || "[]");
+        Object.assign(window.EncoreTVAndroid, {
+          isTV: () => true, deviceKey: () => key, deviceName: () => "Next box",
+          deviceSettings: () => JSON.stringify(window.__devApp),
+          setDeviceSettings: (j) => {
+            const o = JSON.parse(j);
+            window.__devSet.push(o); Object.assign(window.__devApp, o);
+            sessionStorage.setItem("__devApp", JSON.stringify(window.__devApp)); sessionStorage.setItem("__devSet", JSON.stringify(window.__devSet));
+          },
+          setWatchNext: (j) => window.__fake.log.push(["watchNext", JSON.parse(j)]),
+        });
+        localStorage.setItem("encore.newLook", "1");
+      }, KEY);
+      const xp = await xctx.newPage();
+      await xp.goto(BASE + "/next/#/");
+      // a reinstall: what was kept comes back (once), and it says so
+      const said = await xp.waitForFunction(() => /This TV's settings are back/.test(document.querySelector("[data-sonner-toaster]")?.textContent || ""), null, { timeout: 30000 }).then(() => true, () => false);
+      const back = await xp.evaluate(async () => {
+        const me = await fetch("/api/me").then((r) => r.json());
+        return { time: localStorage.getItem("aiostreams-web-controls-time-left"), player: localStorage.getItem("encore.next.appPlayer"),
+          autoplay: localStorage.getItem(`tv.u${me.id}:autoplay`), set: window.__devSet };
+      });
+      ok(seeded === 200 && said && back.time === "true" && back.player === "1" && back.autoplay === "false" && back.set.length === 1
+        && back.set[0].audio_delay_ms === 60 && back.set[0].frame_rate === "movies",
+        `the new look in the app: after a reinstall its own settings, its switch, the profile's picks and the app's own come back, and it says so (${said}, ${JSON.stringify(back)})`);
+      // and kept: the new look's own as "tv.nl.<name>", today's page keeps them too
+      await xp.evaluate(() => localStorage.setItem("aiostreams-web-controls-clock", "false"));
+      const kept = await waitFor(xp, async (k) => { const s = (await fetch(`/api/tv/device-settings?device=${k}`).then((r) => r.json())).settings;
+        return s?.page?.["tv.nl.controls-time-left"] === true && s.page["tv.encore.newLook"] === 1 && s.app?.audio_delay_ms === 60 && s; }, KEY, { timeout: 45000, polling: 1000 }).catch(() => null);
+      ok(!!kept && (await xp.evaluate(() => JSON.parse(localStorage.getItem("encore.next.kept") || "[]").includes("aiostreams-web-controls-time-left"))),
+        `the new look in the app: this device's settings are kept on the server (${JSON.stringify(kept?.page)})`);
+      // the TV home screen's Play Next row: Continue watching, newest first, into the new look's player
+      const row = await waitFor(xp, () => window.__fake.log.filter((l) => l[0] === "watchNext").at(-1)?.[1]?.length === 2 && window.__fake.log.filter((l) => l[0] === "watchNext").at(-1)[1], null, { timeout: 20000 }).catch(() => null);
+      ok(row?.[0]?.id === "a:series:tt0000002:1:2" && row[0].link === "#/next/play/episode:tt0000002:1:2" && row[0].sub === "S1 E2 · Episode 2"
+        && /^https:/.test(row[0].art) && row[1]?.kind === "video" && row[1].link === "#/next/play/video:vid00000001?source=yt" && row[1].pos === 30,
+        `the new look in the app: the TV home screen's Play Next row is Continue watching, opening the new look's player (${JSON.stringify(row)})`);
+      // a card's link: today's page passes it on to the new look
+      await xp.goto(BASE + "/#/next/play/episode:tt0000002:1:2");
+      ok(await xp.waitForFunction(() => location.pathname === "/next/" && /^#\/play\/episode(:|%3A)tt0000002/.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
+        `a Play Next card into the new look: today's page passes "#/next/…" on (${xp.url()})`);
+      // today's page keeps the new look's own when it saves
+      await xp.goto(BASE + "/#/library");
+      await xp.waitForSelector("#topbar:not([hidden])", { timeout: 20000 }).catch(() => {});
+      const todays = await xp.evaluate(async (k) => { await DeviceSettings.save(); return (await api(`/api/tv/device-settings?device=${k}`)).settings?.page; }, KEY).catch((e) => String(e));
+      ok(todays?.["tv.nl.controls-time-left"] === true && todays["tv.encore.newLook"] === 1,
+        `device settings: today's page keeps the new look's own when it saves (${JSON.stringify(todays)})`);
+      await xctx.close();
+      await noError("the Play Next row and this device's settings in the new look");
+    }
     {   // (0.2.379, the owner's b1-b4 on the gaps page) the remote in the new look on a TV: the app's Back closes an open
       // menu first (the page asks for it), goes Home from a top tab and leaves from Home (setBack); a text box waits for
       // OK before the keyboard; the Search/Assistant key's words search YouTube; Home starts on the first YouTube card
