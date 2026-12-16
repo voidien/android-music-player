@@ -512,6 +512,70 @@
   app calls: Chromecast, the app player's setNext/setVideoInfo/quality/loading/fadeOut/tracks/sound, search
   suggestions, comment replies, Rate on Trakt, RD details, the page's errors and timings, Server stats' Now and
   storage); and on a marked one the new look has now. Run alone for the list: `python tests/test_newlook_parity.py`.
+- **0.2.387 (parity, the owner's 2026-12-16 "bring the new look up to parity"):** fork `encore-tv-ui-387`.
+  lib/encore/reports.ts, today's `PageErrors` and `Speed`: script errors → `POST /api/errors` (5 a visit), each
+  `encore()` request's time and Play to the picture (`playClock`/`playStarted` in app/player/page.tsx, named by the
+  id: "play: a video", " (app)" in the app's player) → `POST /api/tv/timings` each minute and on pagehide/hidden.
+  Off `to_build` in tests/newlook_parity.json. Check: tv_web_test "(0.2.387, parity) … errors and timings".
+- **0.2.388 (parity):** fork `encore-tv-ui-388`. app/search/page.tsx: a YouTube search's suggestions while you type
+  come from `GET /api/tv/suggest?q=` (200 ms after typing; Jellyfin's own suggestions off for YouTube), up to 8 as
+  `[data-ui=search-suggestion]`. app/item/_components/youtube-comments.tsx: each comment's Replies button opens
+  `Replies` under it (`GET /api/tv/replies/<id>?parent=&sort=&page=`, the page of comments it is on).
+  Off `to_build`. Check: tv_web_test "(0.2.388, parity) … YouTube's suggestions … a comment's replies".
+- **0.2.389 (parity):** fork `encore-tv-ui-389`. How was it? as today's `Rate` and `Anime.moved`: lib/encore/how-was-it.ts
+  reads the server's answer to a position saved (`{rate}`: Trakt connected, a movie or a show's last episode; `{anime}`:
+  the AniList list moved, a note, or `ask_score` once completed); features/how-was-it/how-was-it.tsx (`HowWasItHost` in
+  the shell, shown once nothing plays, gone after 30 min): 10 to 1 → `POST /api/tv/trakt/rate` or `/api/tv/anime/list`.
+  Off `to_build`. Check: tv_web_test "(0.2.389, parity) How was it?" (a pause saves the position; the answers routed).
+- **0.2.390 (parity):** fork `encore-tv-ui-390`. Today's hold OK on a version on the Real-Debrid account (`rdFile`): in
+  the new look, the version's menu (⋮, or its icons on a wide screen) has What's in the file (`rd-file`, only for
+  `rd.ready` with a key): features/versions/rd-file.tsx asks `/api/tv/debrid/details` (lib/encore/rd-file.ts `rdLine`),
+  then Play or Play the lighter copy (`playLighter`: `&light=1` on the play plan for 2 minutes, playback.ts).
+  Off `to_build`. Check: tv_web_test "(0.2.390, parity) a version on the Real-Debrid account".
+- **0.2.391 (parity):** fork `encore-tv-ui-391`. Server stats' live part (today's `renderAdminStats`): app/admin/stats.tsx
+  `Now`, first on the page, every 10 s from `/api/tv/admin/stats`: the four tiles, Who's on (each player), Playback health,
+  Problems since the server started, Video starts, Server. app/admin/profiles.tsx: each profile's "Downloaded to the
+  server" from `/api/admin/storage` (flag admin_storage; off, the line isn't there). Today's "Your Real-Debrid" tile
+  there is the new look's Your Real-Debrid page. Off `to_build`. Check: tv_web_test "(0.2.391, parity) Server stats' live part".
+- **0.2.392 (parity):** fork `encore-tv-ui-392`. Today's `Sponsor.warm`: features/player/segments.ts `useSegmentSkip`
+  (given `itemId` by app/player/page.tsx) asks `POST /api/tv/warm/<id> {t: its end}` once a segment, within 25 s before
+  a YouTube video's planned skip, so the server has the pieces it lands on. Off `to_build`. Check: tv_web_test
+  "(0.2.392, parity)" (the fake videos are 6 s long: the segment is 3–4.5 s).
+- **0.2.393 (parity):** fork `encore-tv-ui-393`. The TV app's own player in the new look (lib/encore/app-engine.ts):
+  its loading screen before `play` (`AppPlans.cover`: title and picture; "null" on close), `setVideoInfo` after it
+  (`AppPlans.info` in app-plan.ts: a YouTube video's chapters and storyboards from the watch answer, its HDR from the
+  play plan, lib/encore/yt-plan.ts; empty for anything else, so the last one's don't stay), and `close` while it plays
+  fades it out (`fadeOut(900)`, then `stop` unless the next one's `play` came first: the new look closes the old one
+  before the next is looked up). Unit test app-engine.test.ts; tv_web_test "(0.2.393, parity)".
+- **0.2.394 (parity):** fork `encore-tv-ui-394`. Today's `Quality` through the TV app's own player: lib/encore/app-engine.ts
+  tells the app `setQuality(h)` before a YouTube (`dash`) file plays when a height is kept in `encore.ytHeight` (the
+  new look's own player's key, lib/playback/video.ts), and keeps the one the app's `quality` message picks (0 drops it).
+  `appListening()` (something plays here and `screenIsOff()` says so) stops next-episode.tsx's "Still watching?" while a
+  phone's screen is off. qualityButton and setAudioOnly moved to `left_out` (reasons there). Unit test
+  app-engine.test.ts; tv_web_test "(0.2.394, parity)".
+- **0.2.395 (parity):** fork `encore-tv-ui-395`. Today's `handNext` through the TV app's own player: app-engine.ts's
+  `queueNext` (their player's own, a QueuedItem now carrying its `item` for the title) hands the app the next YouTube
+  video ahead (`setNext {after, item}`, or "null"); out of sight the app starts it itself and says `advanced`, the
+  engine emits their `advanced` (page.tsx `onAdvance` follows), and the next load of that id within 60 s takes it
+  over (`adopting`: meta, info, no `play`; the close between them stops nothing). next-episode.tsx hands only a list's
+  (a playlist's, Play all's) or your queue's next (`youtubeListedNext` in youtube.ts: `youtubeUpNext` notes which), not
+  after Up next's Cancel or with the sleep timer at the end of this one. The handed one goes without its captions'
+  list (it gets them at its next play). Unit test app-engine.test.ts; tv_web_test "(0.2.395, parity)".
+- **0.2.396 (parity):** fork `encore-tv-ui-396`. A phone's remote on the TV app's own player in the new look (today's
+  screen in the app): lib/encore/screen.ts `playingInApp` (appPlayerOn and the app's playhead; `inEncoreApp` is false
+  in that mode) reports what it plays (where, playing, `tracks` from the app's "tracklist", kept by app-engine.ts
+  `appTracks`), and the phone's Pause, a jump (through the player's controls: now-playing.ts `playingPlayer`), Next,
+  Previous, a track picked from its list (`pickTrack`) and Audio/Subtitles with no pick (`openTracks`) drive it.
+  Unit test app-engine.test.ts; tv_web_test "(0.2.396, parity)".
+- **0.2.397 (parity):** fork `encore-tv-ui-397`. Today's `Sound.forItem` for YouTube through the TV app's own player:
+  app-plan.ts `extras(url, id)` gives a `video:` title the Sound kept for YouTube on this device (today's own key,
+  `tv.u<id>:sound:yt`), else the profile's (`tv_sound`); `heard(…, id)` keeps the app's `sound` pick for one there.
+  (AppPlans' `extras` and `heard` now get the title's id.) setSound moved to `left_out` (reason there). Check:
+  tv_web_test "(0.2.397, parity)".
+- **0.2.398 (parity):** fork `encore-tv-ui-398`. Today's `Kids.phoneAsks`: lib/encore/kid-asks.ts `tellKidAsks` (from
+  components/shell/layout.tsx at sign-in, beside startDeviceSettings) tells the app on a phone `setKidAsks(true)` when
+  the profile has kids profiles and isn't one (app-plan.ts `profile(true)`: afresh), else false; a TV's app is left
+  alone. Check: tv_web_test "(0.2.398, parity)" (its `/api/me` answers given kids, then a kid's).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1293,6 +1357,18 @@
 - **0.2.386:** (built as 0.2.384) the new look's Discover has all of today's filters on all of TMDB's movies and shows: sort, years, rating, age rating, language, length, status, first aired on, your services, genres with or without, and Hide what I've watched.
 - **0.2.386:** (built as 0.2.385) in the new look, a Pick back up? card's menu has Not now (off that row until you play it again), and a TV's Account has Pair a phone: Show a code (with its QR) and Unpair everyone, as on today's page.
 - **0.2.386:** a new check compares the new look with today's page: everything today's page asks of the server and the TV app, so the new look can't quietly miss one; what it found still to build is listed for you.
+- **0.2.398:** (built as 0.2.387) the new look tells the server its own errors and how long things took, as today's page does, so Server stats → What went wrong and Speed include it.
+- **0.2.398:** (built as 0.2.388) the new look's YouTube search suggests as you type, and a YouTube comment's replies open under it, as on today's page.
+- **0.2.398:** (built as 0.2.389) the new look asks How was it? after a movie or a show's last episode, to rate it on Trakt, and an anime's score for AniList, as today's page does.
+- **0.2.398:** (built as 0.2.390) in the new look, a version on your Real-Debrid account says what's in its file (length, picture, sound, subtitles) from its menu, and can play its lighter copy, as holding OK on it does on today's page.
+- **0.2.398:** (built as 0.2.391) the new look's Server stats shows who's on and what they're watching, Playback health, recent problems, video starts and the server, and Profiles & server shows what each profile downloaded to the server, as today's pages do.
+- **0.2.398:** (built as 0.2.392) in the new look, a YouTube video's sponsor skip coming up is fetched ahead on the server, so the jump doesn't stall, as on today's page.
+- **0.2.398:** (built as 0.2.393) in the new look on the TV app's own player: its loading screen while a video starts, chapters and preview pictures on its time bar, and the one before fading out when you move to the next, as on today's page.
+- **0.2.398:** (built as 0.2.394) in the new look on the TV app's own player: a YouTube video starts in the quality you picked last, and a phone playing with its screen off isn't asked "Still watching?", as on today's page.
+- **0.2.398:** (built as 0.2.395) in the new look on the TV app's own player: with the app out of sight (a phone's screen off, the TV's home screen), the next video of a list you started or your queue still plays on, as on today's page.
+- **0.2.398:** (built as 0.2.396) the phone's remote with the new look on the TV app's own player: it shows what plays there, and its Pause, jumps, Next, Previous, Audio and Subtitles work it, as on today's page.
+- **0.2.398:** (built as 0.2.397) in the new look on the TV app's own player: a YouTube video plays with the Sound you last picked for YouTube (else your profile's), and one picked on the app's player is kept for the next, as on today's page.
+- **0.2.398:** the new look in the Encore TV app on a phone: your kids' asks come to it as notifications with Yes and No, as on today's page.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

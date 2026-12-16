@@ -1,5 +1,24 @@
 [
  {
+  "version": "0.2.398",
+  "date": "2026-12-16",
+  "title": "Twelve steps in one release (0.2.387 to 0.2.398), the new look toward parity with today's page",
+  "notes": [
+   "The new look tells the server its errors and how long things took, so Server stats' What went wrong and Speed include it",
+   "The new look's YouTube search suggests as you type, and a YouTube comment's Replies open under it",
+   "The new look asks How was it? after a movie or a show's last episode: rate it on Trakt, or score an anime on AniList",
+   "In the new look, a version on your Real-Debrid account says what's in its file, and can play its lighter copy",
+   "The new look's Server stats shows who's on and what they're watching, Playback health, problems, video starts and the server; Profiles & server shows what each profile downloaded",
+   "In the new look, a YouTube video's sponsor skip coming up is fetched ahead, so the jump doesn't stall",
+   "On the TV app's own player, the new look shows the app's loading screen, chapters and preview pictures on its time bar, and fades the one before out when you move on",
+   "On the TV app's own player, the new look plays a YouTube video in the quality you picked last, and doesn't ask Still watching? while a phone's screen is off",
+   "On the TV app's own player, the new look plays on through a list or your queue with the app out of sight",
+   "The phone's remote works the TV app's own player in the new look: what plays, Pause, jumps, Next, Previous, Audio and Subtitles",
+   "On the TV app's own player, the new look keeps the Sound you picked for YouTube",
+   "The new look on a phone in the Encore TV app: your kids' asks come as notifications with Yes and No"
+  ]
+ },
+ {
   "version": "0.2.386",
   "date": "2026-12-16",
   "title": "Seven steps in one release (0.2.380 to 0.2.386), the rest of the new look's gaps",
@@ -362,16 +381,6 @@
    "A version clearly shorter than its episode is marked and never picked by itself",
    "The server's log says what a version's source answered when it won't load",
    "The new look: anime on your list says the episode you're on, as today's Anime tab"
-  ]
- },
- {
-  "version": "0.2.323",
-  "date": "2026-12-13",
-  "title": "The new look's video page gets subscribers and likes, channels are round, and failed pictures are hidden",
-  "notes": [
-   "The new look: a YouTube video's page says its channel's subscribers and its likes",
-   "The new look: YouTube channels' cards are round, as today's",
-   "The new look: pictures that don't load are hidden, not broken marks"
   ]
  }
 ]

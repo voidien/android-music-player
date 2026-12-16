@@ -3692,6 +3692,361 @@ try {
       await bctx.close();
       await noError("Add English audio in the Versions list");
     }
+    {   // (0.2.398, parity) the new look in the Encore TV app on a phone, as today's `Kids.phoneAsks`: the app is told whether
+      // this profile has kids profiles (their asks come as notifications, with Yes and No); a kids profile's own: no
+      for (const [as, want] of [[{ kids: [{ id: 990, name: "Little one" }] }, true], [{ kid: { parent: "x", level: "little" } }, false]]) {
+        const kctx = await browser.newContext({ viewport: { width: 412, height: 860 }, storageState: await ctx.storageState() });
+        await kctx.addInitScript(FAKE);
+        await kctx.addInitScript(() => {
+          const log = window.__fake.log;
+          Object.assign(window.EncoreTVAndroid, { isTV: () => false, setKidAsks: (on) => log.push(["setKidAsks", on]) });
+          localStorage.setItem("encore.newLook", "1");
+        });
+        await kctx.route("**/api/me", async (route) => {
+          const r = await route.fetch();
+          const { kids, kid, ...me } = await r.json();
+          void kids; void kid;
+          await route.fulfill({ response: r, json: { ...me, ...as } });
+        });
+        const kp = await kctx.newPage();
+        await kp.goto(BASE + "/next/#/");
+        const told = await waitFor(kp, () => window.__fake.log.find((l) => l[0] === "setKidAsks"), null, { timeout: 20000 }).catch(() => null);
+        ok(told?.[1] === want, `the new look in the app on a phone: ${want ? "a grown-up's phone watches for their kids' asks" : "a kids profile's phone doesn't"} (${JSON.stringify(told)})`);
+        await kctx.close();
+      }
+      await noError("the kids' asks on a phone");
+    }
+    {   // (0.2.397, parity) the new look through the TV app's own player, as today's `Sound.forItem`: a YouTube video plays
+      // with the Sound last picked for YouTube on this device (today's page's own key), and one picked on the app's player
+      // is kept for the next
+      const sctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await sctx.addInitScript(FAKE);
+      await sctx.addInitScript(() => {
+        Object.assign(window.EncoreTVAndroid, { isTV: () => true });
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      const sp = await sctx.newPage();
+      await sp.goto(BASE + "/next/#/");
+      const me = await sp.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => d.id));
+      const key = `tv.u${me}:sound:yt`;
+      await sp.evaluate((key) => localStorage.setItem(key, JSON.stringify({ mode: "night" })), key);
+      await sp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1");
+      const played = await waitFor(sp, () => window.__fake.log.find((l) => l[0] === "play")?.[1], null, { timeout: 30000 }).catch(() => null);
+      ok(played?.sound?.mode === "night", `the new look through the TV app's player: a YouTube video with the Sound last picked for YouTube (${JSON.stringify(played?.sound)})`);
+      await sp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sound", id: "video:vvvvvvvvvv1", sound: { mode: "dialogue" } })));
+      const kept = await waitFor(sp, (key) => JSON.parse(localStorage.getItem(key) || "null")?.mode === "dialogue", key, { timeout: 8000 }).catch(() => false);
+      ok(kept, "…and one picked on the app's player is kept for the next");
+      await sp.evaluate((key) => localStorage.removeItem(key), key);
+      await sctx.close();
+      await noError("a YouTube video's Sound on the TV app's player");
+    }
+    {   // (0.2.396, parity) the new look through the TV app's own player, as today's page: a phone's remote sees what it
+      // plays (where, playing or not, its sound tracks and subtitles from the app's "tracklist"), and its Pause, a jump,
+      // Audio and Subtitles drive the app's player (pickTrack from the phone's list, openTracks for its own menu)
+      const rctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await rctx.addInitScript(FAKE);
+      await rctx.addInitScript(() => {
+        const log = window.__fake.log;
+        Object.assign(window.EncoreTVAndroid, { isTV: () => true, pickTrack: (k, i) => log.push(["pickTrack", k, i]), openTracks: (k) => log.push(["openTracks", k]) });
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+        localStorage.setItem("tv.screen", "true"); localStorage.setItem("tv.screenName", JSON.stringify("App player screen"));
+      });
+      const rp = await rctx.newPage();
+      const listening = rp.waitForResponse((r) => r.url().includes("/api/tv/screens/events"), { timeout: 20000 }).catch(() => null);
+      await rp.goto(BASE + "/next/#/");
+      await listening;
+      await rp.waitForFunction(() => !!localStorage.getItem("tv.screenId"), null, { timeout: 20000 });
+      const sid = await rp.evaluate(() => JSON.parse(localStorage.getItem("tv.screenId")));
+      const cmd = (body) => rp.evaluate(([sid, body]) => fetch(`/api/tv/screens/${sid}/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.status), [sid, body]);
+      const nowOf = () => rp.evaluate((sid) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.find((x) => x.id === sid)?.state || null), sid);
+      const seen = async (test, ms = 15000) => { const end = Date.now() + ms; let n = null;
+        while (Date.now() < end) { n = await nowOf(); if (n && test(n)) return n; await sleep(250); } return n; };
+      const logged = (name) => rp.evaluate((name) => window.__fake.log.filter((l) => l[0] === name), name);
+      await rp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1");
+      await waitFor(rp, () => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 30000 }).catch(() => {});
+      await cmd({ cmd: "pause" });
+      const paused = await seen((n) => n.video?.id === "vvvvvvvvvv1" && n.playing === false);
+      ok(paused?.video?.id === "vvvvvvvvvv1" && !paused.playing && (await logged("pause")).length > 0,
+        `the new look through the TV app's player: a phone's remote sees what it plays, and its Pause pauses it (${JSON.stringify(paused)?.slice(0, 160)})`);
+      await cmd({ cmd: "seek", at: 3 });
+      const jumped = await waitFor(rp, () => window.__fake.log.filter((l) => l[0] === "seek").at(-1)?.[1], null, { timeout: 8000 }).catch(() => null);
+      ok(jumped === 3000, `…its jump moves the app's player (${jumped})`);
+      await rp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "tracklist", id: "video:vvvvvvvvvv1", audio: [{ label: "English", on: true }], text: [{ label: "English CC", on: false }], textOff: true })));
+      await cmd({ cmd: "pause" });
+      const listed = await seen((n) => n.tracks?.text?.length === 1);
+      ok(listed?.tracks?.text?.[0]?.label === "English CC" && listed.tracks.textOff === true && listed.tracks.audio?.[0]?.on === true,
+        `…its sound tracks and subtitles are on the phone's remote (${JSON.stringify(listed?.tracks)})`);
+      await cmd({ cmd: "tracks", kind: "text", pick: 0 });
+      await cmd({ cmd: "tracks", kind: "audio" });
+      await waitFor(rp, () => window.__fake.log.some((l) => l[0] === "openTracks"), null, { timeout: 8000 }).catch(() => {});
+      const picks = await logged("pickTrack"), opens = await logged("openTracks");
+      ok(JSON.stringify(picks) === JSON.stringify([["pickTrack", "text", 0]]) && JSON.stringify(opens) === JSON.stringify([["openTracks", "audio"]]),
+        `…a subtitle picked on the phone is picked there, and its Audio opens the app's own menu (${JSON.stringify(picks)}, ${JSON.stringify(opens)})`);
+      await cmd({ cmd: "stop" });
+      await sleep(500);
+      await rctx.close();
+      await noError("the phone's remote on the TV app's player");
+    }
+    {   // (0.2.395, parity) the new look through the TV app's own player, as today's `handNext`: the next one of a list you
+      // started from (Play all) handed to the app ahead (setNext), which starts it itself out of sight and says so
+      // ("advanced"): the page follows without starting it again; YouTube's own suggestions are not handed
+      const nctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await nctx.addInitScript(FAKE);
+      await nctx.addInitScript(() => {
+        const log = window.__fake.log;
+        Object.assign(window.EncoreTVAndroid, { isTV: () => true, setNext: (j) => log.push(["setNext", JSON.parse(j)]) });
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+        if (!sessionStorage.getItem("roadie395")) {
+          sessionStorage.setItem("encore.ytQueue", JSON.stringify([{ id: "vvvvvvvvvv1", title: "One" }, { id: "vvvvvvvvvv2", title: "Two" }]));
+          sessionStorage.setItem("roadie395", "1");
+        }
+      });
+      const np = await nctx.newPage();
+      await np.goto(BASE + "/next/#/play/video:vvvvvvvvvv1");
+      const handed = await waitFor(np, () => window.__fake.log.find((l) => l[0] === "setNext" && l[1]?.after === "video:vvvvvvvvvv1")?.[1], null, { timeout: 30000 }).catch(() => null);
+      ok(handed?.item?.id === "video:vvvvvvvvvv2" && /^https?:/.test(handed?.item?.url || "") && handed?.item?.kind === "dash",
+        `the new look through the TV app's player: the next one of the list handed to the app ahead (${JSON.stringify(handed?.item?.id)}, ${handed?.item?.kind})`);
+      // (out of sight, the app started it itself)
+      await np.evaluate(() => window.EncoreTVAndroid.pause());
+      const plays = await np.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length);
+      await np.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "advanced", from: "video:vvvvvvvvvv1", to: "video:vvvvvvvvvv2" })));
+      const followed = await waitFor(np, () => location.hash.includes("vvvvvvvvvv2"), null, { timeout: 20000 }).catch(() => false);
+      await sleep(3000);
+      const after = await np.evaluate(() => ({ plays: window.__fake.log.filter((l) => l[0] === "play").length, stops: window.__fake.log.filter((l) => l[0] === "stop").length, hash: location.hash }));
+      ok(after.hash.includes("vvvvvvvvvv2") && after.plays === plays, `…the page follows the app onto it without starting it again (${after.hash}, plays ${plays}→${after.plays})`);
+      // (the last of the list: what comes after is YouTube's suggestion, not handed)
+      const more = await np.evaluate(() => window.__fake.log.filter((l) => l[0] === "setNext" && l[1]?.after === "video:vvvvvvvvvv2").length);
+      ok(more === 0, `…and YouTube's own suggestion after the list's last isn't handed (${more})`);
+      void followed;
+      await nctx.close();
+      await noError("the TV app's next one");
+    }
+    {   // (0.2.394, parity) the new look through the TV app's own player, as today's `Quality`: a YouTube video plays in the
+      // quality picked last (setQuality), and one picked on the app's player is kept for the next (here and in the new
+      // look's own player); with the phone's screen off (screenIsOff) no "Still watching?" (the unit test)
+      const qctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await qctx.addInitScript(FAKE);
+      await qctx.addInitScript(() => {
+        const log = window.__fake.log;
+        Object.assign(window.EncoreTVAndroid, { isTV: () => true, setQuality: (h) => log.push(["setQuality", h]), screenIsOff: () => false });
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+        if (!sessionStorage.getItem("roadie394")) { localStorage.setItem("encore.ytHeight", "480"); sessionStorage.setItem("roadie394", "1"); }
+      });
+      const qp = await qctx.newPage();
+      await qp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1");
+      const told = await waitFor(qp, () => window.__fake.log.find((l) => l[0] === "setQuality")?.[1], null, { timeout: 30000 }).catch(() => null);
+      ok(told === 480, `the new look through the TV app's player: a YouTube video in the quality picked last (${told})`);
+      const id = await qp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").at(-1)?.[1]?.id);
+      await qp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "quality", id, height: 720 })), id);
+      ok(await qp.evaluate(() => localStorage.getItem("encore.ytHeight")) === "720", "…and one picked on the app's player is kept for the next");
+      await qctx.close();
+      await noError("the TV app's quality");
+    }
+    {   // (0.2.393, parity) the new look through the TV app's own player, as today's: the app's loading screen before it
+      // plays (its title and picture), the chapters, preview pictures and HDR switch on its time bar (setVideoInfo), and
+      // the one before fading out while the next is looked up (fadeOut)
+      const lctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await lctx.addInitScript(FAKE);
+      await lctx.addInitScript(() => {
+        const log = window.__fake.log;
+        Object.assign(window.EncoreTVAndroid, { isTV: () => true,
+          loading: (j) => log.push(["loading", j === "null" ? null : JSON.parse(j)]),
+          setVideoInfo: (j) => log.push(["setVideoInfo", JSON.parse(j)]),
+          fadeOut: (ms) => log.push(["fadeOut", ms]) });
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      const lp = await lctx.newPage();
+      await lp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1");
+      const info = await waitFor(lp, () => window.__fake.log.find((l) => l[0] === "setVideoInfo" && l[1].id === "video:vvvvvvvvvv1")?.[1], null, { timeout: 30000 }).catch(() => null);
+      const order = await lp.evaluate(() => window.__fake.log.map((l) => l[0]).filter((n) => n === "loading" || n === "play"));
+      const cover = await lp.evaluate(() => window.__fake.log.find((l) => l[0] === "loading")?.[1]);
+      ok(order[0] === "loading" && order[1] === "play" && cover?.id === "video:vvvvvvvvvv1" && /First Video/.test(cover?.title || "") && /\/api\/img\?/.test(cover?.art || ""),
+        `the new look through the TV app's player: its loading screen first, with the title and picture (${JSON.stringify({ order, cover })})`);
+      ok(info?.chapters?.length === 2 && Array.isArray(info?.storyboards) && typeof info?.hdr?.available === "boolean",
+        `…the chapters, preview pictures and HDR switch on its time bar (${JSON.stringify(info).slice(0, 200)})`);
+      await lp.evaluate(() => { location.hash = "#/play/video:vvvvvvvvvv2"; });
+      const faded = await waitFor(lp, () => window.__fake.log.some((l) => l[0] === "fadeOut" && l[1] === 900), null, { timeout: 15000 }).then(() => true, () => false);
+      ok(faded, "…and the one before fades out while the next is looked up");
+      await lctx.close();
+      await noError("the TV app's loading screen, time bar and fade");
+    }
+    {   // (0.2.392, parity) as today's Sponsor.warm: ~25 s before a YouTube video's skip, the server is asked to fetch what it
+      // lands on (/api/tv/warm/<id> {t: its end}), once a segment
+      const wctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const warms = [];
+      await wctx.route(/\/api\/tv\/segments\/mmmmmmmmmm1(\?|$)/, (r) => r.fulfill({ json: { items: [{ category: "sponsor", start: 3, end: 4.5 }] } }).catch(() => {}));
+      await wctx.route(/\/api\/tv\/warm\/mmmmmmmmmm1$/, (r) => { warms.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }).catch(() => {}); });
+      await wctx.addInitScript(() => localStorage.setItem("encore.newLook", "1"));
+      const wp = await wctx.newPage();
+      await wp.goto(BASE + "/next/#/play/video:mmmmmmmmmm1");
+      await waitFor(wp, () => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.3), null, { timeout: 30000 }).catch(() => {});
+      await sleep(1000);
+      ok(warms.length === 1 && warms[0].t === 4.5, `the new look: a YouTube video's skip coming up is fetched ahead on the server, once (${JSON.stringify(warms)})`);
+      await wctx.unrouteAll({ behavior: "ignoreErrors" });
+      await wctx.close();
+      await noError("a YouTube skip fetched ahead");
+    }
+    {   // (0.2.391, parity) Server stats' live part in the new look, as today's: who's on and what they're watching, Playback
+      // health, problems, video starts and the server (/api/tv/admin/stats); and on Profiles & server, what each profile
+      // downloaded to the server (/api/admin/storage, flag admin_storage)
+      const actx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const now = Math.floor(Date.now() / 1000);
+      await actx.route(/\/api\/tv\/admin\/stats$/, (r) => r.fulfill({ json: { now, watching: 1, paused: 1, streams_open: 2, problems_24h: 3,
+        online: [{ user: "roadie-sofa", devices: ["Den TV"], players: [{ playing: true, video: { id: "a:movie:tt0000001", title: "Test Movie" }, pos: 754, device: "Den TV" }], seen: now - 5 }],
+        health: [{ user: "roadie-sofa", device: "Den TV", path: "tailscale", quality: "1080p", video: { id: "a:movie:tt0000001", title: "Test Movie" }, play: 950, wait: 50, stalls: 2, at: now - 60 }],
+        problems: [{ kind: "stream", recovered: true, user: "roadie-sofa", engine: "app", video: "a:movie:tt0000001", title: "Test Movie", message: "It stopped", at: now - 90 }],
+        start_median: { count: 4, lookup: 1.2, manifest: 0.4 }, starts: [{ video: "vvvvvvvvvv1", title: "A video", height: 1080, codec: "vp9", lookup: 1.1, manifest: 0.3, at: now - 30 }],
+        server: { version: "0.2.391", ytdlp: "2026.12.01", uptime: 7200, memory_mb: 210, cpu_percent: 4, threads: 30, disk_free_gb: 120.5, streams_all: 2, live_checked: 0, recording: 0 },
+        totals: { plays: 9, problems: 1 } } }).catch(() => {}));
+      let me = null;
+      await actx.route(/\/api\/admin\/storage$/, async (r) => {
+        if (!me) me = (await (await r.fetch({ url: BASE + "/api/me", method: "GET" })).json()).id;
+        return r.fulfill({ json: { profiles: { [String(me)]: { songs: 3, songs_bytes: 15e6, videos: 1, videos_bytes: 2.5e9 } } } }).catch(() => {});
+      });
+      await actx.addInitScript(() => localStorage.setItem("encore.newLook", "1"));
+      const ap = await actx.newPage();
+      await ap.goto(BASE + "/next/#/admin/stats");
+      const nowPart = ap.locator("[data-ui=stats-part][data-name=now]");
+      await nowPart.locator("[data-ui=stats-player]").first().waitFor({ timeout: 30000 });
+      const said = (await nowPart.innerText()).replace(/\s+/g, " ");
+      ok(/roadie-sofa Den TV ▶ Test Movie · at 12:34 · Den TV/.test(said) && /5% loading · 2 stops · 16:40/.test(said) && /Stream broke came right by itself/.test(said)
+        && /Encore 0\.2\.391 · yt-dlp 2026\.12\.01/.test(said) && /Since the server started: 9 videos played, 1 problem\. Kept/.test(said),
+        `the new look's Server stats: Now, Playback health, problems, video starts and the server (${said.slice(0, 1200)})`);
+      await ap.goto(BASE + "/next/#/admin");
+      const mine = ap.locator("[data-ui=profile-storage]").first();
+      const line = await mine.waitFor({ timeout: 20000 }).then(() => mine.innerText(), () => "");
+      ok(/^Downloaded to the server: 3 songs, 15 MB · 1 video, 2\.5 GB$/.test(line.trim()),
+        `the new look's Profiles & server: what each profile downloaded to the server (${line})`);
+      await actx.unrouteAll({ behavior: "ignoreErrors" });
+      await actx.close();
+      await noError("Server stats' Now and storage");
+    }
+    {   // (0.2.390, parity) a version on the Real-Debrid account, as today's hold OK in Versions…: its menu's What's in the
+      // file (/api/tv/debrid/details: what Real-Debrid read, never its link), then Play the lighter copy (?light=1)
+      const dctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const plans = [];
+      await dctx.route(/\/api\/tv\/addon\/streams\/movie\/tt0000001(\?|$)/, async (r) => {
+        const res = await r.fetch(), j = await res.json();
+        j.debrid = true;
+        j.versions = (j.versions || []).map((v, i) => (i === 0 ? { ...v, cached: true, rd: { hash: "a".repeat(40), ready: true } } : v));
+        return r.fulfill({ response: res, json: j }).catch(() => {});
+      });
+      await dctx.route(/\/api\/tv\/debrid\/details\?/, (r) => r.fulfill({ json: { details: { length: 6730, height: 2160, codec: "hevc", hdr: true,
+        audio: ["English", "Japanese"], subtitles: 3 }, light: true } }).catch(() => {}));
+      await dctx.route(/\/api\/tv\/addon\/play\/movie\/tt0000001\?/, (r) => { plans.push(r.request().url()); return r.fallback(); });
+      await dctx.addInitScript(() => localStorage.setItem("encore.newLook", "1"));
+      const dp = await dctx.newPage();
+      await dp.goto(BASE + "/next/#/item/movie:tt0000001");
+      await dp.locator("[data-ui=item-action][data-name=versions]").first().click({ timeout: 30000 });
+      const fileBtn = dp.locator("[data-ui=version-action][data-name=rd-file]");
+      await fileBtn.first().waitFor({ timeout: 15000 });
+      const many = await fileBtn.count();
+      await fileBtn.first().click();
+      const dlg = dp.locator("[role=dialog][data-name=rd-file]");
+      const said = await waitFor(dp, () => { const t = document.querySelector("[role=dialog][data-name=rd-file]")?.innerText || ""; return /subtitles in the file/.test(t) && t; }, null, { timeout: 15000 }).catch(() => "");
+      ok(many === 1 && /1:52:10 · 2160p · HEVC · HDR · Sound: English, Japanese · 3 subtitles in the file/.test(said),
+        `the new look: a version on the Real-Debrid account: What's in the file, as Real-Debrid read it (${JSON.stringify({ many, said: said.replace(/\s+/g, " ").slice(0, 160) })})`);
+      await dlg.locator("[data-name=play-lighter]").click();
+      const t0 = Date.now();
+      while (Date.now() - t0 < 15000 && !plans.some((u) => /[?&]light=1\b/.test(u))) await sleep(200);
+      ok(plans.some((u) => /[?&]light=1\b/.test(u)), `…and Play the lighter copy asks for it (${JSON.stringify(plans.map((u) => u.replace(/^.*\?/, "?")))})`);
+      await dctx.unrouteAll({ behavior: "ignoreErrors" });
+      await dctx.close();
+      await noError("a Real-Debrid version's file");
+    }
+    {   // (0.2.389, parity) How was it? as today's page: when the server's answer to a position saved at the end says so,
+      // once nothing plays: rate it on Trakt (/api/tv/trakt/rate), or an anime's AniList score (/api/tv/anime/list)
+      const hctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const answers = [{ ok: true, rate: { kind: "movie", imdb: "tt0000045", name: "Old Movie" } }, { ok: true, anime: { id: 777, name: "Some Anime", completed: true, ask_score: true } }];
+      let nth = 0;
+      const until = async (fn, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await new Promise((r) => setTimeout(r, 200)); } return false; };
+      const rated = [], scored = [], posts = [];
+      await hctx.route(/\/api\/tv\/positions$/, (r) => r.request().method() === "POST"
+        ? (posts.push(nth), r.fulfill({ json: answers[Math.min(nth, 1)] }).catch(() => {})) : r.fallback());
+      await hctx.route(/\/api\/tv\/trakt\/rate$/, (r) => { rated.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }).catch(() => {}); });
+      await hctx.route(/\/api\/tv\/anime\/list$/, (r) => r.request().method() === "POST"
+        ? (scored.push(r.request().postDataJSON()), r.fulfill({ json: { ok: true, entry: {} } }).catch(() => {})) : r.fallback());
+      await hctx.addInitScript(() => localStorage.setItem("encore.newLook", "1"));
+      const hp = await hctx.newPage();
+      const playThenLeave = async () => {
+        await hp.goto(BASE + "/next/#/play/video:mmmmmmmmmm1");
+        // (a pause saves where you are, as a stop does: the server's answer to it is what asks)
+        const had = posts.length;
+        await waitFor(hp, () => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime > 2), null, { timeout: 30000 }).catch(() => {});
+        await hp.evaluate(() => document.querySelectorAll("video").forEach((v) => v.pause()));
+        await until(() => posts.length > had);
+        await hp.goto(BASE + "/next/#/");
+      };
+      await playThenLeave();
+      const dlg = hp.locator("[data-name=how-was-it]");
+      const asked = await dlg.waitFor({ timeout: 15000 }).then(async () => await dlg.innerText(), () => "");
+      await dlg.locator("[data-score='8']").click().catch(() => {});
+      ok(/How was Old Movie\?/.test(asked) && await until(() => rated.some((x) => x.rating === 8 && x.imdb === "tt0000045" && x.kind === "movie")),
+        `the new look: How was it? once it's stopped, rated on Trakt (${JSON.stringify({ asked: asked.slice(0, 80), rated, posts })})`);
+      nth = 1;
+      await dlg.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+      await playThenLeave();
+      const asked2 = await dlg.waitFor({ timeout: 15000 }).then(async () => await dlg.innerText(), () => "");
+      await dlg.locator("[data-score='9']").click().catch(() => {});
+      ok(/How was Some Anime\?/.test(asked2) && await until(() => scored.some((s) => s.id === 777 && s.score === 9)),
+        `the new look: an anime's AniList score asked after its last episode (${JSON.stringify({ asked2: asked2.slice(0, 80), scored, posts, at: await hp.evaluate(() => location.hash + " " + [...document.querySelectorAll("video")].map((v) => v.currentTime).join()) })})`);
+      await hctx.unrouteAll({ behavior: "ignoreErrors" });
+      await hctx.close();
+      await noError("How was it?");
+    }
+    {   // (0.2.388, parity) as today's page: YouTube's suggestions while you type a YouTube search (/api/tv/suggest),
+      // and a comment's replies under it (/api/tv/replies/<id>?parent=)
+      const sctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const asked = [], repliesAsked = [];
+      await sctx.route(/\/api\/tv\/suggest\?/, (r) => { asked.push(new URL(r.request().url()).searchParams.get("q"));
+        return r.fulfill({ json: { suggestions: ["roadie suggests one", "roadie suggests two"] } }).catch(() => {}); });
+      await sctx.route(/\/api\/tv\/comments\/vvvvvvvvvv1\?/, (r) => r.fulfill({ json: { items: [
+        { id: "UgzRoadie1", text: "A comment with replies", author: "@someone", likes: 3 }], more: false } }).catch(() => {}));
+      await sctx.route(/\/api\/tv\/replies\/vvvvvvvvvv1\?/, (r) => { repliesAsked.push(new URL(r.request().url()).searchParams.get("parent"));
+        return r.fulfill({ json: { items: [{ id: "UgzRoadie1.r1", text: "A reply to it", author: "@another" }] } }).catch(() => {}); });
+      await sctx.addInitScript(() => localStorage.setItem("encore.newLook", "1"));
+      const sp = await sctx.newPage();
+      await sp.goto(BASE + "/next/#/search?in=youtube");
+      const box = sp.locator("[data-ui=search-input]");
+      await box.waitFor({ timeout: 30000 });
+      await box.pressSequentially("roadie", { delay: 30 });
+      const sug = await waitFor(sp, () => [...document.querySelectorAll("[data-ui=search-suggestion]")].map((x) => x.textContent.trim()).join("|"), null, { timeout: 10000 })
+        .catch(() => "");
+      ok(/roadie suggests one/.test(sug) && asked.some((q) => /^ro/.test(q || "")),
+        `the new look: YouTube's suggestions while you type a YouTube search (${JSON.stringify({ sug, asked })})`);
+      await sp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      await sp.locator("[data-ui=youtube-comments-show]").click({ timeout: 30000 });
+      await sp.locator("[data-ui=youtube-comment-replies]").first().click({ timeout: 15000 });
+      const reply = await waitFor(sp, () => document.querySelector("[data-ui=youtube-reply]")?.innerText || "", null, { timeout: 10000 })
+        .catch(() => "");
+      ok(/A reply to it/.test(reply) && repliesAsked.includes("UgzRoadie1"), `the new look: a comment's replies open under it (${JSON.stringify({ reply, repliesAsked })})`);
+      await sctx.unrouteAll({ behavior: "ignoreErrors" });
+      await sctx.close();
+      await noError("YouTube suggestions and a comment's replies");
+    }
+    {   // (0.2.387, parity) the new look tells the server what today's page tells it: its script errors (/api/errors,
+      // Server stats → What went wrong) and how long things took here (/api/tv/timings, Server stats → Speed: each
+      // request, and Play to the picture)
+      const rctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const errs = [], times = [];
+      await rctx.route(/\/api\/errors$/, (r) => { errs.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }).catch(() => {}); });
+      await rctx.route(/\/api\/tv\/timings$/, (r) => { times.push(...(r.request().postDataJSON().items || [])); return r.fulfill({ json: { ok: true } }).catch(() => {}); });
+      await rctx.addInitScript(() => localStorage.setItem("encore.newLook", "1"));
+      const rp = await rctx.newPage();
+      await rp.goto(BASE + "/next/#/play/video:mmmmmmmmmm1");
+      await rp.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime > 0), null, { timeout: 30000 }).catch(() => {});
+      await rp.waitForTimeout(800);
+      await rp.evaluate(() => setTimeout(() => { throw new Error("roadie parity check"); }, 0));
+      await rp.waitForTimeout(500);
+      await rp.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+      const until = async (fn, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await new Promise((r) => setTimeout(r, 200)); } return false; };
+      ok(await until(() => errs.some((e) => /roadie parity check/.test(e.message))), `the new look: a script error is told to the server (${JSON.stringify(errs).slice(0, 200)})`);
+      ok(await until(() => times.some((x) => /^GET \/api\//.test(x.name) && x.ms >= 0) && times.some((x) => x.name === "play: a video")),
+        `the new look: its requests' times and Play to the picture are told to the server (${JSON.stringify(times.filter((x) => /^play|^GET \/api\/tv\/v/.test(x.name)).slice(0, 4))})`);
+      await rctx.unrouteAll({ behavior: "ignoreErrors" });
+      await rctx.close();
+      await noError("errors and timings told to the server");
+    }
     {   // (0.2.385, the owner's d4 on the gaps page) in the new look, as today's page: Pick back up?'s Not now (off that
       // row till it's played again; not Remove), and Pair a phone from the TV (Show a code, who paired, Unpair everyone)
       const pctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
@@ -4553,9 +4908,9 @@ try {
       && document.querySelectorAll("[data-ui=stats-part][data-name=bandwidth] [data-ui=stat]").length === 4
       && !document.querySelector("[data-ui=server-stats] [data-ui=stats-part] .animate-pulse"), null, { timeout: 20000 });
     const statParts = await page.$$eval("[data-ui=stats-part]", (p) => p.map((x) => x.dataset.name).join());
-    ok(statParts === "health,wrong,catalogs,aiostreams,zilean,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
+    ok(statParts === "now,health,wrong,catalogs,aiostreams,zilean,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
       && /Last 7 days/.test(await page.locator("[data-ui=stats-part][data-name=bandwidth]").innerText()),
-      "the new look's Server stats: Health, What went wrong, Addon rows, AIOStreams, Zilean, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
+      "the new look's Server stats: Now (0.2.391), Health, What went wrong, Addon rows, AIOStreams, Zilean, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
     // (0.2.298, the owner's a2/a9) its AIOStreams part: Check now reads mock_media.py's pretend GitHub
     const aioPart = page.locator("[data-ui=stats-part][data-name=aiostreams]");
     await aioPart.locator("[data-name=aio-check]").click();
