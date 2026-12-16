@@ -282,6 +282,23 @@
   The player's Sleep timer menu (`features/player/options.tsx`, in a browser only: in the app today's page plays);
   the phone's `sleep` command and `sleep` in the screen's state (`lib/encore/screen.ts`). Test: the browser half of
   0.2.347's screen block (15 min told back; the end of the movie goes dark, a key brings it back; the menu is there).
+- **0.2.362 (gaps in the new look as a screen: Hold and "back to what was on", Audio/Subtitles menus, what plays told):** fork `encore-tv-ui-364`, `lib/encore/screen.ts`
+  `remember`/`restore` (today's `before` in web-tv/app.js's screen, `BEFORE_KEEP` 3 h): in a browser, a phone's `hold`
+  (which the new look ignored) and its Play of another title while one plays here remember that title (item, version,
+  playlist, time, playing or paused; the first kept) and Hold pauses it; the phone's Stop opens it again in place
+  (`playInPlace`, at its time, paused again on its first `playing` if it was) with "Casting ended: back to what was
+  on". A phone's Play now replaces a player page showing (`playInPlace`), so Stop/Back leave it rather than landing on
+  the one before. Test: the browser half of 0.2.347's screen block (Hold, Play another, Stop: back at 2 s paused, the
+  toast; a Stop after that leaves the player). Also the remote's Audio and Subtitles with no pick (today's
+  `RemoteKeys.tracks`, which did nothing in the new look): `openPlayingMenu` (lib/playback/now-playing.ts, a window
+  event the player's options hear with `useOpenPlayingMenu`) opens its own Audio or Subtitles menu, a mini player
+  expanded first; none to open, or not a movie/episode, says so as today's. Test: the phone's Subtitles opens the
+  movie's Subtitles menu (same block). And what plays there though no phone put it on is told to a phone's remote (its
+  hello), as today's `castable`: `reportedVideo` (lib/encore/playback.ts: the item the player last reported, through
+  `videoOf`), asked again by screen.ts's `seenVideo` until known. Test: a video opened there, the phone's hello sees it.
+  Still different from today's screen: a phone's Play carries a `queue` (today's plays on through it); the new look
+  plays the one video, then its own queue and Up next. Mapping it onto the profile's own queue (`/api/tv/queue`, shared
+  by every device) would replace that queue, so it waits for a decision (logged in .claude/solo-questions.md).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

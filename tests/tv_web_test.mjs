@@ -2981,6 +2981,11 @@ try {
             const picked = await seen((n) => want === -1 ? n.tracks?.textOff === true : n.tracks?.text?.[0]?.on === true && !n.tracks.textOff);
             ok(want === -1 ? picked?.tracks?.textOff === true : picked?.tracks?.text?.[0]?.on === true,
               `the new look ${where}: subtitles picked on the phone are on there (${want === -1 ? "off" : listed.tracks.text[0].label}: ${JSON.stringify(picked?.tracks)?.slice(0, 200)})`);
+            // (0.2.362) the remote's Subtitles with no pick opens the player's own menu there, as today's page
+            await cmd({ cmd: "tracks", kind: "text" });
+            ok(await np.waitForFunction(() => [...document.querySelectorAll("[role=menu]")].some((m) => m.offsetParent !== null && /Off/.test(m.textContent)), null, { timeout: 8000 }).then(() => true, () => false),
+              `the new look ${where}: the phone's Subtitles opens the player's own Subtitles menu there`);
+            await np.keyboard.press("Escape");
           }
           // (0.2.361) the sleep timer there, from the phone (and the player's own Sleep timer menu): 15 minutes is told
           // back; at the end of this one, it pauses on a black screen when the movie ends, and a button brings it back
@@ -2995,6 +3000,36 @@ try {
           await np.keyboard.press("Enter");
           ok(await np.waitForFunction(() => !document.querySelector("[data-ui=sleep-dark]"), null, { timeout: 5000 }).then(() => true, () => false),
             `the new look ${where}: …and a button brings the screen back`);
+          await cmd({ cmd: "stop" });
+          await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
+          // (0.2.362) a phone's Hold, then its Play of something else: its Stop puts back what was on, where it was and
+          // paused as it was, as today's page ("Casting ended: back to what was on"); a Stop after that leaves the player
+          await cmd({ cmd: "play", video: { id: "mmmmmmmmmm1", title: "Old Muxed Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 2 });
+          await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime > 2.2), null, { timeout: 20000 }).catch(() => {});
+          await cmd({ cmd: "pause" });
+          await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && v.paused), null, { timeout: 10000 }).catch(() => {});
+          const was = await vid();
+          await cmd({ cmd: "hold" });
+          await cmd({ cmd: "play", video: { id: "vvvvvvvvvv2", title: "Second Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 0 });
+          const other = await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv2\b/.test(decodeURIComponent(location.hash))
+            && [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused), null, { timeout: 20000 }).then(() => true, () => false);
+          await cmd({ cmd: "stop" });
+          const back = await np.waitForFunction(() => /^#\/play\/video:mmmmmmmmmm1\b/.test(decodeURIComponent(location.hash)), null, { timeout: 15000 }).then(() => true, () => false);
+          await np.waitForTimeout(2500);
+          const vBack = await vid();
+          ok(other && back && was && vBack?.p === true && Math.abs(vBack.t - Math.floor(was.t)) < 1.5,
+            `the new look ${where}: a phone's Stop puts back what was on before it, where it was, paused (${JSON.stringify(was)} → ${JSON.stringify(vBack)}, ${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          ok(/back to what was on/.test(await np.locator("[data-sonner-toaster]").innerText().catch(() => "")), `the new look ${where}: …and says Casting ended: back to what was on`);
+          await cmd({ cmd: "stop" });
+          ok(await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
+            `the new look ${where}: …and a Stop after that leaves the player (${await np.evaluate(() => location.hash)})`);
+          // (0.2.362) what plays there though no phone put it on: a phone's remote opened on it (its hello) sees it, as
+          // today's page tells it
+          await np.goto(BASE + "/next/#/play/video:mmmmmmmmmm1");
+          await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused), null, { timeout: 20000 }).catch(() => {});
+          await cmd({ cmd: "hello" });
+          const own = await seen((n) => n.video?.id === "mmmmmmmmmm1", 8000);
+          ok(own?.video?.title === "Old Muxed Video", `the new look ${where}: a phone's remote sees what plays there though it didn't put it on (${JSON.stringify(own)?.slice(0, 160)})`);
           await cmd({ cmd: "stop" });
           await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
         } else {
